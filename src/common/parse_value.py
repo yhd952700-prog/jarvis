@@ -1,4 +1,10 @@
-"""Parse shape judgement sole authority (parse-check 20261227).
+"""Parse shape judgement sole authority (parse-check 20261227,
+residuals parse-check-b 20261228: shadow-digit length_str crashed
+the verdict judgement while fullwidth/Arabic digits and leading
+zeros read canonical, an evil str verdict action rode into the
+judged verdict, shadow duplicate fact keys rode into the IPC
+request, and parse_result_ok accepted shadow duplicate /
+bidi / PUA / secret-shaped keys, -0.0 and unbounded total text).
 
 Residual parse surfaces trusted tampered shapes: the dual-engine
 llm-json adapter stringified a container Space (secret included)
@@ -23,6 +29,7 @@ judgement core itself are not redone.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Dict, Optional
 
 from .failure_value import (
@@ -38,6 +45,7 @@ __all__ = [
     "parse_exact_text_or_none",
     "parse_method_or_none",
     "parse_params_or_none",
+    "parse_params_shadow_ok",
     "parse_result_ok",
     "parse_space_or_none",
     "parse_verdict_or_none",
@@ -47,6 +55,7 @@ GLOBAL_SPACE = "global_legacy"
 MAX_RESULT_DEPTH = 64
 MAX_RESULT_NODES = 100000
 MAX_RESULT_TEXT = 1000000
+MAX_RESULT_TOTAL_TEXT = 2000000
 
 _REASON_MESSAGES = {
     "space_mismatch":
@@ -103,6 +112,8 @@ def parse_exact_text_or_none(value: Any,
                              limit: int = MAX_RESULT_TEXT
                              ) -> Optional[str]:
     """Exact copy of real text; subclass hooks never run."""
+    if type(limit) is not int or limit < 0:
+        return None
     if not isinstance(value, str):
         return None
     text = str.__getitem__(value, slice(None))
@@ -117,7 +128,11 @@ def parse_result_ok(value: Any) -> bool:
     """
     if type(value) not in (list, dict):
         return False
+    from .catalog_value import squashed_key
+    from .distill_value import secret_shaped
+
     nodes = 0
+    total_text = 0
     stack = [(value, 0)]
     seen = set()
     while stack:
@@ -130,9 +145,23 @@ def parse_result_ok(value: Any) -> bool:
             if id(node) in seen:
                 return False
             seen.add(id(node))
+            squashed_seen = set()
             for key, item in dict.items(node):
                 if type(key) is not str or len(key) > MAX_RESULT_TEXT:
                     return False
+                total_text += len(key)
+                if total_text > MAX_RESULT_TOTAL_TEXT:
+                    return False
+                if any(unicodedata.category(ch).startswith("C")
+                       for ch in key):
+                    return False
+                if key and secret_shaped(key):
+                    return False
+                squashed = squashed_key(key)
+                if squashed:
+                    if squashed in squashed_seen:
+                        return False
+                    squashed_seen.add(squashed)
                 stack.append((item, depth + 1))
         elif kind is list:
             if id(node) in seen:
@@ -143,8 +172,13 @@ def parse_result_ok(value: Any) -> bool:
         elif kind is str:
             if len(node) > MAX_RESULT_TEXT:
                 return False
+            total_text += len(node)
+            if total_text > MAX_RESULT_TOTAL_TEXT:
+                return False
         elif kind is float:
             if not math.isfinite(node):
+                return False
+            if node == 0 and math.copysign(1.0, node) < 0:
                 return False
         elif kind is int:
             if abs(node) > 10 ** 18:
@@ -180,8 +214,10 @@ def _expected(method: str,
         if _bool_fact(params, "length_error"):
             return {"action": "raise", "source": "length"}
         length_str = dict.get(params, "length_str")
-        if type(length_str) is not str or not length_str.isdigit() \
-                or len(length_str) > 19:
+        if type(length_str) is not str or not length_str.isascii() \
+                or not length_str.isdigit() or len(length_str) > 19 \
+                or (len(length_str) > 1
+                    and length_str.startswith("0")):
             return None
         if int(length_str) > 1_000_000:
             return {"action": "raise_too_long",
@@ -270,16 +306,65 @@ def _expected(method: str,
     return None
 
 
+_FACT_KEYS = {
+    "input_gate": ("isinstance_error", "is_str", "strip_error",
+                   "strip_empty"),
+    "length_gate": ("length_error", "length_str"),
+    "strip_gate": ("strip_error",),
+    "fence_gate": ("startswith_error", "starts_fence", "find_error",
+                   "eq_error", "newline_is_minus_one"),
+    "head_slice": ("slice_error",),
+    "tail_gate": ("rstrip_error", "endswith_error", "ends_fence"),
+    "tail_slice": ("rstrip_error", "slice_error"),
+    "import_gate": ("import_error",),
+    "opener_find": ("opener_index", "find_error", "eq_error",
+                    "index_is_minus_one"),
+    "repair_outcome": ("opener_index", "slice_error", "loads_error",
+                       "isinstance_error", "result_accepted"),
+}
+
+
+def parse_params_shadow_ok(method: Any, params: Any) -> bool:
+    """No shadow duplicate of a staged fact key beside the exact.
+
+    A fullwidth/camel/separator spelling of a fact key is a second
+    fact identity riding into the IPC request (parse-check-b);
+    exact keys and ordinary unknown keys keep.
+    """
+    if type(method) is not str or type(params) is not dict:
+        return False
+    known = _FACT_KEYS.get(method)
+    if known is None:
+        return False
+    from .catalog_value import shadow_known_key
+
+    return not any(shadow_known_key(key, known)
+                   for key in dict.keys(params))
+
+
 def parse_verdict_or_none(method: Any, params: Any,
                           verdict: Any) -> Optional[Dict[str, Any]]:
     """Exact TS verdict consistent with staged facts; else None."""
     if type(method) is not str or type(params) is not dict \
             or type(verdict) is not dict:
         return None
+    if not parse_params_shadow_ok(method, params):
+        return None
+    # Staged bool facts are exact bool/None; garbage never reads
+    # as an absent fact.
+    for key in _FACT_KEYS[method]:
+        if key in ("length_str", "opener_index"):
+            continue
+        value = dict.get(params, key)
+        if value is not None and type(value) is not bool:
+            return None
     expected = _expected(method, params)
     if expected is None:
         return None
     if set(dict.keys(verdict)) != set(expected):
         return None
-    judged = {key: dict.get(verdict, key) for key in expected}
-    return judged if judged == expected else None
+    for key, want in expected.items():
+        got = dict.get(verdict, key)
+        if type(got) is not type(want) or got != want:
+            return None
+    return dict(expected)

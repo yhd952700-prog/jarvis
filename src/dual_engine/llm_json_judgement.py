@@ -61,6 +61,7 @@ from src.common.parse_value import (
     parse_error_parts,
     parse_method_or_none,
     parse_params_or_none,
+    parse_params_shadow_ok,
     parse_space_or_none,
     parse_verdict_or_none,
 )
@@ -130,7 +131,8 @@ def build_request(
     if judged_space is None:
         raise LlmJsonContractError("llm-json space is invalid")
     judged_params = parse_params_or_none(params)
-    if judged_params is None:
+    if judged_params is None or not parse_params_shadow_ok(
+            judged_method, judged_params):
         raise LlmJsonContractError("llm-json params are invalid")
     return {
         "method": judged_method,
