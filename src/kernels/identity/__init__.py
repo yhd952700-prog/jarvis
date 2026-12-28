@@ -1899,6 +1899,15 @@ class IdentityManager(Kernel):
         principal = principal_or_none(principal) or ""
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
+        # Judge the body up front: create_human_identity returning
+        # None for a bad permissions/display_name shape used to be
+        # misreported below as ACCOUNT_EXISTS (ci32-backup).
+        if permissions_or_none(permissions) is None:
+            raise _accounts.AccountError(
+                400, "ACCOUNT_PERMISSIONS_INVALID", "权限形状无效")
+        if display_name_or_none(display_name) is None:
+            raise _accounts.AccountError(
+                400, "ACCOUNT_DISPLAY_NAME_INVALID", "显示名无效")
         with self._lock:
             existing_root = self.account_root()
             if existing_root is not None:

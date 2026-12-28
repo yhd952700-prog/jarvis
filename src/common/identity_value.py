@@ -43,7 +43,18 @@ _SCOPE_NAMES = frozenset(f"L{i}" for i in range(8))
 
 
 def permission_or_none(value: Any) -> Optional[str]:
-    """One permission string, trimmed, or None when invalid."""
+    """One permission string, trimmed, or None when invalid.
+
+    The exact ``"*"`` token is the legacy root permission carried
+    by account seeds and backup bundles; it is a stored literal,
+    never expanded into a wildcard by ``check_permission``. The
+    generic single-line judge refuses punctuation-only text, so
+    without this carve-out root registration failed and was
+    misreported as "account already exists" (ci32-backup).
+    Shadow spellings (fullwidth etc.) stay refused.
+    """
+    if type(value) is str and value.strip() == "*":
+        return "*"
     judged = judge_single_line(value, MAX_PERMISSION_CHARS)
     if not judged:
         return None

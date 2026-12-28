@@ -149,3 +149,16 @@ def test_zip_payload_shapes_judged():
     with pytest.raises(ValueError):
         build_zip_bytes(AssembledExport(payloads={"a.txt": 5}, manifest={}))
     assert build_zip_bytes(AssembledExport(payloads={"a.txt": b"x"}, manifest={}))[:2] == b"PK"
+
+
+def test_manifest_sha256_digest_not_nulled_by_secret_scan(tmp_path):
+    # ci32-backup: this digest trips contains_secret; the returned
+    # manifest must keep it, matching manifest.json on disk.
+    from src.common.export_value import clean_export_value
+
+    digest = "00e1a9190c9eddd2230cb01dfb25d0bf7ab529db08965a021ebb848b45d17c74"
+    assert clean_export_value({"sha256": digest}) == {"sha256": digest}
+    # The exemption is shape-exact: a sha256 key carrying a real
+    # secret-shaped value still goes through the scanner.
+    cleaned = clean_export_value({"sha256": "sk-" + "a" * 40})
+    assert cleaned["sha256"] is None

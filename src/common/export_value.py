@@ -111,6 +111,17 @@ def clean_export_value(value: Any, depth: int = 0) -> Any:
             cleaned_key = _clean_text(key)
             if cleaned_key is None:
                 continue
+            if cleaned_key == "sha256" and type(item) is str \
+                    and re.fullmatch(r"[0-9a-f]{64}", item):
+                # A manifest digest is not a secret, but some hex
+                # digests trip the secret scanner, which nulled
+                # entry hashes in the returned manifest while
+                # manifest.json kept them (ci32-backup). Only the
+                # exact digest shape under its own key is exempt;
+                # a sha256 key carrying anything else still goes
+                # through the scanner below.
+                out[cleaned_key] = item
+                continue
             out[cleaned_key] = clean_export_value(item, depth + 1)
         return out
     if type(value) in (list, tuple):

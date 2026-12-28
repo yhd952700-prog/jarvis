@@ -26,6 +26,13 @@ def manager(tmp_path, monkeypatch):
 
 def test_permission_judgement():
     assert permission_or_none(" read:security ") == "read:security"
+    # ci32-backup: the exact legacy root token "*" is a stored
+    # literal (never wildcard-expanded); shadow spellings refuse.
+    assert permission_or_none("*") == "*"
+    assert permission_or_none(" * ") == "*"
+    assert permission_or_none("\uff0a") is None
+    assert permissions_or_none({"*"}) == {"*"}
+    assert permissions_or_empty(["*"]) == {"*"}
     for bad in ("", "  ", "a\nb", "a\x00b", "a\u202eb", "x" * 129,
                 123, True, None, ["read"], "a\ud800b"):
         assert permission_or_none(bad) is None, bad
@@ -138,3 +145,17 @@ def test_normalize_account_record_no_char_permissions():
         "allow_superior_key_use": True})
     assert rec2["permissions"] == ["read"]
     assert rec2["allow_superior_key_use"] is True
+
+
+def test_register_root_star_permission_and_honest_body_error(manager):
+    # ci32-backup: seeds/backup bundles register root with {"*"};
+    # that used to fail as a misleading ACCOUNT_EXISTS.
+    from src.kernels.identity._accounts import AccountError
+
+    with pytest.raises(AccountError) as excinfo:
+        manager.register_root_account("root1", permissions={"a\nb"})
+    assert excinfo.value.code == "ACCOUNT_PERMISSIONS_INVALID"
+    node, _code = manager.register_root_account(
+        "root1", permissions={"*"})
+    assert node.principal == "root1"
+    assert node.permissions == frozenset({"*"})
