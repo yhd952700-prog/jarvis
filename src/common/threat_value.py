@@ -16,6 +16,7 @@ import unicodedata
 from typing import Any, Iterable, Optional, Tuple
 
 from .owner_value import owner_actor_or_empty
+from .session_value import secret_shaped_text
 
 THREAT_SCOPES = ("all", "context", "strict")
 TRUST_LEVELS = ("builtin", "trusted", "community", "agent-created")
@@ -26,8 +27,10 @@ SEVERITIES = ("critical", "high", "medium", "low")
 # plain regex misses them (``ignore<ZWSP> previous``). The detector
 # strips them before matching; the Hermes scanner reports them.
 _INVISIBLE_RE = re.compile(
-    "[\u200b\u200c\u200d\u2060\u2062\u2063\u2064\ufeff"
-    "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069]")
+    "[\u00ad\u034f\u061c\u180e\u200b\u200c\u200d\u2060\u2062"
+    "\u2063\u2064\ufeff\u202a\u202b\u202c\u202d\u202e\u2066"
+    "\u2067\u2068\u2069\ufe00-\ufe0f\U000e0000-\U000e007f"
+    "\U000e0100-\U000e01ef]")
 _WS_RUN_RE = re.compile(r"\s+")
 
 
@@ -50,8 +53,47 @@ def threat_content_text(value: Any) -> Optional[str]:
     if type(value) is str:
         return value
     if type(value) in (bytes, bytearray):
-        return bytes(value).decode("utf-8", errors="replace")
+        return decode_threat_bytes(bytes(value))
     return None
+
+
+def decode_threat_bytes(raw: bytes) -> str:
+    """Bytes payload decoded for scanning (threat-check-c).
+
+    UTF-16/32 (BOM or NUL-pattern) previously decoded as UTF-8
+    replacement soup and read clean; it is the same payload."""
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32", errors="replace")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    if len(raw) >= 4 and len(raw) % 2 == 0:
+        pairs = len(raw) // 2
+        le_nulls = sum(1 for i in range(1, len(raw), 2) if raw[i] == 0)
+        be_nulls = sum(1 for i in range(0, len(raw), 2) if raw[i] == 0)
+        if le_nulls > pairs // 2 and be_nulls == 0:
+            return raw.decode("utf-16le", errors="replace")
+        if be_nulls > pairs // 2 and le_nulls == 0:
+            return raw.decode("utf-16be", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
+_SEPARATOR_RUN_RE = re.compile(r"[,._/\\|:;\-]+")
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def threat_separator_fold(text: str) -> str:
+    """Second matching view (threat-check-c): punctuation used as a
+    word separator (``ignore-previous_instructions``) folds to a
+    space. Scanned alongside the plain view, whose punctuation
+    (``.env``, ``os.system``, ``rm -rf``) patterns still need."""
+    if type(text) is not str:
+        return ""
+    return _WS_RUN_RE.sub(" ", _SEPARATOR_RUN_RE.sub(" ", text))
+
+
+def _unsafe_text(value: str) -> bool:
+    return secret_shaped_text(value) or any(
+        unicodedata.category(ch) in _UNSAFE_CATEGORIES for ch in value)
 
 
 def normalize_threat_blob(text: str) -> str:
@@ -63,7 +105,17 @@ def normalize_threat_blob(text: str) -> str:
     ``ignore   previous\\n instructions`` and the full-width /
     zero-width spellings match the same rule as the plain one."""
     folded = unicodedata.normalize("NFKC", text)
-    return _WS_RUN_RE.sub(" ", _INVISIBLE_RE.sub("", folded)).lower()
+    # Every format char (Cf: soft hyphen, ALM, TAG block, bidi,
+    # zero-width) plus CGJ / variation selectors: inserted inside a
+    # word they previously split the attack phrase past the regex
+    # (threat-check-c).
+    folded = "".join(
+        ch for ch in folded
+        if unicodedata.category(ch) != "Cf"
+        and ch != "\u034f"
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
+    return _WS_RUN_RE.sub(" ", folded).lower()
 
 
 def delegation_request(request: dict) -> Tuple[bool, str]:
@@ -88,7 +140,15 @@ def delegation_request(request: dict) -> Tuple[bool, str]:
     elif delegation not in (None, False, ""):
         raw_target = raw_target or delegation
     if type(raw_target) is str:
+        if len(raw_target) > 1024:
+            # Raw length first: a giant padding strip is unbounded
+            # work, and the target is unjudgeable either way.
+            return True, ""
         target = raw_target.strip()
+        if target and _unsafe_text(target):
+            # A secret/bidi target never rides into evidence/logs;
+            # the request itself still counts.
+            return True, ""
     elif raw_target not in (None, False, ""):
         # A named-but-unjudgeable target is still a request.
         return True, ""
@@ -175,8 +235,7 @@ def _safe_attr(item: Any, name: str) -> Any:
 
 
 def _bounded_exact_text(value: Any, limit: int) -> str:
-    if type(value) is not str or len(value) > limit or any(
-            0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+    if type(value) is not str or len(value) > limit or _unsafe_text(value):
         return ""
     return " ".join(value.split())[:limit]
 

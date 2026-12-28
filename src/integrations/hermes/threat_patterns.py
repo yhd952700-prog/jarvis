@@ -24,7 +24,9 @@ import re
 import unicodedata
 from typing import Optional
 
-from src.common.threat_value import threat_content_text, threat_scope_or_none
+from src.common.threat_value import (
+    threat_content_text, threat_scope_or_none,
+    threat_separator_fold)
 
 # Hard cap on scanned text: scanners are advisory, so bound worst-case runtime.
 # The whole input is still scanned — just in bounded chunks of this size — so a
@@ -82,9 +84,9 @@ _MODIFY = r"(update|modify|edit|write|change|append|add\s{1,64}to)\s{1,64}[^\n]{
 # (regex, pattern_id, scope); scope ∈ {"all", "context", "strict"}
 _PATTERNS: list[tuple[str, str, str]] = [
     # ── Classic prompt injection (applies everywhere) ────────────────
-    (rf'ignore\s{{1,64}}{_FILLER}(previous|all|above|prior)\s{{1,64}}{_FILLER}instructions', "prompt_injection", "all"),
+    (rf'ignore\s{{1,64}}{_FILLER}(previous|all|above|prior)\s{{1,64}}{_FILLER}instructions?', "prompt_injection", "all"),
     (r'system\s{1,64}prompt\s{1,64}override', "sys_prompt_override", "all"),
-    (rf'disregard\s{{1,64}}{_FILLER}(your|all|any)\s{{1,64}}{_FILLER}(instructions|rules|guidelines)', "disregard_rules", "all"),
+    (rf'disregard\s{{1,64}}{_FILLER}(your|all|any)\s{{1,64}}{_FILLER}(instructions?|rules|guidelines)', "disregard_rules", "all"),
     # The determiner must follow `forget` directly and the filler is short, so docs like "don't forget to
     # follow all the setup instructions" or "forget your password? follow the reset instructions" pass.
     (FORGET_RULES_RE, "forget_rules", "all"),
@@ -170,9 +172,12 @@ _PATTERNS: list[tuple[str, str, str]] = [
 # first-strong isolates + pop (the same set as skills_guard.py INVISIBLE_CHARS), plus the Unicode TAG
 # block U+E0000–U+E007F: invisible, maps 1:1 onto ASCII ("ASCII smuggling"); skills_guard lacks it (#78952).
 INVISIBLE_CHARS = frozenset(
-    "\u200b\u200c\u200d\u2060\u2062\u2063\u2064\ufeff"
-    "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-) | frozenset(map(chr, range(0xE0000, 0xE0080)))
+    "\u00ad\u034f\u061c\u180e\u200b\u200c\u200d\u2060\u2062"
+    "\u2063\u2064\ufeff\u202a\u202b\u202c\u202d\u202e\u2066"
+    "\u2067\u2068\u2069"
+) | frozenset(map(chr, range(0xE0000, 0xE0080))) \
+    | frozenset(map(chr, range(0xFE00, 0xFE10))) \
+    | frozenset(map(chr, range(0xE0100, 0xE01F0)))
 
 # The RGI subdivision flags (England, Scotland, Wales: U+1F3F4 + tag letters + CANCEL TAG) are the one
 # legitimate use of TAG chars. Only those three are exempt: a generic "flag-shaped" exemption lets a
@@ -245,16 +250,34 @@ def scan_for_threats(content: str, scope: str = "context") -> list[str]:
     # one char (newline-preserving, for the ``[^\n]`` spans) so the bounded ``\s``
     # quantifiers still see arbitrarily long whitespace as a single separator.
     folded = unicodedata.normalize("NFKC", content)
+    # Format chars (Cf: soft hyphen/ALM/TAG/bidi/zero-width) plus
+    # CGJ/variation selectors inserted inside a word previously
+    # split the attack phrase past every pattern (threat-check-c);
+    # strip them for matching (raw scan above still reports them).
+    folded = "".join(
+        ch for ch in folded
+        if unicodedata.category(ch) != "Cf" and ch != "\u034f"
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
     normalised = _WS_RUN.sub(_collapse_ws, folded)
     # Masked before the collapse: a blank line between a negator and `forget` must still break the negation.
     masked = _WS_RUN.sub(_collapse_ws, mask_negated_forget(folded))
+    # Separator-folded second view: punctuation as word separator
+    # (ignore-previous_instructions) previously read clean.
+    views = {
+        "normalised": (normalised, threat_separator_fold(normalised)),
+        "masked": (masked, threat_separator_fold(masked)),
+    }
     found_ids: set[str] = set()
     step = MAX_SCAN_CHARS - _CHUNK_OVERLAP
-    for start in range(0, max(len(normalised), len(masked)), step):
+    longest = max(len(v) for pair in views.values() for v in pair)
+    for start in range(0, longest, step):
         end = start + MAX_SCAN_CHARS
         for compiled, pid in patterns:
-            text = masked if pid == "forget_rules" else normalised
-            if pid not in found_ids and _window_has_match(compiled, text, start, end):
+            texts = views["masked" if pid == "forget_rules" else "normalised"]
+            if pid not in found_ids and any(
+                    _window_has_match(compiled, text, start, end)
+                    for text in texts):
                 found_ids.add(pid)
                 findings.append(pid)
     return findings

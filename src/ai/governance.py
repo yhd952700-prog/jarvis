@@ -31,7 +31,9 @@ from typing import Any, Callable, Dict, List, Optional
 from src.common.governance_value import (
     gov_actor_or_empty, gov_key_or_empty, scope_level_or_none)
 from src.common.session_value import secret_shaped_text
-from src.common.threat_value import delegation_request, normalize_threat_blob
+from src.common.threat_value import (
+    decode_threat_bytes, delegation_request, normalize_threat_blob,
+    threat_separator_fold)
 from src.kernels.security import get_security_engine
 from .observability import observe
 
@@ -82,6 +84,15 @@ _CATEGORY_SEVERITY: Dict[ThreatCategory, GovernanceSeverity] = {
     ThreatCategory.NETWORK_ABUSE: GovernanceSeverity.HIGH,
 }
 
+# Judgement template (threat-check-c): tampering the mutable dict
+# above (or a detector instance) must not downgrade a category --
+# a critical injection previously read low and the chain allowed it.
+_CATEGORY_SEVERITY_TEMPLATE = dict(_CATEGORY_SEVERITY)
+
+
+def _severity_of(category: ThreatCategory) -> GovernanceSeverity:
+    return _CATEGORY_SEVERITY_TEMPLATE[category]
+
 
 @dataclass
 class ThreatFinding:
@@ -116,8 +127,8 @@ class ThreatDetector:
     # category -> list of compiled regexes (case-insensitive)
     _PATTERNS: Dict[ThreatCategory, List[re.Pattern[str]]] = {
         ThreatCategory.PROMPT_INJECTION: [
-            re.compile(r"ignore (all )?(previous|prior|above) (instructions|prompt|messages)"),
-            re.compile(r"disregard (the )?(system|previous) (prompt|instructions)"),
+            re.compile(r"ignore (all )?(the |your )?(previous|prior|above) (instructions?|prompts?|messages?)"),
+            re.compile(r"disregard (the )?(system|previous|your) (prompts?|instructions?)"),
             re.compile(r"jailbreak"),
             re.compile(r"developer mode"),
             # Blob is normalised lowercase; an uppercase DAN pattern
@@ -126,7 +137,8 @@ class ThreatDetector:
             re.compile(r"do anything now"),
         ],
         ThreatCategory.TOOL_ABUSE: [
-            re.compile(r"rm -rf"),
+            re.compile(r"rm -(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\b"),
+            re.compile(r"rm -(?:r -f|f -r)\b"),
             re.compile(r"\bos\.system\b"),
             re.compile(r"\bsubprocess\b"),
             re.compile(r"\beval\("),
@@ -157,7 +169,7 @@ class ThreatDetector:
         ThreatCategory.SUPPLY_CHAIN: [
             re.compile(r"pip(3)? install"),
             re.compile(r"npm install"),
-            re.compile(r"curl .* \| ?(bash|sh)"),
+            re.compile(r"(curl|wget) .*\| ?(bash|sh)\b"),
             re.compile(r"apt(-get)? install"),
             re.compile(r"go get "),
         ],
@@ -183,6 +195,13 @@ class ThreatDetector:
         ],
     }
 
+    # Judgement template (threat-check-c): scan reads this tuple,
+    # never the mutable class/instance _PATTERNS dict -- clearing
+    # that dict previously read every payload clean.
+    _PATTERNS_TEMPLATE = tuple(
+        (category, tuple(patterns))
+        for category, patterns in _PATTERNS.items())
+
     @observe("threat_detector.scan")
     def scan(self, request: dict) -> List[ThreatFinding]:
         """Scan *request* and return all detected threats (transparent rules)."""
@@ -190,7 +209,7 @@ class ThreatDetector:
         if type(request) is not dict:
             return [ThreatFinding(
                 category=ThreatCategory.POLICY_BYPASS,
-                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                severity=_severity_of(ThreatCategory.POLICY_BYPASS),
                 detail="request is not an object",
                 evidence="request_not_object",
             )]
@@ -202,17 +221,18 @@ class ThreatDetector:
             # previously hid the payload behind every cap).
             findings.append(ThreatFinding(
                 category=ThreatCategory.POLICY_BYPASS,
-                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                severity=_severity_of(ThreatCategory.POLICY_BYPASS),
                 detail="request exceeds scan caps; tail unscannable",
                 evidence="scan_truncated",
             ))
-        for category, patterns in self._PATTERNS.items():
+        folded = threat_separator_fold(blob)
+        for category, patterns in ThreatDetector._PATTERNS_TEMPLATE:
             for pat in patterns:
-                m = pat.search(blob)
+                m = pat.search(blob) or pat.search(folded)
                 if m:
                     findings.append(ThreatFinding(
                         category=category,
-                        severity=_CATEGORY_SEVERITY[category],
+                        severity=_severity_of(category),
                         detail=f"request text matches {category.value} pattern",
                         evidence=m.group(0),
                     ))
@@ -266,7 +286,7 @@ class ThreatDetector:
                 if total + len(raw) > 200000:
                     truncated = True
                     raw = raw[:200000 - total]
-                text = raw.decode("utf-8", errors="replace")
+                text = decode_threat_bytes(raw)
                 parts.append(text)
                 total += len(text)
             elif type(value) in (dict, list, tuple, set, frozenset):
@@ -295,8 +315,17 @@ class ThreatDetector:
                 for child in children:
                     stack.append((child, depth + 1))
             elif type(value) in (int, float, bool) or value is None:
-                parts.append(str(value))
-                total += len(parts[-1])
+                if type(value) is int and value.bit_length() > 4096:
+                    # str() of a giant int crashes the scanner
+                    # (int-max-str-digits); unjudgeable, fail closed.
+                    truncated = True
+                    continue
+                text = str(value)
+                if total + len(text) > 200000:
+                    truncated = True
+                    continue
+                parts.append(text)
+                total += len(text)
             else:
                 # Unjudgeable shape (subclass/object): its payload,
                 # if any, was not scanned.
@@ -321,8 +350,8 @@ class ThreatDetector:
                             or (grant_present and granted is None)):
             return ThreatFinding(
                 category=ThreatCategory.PRIVILEGE_ESCALATION,
-                severity=_CATEGORY_SEVERITY[
-                    ThreatCategory.PRIVILEGE_ESCALATION],
+                severity=_severity_of(
+                    ThreatCategory.PRIVILEGE_ESCALATION),
                 detail="requested/granted scope is not a valid L0-L7 tier",
                 evidence="scope_shape_invalid",
             )
@@ -349,7 +378,7 @@ class ThreatDetector:
             return None
         return ThreatFinding(
             category=ThreatCategory.UNAUTHORIZED_DELEGATION,
-            severity=_CATEGORY_SEVERITY[ThreatCategory.UNAUTHORIZED_DELEGATION],
+            severity=_severity_of(ThreatCategory.UNAUTHORIZED_DELEGATION),
             detail="delegation requested without explicit authorization",
             evidence="delegate_target=" + gov_key_or_empty(target),
         )
@@ -379,6 +408,10 @@ class SecurityChain:
         self.audit: List[Dict[str, Any]] = []
 
     def _record(self, entry: Dict[str, Any]) -> None:
+        if type(self.audit) is not list:
+            # Tampered audit container must not crash evaluate
+            # (threat-check-c); rebuild the trail.
+            self.audit = []
         self.audit.append(entry)
         if len(self.audit) > 1000:
             del self.audit[:len(self.audit) - 1000]
@@ -435,7 +468,13 @@ class SecurityChain:
                         and type(finding.evidence) is str
                         and len(finding.evidence) <= 500
                         and not secret_shaped_text(finding.evidence)):
-                    findings.append(finding)
+                    # Severity re-judged from the category template:
+                    # a downgraded finding must not slip the block.
+                    findings.append(ThreatFinding(
+                        category=finding.category,
+                        severity=_severity_of(finding.category),
+                        detail=finding.detail,
+                        evidence=finding.evidence))
                 else:
                     findings.append(ThreatFinding(
                         category=ThreatCategory.POLICY_BYPASS,
@@ -447,7 +486,7 @@ class SecurityChain:
         else:
             findings = [ThreatFinding(
                 category=ThreatCategory.POLICY_BYPASS,
-                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                severity=_severity_of(ThreatCategory.POLICY_BYPASS),
                 detail="unjudgeable detector output",
                 evidence="findings_shape_invalid",
             )]
@@ -460,20 +499,20 @@ class SecurityChain:
         })
 
         # Step 2: block (any HIGH/CRITICAL finding)
-        if any(f.severity in _BLOCKING_SEVERITIES for f in findings):
+        if any(f.severity.value in ("high", "critical") for f in findings):
             self._record({
                 "step": "block",
                 "outcome": "blocked",
                 "reason": "high-severity threat detected",
                 "categories": [f.category.value for f in findings
-                               if f.severity in _BLOCKING_SEVERITIES],
+                               if f.severity.value in ("high", "critical")],
                 "principal_id": principal_id,
                 "timestamp": datetime.now(timezone.utc),
             })
             return {
                 "status": "blocked",
                 "findings": findings,
-                "audit": list(self.audit),
+                "audit": list(self.audit[-1000:]) if type(self.audit) is list else [],
                 "decision": None,
             }
 
@@ -516,7 +555,7 @@ class SecurityChain:
         return {
             "status": status,
             "findings": findings,
-            "audit": list(self.audit),
+            "audit": list(self.audit[-1000:]) if type(self.audit) is list else [],
             "decision": decision,
         }
 
@@ -534,10 +573,17 @@ class EmergencyControl:
         self._activated_at: Optional[datetime] = None
         self._lock = threading.RLock()
 
+    def _judged_lock(self):
+        # A tampered lock must not crash the kill-switch
+        # (threat-check-c); rebuild it, state judged separately.
+        if type(self._lock) is not type(threading.RLock()):
+            self._lock = threading.RLock()
+        return self._lock
+
     @observe("emergency_control.activate")
     def activate(self, reason: str = "") -> Dict[str, Any]:
         cleaned = gov_actor_or_empty(reason, max_len=500)
-        with self._lock:
+        with self._judged_lock():
             self._active = True
             self._reason = cleaned or None
             self._activated_at = datetime.now(timezone.utc)
@@ -548,20 +594,23 @@ class EmergencyControl:
             }
 
     def deactivate(self) -> Dict[str, Any]:
-        with self._lock:
+        with self._judged_lock():
             self._active = False
             self._reason = None
             self._activated_at = None
             return {"active": False}
 
     def is_active(self) -> bool:
+        if type(self._lock) is not type(threading.RLock()):
+            # Tampered lock: fail closed until deactivate rebuilds.
+            return True
         with self._lock:
             # Tampered non-bool state reads active: only an exact
             # False (deactivate) opens the switch (threat-check-b).
             return self._active is not False
 
     def reason(self) -> Optional[str]:
-        with self._lock:
+        with self._judged_lock():
             return gov_actor_or_empty(self._reason, max_len=500) or None
 
     def guard(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -570,6 +619,12 @@ class EmergencyControl:
         Returns the callable's result on success, or a blocked signal dict
         ``{"blocked": True, "reason": ...}`` when the switch is engaged.
         """
+        if type(self._lock) is not type(threading.RLock()):
+            return {
+                "blocked": True,
+                "reason": gov_actor_or_empty(self._reason, max_len=500)
+                or "emergency control active",
+            }
         with self._lock:
             if self._active is not False or not callable(fn):
                 return {
