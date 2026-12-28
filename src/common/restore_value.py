@@ -49,7 +49,33 @@ _COLLECTIONS = frozenset({"auto", "pre-restore"})
 
 def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # restore-check-f: a secret split by a separator/space/dot
+    # (``sk-|<token>``, ``s.k.-<token>``) rode ids, paths and
+    # drill messages past the exact scan; compacted judgement
+    # delegates to the same secret authority.
+    compact = "".join(
+        ch for ch in text if ch not in " \t|._/")
+    if compact != text and secret_shaped_text(compact):
+        return True
+    # Adjacent-token windows: ``/tmp/sk-|<token>`` compacts to a
+    # prefixed spelling the exact scan misses; joining neighbouring
+    # separator-split tokens restores the secret shape.
+    import re
+    tokens = [t for t in re.split(r"[\s|/.:_]+", text) if t][:64]
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            if len(joined) > 512:
+                break
+            if secret_shaped_text(joined):
+                return True
+    return False
+
+
+_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 
 
 def _invisible(text: str, *, allow_vs: bool = False) -> bool:
@@ -63,6 +89,8 @@ def _invisible(text: str, *, allow_vs: bool = False) -> bool:
             return True
         if not allow_vs and (0xFE00 <= code <= 0xFE0F
                              or 0xE0100 <= code <= 0xE01EF):
+            return True
+        if ch in _FILLERS:
             return True
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
             return True
@@ -83,13 +111,48 @@ def _has_visible(text: str) -> bool:
         for ch in text)
 
 
+def _identity(text: str) -> str:
+    """One identity spelling: NFKC, Zs folded, runs collapsed."""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", text))
+    return " ".join(folded.split())
+
+
 def _label(value: Any, cap: int = 256) -> Optional[str]:
-    """Exact bounded identity text: canonical, visible, no secret."""
-    if type(value) is not str or len(value) > cap + 1024:
+    """Exact bounded identity text: canonical, visible, no secret.
+
+    restore-check-f: a fullwidth/NBSP/multi-space spelling was a
+    second identity beside the canonical one, a mixed homoglyph
+    or invisible-filler spelling rode as a shadow id, pure
+    punctuation and reserved spellings (``role:`` /
+    ``global_legacy``) named restore targets, and a legit name
+    padded past cap+1024 was refused by raw length alone.
+    Shadow judgement delegates to principal_names, the one
+    shadow-fold authority; pure non-Latin names keep.
+    """
+    if type(value) is not str or len(value) > 8192 \
+            or _invisible(value):
         return None
-    text = _canonical(value.strip())
+    text = _identity(value)
     if not text or len(text) > cap or not _has_visible(text) \
             or _invisible(text) or _secret_shaped(text):
+        return None
+    if text != "*" and not any(
+            ch.isalnum() or unicodedata.category(ch).startswith("S")
+            for ch in text):
+        return None
+    from src.common.principal_names import shadow_fold_text
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed.startswith(("role:", "principal:", "human:")) \
+            or squashed in ("global_legacy", "__unassigned__"):
+        return None
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("‌", "‍")).casefold()
+    if shadow_fold_text(text) != demarked and any(
+            ch.isascii() and ch.isalpha() for ch in text):
         return None
     return text
 
@@ -100,7 +163,7 @@ def _display(value: Any, cap: int = 4096) -> Optional[str]:
     Emoji variation selectors and ZWJ/ZWNJ stay legal; newlines
     and tabs stay legal in messages.
     """
-    if type(value) is not str or len(value) > cap + 1024:
+    if type(value) is not str or len(value) > 8192:
         return None
     text = _canonical(value.strip())
     if not text or len(text) > cap or _secret_shaped(text):
@@ -219,7 +282,10 @@ def judged_dry_run(value: Any) -> bool:
 
 
 def judged_collection(value: Any) -> Optional[str]:
-    return value if type(value) is str and value in _COLLECTIONS else None
+    # restore-check-f: a fullwidth spelling is the same
+    # collection, a filler spelling is no collection at all.
+    label = _label(value, 64)
+    return label if label in _COLLECTIONS else None
 
 
 def clean_drill_record(outcome: Any, *, at: str) -> dict:
@@ -269,26 +335,37 @@ DRILL_BACKUP_FILES_CAP = 10000
 DRILL_DATABASES_CAP = 32
 
 
-def _evidence_plain(value: Any, depth: int = 0) -> bool:
+def _evidence_plain(value: Any, depth: int = 0,
+                    budget: Optional[list] = None) -> bool:
     """Bounded plain evidence extra: no secret/invisible riding.
 
     drill-check-c: extra fields beside checks/ok were ignored
     whole, so a secret detail/token rode a passing evidence
     file; unknown fields stay legal only as judged plain data.
+    restore-check-f: a shared DAG expanded unbounded past the
+    depth cap (100-wide shared lists hung the judgement), and
+    -0.0 rode as a non-canonical ratio; a node budget bounds
+    the whole walk.
     """
+    if budget is None:
+        budget = [10000]
+    budget[0] -= 1
+    if budget[0] < 0:
+        return False
     if value is None or type(value) is bool:
         return True
     if type(value) is int:
         return abs(value) <= 2**63 - 1
     if type(value) is float:
-        return math.isfinite(value) and abs(value) <= 1e15
+        return math.isfinite(value) and abs(value) <= 1e15 \
+            and not (value == 0 and math.copysign(1.0, value) < 0)
     if type(value) is str:
         return _display(value) is not None
     if depth >= 4:
         return False
     if type(value) is list:
         return len(value) <= 100 and all(
-            _evidence_plain(item, depth + 1) for item in value)
+            _evidence_plain(item, depth + 1, budget) for item in value)
     if type(value) is dict:
         if len(value) > 100:
             return False
@@ -298,7 +375,7 @@ def _evidence_plain(value: Any, depth: int = 0) -> bool:
             if label is None or label in seen:
                 return False
             seen.add(label)
-            if not _evidence_plain(item, depth + 1):
+            if not _evidence_plain(item, depth + 1, budget):
                 return False
         return True
     return False
@@ -322,14 +399,31 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         seen.add(label)
         if type(check) is not dict or check.get("ok") is not True:
             return False
+        # restore-check-f: a shadow ``ok``/extra key beside the
+        # judged one is a second spelling of the same field.
+        check_keys = set()
+        for key in check:
+            key_label = _label(key)
+            if key_label is None or key_label in check_keys:
+                return False
+            check_keys.add(key_label)
         if not _evidence_plain(
                 {k: v for k, v in check.items() if k != "ok"}):
             return False
+    top_keys = set()
     for key, value in payload.items():
+        key_label = _label(key)
+        if key_label is None or key_label in top_keys:
+            return False
+        top_keys.add(key_label)
+        # A shadow spelling of a known field (fullwidth ``at``)
+        # hid a fake stamp from the stamp judgement.
+        if key_label in ("checks", "at", "checked_at",
+                         "finished_at", "started_at") \
+                and key != key_label:
+            return False
         if key == "checks":
             continue
-        if _label(key) is None:
-            return False
         if key in ("at", "checked_at", "finished_at", "started_at"):
             stamp = _parse_stamp(value)
             now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -413,7 +507,9 @@ def judged_drill_history(value: Any) -> list:
         return []
     out = []
     seen = set()
-    start = max(0, len(value) - 1000)
+    # restore-check-f: 1000 garbage tail rows hid the real
+    # ledger; scan a bounded 100k window past the garbage.
+    start = max(0, len(value) - 100000)
     for index in range(start, len(value)):
         row = value[index]
         if type(row) is not dict:
@@ -492,9 +588,21 @@ def clean_trash_record(record: Any) -> Optional[dict]:
         return _label(dict.get(record, key)) or ""
 
     deleted_at = dict.get(record, "deleted_at")
-    if type(deleted_at) not in (int, float) \
-            or not math.isfinite(deleted_at) or deleted_at < 0 \
-            or deleted_at > datetime.now(timezone.utc).timestamp() + 300:
+    # restore-check-f: a giant int crashed math.isfinite
+    # (OverflowError) and -0.0 rode non-canonical; bound first.
+    if type(deleted_at) is int:
+        if not 0 <= deleted_at <= 4102444800:
+            deleted_at = None
+    elif type(deleted_at) is float:
+        if not math.isfinite(deleted_at) or deleted_at < 0 \
+                or deleted_at > 4102444800:
+            deleted_at = None
+        elif deleted_at == 0:
+            deleted_at = 0.0
+    else:
+        deleted_at = None
+    if deleted_at is not None and deleted_at > \
+            datetime.now(timezone.utc).timestamp() + 300:
         deleted_at = None
     stored_name = _path_text(dict.get(record, "stored_name")) or ""
     if stored_name and ("/" in stored_name or "\\" in stored_name
@@ -548,7 +656,9 @@ def _judged_machine_bound(marker: Any) -> bool:
         seen = set()
         for name in names:
             judged = _label(name, 128)
-            if judged is None or judged in seen \
+            # restore-check-f: a fullwidth env name is not the
+            # producer's ASCII name the caller will look up.
+            if judged is None or judged != name or judged in seen \
                     or not all(c.isalnum() or c == "_" for c in judged):
                 return False
             seen.add(judged)
@@ -564,6 +674,20 @@ def _judged_archive_entry(entry: Any) -> bool:
     """
     if type(entry) is not dict:
         return False
+    # restore-check-f: a shadow spelling of a known entry field
+    # (fullwidth ``content``) is a second field beside the
+    # judged one; canonical duplicate keys refuse whole.
+    entry_keys = set()
+    for key in entry:
+        key_label = _label(key)
+        if key_label is None or key_label in entry_keys:
+            return False
+        entry_keys.add(key_label)
+        if key_label in ("deleted", "from_parent", "sqlite",
+                         "machine_bound", "path", "encoding",
+                         "size_bytes", "sha256", "content",
+                         "content_b64") and key != key_label:
+            return False
     for flag in _ARCHIVE_FLAGS:
         if flag in entry and not _exact_bool(entry[flag]):
             return False
@@ -572,7 +696,9 @@ def _judged_archive_entry(entry: Any) -> bool:
         return False
     if "path" in entry and _path_text(entry["path"]) is None:
         return False
-    if "encoding" in entry and _label(entry["encoding"], 64) is None:
+    if "encoding" in entry and (
+            _label(entry["encoding"], 64) is None
+            or _label(entry["encoding"], 64) != entry["encoding"]):
         return False
     if entry.get("deleted") is True or entry.get("from_parent") is True:
         return True
@@ -646,7 +772,7 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
             for rel_path, file_info in files.items():
                 if _path_text(rel_path) is None:
                     return None
-                canonical = _canonical(rel_path.strip()).casefold()
+                canonical = _identity(rel_path).casefold()
                 if canonical in seen_rel:
                     return None
                 seen_rel.add(canonical)
@@ -768,14 +894,28 @@ def judged_stage_plan(value: Any) -> Optional[list]:
 
 def judged_rollback_shapes(created_files: Any, created_dirs: Any,
                            existed: Any) -> tuple:
-    """回滚清单清洗：只留真 Path/真文本键，垃圾丢弃不崩不删。"""
-    files = [p for p in created_files
-             if judged_concrete_path(p) is not None] \
-        if type(created_files) is list else []
-    dirs = [p for p in created_dirs
-            if judged_concrete_path(p) is not None] \
-        if type(created_dirs) is list else []
-    keys = {k for k in islice(existed, _MAX_COMMIT_PAIRS)
-            if type(k) is str and len(k) <= 4096} \
-        if type(existed) is set else set()
-    return files[:_MAX_COMMIT_PAIRS], dirs[:_MAX_COMMIT_PAIRS], keys
+    """回滚清单清洗：只留真 Path/真文本键，垃圾丢弃不崩不删。
+
+    restore-check-f: the scan was unbounded over garbage and a
+    garbage prefix hid real created paths; scan a bounded 1M
+    window, keep at most the commit-pair cap of real paths.
+    """
+    def _paths(value: Any) -> list:
+        if type(value) is not list:
+            return []
+        out = []
+        for item in islice(value, 1_000_000):
+            if judged_concrete_path(item) is not None:
+                out.append(item)
+                if len(out) >= _MAX_COMMIT_PAIRS:
+                    break
+        return out
+
+    keys = set()
+    if type(existed) is set:
+        for key in islice(existed, 1_000_000):
+            if type(key) is str and len(key) <= 4096:
+                keys.add(key)
+                if len(keys) >= _MAX_COMMIT_PAIRS:
+                    break
+    return _paths(created_files), _paths(created_dirs), keys

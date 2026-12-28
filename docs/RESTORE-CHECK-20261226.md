@@ -62,3 +62,25 @@ download_value，无第二判定）。
   生产者 {"file"}/{"env"} 形状、相对路径 Windows 别名/保留名
   段校验期拒绝；回滚 existed 扫描封顶 100000。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+
+续批 f（restore-check-f 20261227）：恢复残留影子/隐形/一致性
+形状，判定仍归唯一权威 restore_value（影子折叠委托
+principal_names.shadow_fold_text、secret 形委托 session_value）。
+- 影子身份：全角/NBSP/多空格拼写此前是第二个源/id/集合，现
+  NFKC 一身份去重、集合影子词读真值；混排同形（西里尔 а+Latin）
+  与盲文空白/Hangul 填充后缀拒绝，纯非拉丁名/café/★/中文保留；
+  2000 空格填充的合法名不再被原始长度误杀（有界 8192）。
+- 保留/无实质：role:/principal:/human:（含全角影子）、
+  global_legacy/__unassigned__、纯标点此前照作 id/源/space，
+  现拒绝；归档 encoding 纯标点/全角、machine_bound 全角 env
+  名拒绝（生产者拼写为准）。
+- 分隔拆分 secret：sk-|<token>/s.k.-<token>/sk_-<token> 此前
+  绕 exact 扫描进源/路径/演练消息，现 compact+相邻 token 窗口
+  同判，docs/guide 良性保留。
+- 一致性/无界：回收站巨 int deleted_at 崩 OverflowError、-0.0
+  非规范，现界先判归一；证据共享 DAG 无界展开挂死、影子
+  at/ok/extra 键藏假戳与第二字段、-0.0 ratio，现节点预算+
+  影子键整份拒绝；演练台账 1000 垃圾尾行遮住真行、回滚垃圾
+  前缀遮住真路径且扫描无界，现 有界扫描越过垃圾。
+未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
