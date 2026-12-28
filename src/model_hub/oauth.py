@@ -31,10 +31,11 @@ from urllib.parse import urlencode
 # PKCE S256 计算唯一权威在 src/common/pkce（Authlib rfc7636 委托，
 # 全球扩展第十三批分片 B 真替换手写 sha256+base64url）；此处只
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
+from src.common.atomic_value import strict_json_loads
 from src.common.duration_value import bounded_duration
 from src.common.hub_value import (
     bundle_or_none, clock_or_none,
-    hub_label_or_none, scopes_or_none, token_or_none,
+    token_or_none,
 )
 from src.common.oauth_value import (
     MAX_CODE, MAX_EXPIRES_AHEAD, MAX_NAME, MAX_STATE,
@@ -43,7 +44,8 @@ from src.common.oauth_value import (
     discovery_scopes_cleaned, error_code_or_default,
     error_message_or_default, extra_params_judged,
     oauth_label_or_none, opaque_or_none, scopes_judged,
-    secret_name_or_none, secret_ref_or_none, status_or_none,
+    endpoint_text_or_none, secret_name_or_none, secret_ref_or_none,
+    status_or_none,
     timeout_or_none, token_payload_judged,
 )
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
@@ -102,10 +104,9 @@ class HttpResponse:
         # error messages; unknown status reads 0 (not success).
         judged = status_or_none(self.status_code)
         self.status_code = judged if judged is not None else 0
-        if not isinstance(self.text, str):
-            self.text = ""
-        elif len(self.text) > 2000:
-            self.text = self.text[:2000]
+        # oauth-check-c: exact text only; an evil str slice hook
+        # must never manufacture the retained body.
+        self.text = self.text[:2000] if type(self.text) is str else ""
 
 
 class OAuthTransportError(RuntimeError):
@@ -182,11 +183,11 @@ def default_transport(
             raise TransportTimeout("请求上游服务超时。") from None
         except httpx.HTTPError:
             raise OAuthTransportError("无法连接上游服务。") from None
-        try:
-            payload = resp.json()
-        except ValueError:
-            payload = None
-        return HttpResponse(resp.status_code, payload, resp.text[:2000])
+        # oauth-check-c: duplicate-key/NaN upstream JSON never
+        # swaps the token payload (strict sole authority).
+        ok, payload = strict_json_loads(resp.text[:1_000_000])
+        return HttpResponse(resp.status_code, payload if ok else None,
+                            resp.text[:2000])
 
     import urllib.error
     import urllib.request
@@ -219,9 +220,8 @@ def default_transport(
     except (urllib.error.URLError, OSError):
         raise OAuthTransportError("无法连接上游服务。") from None
     text = raw.decode("utf-8", "replace")
-    try:
-        payload = json.loads(text) if text else None
-    except ValueError:
+    ok, payload = strict_json_loads(text) if text else (False, None)
+    if not ok:
         payload = None
     return HttpResponse(status, payload, text[:2000])
 
@@ -439,8 +439,10 @@ def is_loopback_url(url: str) -> bool:
     模型服务）可走 http 且豁免 SSRF 地址层；私网 LAN/元数据地址
     不在此列，仍一律拦截。
     """
+    if type(url) is not str:
+        return False
     try:
-        host = parse_absolute_url(url or "").host
+        host = parse_absolute_url(url).host
     except UrlParseError:
         return False
     return host in _LOOPBACK_HOSTS
@@ -459,12 +461,17 @@ class CustomOAuthConfig:
     extra_authorize_params: Dict[str, str] = field(default_factory=dict)
 
 
-def _validate_endpoint(url: str, label: str, *, allow_http_loopback: bool) -> None:
+def _validate_endpoint(url: str, label: str, *,
+                       allow_http_loopback: bool) -> str:
     # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
     # 第二十批分片 A）：坏端口/空格主机/控制字符在此 fail-closed，
     # 旧面从不访问 .port、坏端口照收。策略与文案不变。
+    judged_url = endpoint_text_or_none(url)
+    if judged_url is None:
+        raise OAuthError(
+            "invalid_config", f"{label} 必须是完整的 https URL。")
     try:
-        parsed = parse_absolute_url(url or "", allowed_schemes=("https", "http"))
+        parsed = parse_absolute_url(judged_url, allowed_schemes=("https", "http"))
     except UrlParseError:
         raise OAuthError(
             "invalid_config", f"{label} 必须是完整的 https URL。"
@@ -480,6 +487,7 @@ def _validate_endpoint(url: str, label: str, *, allow_http_loopback: bool) -> No
             "invalid_config",
             f"{label} 必须使用 https（仅本机回调允许 http://127.0.0.1）。",
         )
+    return judged_url
 
 
 def validate_custom_oauth_config(config: CustomOAuthConfig) -> CustomOAuthConfig:
@@ -490,45 +498,52 @@ def validate_custom_oauth_config(config: CustomOAuthConfig) -> CustomOAuthConfig
     """
     # oauth-check: direct-construct shapes judged by the sole
     # authority; containers refuse instead of crashing/repr.
-    name = oauth_label_or_none(config.name, MAX_NAME)
+    # oauth-check-c: read the instance dict (evil subclass
+    # property hooks never run) and return a fresh exact config.
+    fields = getattr(config, "__dict__", None)
+    if type(fields) is not dict:
+        raise OAuthError("invalid_config", "自定义 OAuth 配置形状不合法。")
+    name = oauth_label_or_none(fields.get("name"), MAX_NAME)
     if name is None:
         raise OAuthError("invalid_config", "自定义 OAuth 必须填写名称（≤80 字）。")
-    client_id = client_id_or_none(config.client_id)
+    client_id = client_id_or_none(fields.get("client_id"))
     if client_id is None:
         raise OAuthError(
             "invalid_config",
             "自定义 OAuth 必须填写 client_id（不含空白/控制字符）。")
-    _validate_endpoint(config.authorization_url, "authorization_url", allow_http_loopback=True)
-    _validate_endpoint(config.token_url, "token_url", allow_http_loopback=True)
-    _validate_endpoint(config.redirect_uri, "redirect_uri", allow_http_loopback=True)
-    scopes = scopes_judged(config.scopes)
+    authorization_url = _validate_endpoint(
+        fields.get("authorization_url"), "authorization_url",
+        allow_http_loopback=True)
+    token_url = _validate_endpoint(
+        fields.get("token_url"), "token_url", allow_http_loopback=True)
+    redirect_uri = _validate_endpoint(
+        fields.get("redirect_uri"), "redirect_uri",
+        allow_http_loopback=True)
+    scopes = scopes_judged(fields.get("scopes"))
     if scopes is None:
         raise OAuthError(
             "invalid_config",
             "自定义 OAuth 需要 1–32 个不重复的合法 scope（列表）。")
-    extra = extra_params_judged(config.extra_authorize_params)
+    extra = extra_params_judged(fields.get("extra_authorize_params"))
     if extra is None:
         raise OAuthError(
             "invalid_config",
             "extra_authorize_params 不合法或覆盖了保留参数"
             "（state/PKCE 等绝不许覆盖）。")
     secret_ref = None
-    if config.client_secret_ref is not None:
-        secret_ref = secret_ref_or_none(config.client_secret_ref)
+    if fields.get("client_secret_ref") is not None:
+        secret_ref = secret_ref_or_none(fields.get("client_secret_ref"))
         if secret_ref is None:
             raise OAuthError(
                 "invalid_config",
                 "client_secret_ref 必须是 SecretStore 中的键名（不含空白），"
                 "不能直接填写 client_secret 明文。",
             )
-    # Judged copies: caller containers cannot mutate the
-    # validated config afterwards.
-    config.name = name
-    config.client_id = client_id
-    config.scopes = scopes
-    config.extra_authorize_params = extra
-    config.client_secret_ref = secret_ref
-    return config
+    return CustomOAuthConfig(
+        name=name, authorization_url=authorization_url,
+        token_url=token_url, client_id=client_id, scopes=scopes,
+        redirect_uri=redirect_uri, client_secret_ref=secret_ref,
+        extra_authorize_params=extra)
 
 
 def _config_from_preset(
@@ -536,7 +551,7 @@ def _config_from_preset(
 ) -> CustomOAuthConfig:
     if not preset.supported:
         raise OAuthUnsupportedError(preset)
-    if not isinstance(client_id, str) or not client_id.strip():
+    if type(client_id) is not str or not client_id.strip():
         raise OAuthError(
             "client_id_required",
             f"{preset.display_name} 官方授权需要你自己注册应用的 client_id，"
@@ -570,14 +585,18 @@ def resolve_oauth_config(
             "invalid_config", "订阅预设与自定义 OAuth 配置只能选一种。")
     if custom is not None:
         validated = validate_custom_oauth_config(custom)
-        if client_id and client_id != validated.client_id:
+        if client_id and (type(client_id) is not str
+                          or client_id != validated.client_id):
             raise OAuthError(
                 "invalid_config", "client_id 与自定义 OAuth 配置不一致。")
-        if redirect_uri and redirect_uri != validated.redirect_uri:
+        if redirect_uri and (type(redirect_uri) is not str
+                             or redirect_uri != validated.redirect_uri):
             raise OAuthError(
                 "invalid_config", "redirect_uri 与自定义 OAuth 配置不一致。")
         return validated
     if preset_id:
+        if type(preset_id) is not str or type(redirect_uri) is not str:
+            raise OAuthError("invalid_config", "订阅预设配置形状不合法。")
         return _config_from_preset(
             get_subscription_preset(preset_id),
             client_id=client_id,
@@ -588,26 +607,46 @@ def resolve_oauth_config(
 
 def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAuthConfig]:
     """API/落库的 custom dict → CustomOAuthConfig（不丢 secret_ref/extra）。"""
-    if not raw:
+    if raw is None:
         return None
     # hub-check: containers never str()-ify into endpoints/ids.
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         raise OAuthError("invalid_config", "自定义 OAuth 配置形状不合法。")
+    if not raw:
+        return None
     fields = {}
     for key, high in (("name", 200), ("authorization_url", 2000),
                       ("token_url", 2000), ("client_id", 512),
                       ("redirect_uri", 2000)):
         value = raw.get(key)
-        judged = hub_label_or_none(value, high)
+        # oauth-check-c: secret-shaped identity/endpoint fields
+        # refuse at dict entry, not only at later validate.
+        if type(value) is str and value:
+            if key in ("authorization_url", "token_url", "redirect_uri"):
+                judged = endpoint_text_or_none(value)
+            elif key == "client_id":
+                judged = client_id_or_none(value)
+            else:
+                judged = oauth_label_or_none(value, high)
+        else:
+            judged = None
         if value is not None and value != "" and judged is None:
             raise OAuthError(
                 "invalid_config", f"自定义 OAuth {key} 形状不合法。")
         fields[key] = judged or ""
-    scopes = scopes_or_none(raw.get("scopes"))
+    raw_scopes = raw.get("scopes")
+    if raw_scopes is None:
+        scopes = []
+    elif type(raw_scopes) is str:
+        scopes = scopes_judged([raw_scopes])
+    else:
+        scopes = scopes_judged(raw_scopes)
     if scopes is None:
         raise OAuthError("invalid_config", "自定义 OAuth scopes 形状不合法。")
     secret_ref = raw.get("client_secret_ref")
-    if secret_ref is not None and hub_label_or_none(secret_ref, 256) is None:
+    if secret_ref is not None and (
+            type(secret_ref) is not str
+            or secret_ref_or_none(secret_ref) is None):
         raise OAuthError(
             "invalid_config", "client_secret_ref 形状不合法。")
     return CustomOAuthConfig(
@@ -636,12 +675,21 @@ def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthCon
     落库形状与 callback 写入一致：{preset_id, custom, client_id,
     redirect_uri}。缺失/损坏时诚实抛 invalid_config，不猜端点。
     """
-    stored = oauth_config or {}
-    if not isinstance(stored, dict):
+    stored = {} if oauth_config is None else oauth_config
+    if type(stored) is not dict:
         raise OAuthError("invalid_config", "落库 OAuth 配置形状不合法。")
-    preset_id = hub_label_or_none(stored.get("preset_id"), 100)
-    client_id = hub_label_or_none(stored.get("client_id"), 512)
-    redirect_uri = hub_label_or_none(stored.get("redirect_uri"), 2000)
+    def _stored_label(key: str, high: int):
+        raw = stored.get(key)
+        if type(raw) is not str or not raw:
+            return None
+        if key == "client_id":
+            return client_id_or_none(raw)
+        if key == "redirect_uri":
+            return endpoint_text_or_none(raw)
+        return oauth_label_or_none(raw, high)
+    preset_id = _stored_label("preset_id", 100)
+    client_id = _stored_label("client_id", 512)
+    redirect_uri = _stored_label("redirect_uri", 2000)
     if (stored.get("preset_id") and preset_id is None) or (
             stored.get("client_id") and client_id is None) or (
             stored.get("redirect_uri") and redirect_uri is None):
@@ -657,6 +705,18 @@ def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthCon
 # ---------------------------------------------------------------------------
 # OIDC discovery（自定义 OIDC 校验）
 # ---------------------------------------------------------------------------
+
+
+def _resp_fields(resp: Any):
+    """Transport response fields without property hooks."""
+    fields = getattr(resp, "__dict__", None)
+    if type(fields) is dict and "status_code" in fields:
+        return status_or_none(fields.get("status_code")), fields.get("json_data")
+    try:
+        return status_or_none(getattr(resp, "status_code", None)), \
+            getattr(resp, "json_data", None)
+    except Exception:
+        return None, None
 
 
 def discover_oidc_config(
@@ -677,7 +737,7 @@ def discover_oidc_config(
     judged_timeout = timeout_or_none(timeout)
     if judged_timeout is None:
         raise OAuthError("invalid_config", "请求超时参数不合法。")
-    if not isinstance(issuer_url, str):
+    if type(issuer_url) is not str:
         raise OAuthError("invalid_config", "issuer_url 必须是完整的 https URL。")
     issuer = issuer_url.strip().rstrip("/")
     _validate_endpoint(issuer, "issuer_url", allow_http_loopback=True)
@@ -709,9 +769,8 @@ def discover_oidc_config(
     # oauth-check: transport/doc shapes judged; containers never
     # str()-ify into endpoints, bare-string declarations never
     # silently skip the code-flow / PKCE checks.
-    status = status_or_none(getattr(resp, "status_code", None))
-    doc = resp.json_data if isinstance(
-        getattr(resp, "json_data", None), dict) else None
+    status, raw_doc = _resp_fields(resp)
+    doc = raw_doc if type(raw_doc) is dict else None
     if status != 200 or doc is None:
         raise OAuthError(
             "oidc_discovery_failed",
@@ -720,7 +779,7 @@ def discover_oidc_config(
         )
     doc_issuer_raw = doc.get("issuer")
     doc_issuer = doc_issuer_raw.rstrip("/") \
-        if isinstance(doc_issuer_raw, str) else ""
+        if type(doc_issuer_raw) is str else ""
     if doc_issuer != issuer:
         raise OAuthError(
             "oidc_issuer_mismatch",
@@ -728,12 +787,11 @@ def discover_oidc_config(
         )
     authorization_url = doc.get("authorization_endpoint")
     token_url = doc.get("token_endpoint")
-    _validate_endpoint(
-        authorization_url if isinstance(authorization_url, str) else "",
-        "authorization_endpoint", allow_http_loopback=True)
-    _validate_endpoint(
-        token_url if isinstance(token_url, str) else "",
-        "token_endpoint", allow_http_loopback=True)
+    authorization_url = _validate_endpoint(
+        authorization_url, "authorization_endpoint",
+        allow_http_loopback=True)
+    token_url = _validate_endpoint(
+        token_url, "token_endpoint", allow_http_loopback=True)
     if "response_types_supported" in doc:
         response_types = declared_list_or_none(
             doc.get("response_types_supported"))
@@ -876,7 +934,8 @@ def _token_request(
                 "invalid_config", "client_secret 引用不可用。") from None
         if stored_secret:
             # oauth-check-b: a container secret never rides the form.
-            client_secret = token_or_none(stored_secret)
+            client_secret = token_or_none(stored_secret) \
+                if type(stored_secret) is str else None
             if client_secret is None:
                 raise OAuthError(
                     "invalid_config", "client_secret 引用不可用。")
@@ -900,15 +959,14 @@ def _token_request(
 
     # oauth-check: payload whitelist judged; a container
     # access_token is a failed exchange, never a credential.
-    status = status_or_none(getattr(resp, "status_code", None))
-    payload = resp.json_data if isinstance(
-        getattr(resp, "json_data", None), dict) else {}
+    status, raw_payload = _resp_fields(resp)
+    payload = raw_payload if type(raw_payload) is dict else {}
     judged = token_payload_judged(payload) if status == 200 else None
     if judged is None:
         upstream = payload.get("error")
         detail = (
             f"（上游错误码：{upstream}）"
-            if isinstance(upstream, str) and _SAFE_ERROR_CODE_RE.match(upstream)
+            if type(upstream) is str and _SAFE_ERROR_CODE_RE.match(upstream)
             else ""
         )
         raise OAuthError(
@@ -920,8 +978,9 @@ def _token_request(
     expires_in = _expires_in_seconds(payload.get("expires_in"))
     bundle = {
         "access_token": judged["access_token"],
-        "refresh_token": judged["refresh_token"]
-        or token_or_none(previous_refresh_token),
+        "refresh_token": judged["refresh_token"] or (
+            token_or_none(previous_refresh_token)
+            if type(previous_refresh_token) is str else None),
         "token_type": judged["token_type"] or "Bearer",
         "expires_in": expires_in,
         "obtained_at": obtained_at,
@@ -955,7 +1014,7 @@ def _expires_in_seconds(value: Any) -> Optional[int]:
     effectively-eternal expiry; unknown stays unknown (duration-sweep).
     String values stay unknown, preserving the prior contract.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     seconds = bounded_duration(value, low=1.0, high=10 * 365 * 86400.0)
     return int(seconds) if seconds is not None else None
@@ -1017,14 +1076,14 @@ def _scoped_get(secret_store: SecretStoreLike, secret_name: str,
         try:
             ownership = get_ownership(secret_name)
             raw_space = ownership.get("space_id") \
-                if isinstance(ownership, dict) else None
+                if type(ownership) is dict else None
         except Exception:  # noqa: BLE001 - 归属不可读即 fail-closed 按无 Space
             raw_space = None
         # oauth-check-b: container ownership never str()-rides
         # into the store query; garbage reads legacy "".
         eff = scope_id_or_none(raw_space) or ""
     elif eff != "":
-        judged_space = scope_id_or_none(eff)
+        judged_space = scope_id_or_none(eff) if type(eff) is str else None
         if judged_space is None:
             return None
         eff = judged_space
@@ -1056,12 +1115,12 @@ def refresh_token(
         raise OAuthError("invalid_config", "token 请求参数不合法。")
     secret_name = judged_name
     raw = bundle_raw_or_none(_scoped_get(secret_store, secret_name, space_id))
-    try:
-        bundle = json.loads(raw) if raw else {}
-    except ValueError:
+    ok, bundle = strict_json_loads(raw) if raw else (False, {})
+    if not ok:
         bundle = {}
-    stored_refresh = token_or_none(
-        bundle.get("refresh_token")) if isinstance(bundle, dict) else None
+    refresh_raw = bundle.get("refresh_token") if type(bundle) is dict else None
+    stored_refresh = token_or_none(refresh_raw) \
+        if type(refresh_raw) is str else None
     if not stored_refresh:
         raise OAuthError(
             "no_refresh_token", "该连接没有可用的 refresh_token，请重新走授权流程。"
@@ -1096,10 +1155,15 @@ def parse_token_bundle(raw: Optional[str]) -> Optional[Dict[str, Any]]:
     judged_raw = bundle_raw_or_none(raw)
     if judged_raw is None:
         return None
-    try:
-        bundle = json.loads(judged_raw)
-    except (ValueError, TypeError):
+    # oauth-check-c: duplicate keys never swap the stored token.
+    ok, bundle = strict_json_loads(judged_raw)
+    if not ok or type(bundle) is not dict:
         return None
+    if type(bundle.get("access_token")) is not str:
+        return None
+    if bundle.get("refresh_token") is not None \
+            and type(bundle.get("refresh_token")) is not str:
+        bundle = {**bundle, "refresh_token": None}
     # hub-check: container/whitespace tokens never become Bearer.
     return bundle_or_none(bundle)
 
@@ -1108,11 +1172,13 @@ def bundle_expired(
     bundle: Dict[str, Any], *, now: Optional[float] = None, skew_seconds: int = 60
 ) -> bool:
     """已知 expires_at 且已过（含提前量）才判过期；未知不编造。"""
-    if not isinstance(bundle, dict):
+    if type(bundle) is not dict:
         return True
     expires_at = bundle.get("expires_at")
-    if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
+    if expires_at is None:
         return False
+    if type(expires_at) not in (int, float):
+        return True  # tampered expiry fail-closed, never eternal
     if not math.isfinite(expires_at):
         return True  # NaN/inf 过期值按已过期，绝不永不过期
     judged_now = time.time() if now is None else clock_or_none(now)

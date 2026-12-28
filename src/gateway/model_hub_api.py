@@ -229,16 +229,19 @@ def _prune_pending(now: float) -> None:
     # a future created_at never extends the TTL.
     from src.common.oauth_value import pending_created_or_none
 
+    # oauth-check-c: evil-dict records drop whole (exact dict),
+    # never crash pruning; full record shape judged at callback.
     for state, rec in list(_pending_oauth.items()):
         created = pending_created_or_none(
-            rec.get("created_at") if isinstance(rec, dict) else None, now)
+            rec.get("created_at") if type(rec) is dict else None, now)
         if created is None or now - created > _PENDING_TTL_SECONDS:
             _pending_oauth.pop(state, None)
     while len(_pending_oauth) >= _PENDING_MAX:
         oldest = min(
             _pending_oauth,
             key=lambda s: pending_created_or_none(
-                _pending_oauth[s].get("created_at"), now) or now)
+                _pending_oauth[s].get("created_at")
+                if type(_pending_oauth[s]) is dict else None, now) or now)
         _pending_oauth.pop(oldest, None)
 
 
@@ -431,11 +434,10 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
     require_owner_admin(context)
     with _pending_lock:
         pending = _pending_oauth.pop(body.state, None)
-    from src.common.oauth_value import pending_created_or_none
+    from src.common.oauth_value import pending_record_or_none
 
-    created_at = pending_created_or_none(
-        pending.get("created_at") if isinstance(pending, dict) else None,
-        time.time())
+    pending = pending_record_or_none(pending, time.time())
+    created_at = pending["created_at"] if pending else None
     if pending is None or created_at is None:
         raise HTTPException(status_code=400, detail={"error": {
             "code": "invalid_state",
