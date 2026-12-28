@@ -181,3 +181,48 @@ phase4/fence gateway tests sparse-env `error_types` missing
 deletion. Stored bad rows not rewritten/deleted (Hughes
 approved deletion, backup+list+CI-green round). Unverified:
 CI terminal, full conftest, resident old tree, Windows.
+
+## residual f (metrics-check-f 20261227)
+
+Scope: metrics_value residual exact/secret/consistency shapes
+not judged by a-e/presentation-c; probe temp-only first, all hit.
+Judgement stays sole authority `src/common/metrics_value.py`.
+
+1. `metric_error_parts` secret/bidi name/message/reason rode
+   verbatim (presentation-check-b fixed only presentation), and a
+   garbage/secret/container `refused` rode as the message. Every
+   text face screened; garbage refused reads neutral bucket.
+2. `metric_value_verdict_or_none` garbage bounds crashed
+   (`low="x"`), NaN bounds silently widened, evil-float bound
+   hooks forged acceptance. Bounds judged exact finite (None
+   stays open, krippendorff shape preserved), low>high refused.
+3. `majority_verdict_or_none` garbage `label_count` crashed/
+   widened (bool/float/10**18); judged exact count <= 1000000;
+   empty confidence -0.0 normalized to 0.0.
+4. `prf_verdict_or_none` fabricated f1 accepted (p=r=0, f1=1).
+   Producer consistency: f1 <= (precision+recall)/2 (binary
+   harmonic and macro mean both satisfy), zero p/r forces f1=0.
+   Old d fixture synced to true shape (f1=1/3), assertion kept.
+5. `system_verdict_or_none` evil-subclass sample label ran
+   hash/eq hooks in set membership; rss_total `value_text`
+   non-canonical spellings float() accepts ("050", "5_0",
+   unicode digits, "-0") rode. Exact str label; canonical
+   producer form only (JS String(percent) or "100.0" clamp).
+6. Presentation verdict fabricated trend text accepted; core
+   emits exactly increasing/decreasing/stable (injected reads
+   null). Interval invariants: low=max(0,projected-half) never
+   negative/NaN, high never below finite projected, NaN/-inf
+   projected clamps low to 0 (2e-6 rounding slack). Old
+   presentation fixtures synced trend "up" -> "increasing".
+7. `rows_or_raise` returned live caller row aliases (refill
+   after judgement); rows are copies. `_presentation_decimal`
+   garbage `digits` crashed/widened; judged 1..15.
+
+Guard `tests/test_metrics_check_f_20261227.py` red 7 -> green 7;
+regression metrics 20261226/20261227/b/d/e + presentation
+a/b/c + f 46 passed (`--noconftest`, high load; CI terminal
+decides); ruff F,E9 clean; tests zero deletion (fixtures synced
+to producer-true shapes). Stored bad rows not rewritten/deleted
+(Hughes approved deletion, backup+list+CI-green round).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, real sidecar/accounts.

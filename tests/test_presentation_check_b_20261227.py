@@ -9,7 +9,7 @@ import pytest
 
 SECRET = "sk-" + "a" * 40
 BASE = {"error": None, "status": "ok", "sample": 5,
-        "trend": "up", "confidence": "0.5",
+        "trend": "increasing", "confidence": "0.5",
         "historical_avg": "1.5", "projected": ["2"],
         "interval": [{"step": 1, "projected": "2",
                       "low": "1", "high": "3"}],

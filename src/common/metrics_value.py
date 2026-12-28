@@ -201,7 +201,9 @@ def rows_or_raise(value: Any, name: str) -> list[dict]:
         raise ValueError(
             f"{label(name, default='rows', max_len=64)}"
             " must be a list of row dicts")
-    return [row for row in value if type(row) is dict]
+    # metrics-check-f: judged rows are copies, never a live
+    # alias the caller can refill after judgement.
+    return [dict(row) for row in value if type(row) is dict]
 
 
 def counter_or_zero(value: Any) -> int:
@@ -262,11 +264,28 @@ def judged_metric_params(value: Any) -> Optional[dict]:
 
 
 def metric_error_parts(error: Any, refused: str) -> dict:
+    # metrics-check-f: failure text judgement does not screen
+    # secret-shaped/bidi text (presentation-check-b fixed
+    # only the presentation face), and a garbage/secret/
+    # container refused rode verbatim. Screen every text
+    # face; garbage refused reads the neutral bucket.
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = refused
-    return parts
+    name = _presentation_text(parts.get("name"), cap=128)
+    message = _presentation_text(parts.get("message"))
+    reason = _presentation_text(parts.get("reason"), cap=128)
+    judged_refused = _presentation_text(refused, cap=256)
+    if not judged_refused or not judged_refused.strip():
+        judged_refused = "metrics core refused"
+    if not message or not message.strip() \
+            or message == "model failure core refused":
+        message = judged_refused
+    return {
+        "name": name if name and name.strip() else "Error",
+        "message": message,
+        "reason": reason if reason and reason.strip() else None,
+        "params": parts.get("params") or {},
+    }
 
 
 # -- presentation-check 20261227: forecast presentation --
@@ -370,6 +389,9 @@ def _presentation_decimal(value: Any,
     zeros stripped, no exponent/leading zeros, at most
     ``digits`` fraction places (confidence 4, rest 6)."""
     import re
+    # metrics-check-f: garbage digits crashed/widened.
+    if type(digits) is not int or not 1 <= digits <= 15:
+        return None
     if type(value) is not str or len(value) > 64:
         return None
     if value in ("nan", "inf", "-inf"):
@@ -476,8 +498,11 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
         return None
     trend = value.get("trend")
     if trend is not None:
-        trend = _presentation_text(trend, cap=128)
-        if trend is None or not trend.strip():
+        # metrics-check-f: the core emits exactly three trend
+        # labels (injected forecaster reads null); a fabricated
+        # or shadow-spelled trend is a fake presentation.
+        if type(trend) is not str or trend not in (
+                "increasing", "decreasing", "stable"):
             return None
     confidence_raw = value.get("confidence")
     confidence = (None if confidence_raw is None
@@ -530,6 +555,28 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
                 and not (math.isnan(listed)
                          and math.isnan(point_projected))):
             return None
+        # metrics-check-f: producer interval invariants --
+        # low = max(0, projected - half) is never negative
+        # or NaN; high = projected + half (half >= 0 or NaN)
+        # never sits below a finite projected; NaN/-inf
+        # projected clamps low to exactly 0. Rounding to
+        # 6 places allows 2e-6 slack.
+        if math.isnan(low) or low < 0:
+            return None
+        if point_projected is not None:
+            if math.isnan(point_projected) \
+                    or point_projected == float("-inf"):
+                if low != 0.0:
+                    return None
+            elif point_projected == float("inf"):
+                if low not in (0.0, float("inf")):
+                    return None
+            elif math.isfinite(point_projected):
+                if low > max(0.0, point_projected) + 2e-6:
+                    return None
+                if math.isfinite(high) \
+                        and high < point_projected - 2e-6:
+                    return None
         interval.append({"step": step,
                          "projected": point_projected,
                          "low": low, "high": high})
@@ -593,15 +640,26 @@ def _exact_number(value: Any) -> Optional[float]:
 def metric_value_verdict_or_none(
         value: Any, low: Optional[float],
         high: Optional[float]) -> Optional[float]:
-    """{value: finite number in [low, high]} exactly."""
+    """{value: finite number in [low, high]} exactly.
+    metrics-check-f: garbage/NaN/evil-subclass bounds
+    crashed or silently widened the gate; bounds are
+    judged exact finite numbers (None stays open)."""
     if type(value) is not dict or set(value) != {"value"}:
         return None
     number = _exact_number(value["value"])
     if number is None:
         return None
-    if low is not None and number < low:
+    judged_low = None if low is None else _exact_number(low)
+    judged_high = None if high is None else _exact_number(high)
+    if (low is not None and judged_low is None) \
+            or (high is not None and judged_high is None):
         return None
-    if high is not None and number > high:
+    if judged_low is not None and judged_high is not None \
+            and judged_low > judged_high:
+        return None
+    if judged_low is not None and number < judged_low:
+        return None
+    if judged_high is not None and number > judged_high:
         return None
     return number
 
@@ -609,8 +667,13 @@ def metric_value_verdict_or_none(
 def majority_verdict_or_none(
         value: Any, label_count: int) -> Optional[tuple[int, float]]:
     """{code, confidence}: code -1 (empty, confidence 0) or a
-    real label index; confidence finite in [0, 1]."""
+    real label index; confidence finite in [0, 1].
+    metrics-check-f: garbage label_count crashed/widened;
+    it is a judged exact count."""
     if type(value) is not dict or set(value) != {"code", "confidence"}:
+        return None
+    if type(label_count) is not int \
+            or not 0 <= label_count <= 1000000:
         return None
     code = value["code"]
     confidence = _exact_number(value["confidence"])
@@ -619,7 +682,8 @@ def majority_verdict_or_none(
     if not 0.0 <= confidence <= 1.0:
         return None
     if code == -1:
-        return (code, confidence) if confidence == 0.0 else None
+        # normalize -0.0: empty confidence reads plain 0
+        return (code, 0.0) if confidence == 0.0 else None
     if not 0 <= code < label_count:
         return None
     return code, confidence
@@ -636,6 +700,18 @@ def prf_verdict_or_none(value: Any) -> Optional[dict]:
         if number is None or not 0.0 <= number <= 1.0:
             return None
         cleaned[key] = number
+    # metrics-check-f: producer consistency -- binary f1 is
+    # the harmonic mean, macro f1 the mean of per-class f1;
+    # both satisfy f1 <= (precision + recall) / 2, and a
+    # zero precision or recall forces f1 == 0. A fabricated
+    # f1 above that bound is a fake score.
+    if cleaned["f1"] > (cleaned["precision"]
+                         + cleaned["recall"]) / 2 + 1e-9:
+        return None
+    if (cleaned["precision"] == 0.0
+            or cleaned["recall"] == 0.0) \
+            and cleaned["f1"] != 0.0:
+        return None
     return cleaned
 
 
@@ -652,6 +728,27 @@ _SYSTEM_ACTIONS = {
 }
 _SAMPLE_LABELS = {"cpu_percent", "cpu_memory", "rss",
                   "process_memory"}
+
+
+def _js_number_text(number: float) -> str:
+    """JS String(number) canonical form for a finite float:
+    shortest round-trip digits, no trailing ".0", exponent
+    without leading zeros below 1e-6."""
+    if number == 0:
+        return "0"
+    if 1e-6 <= abs(number) < 1e-4:
+        # JS stays decimal down to 1e-6; Python repr does not
+        from decimal import Decimal
+        return format(Decimal(repr(number)).normalize(), "f")
+    text = repr(number)
+    if "e" in text or "E" in text:
+        mantissa, _, exponent = text.lower().partition("e")
+        if mantissa.endswith(".0"):
+            mantissa = mantissa[:-2]
+        return f"{mantissa}e{int(exponent)}"
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text
 
 
 def system_verdict_or_none(
@@ -691,8 +788,12 @@ def system_verdict_or_none(
             return None
         if not math.isfinite(number) or not 0.0 <= number <= 100.0:
             return None
-        if text.strip() != text or text.lower() in (
-                "nan", "inf", "-inf", "+inf"):
+        # metrics-check-f: canonical producer form only --
+        # JS String(percent) ("25", "33.33333333333333",
+        # "1e-7") or the "100.0" clamp. Non-canonical
+        # spellings float() accepts ("050", "5_0", unicode
+        # digits, "-0") are tampered verdicts.
+        if text != "100.0" and text != _js_number_text(number):
             return None
         return {"action": action, "value_text": text,
                 "value": number}
@@ -702,7 +803,10 @@ def system_verdict_or_none(
         source = value["source"]
         if label(source, default="") != source or not source:
             return None
-        if value["label"] not in _SAMPLE_LABELS:
+        # metrics-check-f: exact str first -- an evil-subclass
+        # label ran hash/eq hooks in set membership.
+        if type(value["label"]) is not str \
+                or value["label"] not in _SAMPLE_LABELS:
             return None
         return {"action": action, "source": source,
                 "label": value["label"]}

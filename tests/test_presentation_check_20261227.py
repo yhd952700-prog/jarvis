@@ -122,18 +122,18 @@ def test_verdict_backfill_judged(monkeypatch):
         {"error": None, "status": "weird", "sample": 5,
          "confidence": "0.5", "historical_avg": "1",
          "projected": [], "interval": [], "basis": "b",
-         "trend": "up"},
+         "trend": "increasing"},
         {"error": None, "status": "ok", "sample": 5,
          "confidence": "0.5", "historical_avg": "1",
          "projected": "123", "interval": [], "basis": "b",
-         "trend": "up"},
+         "trend": "increasing"},
         {"error": {"api_key": SECRET}, "message": {"token": SECRET}},
         {"error": None, "status": "ok", "sample": 5,
          "confidence": "0.5", "historical_avg": "1",
          "projected": [{"api_key": SECRET}],
          "interval": [{"step": 1, "projected": "1",
                        "low": "0", "high": "2"}],
-         "basis": "b", "trend": "up"},
+         "basis": "b", "trend": "increasing"},
     ]:
         with pytest.raises(Exception) as e:
             _judge(monkeypatch, verdict, label={"api_key": SECRET})
@@ -148,7 +148,7 @@ def test_verdict_true_shapes_alive(monkeypatch):
     assert out["status"] == "insufficient_sample"
     assert out["label"] == "日费用" and out["sample"] == 2
     out = _judge(monkeypatch, {
-        "error": None, "status": "ok", "sample": 5, "trend": "up",
+        "error": None, "status": "ok", "sample": 5, "trend": "increasing",
         "confidence": "0.8", "historical_avg": "10",
         "projected": ["11", None],
         "interval": [

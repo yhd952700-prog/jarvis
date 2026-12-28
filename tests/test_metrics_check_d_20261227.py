@@ -70,9 +70,9 @@ def test_majority_vote_verdict_judged(monkeypatch):
 def test_evaluation_value_verdict_judged(monkeypatch):
     _evaluation(monkeypatch, {"value": 0.25})
     assert m.pass_at_k(10, 5, 1) == 0.25
-    _evaluation(monkeypatch, {"precision": 0.5, "recall": 0.25, "f1": 0.5})
+    _evaluation(monkeypatch, {"precision": 0.5, "recall": 0.25, "f1": 1 / 3})
     assert m.precision_recall_f1([1], [1]) == {
-        "precision": 0.5, "recall": 0.25, "f1": 0.5}
+        "precision": 0.5, "recall": 0.25, "f1": 1 / 3}
     for bad in ({"value": 999}, {"value": "0.5"}, {"value": float("nan")},
                 {"value": True}, {"value": SECRET}, "garbage", {}):
         _evaluation(monkeypatch, bad)

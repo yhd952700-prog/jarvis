@@ -7,7 +7,7 @@ SECRET = "sk-live-1234567890abcdef"
 BASIS5 = ("5 个时间点最小二乘趋势投影（forecast 单出口）；"
           "区间=投影±1.96×残差σ 预测区间，下限钳 0")
 BASE = {"error": None, "status": "ok", "sample": 5,
-        "trend": "up", "confidence": "0.5",
+        "trend": "increasing", "confidence": "0.5",
         "historical_avg": "1.5", "projected": ["2"],
         "interval": [{"step": 1, "projected": "2",
                       "low": "1", "high": "3"}],
