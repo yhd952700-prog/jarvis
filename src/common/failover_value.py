@@ -1,4 +1,4 @@
-"""Failover shape sole authority (failover-check 20261226).
+"""Failover shape sole authority (failover-check 20261226, b 20261227).
 
 Covers the fallback decision surface: upstream reason/hints,
 served-model attribution, config fingerprints, cancel tokens, and
@@ -15,9 +15,9 @@ read available.
 """
 from __future__ import annotations
 
-import copy
 import math
-from typing import Any, Dict, Optional
+import unicodedata
+from typing import Any, Dict, List, Optional
 
 from src.common import provider_value as _pv
 
@@ -29,17 +29,60 @@ MAX_CONNECTIONS = 100000
 MAX_COUNT = 10 ** 12
 MAX_LATENCY_MS = 3600000.0
 MAX_ENDPOINTS = 1000
+MAX_FINGERPRINT = 8192
+MAX_TIMESTAMP = 253402300799.0  # 9999-12-31, garbage future rejected
+MAX_METADATA_NODES = 1000
+MAX_METADATA_CHARS = 65536
+MAX_METADATA_STR = 4096
+MAX_METADATA_DEPTH = 4
+MAX_METADATA_LIST = 100
+
+
+def _unsafe_text(text: str) -> bool:
+    # Cc/Cf/Cs/Zl/Zp (bidi/zero-width/surrogate) never ride a
+    # failover identity/display field (failover-check-b); ZWNJ/ZWJ
+    # stay legal in names.
+    return any(
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and ch not in ("\u200c", "\u200d")
+        for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
 
 
 def _single_line(value: Any, max_len: int) -> str:
-    if not isinstance(value, str):
+    # Exact str only: a subclass strip() hook forged "admin" as an
+    # endpoint id; raw length first so giant padding is not
+    # strip-scanned unbounded; secret/bidi text never rides the
+    # notice or the billing ledger (b).
+    if type(value) is not str or len(value) > max_len + 1024:
         return ""
     text = value.strip()
     if not text or len(text) > max_len:
         return ""
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    if _unsafe_text(text) or _secret_shaped(text):
         return ""
     return text
+
+
+def _exact_int(value: Any) -> Optional[int]:
+    # Evil int subclasses ran comparison/__float__ hooks inside
+    # the bound checks and forged status/weight/count (b).
+    return value if type(value) is int else None
+
+
+def _finite_float(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 1024:
+        # Giant int crashed float() with OverflowError (b).
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 # -- upstream error / decision shapes --------------------------------
@@ -62,30 +105,31 @@ def known_reason(value: Any) -> Optional[str]:
 
 
 def status_code(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    number = _exact_int(value)
+    if number is None or number < 100 or number > 599:
         return None
-    if value < 100 or value > 599:
-        return None
-    return value
+    return number
 
 
 def retry_after(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    number = _finite_float(value)
+    if number is None or number < 0:
         return None
     return min(number, 86400.0)
 
 
 def detail_text(value: Any, max_len: int = 512) -> str:
-    if not isinstance(value, str):
+    # Garbage cap crashed the comparison; secret/bidi upstream
+    # detail rode into errors/logs (b).
+    cap = _exact_int(max_len)
+    if cap is None or not 1 <= cap <= 8192:
+        cap = 512
+    if type(value) is not str:
         return ""
-    text = value.strip()
-    if len(text) > max_len:
-        text = text[:max_len]
-    return "".join(
-        ch for ch in text if ord(ch) >= 0x20 and ord(ch) != 0x7F)
+    text = value[:cap + 1024].strip()[:cap]
+    if _secret_shaped(text):
+        return ""
+    return "".join(ch for ch in text if not _unsafe_text(ch))
 
 
 def kind_text(value: Any) -> str:
@@ -110,7 +154,7 @@ def fingerprint_part(value: Any) -> str:
     """Equality-only fingerprint part: only real strings count, so a
     list ``['k']`` never collides with the string ``"['k']"`` and
     garbage never str()-ifies into a credential identity."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_FINGERPRINT:
         return ""
     return value
 
@@ -122,7 +166,13 @@ def cancel_mode(value: Any) -> str:
 
 
 def is_cancelled(token: Any) -> bool:
-    return getattr(token, "cancelled", None) is True
+    # A raising cancelled property crashed the chain and echoed
+    # its message; garbage reads not-cancelled (b). The real
+    # TurnCancelToken property stays supported.
+    try:
+        return getattr(token, "cancelled", None) is True
+    except Exception:
+        return False
 
 
 # -- load-balancer shapes ---------------------------------------------
@@ -148,39 +198,38 @@ def provider_name(value: Any) -> str:
 
 
 def weight(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    number = _exact_int(value)
+    if number is None:
         return 100
-    return max(0, min(MAX_WEIGHT, value))
+    return max(0, min(MAX_WEIGHT, number))
 
 
 def max_connections(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    number = _exact_int(value)
+    if number is None or number < 1:
         return 100
-    return min(MAX_CONNECTIONS, value)
+    return min(MAX_CONNECTIONS, number)
 
 
 def count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    number = _exact_int(value)
+    if number is None or number < 0:
         return 0
-    return min(MAX_COUNT, value)
+    return min(MAX_COUNT, number)
 
 
 def latency_ms(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    number = _finite_float(value)
+    if number is None or number < 0:
         return 0.0
     return min(number, MAX_LATENCY_MS)
 
 
 def timestamp(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = _finite_float(value)
+    if number is None or number < 0:
         return 0.0
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return 0.0
-    return number
+    return min(number, MAX_TIMESTAMP)
 
 
 def flag(value: Any) -> bool:
@@ -188,29 +237,91 @@ def flag(value: Any) -> bool:
 
 
 def threshold(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        return default
-    return min(value, 1000)
+    # Garbage default rode back verbatim (secret-shaped string as
+    # a threshold) (b).
+    number = _exact_int(value)
+    if number is not None and number >= 1:
+        return min(number, 1000)
+    judged_default = _exact_int(default)
+    if judged_default is None or judged_default < 1:
+        return 1
+    return min(judged_default, 1000)
 
 
 def seconds(value: Any, default: float, low: float = 0.01,
             high: float = 86400.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    if not math.isfinite(number):
-        return default
-    return max(low, min(number, high))
+    judged_low = _finite_float(low)
+    judged_high = _finite_float(high)
+    if judged_low is None or judged_high is None \
+            or judged_low < 0 or judged_high < judged_low:
+        judged_low, judged_high = 0.01, 86400.0
+    number = _finite_float(value)
+    if number is None:
+        number = _finite_float(default)
+    if number is None:
+        return judged_low
+    return max(judged_low, min(number, judged_high))
+
+
+_SENSITIVE_KEY_PARTS = (
+    "apikey", "password", "passwd", "accesstoken", "authtoken",
+    "token", "secret", "credential", "authorization", "privatekey",
+)
+
+
+def _sensitive_key(key: str) -> bool:
+    normalized = "".join(ch for ch in key.lower() if ch.isalnum())
+    return any(part in normalized for part in _SENSITIVE_KEY_PARTS)
 
 
 def metadata(value: Any) -> Dict[str, Any]:
-    if not isinstance(value, dict):
+    """Bounded plain copy (b): evil dict items() forged entries,
+    secret keys/values rode into endpoint stats, and 100 huge
+    values totalled 10MB. Secret/sensitive/evil entries drop;
+    legitimate plain metadata survives."""
+    if type(value) is not dict:
         return {}
-    items = list(value.items())[:1000]
-    try:
-        return copy.deepcopy(dict(items))
-    except Exception:
-        return {}
+    budget = {"nodes": MAX_METADATA_NODES, "chars": MAX_METADATA_CHARS}
+
+    def plain(item: Any, depth: int) -> Any:
+        if budget["nodes"] <= 0 or depth > MAX_METADATA_DEPTH:
+            return None
+        budget["nodes"] -= 1
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            return item if abs(item) <= 10 ** 15 else None
+        if type(item) is float:
+            return item if math.isfinite(item) else None
+        if type(item) is str:
+            if len(item) > MAX_METADATA_STR or _unsafe_text(item) \
+                    or _secret_shaped(item) \
+                    or len(item) > budget["chars"]:
+                return None
+            budget["chars"] -= len(item)
+            return item
+        if type(item) is dict:
+            out: Dict[str, Any] = {}
+            for key in list(dict.keys(item))[:MAX_METADATA_NODES]:
+                if type(key) is not str or len(key) > 256 \
+                        or _unsafe_text(key) or _secret_shaped(key) \
+                        or _sensitive_key(key):
+                    continue
+                judged = plain(dict.get(item, key), depth + 1)
+                if judged is not None:
+                    out[key] = judged
+            return out
+        if type(item) in (list, tuple):
+            out_list: List[Any] = []
+            for entry in item[:MAX_METADATA_LIST]:
+                judged = plain(entry, depth + 1)
+                if judged is not None:
+                    out_list.append(judged)
+            return out_list
+        return None
+
+    judged = plain(value, 0)
+    return judged if type(judged) is dict else {}
 
 
 def latency_rank(value: Any) -> float:
@@ -233,11 +344,16 @@ def health_transition(current: str, ok: bool, consecutive_failures: int,
     needs ``success_threshold`` consecutive successes; from any
     other state one success is healthy (existing contract).
     """
-    if ok:
-        if current == "unhealthy" and consecutive_successes < max(
-                1, success_threshold):
+    # Garbage ok ("false") read healthy, evil counts/thresholds
+    # crashed or forged the transition (b).
+    state = current if type(current) is str else ""
+    failures = count(consecutive_failures)
+    successes = count(consecutive_successes)
+    if ok is True:
+        if state == "unhealthy" and successes < threshold(
+                success_threshold, 2):
             return "unhealthy"
         return "healthy"
-    if consecutive_failures >= max(1, failure_threshold):
+    if failures >= threshold(failure_threshold, 3):
         return "unhealthy"
     return "degraded"
