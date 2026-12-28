@@ -48,19 +48,49 @@ _MAX_EPOCH = 4102444800.0
 
 _ID_RE = re.compile(r"[^\s\x00-\x1f\x7f]{1,128}")
 
+# approval-check-f: the authority itself judged with isinstance, so
+# evil str/dict/list/int subclasses fabricated approved status,
+# identities, targets and counts, and secret-shaped text rode every
+# approval face. Exact types only, raw length before any scan, and
+# secret shape delegated to session_value (redaction authority).
+_RAW_SLACK = 1024
+
+
+def _secret(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _exact_text(value: Any, cap: int) -> Optional[str]:
+    """Exact str within raw bound, or None (hooks never run)."""
+    if type(value) is not str or len(value) > cap + _RAW_SLACK:
+        return None
+    return value
+
+
+def _judged_cap(cap: Any) -> Optional[int]:
+    if type(cap) is not int or not 1 <= cap <= MAX_ACTION_CHARS:
+        return None
+    return cap
+
 
 def subject_or_none(value: Any) -> Optional[str]:
     """Non-empty single-line subject within cap, or None."""
+    if _exact_text(value, MAX_SUBJECT_CHARS) is None:
+        return None
     text = draft_label_or_none(value)
-    if not text or len(text) > MAX_SUBJECT_CHARS:
+    if not text or len(text) > MAX_SUBJECT_CHARS or _secret(text):
         return None
     return text
 
 
 def action_or_none(value: Any) -> Optional[str]:
     """Non-empty action summary within cap, or None."""
+    if _exact_text(value, MAX_ACTION_CHARS) is None:
+        return None
     text = draft_body_or_none(value)
-    if not text or len(text) > MAX_ACTION_CHARS:
+    if not text or len(text) > MAX_ACTION_CHARS or _secret(text):
         return None
     return text
 
@@ -73,8 +103,10 @@ def space_id_or_none(value: Any) -> Optional[str]:
     """
     if value is None:
         return ""
+    if _exact_text(value, MAX_SPACE_ID_CHARS) is None:
+        return None
     text = draft_label_or_none(value)
-    if text is None or len(text) > MAX_SPACE_ID_CHARS:
+    if text is None or len(text) > MAX_SPACE_ID_CHARS or _secret(text):
         return None
     if any(ch.isspace() for ch in text):
         return None
@@ -83,15 +115,17 @@ def space_id_or_none(value: Any) -> Optional[str]:
 
 def approval_id_or_none(value: Any) -> Optional[str]:
     """Approval id token, or None (bad ids read as missing)."""
-    if not isinstance(value, str):
+    if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None:
         return None
     text = value.strip()
-    return text if _ID_RE.fullmatch(text) else None
+    if not _ID_RE.fullmatch(text) or _secret(text):
+        return None
+    return text
 
 
 def risk_level_or_none(value: Any) -> Optional[str]:
     """Canonical risk level, or None for unknown/garbage."""
-    if not isinstance(value, str):
+    if _exact_text(value, 64) is None:
         return None
     level = value.strip().upper()
     return level if level in RISK_LEVELS else None
@@ -108,7 +142,7 @@ def stored_risk_level(value: Any) -> str:
 
 def status_or_none(value: Any) -> Optional[str]:
     """Canonical approval status, or None for unknown/garbage."""
-    if not isinstance(value, str):
+    if _exact_text(value, 64) is None:
         return None
     status = value.strip().lower()
     return status if status in STATUSES else None
@@ -116,12 +150,11 @@ def status_or_none(value: Any) -> Optional[str]:
 
 def epoch_or_none(value: Any) -> Optional[float]:
     """Finite in-band epoch float, or None (bool/inf/huge refuse)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    try:
-        epoch = float(value)
-    except (OverflowError, ValueError):
+    if type(value) is int and not _MIN_EPOCH <= value <= _MAX_EPOCH:
         return None
+    epoch = float(value)
     if not math.isfinite(epoch) or not _MIN_EPOCH <= epoch <= _MAX_EPOCH:
         return None
     return epoch
@@ -129,12 +162,20 @@ def epoch_or_none(value: Any) -> Optional[float]:
 
 def clean_stored_subject(value: Any) -> str:
     """Stored subject read: one bounded clean line, "" if none."""
-    return clean_draft_label(value, MAX_SUBJECT_CHARS)
+    if type(value) is not str:
+        return ""
+    text = clean_draft_label(value[:MAX_SUBJECT_CHARS * 4],
+                             MAX_SUBJECT_CHARS)
+    return "" if _secret(text) else text
 
 
 def clean_stored_action(value: Any) -> str:
     """Stored action read: bounded clean body, "" if none."""
-    return clean_draft_body(value, MAX_ACTION_CHARS)
+    if type(value) is not str:
+        return ""
+    text = clean_draft_body(value[:MAX_ACTION_CHARS * 4],
+                            MAX_ACTION_CHARS)
+    return "" if _secret(text) else text
 
 
 #: Desktop approval-binding record caps (approval-check-c).
@@ -158,34 +199,35 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
     binding already consumed. Identity fields are text tokens,
     never containers whose repr could match a repr-shaped claim.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     out: dict = {}
     for name, cap, allow_empty in _BINDING_TEXT_FIELDS:
-        raw = value.get(name, "")
-        if not isinstance(raw, str):
+        raw = dict.get(value, name, "")
+        if _exact_text(raw, cap) is None:
             return None
         text = raw.strip()
-        if len(text) > cap or any(ch.isspace() for ch in text):
+        if len(text) > cap or _secret(text) \
+                or any(ch.isspace() for ch in text):
             return None
         if not text and not allow_empty:
             return None
         out[name] = text
-    created = value.get("created_at")
+    created = dict.get(value, "created_at")
     if created is not None:
         created = epoch_or_none(created)
         if created is None:
             return None
         out["created_at"] = created
-    expires = epoch_or_none(value.get("expires_at"))
+    expires = epoch_or_none(dict.get(value, "expires_at"))
     if expires is None:
         return None
     out["expires_at"] = expires
-    consumed = value.get("consumed", False)
-    if not isinstance(consumed, bool):
+    consumed = dict.get(value, "consumed", False)
+    if type(consumed) is not bool:
         return None
     out["consumed"] = consumed
-    consumed_at = value.get("consumed_at")
+    consumed_at = dict.get(value, "consumed_at")
     if consumed_at is not None:
         consumed_at = epoch_or_none(consumed_at)
         if consumed_at is None:
@@ -206,12 +248,20 @@ INVALID_IDENTITY = "\x00invalid"
 
 def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS) -> str:
     """Bounded clean single-line text, "" for containers/garbage."""
-    return clean_draft_label(value, cap)
+    judged = _judged_cap(cap)
+    if judged is None or type(value) is not str:
+        return ""
+    text = clean_draft_label(value[:judged * 4], judged)
+    return "" if _secret(text) else text
 
 
 def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
     """Bounded clean body text, "" for containers/garbage."""
-    return clean_draft_body(value, cap)
+    judged = _judged_cap(cap)
+    if judged is None or type(value) is not str:
+        return ""
+    text = clean_draft_body(value[:judged * 4], judged)
+    return "" if _secret(text) else text
 
 
 def identity_or_invalid(value: Any) -> str:
@@ -222,10 +272,12 @@ def identity_or_invalid(value: Any) -> str:
     repr-shaped rule could match, nor collapse to "" and inherit
     the legacy empty-scope visibility/matching.
     """
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
+    if _exact_text(value, MAX_IDENTITY_CHARS) is None:
+        return INVALID_IDENTITY
     text = draft_label_or_none(value)
-    if not text or len(text) > MAX_IDENTITY_CHARS:
+    if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text):
         return INVALID_IDENTITY
     if any(ch.isspace() for ch in text):
         return INVALID_IDENTITY
@@ -239,18 +291,20 @@ def targets_or_none(value: Any) -> Optional[list]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         items = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
+        if len(value) > MAX_TARGETS:
+            return None
         items = list(value)
     else:
         return None
-    if len(items) > MAX_TARGETS:
-        return None
     out = []
     for item in items:
+        if _exact_text(item, MAX_TARGET_CHARS) is None:
+            return None
         text = draft_label_or_none(item)
-        if not text or len(text) > MAX_TARGET_CHARS:
+        if not text or len(text) > MAX_TARGET_CHARS or _secret(text):
             return None
         out.append(text)
     return sorted(out)
@@ -258,30 +312,33 @@ def targets_or_none(value: Any) -> Optional[list]:
 
 def count_or_zero(value: Any) -> int:
     """True-int count in a sane band, else 0 (bool/str/NaN refuse)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 1_000_000 else 0
 
 
 def scope_is_valid(approval: Any) -> bool:
     """Standing-rule scope shapes all judged (fail-closed matching)."""
-    if not isinstance(approval, dict):
+    if type(approval) is not dict:
         return False
-    if identity_or_invalid(approval.get("space_id")) == INVALID_IDENTITY:
+    if identity_or_invalid(dict.get(approval, "space_id")) \
+            == INVALID_IDENTITY:
         return False
-    agent = (approval.get("agent_id") or approval.get("proposer")
-             or approval.get("submitted_by"))
+    agent = (dict.get(approval, "agent_id")
+             or dict.get(approval, "proposer")
+             or dict.get(approval, "submitted_by"))
     if identity_or_invalid(agent) == INVALID_IDENTITY:
         return False
-    if targets_or_none(approval.get("targets")) is None:
+    if targets_or_none(dict.get(approval, "targets")) is None:
         return False
     for field, cap in (("kind", MAX_KIND_CHARS),
                        ("operation", MAX_SUBJECT_CHARS),
                        ("action_text", MAX_ACTION_CHARS)):
-        raw = approval.get(field)
-        if raw is not None and not isinstance(raw, str):
+        raw = dict.get(approval, field)
+        if raw is not None and _exact_text(raw, cap) is None:
             return False
-        if isinstance(raw, str) and len(raw) > cap:
+        if type(raw) is str and (len(raw.strip()) > cap
+                                  or _secret(raw.strip())):
             return False
     return True
 
@@ -304,47 +361,47 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     text items; scope identities keep the invalid sentinel so a
     tampered rule can never match a legitimate approval.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     out: dict = {}
     for name, cap in _RULE_TEXT_FIELDS:
-        raw = value.get(name, "")
+        raw = dict.get(value, name, "")
         if raw is None:
             raw = ""
-        if not isinstance(raw, str):
+        if type(raw) is not str:
             if name in ("rule_id", "fingerprint"):
                 return None
             raw = ""
         out[name] = text_or_empty(raw, cap)
     if not out["rule_id"] or not out["fingerprint"]:
         return None
-    targets = value.get("targets") or []
-    if isinstance(targets, str):
+    targets = dict.get(value, "targets") or []
+    if type(targets) is str:
         targets = [targets]
-    if not isinstance(targets, (list, tuple)):
+    if type(targets) not in (list, tuple):
         targets = []
     out["targets"] = sorted(
         t for t in (text_or_empty(i, MAX_TARGET_CHARS)
                     for i in list(targets)[:MAX_TARGETS]) if t)
     if "space_id" in value:
-        out["space_id"] = identity_or_invalid(value.get("space_id"))
+        out["space_id"] = identity_or_invalid(
+            dict.get(value, "space_id"))
     if "agent_id" in value:
-        out["agent_id"] = identity_or_invalid(value.get("agent_id"))
+        out["agent_id"] = identity_or_invalid(
+            dict.get(value, "agent_id"))
     if "amount_cap" in value:
-        cap = value.get("amount_cap")
+        cap = dict.get(value, "amount_cap")
         if cap is None:
             out["amount_cap"] = None
-        elif isinstance(cap, bool) or not isinstance(cap, (int, float)):
+        elif type(cap) not in (int, float) or (
+                type(cap) is int and abs(cap) > 10**18):
             out["amount_cap"] = INVALID_IDENTITY
         else:
-            try:
-                amount = float(cap)
-            except (OverflowError, ValueError):
-                amount = math.nan
+            amount = float(cap)
             out["amount_cap"] = (
                 amount if math.isfinite(amount) and amount >= 0
                 else INVALID_IDENTITY)
-    created = epoch_or_none(value.get("created_at"))
+    created = epoch_or_none(dict.get(value, "created_at"))
     if created is not None:
         out["created_at"] = created
     return out
@@ -369,12 +426,27 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > MAX_DECISION_EXTRA_KEYS:
+    if type(value) is not dict or len(value) > MAX_DECISION_EXTRA_KEYS:
         return None
     from .log_value import judged_jsonable
+
+    def _has_secret(node: Any, depth: int = 0) -> bool:
+        if depth > 8:
+            return True
+        if type(node) is str:
+            return _secret(node)
+        if type(node) is dict:
+            return any(_has_secret(k, depth + 1)
+                       or _has_secret(v, depth + 1)
+                       for k, v in list(node.items())[:64])
+        if type(node) is list:
+            return any(_has_secret(v, depth + 1)
+                       for v in node[:64])
+        return False
+
     out: dict = {}
-    for key, item in value.items():
-        if not isinstance(key, str) or not key or len(key) > 64:
+    for key, item in dict.items(value):
+        if type(key) is not str or not key or len(key) > 64:
             return None
         if key in DECISION_RESERVED_INPUT_KEYS:
             return None
@@ -384,6 +456,8 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
             return None
         judged = judged_jsonable(item)
         if judged is None and item is not None:
+            return None
+        if _has_secret(judged):
             return None
         out[key] = judged
     return out
@@ -402,24 +476,25 @@ def host_summary_clean(value: Any) -> dict:
         actor_or_none, capabilities_or_none, command_or_none,
         cwd_or_none, max_seconds_or_none, optional_id_or_none,
         secret_names_judged, shell_flag, token_or_none)
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         value = {}
-    command = command_or_none(value.get("command")) or ""
-    actor = actor_or_none(value.get("actor")) or ""
-    adapter = token_or_none(value.get("adapter"), 64) or ""
-    cwd_raw = value.get("cwd")
+    command = command_or_none(dict.get(value, "command")) or ""
+    actor = actor_or_none(dict.get(value, "actor")) or ""
+    adapter = token_or_none(dict.get(value, "adapter"), 64) or ""
+    cwd_raw = dict.get(value, "cwd")
     cwd = cwd_or_none(cwd_raw) if cwd_raw is not None else None
-    caps = capabilities_or_none(value.get("capabilities_required"))
-    secrets = secret_names_judged(value.get("secret_names"))
-    timeout_raw = value.get("timeout_seconds")
+    caps = capabilities_or_none(
+        dict.get(value, "capabilities_required"))
+    secrets = secret_names_judged(dict.get(value, "secret_names"))
+    timeout_raw = dict.get(value, "timeout_seconds")
     timeout = (max_seconds_or_none(timeout_raw)
                if timeout_raw is not None else None)
-    space = optional_id_or_none(value.get("space_id"))
-    bot = optional_id_or_none(value.get("bot_key"))
+    space = optional_id_or_none(dict.get(value, "space_id"))
+    bot = optional_id_or_none(dict.get(value, "bot_key"))
     return {
         "command": command,
         "adapter": adapter,
-        "use_shell": shell_flag(value.get("use_shell")),
+        "use_shell": shell_flag(dict.get(value, "use_shell")),
         "actor": actor,
         "cwd": cwd,
         "capabilities_required": sorted(caps) if caps is not None
@@ -427,8 +502,8 @@ def host_summary_clean(value: Any) -> dict:
         # Legacy summaries missing source read the legacy default;
         # a present-but-garbage source reads "other", never matches
         # a real source claim.
-        "source": (value.get("source")
-                   if token_or_none(value.get("source"), 64)
+        "source": (dict.get(value, "source")
+                   if token_or_none(dict.get(value, "source"), 64)
                    else "owner_direct" if "source" not in value
                    else "other"),
         "space_id": space if space is not None else "\x00invalid-stored",
@@ -457,7 +532,7 @@ def row_field(row: Any, key: str) -> Any:
     face or echo a secret; unbound ``dict.get`` reads the real cell.
     Non-dict rows read missing.
     """
-    if not isinstance(row, dict):
+    if type(row) is not dict:
         return None
     return dict.get(row, key)
 
@@ -500,6 +575,4 @@ def presentation_text_or_empty(value: Any, cap: int = 500) -> str:
     text = text_or_empty(value, cap)
     if not text:
         return ""
-    from .redaction import contains_secret
-
-    return "" if contains_secret(text) else text
+    return "" if _secret(text) else text
