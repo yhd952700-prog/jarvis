@@ -173,12 +173,12 @@ def next_delay_seconds(
 
 def default_state_dir() -> Path:
     """状态文件目录：显式 env > workspace > 系统临时目录。"""
-    explicit = os.environ.get("JARVIS_SUPERVISOR_STATE_DIR")
-    if explicit:
-        return Path(explicit)
-    workspace = os.environ.get("JARVIS_WORKSPACE_ROOT")
-    if workspace:
-        return Path(workspace) / "run" / "supervisor"
+    explicit = _sv.clean_path(os.environ.get("JARVIS_SUPERVISOR_STATE_DIR"))
+    if explicit is not None:
+        return explicit
+    workspace = _sv.clean_path(os.environ.get("JARVIS_WORKSPACE_ROOT"))
+    if workspace is not None:
+        return workspace / "run" / "supervisor"
     return Path(tempfile.gettempdir()) / "jarvis-supervisor"
 
 
@@ -209,16 +209,19 @@ def read_status(state_dir: Path | str, name: str) -> dict[str, Any] | None:
         return None
     path = clean_dir / f"{clean_name}.json"
     try:
+        if path.is_symlink():
+            logger.error("supervisor state file is a symlink: %s", path)
+            return None
         if path.stat().st_size > 1024 * 1024:
             logger.error("supervisor state file too large: %s", path)
             return None
-        parsed = json.loads(path.read_text(encoding="utf-8"))
+        parsed = _sv.parse_state_text(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
         logger.exception("cannot read supervisor state file %s", path)
         return None
-    return parsed if isinstance(parsed, dict) else None
+    return parsed
 
 
 class ProcessSupervisor(DeadLetterHooksMixin):
@@ -334,7 +337,7 @@ class ProcessSupervisor(DeadLetterHooksMixin):
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self._state: dict[str, Any] = {
             "name": name,
-            "command": list(command),
+            "command": _sv.judged_command(command),
             "state": STATE_STOPPED,
             "pid": None,
             "restart_count": 0,
@@ -360,7 +363,8 @@ class ProcessSupervisor(DeadLetterHooksMixin):
     def status(self) -> dict[str, Any]:
         """当前状态快照（与状态文件同构）。"""
         with self._state_lock:
-            return json.loads(json.dumps(self._state))
+            judged = _sv.judged_state(dict(self._state))
+            return judged if judged is not None else {}
 
     def stop(self) -> None:
         """请求停机：只置事件，不直接杀进程——真正的 TERM/KILL 由主循环
@@ -401,7 +405,7 @@ class ProcessSupervisor(DeadLetterHooksMixin):
             "supervisor %s: supervising %s (backoff base=%.2fs x%.2f max=%.2fs, "
             "cap=%d consecutive failures, stable=%.1fs)",
             self.name,
-            " ".join(self.command),
+            " ".join(_sv.judged_command(self.command)),
             self.backoff_base,
             self.backoff_multiplier,
             self.backoff_max,
@@ -412,7 +416,7 @@ class ProcessSupervisor(DeadLetterHooksMixin):
             "supervisor.start",
             "started",
             {
-                "command": list(self.command),
+                "command": _sv.judged_command(self.command),
                 "backoff_base": self.backoff_base,
                 "backoff_multiplier": self.backoff_multiplier,
                 "backoff_max": self.backoff_max,
@@ -729,7 +733,7 @@ class ProcessSupervisor(DeadLetterHooksMixin):
                 kind=self.process_kind,
                 name=self.name,
                 pid=proc.pid if proc is not None else None,
-                command=list(self.command),
+                command=_sv.judged_command(self.command),
                 cwd=os.getcwd(),
                 started_at=self._run_started_at,
                 uptime_seconds=round(run_seconds, 3),
@@ -738,7 +742,8 @@ class ProcessSupervisor(DeadLetterHooksMixin):
                 planned=planned,
                 reason=report_reason,
                 killed_by=killed_by,
-                spawn_error=str(spawn_error) if spawn_error is not None else None,
+                spawn_error=(_sv.clean_text_or_none(str(spawn_error))
+                             if spawn_error is not None else None),
                 rss_peak_kb=self._run_rss_peak_kb,
                 rss_last_kb=self._run_rss_last_kb,
                 rss_limit_kb=self.rss_limit_kb,
@@ -796,6 +801,8 @@ class ProcessSupervisor(DeadLetterHooksMixin):
 
     # -- 内部：状态写盘 / 审计 --------------------------------------------
     def _record_history(self, event: str, **details: Any) -> None:
+        if "reason" in details:
+            details["reason"] = _sv.clean_text_or_none(details["reason"])
         with self._state_lock:
             history = self._state.setdefault("history", [])
             history.append({"at": _now_iso(), "event": event, **details})
@@ -803,6 +810,9 @@ class ProcessSupervisor(DeadLetterHooksMixin):
         self._persist()
 
     def _set_state(self, state: str | None, *, event: str | None = None, **fields: Any) -> None:
+        for key in ("last_exit_reason", "reason"):
+            if key in fields:
+                fields[key] = _sv.clean_text_or_none(fields[key])
         with self._state_lock:
             if state is not None:
                 self._state["state"] = state
@@ -815,7 +825,8 @@ class ProcessSupervisor(DeadLetterHooksMixin):
 
     def _persist(self) -> None:
         path = self.state_dir / f"{self.name}.json"
-        payload = json.dumps(self._state, ensure_ascii=False, indent=2)
+        payload = json.dumps(_sv.judged_state(dict(self._state)) or {},
+                             ensure_ascii=False, indent=2, allow_nan=False)
         from src.common.atomic_write import atomic_write_text
 
         atomic_write_text(path, payload)
@@ -823,6 +834,11 @@ class ProcessSupervisor(DeadLetterHooksMixin):
     def _audit(self, action: str, outcome: str, details: dict[str, Any]) -> None:
         if self._audit_sink is None:
             return
+        details = dict(details)
+        if "command" in details:
+            details["command"] = _sv.judged_command(details["command"])
+        if "reason" in details:
+            details["reason"] = _sv.clean_text_or_none(details["reason"])
         try:
             self._audit_sink(action, outcome, details)
         except Exception:  # noqa: BLE001 - 审计写失败只记 ERROR（同 local_scheduler）
@@ -931,7 +947,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(json.dumps(state, ensure_ascii=False, indent=2))
         return 0
-    child = [c for c in args.child if c != "--"] if args.child else []
+    child = list(args.child[1:]) if args.child and args.child[0] == "--" \
+        else list(args.child or [])
     if not child:
         parser.error("supervise needs a child command after --")
     try:
