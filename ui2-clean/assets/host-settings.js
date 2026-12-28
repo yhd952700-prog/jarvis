@@ -169,7 +169,9 @@ function applyTheme(value){
  var dark=value==="dark"||(value==="system"&&window.matchMedia
   &&matchMedia("(prefers-color-scheme: dark)").matches);
  if(dark)document.documentElement.dataset.theme="dark";
- else delete document.documentElement.dataset.theme}
+ else delete document.documentElement.dataset.theme;
+ /*beauty6-b150 titlebar*/var _tm=document.querySelector('meta[name="theme-color"]');
+ if(_tm)_tm.content=dark?"#0f141b":"#f4f6f8"}
 try{
  var _mq=matchMedia("(prefers-color-scheme: dark)");
  var _onMq=function(){if(localStorage.getItem("jarvis-theme")!=="light"&&localStorage.getItem("jarvis-theme")!=="dark")

@@ -10,7 +10,10 @@ def test_b150_titlebar_theme_color():
         assert '<meta name="theme-color" content="#f4f6f8">' in s, rel
         g=seg(rel)
         assert '#0f141b' in g and '#f4f6f8' in g, rel
-        assert 'MutationObserver' in g, rel
+        assert 'MutationObserver' not in g, rel
+    for rel in ['ui2-clean/assets/host-settings.js','ui2-workbench/assets/host-settings.js']:
+        h=(ROOT/rel).read_text(encoding='utf-8')
+        assert 'beauty6-b150' in h and '#0f141b' in h and '#f4f6f8' in h, rel
         assert '--paper:#f4f6f8' in s and '--paper:#0f141b' in s, rel
 def test_b150_manifest_not_beige():
     for rel in ['ui2-clean/manifest.webmanifest','ui2-workbench/manifest.webmanifest']:
