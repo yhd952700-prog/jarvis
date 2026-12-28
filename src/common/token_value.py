@@ -74,14 +74,31 @@ def optional_label_or_none(value: Any, cap: int) -> Optional[str]:
     return _single_line(value, cap)
 
 
+_BEARER_TOKEN_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "0123456789-._~+/")
+
+
+def _edge_control(value: str) -> bool:
+    # strip() must not launder CRLF/NUL edges into a valid token:
+    # control/format chars anywhere in the raw value refuse it
+    # (plain space/tab OWS around the value stays accepted).
+    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+               and ch != "\t" for ch in value)
+
+
 def bearer_token_or_none(value: Any) -> Optional[str]:
     """``Bearer <token>`` header judgement.
 
-    Exactly one whitespace-free token within cap; embedded
-    spaces/newlines or a hundred-kilobyte header read None
-    (the caller then tries the next header / 401s).
+    Exactly one RFC 6750 b64token within cap; embedded
+    spaces/newlines, commas/quotes/non-ASCII garbage or a
+    hundred-kilobyte header read None (the caller then tries
+    the next header / 401s).  Garbage like ``Bearer !!!`` in
+    the private header previously counted as well-formed and
+    shadowed a valid token in the next header (bearer-check-b).
     """
-    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16:
+    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16 \
+            or _edge_control(value):
         return None
     scheme, sep, token = value.strip().partition(" ")
     if not sep or scheme.lower() != "bearer":
@@ -89,15 +106,16 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
     token = token.strip()
     if not token or len(token) > MAX_TOKEN_CHARS:
         return None
-    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in token):
+    body = token.rstrip("=")
+    if not body or any(ch not in _BEARER_TOKEN_CHARS for ch in body):
         return None
     return token
 
 
 def token_text_or_none(value: Any) -> Optional[str]:
     """A presented JWT: bounded whitespace-free string."""
-    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16:
+    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16 \
+            or _edge_control(value):
         return None
     token = value.strip()
     if not token or len(token) > MAX_TOKEN_CHARS:
@@ -126,7 +144,40 @@ def shared_secret_or_none(value: Any,
     if token is None or len(token) < max(
             min_chars, MIN_SHARED_SECRET_CHARS):
         return None
+    # Length is not entropy (jwt-check-b HS rule, same authority):
+    # "a"*16 / "changeme"*2 met the 16-char floor and authorized
+    # metrics scrapes with a guessable secret (bearer-check-b).
+    if _placeholder_secret(token):
+        return None
     return token
+
+
+_WEAK_SECRET_WORDS = (
+    "changeme", "password", "letmein", "qwerty", "123456",
+    "secret", "admin", "default", "placeholder", "replace-me",
+    "your-secret")
+
+
+def _placeholder_secret(token: str) -> bool:
+    raw = token.encode("utf-8", "ignore")
+    if len(set(raw)) <= 4 or any(
+            len(raw) >= 3 * period
+            and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
+            for period in range(1, 17)):
+        return True
+    lowered = token.lower()
+    for seq in ("0123456789", "abcdefghijklmnopqrstuvwxyz",
+                "qwertyuiop", "asdfghjkl", "zxcvbnm"):
+        doubled = seq * 3
+        if len(lowered) >= 12 and lowered in doubled:
+            return True
+    # A weak word repeated / padded to length is still the weak
+    # word; a random secret merely containing one once is not
+    # refused unless the word dominates the value.
+    return any(lowered.count(word) >= 2
+               or (word in lowered
+                   and len(word) * 2 >= len(lowered))
+               for word in _WEAK_SECRET_WORDS)
 
 
 def claim_list_or_raise(value: Any, name: str) -> List[str]:

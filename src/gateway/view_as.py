@@ -82,6 +82,7 @@ def _caller_from_token(request_headers: HttpHeaders) -> Optional[str]:
     try:
         token = extract_bearer_token(
             request_headers.get("x-jarvis-token"),
+            request_headers.get("x-liuhao-token"),
             request_headers.get("authorization"),
         )
     except HttpHeadersError:

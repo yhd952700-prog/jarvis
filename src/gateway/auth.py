@@ -1930,18 +1930,20 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
 def auth_logout(
     body: Optional[Dict[str, Any]] = Body(default=None),
     x_jarvis_token: Optional[str] = Header(None),
+    x_liuhao_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
     """Revoke the presented token. Idempotent: no token is still ``logged_out``.
 
-    Reads the token through the same two headers as the gate (see
+    Reads the token through the same three headers as the gate (see
     ``policy.TOKEN_HEADER``): revoking the *gateway's* token instead of the
     caller's would report a logout while leaving the real session live.
 
     请求体里若带了 ``refresh_token``，一并吊销（否则登出后 refresh 还能
     再换出新 access，等于没登出）。没带时只吊销 access（兼容老客户端）。
     """
-    token = extract_bearer_token(x_jarvis_token, authorization)
+    token = extract_bearer_token(
+        x_jarvis_token, x_liuhao_token, authorization)
     refresh_token: Optional[str] = None
     if isinstance(body, dict):
         raw = body.get("refresh_token")
