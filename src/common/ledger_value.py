@@ -54,6 +54,9 @@ _ALLOWED_FORMAT = frozenset("\u200c\u200d")
 
 
 def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
+    from .path_value import filler_or_noncharacter
+    if filler_or_noncharacter(text):
+        return True
     for ch in text:
         if ch in _ALLOWED_FORMAT:
             continue
@@ -67,26 +70,27 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Separator-split secret is the same secret
+    # (ledger check G); delegate split judgement.
+    from .audit_value import _split_secret
     from .session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    if secret_shaped_text(text) or _split_secret(text):
+        return True
+    compact = "".join(
+        ch for ch in text if ch not in ".|:_/ \t")
+    return compact != text and (
+        secret_shaped_text(compact) or _split_secret(compact))
 
 
 def _clean_text(value: Any, cap: int) -> Optional[str]:
-    # Exact str only, raw length first: subclass strip()
-    # hooks forged "admin", secret-shaped identities rode
-    # the record, and giant padding was scanned whole
-    # (ledger check E).
-    if type(value) is not str or len(value) > cap + 1024:
-        return None
-    # NFC canonical identity (account-check 2026-12-26):
-    # the same visual name in NFD was a second account,
-    # and posting in the other normalization missed it.
-    trimmed = unicodedata.normalize("NFC", value.strip())
-    if not trimmed or len(trimmed) > cap:
-        return None
-    if _unsafe_text(trimmed) or _secret_shaped(trimmed):
-        return None
-    return trimmed
+    # Canonical identity delegates usage_label_or_none
+    # (ledger check G): NFKC+Zs folding+whitespace collapse
+    # is one identity; homoglyph/filler/noncharacter/pure-
+    # punctuation/reserved/split-secret spellings refuse.
+    # Blank reads None here (required face).
+    from .usage_value import usage_label_or_none
+    label = usage_label_or_none(value, cap)
+    return label if label else None
 
 
 def account_type_or_none(value: Any) -> Optional[str]:
@@ -99,8 +103,13 @@ def account_type_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 64:
         return None
-    kind = value.strip().lower()
-    return kind if kind in ACCOUNT_TYPES else None
+    from .principal_names import shadow_fold_text
+    folded = shadow_fold_text(
+        unicodedata.normalize("NFKC", value).strip())
+    for kind in ACCOUNT_TYPES:
+        if folded == shadow_fold_text(kind):
+            return kind
+    return None
 
 
 def account_name_or_none(value: Any) -> Optional[str]:
@@ -123,7 +132,7 @@ def ledger_date_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 64:
         return None
-    text = value.strip()
+    text = unicodedata.normalize("NFKC", value).strip()
     if not _DATE_SHAPE.match(text):
         return None
     try:
@@ -146,7 +155,9 @@ def name_for_export(value: Any) -> str:
         return ""
     cleaned = "".join(
         " " if _unsafe_text(ch) else ch for ch in text)
-    return " ".join(cleaned.split())[:1024]
+    label = account_name_or_none(
+        " ".join(cleaned.split())[:1024])
+    return label if label else ""
 
 
 # -- Ledger check B (2026-12-26): expense / upgrade / selfmod
@@ -299,7 +310,22 @@ def ledger_version_or_none(value: Any) -> Optional[str]:
 def ledger_path_or_none(value: Any) -> Optional[str]:
     if value is None:
         return None
-    return _clean_optional_text(value, MAX_LEDGER_PATH_CHARS)
+    if type(value) is str and not value.strip():
+        return ""
+    if type(value) is not str or len(value) > MAX_LEDGER_PATH_CHARS:
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if _unsafe_text(text) or _secret_shaped(text):
+        return None
+    # Windows alias segments (fullwidth CON, ADS, trailing
+    # dot/space) refuse; delegate segment judgement.
+    from .path_value import alias_component_or_none
+    for segment in text.replace("\\", "/").split("/"):
+        if segment in ("", ".", ".."):
+            continue
+        if alias_component_or_none(segment) is None:
+            return None
+    return text
 
 
 def ledger_reason_text(value: Any) -> Optional[str]:
@@ -350,7 +376,7 @@ def _judged_detail(value: Any) -> Optional[dict]:
             if node != node or node in (
                     float("inf"), float("-inf")):
                 raise ValueError
-            return node
+            return node + 0.0  # -0.0 normalizes
         if kind is str:
             budget[1] -= len(node)
             if budget[1] < 0 or _unsafe_text(
@@ -367,16 +393,23 @@ def _judged_detail(value: Any) -> Optional[dict]:
                 raise ValueError
             out = {}
             for key, item in node.items():
-                if type(key) is not str or len(key) > 256 \
-                        or _unsafe_text(key) \
-                        or _secret_shaped(key) \
-                        or key.strip().lower().replace(
-                            "-", "_") in _DETAIL_SENSITIVE_KEYS:
+                if type(key) is not str or len(key) > 256:
                     raise ValueError
-                budget[1] -= len(key)
+                from .principal_names import shadow_fold_text
+                folded = shadow_fold_text(
+                    unicodedata.normalize("NFKC", key).strip())
+                canon = unicodedata.normalize(
+                    "NFKC", key).strip()
+                if not canon or _unsafe_text(canon) \
+                        or _secret_shaped(canon) \
+                        or folded.replace("-", "_") \
+                        in _DETAIL_SENSITIVE_KEYS \
+                        or canon in out:
+                    raise ValueError
+                budget[1] -= len(canon)
                 if budget[1] < 0:
                     raise ValueError
-                out[key] = walk(item, depth + 1)
+                out[canon] = walk(item, depth + 1)
             return out
         raise ValueError
 
@@ -502,9 +535,12 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
     exponent/underscore/space forms) still refuse.
     """
     if type(value) is str:
-        if len(value) > 64 or not _ROUND6_TEXT.match(value):
+        if len(value) > 64:
             return None
-        value = float(value)
+        text = unicodedata.normalize("NFKC", value)
+        if not _ROUND6_TEXT.match(text):
+            return None
+        value = float(text)
     if type(value) is int:
         if abs(value) >= 10 ** 64:
             return None
@@ -513,13 +549,19 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
     amount = float(value)
     if amount != amount or amount in (float("inf"), float("-inf")):
         return None
-    return amount if amount >= 0 else None
+    return amount + 0.0 if amount >= 0 else None
 
 
 def ledger_pricing_status_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 64:
         return None
-    return value if value in LEDGER_PRICING_STATUSES else None
+    from .principal_names import shadow_fold_text
+    folded = shadow_fold_text(
+        unicodedata.normalize("NFKC", value).strip())
+    for status in LEDGER_PRICING_STATUSES:
+        if folded == shadow_fold_text(status):
+            return status
+    return None
 
 
 # -- Ledger check D (2026-12-27): ops usage-ledger drilldown
@@ -573,11 +615,12 @@ def drill_text_or_none(value: Any) -> Optional[str]:
     Subclasses are refused: their hooks never run and a
     container identity can never match its repr filter.
     """
-    if type(value) is str and len(value) <= MAX_DRILL_TEXT_CHARS \
-            and not _unsafe_text(value.replace("\t", "")) \
-            and not _secret_shaped(value):
-        return value
-    return None
+    if type(value) is not str or len(value) > MAX_DRILL_TEXT_CHARS:
+        return None
+    if not value.strip():
+        return value if not _unsafe_text(
+            value.replace("\t", "")) else None
+    return _clean_text(value, MAX_DRILL_TEXT_CHARS)
 
 
 def drill_rows_or_none(value: Any) -> Optional[list]:
@@ -644,7 +687,7 @@ def drill_field_or_none(field: str, value: Any) -> Any:
         return value
     if kind is float and value == value \
             and value not in (float("inf"), float("-inf")):
-        return value
+        return value + 0.0
     if kind is str and len(value) <= 64 \
             and not _unsafe_text(value) \
             and not _secret_shaped(value):
