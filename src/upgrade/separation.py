@@ -39,34 +39,65 @@ def _resolve(path: str | Path) -> Path:
 
 
 def _judged_path(value) -> Path | None:
-    """Bounded path text/Path, else None (garbage never crashes)."""
-    if isinstance(value, Path):
+    """Bounded path text/Path, else None (garbage never crashes).
+
+    Exact Path only: an evil Path subclass __str__ hook crashed
+    the audit instead of reading garbage (separation-check).
+    Windows alias segments (ADS colon, CON, trailing dot/space)
+    delegate to the path authority; they are a second spelling
+    of the same dir on the target platform.
+    """
+    if type(value) is Path or (
+            type(value).__name__ in ("PosixPath", "WindowsPath")
+            and type(value).__module__ == "pathlib"):
         value = str(value)
     text = report_dir_or_none(value)
     if text is None:
         return None
+    from src.common.path_value import alias_component_or_none
+    parts = text.replace("\\", "/").split("/")
+    for index, part in enumerate(parts):
+        if part in ("", ".", "..", "~"):
+            continue
+        if index == 0 and len(part) == 2 and part[1] == ":":
+            continue  # drive letter
+        if alias_component_or_none(part) is None:
+            return None
     try:
         return _resolve(text)
     except (OSError, RuntimeError, ValueError):
         return None
 
 
+_MAX_PATTERNS = 1000
+
+
 def _judged_patterns(value) -> tuple[str, ...] | None:
-    """Protected patterns: bare string is one pattern, never chars."""
+    """Protected patterns: bare string is one pattern, never chars.
+
+    Exact bounded container only (a 100k generator/list scanned
+    unbounded); patterns are relative globs inside the program
+    dir -- absolute, drive, backslash, ``..`` escape and
+    secret-shaped patterns are garbage, duplicates collapse.
+    """
     if value is None:
         return ()
-    if isinstance(value, str):
+    if type(value) is str:
         value = (value,)
-    try:
-        items = tuple(value)
-    except TypeError:
+    if type(value) not in (list, tuple) \
+            or len(value) > _MAX_PATTERNS:
         return None
-    out = []
-    for item in items:
+    from src.common.redaction import contains_secret
+    out: list[str] = []
+    for item in value:
         text = text_or_none(item, cap=4096)
-        if not text:
+        if not text or text.startswith(("/", "\\")) \
+                or "\\" in text or contains_secret(text) \
+                or (len(text) >= 2 and text[1] == ":") \
+                or any(part == ".." for part in text.split("/")):
             return None
-        out.append(text)
+        if text not in out:
+            out.append(text)
     return tuple(out)
 
 

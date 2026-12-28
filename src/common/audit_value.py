@@ -650,6 +650,30 @@ def separation_facts_or_none(value: Any) -> Optional[dict]:
         if fields[key] is not True and fields[key] is not False:
             return None
         out[key] = fields[key]
+    # Consistency (separation-check 20261227): contradictory facts
+    # fabricate a verdict the paths never had -- absent state/backup
+    # cannot be within/protected, equal dirs are within each other,
+    # mutual containment without equality is impossible, and
+    # protection only applies inside the program dir.
+    for prefix in ("state", "backup"):
+        if out.get(f"{prefix}_present") is False and (
+                out.get(f"{prefix}_within_app") is True
+                or out.get(f"{prefix}_protected") is True):
+            return None
+        if out.get(f"{prefix}_within_app") is False and \
+                out.get(f"{prefix}_protected") is True:
+            return None
+    if out.get("data_eq_app") is True and (
+            out.get("app_within_data") is False
+            or out.get("data_within_app") is False):
+        return None
+    if out.get("app_within_data") is True and \
+            out.get("data_within_app") is True and \
+            out.get("data_eq_app") is False:
+        return None
+    if out.get("data_within_app") is False and \
+            out.get("data_protected") is True:
+        return None
     return out
 
 
@@ -670,9 +694,31 @@ def separation_verdict_or_none(value: Any,
     checks = value.get("checks")
     if layout is None or type(checks) is not list or not checks:
         return None
-    names = [n for n in expected_names if n in _SEPARATION_NAMES]
+    # Expected names are an exact bounded canonical subsequence
+    # starting at data_dir; duplicates/unknowns/evil containers
+    # never widen or reorder the checks (separation-check).
+    if type(expected_names) not in (list, tuple) \
+            or not 1 <= len(expected_names) <= len(_SEPARATION_NAMES) \
+            or any(type(n) is not str for n in expected_names):
+        return None
+    names = list(expected_names)
+    order = [_SEPARATION_NAMES.index(n) if n in _SEPARATION_NAMES
+             else -1 for n in names]
+    if names[0] != "data_dir" or -1 in order \
+            or order != sorted(set(order)):
+        return None
     if len(checks) != len(names):
         return None
+    # Code/ok/layout consistency mirrors the TS core exactly:
+    # a fabricated ok=True beside code=same (or a portable layout
+    # beside code=outside) is garbage, never a passing verdict.
+    data_codes = {"same": (False, "invalid"),
+                  "app_inside_data": (False, "invalid"),
+                  "outside": (True, "separated"),
+                  "portable_protected": (True, "portable"),
+                  "inside_unprotected": (False, "invalid")}
+    side_codes = {"outside": True, "inside_protected": True,
+                  "inside_unprotected": False}
     out_checks = []
     for raw_check, name in zip(checks, names):
         check = _exact_view(raw_check)
@@ -683,11 +729,16 @@ def separation_verdict_or_none(value: Any,
         code = vocab_or_none(check.get("code"), _SEPARATION_CODES)
         if code is None:
             return None
+        if name == "data_dir":
+            want = data_codes.get(code)
+            if want is None or check["ok"] is not want[0] \
+                    or layout != want[1]:
+                return None
+        elif side_codes.get(code) is not check["ok"]:
+            return None
         out_checks.append({"name": name, "ok": check["ok"],
                            "code": code})
     if value["ok"] is not all(c["ok"] for c in out_checks):
-        return None
-    if not out_checks[0]["ok"] and layout != "invalid":
         return None
     return {"ok": value["ok"], "layout": layout,
             "checks": out_checks}
