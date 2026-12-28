@@ -88,7 +88,12 @@ from typing import Any, Dict, List, Tuple
 #: IMEI/英文车牌/MAC、英文姓名/英文月生日/美式街道地址、驼峰字段名
 #: （phoneNumber/fullName 等）与 86 前缀数值手机号此前全漏；零宽剥离
 #: 还会把插入规避的号码还原成明文落盘。升版触发旧日志重扫一轮。
-REDACTION_VERSION = "18"
+#: v19（2026-12-27 redaction-check-d）：同形字标签（西里尔/希腊字母
+#: 冒充 password/api_key/token）、组合标记/tag/变体选择符/Zl/bidi
+#: 插入标签、百分号/HTML 实体/JSON 转义编码标签与分隔符、YAML 块
+#: 标量多行凭据值、pass word 分写此前三面全漏且自检假干净；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "19"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -129,14 +134,101 @@ _EVASION_TABLE.update({0xFF20: "@", 0xFF0E: ".", 0xFF3F: "_",
                        0xFF0F: "/", 0xFF0D: "-", 0xFF08: "(", 0xFF09: ")"})
 _ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff\u00ad\u034f\u061c\u180e"
 
+#: 同形字折叠：西里尔/希腊字母冒充拉丁字母拼凭据标签
+#: （pаssword/api_kеy/tοken）。只在与 ASCII 字母相邻时折，
+#: 纯俄文/希腊文词不动。
+_CONFUSABLES = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K",
+    "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0422": "T", "\u0425": "X",
+    "\u03bf": "o", "\u03c1": "p", "\u03bd": "v", "\u03ba": "k",
+    "\u03b9": "i", "\u03c7": "x", "\u03b1": "a",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a7": "X",
+    "\u0396": "Z",
+}
+
+
+def _fold_confusables(text: str) -> str:
+    if text.isascii() or not any(c in _CONFUSABLES for c in text):
+        return text
+    chars = list(text)
+    for i, c in enumerate(chars):
+        folded = _CONFUSABLES.get(c)
+        if folded is None:
+            continue
+        prev = chars[i - 1] if i else ""
+        nxt = chars[i + 1] if i + 1 < len(chars) else ""
+        if (prev.isascii() and prev.isalpha()) or \
+                (nxt.isascii() and nxt.isalpha()):
+            chars[i] = folded
+    return "".join(chars)
+
+
+def _is_invisible_insertion(c: str) -> bool:
+    """标签内插入规避字符：组合标记/tag/变体选择符/Zl/Zp/bidi 控制。"""
+    o = ord(c)
+    return (
+        0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
+        or 0xE0000 <= o <= 0xE007F or o in (0x2028, 0x2029)
+        or 0x202A <= o <= 0x202E or 0x2066 <= o <= 0x2069
+        or unicodedata.category(c).startswith("M")
+    )
+
+
+def _strip_invisible_insertions(text: str) -> str:
+    # 只剥 ASCII 字母数字之间的插入（凭据标签/令牌内规避），
+    # 不动 emoji 变体选择符、词尾重音等正常呈现。
+    if text.isascii() or not any(_is_invisible_insertion(c) for c in text):
+        return text
+    out = []
+    for i, c in enumerate(text):
+        if _is_invisible_insertion(c) and out \
+                and out[-1].isascii() and out[-1].isalnum() \
+                and i + 1 < len(text) and text[i + 1].isascii() \
+                and text[i + 1].isalnum():
+            continue
+        out.append(c)
+    return "".join(out)
+
+
+#: 编码标签/分隔符解码：pass%77ord、pass&#119;ord、password&#61;、
+#: pass\u0077ord、pass\x77ord。只解 ASCII 字母数字与 =: 且与字母
+#: 相邻，%20/&#169;/孤立转义等正常文本不动。
+_ENCODED_LETTER = re.compile(
+    r"(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});"
+    r"|\\u00([0-9A-Fa-f]{2})|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])"
+    r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)")
+
+
+def _decode_encoded_label(text: str) -> str:
+    if not any(s in text for s in ("%", "&#", "\\u", "\\x")):
+        return text
+
+    def repl(m):
+        hexpart = next(g for g in m.groups() if g is not None)
+        if m.group(2) is not None or m.group(6) is not None:
+            code = int(hexpart)
+        else:
+            code = int(hexpart, 16)
+        if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
+                or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A):
+            return chr(code)
+        return m.group(0)
+
+    return _ENCODED_LETTER.sub(repl, text)
+
 
 def _normalize_evasion(text: str) -> str:
     if any(c in text for c in _ZERO_WIDTH):
         text = "".join(c for c in text if c not in _ZERO_WIDTH)
-    # 变体选择符只在 ASCII 字母数字之间剥（凭据标签/令牌内插入规避），
-    # 不动 emoji 等正常呈现。
-    if "\ufe0f" in text:
-        text = re.sub(r"(?<=[A-Za-z0-9])\ufe0f(?=[A-Za-z0-9])", "", text)
+    text = _strip_invisible_insertions(text)
+    text = _fold_confusables(text)
+    text = _decode_encoded_label(text)
     text = text.translate(_EVASION_TABLE)
     # 异形十进制数字（阿拉伯-印度/天城文等 Nd 类）折 ASCII，与全角同口径。
     if any(c.isdigit() and not c.isascii() for c in text):
@@ -392,7 +484,7 @@ _KV_SECRET = re.compile(
     r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|code[_-]?verifier|"
     r"client[_-]?assertion|verification[_-]?code|security[_-]?code|"
     r"one[_-]?time[_-]?(?:code|password)|(?:cvv|cvc)2?|"
-    r"passphrase|pass[_-]?phrase|token|passwords?|passwd|pwd|cookie|authorization|"
+    r"passphrase|pass[_-]?phrase|token|pass(?:word|[_ ]word)s?|passwd|pwd|cookie|authorization|"
     r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
     r"social[_-]?security(?:[_-]?number)?|"
     r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|signature|"
@@ -407,6 +499,15 @@ _KV_SECRET = re.compile(
     r"(?:=>|[=:：＝]|%3[da]|\\u003[da])\s*)"
     # 复数/对象值是列表或字典，整段吃掉，否则只遮第一项残留其余。
     r"(\[[\s\S]*?\]|\{[^\}\r\n]*\}|\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+)
+
+# YAML 块标量凭据（password: | / api_key: >- 后缩进多行值）：
+# kv 规则只吃掉 |/> 本身，缩进值行整段残留。整块吃掉，保留后续键。
+_YAML_BLOCK_CRED = re.compile(
+    r"(?im)^([ \t]*(?:[-*][ \t]*)?(?:passwords?|passwd|api[_-]?key|secret|"
+    r"token|credentials?|private[_-]?key|client[_-]?secret|passphrase)"
+    r"\s*:)\s*[|>][+-]?\d?[ \t]*\r?\n"
+    r"((?:[ \t]+[^\r\n]*(?:\r?\n|$))+)"
 )
 
 # XML 凭据标签（<password>值</password>）无等号冒号，kv 规则接不住。
@@ -543,6 +644,8 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"), REDACTED),
     (re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"), REDACTED),
     (_SPACE_PASSWORD, rf"\1{REDACTED}"),
+    (_YAML_BLOCK_CRED, lambda m: m.group(1) + " " + REDACTED
+     + ("\n" if m.group(2).endswith("\n") else "")),
     (_XML_CRED, rf"\1{REDACTED}\2"),
     (_SEED_PHRASE, rf"\1{REDACTED}"),
     (re.compile(r"\b(AIza[0-9A-Za-z_\-]{20,})"), "AIza***REDACTED***"),
@@ -773,6 +876,15 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
+            r"(?im)^[ \t]*(?:[-*][ \t]*)?(?:passwords?|passwd|api[_-]?key|"
+            r"secret|token|credentials?|private[_-]?key|client[_-]?secret|"
+            r"passphrase)\s*:\s*[|>][+-]?\d?[ \t]*\r?\n[ \t]+"
+            + _BENIGN_VALUE + r"\S"
+        ),
+    ),
+    (
+        "密钥或令牌",
+        re.compile(
             r"(?i)(?<![A-Za-z0-9])(?:seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
             r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*" + _BENIGN_VALUE
         ),
@@ -816,7 +928,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"(?i)(?<![A-Za-z0-9])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
             r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
-            r"signing[_-]?key|private[_-]?key|token|passwords?|passwd|pwd|"
+            r"signing[_-]?key|private[_-]?key|token|pass(?:word|[_ ]word)s?|passwd|pwd|"
             r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
@@ -1517,9 +1629,12 @@ _NAME_KEY_EXEMPT_PREFIX = frozenset({
 
 
 def _key_tokens(key: str) -> List[str]:
-    """字段名词元：驼峰/缩写边界同拆（phoneNumber/apiKey），不子串误伤。"""
+    """字段名词元：驼峰/缩写边界同拆（phoneNumber/apiKey），不子串误伤。
+
+    先过规避归一：同形字/编码键名（pаssword/pass%77ord）与明文同判。
+    """
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
-                    " ", key)
+                    " ", _normalize_evasion(key))
     return [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
 
 
