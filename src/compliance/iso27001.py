@@ -40,6 +40,14 @@ def _check_cap(store: Any) -> None:
         raise ValueError("invalid compliance store")
 
 
+def _past_epoch(value: Any) -> Optional[float]:
+    """Judged epoch that is not in the future (300s tolerance)."""
+    epoch = compliance_exact_epoch(value)
+    if epoch is None or epoch > time.time() + 300:
+        return None
+    return epoch
+
+
 def _clean_topics(value: Any) -> dict:
     if type(value) is not dict:
         return {}
@@ -470,8 +478,8 @@ class AnnexAFramework:
         )
 
     def _canonical_map(self) -> dict:
-        canonical = getattr(self, "_canonical", None)
-        return canonical if type(canonical) is dict else {}
+        # Module template only; instance _canonical tamper never rides.
+        return _CANONICAL_TEMPLATE
 
     def _clean_control(self, row: Any) -> Optional[AnnexAControl]:
         """Canonical controls only; tampered fields judged in place,
@@ -492,29 +500,63 @@ class AnnexAFramework:
         row.applicable = row.applicable if type(
             row.applicable) is bool else True
         row.justification = _opt(row.justification)
+        if row.applicable is False and not row.justification:
+            # Exclusion without justification never hides a control.
+            row.applicable = True
+            row.status = ControlImplementationStatus.NOT_STARTED
+        if row.applicable is False:
+            row.status = ControlImplementationStatus.NOT_APPLICABLE
+        elif row.status is ControlImplementationStatus.NOT_APPLICABLE:
+            row.applicable = False
         row.implementation_method = _opt(row.implementation_method)
         judged_evidence = compliance_exact_str_list(row.evidence)
         row.evidence = judged_evidence if judged_evidence else list(evidence)
-        row.last_reviewed_at = compliance_exact_epoch(row.last_reviewed_at)
+        row.last_reviewed_at = _past_epoch(row.last_reviewed_at)
         row.owner = compliance_exact_text_or_none(row.owner)
         row.risk_treatment = row.risk_treatment if type(
             row.risk_treatment) is RiskTreatment else RiskTreatment.MITIGATE
         return row
 
     def _rows(self) -> list[AnnexAControl]:
+        # Denominator fixed to canonical set: deleted/tampered rows
+        # read not_started applicable, never shrink the SoA.
         rows = compliance_exact_store_rows(
             getattr(self, "_controls", None), AnnexAControl, "control_id")
-        return [c for c in (self._clean_control(r) for r in rows)
-                if c is not None]
+        present = {}
+        for row in rows:
+            cleaned = self._clean_control(row)
+            if cleaned is not None:
+                present[cleaned.control_id] = cleaned
+        out = []
+        for cid, canonical in _CANONICAL_TEMPLATE.items():
+            if cid in present:
+                out.append(present[cid])
+            else:
+                title, clause, description, category, evidence = canonical
+                out.append(AnnexAControl(
+                    control_id=cid, title=title, clause=clause,
+                    description=description, category=category,
+                    evidence=list(evidence)))
+        return out
 
     def _row(self, control_id: Any) -> Optional[AnnexAControl]:
         cid = compliance_exact_id(control_id)
-        if cid is None or cid not in self._canonical_map():
+        if cid is None or cid not in _CANONICAL_TEMPLATE:
             return None
-        row = exact_store_get(
-            getattr(self, "_controls", None), cid, AnnexAControl,
-            "control_id")
-        return self._clean_control(row) if row is not None else None
+        store = getattr(self, "_controls", None)
+        row = exact_store_get(store, cid, AnnexAControl, "control_id")
+        if row is not None:
+            return self._clean_control(row)
+        if type(store) is not dict:
+            return None
+        title, clause, description, category, evidence = (
+            _CANONICAL_TEMPLATE[cid])
+        row = AnnexAControl(
+            control_id=cid, title=title, clause=clause,
+            description=description, category=category,
+            evidence=list(evidence))
+        store[cid] = row
+        return row
 
     def get_control(self, control_id: str) -> Optional[AnnexAControl]:
         """Get a judged canonical control by ID."""
@@ -556,7 +598,17 @@ class AnnexAFramework:
             text = compliance_exact_optional(method, "method")
         except ValueError:
             return False
+        if member is ControlImplementationStatus.NOT_APPLICABLE \
+                and not text:
+            # Excluding a control requires a justification (method).
+            return False
+        if member is ControlImplementationStatus.CERTIFIED and \
+                control.status is not (
+                    ControlImplementationStatus.FULLY_IMPLEMENTED):
+            return False
         control.status = member
+        if member is ControlImplementationStatus.NOT_APPLICABLE:
+            control.justification = text
         control.applicable = (
             member is not ControlImplementationStatus.NOT_APPLICABLE)
         if text:
@@ -579,12 +631,19 @@ class AnnexAFramework:
         if applicable is False and not text:
             return False
         control.applicable = applicable
-        control.justification = text
+        if text or applicable is False:
+            control.justification = text
         if applicable is False:
             control.status = ControlImplementationStatus.NOT_APPLICABLE
         elif control.status is ControlImplementationStatus.NOT_APPLICABLE:
             control.status = ControlImplementationStatus.NOT_STARTED
         return True
+
+
+_CANONICAL_TEMPLATE: dict = {
+    cid: (title, clause, description, category, list(evidence))
+    for cid, (title, clause, description, category, evidence)
+    in AnnexAFramework()._canonical.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -648,15 +707,22 @@ class RiskAssessmentManager:
         row.treatment = row.treatment if type(
             row.treatment) is RiskTreatment else RiskTreatment.MITIGATE
         controls = compliance_exact_str_list(row.controls)
-        row.controls = controls if controls is not None else []
+        row.controls = [c for c in controls if c in _CANONICAL_TEMPLATE] \
+            if controls is not None else []
         row.owner = compliance_exact_text_or_none(row.owner)
-        row.identified_at = compliance_exact_epoch(row.identified_at) or 0.0
-        row.last_assessed_at = compliance_exact_epoch(row.last_assessed_at)
+        row.identified_at = _past_epoch(row.identified_at) or 0.0
+        row.last_assessed_at = _past_epoch(row.last_assessed_at)
         row.residual_risk_level = row.residual_risk_level if type(
             row.residual_risk_level) is RiskLevel else None
+        if row.residual_risk_level is not None and (
+                list(RiskLevel).index(row.residual_risk_level)
+                > list(RiskLevel).index(row.risk_level)):
+            row.residual_risk_level = None
         row.acceptance_justification = _opt(row.acceptance_justification)
         if compliance_exact_text_or_none(row.status) not in (
                 "open", "treated", "accepted", "closed"):
+            row.status = "open"
+        if row.status == "accepted" and not row.acceptance_justification:
             row.status = "open"
         row.notes = _opt(row.notes)
         return row
@@ -667,16 +733,23 @@ class RiskAssessmentManager:
         row.title = _opt(row.title)
         row.description = _opt(row.description)
         row.start_date = compliance_exact_epoch(row.start_date) or 0.0
-        row.end_date = compliance_exact_epoch(row.end_date)
+        row.end_date = _past_epoch(row.end_date)
         row.methodology = _opt(row.methodology)
         row.scope = _opt(row.scope)
         row.assessor = compliance_exact_text_or_none(row.assessor)
         risks = compliance_exact_str_list(row.risks)
-        row.risks = risks if risks is not None else []
+        store = getattr(self, "_risks", None)
+        row.risks = [r for r in risks if exact_store_get(
+            store, r, Risk, "risk_id") is not None] \
+            if risks is not None else []
         if compliance_exact_text_or_none(row.status) not in (
                 "in_progress", "completed"):
             row.status = "in_progress"
         row.summary = _opt(row.summary)
+        if row.status == "completed" and (
+                row.end_date is None or not row.summary):
+            row.status = "in_progress"
+            row.end_date = None
         return row
 
     def _risk_row(self, risk_id: Any) -> Optional[Risk]:
@@ -721,7 +794,7 @@ class RiskAssessmentManager:
     ) -> Optional[Risk]:
         """Reassess an open risk; closed risks never resurrect."""
         risk = self._risk_row(risk_id)
-        if risk is None or risk.status == "closed":
+        if risk is None or risk.status in ("closed", "accepted"):
             return None
         risk.likelihood = _exact_scale(likelihood)
         risk.impact = _exact_scale(impact)
@@ -740,29 +813,42 @@ class RiskAssessmentManager:
         """Set treatment on an open risk; garbage never overwrites."""
         risk = self._risk_row(risk_id)
         member = compliance_exact_enum(treatment, RiskTreatment)
-        if risk is None or risk.status == "closed" or member is None:
+        if risk is None or risk.status in ("closed", "accepted") \
+                or member is None:
             return None
         try:
             text = compliance_exact_optional(justification, "justification")
         except ValueError:
             return None
+        if member is RiskTreatment.ACCEPT and not text:
+            return None
         judged_controls = None
         if controls is not None:
-            judged_controls = compliance_exact_str_list(controls)
-            if judged_controls is None:
+            raw_controls = compliance_exact_str_list(controls)
+            if raw_controls is None:
+                return None
+            judged_controls = [c for c in raw_controls
+                               if c in _CANONICAL_TEMPLATE]
+            if raw_controls and not judged_controls:
                 return None
         risk.treatment = member
         if judged_controls is not None:
             risk.controls = judged_controls
         if text:
             risk.acceptance_justification = text
+        if member is RiskTreatment.ACCEPT:
+            risk.status = "accepted"
         return risk
 
     def set_residual_risk(self, risk_id: str, level: RiskLevel) -> Optional[Risk]:
         """Set residual level on an open risk."""
         risk = self._risk_row(risk_id)
         member = compliance_exact_enum(level, RiskLevel)
-        if risk is None or risk.status == "closed" or member is None:
+        if risk is None or risk.status in ("closed", "accepted") \
+                or member is None:
+            return None
+        if list(RiskLevel).index(member) > list(RiskLevel).index(
+                risk.risk_level):
             return None
         risk.residual_risk_level = member
         return risk
@@ -834,6 +920,8 @@ class RiskAssessmentManager:
         try:
             text = compliance_exact_optional(summary, "summary")
         except ValueError:
+            return False
+        if not text:
             return False
         assessment.end_date = time.time()
         assessment.status = "completed"
@@ -911,10 +999,8 @@ class IsmsManager:
         reconcile (total = applicable + not applicable, applicable =
         fully + partially + not started + planned + certified)."""
         controls = self.annex_a.list_controls()
-        applicable = [
-            c for c in controls if c.applicable is True and c.status is not
-            ControlImplementationStatus.NOT_APPLICABLE]
-        not_applicable = [c for c in controls if c not in applicable]
+        applicable = [c for c in controls if c.applicable is True]
+        not_applicable = [c for c in controls if c.applicable is not True]
 
         def count(status: ControlImplementationStatus) -> int:
             return sum(1 for c in applicable if c.status is status)
@@ -951,12 +1037,11 @@ class IsmsManager:
         if compliance_exact_id(soa.soa_id) is None:
             return None
         soa.version = _opt(soa.version) or "1.0"
-        soa.created_at = compliance_exact_epoch(soa.created_at) or 0.0
-        soa.last_updated_at = compliance_exact_epoch(soa.last_updated_at)
+        soa.created_at = _past_epoch(soa.created_at) or 0.0
+        soa.last_updated_at = _past_epoch(soa.last_updated_at)
         soa.approved_by = compliance_exact_text_or_none(soa.approved_by)
         soa.approved_at = (
-            compliance_exact_epoch(soa.approved_at)
-            if soa.approved_by else None)
+            _past_epoch(soa.approved_at) if soa.approved_by else None)
         for attr in ("total_controls", "applicable_controls",
                      "not_applicable_controls", "fully_implemented",
                      "partially_implemented", "not_started",
@@ -970,6 +1055,35 @@ class IsmsManager:
                 + soa.not_started + soa.planned_controls
                 + soa.certified_controls):
             return None
+        # Counts must reconcile to current judged controls; a fake
+        # internally-consistent or stale SoA never rides as current.
+        try:
+            controls = self.annex_a.list_controls()
+        except TypeError:
+            return None
+        applicable = [c for c in controls if c.applicable is True]
+        actual = {
+            "total_controls": len(controls),
+            "applicable_controls": len(applicable),
+            "not_applicable_controls": len(controls) - len(applicable),
+            "fully_implemented": sum(
+                1 for c in applicable if c.status is ControlImplementationStatus.FULLY_IMPLEMENTED),
+            "partially_implemented": sum(
+                1 for c in applicable if c.status is (
+                    ControlImplementationStatus.PARTIALLY_IMPLEMENTED)),
+            "not_started": sum(
+                1 for c in applicable if c.status is (
+                    ControlImplementationStatus.NOT_STARTED)),
+            "planned_controls": sum(
+                1 for c in applicable if c.status is (
+                    ControlImplementationStatus.PLANNED)),
+            "certified_controls": sum(
+                1 for c in applicable if c.status is (
+                    ControlImplementationStatus.CERTIFIED)),
+        }
+        if any(getattr(soa, attr) != value
+               for attr, value in actual.items()):
+            return None
         return soa
 
     # ---- Internal Audit ----
@@ -980,6 +1094,8 @@ class IsmsManager:
         row.title = _opt(row.title)
         row.start_date = compliance_exact_epoch(row.start_date) or 0.0
         row.end_date = compliance_exact_epoch(row.end_date) or 0.0
+        if row.end_date < row.start_date:
+            row.end_date = row.start_date
         if compliance_exact_text_or_none(row.audit_type) not in (
                 "internal", "external", "surveillance"):
             row.audit_type = "internal"
@@ -997,13 +1113,20 @@ class IsmsManager:
                     if cleaned:
                         findings.append(cleaned)
         row.findings = findings
-        row.major_nonconformities = compliance_exact_count(
-            row.major_nonconformities)
-        row.minor_nonconformities = compliance_exact_count(
-            row.minor_nonconformities)
+        cap = len(findings)
+        row.major_nonconformities = min(compliance_exact_count(
+            row.major_nonconformities), cap)
+        row.minor_nonconformities = min(compliance_exact_count(
+            row.minor_nonconformities),
+            cap - row.major_nonconformities)
         row.nonconformities = (
             row.major_nonconformities + row.minor_nonconformities)
-        row.observations = compliance_exact_count(row.observations)
+        row.observations = min(compliance_exact_count(row.observations),
+                               cap - row.nonconformities)
+        if row.status in (AuditStatus.COMPLETED,
+                          AuditStatus.FOLLOW_UP_REQUIRED) and (
+                row.end_date > time.time() + 300):
+            row.status = AuditStatus.IN_PROGRESS
         row.report_location = _opt(row.report_location)
         row.follow_up_date = compliance_exact_epoch(row.follow_up_date)
         return row
@@ -1056,6 +1179,8 @@ class IsmsManager:
         if audit is None or audit.status not in (
                 AuditStatus.PLANNED, AuditStatus.IN_PROGRESS):
             return False
+        if audit.start_date > time.time() + 300:
+            return False
         if type(findings) not in (list, tuple):
             return False
         judged_findings = []
@@ -1070,7 +1195,8 @@ class IsmsManager:
         audit.findings = judged_findings
         audit.major_nonconformities = major
         audit.minor_nonconformities = minor
-        audit.observations = min(compliance_exact_count(observations), cap)
+        audit.observations = min(compliance_exact_count(observations),
+                                 cap - major - minor)
         audit.nonconformities = major + minor
         audit.status = (
             AuditStatus.FOLLOW_UP_REQUIRED if (major + minor) > 0
@@ -1110,11 +1236,17 @@ class IsmsManager:
             row.status) is CorrectiveActionStatus else (
             CorrectiveActionStatus.IDENTIFIED)
         row.owner = compliance_exact_text_or_none(row.owner)
-        row.identified_at = compliance_exact_epoch(row.identified_at) or 0.0
+        row.identified_at = _past_epoch(row.identified_at) or 0.0
         row.due_date = compliance_exact_epoch(row.due_date)
-        row.completed_at = compliance_exact_epoch(row.completed_at)
-        row.verified_at = compliance_exact_epoch(row.verified_at)
-        row.effectiveness_verified = row.effectiveness_verified is True
+        row.completed_at = _past_epoch(row.completed_at) \
+            if row.status is CorrectiveActionStatus.CLOSED else None
+        row.verified_at = _past_epoch(row.verified_at) if row.status in (
+            CorrectiveActionStatus.VERIFIED,
+            CorrectiveActionStatus.CLOSED) else None
+        row.effectiveness_verified = (
+            row.effectiveness_verified is True and row.status in (
+                CorrectiveActionStatus.VERIFIED,
+                CorrectiveActionStatus.CLOSED))
         for attr in ("related_risk_ids", "related_control_ids"):
             judged = compliance_exact_str_list(getattr(row, attr))
             setattr(row, attr, judged if judged is not None else [])
@@ -1215,7 +1347,7 @@ class IsmsManager:
             setattr(row, attr, judged if judged is not None else [])
         row.minutes_location = _opt(row.minutes_location)
         row.next_review_date = compliance_exact_epoch(row.next_review_date)
-        row.completed_at = compliance_exact_epoch(row.completed_at)
+        row.completed_at = _past_epoch(row.completed_at)
         return row
 
     def _review_row(self, review_id: Any) -> Optional[ManagementReview]:
@@ -1236,8 +1368,10 @@ class IsmsManager:
         """Create a judged management review (bounded store)."""
         _check_cap(getattr(self, "_reviews", None))
         judged_attendees = compliance_exact_str_list(attendees)
-        if judged_attendees is None:
+        if not judged_attendees:
             raise ValueError("invalid compliance attendees")
+        if not _clean_topics(topics):
+            raise ValueError("invalid compliance topics")
         review = ManagementReview(
             review_id=str(uuid.uuid4()),
             title=compliance_exact_text(title, "review title"),
@@ -1263,11 +1397,17 @@ class IsmsManager:
         judged_items = compliance_exact_str_list(action_items)
         if judged_decisions is None or judged_items is None:
             return False
+        if not judged_decisions and not judged_items:
+            return False
+        judged_next = None
+        if next_review_date is not None:
+            judged_next = compliance_exact_epoch(next_review_date)
+            if judged_next is None or judged_next <= max(
+                    review.review_date, time.time()):
+                return False
         review.decisions = judged_decisions
         review.action_items = judged_items
-        review.next_review_date = (
-            compliance_exact_epoch(next_review_date)
-            if next_review_date is not None else None)
+        review.next_review_date = judged_next
         review.completed_at = time.time()
         return True
 

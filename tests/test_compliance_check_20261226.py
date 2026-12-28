@@ -93,11 +93,16 @@ def test_iso_controls_and_risk_judged():
     assert (risk.likelihood, risk.impact) == (5, 1)
     assert i.risk_manager.assess_risk(risk.risk_id, "x", None) is not None
     assert (risk.likelihood, risk.impact) == (3, 3)
-    out = i.risk_manager.set_treatment(risk.risk_id, "accept", controls="abc")
-    assert out.treatment is RiskTreatment.ACCEPT
-    assert out.controls == ["abc"]
-    assert i.risk_manager.set_treatment(risk.risk_id, BAD) is None
+    # iso-check-b: fake controls refused, accept needs justification
+    assert i.risk_manager.set_treatment(
+        risk.risk_id, "mitigate", controls="abc") is None
+    assert i.risk_manager.set_treatment(risk.risk_id, "accept") is None
     assert i.risk_manager.set_residual_risk(risk.risk_id, "low").residual_risk_level is RiskLevel.LOW
+    out = i.risk_manager.set_treatment(
+        risk.risk_id, "accept", controls=["A.9.1"], justification="ok")
+    assert out.treatment is RiskTreatment.ACCEPT
+    assert out.controls == ["A.9.1"] and out.status == "accepted"
+    assert i.risk_manager.set_treatment(risk.risk_id, BAD) is None
     assert i.risk_manager.set_residual_risk(risk.risk_id, BAD) is None
     risk.risk_level = "high"
     risk.treatment = "accept"
