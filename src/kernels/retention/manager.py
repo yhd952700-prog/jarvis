@@ -46,6 +46,7 @@ from .policy import (
 from src.common.retention_value import (
     MAX_RECORDS,
     epoch_or_none,
+    hold_ids_or_none,
     payload_bytes_or_none,
     record_id_or_none,
     text_or_none,
@@ -68,7 +69,9 @@ class RetentionManager:
         if policy is not None and not callable(
                 getattr(policy, "decide", None)):
             raise ValueError("retention policy shape invalid")
-        if holds is not None and not isinstance(holds, LegalHoldRegistry):
+        # Exact type (legalhold-check-b): an evil registry
+        # subclass overrode is_held to lift every hold.
+        if holds is not None and type(holds) is not LegalHoldRegistry:
             raise ValueError("retention holds shape invalid")
         if event_sink is not None and not callable(event_sink):
             raise ValueError("retention event sink shape invalid")
@@ -167,7 +170,7 @@ class RetentionManager:
             return decision
         now = now if now is not None else time.time()
 
-        if self.holds.is_held(record_id, now):
+        if self.holds.is_held(record_id, now) or _meta_held(meta):
             decision = RetentionDecision(
                 "blocked_by_hold", "active legal hold suspends action",
                 LifecycleState.HELD,
@@ -234,9 +237,10 @@ class RetentionManager:
                 decision.next_state = LifecycleState.ACTIVE
                 decision.deletable_target = False
                 return
-            if meta.legal_hold_ids:
+            if _meta_held(meta):
                 # Hold guard at the enforcement point: metadata
-                # hold ids block purge whatever a policy asks.
+                # hold ids (or garbage ids, fail closed) block
+                # purge whatever a policy asks.
                 self.metrics.blocked_by_hold += 1
                 decision.action = "blocked_by_hold"
                 decision.rationale = (
@@ -301,6 +305,21 @@ class RetentionManager:
             self._sink(event, details)
         except Exception:
             self.metrics.errors += 1
+
+
+def _meta_held(meta) -> bool:
+    """Metadata-side hold: HELD state or judged hold ids.
+
+    Garbage hold ids fail closed; a shadow HELD spelling is a
+    hold.  The registry check alone missed metadata-only holds
+    when a policy verdict asked to delete.
+    """
+    # HELD state alone is not the hold source of truth: after a
+    # registry release the state stays HELD and re-evaluation
+    # must be able to purge (existing manager contract).
+    ids = getattr(meta, "legal_hold_ids", None)
+    judged = hold_ids_or_none(ids) if ids is not None else None
+    return judged is None or bool(judged)
 
 
 def _meta_bytes(meta: LifecycleMetadata) -> bytes:

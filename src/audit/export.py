@@ -67,14 +67,20 @@ def export_jsonl(events, legal_hold_ids=()) -> str:
             raise ValueError("audit export shape invalid: event not a dict")
         d = _redact(raw)
         event_id = d.get("event_id")
-        if event_id is not None and record_id_or_none(event_id) is None:
+        # Canonical identity (legalhold-check-b): a fullwidth/padded
+        # spelling judged to the held id but compared raw read
+        # unheld, and shadow duplicates rode as two events.
+        canonical = (record_id_or_none(event_id)
+                     if event_id is not None else None)
+        if event_id is not None and canonical is None:
             raise ValueError("audit export shape invalid: event_id shape")
-        if event_id is not None:
-            if event_id in seen_ids:
+        if canonical is not None:
+            if canonical in seen_ids:
                 raise ValueError(
                     "audit export shape invalid: duplicate event_id")
-            seen_ids.add(event_id)
-        d["legal_hold"] = event_id in hold_set
+            seen_ids.add(canonical)
+            d["event_id"] = canonical
+        d["legal_hold"] = canonical in hold_set
         try:
             lines.append(json.dumps(
                 d, ensure_ascii=False, sort_keys=True))

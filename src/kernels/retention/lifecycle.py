@@ -121,7 +121,16 @@ class LifecycleMetadata:
         return self.record_class is RecordClass.IMMUTABLE_ORIGINAL
 
     def is_under_hold(self) -> bool:
-        return bool(self.legal_hold_ids)
+        # HELD state is a hold even with no ids, and garbage ids
+        # fail closed (legalhold-check-b).
+        if self.state is LifecycleState.HELD:
+            return True
+        if type(self.state) is str and \
+                self.state.strip().casefold() == "held":
+            return True
+        judged = hold_ids_or_none(self.legal_hold_ids) \
+            if self.legal_hold_ids is not None else None
+        return judged is None or bool(judged)
 
     def is_deletable(self) -> bool:
         """True only for derivative records that are not under an active hold.
@@ -129,21 +138,40 @@ class LifecycleMetadata:
         Originals are NEVER deletable. This is the single source of truth the
         manager consults before any destructive action.
         """
+        # Exact enum types: a tampered string state "EXPIRED"
+        # compared equal to the str-Enum member and read deletable.
+        judged = hold_ids_or_none(self.legal_hold_ids) \
+            if self.legal_hold_ids is not None else None
         return (
-            self.record_class is RecordClass.DERIVATIVE
-            and not self.legal_hold_ids
+            type(self.record_class) is RecordClass
+            and self.record_class is RecordClass.DERIVATIVE
+            and judged == []
+            and type(self.state) is LifecycleState
             and self.state in (LifecycleState.EXPIRED, LifecycleState.ARCHIVED)
         )
 
     def to_dict(self) -> Dict[str, Any]:
+        # Re-judged (legalhold-check-b): tampered fields crashed
+        # with AttributeError or rode into the envelope; garbage
+        # raises ValueError and only judged values serialize.
+        if type(self.record_class) is not RecordClass \
+                or type(self.state) is not LifecycleState:
+            raise ValueError("lifecycle metadata shape invalid")
+        judged = LifecycleMetadata(
+            record_id=self.record_id, record_class=self.record_class,
+            state=self.state, created_at=self.created_at,
+            archived_at=self.archived_at,
+            legal_hold_ids=self.legal_hold_ids,
+            origin_hash=self.origin_hash,
+            schema_version=self.schema_version, extra=self.extra)
         return {
-            "record_id": self.record_id,
-            "record_class": self.record_class.value,
-            "state": self.state.value,
-            "created_at": self.created_at,
-            "archived_at": self.archived_at,
-            "legal_hold_ids": list(self.legal_hold_ids),
-            "origin_hash": self.origin_hash,
-            "schema_version": self.schema_version,
-            "extra": copy.deepcopy(self.extra),
+            "record_id": judged.record_id,
+            "record_class": judged.record_class.value,
+            "state": judged.state.value,
+            "created_at": judged.created_at,
+            "archived_at": judged.archived_at,
+            "legal_hold_ids": list(judged.legal_hold_ids),
+            "origin_hash": judged.origin_hash,
+            "schema_version": judged.schema_version,
+            "extra": copy.deepcopy(judged.extra),
         }

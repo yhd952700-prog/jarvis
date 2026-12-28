@@ -9,6 +9,7 @@ evolve without a disruptive migration of historical metadata.
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Dict
 
 from src.common.policy_value import strict_int
@@ -27,9 +28,12 @@ CURRENT_RETENTION_METADATA_VERSION = 1
 
 def serialize_lifecycle(meta: LifecycleMetadata) -> Dict[str, Any]:
     """Serialize metadata into a versioned, forward-compatible envelope."""
-    if not isinstance(meta, LifecycleMetadata):
+    # Exact type + re-judged fields (legalhold-check-b): an evil
+    # subclass to_dict fabricated an envelope with the hold ids
+    # dropped and the state flipped to EXPIRED.
+    if type(meta) is not LifecycleMetadata:
         raise ValueError("lifecycle metadata shape invalid")
-    envelope = meta.to_dict()
+    envelope = LifecycleMetadata.to_dict(meta)
     envelope["_retention_meta_version"] = CURRENT_RETENTION_METADATA_VERSION
     return envelope
 
@@ -45,7 +49,14 @@ def _coerce_state(value: Any) -> LifecycleState:
     try:
         return LifecycleState(value)
     except (ValueError, TypeError):
-        return LifecycleState.ACTIVE
+        pass
+    # A shadow spelling of HELD is still a hold (legalhold-
+    # check-b): "held"/padded/fullwidth read ACTIVE and the
+    # hold vanished.  Other shadow states stay ACTIVE (safe).
+    if type(value) is str and unicodedata.normalize(
+            "NFKC", value).strip().casefold() == "held":
+        return LifecycleState.HELD
+    return LifecycleState.ACTIVE
 
 
 def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
@@ -82,6 +93,16 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
         "legal_hold_ids", "origin_hash", "schema_version", "extra",
         "_retention_meta_version",
     }
+    # Shadow known keys (legalhold-check-b): "legal_hold_ids " /
+    # fullwidth / case / hyphen spellings were absorbed into
+    # extra while the canonical key defaulted empty -- the hold
+    # silently dropped and the record read deletable.
+    for key in data:
+        if type(key) is str and key not in known:
+            folded = unicodedata.normalize("NFKC", key).strip() \
+                .casefold().replace("-", "_").replace(" ", "_")
+            if folded in known:
+                raise ValueError("lifecycle envelope shape invalid")
     for key, val in data.items():
         if key not in known and key not in extra:
             absorbed = extra_copy_or_none({key: val})

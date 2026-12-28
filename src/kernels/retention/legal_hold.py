@@ -113,6 +113,48 @@ class LegalHoldRegistry:
     def __init__(self) -> None:
         self._holds: Dict[str, LegalHold] = {}
 
+    # -- judged rows (legalhold-check-b) ---------------------------
+    # Stored rows are re-judged on every read: a garbage/evil-
+    # subclass row crashed is_held, a mutated past expiry or
+    # secret reason silently lifted/echoed the hold, and a
+    # duplicate row double-counted.  An unjudgeable row is a hold
+    # whose shape is corrupt -- fail closed as a global hold
+    # (synthetic marker, no stored text echoed) until an operator
+    # releases the marker, which drops only the corrupt rows.
+    _CORRUPT_ID = "hold-corrupt-registry"
+
+    def _judged_rows(self):
+        if type(self._holds) is not dict:
+            return [], True
+        out, seen, corrupt = [], set(), len(self._holds) > MAX_HOLDS
+        for key, hold in list(self._holds.items())[:MAX_HOLDS]:
+            if type(hold) is not LegalHold:
+                corrupt = True
+                continue
+            try:
+                judged = LegalHold(
+                    hold_id=hold.hold_id, reason=hold.reason,
+                    placed_by=hold.placed_by, scope=hold.scope,
+                    placed_at=hold.placed_at,
+                    expires_at=hold.expires_at)
+            except Exception:
+                corrupt = True
+                continue
+            if record_id_or_none(key) != judged.hold_id \
+                    or judged.hold_id in seen:
+                corrupt = True
+                continue
+            seen.add(judged.hold_id)
+            out.append(judged)
+        return out, corrupt
+
+    @classmethod
+    def _corrupt_hold(cls) -> LegalHold:
+        return LegalHold(
+            hold_id=cls._CORRUPT_ID,
+            reason="corrupt legal hold registry row",
+            placed_by="system", scope="global")
+
     def place(
         self,
         reason: str,
@@ -120,7 +162,8 @@ class LegalHoldRegistry:
         scope: str = "global",
         ttl_days: Optional[float] = None,
     ) -> LegalHold:
-        if len(self._holds) >= MAX_HOLDS:
+        if type(self._holds) is not dict \
+                or len(self._holds) >= MAX_HOLDS:
             raise ValueError("legal hold registry full")
         expires_at = None
         if ttl_days is not None:
@@ -138,15 +181,28 @@ class LegalHoldRegistry:
 
     def release(self, hold_id: str) -> bool:
         one = record_id_or_none(hold_id)
-        if one is None:
+        if one is None or type(self._holds) is not dict:
             return False
+        if one == self._CORRUPT_ID:
+            judged, corrupt = self._judged_rows()
+            if not corrupt:
+                return False
+            keep = {h.hold_id for h in judged}
+            for key in list(self._holds):
+                if record_id_or_none(key) not in keep:
+                    del self._holds[key]
+            return True
         return self._holds.pop(one, None) is not None
 
     def active_holds(self, now: Optional[float] = None) -> List[LegalHold]:
         # Copies: mutating a returned hold must not lift the
-        # registry's own hold (expiry/scope aliasing).
-        return [replace(h) for h in self._holds.values()
-                if h.is_active(now)]
+        # registry's own hold (expiry/scope aliasing).  Judged
+        # rows only; a corrupt row reads as the global marker.
+        rows, corrupt = self._judged_rows()
+        out = [h for h in rows if h.is_active(now)]
+        if corrupt:
+            out.append(self._corrupt_hold())
+        return out
 
     def holds_for(self, record_id: str, now: Optional[float] = None) -> List[LegalHold]:
         one = record_id_or_none(record_id)
@@ -161,4 +217,8 @@ class LegalHoldRegistry:
         return bool(self.holds_for(record_id, now))
 
     def snapshot(self) -> List[dict]:
-        return [dict(h.__dict__) for h in self._holds.values()]
+        rows, corrupt = self._judged_rows()
+        out = [dict(h.__dict__) for h in rows]
+        if corrupt:
+            out.append(dict(self._corrupt_hold().__dict__))
+        return out
