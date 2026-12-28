@@ -66,7 +66,7 @@ _HIGH_HINTS = ("urgent", "紧急", "asap", "deadline", "截止", "failed",
 
 def _sentences(text: str) -> list[str]:
     """句切分提取（判定取哪几句、截多长归 TS 核心）。"""
-    raw = " ".join(str(text or "").split())
+    raw = " ".join(text.split()) if type(text) is str else ""
     return [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", raw)
             if s.strip()]
 
@@ -146,9 +146,12 @@ def classify_message(*, sender: str = "", title: str = "", text: str = "",
     from src.ai.governance_control import inspect_external_content
     from src.dual_engine import inbox_triage as contract
 
-    sender = str(sender or "")
-    title = str(title or "")
-    text = str(text or "")
+    from src.common.triage_value import (judged_classify_input,
+                                         judged_triage_verdict)
+
+    judged = judged_classify_input(sender, title, text, channel)
+    sender, title, text, channel = (judged["sender"], judged["title"],
+                                    judged["text"], judged["channel"])
     inspection = inspect_external_content(
         f"{title}\n{text}", source=f"inbox:{channel or 'external'}")
     hay_title = f"{sender}\n{title}".lower()
@@ -160,13 +163,19 @@ def classify_message(*, sender: str = "", title: str = "", text: str = "",
     ]
     hay = f"{title}\n{text}".lower()
     sentences = _sentences(text)
-    verdict = contract.judge("classify", contract.GLOBAL_SPACE, {
-        "needle_hits": needle_hits,
-        "high_hits": [hint in hay for hint in _HIGH_HINTS],
-        "instruction_like": bool(inspection["instruction_like"]),
-        "sentence_count": len(sentences),
-        "title_present": bool(title),
-    })
+    high_hits = [hint in hay for hint in _HIGH_HINTS]
+    verdict = judged_triage_verdict(
+        contract.judge("classify", contract.GLOBAL_SPACE, {
+            "needle_hits": needle_hits,
+            "high_hits": high_hits,
+            "instruction_like": inspection["instruction_like"] is True,
+            "sentence_count": len(sentences),
+            "title_present": bool(title),
+        }),
+        needle_counts=[len(needles) for _c, needles in _RULES],
+        sentence_count=len(sentences), title_present=bool(title),
+        instruction_like=inspection["instruction_like"] is True,
+        any_high=any(high_hits))
     category = verdict["category"]
     if verdict["reason_kind"] == "hits":
         needles = dict(_RULES)[category]
@@ -187,7 +196,7 @@ def classify_message(*, sender: str = "", title: str = "", text: str = "",
                       verdict["subject_max"]),
         "method": "rule",
         "injection": inspection,
-        "needs_owner_attention": bool(verdict["needs_owner_attention"]),
+        "needs_owner_attention": verdict["needs_owner_attention"],
     }
 
 

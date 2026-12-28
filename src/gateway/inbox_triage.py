@@ -62,9 +62,12 @@ def _draft_hash(draft: str) -> str:
 
 
 def _not_found(message_id: str) -> HTTPException:
+    from src.common.inbox_value import inbox_id_or_none
+
+    judged = inbox_id_or_none(message_id) or ""
     return HTTPException(status_code=404, detail={
         "code": "inbox_message_not_found",
-        "message": f"消息不存在：{message_id[:512]}"})
+        "message": f"消息不存在：{judged}"})
 
 
 def _visible_messages(viewer: Any,
@@ -155,7 +158,16 @@ def _calendar_conflicts(viewer: Any) -> List[Dict[str, Any]]:
                                 for v in list(raw_accounts)[:1000]) if a]
         if getattr(real, "is_root", False) is True:
             accounts.append("")
-        events = CalendarStore().list(account_ids=accounts)
+        from types import SimpleNamespace
+
+        from src.common.triage_value import clean_calendar_event
+
+        raw_events = CalendarStore().list(account_ids=accounts)
+        events = [SimpleNamespace(**cleaned)
+                  for cleaned in (clean_calendar_event(e) for e in
+                                  list(raw_events)[:500]
+                                  if type(raw_events) in (list, tuple))
+                  if cleaned is not None]
     except Exception:  # noqa: BLE001 - 日历不可用不阻断分诊列表
         logger.warning("calendar conflicts unavailable", exc_info=True)
         return []
@@ -534,6 +546,9 @@ def build_router(
                 "code": "send_failed",
                 "message": "发送失败（审批已消费，须重新申请）"}
             ) from exc
+        from src.common.triage_value import judged_receipt
+
+        receipt = judged_receipt(receipt)
         updated = {**triage, "status": "sent", "sent_at": _now(),
                    "sent_by": principal, "send_receipt": receipt,
                    "archived_at": _now()}
