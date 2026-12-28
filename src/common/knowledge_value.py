@@ -227,7 +227,12 @@ def judged_owners(value: Any) -> Optional[tuple]:
     if type(value) not in (tuple, list):
         return ()
     out = []
-    for item in value[:1000]:
+    # Prefix masking (viewer-check): 1000 garbage rows hid the
+    # real subtree behind them.  Scan the principal authority's
+    # bound, collect its valid cap.
+    for item in value[:10000]:
+        if len(out) >= 1000:
+            break
         text = judged_scope_text(item)
         if text and text not in out:
             out.append(text)

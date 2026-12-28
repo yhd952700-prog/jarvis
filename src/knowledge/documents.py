@@ -252,7 +252,12 @@ class KnowledgeScope:
     def covers_space(self, space_id: Optional[str]) -> bool:
         if self.space_id is None:
             return True
-        if type(space_id) is str and not space_id.strip():
+        # A legacy row's None space is the global_legacy scope,
+        # same口径 as Viewer.covers_space (viewer-check: the
+        # two disagreed and legacy rows vanished under a
+        # legacy-only scope).
+        if space_id is None or (
+                type(space_id) is str and not space_id.strip()):
             return self.space_id == ""
         return judged_knowledge_space_id(space_id) == self.space_id
 

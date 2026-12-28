@@ -170,11 +170,15 @@ class Viewer:
         owner = judged_scope_text(owner) or ""
         if owner and owner == self.principal:
             return True
-        if visibility == "private":
+        # Shadow visibility spellings fold to the one level;
+        # garbage reads private (viewer-check: raw compare made
+        # a shadow enterprise/team row invisible to everyone).
+        level = judged_visibility_or_private(visibility, VISIBILITY_RANK)
+        if level == "private":
             return False
-        if visibility == "team":
+        if level == "team":
             return owner in self.owners
-        return visibility == "enterprise"
+        return level == "enterprise"
 
     def can_write(
         self, owner: str, space_id: Optional[str] = None

@@ -82,11 +82,17 @@ def _can_read(
     owner = judged_scope_text(owner) or ""
     if owner and owner == viewer.principal:
         return True
-    if scope == "personal":
+    # Shadow scope spellings fold to the one scope; garbage
+    # reads personal (viewer-check, knowledge_value authority).
+    from src.common.knowledge_value import judged_visibility_or_private
+
+    level = judged_visibility_or_private(
+        scope, ("personal", "project", "employee", "enterprise"))
+    if level == "personal":
         return False
-    if scope in ("project", "employee"):
+    if level in ("project", "employee"):
         return owner in viewer.owners
-    return scope == "enterprise"
+    return level == "enterprise"
 
 
 def _memory_row(connection: sqlite3.Connection, memory_id: str) -> Dict[str, Any]:

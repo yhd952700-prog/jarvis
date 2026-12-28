@@ -127,17 +127,92 @@ def _visible_space(context: AccountContext, space_id: str) -> Dict[str, Any]:
     return space
 
 
+def _judged_space_owner(space: Any) -> str:
+    """Space owner as the one canonical principal, ``""`` garbage.
+
+    Shadow spellings (fullwidth/``human:``) are the same owner,
+    never a second identity beside it (viewer-check)."""
+    if type(space) is not dict:
+        return ""
+    from ..common.principal_names import principal_or_none
+
+    return principal_or_none(space.get("owner")) or ""
+
+
+def _judged_member_roles(space: Any, *, owner_wins: bool = False) -> Dict[str, Any]:
+    """Canonical principal -> judged role (None = garbage row).
+
+    Role judgement delegates to the one Space-role vocabulary
+    (``file_value.judged_role``: shadow viewer is viewer,
+    garbage/unknown fails closed, historical empty reads
+    member); identity delegates to ``principal_names``.
+    Duplicate rows for one principal keep the least privilege:
+    any viewer/garbage row denies write, never last-wins.
+    Garbage containers/rows are skipped, never crash the gate.
+    """
+    from ..common.file_value import judged_role
+    from ..common.principal_names import principal_or_none
+
+    roles: Dict[str, Any] = {}
+    if type(space) is not dict:
+        return roles
+    members = space.get("members")
+    if type(members) not in (list, tuple):
+        return roles
+    for item in members[:10000]:
+        if type(item) is not dict:
+            continue
+        principal = principal_or_none(item.get("principal"))
+        if not principal:
+            continue
+        role = judged_role(item.get("role"))
+        if principal not in roles:
+            roles[principal] = role
+        elif owner_wins:
+            # Removal protection: any owner row is the creator,
+            # a shadow/duplicate viewer row never demotes them.
+            if role == "owner":
+                roles[principal] = "owner"
+        elif roles[principal] in ("owner", "admin", "member") \
+                and role not in ("owner", "admin", "member"):
+            roles[principal] = role
+    return roles
+
+
+def _is_space_owner(context: AccountContext, space: Any) -> bool:
+    from ..common.principal_names import principal_or_none
+
+    owner = _judged_space_owner(space)
+    return bool(owner) and owner == principal_or_none(
+        getattr(context, "principal", None))
+
+
+def _root_can_read(context: AccountContext, space: Any) -> bool:
+    if getattr(context, "is_root", None) is not True:
+        return False
+    owner = _judged_space_owner(space)
+    if not owner:
+        return False
+    try:
+        return context.can_read(owner) is True
+    except Exception:  # noqa: BLE001 - judgement failure fails closed
+        return False
+
+
 def _can_act(context: AccountContext, space: Dict[str, Any]) -> bool:
-    """能在空间里加任务/加人：创建者、成员，或能读该空间的根账号。"""
-    if str(space.get("owner") or "") == context.principal:
+    """能在空间里加任务/加人：创建者、可写成员，或能读该空间的根账号。
+
+    viewer 只读：影子/垃圾角色拼写绝不读成可写成员
+    （viewer-check，此前原文 ``!= "viewer"`` 全放行）。"""
+    if _is_space_owner(context, space):
         return True
-    roles = {str(item.get("principal") or ""): str(item.get("role") or "")
-             for item in space.get("members") or []}
-    if context.principal in roles:
-        return roles[context.principal] != "viewer"
-    return bool(
-        context.is_root and context.can_read(str(space.get("owner") or ""))
-    )
+    from ..common.principal_names import principal_or_none
+
+    principal = principal_or_none(getattr(context, "principal", None))
+    roles = _judged_member_roles(space)
+    if principal and principal in roles:
+        return roles[principal] in ("owner", "admin", "member")
+    return _root_can_read(context, space)
 
 
 def require_visible_space_actor(
@@ -162,9 +237,9 @@ def _require_act(context: AccountContext, space: Dict[str, Any]) -> None:
 
 def _require_owner_or_root(context: AccountContext, space: Dict[str, Any]) -> None:
     """删空间/管成员：只限创建者，或能读该空间的根账号。"""
-    if str(space.get("owner") or "") == context.principal:
+    if _is_space_owner(context, space):
         return
-    if context.is_root and context.can_read(str(space.get("owner") or "")):
+    if _root_can_read(context, space):
         return
     raise HTTPException(
         status_code=403,
@@ -413,9 +488,11 @@ def remove_space_member(
     """把人移出空间（空间创建者不能被移出）。"""
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
-    existing_role = next(
-        (str(m.get("role") or "") for m in space.get("members") or []
-         if str(m.get("principal") or "") == principal), None)
+    from ..common.principal_names import principal_or_none
+
+    _target = principal_or_none(principal)
+    existing_role = (_judged_member_roles(space, owner_wins=True).get(_target)
+                     if _target else None)
     try:
         validate_member_removal("owner", principal, space_id=space_id,
                                 existing_role=existing_role)
