@@ -16,6 +16,7 @@ allows, garbage defers, never str()-ified.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any, Dict, Optional, Tuple
 
@@ -23,6 +24,8 @@ from src.common.agent_value import agent_id_or_none, token_count_or_none
 from src.common.goal_value import goal_text_or_none
 from src.common.probation_value import slip_id_or_none
 from src.common.profile_value import judge_single_line
+from src.common.principal_names import (
+    reserved_principal_identity, shadow_fold_text)
 from src.common.session_value import secret_shaped_text
 
 MAX_REASON_CHARS = 512
@@ -44,11 +47,52 @@ def _exact_text(value: Any) -> Optional[str]:
     return value if type(value) is str else None
 
 
+def _split_secret(text: str) -> bool:
+    """Separator-split secret is the same secret (bind-check).
+
+    ``s.k-<token>``/``sk/-<token>``/``ghp/.<token>`` rode reason
+    past the exact secret scan; compact and separator-folded
+    spellings judge by the session secret authority (auth-check-g
+    shape, separator set widened per owner-check-l)."""
+    if secret_shaped_text(text):
+        return True
+    compact = "".join(
+        ch for ch in text
+        if ch not in "./|:_@#+=~% \t"
+        and not unicodedata.category(ch).startswith("M"))
+    if compact != text and secret_shaped_text(compact):
+        return True
+    for repl in ("_", "-"):
+        folded = re.sub(r"[./|:@#+=~% \t]+", repl, text)
+        folded = re.sub(r"[-_]{2,}", repl, folded)
+        if folded != text and secret_shaped_text(folded):
+            return True
+    # Free text: compacting the whole sentence joins the word
+    # before the secret onto its prefix and hides the boundary
+    # (``x s.k-<token>``); judge long separator tokens alone.
+    for token in text.split():
+        if len(token) < 16 or not any(
+                ch in token for ch in "./|:_@#+=~%"):
+            continue
+        compact = "".join(
+            ch for ch in token
+            if ch not in "./|:_@#+=~%"
+            and not unicodedata.category(ch).startswith("M"))
+        if secret_shaped_text(compact):
+            return True
+        for repl in ("_", "-"):
+            folded = re.sub(r"[./|:@#+=~%]+", repl, token)
+            folded = re.sub(r"[-_]{2,}", repl, folded)
+            if secret_shaped_text(folded):
+                return True
+    return False
+
+
 def _unsafe(text: str, *, multiline: bool = False) -> bool:
     """Secret-shaped or format/control text never rides a binding
     face (b): identity/reason/goal/result text all reached the
     executor, ledger and approval faces verbatim."""
-    if secret_shaped_text(text):
+    if _split_secret(text):
         return True
     for index, char in enumerate(text):
         if multiline and char in "\n\t":
@@ -65,7 +109,40 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
                     ord(text[index - 1]) < 128:
                 return True
             continue
-        if unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        # Private-use/unassigned/enclosing glyphs split one
+        # visual identity/text into shadows and rode reason/
+        # goal/result verbatim (bind-check; auth-check-g shape).
+        if unicodedata.category(char) == "Me" \
+                or "\u20d0" <= char <= "\u20f0" \
+                or "\ufe20" <= char <= "\ufe2f":
+            return True
+        if unicodedata.category(char) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn"):
+            return True
+    return False
+
+
+_ENCODED_SHADOW_RE = re.compile(
+    r"%(?:3a|2f|5c|00|25(?:3a|2f|5c|00))", re.IGNORECASE)
+_INVISIBLE_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    """Latin + lookalike spelling is a shadow identity: the
+    Cyrillic-а ``alice`` resolved to nobody and read legacy/
+    promoted past the probation gate (bind-check).  Fold
+    judgement delegates to the principal shadow authority;
+    pure-script and accented-Latin (café) names stay."""
+    if not any(ch.isascii() and ch.isalpha() for ch in text):
+        return False
+    for ch in text:
+        if ch.isascii() or not unicodedata.category(ch).startswith("L"):
+            continue
+        if "LATIN" in unicodedata.name(ch, ""):
+            continue
+        folded = shadow_fold_text(ch)
+        if len(folded) == 1 and folded.isascii() and folded.isalpha():
             return True
     return False
 
@@ -79,7 +156,33 @@ def judged_id_or_none(value: Any) -> Optional[str]:
         return None
     # NFD spelling of a probation Bot resolved to nobody and
     # read legacy/promoted past the gate (c): fold to NFC.
-    return agent_id_or_none(unicodedata.normalize("NFC", text))
+    # Fullwidth/math spellings are the same identity too
+    # (bind-check): NFKC folds them onto the one lookup key.
+    canonical = unicodedata.normalize(
+        "NFKC", unicodedata.normalize("NFC", text)).strip()
+    judged = agent_id_or_none(canonical)
+    if not judged:
+        return None
+    # Namespace/reserved second identities (agent:alice beside
+    # alice), Windows device/alias stems (CON/con.txt/alice.),
+    # slash/ADS/encoded shadow shapes rode bot/owner/goal/
+    # blocked_by beside the bare name while approval/member
+    # faces already refused them (bind-check).  Judgement
+    # delegates to the principal/path authorities, no copies.
+    from src.common.path_value import _windows_alias_stem
+    if reserved_principal_identity(judged) \
+            or judged.endswith(".") \
+            or _windows_alias_stem(judged.split(":", 1)[0]) \
+            or any(ch in judged for ch in "/\\\u2044\u2215\u29f8") \
+            or _ENCODED_SHADOW_RE.search(judged) \
+            or judged.startswith(":") or judged.endswith(":") \
+            or "::" in judged or ": " in judged or " :" in judged \
+            or ":$" in judged \
+            or judged.rsplit(":", 1)[-1].casefold() == "ads" \
+            or any(ch in _INVISIBLE_FILLERS for ch in judged) \
+            or _mixed_homoglyph(judged):
+        return None
+    return judged
 
 
 def _judged_free_text(value: Any, max_chars: int) -> Optional[str]:
@@ -128,10 +231,50 @@ def _first_present(item: Dict[str, Any], keys: Tuple[str, ...]):
     return False, None
 
 
+
+def _shadow_key_present(item: Dict[str, Any],
+                        keys: Tuple[str, ...]) -> bool:
+    """A shadow spelling of a known key (fullwidth ``bot_id``)
+    read unnamed/empty here while another consumer could read
+    it as the identity (bind-check).  Bounded scan; an item
+    with more keys than the scan is garbage, fail closed."""
+    if len(item) > 512:
+        return True
+    for key in item:
+        if type(key) is str and key in keys:
+            continue
+        if not isinstance(key, str):
+            continue
+        folded = shadow_fold_text(str.__str__(key))
+        folded = re.sub(r"[- ]", "_", folded.strip())
+        if folded in keys:
+            return True
+    return False
+
+
+def _id_conflict(item: Dict[str, Any],
+                 keys: Tuple[str, ...]) -> bool:
+    """Two id faces naming different identities: the gate read
+    the first, another face could read the second (bind-check).
+    Same identity in two spellings is one identity."""
+    seen = set()
+    for key in keys:
+        value = item.get(key)
+        if value is None or (type(value) is str
+                             and len(value) <= 20064
+                             and not value.strip()):
+            continue
+        judged = judged_id_or_none(value)
+        if judged is None:
+            return True
+        seen.add(judged)
+    return len(seen) > 1
+
 def bot_key_state(item: Any) -> Tuple[str, Optional[str]]:
     """("named", key) / ("unnamed", None) / ("invalid", None)."""
     judged = exact_dict_or_none(item)
-    if judged is None:
+    if judged is None or _shadow_key_present(judged, _BOT_KEYS) \
+            or _id_conflict(judged, ("bot_id", "assignee_id")):
         return "invalid", None
     present, value = _first_present(judged, _BOT_KEYS)
     if not present:
@@ -195,7 +338,11 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
     ids; absent reads empty, garbage refuses the item.
     """
     judged = exact_dict_or_none(item)
-    if judged is None:
+    if judged is None or _shadow_key_present(
+            judged, _GOAL_KEYS + _BOT_KEYS
+            + ("owner_account_id", "goal_id", "id")) \
+            or _id_conflict(judged, ("bot_id", "assignee_id")) \
+            or _id_conflict(judged, ("goal_id", "id")):
         return None
     present, raw_goal = _first_present(judged, _GOAL_KEYS)
     if not present:

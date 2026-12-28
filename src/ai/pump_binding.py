@@ -65,9 +65,23 @@ def _employee_matches(employee: Any, bot_key: str) -> bool:
         return False
     if type(fields) is not dict:
         return False
-    return any(type(fields.get(key)) is str
-               and unicodedata.normalize("NFC", fields[key]) == bot_key
-               for key in ("name", "employee_id", "id"))
+    # Stored shadow spelling (fullwidth/homoglyph name) is the
+    # same employee: it resolved to nobody and read legacy/
+    # promoted past the probation gate (bind-check).  NFKC
+    # canonical first, principal shadow-fold judgement second.
+    from src.common.principal_names import shadow_fold_text
+    for key in ("name", "employee_id", "id"):
+        value = fields.get(key)
+        if type(value) is not str or len(value) > 320:
+            continue
+        if unicodedata.normalize(
+                "NFKC", unicodedata.normalize("NFC", value)
+        ).strip() == bot_key:
+            return True
+        if shadow_fold_text(value).strip() == \
+                shadow_fold_text(bot_key).strip():
+            return True
+    return False
 
 
 def _resolve_employee(bot_key: str) -> Any:
