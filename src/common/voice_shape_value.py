@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+import pathlib
 import unicodedata
 from typing import Any
 
@@ -104,14 +105,15 @@ def recording_bytes_or_raise(data: Any) -> bytes:
 
 def recording_filename_or_default(value: Any) -> str:
     """录音文件名须真文本/路径；空读默认名，容器人话拒绝。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return "recording.wav"
-    # Exact str / exact Path only: evil PathLike __fspath__ and
-    # secret/bidi/huge names never ride into decoders/logs.
+    # Exact str / exact Path only: evil PathLike __fspath__,
+    # a class merely named PosixPath, evil __eq__ empty
+    # identity, and secret/bidi/huge names never ride into
+    # decoders/logs (voice-check-e).
     if type(value) is str:
         raw = value
-    elif type(value) is os.PathLike or type(value).__name__ == "PosixPath" \
-            or type(value).__name__ == "WindowsPath":
+    elif type(value) in (pathlib.PosixPath, pathlib.WindowsPath):
         raw = os.fspath(value)
     else:
         raw = ""
@@ -206,7 +208,10 @@ def samples_or_none(value: Any) -> Any:
 
 def voice_path_or_none(value: Any):
     """语音文件路径须真路径；容器/数字读 None 不崩不回吐。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
+        return None
+    if type(value) is not str and type(value) not in (
+            pathlib.PosixPath, pathlib.WindowsPath):
         return None
     try:
         return audio_path_or_raise(value)
@@ -244,7 +249,8 @@ def cost_or_zero(value: Any) -> float:
 def gateway_space_or_none(value: Any) -> str | None:
     """Space 归属：空/global 读未绑 ""，有界单 token 原样，
     容器/巨型/带空白读 None（调用方中性 404，不泄漏）。"""
-    if value is None or value == "" or value == "global":
+    if value is None or (type(value) is str
+                          and value in ("", "global")):
         return ""
     return failure_space_or_none(value)
 
@@ -368,7 +374,7 @@ def speed_or_raise(value: Any) -> float:
 
 def language_input_or_raise(value: Any) -> str:
     """转写语言须真文本/空；容器人话拒绝不进引擎。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return "zh"
     if type(value) is str and len(value) <= 32 \
             and not _bad_text(value):

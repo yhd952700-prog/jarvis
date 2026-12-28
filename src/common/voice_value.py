@@ -18,6 +18,8 @@ timing absent. Former Python verdicts deleted.
 """
 from __future__ import annotations
 
+import math
+import re
 from typing import Any, Optional
 
 #: Latency budget ceiling: ten minutes. A voice turn
@@ -36,53 +38,80 @@ def _judge(method: str, params: dict):
         verdict = judge(method, "global_legacy", params)
     except Exception:
         return None
-    return verdict if isinstance(verdict, dict) else None
+    return verdict if type(verdict) is dict else None
+
+
+_NUM_TEXT = re.compile(
+    r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\Z")
 
 
 def _fact(value: Any) -> dict:
     """Probe: kind + float repr; verdict in TS.
 
-    Digit strings keep the env contract kind; other
-    numeric strings keep the old float() ledger contract
+    Exact types only (voice-check-e): evil str strip /
+    evil float __float__ fabricated facts, a huge digit
+    string materialised whole in float(), and a huge int
+    overflowed. Digit strings keep the env contract kind;
+    other numeric strings keep the old float() ledger
     kind; everything else numeric is a plain value.
     """
     if value is None:
         return {"kind": "none", "value": None}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool_true" if value else "bool_false",
                 "value": None}
-    if isinstance(value, str):
+    if type(value) is str:
+        if len(value) > 64:
+            return {"kind": "invalid", "value": None}
         text = value.strip()
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
+        if not _NUM_TEXT.match(text):
             return {"kind": "str", "value": None}
+        number = float(text)
         kind = "digit_str" if text.isdigit() else "str_num"
         return {"kind": kind, "value": repr(number)}
-    try:
+    if type(value) is int:
+        if abs(value) > 10 ** 15:
+            return {"kind": "invalid", "value": None}
         return {"kind": "value", "value": repr(float(value))}
-    except (TypeError, ValueError, OverflowError):
-        return {"kind": "invalid", "value": None}
+    if type(value) is float:
+        return {"kind": "value", "value": repr(value)}
+    return {"kind": "invalid", "value": None}
 
 
-def _verdict_number(method: str, params: dict) -> Optional[float]:
+def _verdict_number(method: str, params: dict,
+                    low: float, high: float,
+                    integer: bool = False) -> Optional[float]:
+    """Tampered verdicts never refill past the TS ranges
+    (voice-check-e): inf crashed int(), negative spend /
+    chars / timing rode out, huge budgets widened."""
     verdict = _judge(method, params)
     raw = verdict.get("value") if verdict else None
-    if not isinstance(raw, str):
+    if type(raw) is not str or len(raw) > 64 \
+            or not _NUM_TEXT.match(raw):
         return None
-    try:
-        return float(raw)
-    except ValueError:
+    number = float(raw)
+    if not math.isfinite(number) or not low <= number <= high:
         return None
+    if integer and number != int(number):
+        return None
+    return number
+
+
+def _judged_default(default: Any) -> int:
+    if type(default) is int and 1 <= default <= MAX_BUDGET_MS:
+        return default
+    return 2000
 
 
 def budget_ms_or_default(value: Any, default: int) -> int:
     """Latency budget ms: strict positive int within the
     ceiling (digit strings accepted, the env contract),
     else the shipped default."""
+    judged = _judged_default(default)
     out = _verdict_number("budget", {
-        "value": _fact(value), "default": _fact(default)})
-    return default if out is None else int(out)
+        "value": _fact(value), "default": _fact(judged)},
+        1, MAX_BUDGET_MS, integer=True)
+    return judged if out is None else int(out)
 
 
 def transcribe_budget_ms_value(
@@ -91,12 +120,13 @@ def transcribe_budget_ms_value(
     else 2000ms + 250ms per audio second. Unusable audio
     length reads as zero seconds (base budget), never a
     crash and never an unbounded budget."""
-    if isinstance(env_raw, str) and env_raw.strip():
+    if type(env_raw) is str and env_raw.strip():
         env = _fact(env_raw)
     else:
         env = {"kind": "absent", "value": None}
     out = _verdict_number("transcribe", {
-        "audio": _fact(audio_seconds), "env": env})
+        "audio": _fact(audio_seconds), "env": env},
+        1, MAX_BUDGET_MS, integer=True)
     return 2000 if out is None else int(out)
 
 
@@ -105,18 +135,18 @@ def spend_usd_or_zero(value: Any) -> float:
     (numeric strings keep the old ledger contract),
     else zero -- junk never crashes the status read and
     negative/NaN spend never widens or poisons the cap."""
-    out = _verdict_number("spend", {"value": _fact(value)})
+    out = _verdict_number("spend", {"value": _fact(value)}, 0, 10 ** 15)
     return 0.0 if out is None else out
 
 
 def char_count_or_zero(value: Any) -> int:
     """TTS char count: finite non-negative, truncated as
     before, capped; junk reads as zero chars."""
-    out = _verdict_number("chars", {"value": _fact(value)})
+    out = _verdict_number("chars", {"value": _fact(value)}, 0, MAX_CHARS, integer=True)
     return 0 if out is None else int(out)
 
 
 def timing_ms_or_none(value: Any) -> Optional[float]:
     """Turn timing diagnostic: finite non-negative ms
     within an hour, else absent (None)."""
-    return _verdict_number("timing", {"value": _fact(value)})
+    return _verdict_number("timing", {"value": _fact(value)}, 0, MAX_TIMING_MS)
