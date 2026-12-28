@@ -34,6 +34,14 @@ alias), secret template/scene text rode office rows, and
 file-map paths accepted ADS/reserved/trailing-dot aliases and
 shadow-duplicate manifest entries.
 
+company-check-b residuals: homoglyph company names bypassed
+the duplicate gate, shadow forbidden keys and split-secret /
+invisible layout text landed then read back as an empty layout,
+shadow ownership keys read as no-Space global, garbage binding
+rows blocked company deletion while listing no bots, garbage
+ensure actors audited as "system", container templates crashed
+raw and deep layouts recursed to RecursionError.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -52,6 +60,7 @@ from typing import Any, Dict, Optional
 
 from ..company_space.roles import SPACE_ROLES
 from .catalog_value import label_or_none
+from .mcp_value import mcp_classify_text
 from .member_value import member_epoch, member_space_id_or_none
 from .path_value import component_or_none
 from .principal_names import principal_or_none
@@ -114,6 +123,55 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
 def space_name_or_none(value: Any) -> Optional[str]:
     """Bounded single-line Space/company name, else None."""
     return _label_judged(value, SPACE_NAME_MAX)
+
+
+def company_name_key(value: Any) -> str:
+    """Duplicate-judgement key for a company name, '' if garbage.
+
+    Homoglyph/fullwidth/combining spellings are the same company
+    name (company-check-b: a Cyrillic-A "Acme" bypassed the
+    same-owner duplicate gate and minted a shadow company);
+    judgement spelling delegates to the mcp classify authority,
+    stored/display names are never rewritten.
+    """
+    judged = space_name_or_none(value)
+    if judged is None:
+        return ""
+    return " ".join(mcp_classify_text(judged).split())
+
+
+def shadow_key_or_none(value: Any) -> Optional[str]:
+    """Squashed judgement spelling of a key/word, else None."""
+    if type(value) is not str or len(value) > 256:
+        return None
+    return "".join(mcp_classify_text(value, 256).split())
+
+
+_OWNERSHIP_KEYS = frozenset({"space_id", "company_id", "agent_id"})
+
+
+def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
+    """Exact-str-key view of ownership meta, or None.
+
+    Evil dict hooks never run (unbound items iteration); a
+    shadow spelling of space_id/company_id/agent_id (ZWSP,
+    fullwidth, upper-case) refuses the whole meta instead of
+    reading as "no Space given" and landing global
+    (company-check-b).  Unrelated keys pass through untouched.
+    """
+    if not isinstance(meta, dict):
+        return None
+    out: Dict[str, Any] = {}
+    for key, value in dict.items(meta):
+        if type(key) is not str or len(out) >= 1000:
+            return None
+        squashed = shadow_key_or_none(key)
+        if squashed in _OWNERSHIP_KEYS and key not in _OWNERSHIP_KEYS:
+            return None
+        if key in out:
+            return None
+        out[key] = value
+    return out
 
 
 def space_id_or_none(value: Any) -> Optional[str]:

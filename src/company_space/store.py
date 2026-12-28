@@ -28,9 +28,11 @@ from ..common.principal_names import (
     principal_or_none, principals_or_empty)
 from ..common.space_value import (
     area_or_none, auth_space_row_out, binding_row_out, bot_id_or_none,
-    company_row_out, department_or_none, file_map_row_out,
-    legacy_map_row_out, manifest_or_none, office_row_out,
-    rel_path_or_none, space_id_or_none, space_name_or_none)
+    company_name_key, company_row_out, department_or_none,
+    file_map_row_out, legacy_map_row_out, manifest_or_none,
+    office_layout_out, office_row_out, ownership_meta_view,
+    rel_path_or_none, shadow_key_or_none, space_id_or_none,
+    space_name_or_none)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
 
 
@@ -74,16 +76,11 @@ class DuplicateCompanyName(ValueError):
 
 
 def _norm_company_name(name: str) -> str:
-    # space-check: stored blob/garbage names must not crash the
-    # duplicate scan; evil subclass hooks never run.
-    # space-check-b: NBSP/NFD/fullwidth stored spellings are the
-    # same company name -- judged label + NFKC casefold, so a
-    # shadow row cannot bypass the duplicate gate.
-    judged = space_name_or_none(name)
-    if judged is None:
-        return ""
-    import unicodedata
-    return unicodedata.normalize("NFKC", judged).casefold()
+    # space-check-b/company-check-b: NBSP/NFD/fullwidth and
+    # homoglyph stored spellings are the same company name --
+    # judged key from the space authority, so a shadow row
+    # cannot bypass the duplicate gate; garbage reads "".
+    return company_name_key(name)
 
 
 #: 办公室布局模板（只含设计，绝不含员工/任务/业务数据）。
@@ -175,15 +172,31 @@ def validate_office_layout(layout):
     walk_nodes = []
     walk_keys = []
 
-    def walk(v):
+    def walk(v, depth=0):
+        # company-check-b: bounded depth/nodes (deep nesting
+        # recursed to RecursionError, shared DAG expanded
+        # unbounded); shadow spellings of forbidden keys
+        # (ZWSP/fullwidth/homoglyph/spaced) are that key, and
+        # evil key hooks never run.
+        if depth > 64 or len(walk_keys) > 10000:
+            errors.setdefault(
+                "walk", ValueError("office layout too large"))
+            walk_nodes.append({
+                "forbidden": False, "error": True,
+                "index": len(walk_keys)})
+            return False
         if isinstance(v, dict):
-            for k, x in v.items():
+            for k, x in dict.items(v):
                 index = len(walk_keys)
                 walk_keys.append(k)
-                try:
-                    forbidden = str(k).casefold() in _OFFICE_FORBIDDEN
-                except Exception as exc:  # noqa: BLE001 - 按旧序重放
-                    errors.setdefault("walk", exc)
+                if type(k) is str:
+                    forbidden = shadow_key_or_none(k) \
+                        in _OFFICE_FORBIDDEN
+                elif type(k) in (int, float, bool) or k is None:
+                    forbidden = False
+                else:
+                    errors.setdefault("walk", ValueError(
+                        "office layout must be an object"))
                     walk_nodes.append({
                         "forbidden": False, "error": True,
                         "index": index})
@@ -191,11 +204,11 @@ def validate_office_layout(layout):
                 walk_nodes.append({
                     "forbidden": forbidden, "error": False,
                     "index": index})
-                if not walk(x):
+                if not walk(x, depth + 1):
                     return False
         elif isinstance(v, list):
-            for x in v:
-                if not walk(x):
+            for x in list.__iter__(v):
+                if not walk(x, depth + 1):
                     return False
         return True
 
@@ -212,7 +225,7 @@ def validate_office_layout(layout):
     unknown_order = []
     unknown_sort_error = False
     try:
-        layout_keys = list(layout)
+        layout_keys = list(dict.keys(layout))
         unknown = set(layout) - _OFFICE_LAYOUT_KEYS
         top_keys = [{
             "known": key not in unknown, "index": index}
@@ -232,7 +245,7 @@ def validate_office_layout(layout):
 
     out = None
     try:
-        out = dict(layout)
+        out = dict(dict.items(layout))
     except Exception as exc:  # noqa: BLE001 - 按旧序重放
         errors.setdefault("copy", exc)
     source = out if out is not None else layout
@@ -243,8 +256,8 @@ def validate_office_layout(layout):
         tc = source.get("theme_color")
         if tc is not None:
             theme_present = True
-            theme_match = bool(
-                re.fullmatch(r"#[0-9a-fA-F]{6}", str(tc)))
+            theme_match = type(tc) is str and bool(
+                re.fullmatch(r"#[0-9a-fA-F]{6}", tc))
     except Exception as exc:  # noqa: BLE001 - 按旧序重放
         theme_present = True
         errors.setdefault("theme", exc)
@@ -255,14 +268,19 @@ def validate_office_layout(layout):
     try:
         scale_present = "scale" in source
         if scale_present:
-            converted_scale = float(source["scale"])
+            raw_scale = source["scale"]
+            if type(raw_scale) not in (int, float, str, bool) \
+                    and raw_scale is not None:
+                raise ValueError("office scale out of range 0.7-1.4")
+            converted_scale = float(raw_scale)
             scale_value = _num_fact(converted_scale)
     except Exception as exc:  # noqa: BLE001 - 按旧序重放
         scale_present = True
         errors.setdefault("scale", exc)
 
     size_length = 0
-    if out is not None and "scale" not in errors:
+    if out is not None and "scale" not in errors \
+            and "walk" not in errors:
         sized = dict(out)
         if scale_present:
             sized["scale"] = converted_scale
@@ -296,7 +314,18 @@ def validate_office_layout(layout):
         result = dict(out)
         if scale_present:
             result["scale"] = converted_scale
-        return result
+        # company-check-b: write face judged like the read face
+        # -- secret/split-secret/invisible/deep/evil-subclass
+        # layout text landed raw then read back as {} (whole
+        # layout lost); refuse before anything is stored and
+        # return the cleaned deep copy, never caller aliases.
+        cleaned = office_layout_out(result)
+        if set(cleaned) != set(result) or any(
+                cleaned[key] != result[key] for key in result):
+            raise ValueError(
+                "office layout must not contain secret or "
+                "invisible text")
+        return cleaned
     if outcome == "error":
         fact = verdict.get("fact")
         if fact not in errors:
@@ -305,7 +334,7 @@ def validate_office_layout(layout):
     if outcome == "forbidden":
         index = verdict.get("index")
         if type(index) is not int or not 0 <= index < len(walk_keys) \
-                or str(walk_keys[index]).casefold() \
+                or shadow_key_or_none(walk_keys[index]) \
                 not in _OFFICE_FORBIDDEN:
             raise ValueError("office layout must be an object")
         raise ValueError(
@@ -330,12 +359,14 @@ def validate_office_layout(layout):
 
 
 def _office_template_probe(template):
+    # company-check-b: container templates crashed raw
+    # (unhashable) and evil subclass hooks ran; exact str only,
+    # anything else is simply an unknown template.
+    if type(template) is not str:
+        return -1, None
     names = list(OFFICE_TEMPLATES)
-    try:
-        probe = names.index(template) if template in OFFICE_TEMPLATES else -1
-    except Exception as exc:  # noqa: BLE001 - 按旧序重放
-        return -1, exc
-    return probe, None
+    return (names.index(template)
+            if template in OFFICE_TEMPLATES else -1), None
 
 
 def _validate_office_template(template):
@@ -491,8 +522,15 @@ class CompanySpaceStore:
         company_id = space_id_or_none(company_id)
         if not company_id:
             return None
-        actor = principal_or_none(actor) or "system" \
-            if actor else "system"
+        # company-check-b: garbage/reserved/secret actors audited
+        # as "system" (impersonation in the audit trail); refuse
+        # like update_office_layout, empty still reads system.
+        if actor:
+            actor = principal_or_none(actor)
+            if actor is None:
+                raise ValueError("invalid actor")
+        else:
+            actor = "system"
         with self._lock:
             r = self._conn.execute(
                 "SELECT s.space_id FROM companies c JOIN company_spaces s "
@@ -1143,11 +1181,14 @@ class CompanySpaceStore:
         if not self._owner_to_owners(comp["space_id"], owners):
             return False
         sid = comp["space_id"]
-        n = self._conn.execute("SELECT COUNT(*) FROM bot_bindings WHERE space_id=?", (sid,)).fetchone()[0]
-        if n:
+        # company-check-b: garbage binding rows list as no bots
+        # yet blocked deletion forever; only canonical bindings
+        # block, garbage rows cascade with the company below.
+        if self.bots_in_space(sid):
             raise IsolationError("company still has bound bots; unbind/delete bots first")
         with self._lock:
             try:
+                self._conn.execute("DELETE FROM bot_bindings WHERE space_id=?", (sid,))
                 self._conn.execute("DELETE FROM company_offices WHERE space_id=?", (sid,))
                 self._conn.execute("DELETE FROM space_records WHERE space_id=?", (sid,))
                 self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?", (sid,))
@@ -1481,7 +1522,11 @@ def assert_ownership_space_exists(meta, owners=None):
     轮换/解绑路径不走此校验，legacy 行（含旧假 agent_id）不误伤。"""
     if not meta:
         return None
-    if not isinstance(meta, dict):
+    # company-check-b: evil dict hooks never run and shadow
+    # space_id/company_id/agent_id keys refuse instead of
+    # reading as no-Space global ownership.
+    meta = ownership_meta_view(meta)
+    if meta is None:
         raise LookupError("company_or_space_not_found")
     raw_space = meta.get("space_id")
     if raw_space is None or raw_space == "":
