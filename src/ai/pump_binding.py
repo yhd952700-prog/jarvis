@@ -34,6 +34,7 @@ face fails closed: only a true ``True`` allows, garbage defers.
 from __future__ import annotations
 
 import itertools
+import unicodedata
 import logging
 from typing import Any, Callable, Dict, Optional
 
@@ -65,7 +66,7 @@ def _employee_matches(employee: Any, bot_key: str) -> bool:
     if type(fields) is not dict:
         return False
     return any(type(fields.get(key)) is str
-               and fields[key] == bot_key
+               and unicodedata.normalize("NFC", fields[key]) == bot_key
                for key in ("name", "employee_id", "id"))
 
 
@@ -179,8 +180,14 @@ def build_probation_gate(
             logger.warning("pump gate probation record unreadable")
             return {"allow": False, "reason": "probation_unavailable"}
         judged_item = exact_dict_or_none(item) or {}
-        approval_id = slip_or_none(
-            judged_item.get("probation_approval_id"))
+        raw_slip = judged_item.get("probation_approval_id")
+        approval_id = slip_or_none(raw_slip)
+        if raw_slip is not None and not (
+                type(raw_slip) is str and not raw_slip.strip()) \
+                and approval_id is None:
+            # Present-but-garbage slip was silently masked by the
+            # pending cache / a fresh consult (c).
+            return {"allow": False, "reason": "invalid_approval_id"}
         if approval_id is None and bot_key in pending_by_bot:
             cached = pending_by_bot[bot_key]
             status = _pending_status(cached)
@@ -196,7 +203,9 @@ def build_probation_gate(
         verdict = _consult(record, bot_key, approval_id)
         if verdict is None:
             return {"allow": False, "reason": "probation_unavailable"}
-        if verdict["approval_id"]:
+        if verdict["approval_id"] and not verdict["allow"]:
+            # An allowed verdict's slip is consumed; caching it
+            # replayed it into a later consult (c).
             if bot_key not in pending_by_bot and \
                     len(pending_by_bot) >= MAX_PENDING_BOTS:
                 pending_by_bot.pop(next(iter(pending_by_bot)), None)
@@ -269,8 +278,9 @@ def build_orchestrator_executor(
                  "result_text": "executor failed",
                  "goal_id": judged["goal_id"]}, route)
         judged_out = executor_out_or_none(out, route)
-        if judged_out["goal_id"] is None and judged["goal_id"]:
-            judged_out["goal_id"] = judged["goal_id"]
+        # Attribution is the judged item identity; an outcome
+        # naming another goal misfiled ledger/inflight (c).
+        judged_out["goal_id"] = judged["goal_id"] or None
         return judged_out
 
     return executor
@@ -303,9 +313,20 @@ def build_governance_gate(
         if judged_item is None:
             return {"allow": False, "reason": "invalid_item"}
         state, bot_key = bot_key_state(judged_item)
-        task_id = judged_id_or_none(
-            judged_item.get("goal_id")) or judged_id_or_none(
-                judged_item.get("id")) or ""
+        if state == "invalid":
+            # Garbage identity passed to the inner gate, which
+            # could allow it as unnamed (c).
+            return {"allow": False, "reason": "invalid_bot_identity"}
+        raw_task = judged_item.get("goal_id")
+        if raw_task is None or (type(raw_task) is str
+                                and not raw_task.strip()):
+            raw_task = judged_item.get("id")
+        task_id = judged_id_or_none(raw_task) or ""
+        if raw_task is not None and not (
+                type(raw_task) is str and not raw_task.strip()) \
+                and not task_id:
+            # Garbage goal_id fell back to id, masking identity (c).
+            return {"allow": False, "reason": "invalid_item"}
         if control is not None:
             try:
                 verdict = control.check_execution(

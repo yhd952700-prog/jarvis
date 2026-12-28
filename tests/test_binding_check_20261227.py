@@ -70,7 +70,8 @@ def test_probation_gate_item_shapes_fail_closed():
     out = gate({"bot_id": "b2",
                 "probation_approval_id": {"api_key": SECRET}})
     assert out["allow"] is False
-    assert seen_ids == [None]
+    # Garbage slip denies before consult, never masked (c).
+    assert seen_ids == []
 
 
 def test_probation_verdict_shapes_fail_closed():

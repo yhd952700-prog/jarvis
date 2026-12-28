@@ -50,8 +50,20 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
     executor, ledger and approval faces verbatim."""
     if secret_shaped_text(text):
         return True
-    for char in text:
+    for index, char in enumerate(text):
         if multiline and char in "\n\t":
+            continue
+        # CGJ (Mn) split one visual name into shadow identities
+        # and rode goal/result text (c); variation selectors are
+        # identity-splitting after ASCII, legitimate only as
+        # emoji presentation in free text.
+        if char == "\u034f":
+            return True
+        if "\ufe00" <= char <= "\ufe0f" or \
+                "\U000e0100" <= char <= "\U000e01ef":
+            if not multiline or index == 0 or \
+                    ord(text[index - 1]) < 128:
+                return True
             continue
         if unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
             return True
@@ -65,7 +77,9 @@ def judged_id_or_none(value: Any) -> Optional[str]:
     # before the cap applied (b).
     if text is None or len(text) > 320 or _unsafe(text):
         return None
-    return agent_id_or_none(text)
+    # NFD spelling of a probation Bot resolved to nobody and
+    # read legacy/promoted past the gate (c): fold to NFC.
+    return agent_id_or_none(unicodedata.normalize("NFC", text))
 
 
 def _judged_free_text(value: Any, max_chars: int) -> Optional[str]:
@@ -93,7 +107,7 @@ def slip_or_none(value: Any) -> Optional[str]:
     text = _exact_text(value)
     if text is None or len(text) > 320 or _unsafe(text):
         return None
-    return slip_id_or_none(text)
+    return slip_id_or_none(unicodedata.normalize("NFC", text))
 
 
 def _first_present(item: Dict[str, Any], keys: Tuple[str, ...]):
@@ -239,6 +253,11 @@ def _judged_usage(verdict: Dict[str, Any]) -> Dict[str, int]:
     tokens_out = counts["tokens_out"] or 0
     calls = counts["calls"] or 0
     if usage_total:
+        # Producer always emits in/out/calls together; a partial
+        # usage_total (calls-only) is fabricated (c).
+        if counts["tokens_in"] is None or \
+                counts["tokens_out"] is None or counts["calls"] is None:
+            return zero
         if counts["total_tokens"] is not None and \
                 counts["total_tokens"] != tokens_in + tokens_out:
             return zero
@@ -266,8 +285,10 @@ def executor_out_or_none(out: Any, route: Any) -> Dict[str, Any]:
                 "route": judged_route, "goal_id": None,
                 "usage": {"total_tokens": 0, "tokens_in": 0,
                           "tokens_out": 0, "calls": 0}}
-    completed = verdict.get("status") == "completed" \
-        and type(verdict.get("status")) is str
+    # Exact type first: evil-eq status hook raised with its own
+    # text out of the executor face (c).
+    completed = type(verdict.get("status")) is str \
+        and verdict.get("status") == "completed"
     raw_text = verdict.get("result_text")
     result_text = _judged_free_text(raw_text, MAX_RESULT_CHARS)
     if completed and not result_text:
