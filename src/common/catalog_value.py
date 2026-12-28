@@ -60,6 +60,11 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     garbage/astronomical cap refuses instead of crashing or
     widening the bound (catalog-check-e).
     """
+    # Allow flags exact (catalog-check-g): a garbage truthy
+    # allow_secret="false" / allow_reserved=1 bypassed the
+    # secret/reserved judgement; only real True allows.
+    allow_secret = allow_secret is True
+    allow_reserved = allow_reserved is True
     if type(high) is not int or not 1 <= high <= 100_000:
         return None
     if type(value) is not str or len(value) > high + 1024:
@@ -82,6 +87,11 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     if not text or all(
             unicodedata.category(ch).startswith("M")
             or ch in ("\u200c", "\u200d", " ") for ch in text):
+        return None
+    # Leading combining mark (catalog-check-g) has no base
+    # character and splits one label into a shadow identity;
+    # internal marks (café) keep.
+    if unicodedata.category(text[0]).startswith("M"):
         return None
     # Substance + shadow spelling (label-check): pure punctuation
     # ("!!!") is no label (exact "*" wildcard and symbol labels
@@ -120,7 +130,10 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # free text ("null" description) and OIDC declarations
     # (response_type "none") are ordinary words there, while
     # identity labels keep refusing placeholders.
-    if not allow_reserved and (
+    # Allow flags are exact True only (catalog-check-g): a
+    # garbage "false"/1 from a stored/caller shape read truthy
+    # and bypassed the reserved/secret judgement whole.
+    if allow_reserved is not True and (
             squashed in ("null", "none", "undefined", "n/a",
                          "global_legacy", "__unassigned__") or (
                 squashed.startswith(("role:", "principal:")))):
@@ -131,7 +144,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # Separator-split secret (label-check-d): a secret split by
     # . / : · or a typographic dash read clean when only space
     # and | were compacted; compact every separator spelling.
-    separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
+    separators = (" |./:\\·•・@#_+=~\u2010\u2011\u2012\u2013\u2014"
                   "\u2015\u2212")
     compact = "".join(ch for ch in text if ch not in separators)
     # A separator may also stand in for the secret's own - or _
@@ -148,7 +161,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         return "".join(out)
 
     dashed, underscored = _folded("-"), _folded("_")
-    if not allow_secret and (
+    if allow_secret is not True and (
             _secret(text) or _secret(compact)
             or _secret(dashed) or _secret(underscored)):
         return None
@@ -204,14 +217,25 @@ def capabilities_or_none(value: Any) -> Optional[list]:
     # Exact set/frozenset judged sorted (catalog-check-f): the
     # doc always promised a set, the code refused it, and set
     # iteration order must never leak into routing order.
-    items = sorted(value, key=repr) if type(value) in (
-        set, frozenset) else value
+    if type(value) in (set, frozenset):
+        # Exact str only before sorting (catalog-check-g): an
+        # evil subclass repr() hook crashed the pure judgement
+        # with its payload in the error.
+        if any(type(item) is not str for item in value):
+            return None
+        items = sorted(value)
+    else:
+        items = value
     out: list = []
+    seen: set = set()
     for item in items:
         label = label_or_none(item, 128)
         if label is None:
             return None
-        if label not in out:
+        # Case-shadow duplicate (catalog-check-g): Vision /
+        # VISION are one capability, not two routing entries.
+        if label.casefold() not in seen:
+            seen.add(label.casefold())
             out.append(label)
     return out
 
@@ -235,6 +259,16 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if _secret(text):
         return None
+    # Split-secret in path/query (catalog-check-g): s.k-<token>
+    # rode where the exact spelling was refused; compact the
+    # separator spellings and judge again.
+    for part in "".join(
+            " " if ch in "/?&=#;," else ch
+            for ch in text).split():
+        compact = "".join(
+            ch for ch in part if ch not in " |./:\\·•・@#_+=~")
+        if _secret(part) or _secret(compact):
+            return None
     try:
         parsed = urllib.parse.urlparse(text)
         port = parsed.port
@@ -244,6 +278,15 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if parsed.username or parsed.password:
         return None
+    # A fragment is never part of an API base (catalog-check-g)
+    # and dot segments (raw or %-encoded) walk requests out of
+    # the judged base path.
+    if parsed.fragment:
+        return None
+    for segment in parsed.path.split("/"):
+        decoded = urllib.parse.unquote(segment)
+        if decoded in (".", "..") or "\\" in decoded:
+            return None
     if port is not None and not 1 <= port <= 65535:
         return None
     # Host label shape (catalog-check-f): empty/hyphen-edge
@@ -260,8 +303,12 @@ def base_url_or_none(value: Any) -> Optional[str]:
         if not numeric_host_ok(host):
             return None
         labels = host.rstrip(".").split(".")
-        if any(not label or label.startswith("-")
-               or label.endswith("-") for label in labels):
+        # Underscore / overlong labels (catalog-check-g) are
+        # not DNS host labels and rode into routing.
+        if len(host.rstrip(".")) > 253 or any(
+                not label or len(label) > 63 or "_" in label
+                or label.startswith("-")
+                or label.endswith("-") for label in labels):
             return None
     return text
 
@@ -307,7 +354,7 @@ def timeout_or_none(value: Any, low: float = 1.0,
         return None
     if not lo <= out <= hi:
         return None
-    return out
+    return out + 0.0  # -0.0 reads canonical 0.0
 
 
 def preset_row_or_none(item: Any) -> Optional[dict]:
@@ -321,6 +368,15 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
     if type(item) is not dict:
         return None
     pid = label_or_none(dict.get(item, "id"), 64)
+    # Namespace identity (catalog-check-g): agent:alice /
+    # human/alice / agent.alice posed as a preset id beside
+    # the bare one; judgement delegates the principal
+    # authority, model-shaped ids keep.
+    if pid is not None:
+        from src.common.principal_names import (
+            reserved_principal_identity)
+        if reserved_principal_identity(pid):
+            return None
     label = label_or_none(dict.get(item, "label"), 128)
     base_url = base_url_or_none(dict.get(item, "base_url"))
     if pid is None or label is None or not base_url:
@@ -346,11 +402,14 @@ def capability_map_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 64:
         return None
     out: dict = {}
+    seen: set = set()
     for key, flag in dict.items(value):
         label = label_or_none(key, 64)
         judged = flag_or_none(flag)
-        if label is None or judged is None or label in out:
+        if label is None or judged is None \
+                or label.casefold() in seen:
             return None
+        seen.add(label.casefold())
         out[label] = judged
     return out
 
@@ -361,9 +420,11 @@ def capability_map_or_empty(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out: dict = {}
+    seen: set = set()
     for key, flag in islice(dict.items(value), 64):
         label = label_or_none(key, 64)
-        if label is not None and label not in out:
+        if label is not None and label.casefold() not in seen:
+            seen.add(label.casefold())
             out[label] = enabled_or_false(flag)
     return out
 
@@ -386,10 +447,12 @@ def pricing_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict or not value or len(value) > 32:
         return None
     out: dict = {}
+    seen: set = set()
     for key, item in dict.items(value):
         label = label_or_none(key, 64)
-        if label is None or label in out:
+        if label is None or label.casefold() in seen:
             return None
+        seen.add(label.casefold())
         if type(item) in (int, float):
             if type(item) is int and item.bit_length() > 63:
                 return None
@@ -424,9 +487,10 @@ def task_rules_or_none(value: Any) -> Optional[list]:
             return None
         task_type = label_or_none(dict.get(rule, "task_type"), 64)
         model_pk = label_or_none(dict.get(rule, "model_pk"), 200)
-        if task_type is None or model_pk is None or task_type in seen:
+        if task_type is None or model_pk is None \
+                or task_type.casefold() in seen:
             return None
-        seen.add(task_type)
+        seen.add(task_type.casefold())
         out.append({"task_type": task_type, "model_pk": model_pk})
     return out
 
@@ -439,7 +503,7 @@ def task_rules_or_empty(value: Any) -> list:
     seen: set = set()
     for rule in islice(value, 128):
         judged = task_rules_or_none([rule])
-        if judged and judged[0]["task_type"] not in seen:
-            seen.add(judged[0]["task_type"])
+        if judged and judged[0]["task_type"].casefold() not in seen:
+            seen.add(judged[0]["task_type"].casefold())
             out.extend(judged)
     return out
