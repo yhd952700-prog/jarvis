@@ -206,10 +206,33 @@ def pressure() -> dict:
         return dict(result)
     # resource-check: a malformed verdict raised KeyError out
     # of pressure(); shape-check and fail closed strained.
+    # resource-check-b: keys alone were not enough -- a string
+    # "false" sampling flag read truthy and returned normal on
+    # a 99% machine, garbage level/pending values were returned
+    # and stored (downstream reads an unknown level as normal),
+    # and a verdict claiming sampling available after a failed
+    # sample crashed the reason formatting.  Exact value types
+    # and sampling consistency, else fail closed strained.
+    _levels = ("normal", "busy", "strained")
     if type(verdict) is not dict or not all(
             key in verdict for key in (
                 "owner_active", "sampling_unavailable", "raw_level",
-                "level", "pending_level", "pending_count")):
+                "level", "pending_level", "pending_count")) or not (
+            type(verdict["owner_active"]) is bool
+            and type(verdict["sampling_unavailable"]) is bool
+            and verdict["sampling_unavailable"] is (cpu_pct is None)
+            and verdict["level"] in _levels
+            and (verdict["raw_level"] is None
+                 or verdict["raw_level"] in _levels)
+            and (verdict["pending_level"] is None
+                 or verdict["pending_level"] in _levels)
+            and type(verdict["pending_count"]) is int
+            and 0 <= verdict["pending_count"] <= 1000000
+            and (verdict["pending_level"] is None)
+            is (verdict["pending_count"] == 0)
+            and (not verdict["sampling_unavailable"]
+                 or (verdict["raw_level"] is None
+                     and verdict["level"] == "normal"))):
         result = {
             "level": "strained",
             "cpu_pct": (round(cpu_pct, 1) if cpu_pct is not None else None),
@@ -300,6 +323,14 @@ def throttle_decision(task_weight: Any = "normal") -> str:
     try:
         first = _core_call(
             "throttle_decision", {**facts, "level": None})
+        # resource-check-b: a garbage decision ("RUN!!", a
+        # fullwidth shadow "defer") was returned verbatim and
+        # downstream only honours exact defer/slow, so heavy
+        # work ran full-speed.  Exact decisions only; the
+        # first leg may only short-circuit light work to run.
+        if type(first) is not dict or first.get("decision") not in (
+                None, "run"):
+            return "defer"
         if first["decision"] is not None:
             return first["decision"]
         info = pressure()
@@ -308,6 +339,9 @@ def throttle_decision(task_weight: Any = "normal") -> str:
             "level": info.get("level", "normal"),
             "owner_active": bool(info.get("owner_active")),
         })
+        if type(verdict) is not dict or verdict.get("decision") not in (
+                "run", "slow", "defer"):
+            return "defer"
         return verdict["decision"]
     except Exception:
         logger.warning(

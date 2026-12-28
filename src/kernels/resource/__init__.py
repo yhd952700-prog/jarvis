@@ -465,7 +465,9 @@ class ResourceQuotaManager(Kernel):
                 return False
 
             quota.reserved = reserved - amount
-            quota.used = used + amount
+            # resource-check-b: used+amount overflowed to inf
+            # for huge buckets; an inf bucket can never release.
+            quota.used = min(used + amount, 1e308)
             quota.updated_at = utc_now()
             allocation.committed = True
 
@@ -519,7 +521,8 @@ class ResourceQuotaManager(Kernel):
                 used = _quota_number(quota.used)
                 if used is None:
                     continue  # mutated bucket: fail closed, never crash
-                quota.used = used + amount
+                # resource-check-b: saturate finite, never inf.
+                quota.used = min(used + amount, 1e308)
                 quota.updated_at = utc_now()
                 charged += 1
         return charged

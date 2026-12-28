@@ -212,3 +212,22 @@ test("space claim mismatch and unknown method are refused", () => {
   );
   assert.throws(() => call("explode", {}), ResourceStewardCoreError);
 });
+
+test("shadow heavy spellings fold to heavy (resource-check-b)", () => {
+  const decide = (text: string) =>
+    call("throttle_decision", {
+      weight_kind: "string",
+      weight_text: text,
+      level: "busy",
+      owner_active: true,
+    }).decision;
+  // busy+owner: heavy defers, normal only slows.
+  for (const text of [
+    "hea\u200bvy", "hea\ufe0fvy", "h\u0435avy", "hea-vy",
+    "heavy.", "heavy!", "h e a v y", "\u1e25eavy", "heavy\u20d0",
+  ]) {
+    assert.equal(decide(text), "defer", text);
+  }
+  assert.equal(decide("medium"), "slow");
+  assert.equal(decide("notheavy"), "slow");
+});

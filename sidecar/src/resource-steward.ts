@@ -259,8 +259,29 @@ function normalizeWeight(params: Obj): string {
     // resource-check: fullwidth/NBSP shadow spellings of
     // "heavy" read normal and dodged the throttle; one
     // NFKC identity, bounded scan.
+    // resource-check-b: invisible fillers, enclosing marks,
+    // combining accents, Cyrillic/Greek homoglyphs and
+    // separator spellings ("hea-vy", "heavy.") were the same
+    // dodge.  Fold to one ASCII identity before the alias
+    // lookup; unknown words still read normal.
     if (text.length > 64) return "normal";
-    return WEIGHT_ALIASES[text.normalize("NFKC").trim().toLowerCase()] ?? "normal";
+    const homoglyphs: Record<string, string> = {
+      "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+      "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+      "\u0458": "j", "\u04bb": "h", "\u03b1": "a", "\u03b5": "e",
+      "\u03bf": "o", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u",
+      "\u03c7": "x", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v",
+      "\u03bc": "u", "\u03b7": "n",
+    };
+    const folded = text
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[\p{M}\p{Cf}]/gu, "")
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .split("")
+      .map((ch) => homoglyphs[ch] ?? ch)
+      .join("");
+    return WEIGHT_ALIASES[folded] ?? "normal";
   }
   if (kind === "other") return "normal";
   return fail(
