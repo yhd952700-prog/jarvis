@@ -86,7 +86,8 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     grantee = token_or_none(raw.get("grantee"), 256)
     scope_type = raw.get("scope_type")
     if grant_id is None or owner is None or grantee is None \
-            or owner == grantee or scope_type not in GRANT_SCOPES:
+            or owner == grantee or type(scope_type) is not str \
+            or scope_type not in GRANT_SCOPES:
         return None
     document_id = raw.get("document_id") or ""
     if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
@@ -99,8 +100,17 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if created_at is None:
         return None
     try:
-        parse_iso_datetime(created_at)
+        created = parse_iso_datetime(created_at)
     except ValueError:
+        return None
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    # A grant dated in the future has not been granted yet
+    # (grant-check-d); small clock skew is tolerated.
+    _current = _now()
+    if _current.tzinfo is None:
+        _current = _current.replace(tzinfo=timezone.utc)
+    if created > _current + timedelta(days=1):
         return None
     expires_at = raw.get("expires_at") or ""
     revoked_at = raw.get("revoked_at") or ""
@@ -109,8 +119,12 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if single_line_or_none(stamp, 128) is None:
                 return None
             try:
-                parse_iso_datetime(stamp)
+                parsed = parse_iso_datetime(stamp)
             except ValueError:
+                return None
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            if parsed < created:
                 return None
     note = text_or_none(raw.get("note") or "", 500)
     if note is None:
@@ -134,18 +148,43 @@ def _row_to_grant(row: sqlite3.Row) -> Optional[Dict[str, Any]]:
 
 
 def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
-    if not isinstance(grant, dict):
+    if type(grant) is not dict:
+        return False
+    if now is not None and type(now) is not datetime:
         return False
     # Full stored rows are cleaned by _row_to_grant before here;
     # a present-but-garbage scope still never reads as active.
-    if "scope_type" in grant and grant.get("scope_type") not in GRANT_SCOPES:
+    if "scope_type" in grant and (type(grant.get("scope_type")) is not str
+                                  or grant.get("scope_type")
+                                  not in GRANT_SCOPES):
         return False
     if grant.get("scope_type") == SCOPE_KNOWLEDGE_DOCUMENT and \
             single_line_or_none(grant.get("document_id"), 500) is None:
         return False
-    if grant.get("revoked_at"):
+    revoked = grant.get("revoked_at") or ""
+    if type(revoked) is not str:
         return False
-    expires = str(grant.get("expires_at") or "").strip()
+    if revoked:
+        return False
+    current = now or _now()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    created_raw = grant.get("created_at") or ""
+    if created_raw:
+        if single_line_or_none(created_raw, 128) is None:
+            return False
+        try:
+            created = parse_iso_datetime(created_raw)
+        except ValueError:
+            return False
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if created > current + timedelta(days=1):
+            return False
+    expires_raw = grant.get("expires_at") or ""
+    if type(expires_raw) is not str:
+        return False
+    expires = expires_raw.strip()
     if expires:
         try:
             expiry = parse_iso_datetime(expires)
@@ -153,9 +192,6 @@ def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
             return False
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        current = now or _now()
-        if current.tzinfo is None:
-            current = current.replace(tzinfo=timezone.utc)
         if expiry <= current:
             return False
     return True
@@ -177,7 +213,7 @@ def create_grant(
         raise ValueError("owner and grantee are required")
     if owner == grantee:
         raise ValueError("cannot grant export permission to yourself")
-    if scope_type not in GRANT_SCOPES:
+    if type(scope_type) is not str or scope_type not in GRANT_SCOPES:
         raise ValueError("unknown grant scope")
     if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
         document_id = single_line_or_none(document_id, 500)

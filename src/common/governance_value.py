@@ -32,10 +32,12 @@ def gov_key_or_empty(value: Any, *, max_len: int = MAX_GOV_KEY_CHARS) -> str:
     ``str(['bot'])`` previously minted the repr identity ``"['bot']"``
     for claims/whitelists/inflight ops, and newline keys rode into
     pause state and avatar notification."""
-    if not isinstance(value, str):
+    if type(value) is not str or type(max_len) is not int \
+            or max_len <= 0:
         return ""
     text = value.strip()
-    if not text or len(text) > max_len or _CONTROL_RE.search(text):
+    if not text or len(text) > max_len or _CONTROL_RE.search(text) \
+            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return ""
     return text
 
@@ -43,7 +45,7 @@ def gov_key_or_empty(value: Any, *, max_len: int = MAX_GOV_KEY_CHARS) -> str:
 def gov_timestamp_or_none(value: Any) -> Optional[float]:
     """Finite epoch seconds or None; inf/nan/text/bool read None so
     status JSON never carries non-JSON numbers."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     stamp = float(value)
     if not math.isfinite(stamp) or stamp < 0 or stamp > _MAX_TIMESTAMP:
@@ -61,9 +63,9 @@ def gov_source_label(value: Any) -> str:
 def gov_prompt_parts(value: Any) -> List[Any]:
     """Prompt-part container: a bare string is ONE part (never its
     characters), a list/tuple is capped, anything else is empty."""
-    if isinstance(value, str):
+    if type(value) is str:
         return [value]
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return list(value[:MAX_PROMPT_PARTS])
     return []
 
@@ -71,7 +73,7 @@ def gov_prompt_parts(value: Any) -> List[Any]:
 def scope_level_or_none(value: Any) -> Optional[int]:
     """MemoryScope tier L0-L7, case/space tolerant; garbage None.
     ``"l7"`` previously missed the privilege-escalation check."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip().upper()
     if len(text) == 2 and text[0] == "L" and text[1] in "01234567":

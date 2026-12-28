@@ -386,16 +386,23 @@ def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
         else:
             state[key] = {}
     raw_wl = state.get("tool_whitelists")
-    if isinstance(raw_wl, dict):
+    if type(raw_wl) is dict:
+        # Grant-check-d: stored whitelist rows are judged like a
+        # fresh grant -- bounded bot/tool keys, secret-shaped
+        # names never ride as a granted tool, counts capped.
+        from src.common.redaction import contains_secret
+
         cleaned = {}
-        for bot, entry in raw_wl.items():
-            if not isinstance(bot, str) or not bot:
+        for bot, entry in list(raw_wl.items())[:1000]:
+            key = gov_key_or_empty(bot)
+            if not key or contains_secret(key):
                 continue
-            if isinstance(entry, (list, tuple, set, frozenset)):
-                cleaned[bot] = sorted({t for t in entry
-                                       if isinstance(t, str) and t})
+            if type(entry) in (list, tuple, set, frozenset):
+                tools = {gov_key_or_empty(t) for t in list(entry)[:1000]}
+                cleaned[key] = sorted(
+                    t for t in tools if t and not contains_secret(t))
             else:
-                cleaned[bot] = []  # explicit-empty: deny, never chars
+                cleaned[key] = []  # explicit-empty: deny, never chars
         state["tool_whitelists"] = cleaned
     elif raw_wl:
         state["tool_whitelists"] = {}
@@ -451,12 +458,28 @@ class GovernanceControl:
     # -- persistence ------------------------------------------------------
     def _load(self) -> Dict[str, Any]:
         try:
-            raw = self._path.read_text(encoding="utf-8")
-            data = json.loads(raw)
-            if isinstance(data, dict):
-                state = json.loads(json.dumps(_EMPTY_STATE))
-                state.update(data)
-                return _clean_state(state)
+            with open(self._path, "rb") as fh:
+                raw_bytes = fh.read(4 * 1024 * 1024 + 1)
+            if len(raw_bytes) > 4 * 1024 * 1024:
+                raise ValueError("governance state oversized")
+            # Duplicate keys must not flip estop/pause (grant-check-d);
+            # NaN/Infinity garbage still reaches _clean_state, which
+            # judges timestamps/flags fail-closed per field.
+            def _no_duplicates(pairs):
+                out = {}
+                for k, v in pairs:
+                    if k in out:
+                        raise ValueError("duplicate key")
+                    out[k] = v
+                return out
+
+            data = json.loads(raw_bytes.decode("utf-8"),
+                              object_pairs_hook=_no_duplicates)
+            if type(data) is not dict:
+                raise ValueError("governance state not an object")
+            state = json.loads(json.dumps(_EMPTY_STATE))
+            state.update(data)
+            return _clean_state(state)
         except FileNotFoundError:
             pass
         except Exception:  # noqa: BLE001 - corrupt state must not fake "all clear"

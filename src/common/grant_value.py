@@ -51,7 +51,7 @@ def grant_id_or_none(value: Any) -> Optional[str]:
 
 def actor_or_none(value: Any) -> Optional[str]:
     """Grant actor: empty allowed, garbage refused (never repr)."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return single_line_or_none(value, MAX_GRANT_ID_CHARS)
 
@@ -64,11 +64,13 @@ def grant_ids_or_none(value: Any) -> Optional[List[str]]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if isinstance(value, (set, frozenset)):
+    if type(value) in (set, frozenset):
+        if len(value) > MAX_GRANT_ITEMS:
+            return None
         value = list(value)
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > MAX_GRANT_ITEMS:
         return None
     judged = []
@@ -86,7 +88,7 @@ def consent_flag_or_none(value: Any) -> Optional[bool]:
     ``"false"`` / ``1`` / a container must never record a grant
     (grant-check-c 20261227: desktop auto-login consent).
     """
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def stored_consent_on(value: Any) -> bool:
@@ -105,7 +107,7 @@ def consent_map_or_empty(value: Any) -> dict:
     A tampered bare string / number map must never crash the
     consent check that reads it.
     """
-    return value if isinstance(value, dict) else {}
+    return value if type(value) is dict else {}
 
 
 def stored_grant_ids(value: Any) -> List[str]:
@@ -115,11 +117,11 @@ def stored_grant_ids(value: Any) -> List[str]:
     against a longer name); garbage entries drop, duplicates
     collapse, the list is capped.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if isinstance(value, (set, frozenset)):
-        value = list(value)
-    if not isinstance(value, (list, tuple)):
+    if type(value) in (set, frozenset):
+        value = list(value)[:MAX_GRANT_ITEMS]
+    if type(value) not in (list, tuple):
         return []
     judged = []
     for item in value[:MAX_GRANT_ITEMS]:
@@ -156,7 +158,7 @@ def expires_seconds_or_none(value: Any) -> Optional[float]:
     ``None`` (no expiry) is handled by the caller; bool/string/
     negative/NaN lifetimes are garbage, never a silent no-expiry.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number <= 0 \
@@ -171,7 +173,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     A container reason must never ride the audit record of a
     grant that still took effect (grant-check-b 20261227).
     """
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return text_or_none(value, 2000)
 
@@ -199,7 +201,7 @@ def lease_grant_id_or_none(value: Any) -> Optional[int]:
     """
     if type(value) is int:
         return value if 0 < value <= 2 ** 63 - 1 else None
-    if isinstance(value, str) and value.isdigit() and len(value) <= 19:
+    if type(value) is str and value.isdigit() and len(value) <= 19:
         number = int(value)
         return number if 0 < number <= 2 ** 63 - 1 else None
     return None
