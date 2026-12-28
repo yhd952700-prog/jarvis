@@ -38,6 +38,7 @@ from src.common.file_value import (
     judged_manifest,
     judged_principal,
     judged_principals,
+    judged_relpath,
     judged_role,
     judged_row,
     judged_space_id,
@@ -46,7 +47,13 @@ from src.common.file_value import (
 logger = logging.getLogger(__name__)
 
 _STORAGE_RE = re.compile(
-    r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal)?$", re.IGNORECASE)
+    r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal|-journal)?[ .]*$",
+    re.IGNORECASE)
+
+
+def _is_storage_name(name: str) -> bool:
+    # ADS stem judges too: ``a.db:ads`` is the db file on Windows.
+    return bool(_STORAGE_RE.search(name.split(":", 1)[0]))
 
 
 def valid_space_id(space_id: Optional[str]) -> bool:
@@ -228,7 +235,10 @@ def legacy_private_allowed(principal: str, subtree, is_root: bool,
 
 
 def space_dir(workspace_root: str, space_id: str) -> str:
-    return os.path.join(workspace_root, "spaces", space_id)
+    sid = judged_space_id(space_id)
+    if sid is None:
+        raise ValueError("invalid space_id")
+    return os.path.join(workspace_root, "spaces", sid)
 
 
 def shared_dir(workspace_root: str, space_id: str) -> str:
@@ -236,12 +246,18 @@ def shared_dir(workspace_root: str, space_id: str) -> str:
 
 
 def space_private_dir(workspace_root: str, space_id: str, owner: str) -> str:
+    judged = judged_principal(owner)
+    if judged is None:
+        raise ValueError("invalid owner")
     return os.path.join(space_dir(workspace_root, space_id),
-                        "accounts", owner)
+                        "accounts", judged)
 
 
 def legacy_private_dir(workspace_root: str, owner: str) -> str:
-    return os.path.join(workspace_root, "accounts", owner)
+    judged = judged_principal(owner)
+    if judged is None:
+        raise ValueError("invalid owner")
+    return os.path.join(workspace_root, "accounts", judged)
 
 
 def private_root(workspace_root: str, space_id: str,
@@ -280,25 +296,40 @@ def parse_space_rel(rel: str) -> Optional[Tuple[str, str, str, str]]:
     text = judged_text(rel)
     if text is None:
         return None
+    if type(rel) is not str:
+        return None
     parts = [p for p in text.replace("\\", "/").split("/") if p]
-    if not parts or parts[0] != "spaces":
+    if not parts:
+        return None
+    if parts[0] != "spaces":
+        # Case-shadow ``Spaces/...`` is the same directory on
+        # Windows; reading it as an ordinary path bypassed the
+        # space gate (file-check-c).
+        if parts[0].casefold() == "spaces":
+            return ("", "invalid", "", "")
         return None
     if len(parts) == 1:
         return ("", "spaces_root", "", "")
-    sid = parts[1]
-    if not valid_space_id(sid):
+    sid = judged_space_id(parts[1])
+    if sid is None:
         return ("", "invalid", "", "")
     if len(parts) == 2:
         return (sid, "space_root", "", "")
     if parts[2] == "shared":
-        return (sid, "shared", "", "/".join(parts[3:]))
+        inner = "/".join(parts[3:])
+        if inner and judged_relpath(inner) != inner:
+            return ("", "invalid", "", "")
+        return (sid, "shared", "", inner)
     if parts[2] == "accounts":
         if len(parts) == 3:
             return (sid, "accounts_root", "", "")
         owner = judged_principal(parts[3])
         if owner is None:
             return ("", "invalid", "", "")
-        return (sid, "private", owner, "/".join(parts[4:]))
+        inner = "/".join(parts[4:])
+        if inner and judged_relpath(inner) != inner:
+            return ("", "invalid", "", "")
+        return (sid, "private", owner, inner)
     return ("", "invalid", "", "")
 
 
@@ -318,10 +349,10 @@ def _copy_tree_no_overwrite(src: str, dst: str, dry_run: bool,
             d for d in dirnames
             if not os.path.islink(os.path.join(dirpath, d)))
         for name in sorted(filenames):
-            if _STORAGE_RE.search(name):
+            if _is_storage_name(name):
                 continue
             s = os.path.join(dirpath, name)
-            if os.path.islink(s):
+            if os.path.islink(s) or not os.path.isfile(s):
                 report.setdefault("skipped_symlinks", []).append(
                     os.path.relpath(s, src).replace(os.sep, "/"))
                 continue
@@ -381,9 +412,9 @@ def migrate_legacy_accounts(workspace_root: str, store=None,
         dst = space_private_dir(workspace_root, sid, owner)
         copied = _copy_tree_no_overwrite(src, dst, dry_run, report)
         existing = judged_row(store.get_file_space_map(owner, sid))
-        manifest = list(copied)
-        if existing:
-            manifest += judged_manifest(existing.get("manifest"))
+        manifest = list(dict.fromkeys(
+            list(copied) + (judged_manifest(existing.get("manifest"))
+                            if existing else [])))
         if not dry_run:
             store.put_file_space_map(
                 owner, sid, "private", f"accounts/{owner}",
@@ -419,7 +450,7 @@ def _migrate_public(workspace_root: str, store, dry_run: bool,
         if name in ("accounts", "spaces", ".data"):
             continue
         src = os.path.join(workspace_root, name)
-        if os.path.islink(src) or _STORAGE_RE.search(name):
+        if os.path.islink(src) or _is_storage_name(name):
             continue
         if os.path.isdir(src):
             sub = _copy_tree_no_overwrite(
@@ -435,9 +466,9 @@ def _migrate_public(workspace_root: str, store, dry_run: bool,
                 os.makedirs(dst, exist_ok=True)
                 shutil.copy2(src, os.path.join(dst, name))
     existing = judged_row(store.get_file_space_map("", sid, "shared"))
-    manifest = list(copied)
-    if existing:
-        manifest += judged_manifest(existing.get("manifest"))
+    manifest = list(dict.fromkeys(
+        list(copied) + (judged_manifest(existing.get("manifest"))
+                        if existing else [])))
     if not dry_run:
         store.put_file_space_map("", sid, "shared", "",
                                  f"spaces/{sid}/shared", manifest)
@@ -472,6 +503,10 @@ def rollback_file_space(workspace_root: str, owner: str, space_id: str,
         dst = workspace_root
         copied = []
         for name in sorted(os.listdir(src)) if os.path.isdir(src) else []:
+            # Reserved roots inside shared must not plant files
+            # into legacy accounts/ spaces/ .data (file-check-c).
+            if name.casefold() in ("accounts", "spaces", ".data"):
+                continue
             s = os.path.join(src, name)
             if os.path.islink(s):
                 continue

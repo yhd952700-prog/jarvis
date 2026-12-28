@@ -15,33 +15,54 @@ import re
 from typing import Any, Optional
 
 from src.common.catalog_value import label_or_empty, principals_or_empty
-from src.common.sanitize_value import judged_text, only_true
+from src.common.sanitize_value import only_true
 
-SPACE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+SPACE_ID_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 
 _MAX_PRINCIPAL = 200
 _MAX_MANIFEST = 10000
+_MAX_MANIFEST_TEXT = 1024 * 1024
+# Layout segment / Windows device names are never a space identity:
+# ``spaces/shared/...`` and ``spaces/con/...`` alias other areas.
+_RESERVED_SPACE_IDS = frozenset({
+    "con", "prn", "aux", "nul", "shared", "accounts", "spaces",
+    "private"} | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+_ENCODED = re.compile(r"%[0-9a-fA-F]{2}")
 
 
 def judged_space_id(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not SPACE_ID_RE.match(value):
+    # Exact str only: an evil subclass rode as the id itself
+    # (file-check-c).  Case folds to one identity -- ``SP-1`` and
+    # ``sp-1`` are one directory on Windows, never two spaces.
+    if type(value) is not str:
         return None
-    return value
+    folded = value.lower()
+    if folded in _RESERVED_SPACE_IDS \
+            or not SPACE_ID_RE.match(folded):
+        return None
+    return folded
 
 
 def judged_principal(value: Any) -> Optional[str]:
-    """账号/owner 单分量：真文本、无分隔符、非 ./..、有界。"""
-    text = judged_text(value)
-    if text is None:
+    """账号/owner 单分量：principal 权威 + 路径组件权威。
+
+    ADS（``alice:ads``）、百分号编码、Windows 保留名、尾点、
+    命名空间（``agent:alice``）、PUA/行首标记、secret 与拆分
+    secret 此前照骑为第二个 owner 身份（file-check-c）；判定
+    委托 principal_names 与 path_value，不另立副本。café/中文/
+    邮箱保留。"""
+    if type(value) is not str or len(value) > _MAX_PRINCIPAL:
         return None
-    text = text.strip()
-    if not text or len(text) > _MAX_PRINCIPAL or text in (".", ".."):
+    from src.common.path_value import component_or_none
+    from src.common.principal_names import principal_or_none
+
+    canonical = principal_or_none(value)
+    if canonical is None or _ENCODED.search(canonical):
         return None
-    if "/" in text or "\\" in text:
+    if component_or_none(canonical) != canonical:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
-        return None
-    return text
+    return canonical
 
 
 def judged_role(value: Any) -> Optional[str]:
@@ -71,7 +92,9 @@ def judged_flag(value: Any) -> bool:
 
 
 def judged_row(value: Any) -> Optional[dict]:
-    return value if isinstance(value, dict) else None
+    # Exact dict copy: an evil subclass get() hook crashed /
+    # fabricated row fields (file-check-c).
+    return dict(value) if type(value) is dict else None
 
 
 def judged_manifest(value: Any) -> list:
@@ -79,20 +102,47 @@ def judged_manifest(value: Any) -> list:
 
     非 list（裸串逐字拆/容器）读空，绝不把字符/键当文件名落盘。"""
     raw = value
-    if isinstance(raw, str):
+    if type(raw) is str:
+        if len(raw) > _MAX_MANIFEST_TEXT:
+            return []
         try:
             raw = json.loads(raw or "[]")
         except ValueError:
             return []
-    if not isinstance(raw, list):
+    if type(raw) is not list:
         return []
     out = []
+    seen = set()
     for item in raw[:_MAX_MANIFEST]:
-        text = judged_text(item)
-        if text and text not in (".", "..") and len(text) <= 1024:
+        text = judged_relpath(item)
+        if text is not None and text not in seen:
+            seen.add(text)
             out.append(text)
     return out
 
 
+def judged_relpath(value: Any) -> Optional[str]:
+    """相对文件路径：逐组件判定，穿越/绝对/ADS/编码/保留/secret 拒。
+
+    manifest 与 parse inner 共用（file-check-c：``../etc``、
+    ``%2e%2e/x``、``CON``、secret 名此前照骑）。组件判定委托
+    path_value；百分号编码段是第二拼写，一律拒。"""
+    if type(value) is not str or not value or len(value) > 1024:
+        return None
+    if "\\" in value or value.startswith("/") \
+            or _ENCODED.search(value):
+        return None
+    from src.common.path_value import component_or_none
+
+    parts = value.split("/")
+    judged = [component_or_none(part) for part in parts]
+    if any(part is None for part in judged):
+        return None
+    return "/".join(judged)
+
+
 def judged_area(value: Any) -> Optional[str]:
-    return value if value in ("private", "shared") else None
+    # Exact str: an evil __eq__ subclass read as any area.
+    if type(value) is str and value in ("private", "shared"):
+        return value
+    return None
