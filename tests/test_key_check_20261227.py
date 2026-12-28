@@ -18,7 +18,7 @@ from src.kernels.identity._persistence import (
 )
 
 ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
-STRONG = "k" * 32
+STRONG = "9f2c7a41b8e05d63c1a94f27e6b30d58"
 
 
 def test_weak_env_and_legacy_keys_never_used(tmp_path, monkeypatch):

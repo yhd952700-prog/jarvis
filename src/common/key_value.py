@@ -32,6 +32,14 @@ def judged_integrity_key(value) -> Optional[str]:
     from src.common.audit_value import _unsafe
     if any(ch.isspace() or _unsafe(ch) for ch in text):
         return None
+    # Length is not entropy (key-check-e): "a"*16 /
+    # "passwordpassword" / a keyboard run met the 16-char
+    # floor and signed the registry with a guessable HMAC
+    # key. Weak-placeholder judgement delegates to the
+    # shared-secret authority (token_value), no second table.
+    from src.common.token_value import _placeholder_secret
+    if _placeholder_secret(text):
+        return None
     return text
 
 
@@ -71,11 +79,19 @@ def integrity_tag_state(value) -> str:
         text = value.strip()
         if not text:
             return "absent"
-        from src.common.audit_value import _unsafe
-        if len(text) > _MAX_TAG or any(
-                ch.isspace() or _unsafe(ch) for ch in text):
-            return "invalid"
-        return "tagged"
+        # Only a real tag shape counts as tagged (key-check-e):
+        # "!!!!" / "null" / a short or unknown-alg digest read
+        # tagged, so a fake-signed row was counted signed and
+        # skipped by backfill as if authentic. The one MAC
+        # this build produces/verifies is hmac-sha256 over a
+        # 64-char lowercase hex digest; anything else is
+        # tampering (invalid: never signed over, never counted
+        # as a valid tag).
+        alg, sep, digest = text.partition(":")
+        if sep and alg == "hmac-sha256" and len(digest) == 64 \
+                and all(ch in "0123456789abcdef" for ch in digest):
+            return "tagged"
+        return "invalid"
     return "invalid"
 
 
@@ -118,7 +134,26 @@ def _canonical_identity(value, limit):
     from src.common.usage_value import usage_label_or_none
 
     label = usage_label_or_none(value, limit)
-    return label or None
+    if not label:
+        return None
+    # Reserved placeholders and Windows device aliases posed
+    # as a config/model identity beside the real one
+    # (key-check-e): a "null"/"CON" cap row read as no row
+    # for the real config. Reserved judgement delegates to
+    # the session identity authority; device-alias judgement
+    # to the path authority (whole label, slash segments).
+    from src.common.path_value import alias_component_or_none
+    from src.common.session_value import _reserved_or_homoglyph
+
+    if _reserved_or_homoglyph(label):
+        return None
+    for part in label.split("/"):
+        # A colon tag (ollama-style "llama3:8b") is a real
+        # model identity, not an ADS stream: judge the
+        # device-alias shape on the pre-colon segment only.
+        if alias_component_or_none(part.split(":", 1)[0]) is None:
+            return None
+    return label
 
 
 def judged_config_id(value):

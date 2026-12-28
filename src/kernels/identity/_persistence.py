@@ -451,7 +451,11 @@ def _canonical_account(record: Dict[str, Any]) -> str:
 
 
 def compute_account_tag(record: Dict[str, Any], key: str) -> Optional[str]:
-    if not key:
+    # Same key judgement as the row face (key-check-e): a
+    # weak "x" signed account rows here while compute_row_tag
+    # refused it, and an evil str subclass encode() hook ran.
+    key = judged_integrity_key(key)
+    if key is None:
         return None
     digest = MAC_ALGORITHMS[DEFAULT_MAC_ALG](
         key.encode("utf-8"), _canonical_account(record).encode("utf-8")
@@ -461,7 +465,8 @@ def compute_account_tag(record: Dict[str, Any], key: str) -> Optional[str]:
 
 def account_tag_matches(record: Dict[str, Any], key: str, tag: Any) -> bool:
     """账号树行认证。语义与 :func:`tag_matches` 完全一致（fail-closed）。"""
-    if not isinstance(key, str) or not key or not isinstance(tag, str) or not tag:
+    key = judged_integrity_key(key)
+    if key is None or type(tag) is not str or not tag:
         return False
     alg_name, sep, _declared = tag.partition(_MAC_ALG_SEPARATOR)
     if not sep:

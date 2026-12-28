@@ -23,13 +23,13 @@ def test_invisible_key_material_refused():
                 "a" * 16 + " " + "b" * 16,
                 "a" * 16 + "\u200b" + "b" * 16):
         assert judged_integrity_key(bad) is None
-    assert judged_integrity_key("  " + "a" * 32 + "  ") == "a" * 32
+    assert judged_integrity_key("  9f2c7a41b8e05d63c1a94f27  ") == "9f2c7a41b8e05d63c1a94f27"
 
 
 def test_invisible_tag_invalid():
     assert integrity_tag_state("x" * 10 + "\u3164") == "invalid"
     assert integrity_tag_state("x" * 10 + "\u202e") == "invalid"
-    assert integrity_tag_state("x" * 20) == "tagged"
+    assert integrity_tag_state("hmac-sha256:" + "ab" * 32) == "tagged"
 
 
 def test_windows_alias_path_refused():
