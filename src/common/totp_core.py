@@ -177,8 +177,18 @@ def verify_code_at(
     period: int = 30,
 ) -> Optional[int]:
     """校验验证码，返回匹配到的时间步（供重放防护记账）；不匹配 None。"""
-    normalized_code = code.replace(" ", "") \
-        if isinstance(code, str) else ""
+    # Presented-code judgement delegates to totp_value:
+    # shadow digits and copied grouping separators fold to
+    # the issued code instead of never matching
+    # (code-check 20261228); the TS gate still judges the
+    # canonical facts.
+    from src.common.totp_value import digit_code_or_none
+
+    if type(digits) is int and 1 <= digits <= 10:
+        normalized_code = digit_code_or_none(
+            code, min_len=digits, max_len=digits) or ""
+    else:
+        normalized_code = ""
     facts = _params_facts(digits, period)
     facts.update(_int_facts("window", window))
     facts.update({

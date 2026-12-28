@@ -255,6 +255,23 @@ def _backup_code_index(hashes: List[str], code: str) -> Optional[int]:
     return None
 
 
+def _backup_code_indices(hashes: List[str], code: str) -> List[int]:
+    """Every row carrying this code (code-check 20261228).
+
+    Duplicate stock hash rows let one backup code be spent
+    twice; consuming a code burns all its rows.
+    """
+    if not _canonical_backup_code(code):
+        return []
+    target = _hash_backup_code(code)
+    return [
+        index for index, stored in enumerate(hashes)
+        if isinstance(stored, str)
+        and hmac.compare_digest(
+            stored.encode("utf-8"), target.encode("utf-8"))
+    ]
+
+
 # --------------------------------------------------------------------------- #
 # 加密与存储
 # --------------------------------------------------------------------------- #
@@ -503,7 +520,8 @@ def backup_codes_remaining(principal: str) -> int:
     hashes = record.get("backup_hashes")
     if not isinstance(hashes, list):
         return 0
-    return sum(1 for item in hashes if isinstance(item, str))
+    # Duplicate rows are one code, not two (code-check).
+    return len({item for item in hashes if isinstance(item, str)})
 
 
 def verify_login_second_factor(
@@ -546,8 +564,23 @@ def _verify_reserved(
         last_used = record.get("last_used_step")
         if last_used is not None and (
                 isinstance(last_used, bool)
-                or not isinstance(last_used, int)):
+                or not isinstance(last_used, int)
+                or last_used < 0):
             raise TotpStoreError("TOTP 记录损坏（last_used_step 类型不对）")
+        # A future last_used_step is a malformed record, not
+        # a replay: reading it as replay locked the account
+        # out forever with a misleading reason
+        # (code-check 20261228). Garbage ``now`` keeps the
+        # existing backup-code path (verify refuses TOTP).
+        from src.common.totp_value import moment_or_none
+
+        moment = moment_or_none(now) if now is not None \
+            else time.time()
+        if last_used is not None and moment is not None and \
+                last_used > int(moment // TOTP_PERIOD_SECONDS) \
+                + TOTP_WINDOW:
+            raise TotpStoreError(
+                "TOTP 记录损坏（last_used_step 在未来）")
         backup_hashes = record.get("backup_hashes")
         if backup_hashes is None:
             backup_hashes = []
@@ -562,16 +595,20 @@ def _verify_reserved(
             _put_record(principal, record)
             _clear_failures(principal)
             return ("totp", None)
-        index = _backup_code_index(backup_hashes, code)
-        if index is not None:
-            backup_hashes.pop(index)
+        indices = _backup_code_indices(backup_hashes, code)
+        if indices:
+            # Burn every duplicate row of this code.
+            for index in reversed(indices):
+                backup_hashes.pop(index)
             record["backup_hashes"] = backup_hashes
             record["backup_last_used_at"] = time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             )
             _put_record(principal, record)
             _clear_failures(principal)
-            return ("backup_code", len(record["backup_hashes"]))
+            return ("backup_code", len({
+                item for item in record["backup_hashes"]
+                if isinstance(item, str)}))
         # 预留已计作一次失败，不重复记账。
         raise TotpError("invalid")
 

@@ -858,13 +858,21 @@ class MfaManager:
 
         canonical = backup_code_canonical_or_none(code)
         if canonical is not None:
-            for i, bc in enumerate(self._backup_codes.get(judged_user, [])):
+            # Burn every duplicate row: one code spends once
+            # however many copies are stored (code-check).
+            kept = []
+            matched = False
+            for bc in self._backup_codes.get(judged_user, []):
                 stored = backup_code_canonical_or_none(bc)
                 if stored is not None and hmac.compare_digest(
                         stored.encode("utf-8"), canonical.encode("utf-8")):
-                    self._backup_codes[judged_user].pop(i)
-                    self._failures.pop(judged_user, None)
-                    return True
+                    matched = True
+                else:
+                    kept.append(bc)
+            if matched:
+                self._backup_codes[judged_user] = kept
+                self._failures.pop(judged_user, None)
+                return True
 
         judged_method = self._judged_method(method)
         provider = (self._providers.get(judged_method)

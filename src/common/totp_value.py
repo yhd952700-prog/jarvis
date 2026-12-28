@@ -32,7 +32,7 @@ _MAX_LABEL = 128
 _MAX_USER_ID = 256
 _MAX_BACKUP_COUNT = 32
 _BACKUP_CODE_LEN = 16
-_BACKUP_WIRE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]*$")
+_BACKUP_WIRE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \t\-]*$")
 
 
 def _plain(value: Any) -> Optional[str]:
@@ -84,6 +84,51 @@ def backup_count_or_none(value: Any) -> Optional[int]:
     return value
 
 
+def digit_code_or_none(
+        value: Any, *, min_len: int, max_len: int) -> Optional[str]:
+    """Presented digit code (TOTP / pairing) canonical or None.
+
+    Shadow digits (fullwidth, Arabic-Indic, Devanagari) are
+    the code the authenticator showed, not a second code
+    that never matches (code-check 20261228, same fold as
+    invite-check-e one-time codes); grouping separators
+    people copy (space, hyphen, tab, NBSP) between digits
+    are tolerated. Anything else -- letters, underscores,
+    bidi controls, leading/trailing/doubled separators,
+    expansion spellings -- refuses instead of being
+    stripped into a match.
+    """
+    text = _plain(value)
+    if text is None:
+        return None
+    text = text.strip()
+    if not text or len(text) > 4 * max_len + 8:
+        return None
+    digits = []
+    separator = False
+    for ch in text:
+        if ch in " \t-" or unicodedata.category(ch) == "Zs":
+            if not digits or separator:
+                return None
+            separator = True
+            continue
+        separator = False
+        if "0" <= ch <= "9":
+            digits.append(ch)
+            continue
+        folded = unicodedata.normalize("NFKD", ch)
+        if len(folded) == 1 and "0" <= folded <= "9":
+            digits.append(folded)
+            continue
+        if unicodedata.category(ch) == "Nd":
+            digits.append(str(unicodedata.digit(ch)))
+            continue
+        return None
+    if separator or not min_len <= len(digits) <= max_len:
+        return None
+    return "".join(digits)
+
+
 def backup_code_canonical_or_none(value: Any) -> Optional[str]:
     """Backup code compare form or None.
 
@@ -92,14 +137,29 @@ def backup_code_canonical_or_none(value: Any) -> Optional[str]:
     controls) refuses instead of being stripped into a match.
     The canonical form is exactly 16 alphanumeric characters,
     the shape both minting surfaces produce.
+
+    Code-check 20261228: shadow spellings (fullwidth,
+    homoglyph) fold via the principal authority and tab/NBSP
+    grouping is tolerated, so a copied code matches instead
+    of never matching; casefold expansion (ß -> SS) refuses
+    -- it would mint a spelling that was never issued.
     """
     text = _plain(value)
     if text is None:
         return None
     text = text.strip()
-    if not text or not _BACKUP_WIRE_RE.fullmatch(text):
+    if not text or any(
+            unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+            and ch != "\t" for ch in text):
         return None
-    canonical = text.replace("-", "").replace(" ", "").upper()
+    from .principal_names import shadow_fold_text, strip_shadow_glyphs
+
+    folded = strip_shadow_glyphs(shadow_fold_text(text)).upper()
+    if len(folded) > len(text) \
+            or not _BACKUP_WIRE_RE.fullmatch(folded):
+        return None
+    canonical = folded.replace("-", "").replace(" ", "") \
+        .replace("\t", "")
     if len(canonical) != _BACKUP_CODE_LEN or not canonical.isalnum():
         return None
     return canonical

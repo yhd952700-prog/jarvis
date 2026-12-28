@@ -94,6 +94,7 @@ from src.common.pairing_value import (
     device_id_or_none,
     device_name_or_default,
     epoch_or_none,
+    presented_pairing_code_or_none,
 )
 from src.common.token_value import attempts_or_max, subject_or_none
 
@@ -245,11 +246,12 @@ class PairClaim(BaseModel):
     @field_validator("code")
     @classmethod
     def _code_shape(cls, value: str) -> str:
-        text = value.strip()
-        if not text.isascii() or not text.isdigit() \
-                or not 4 <= len(text) <= 32:
+        # Shadow digits / copied grouping fold to the issued
+        # code via pairing_value (code-check 20261228).
+        judged = presented_pairing_code_or_none(value)
+        if judged is None:
             raise ValueError("配对码是数字")
-        return text
+        return judged
 
     @field_validator("device_name")
     @classmethod
@@ -361,23 +363,37 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     outcome: Dict[str, Any] = {}
 
     def _claim(data):
-        entry = next(
-            (c for c in data["pairing_codes"]
-             if isinstance(c, dict)
-             and secret_hash_or_none(c.get("code_hash"))
-             and secrets.compare_digest(
-                 secret_hash_or_none(c.get("code_hash")).encode("utf-8"),
-                 code_hash.encode("utf-8"))),
-            None,
-        )
-        # Judged principal spelling is the device owner: a
-        # fullwidth stored principal must not become a
-        # second identity beside the canonical one
-        # (pairing-check-d).
-        entry_principal = subject_or_none(
-            entry.get("principal")) if entry is not None else None
-        if entry is not None and entry_principal is None:
-            entry = None
+        matches = [
+            c for c in data["pairing_codes"]
+            if isinstance(c, dict)
+            and secret_hash_or_none(c.get("code_hash"))
+            and secrets.compare_digest(
+                secret_hash_or_none(c.get("code_hash")).encode("utf-8"),
+                code_hash.encode("utf-8"))
+        ]
+        # A dead duplicate-hash row must not shadow a live
+        # one (code-check 20261228): pick the first live
+        # match whose principal judges. Judged principal
+        # spelling is the device owner: a fullwidth stored
+        # principal must not become a second identity beside
+        # the canonical one (pairing-check-d).
+        entry = None
+        entry_principal = None
+        for candidate in matches:
+            if not code_alive(candidate, now=now):
+                continue
+            principal = subject_or_none(candidate.get("principal"))
+            if principal is None:
+                continue
+            entry = candidate
+            entry_principal = principal
+            break
+        if entry is None and matches:
+            # Right code, but every matching row is dead or
+            # unjudgeable: invalid without burning attempts
+            # on other live codes (existing dead-entry rule).
+            outcome["error"] = "pairing_code_invalid"
+            return
         if entry is None:
             # 猜错也计入所有未过期码的尝试数，达上限整批作废（防枚举）。
             # 存量坏行（非 dict / attempts 垃圾）不崩 claim：
@@ -436,7 +452,11 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
                 "disconnect_notified_agent_ids": [],
             }
             data["devices"].append(device)
-        entry["used_at"] = now
+        # Burn every duplicate-hash row: one presented code
+        # claims once, however many stock rows carry it
+        # (code-check 20261228).
+        for match in matches:
+            match["used_at"] = now
         outcome.update({
             "device_id": device["device_id"],
             "device_secret": device_secret,

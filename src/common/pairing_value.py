@@ -66,6 +66,18 @@ def epoch_or_none(value: Any) -> Optional[float]:
     return judged_epoch(value, minimum=0.0, maximum=None)
 
 
+def presented_pairing_code_or_none(value: Any) -> Optional[str]:
+    """Presented pairing code canonical or None.
+
+    Shadow digits and copied grouping fold to the issued
+    code (code-check 20261228); judgement delegates to the
+    presented-code authority in ``totp_value``.
+    """
+    from .totp_value import digit_code_or_none
+
+    return digit_code_or_none(value, min_len=4, max_len=32)
+
+
 MAX_PAIR_CODE_ATTEMPTS = 5
 # Minted codes live 300s; a stored expiry far beyond any
 # mint horizon is a permanent code wearing an expiry field
