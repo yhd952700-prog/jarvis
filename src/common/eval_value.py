@@ -241,3 +241,151 @@ def eval_verdict_or_none(method: Any, params: Any,
                 or cuts != expected:
             return None
     return dict(verdict)
+
+
+# --- knowledge retrieval evaluation (eval-check-c) -------------------------
+# Provider/probe/row/sweep/comparison shapes around
+# src/knowledge/evaluation.py. Before this, container provider/base/key
+# crashed raw, unknown provider echoed unbounded, credential URLs rode
+# into report notes, probe read unbounded payloads and str()-ified
+# model names, bare-string relevant/ranked widened to characters,
+# marker/abstained "false" read true, NaN top score read confident,
+# NaN/out-of-range metrics rode summaries, empty sweep fabricated a
+# recommended threshold set holding abstention, container
+# calibrated_for rode into env, comparison rows forged lines and
+# secret reprs, bare-string providers widened to characters,
+# available="false" expanded, and NaN baseline metrics read
+# regression=False (fake pass).
+
+MAX_EVAL_TEXT = 512
+MAX_EVAL_IDS = 1000
+MAX_EVAL_GRID = 64
+MAX_EVAL_MODELS = 1000
+
+
+def eval_text(value: Any, cap: int = MAX_EVAL_TEXT) -> Optional[str]:
+    """Bounded single-line real text or None; never repr-rides."""
+    if type(value) is not str:
+        return None
+    text = value.strip()
+    if not text or len(text) > cap:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return text
+
+
+def provider_key(value: Any) -> Optional[str]:
+    """Provider name; None/blank keeps the hashing default."""
+    if value is None or (type(value) is str and not value.strip()):
+        return "hashing"
+    text = eval_text(value, 64)
+    return text.lower() if text else None
+
+
+def optional_eval_text(value: Any, field: str) -> Optional[str]:
+    """Optional override text; blank falls back, garbage raises."""
+    if value is None or (type(value) is str and not value.strip()):
+        return None
+    text = eval_text(value)
+    if text is None:
+        raise ValueError(f"{field} must be bounded text")
+    return text
+
+
+def eval_base_url(value: Any) -> Optional[str]:
+    """http(s) base URL, no userinfo/query/fragment; else None.
+
+    Delegates to the integration config authority so a credential
+    URL can never ride into a report note or a probe request.
+    """
+    text = eval_text(value, 2048)
+    if text is None:
+        return None
+    from src.common.integration_value import (
+        base_url_or_raise as _judged)
+    try:
+        judged = _judged(text)
+    except ValueError:
+        return None
+    return judged.rstrip("/") or None
+
+
+def eval_score(value: Any) -> Optional[float]:
+    """Finite exact-number score or None (bool/str/NaN never pass)."""
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or abs(number) > 1e6:
+        return None
+    return number
+
+
+def eval_unit(value: Any) -> Optional[float]:
+    """Finite metric in [0, 1] or None."""
+    number = eval_score(value)
+    if number is None or not 0.0 <= number <= 1.0:
+        return None
+    return number
+
+
+def eval_count(value: Any, cap: int = 1_000_000) -> int:
+    """Exact non-negative count; garbage reads 0."""
+    if type(value) is not int or value < 0:
+        return 0
+    return min(value, cap)
+
+
+def eval_flag(value: Any) -> bool:
+    """Only real True is true; "false"/1/containers read False."""
+    return value is True
+
+
+def eval_ids(value: Any) -> list:
+    """Id list; a bare string is ONE id, garbage entries dropped."""
+    if type(value) is str:
+        raw = [value]
+    elif type(value) in (list, tuple):
+        raw = list(value)
+    else:
+        return []
+    ids = []
+    for item in raw[:MAX_EVAL_IDS]:
+        text = eval_text(item, 256)
+        if text and text not in ids:
+            ids.append(text)
+    return ids
+
+
+def eval_grid(value: Any) -> Optional[list]:
+    """Threshold grid: bounded exact finite values in [0, 1]."""
+    if type(value) not in (list, tuple) or not value:
+        return None
+    if len(value) > MAX_EVAL_GRID:
+        return None
+    grid = []
+    for item in value:
+        number = eval_unit(item)
+        if number is None:
+            return None
+        if number not in grid:
+            grid.append(number)
+    return grid or None
+
+
+def eval_model_names(value: Any) -> list:
+    """Ollama model names: exact bounded text only, capped."""
+    if type(value) is not list:
+        return []
+    names = []
+    for item in value[:MAX_EVAL_MODELS]:
+        if type(item) is not dict:
+            continue
+        text = eval_text(item.get("name"), 256)
+        if text and text not in names:
+            names.append(text)
+    return sorted(names)

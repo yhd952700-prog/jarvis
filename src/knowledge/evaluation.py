@@ -139,6 +139,11 @@ from .embedding import (
     OpenAICompatibleEmbedder,
 )
 from .vector_store import PersistentVectorStore
+from src.common.eval_value import (
+    eval_base_url, eval_count, eval_flag, eval_grid, eval_ids,
+    eval_model_names, eval_score, eval_text, eval_unit,
+    optional_eval_text, provider_key,
+)
 
 # ---------------------------------------------------------------------------
 # Evaluation set (20-30 queries over four categories)
@@ -459,31 +464,43 @@ class ProviderSpec:
 
 
 def ollama_base_url(base_url: Optional[str] = None) -> str:
-    """Resolve the Ollama base URL (explicit flag > env > localhost default)."""
-    return (
-        (base_url or "").strip()
-        or _env("OLLAMA_BASE_URL")
-        or _env("JARVIS_OLLAMA_BASE_URL")
-        or DEFAULT_OLLAMA_BASE_URL
-    )
+    """Resolve the Ollama base URL (explicit flag > env > localhost default).
+
+    Every candidate is judged (http(s), no userinfo/query/fragment);
+    garbage falls through to the next source instead of crashing or
+    riding into a probe request / report note.
+    """
+    for candidate in (base_url, _env("OLLAMA_BASE_URL"),
+                      _env("JARVIS_OLLAMA_BASE_URL")):
+        judged = eval_base_url(candidate)
+        if judged:
+            return judged
+    return DEFAULT_OLLAMA_BASE_URL
 
 
 def probe_ollama(
     base_url: Optional[str] = None, timeout: float = OLLAMA_TAGS_TIMEOUT
 ) -> Optional[List[str]]:
     """Return installed Ollama model names, or ``None`` when unreachable."""
-    url = f"{ollama_base_url(base_url).rstrip('/')}/api/tags"
+    if base_url is not None and eval_base_url(base_url) is None:
+        return None
+    from src.common.atomic_value import strict_json_loads
+    from src.common.embedding_value import timeout_value
+    url = f"{ollama_base_url(base_url)}/api/tags"
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        with urllib.request.urlopen(
+                url, timeout=timeout_value(timeout,
+                                           OLLAMA_TAGS_TIMEOUT)) as response:
+            raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            return []
+        ok, payload = strict_json_loads(raw.decode("utf-8"))
+        if not ok:
+            return []
     except (urllib.error.URLError, OSError, ValueError):
         return None
-    models = payload.get("models") if isinstance(payload, dict) else None
-    if not isinstance(models, list):
-        return []
-    return sorted(
-        str(item.get("name")) for item in models if isinstance(item, dict)
-    )
+    models = payload.get("models") if type(payload) is dict else None
+    return eval_model_names(models)
 
 
 def _model_present(models: Sequence[str], model: str) -> bool:
@@ -491,11 +508,14 @@ def _model_present(models: Sequence[str], model: str) -> bool:
 
 
 def openai_api_key(api_key: Optional[str] = None) -> str:
-    return (
-        (api_key or "").strip()
-        or (_env("JARVIS_EMBEDDING_API_KEY") or "")
-        or (_env("OPENAI_API_KEY") or "")
-    )
+    explicit = optional_eval_text(api_key, "api_key")
+    if explicit:
+        return explicit
+    for name in ("JARVIS_EMBEDDING_API_KEY", "OPENAI_API_KEY"):
+        judged = eval_text(_env(name), 4096)
+        if judged:
+            return judged
+    return ""
 
 
 def build_provider(
@@ -513,7 +533,15 @@ def build_provider(
     available this raises :class:`EmbeddingUnavailableError` instead of
     silently substituting a fake embedder.
     """
-    key = (provider or "hashing").strip().lower()
+    key = provider_key(provider)
+    if key is None:
+        raise EmbeddingUnavailableError(
+            "未知 embedding provider；可选 hashing / local / ollama / "
+            "openai / auto / all")
+    model = optional_eval_text(model, "model")
+    if base_url is not None and eval_base_url(base_url) is None:
+        raise EmbeddingUnavailableError(
+            "base_url 必须是无凭据的 http(s) 地址")
 
     if key in {"hashing", "lexical", "baseline"}:
         return ProviderSpec(
@@ -532,8 +560,7 @@ def build_provider(
         resolved = model or LOCAL_MODEL_NAME
         if resolved != LOCAL_MODEL_NAME:
             raise EmbeddingUnavailableError(
-                f"本地向量引擎目前只支持模型 {LOCAL_MODEL_NAME}，收到 {resolved!r}"
-            )
+                f"本地向量引擎目前只支持模型 {LOCAL_MODEL_NAME}")
         reason = local_embedding_unavailable_reason()
         if reason is not None:
             raise EmbeddingUnavailableError(reason)
@@ -547,7 +574,8 @@ def build_provider(
 
     if key == "ollama":
         base = ollama_base_url(base_url)
-        resolved = model or _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
+        resolved = (model or eval_text(_env("JARVIS_EMBEDDING_MODEL"))
+                    or DEFAULT_OLLAMA_MODEL)
         return ProviderSpec(
             "ollama",
             OllamaEmbedder(model=resolved, base_url=base),
@@ -557,12 +585,11 @@ def build_provider(
         )
 
     if key in {"openai", "openai_compatible"}:
-        resolved = model or _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL
-        base = (
-            (base_url or "").strip()
-            or _env("OPENAI_BASE_URL")
-            or DEFAULT_OPENAI_BASE_URL
-        )
+        resolved = (model or eval_text(_env("JARVIS_EMBEDDING_MODEL"))
+                    or DEFAULT_OPENAI_MODEL)
+        base = (eval_base_url(base_url)
+                or eval_base_url(_env("OPENAI_BASE_URL"))
+                or DEFAULT_OPENAI_BASE_URL)
         secret = openai_api_key(api_key)
         if not secret:
             raise EmbeddingUnavailableError(
@@ -593,7 +620,7 @@ def build_provider(
         )
 
     raise EmbeddingUnavailableError(
-        f"未知 embedding provider {provider!r}；可选 hashing / local / ollama / "
+        "未知 embedding provider；可选 hashing / local / ollama / "
         "openai / auto / all"
     )
 
@@ -609,7 +636,8 @@ def detect_providers(base_url: Optional[str] = None) -> Dict[str, Dict[str, Any]
 
     base = ollama_base_url(base_url)
     models = probe_ollama(base)
-    ollama_model = _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
+    ollama_model = (eval_text(_env("JARVIS_EMBEDDING_MODEL"))
+                    or DEFAULT_OLLAMA_MODEL)
     key = openai_api_key()
     local_reason = local_embedding_unavailable_reason()
     return {
@@ -642,8 +670,10 @@ def detect_providers(base_url: Optional[str] = None) -> Dict[str, Dict[str, Any]
         },
         "openai": {
             "available": bool(key),
-            "model": _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL,
-            "base_url": _env("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL,
+            "model": (eval_text(_env("JARVIS_EMBEDDING_MODEL"))
+                      or DEFAULT_OPENAI_MODEL),
+            "base_url": (eval_base_url(_env("OPENAI_BASE_URL"))
+                         or DEFAULT_OPENAI_BASE_URL),
             "source": "env",
             "semantic": True,
             "reason": None if key else "未配置 JARVIS_EMBEDDING_API_KEY / OPENAI_API_KEY",
@@ -652,10 +682,13 @@ def detect_providers(base_url: Optional[str] = None) -> Dict[str, Dict[str, Any]
 
 
 def _embedder_identity(embedder: object) -> Dict[str, Any]:
+    dimensions = getattr(embedder, "dimensions", None)
     return {
-        "name": getattr(embedder, "name", type(embedder).__name__),
-        "model": getattr(embedder, "model", None),
-        "dimensions": getattr(embedder, "dimensions", None),
+        "name": eval_text(getattr(embedder, "name", None), 128)
+        or type(embedder).__name__,
+        "model": eval_text(getattr(embedder, "model", None), 256),
+        "dimensions": (dimensions if type(dimensions) is int
+                       and 0 < dimensions <= 100000 else None),
         "semantic": not isinstance(embedder, HashingEmbedder),
     }
 
@@ -666,37 +699,72 @@ def _embedder_identity(embedder: object) -> Dict[str, Any]:
 
 def _ranked_doc_ids(hits: Sequence[Dict]) -> List[str]:
     ranked: List[str] = []
-    for hit in hits:
-        metadata = hit.get("metadata") or {}
-        doc_id = metadata.get("document_id") or str(hit.get("doc_id", "")).split("#")[0]
+    if type(hits) not in (list, tuple):
+        return ranked
+    for hit in hits[:1000]:
+        if type(hit) is not dict:
+            continue
+        metadata = hit.get("metadata")
+        doc_id = None
+        if type(metadata) is dict:
+            doc_id = eval_text(metadata.get("document_id"), 256)
+        if not doc_id:
+            raw = eval_text(hit.get("doc_id"), 512)
+            doc_id = raw.split("#")[0] if raw else None
         if doc_id and doc_id not in ranked:
             ranked.append(doc_id)
     return ranked
 
 
 def _recall_at(ranked: Sequence[str], relevant: Sequence[str], k: int) -> float:
-    if not relevant:
+    ranked_ids = eval_ids(ranked)
+    relevant_ids = eval_ids(relevant)
+    if type(k) is not int or k <= 0:
+        return 0.0
+    if not relevant_ids:
         # 无答案查询：只有“什么都不返回”才算做对；返回内容即硬凑。
-        return 1.0 if not ranked[:k] else 0.0
-    return len(set(ranked[:k]) & set(relevant)) / len(set(relevant))
+        return 1.0 if not ranked_ids[:k] else 0.0
+    return (len(set(ranked_ids[:k]) & set(relevant_ids))
+            / len(set(relevant_ids)))
 
 
 def _signals_from_retrieval(retrieval: Dict[str, Any]) -> Dict[str, Any]:
     """Extract the two scores and lexical count the gate actually consumes."""
+    if type(retrieval) is not dict:
+        retrieval = {}
     top = retrieval.get("top_score")
     runner = retrieval.get("runner_up_score")
     lexical = retrieval.get("lexical_candidates")
     if top is None:
-        confidence = retrieval.get("confidence") or {}
+        confidence = retrieval.get("confidence")
+        if type(confidence) is not dict:
+            confidence = {}
         top = confidence.get("top_score")
         runner = confidence.get("runner_up_score")
         if lexical is None:
             lexical = confidence.get("lexical_candidates")
     return {
-        "top_score": None if top is None else float(top),
-        "runner_up_score": None if runner is None else float(runner),
-        "lexical_candidates": int(lexical or 0),
+        "top_score": eval_score(top),
+        "runner_up_score": eval_score(runner),
+        "lexical_candidates": eval_count(lexical),
     }
+
+
+def _judged_config(config: Any) -> AbstentionConfig:
+    """Gate config with judged thresholds; garbage reads defaults.
+
+    A NaN/negative/string threshold previously read confident or
+    crashed the replay; the gate only ever sees finite [0, 1] values.
+    """
+    defaults = AbstentionConfig()
+    def _pick(field: str) -> float:
+        judged = eval_unit(getattr(config, field, None))
+        return judged if judged is not None else getattr(defaults, field)
+    return AbstentionConfig(
+        min_top_similarity=_pick("min_top_similarity"),
+        min_top_gap=_pick("min_top_gap"),
+        strong_match_similarity=_pick("strong_match_similarity"),
+    )
 
 
 def _replay_gate(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str, Any]:
@@ -707,17 +775,19 @@ def _replay_gate(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str,
     score and the lexical-candidate count. Scores are the 4-decimal values the
     retrieval response exposes, so a sweep is exact to that precision.
     """
+    if type(raw_row) is not dict:
+        raw_row = {}
     similarities: Dict[str, float] = {}
-    top = raw_row.get("top_score")
+    top = eval_score(raw_row.get("top_score"))
     if top is not None:
-        similarities["__top__"] = float(top)
-        runner = raw_row.get("runner_up_score")
+        similarities["__top__"] = top
+        runner = eval_score(raw_row.get("runner_up_score"))
         if runner is not None:
-            similarities["__runner_up__"] = float(runner)
+            similarities["__runner_up__"] = runner
     return assess_confidence(
         similarities,
-        int(raw_row.get("lexical_candidates") or 0),
-        config=config,
+        eval_count(raw_row.get("lexical_candidates")),
+        config=_judged_config(config),
         empty_corpus=False,
         zero_score_allowed=False,
     )
@@ -725,10 +795,13 @@ def _replay_gate(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str,
 
 def _derive_row(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str, Any]:
     """Apply a gate config to one raw observation and produce a graded row."""
+    if type(raw_row) is not dict:
+        raw_row = {}
     verdict = _replay_gate(raw_row, config)
-    confident = bool(verdict["confident"])
-    relevant = list(raw_row["relevant"])
-    ranked = list(raw_row["raw_ranked"]) if confident else []
+    confident = eval_flag(verdict.get("confident"))
+    relevant = eval_ids(raw_row.get("relevant"))
+    raw_ranked = eval_ids(raw_row.get("raw_ranked"))
+    ranked = list(raw_ranked) if confident else []
     first_rank = next(
         (
             rank
@@ -743,15 +816,16 @@ def _derive_row(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str, 
         reciprocal_rank = 1.0 / first_rank if first_rank else 0.0
 
     marker_hit: Optional[float] = None
-    if raw_row.get("answer_marker"):
+    answer_marker = eval_text(raw_row.get("answer_marker"), 256)
+    if answer_marker:
         marker_hit = (
             1.0
-            if confident and bool(raw_row.get("marker_in_top5"))
+            if confident and eval_flag(raw_row.get("marker_in_top5"))
             else 0.0
         )
     return {
-        "query": raw_row["query"],
-        "category": raw_row["category"],
+        "query": eval_text(raw_row.get("query"), 2000) or "",
+        "category": eval_text(raw_row.get("category"), 64) or "",
         "relevant": relevant,
         "ranked": ranked,
         "recall@5": _recall_at(ranked, relevant, 5),
@@ -759,24 +833,49 @@ def _derive_row(raw_row: Dict[str, Any], config: AbstentionConfig) -> Dict[str, 
         "reciprocal_rank": reciprocal_rank,
         "marker_hit@5": marker_hit,
         "returned": len(ranked),
-        "mode": raw_row.get("mode"),
+        "mode": eval_text(raw_row.get("mode"), 64),
         "status": STATUS_OK if confident else NO_RELEVANT,
         "abstained": not confident,
-        "reason": verdict.get("reason"),
+        "reason": eval_text(verdict.get("reason"), 256),
         # Raw (pre-gate) signals; kept so a sweep can replay any threshold set.
-        "top_score": raw_row.get("top_score"),
-        "runner_up_score": raw_row.get("runner_up_score"),
-        "gap": verdict.get("gap"),
-        "lexical_candidates": int(raw_row.get("lexical_candidates") or 0),
-        "raw_ranked": list(raw_row["raw_ranked"]),
-        "raw_returned": len(raw_row["raw_ranked"]),
-        "answer_marker": raw_row.get("answer_marker"),
-        "marker_in_top5": raw_row.get("marker_in_top5"),
+        "top_score": eval_score(raw_row.get("top_score")),
+        "runner_up_score": eval_score(raw_row.get("runner_up_score")),
+        "gap": eval_score(verdict.get("gap")),
+        "lexical_candidates": eval_count(
+            raw_row.get("lexical_candidates")),
+        "raw_ranked": raw_ranked,
+        "raw_returned": len(raw_ranked),
+        "answer_marker": answer_marker,
+        "marker_in_top5": (raw_row.get("marker_in_top5")
+                           if type(raw_row.get("marker_in_top5"))
+                           is bool else None),
     }
 
 
 def _summarize(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """Aggregate the three metric groups (recall / abstention / false abst.)."""
+    """Aggregate the three metric groups (recall / abstention / false abst.).
+
+    Rows are judged first: NaN/out-of-range metrics read 0.0 (never
+    ride into the summary), abstained only counts real True, and
+    garbage rows are skipped instead of crashing the aggregate.
+    """
+    clean: List[Dict[str, Any]] = []
+    if type(rows) in (list, tuple):
+        for row in rows[:10000]:
+            if type(row) is not dict:
+                continue
+            clean.append({
+                "marker_hit@5": eval_unit(row.get("marker_hit@5")),
+                "relevant": eval_ids(row.get("relevant")),
+                "category": eval_text(row.get("category"), 64) or "",
+                "recall@5": eval_unit(row.get("recall@5")) or 0.0,
+                "recall@10": eval_unit(row.get("recall@10")) or 0.0,
+                "reciprocal_rank": eval_unit(
+                    row.get("reciprocal_rank")) or 0.0,
+                "returned": eval_count(row.get("returned")),
+                "abstained": eval_flag(row.get("abstained")),
+            })
+    rows = clean
     marker_rows = [row for row in rows if row["marker_hit@5"] is not None]
     answerable_rows = [row for row in rows if row["relevant"]]
     no_answer_rows = [row for row in rows if row["category"] == "unanswerable"]
@@ -784,7 +883,7 @@ def _summarize(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     def _mean(subset: Sequence[Dict[str, Any]], key: str) -> float:
         if not subset:
             return 0.0
-        return round(sum(float(row[key]) for row in subset) / len(subset), 4)
+        return round(sum(row[key] for row in subset) / len(subset), 4)
 
     metrics = {
         "queries": len(rows),
@@ -805,7 +904,7 @@ def _summarize(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             sum(
                 1.0
                 for row in no_answer_rows
-                if int(row["returned"]) == 0 and bool(row["abstained"])
+                if row["returned"] == 0 and row["abstained"]
             )
             / len(no_answer_rows),
             4,
@@ -814,7 +913,7 @@ def _summarize(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         else 1.0,
         # group 3: false abstention (gate wrongly rejected a real answer)
         "false_abstention_count": sum(
-            1 for row in answerable_rows if bool(row["abstained"])
+            1 for row in answerable_rows if row["abstained"]
         ),
         "false_abstention_rate": round(
             sum(1 for row in answerable_rows if bool(row["abstained"]))
@@ -840,15 +939,15 @@ def _summarize(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         per_category[category] = {
             "queries": len(subset),
             "recall@5": round(
-                sum(float(row["recall@5"]) for row in subset) / len(subset), 4
+                sum(row["recall@5"] for row in subset) / len(subset), 4
             ),
             "recall@10": round(
-                sum(float(row["recall@10"]) for row in subset) / len(subset), 4
+                sum(row["recall@10"] for row in subset) / len(subset), 4
             ),
             "mrr": round(
-                sum(float(row["reciprocal_rank"]) for row in subset) / len(subset), 4
+                sum(row["reciprocal_rank"] for row in subset) / len(subset), 4
             ),
-            "abstained": sum(1 for row in subset if bool(row["abstained"])),
+            "abstained": sum(1 for row in subset if row["abstained"]),
         }
 
     return {"metrics": metrics, "per_category": per_category}
@@ -868,7 +967,8 @@ def run_evaluation(
     deterministic and reproduces ``BASELINE``.
     """
     embedder = embedder if embedder is not None else HashingEmbedder()
-    config = config or AbstentionConfig.from_env()
+    config = _judged_config(
+        config if config is not None else AbstentionConfig.from_env())
     raw_rows: List[Dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="jarvis-kb-eval-") as workdir:
         store = PersistentVectorStore(str(f"{workdir}/eval.sqlite3"))
@@ -879,9 +979,19 @@ def run_evaluation(
 
             for query in QUERIES:
                 response = service.search(query.query, top_k=10, abstain=False)
-                retrieval = response.get("retrieval") or {}
-                ranked = _ranked_doc_ids(response["hits"])
-                hit_texts = [str(hit.get("text", "")) for hit in response["hits"]]
+                if type(response) is not dict:
+                    response = {}
+                retrieval = response.get("retrieval")
+                if type(retrieval) is not dict:
+                    retrieval = {}
+                hits = response.get("hits")
+                if type(hits) not in (list, tuple):
+                    hits = []
+                ranked = _ranked_doc_ids(hits)
+                hit_texts = [
+                    hit.get("text") if type(hit) is dict
+                    and type(hit.get("text")) is str else ""
+                    for hit in hits[:1000]]
                 marker_in_top5 = (
                     any(query.answer_marker in text for text in hit_texts[:5])
                     if query.answer_marker
@@ -948,16 +1058,17 @@ def _observed_scores(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     answerable top score and the highest unanswerable one; hiding that margin
     would make a 0.65 floor look safer than it is.
     """
+    judged = [row for row in rows if type(row) is dict] \
+        if type(rows) in (list, tuple) else []
     answerable = sorted(
-        float(row["top_score"])
-        for row in rows
-        if row.get("relevant") and row.get("top_score") is not None
+        score for row in judged
+        if eval_ids(row.get("relevant"))
+        and (score := eval_score(row.get("top_score"))) is not None
     )
     unanswerable = [
-        row
-        for row in rows
+        row for row in judged
         if row.get("category") == "unanswerable"
-        and row.get("top_score") is not None
+        and eval_score(row.get("top_score")) is not None
     ]
     observed: Dict[str, Any] = {
         "answerable_top_min": answerable[0] if answerable else None,
@@ -965,12 +1076,13 @@ def _observed_scores(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             answerable[len(answerable) // 2] if answerable else None
         ),
         "unanswerable_top_max": (
-            max(float(row["top_score"]) for row in unanswerable)
+            max(eval_score(row["top_score"]) for row in unanswerable)
             if unanswerable
             else None
         ),
         "unanswerable_lexical_max": (
-            max(int(row.get("lexical_candidates") or 0) for row in unanswerable)
+            max(eval_count(row.get("lexical_candidates"))
+                for row in unanswerable)
             if unanswerable
             else None
         ),
@@ -1015,6 +1127,23 @@ def sweep_thresholds(
     unanswerable query must stay abstained; among configurations that achieve
     that, keep false abstentions lowest, then answerable recall highest.
     """
+    grids = [eval_grid(min_top_values), eval_grid(min_gap_values),
+             eval_grid(strong_match_values)]
+    if any(grid is None for grid in grids):
+        raise ValueError("threshold grids must be bounded values in [0, 1]")
+    min_top_values, min_gap_values, strong_match_values = grids
+    judged_rows = [row for row in rows if type(row) is dict] \
+        if type(rows) in (list, tuple) else []
+    if not judged_rows:
+        return {
+            "objective": (
+                "无答案弃答率必须保持 1.0；在误弃答最少的前提下最大化有答案召回"
+            ),
+            "evaluated": 0,
+            "recommended": None,
+            "frontier": [],
+        }
+    rows = judged_rows[:10000]
     entries: List[Dict[str, Any]] = []
     for min_top in min_top_values:
         for min_gap in min_gap_values:
@@ -1065,8 +1194,9 @@ def sweep_thresholds(
     # The numeric values alone would be applied to any embedder that happens to
     # be configured next; the declaration binds them to the model they were
     # measured on (a mismatching declaration stays uncalibrated and lenient).
-    if calibrated_for:
-        env[ENV_CALIBRATED_FOR] = calibrated_for
+    calibrated = eval_text(calibrated_for, 256)
+    if calibrated:
+        env[ENV_CALIBRATED_FOR] = calibrated
     recommended = {
         "thresholds": dict(best_thresholds),
         "env": env,
@@ -1089,7 +1219,8 @@ def sweep_thresholds(
 # ---------------------------------------------------------------------------
 
 def _format_metric(value: Optional[float]) -> str:
-    return "-" if value is None else f"{float(value):.4f}"
+    judged = eval_unit(value)
+    return "-" if judged is None else f"{judged:.4f}"
 
 
 def comparison_table(rows: Sequence[Dict[str, Any]]) -> str:
@@ -1100,13 +1231,21 @@ def comparison_table(rows: Sequence[Dict[str, Any]]) -> str:
         f"{'strong':>7} {'status':>10}"
     )
     lines = [header, "-" * len(header)]
-    for row in rows:
-        metrics = row.get("metrics") or {}
-        recommended = row.get("recommended") or {}
-        thresholds = recommended.get("thresholds") or {}
+    judged_rows = [row for row in rows if type(row) is dict] \
+        if type(rows) in (list, tuple) else []
+    for row in judged_rows[:1000]:
+        metrics = row.get("metrics")
+        if type(metrics) is not dict:
+            metrics = {}
+        recommended = row.get("recommended")
+        if type(recommended) is not dict:
+            recommended = {}
+        thresholds = recommended.get("thresholds")
+        if type(thresholds) is not dict:
+            thresholds = {}
         lines.append(
-            f"{str(row.get('provider') or '?'):<9} "
-            f"{str(row.get('model') or '-'):<22} "
+            f"{(eval_text(row.get('provider'), 32) or '?'):<9} "
+            f"{(eval_text(row.get('model'), 64) or '-'):<22} "
             f"{_format_metric(metrics.get('answerable_recall@5')):>9} "
             f"{_format_metric(metrics.get('answerable_recall@10')):>9} "
             f"{_format_metric(metrics.get('no_answer_abstained')):>8} "
@@ -1114,7 +1253,7 @@ def comparison_table(rows: Sequence[Dict[str, Any]]) -> str:
             f"{_format_metric(thresholds.get('min_top_similarity')):>8} "
             f"{_format_metric(thresholds.get('min_top_gap')):>8} "
             f"{_format_metric(thresholds.get('strong_match_similarity')):>7} "
-            f"{str(row.get('status') or '?'):>10}"
+            f"{(eval_text(row.get('status'), 32) or '?'):>10}"
         )
     return "\n".join(lines)
 
@@ -1123,16 +1262,26 @@ def _expand_providers(
     providers: Sequence[str], detection: Dict[str, Dict[str, Any]]
 ) -> List[str]:
     names: List[str] = []
-    for raw in providers:
-        for part in str(raw).split(","):
+    if type(providers) is str:
+        providers = [providers]
+    if type(providers) not in (list, tuple):
+        return ["hashing"]
+    if type(detection) is not dict:
+        detection = {}
+    for raw in providers[:100]:
+        text = eval_text(raw, 256)
+        if text is None:
+            continue
+        for part in text.split(","):
             name = part.strip().lower()
-            if not name:
+            if not name or eval_text(name, 64) is None:
                 continue
             if name == "all":
                 candidates = ["hashing"] + [
                     key
                     for key in ("local", "ollama", "openai")
-                    if detection.get(key, {}).get("available")
+                    if type(detection.get(key)) is dict
+                    and detection[key].get("available") is True
                 ]
             else:
                 candidates = [name]
@@ -1156,7 +1305,8 @@ def compare_providers(
     ``unavailable`` / ``endpoint_failed`` with its reason; it is never replaced
     by a fake embedder and never contributes fabricated numbers.
     """
-    config = config or AbstentionConfig.from_env()
+    config = _judged_config(
+        config if config is not None else AbstentionConfig.from_env())
     detection = detect_providers(base_url)
     rows: List[Dict[str, Any]] = []
     for name in _expand_providers(providers, detection):
@@ -1213,16 +1363,20 @@ def compare_providers(
             }
         )
 
-    openai_ready = bool(detection.get("openai", {}).get("available"))
-    ollama_ready = bool(
-        detection.get("ollama", {}).get("available")
-        and detection.get("ollama", {}).get("model_present")
-    )
+    def _detected(key: str, field: str) -> bool:
+        entry = detection.get(key)
+        return type(entry) is dict and entry.get(field) is True
+
+    openai_ready = _detected("openai", "available")
+    ollama_ready = (_detected("ollama", "available")
+                    and _detected("ollama", "model_present"))
     real_provider_available = openai_ready or ollama_ready
     real_model_verified = any(
         row.get("status") == "ok"
-        and (row.get("embedder") or {}).get("semantic")
-        and bool((row.get("recommended") or {}).get("holds_abstention"))
+        and type(row.get("embedder")) is dict
+        and row["embedder"].get("semantic") is True
+        and type(row.get("recommended")) is dict
+        and row["recommended"].get("holds_abstention") is True
         for row in rows
     )
     if not real_provider_available:
@@ -1261,22 +1415,38 @@ def baseline_report(
     config: Optional[AbstentionConfig] = None,
 ) -> Dict[str, object]:
     """Metrics plus the stored baseline and a pass/fail regression delta."""
-    run = result or run_evaluation(config=config)
-    metrics = dict(run["metrics"])  # type: ignore[arg-type]
-    applicable = (run.get("embedder") or {}).get("name") == "hashing"
+    run = result if result is not None else run_evaluation(config=config)
+    if type(run) is not dict or type(run.get("metrics")) is not dict:
+        raise ValueError("evaluation result must carry judged metrics")
+    metrics = {}
+    for key in BASELINE:
+        judged = eval_unit(run["metrics"].get(key))
+        if judged is None:
+            raise ValueError("evaluation metrics must be finite in [0, 1]")
+        metrics[key] = judged
+    embedder_info = run.get("embedder")
+    if type(embedder_info) is not dict:
+        embedder_info = {}
+    applicable = embedder_info.get("name") == "hashing"
     delta = {
-        key: round(float(metrics[key]) - BASELINE[key], 4)
+        key: round(metrics[key] - BASELINE[key], 4)
         for key in BASELINE
     }
-    embedder_info = run.get("embedder") or {}
-    sweep = sweep_thresholds(  # type: ignore[arg-type]
-        run["rows"],
+    sweep = sweep_thresholds(
+        run.get("rows") or [],
         calibrated_for=embedder_identity(
             embedder_info.get("name"), embedder_info.get("model")
         ),
     )
     return {
-        "embedder": run["embedder"],
+        "embedder": {
+            "name": eval_text(embedder_info.get("name"), 128),
+            "model": eval_text(embedder_info.get("model"), 256),
+            "dimensions": embedder_info.get("dimensions")
+            if type(embedder_info.get("dimensions")) is int
+            and 0 < embedder_info["dimensions"] <= 100000 else None,
+            "semantic": embedder_info.get("semantic") is True,
+        },
         "metrics": metrics,
         "baseline": dict(BASELINE),
         "delta": delta,
@@ -1284,9 +1454,11 @@ def baseline_report(
             any(value < 0 for value in delta.values()) if applicable else None
         ),
         "baseline_applicable": applicable,
-        "current_thresholds": run["config"],
+        "current_thresholds": run.get("config")
+        if type(run.get("config")) is dict else {},
         "recommended_thresholds": sweep["recommended"],
-        "per_category": run["per_category"],
+        "per_category": run.get("per_category")
+        if type(run.get("per_category")) is dict else {},
     }
 
 
