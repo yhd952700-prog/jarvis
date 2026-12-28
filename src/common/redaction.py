@@ -93,7 +93,11 @@ from typing import Any, Dict, List, Tuple
 #: 插入标签、百分号/HTML 实体/JSON 转义编码标签与分隔符、YAML 块
 #: 标量多行凭据值、pass word 分写此前三面全漏且自检假干净；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "20"
+#: v21（2026-12-27 pii-check-d）：台湾身份证/英文 plate·分隔/联系人是·
+#: 收件人空格/客户姓名/负责人姓名/加密钱包/度分秒坐标/lat-lng 分写/
+#: 美式括号电话/00 国际前缀/学号工号员工编号军官证号此前漏遮且自检
+#: 假干净；升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "21"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -1303,7 +1307,7 @@ _PHONE_RE = re.compile(
     r"|\+?852[-\s._/]?[2-9]\d{3}[-\s._/]?\d{4}"
     r"|0\d{2,3}[-\s._/]\d{7,8}"
     r"|0\d{2,3}\d{7,8}"
-    r"|\+\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9])")
+    r"|(?:\+|00)\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9])")
 # 标注式 SSN：标签后冒号可缺（SSN 123-45-6789）；无标注九位串不判。
 _SSN_LABEL_RE = re.compile(
     r"(?i)(ssn|social[ _-]?security(?:[ _-]?number)?)"
@@ -1379,8 +1383,8 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
      PHONE_PLACEHOLDER),
     (re.compile(
         r"(?i)(phone(?:\s*(?:no\.?|number))?|mobile|telephone|tel)"
-        r"\s*[:：]\s*(\+?\d(?:[ \t._/-]?\d){6,14})(?![0-9])"),
-     PHONE_PLACEHOLDER),
+        r"\s*(?:[:：]|是)?\s*(\+?\(?\d(?:[ \t._/()-]{0,2}\d){6,14})"
+        r"(?![0-9])"), PHONE_PLACEHOLDER),
     (re.compile(
         r"(?i)(latitude|longitude|纬度|经度)\s*[:：]\s*"
         r"(-?\d{1,3}\.\d{4,})(?![0-9])"), ADDRESS_PLACEHOLDER),
@@ -1408,6 +1412,47 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"(支付宝(?:账号|账户)?|alipay)\s*(?:[:：]|是)\s*"
         r"([A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,63}\.[A-Za-z]{2,63}"
         r"|1[3-9]\d{9})(?![A-Za-z0-9])"), LABELLED_PLACEHOLDER),
+    # pii-check-d 残留：台湾身份证（字母+1/2+8 位）、学号/工号/员工
+    # 编号/军官证号标注值、英文 plate 标签下中文车牌（·分隔）。
+    (re.compile(
+        r"(台湾身份证(?:号码|号)?|台湾居民身份证(?:号码|号)?)"
+        r"\s*[:：]?\s*([A-Za-z][12]\d{8})(?![A-Za-z0-9])"),
+     ID_CARD_PLACEHOLDER),
+    (re.compile(
+        r"(学号|工号|员工编号|员工号|军官证(?:号码|号)?|士兵证(?:号码|号)?)"
+        r"\s*(?:[:：]|是)?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{4,20})"
+        r"(?![A-Za-z0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(license\s*plate|licence\s*plate|plate\s*(?:no\.?|number)"
+        r"|plate(?=\s*[:：]))\s*[:：]?\s*"
+        r"([一-龥][A-Za-z][·.\-\s]?[A-Za-z0-9]{5,6})(?![A-Za-z0-9])"),
+     LABELLED_PLACEHOLDER),
+    # 姓名标签空格/是分隔（联系人是李小龙、收件人 王小明、客户姓名
+    # 张三）；无分隔散文（负责人已确认）不判，值 2-4 汉字后须边界。
+    (re.compile(
+        r"(姓名|联系人|收件人|寄件人|申请人|客户姓名|负责人)"
+        r"(?:\s*[:：]\s*|\s*是\s*|\s+)([一-龥·]{2,4})"
+        r"(?=$|[\s，。；;、,.:：）)])"), NAME_PLACEHOLDER),
+    # 加密钱包标注值（ETH 0x+40hex 裸串与 git SHA 歧义，只认标签；
+    # BTC legacy/bech32 强形状另走无标注规则）。
+    (re.compile(
+        r"(?i)(钱包地址|收款地址|wallet(?:\s*address)?|btc|bitcoin|eth|"
+        r"ethereum)\s*(?:[:：]|是)?\s*"
+        r"(0[xX][0-9A-Fa-f]{40}|bc1[ac-hj-np-z02-9]{11,71}"
+        r"|[13][a-km-zA-HJ-NP-Z1-9]{25,34})(?![A-Za-z0-9])"),
+     LABELLED_PLACEHOLDER),
+    # 度分秒坐标与 lat/lng 分写对。
+    (re.compile(
+        r"(?i)(gps|坐标|经纬度|location)\s*[:：]?\s*"
+        r"(\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?[\"″]?\s*[NSEWnsew]?"
+        r"(?:\s*[,，]\s*\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?[\"″]?"
+        r"\s*[NSEWnsew]?)?)"), ADDRESS_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(lat(?:itude)?)\s*[:：]?\s*(-?\d{1,3}\.\d{4,})"
+        r"(?=\s+(?:lng|lon|longitude)\b)"), ADDRESS_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(lng|lon(?:gitude)?)\s*[:：]?\s*(-?\d{1,3}\.\d{4,})"
+        r"(?![0-9])"), ADDRESS_PLACEHOLDER),
 )
 # 美式街道地址：门牌+大写街名+后缀（或带城市/州/邮编全链）。
 _US_ADDRESS_RE = re.compile(
@@ -1422,6 +1467,13 @@ _CN_ADDRESS_STRONG_RE = re.compile(
     r"[一-龥A-Za-z0-9]{1,}(?:路|街|大道|巷)\d+号"
     r"(?:[一-龥A-Za-z0-9]{0,12}(?:栋|幢|单元|室|楼|层|座)"
     r"[一-龥A-Za-z0-9]{0,8})?")
+# 强形状无标注：BTC bech32 地址、度分秒坐标对（裸 ETH 0x40 与
+# git SHA 歧义不判，只认钱包标签）。
+_BTC_BECH32_RE = re.compile(
+    r"(?<![A-Za-z0-9])bc1[ac-hj-np-z02-9]{11,71}(?![A-Za-z0-9])")
+_DMS_PAIR_RE = re.compile(
+    r"\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?[\"″]?\s*[NSns]"
+    r"\s*[,，]?\s*\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?[\"″]?\s*[EWew]")
 # [at]/(dot) 混淆邮箱。
 _EMAIL_OBFUSCATED_RE = re.compile(
     r"(?i)[\w.+\-]{1,64}\s{0,4}(?:\[at\]|\(at\)|\{at\})\s{0,4}[\w\-]{1,63}"
@@ -1546,6 +1598,8 @@ def find_labelled_pii_spans(text: str) -> List[Tuple[int, int]]:
     spans.extend(
         m.span(0) for m in _EMAIL_OBFUSCATED_RE.finditer(normalized))
     spans.extend(m.span(0) for m in _US_ADDRESS_RE.finditer(normalized))
+    spans.extend(m.span(0) for m in _BTC_BECH32_RE.finditer(normalized))
+    spans.extend(m.span(0) for m in _DMS_PAIR_RE.finditer(normalized))
     return _map_spans(spans, index_map)
 
 
@@ -1601,6 +1655,10 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     counts["address"] += n
     out, n = _EMAIL_OBFUSCATED_RE.subn(EMAIL_PLACEHOLDER, out)
     counts["email"] += n
+    out, n = _BTC_BECH32_RE.subn(LABELLED_PLACEHOLDER, out)
+    counts["labelled"] += n
+    out, n = _DMS_PAIR_RE.subn(ADDRESS_PLACEHOLDER, out)
+    counts["address"] += n
     out = _BANK_CARD_RE.sub(_bank_sub, out)
     out, n = _PHONE_RE.subn(PHONE_PLACEHOLDER, out)
     counts["phone"] = n
@@ -1657,7 +1715,26 @@ def pii_violations(text: str) -> List[str]:
             r"|(?i:gps|坐标|经纬度)\s*[:：]?\s*-?\d+\.\d{4,}\s*[,，]"
             r"\s*-?\d+\.\d{4,}"
             r"|(?i:vin|车架(?:号码|号)?)\s*[:：]?\s*[A-Za-z0-9]{11,17}"
-            r"|(?:姓名|联系人|收件人|申请人)\s*[:：]\s*[一-龥·]{2,6}",
+            r"|(?:姓名|联系人|收件人|申请人)\s*[:：]\s*[一-龥·]{2,6}"
+            r"|台湾身份证(?:号码|号)?\s*[:：]?\s*[A-Za-z][12]\d{8}"
+            r"|(?:学号|工号|员工编号|员工号|军官证(?:号码|号)?)"
+            r"\s*(?:[:：]|是)?\s*(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,20}"
+            r"|(?i:plate\s*(?:no\.?|number)?\s*[:：])\s*"
+            r"[一-龥][A-Za-z][·.\-\s]?[A-Za-z0-9]{5,6}"
+            r"|(?:姓名|联系人|收件人|寄件人|申请人|客户姓名|负责人)"
+            r"(?:\s*[:：]\s*|\s*是\s*|\s+)[一-龥·]{2,4}"
+            r"(?=$|[\s，。；;、,.:：）)])"
+            r"|(?i:钱包地址|收款地址|wallet(?:\s*address)?|btc|eth)"
+            r"\s*(?:[:：]|是)?\s*(?:0[xX][0-9A-Fa-f]{40}"
+            r"|bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})"
+            r"|(?<![A-Za-z0-9])bc1[ac-hj-np-z02-9]{11,71}(?![A-Za-z0-9])"
+            r"|\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?[\"″]?\s*[NSns]"
+            r"\s*[,，]?\s*\d{1,3}°\d{1,2}['′]\d{1,2}(?:\.\d+)?"
+            r"[\"″]?\s*[EWew]"
+            r"|(?i:lat(?:itude)?)\s*[:：]?\s*-?\d{1,3}\.\d{4,}"
+            r"\s+(?:lng|lon|longitude)\b"
+            r"|(?i:phone(?:\s*(?:no\.?|number))?|mobile|telephone|tel)"
+            r"\s*(?:[:：]|是)?\s*\+?\(?\d(?:[ \t._/()-]{0,2}\d){6,14}",
             text):
         found.append("证件")
     if re.search(
@@ -1725,14 +1802,15 @@ _PII_KEY_TOKENS = frozenset({
     "plate", "wechat", "qq", "dob", "vin", "gps", "landline",
     "hkid", "license", "licence", "birth", "tel", "cellphone",
     "contact", "recipient", "postcode", "zipcode", "latitude",
-    "longitude", "imei", "imsi", "iccid", "mac", "alipay",
+    "longitude", "imei", "imsi", "iccid", "mac", "alipay", "wallet",
 })
 _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
                "护照", "地址", "住址", "姓名", "邮箱", "车牌", "微信",
                "通行证", "医保", "社保", "公积金", "驾驶证", "行驶证",
                "出生", "生日", "车架", "坐标", "经纬度", "联系方式",
                "收件人", "联系人", "申请人", "邮编", "邮政编码", "座机",
-               "固话", "纬度", "经度", "支付宝")
+               "固话", "纬度", "经度", "支付宝", "学号", "工号",
+               "员工编号", "军官证", "钱包", "收款地址", "台湾身份证")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",
