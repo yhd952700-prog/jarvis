@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Optional, Set
 from src.common.model_value import (
     model_benchmarks_or_empty,
     model_cost_or_default,
+    model_datetime_or_none,
+    model_enum_or_none,
     model_id_or_none,
     model_label_or_none,
     model_tags_or_empty,
@@ -28,26 +30,20 @@ from src.common.model_value import (
 )
 
 
-def _enum_or_default(enum, value, default):
-    if isinstance(value, enum):
-        return value
-    if type(value) is str:
-        try:
-            return enum(value)
-        except ValueError:
-            return default
-    return default
-
-
 def _enum_or_none(enum, value):
+    # Shadow spelling (model-check-i): ARCHIVED/fullwidth
+    # archived resurrected ACTIVE under exact comparison;
+    # judgement delegates to model_value, no local copy.
     if isinstance(value, enum):
         return value
-    if type(value) is str:
-        try:
-            return enum(value)
-        except ValueError:
-            return None
-    return None
+    canonical = model_enum_or_none(
+        value, [member.value for member in enum])
+    return enum(canonical) if canonical is not None else None
+
+
+def _enum_or_default(enum, value, default):
+    judged = _enum_or_none(enum, value)
+    return judged if judged is not None else default
 
 
 def _capabilities_or_empty(value):
@@ -56,7 +52,10 @@ def _capabilities_or_empty(value):
     if type(value) not in (list, tuple, set, frozenset):
         return set()
     out = set()
-    for item in list(value)[:100]:
+    # Garbage prefix (model-check-i): 100 junk rows hid the
+    # real capability; bounded scan, capped collection.
+    from itertools import islice
+    for item in islice(iter(value), 10000):
         cap = _enum_or_none(Capability, item)
         if cap is not None:
             out.add(cap)
@@ -306,7 +305,10 @@ class RegisteredModelExtended:
             self.current_version)
         versions = []
         if type(self.versions) in (list, tuple):
-            for item in list(self.versions)[:100]:
+            from itertools import islice
+            for item in islice(iter(self.versions), 10000):
+                if len(versions) >= 100:
+                    break
                 if isinstance(item, ModelVersion):
                     versions.append(ModelVersion(
                         version=model_version_or_default(item.version),
@@ -333,9 +335,14 @@ class RegisteredModelExtended:
         self.description = model_text_or_empty(self.description)
         self.tags = model_tags_or_empty(self.tags)
         self.owner = model_text_or_empty(self.owner)
+        # Timestamps judged (model-check-i): garbage/future/
+        # entity-secret created_at rode to_dict as free text
+        # while the base registry judged the same field.
         now = datetime.now(timezone.utc).isoformat()
-        self.created_at = model_text_or_empty(self.created_at) or now
-        self.updated_at = model_text_or_empty(self.updated_at) or now
+        created = model_datetime_or_none(self.created_at)
+        updated = model_datetime_or_none(self.updated_at)
+        self.created_at = created.isoformat() if created else now
+        self.updated_at = updated.isoformat() if updated else now
         from src.common.registry_value import judged_registry_params
         self.metadata = judged_registry_params(self.metadata) or {}
         # Sync pricing fields
@@ -389,11 +396,17 @@ class RegisteredModelExtended:
 
     def has_all_capabilities(self, required: Set[Capability]) -> bool:
         """Check if the model has all required capabilities."""
-        if type(required) not in (list, tuple, set, frozenset):
+        if type(required) not in (list, tuple, set, frozenset) \
+                or len(required) > 10000:
             return False
-        wanted = _capabilities_or_empty(required)
-        if len(wanted) != len(list(required)[:100]):
-            return False
+        # Duplicates are one requirement (model-check-i);
+        # any garbage entry still fails closed.
+        wanted = set()
+        for item in required:
+            cap = _enum_or_none(Capability, item)
+            if cap is None:
+                return False
+            wanted.add(cap)
         return wanted.issubset(_capabilities_or_empty(
             getattr(self, "capabilities", None)))
 
@@ -441,31 +454,17 @@ class RegisteredModelExtended:
         if model_id is None or model_name is None or provider is None:
             raise ValueError("model identity shape invalid")
 
-        def _enum(enum, value, default):
-            try:
-                return enum(value)
-            except Exception:
-                return default
-        caps_raw = data.get("capabilities", [])
-        if isinstance(caps_raw, str):
-            caps_raw = [caps_raw]
-        caps = set()
-        if isinstance(caps_raw, (list, tuple, set)):
-            for item in list(caps_raw)[:100]:
-                try:
-                    caps.add(Capability(item))
-                except Exception:
-                    continue
-
-        def _count(value, default):
-            return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 100_000_000 else default
+        # No local enum/cap/count copies (model-check-i):
+        # from_dict exact-compared shadow spellings the
+        # direct-construction face now judges.
         return cls(
             model_id=model_id, model_name=model_name, provider=provider,
-            tier=_enum(GatewayModelTier, data.get("tier"), GatewayModelTier.STANDARD),
-            status=_enum(GatewayModelStatus, data.get("status"), GatewayModelStatus.ACTIVE),
-            capabilities=caps,
-            context_window=_count(data.get("context_window"), 8192),
-            max_output_tokens=_count(data.get("max_output_tokens"), 2048),
+            tier=_enum_or_default(GatewayModelTier, data.get("tier"), GatewayModelTier.STANDARD),
+            status=_enum_or_default(GatewayModelStatus, data.get("status"), GatewayModelStatus.ACTIVE),
+            capabilities=_capabilities_or_empty(
+                data.get("capabilities", [])),
+            context_window=_count_or_default(data.get("context_window"), 8192),
+            max_output_tokens=_count_or_default(data.get("max_output_tokens"), 2048),
             cost_per_1k_input=model_cost_or_default(data.get("cost_per_1k_input"), 0.001),
             cost_per_1k_output=model_cost_or_default(data.get("cost_per_1k_output"), 0.002),
             benchmarks=model_benchmarks_or_empty(data.get("benchmarks")),
@@ -473,8 +472,8 @@ class RegisteredModelExtended:
             description=model_text_or_empty(data.get("description")),
             tags=model_tags_or_empty(data.get("tags")),
             owner=model_text_or_empty(data.get("owner")),
-            created_at=model_text_or_empty(data.get("created_at")) or datetime.now(timezone.utc).isoformat(),
-            updated_at=model_text_or_empty(data.get("updated_at")) or datetime.now(timezone.utc).isoformat(),
+            created_at=data.get("created_at"),
+            updated_at=data.get("updated_at"),
         )
 
 
@@ -677,12 +676,16 @@ class ModelRegistryExtended(ModelDictMixin):
         """Query models with multiple filters (garbage filter: none)."""
         wanted_caps = None
         if capabilities is not None:
-            if type(capabilities) not in (list, tuple, set, frozenset):
+            if type(capabilities) not in (list, tuple, set, frozenset) \
+                    or len(capabilities) > 10000:
                 return []
             if capabilities:
-                wanted_caps = _capabilities_or_empty(capabilities)
-                if len(wanted_caps) != len(list(capabilities)[:100]):
-                    return []
+                wanted_caps = set()
+                for item in capabilities:
+                    cap = _enum_or_none(Capability, item)
+                    if cap is None:
+                        return []
+                    wanted_caps.add(cap)
         judged_tier = judged_status = judged_provider = None
         if tier is not None:
             judged_tier = _enum_or_none(GatewayModelTier, tier)

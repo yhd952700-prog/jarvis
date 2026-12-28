@@ -40,6 +40,13 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     if not x or secret_shaped_text(x) \
             or secret_shaped_text(x.replace(" ", "")):
         return None
+    # Entity/percent split secret (model-check-i):
+    # &#115;k-... / %73k-... rode text/params while the
+    # discovery face already judged decoded copies; delegate
+    # that one secret judgement, never a local copy.
+    from src.common.discovery_value import _secret_shaped
+    if _secret_shaped(x):
+        return None
     if any(unicodedata.category(ch) in ("Zl", "Zp")
            or 0xFDD0 <= ord(ch) <= 0xFDEF
            or ord(ch) & 0xFFFE == 0xFFFE for ch in x):
@@ -72,6 +79,13 @@ def _identity(v: Any) -> Optional[str]:
     if "\\" in x or any(seg in ("", ".", "..")
                         for seg in x.split("/")):
         return None
+    # Edge punctuation (model-check-i): .alice / -alice /
+    # (alice) / _alice / a..b posed beside the bare identity
+    # (discovery/binding faces already refuse); segments
+    # start/end alphanumeric, llama3:8b / café / email keep.
+    from src.common.discovery_value import _edge_punctuation
+    if _edge_punctuation(x):
+        return None
     return x
 
 
@@ -88,12 +102,37 @@ def _folded_status(v: Any) -> Optional[str]:
     if x in REGISTRY_STATUSES:
         return x
     if type(v) is str and len(v) <= 200:
+        # Homoglyph shadow (model-check-i): disаbled with a
+        # Cyrillic а read None/active; judgement delegates to
+        # the one principal shadow fold.
+        from src.common.principal_names import (
+            shadow_fold_text, strip_shadow_glyphs)
         folded = "".join(
-            ch for ch in unicodedata.normalize("NFKC", v)
-            if unicodedata.category(ch) not in ("Cf", "Zs")
-        ).strip().casefold()
+            shadow_fold_text(strip_shadow_glyphs(v)).split())
         if folded in REGISTRY_STATUSES:
             return folded
+    return None
+
+
+def model_enum_or_none(value: Any, values: Any) -> Optional[str]:
+    """Canonical enum spelling or None (model-check-i).
+
+    Extended-registry tier/status/capability faces compared
+    exact text, so ARCHIVED / fullwidth archived resurrected
+    ACTIVE and VISION / text-generation read no capability.
+    Judgement is the catalog squashed-key fold (shadow fold,
+    separator/camel/fullwidth one spelling); garbage None.
+    """
+    from src.common.catalog_value import squashed_key
+    if type(value) is not str or len(value) > 200:
+        return None
+    folded = squashed_key(value)
+    if not folded:
+        return None
+    for canonical in values:
+        if type(canonical) is str \
+                and squashed_key(canonical) == folded:
+            return canonical
     return None
 
 
@@ -162,7 +201,11 @@ def model_tags_or_empty(v: Any) -> list:
     if type(v) not in (list, tuple, set):
         return []
     out, seen = [], set()
-    for item in islice(iter(v), 100):
+    # Garbage prefix (model-check-i): 100 junk rows hid the
+    # real tag; bounded scan, capped collection.
+    for item in islice(iter(v), 10000):
+        if len(out) >= 100:
+            break
         x = _label(item, 200)
         # Case-shadow duplicate (model-check-h): Vision/VISION
         # each carried a copy; first spelling wins.
@@ -176,7 +219,9 @@ def model_benchmarks_or_empty(v: Any) -> dict:
     if type(v) is not dict:
         return {}
     out, seen = {}, set()
-    for k, i in islice(iter(v.items()), 100):
+    for k, i in islice(iter(v.items()), 10000):
+        if len(out) >= 100:
+            break
         x = _label(k, 200)
         if not x or type(i) not in (int, float):
             continue
@@ -219,6 +264,25 @@ def judged_model_params(value: Any) -> Optional[dict]:
     the whole params closed instead of riding into IPC."""
     from src.common.failure_value import failure_params_or_none
 
+    # Shadow duplicate keys on the raw row (model-check-i):
+    # failure_params normalizes top-level keys first, so
+    # a/ａ silently merged last-wins and alpha/аlpha both
+    # rode; squashed-key duplicates refuse at every depth.
+    from src.common.catalog_value import squashed_key
+    stack, scanned = [value], 0
+    while stack:
+        node = stack.pop()
+        scanned += 1
+        if scanned > 10000:
+            return None
+        if type(node) is dict:
+            folded = [squashed_key(k) for k in node
+                      if type(k) is str and squashed_key(k)]
+            if len(set(folded)) != len(folded):
+                return None
+            stack.extend(node.values())
+        elif type(node) is list:
+            stack.extend(node)
     cleaned = failure_params_or_none(value, strict=True)
     if cleaned is None:
         return None
@@ -246,7 +310,9 @@ def judged_model_params(value: Any) -> Optional[dict]:
 
             if node and unicodedata.category(node[0]).startswith("M"):
                 return None
-            if secret_shaped_text(node) \
+            from src.common.discovery_value import _secret_shaped
+            if _secret_shaped(node) \
+                    or secret_shaped_text(node) \
                     or secret_shaped_text(compact) \
                     or secret_shaped_text(_folded("-")) \
                     or secret_shaped_text(_folded("_")) or any(
