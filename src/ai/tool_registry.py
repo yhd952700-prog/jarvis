@@ -38,6 +38,7 @@ from ..common.tool_value import (
     tool_reported_failure,
     tool_risk_or_none,
     tool_schema_copy,
+    tool_sensitive_key_or_none,
     tool_sensitive_keys,
     tool_timeout_or_none,
 )
@@ -134,9 +135,12 @@ def _scrub_sensitive(text: str, inputs: Optional[Mapping[str, Any]],
     out = text if isinstance(text, str) else ""
     if not isinstance(inputs, Mapping):
         return out
-    for key in tool_sensitive_keys(sensitive_keys):
-        value = inputs.get(key)
-        if isinstance(value, str) and value:
+    sensitive = set(tool_sensitive_keys(sensitive_keys))
+    for raw_key, value in inputs.items():
+        # Shadow input keys match their canonical sensitive name
+        # (tool-check-d); exact lookup missed them and leaked.
+        if tool_sensitive_key_or_none(raw_key) in sensitive \
+                and isinstance(value, str) and value:
             out = out.replace(value, "••••••••")
     return out
 
@@ -155,7 +159,8 @@ def _summarize_inputs(
     # 弱口令摘要可离线爆破。
     summary = {
         k[:200]: ({"type": "string", "redacted": True}
-                  if k in sensitive else _param_digest(v))
+                  if tool_sensitive_key_or_none(k) in sensitive
+                  else _param_digest(v))
         for k, v in items[:MAX_AUDIT_PARAM_KEYS]
     }
     if len(items) > MAX_AUDIT_PARAM_KEYS:
@@ -881,10 +886,11 @@ class ToolRegistry:
         if sensitive_input_keys:
             from .vault_runtime import scrub_secrets
 
+            _sensitive = set(sensitive_input_keys)
             _secret_values = [
-                safe_inputs[k] for k in sensitive_input_keys
-                if isinstance(safe_inputs.get(k), str)
-                and safe_inputs.get(k)
+                v for k, v in safe_inputs.items()
+                if tool_sensitive_key_or_none(k) in _sensitive
+                and isinstance(v, str) and v
             ]
             output = scrub_secrets(output, _secret_values)
         if tool_reported_failure(output):

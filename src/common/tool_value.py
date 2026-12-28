@@ -16,6 +16,7 @@ Lifecycle/approval/permission policy stays with the registries.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from .catalog_value import label_or_none, timeout_or_none
@@ -26,6 +27,50 @@ MAX_DESCRIPTION = 4000
 MAX_DEPENDENCIES = 64
 MAX_SCHEMA_KEYS = 256
 RISKS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+MAX_SCHEMA_NODES = 20000
+MAX_SCHEMA_CHARS = 1_000_000
+
+
+def _invisible(ch: str, body: bool = False) -> bool:
+    # ZWNJ/ZWJ keep legitimate name use; body text keeps emoji
+    # variation selectors. CGJ / bidi / noncharacters never ride.
+    if ch in ("\u200c", "\u200d"):
+        return False
+    if body and "\ufe00" <= ch <= "\ufe0f":
+        return False
+    return unicodedata.category(ch) in (
+        "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
+        "\ufe00" <= ch <= "\ufe0f") or (
+        "\U000e0100" <= ch <= "\U000e01ef") or (
+        0xFDD0 <= ord(ch) <= 0xFDEF) or ord(ch) & 0xFFFE == 0xFFFE
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text):
+        return True
+    # A secret split by spaces/NBSP still reads secret when the
+    # adjacent tokens are joined (tool-check-d).
+    tokens = text.split()
+    for i in range(len(tokens)):
+        joined = tokens[i]
+        for j in range(i + 1, min(i + 4, len(tokens))):
+            joined += tokens[j]
+            if secret_shaped_text(joined):
+                return True
+    return False
+
+
+def _canonical_key(value: Any) -> Optional[str]:
+    """Canonical identity key: NFC, Zs folded, invisible dropped."""
+    if type(value) is not str or len(value) > 1024:
+        return None
+    text = unicodedata.normalize("NFC", value)
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text if not _invisible(ch))
+    text = " ".join(text.split())
+    return text or None
 
 
 def tool_label_or_none(value: Any) -> Optional[str]:
@@ -34,22 +79,46 @@ def tool_label_or_none(value: Any) -> Optional[str]:
 
 
 def tool_text_or_none(value: Any, cap: int = MAX_DESCRIPTION) -> Optional[str]:
-    """Bounded description text or None; empty reads None."""
-    if not isinstance(value, str):
+    """Bounded description text or None; empty reads None.
+
+    Exact str only (a subclass strip() fabricated text), garbage
+    cap refuses instead of crashing/widening, raw length first,
+    secret (incl. space-split) / bidi / noncharacter text refused,
+    NFC canonical (tool-check-d). Emoji VS and newlines kept.
+    """
+    if type(cap) is not int or not 1 <= cap <= 100_000:
         return None
-    text = value.strip()
+    if type(value) is not str or len(value) > cap + 1024:
+        return None
+    text = unicodedata.normalize("NFC", value).strip()
     if not text or len(text) > cap:
         return None
-    if any(ord(ch) < 32 and ch not in "\n\t" for ch in text):
+    if any((ord(ch) < 32 and ch not in "\n\t")
+           or _invisible(ch, body=True) for ch in text):
+        return None
+    if all(unicodedata.category(ch).startswith("M")
+           or ch in ("\u200c", "\u200d") or ch.isspace()
+           for ch in text):
+        return None
+    if _secret(text):
         return None
     return text
 
 
 def tool_risk_or_none(value: Any) -> Optional[str]:
-    """Risk vocabulary LOW/MEDIUM/HIGH/CRITICAL (case folds) or None."""
-    if not isinstance(value, str):
+    """Risk vocabulary LOW/MEDIUM/HIGH/CRITICAL or None.
+
+    Exact str only; a recognisable shadow spelling (ZWSP /
+    fullwidth / NBSP padding) reads its true risk instead of
+    dropping a HIGH tool to a garbage reading (tool-check-d).
+    """
+    if type(value) is not str or len(value) > 64:
         return None
-    text = value.strip().upper()
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(ch for ch in text if not _invisible(ch))
+    text = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in text).split()).upper()
     return text if text in RISKS else None
 
 
@@ -66,7 +135,7 @@ def tool_dependencies_or_none(value: Any) -> Optional[List[str]]:
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_DEPENDENCIES:
+    if type(value) not in (list, tuple) or len(value) > MAX_DEPENDENCIES:
         return None
     out: List[str] = []
     for item in value:
@@ -78,9 +147,28 @@ def tool_dependencies_or_none(value: Any) -> Optional[List[str]]:
     return out
 
 
+def tool_sensitive_key_or_none(value: Any) -> Optional[str]:
+    """Canonical sensitive input key name or None (tool-check-d).
+
+    Shadow spellings (ZWSP/NBSP/NFD) are one key, so a sensitive
+    list entry still matches the shadow input key it names.
+    """
+    return _canonical_key(value)
+
+
 def tool_sensitive_keys(value: Any) -> List[str]:
-    """Sensitive input key names; a bare string is one key."""
-    return [k for k in str_entries(value) if k]
+    """Sensitive input key names; a bare string is one key.
+
+    Canonical, deduplicated, bounded; giant keys dropped.
+    """
+    out: List[str] = []
+    for entry in str_entries(value):
+        key = _canonical_key(entry)
+        if key is not None and key not in out:
+            out.append(key)
+        if len(out) >= 256:
+            break
+    return out
 
 
 def tool_gate_true(value: Any) -> bool:
@@ -93,14 +181,18 @@ def tool_reported_failure(output: Any) -> bool:
 
     Only a mapping carrying a ``success`` key can report; a missing
     key keeps the historical success reading, but a present garbage
-    verdict never bool()-reads as success.
+    verdict never bool()-reads as success. Evil dict hooks never
+    run (dict.items bypass) and shadow/capital success keys still
+    report, any non-True duplicate failing closed (tool-check-d).
     """
-    if not isinstance(output, dict) or "success" not in output:
+    if not isinstance(output, dict):
         return False
-    verdict = output.get("success")
-    if verdict is True:
-        return False
-    return True
+    for key, verdict in dict.items(output):
+        canonical = _canonical_key(key)
+        if canonical is not None and canonical.casefold() == "success":
+            if verdict is not True:
+                return True
+    return False
 
 
 def tool_schema_copy(value: Any) -> Optional[Dict[str, Any]]:
@@ -108,32 +200,49 @@ def tool_schema_copy(value: Any) -> Optional[Dict[str, Any]]:
 
     ``None`` reads the empty schema; a non-mapping, non-string keys,
     cycles or unbounded nesting read None (caller refuses) instead
-    of riding into validation/audit as a repr or a crash.
+    of riding into validation/audit as a repr or a crash. Exact
+    types only (evil hooks never run), secret/invisible keys and
+    values refused, canonical duplicate keys refused, -0.0
+    normalised, and total nodes/chars budgeted so a shared DAG
+    cannot expand unbounded (tool-check-d).
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > MAX_SCHEMA_KEYS:
+    if type(value) is not dict or len(value) > MAX_SCHEMA_KEYS:
         return None
     seen = set()
+    budget = [MAX_SCHEMA_NODES, MAX_SCHEMA_CHARS]
+
+    def spend(nodes: int = 1, chars: int = 0) -> None:
+        budget[0] -= nodes
+        budget[1] -= chars
+        if budget[0] < 0 or budget[1] < 0:
+            raise ValueError("schema budget")
 
     def copy(item: Any, depth: int) -> Any:
+        spend()
         if depth > 8:
             raise ValueError("schema too deep")
-        if item is None or isinstance(item, bool):
+        if item is None or type(item) is bool:
             return item
-        if isinstance(item, int):
+        if type(item) is int:
             if abs(item) > 10 ** 18:
                 raise ValueError("schema int too large")
             return item
-        if isinstance(item, float):
+        if type(item) is float:
             if not math.isfinite(item):
                 raise ValueError("schema float not finite")
-            return item
-        if isinstance(item, str):
+            return item + 0.0 if item == 0 else item
+        if type(item) is str:
             if len(item) > 8192:
                 raise ValueError("schema string too long")
-            return item
-        if isinstance(item, (list, tuple)):
+            spend(chars=len(item))
+            text = unicodedata.normalize("NFC", item)
+            if any(_invisible(ch, body=True) for ch in text) \
+                    or _secret(text):
+                raise ValueError("schema string shape")
+            return text
+        if type(item) in (list, tuple):
             if id(item) in seen or len(item) > 1000:
                 raise ValueError("schema cycle/too large")
             seen.add(id(item))
@@ -141,16 +250,22 @@ def tool_schema_copy(value: Any) -> Optional[Dict[str, Any]]:
                 return [copy(v, depth + 1) for v in item]
             finally:
                 seen.discard(id(item))
-        if isinstance(item, dict):
+        if type(item) is dict:
             if id(item) in seen or len(item) > MAX_SCHEMA_KEYS:
                 raise ValueError("schema cycle/too large")
             seen.add(id(item))
             try:
                 out = {}
                 for key, val in item.items():
-                    if not isinstance(key, str) or len(key) > 256:
+                    if type(key) is not str or len(key) > 256:
                         raise ValueError("schema key shape")
-                    out[key] = copy(val, depth + 1)
+                    spend(chars=len(key))
+                    canonical = _canonical_key(key)
+                    if canonical is None or _secret(canonical):
+                        raise ValueError("schema key shape")
+                    if canonical in out:
+                        raise ValueError("schema duplicate key")
+                    out[canonical] = copy(val, depth + 1)
                 return out
             finally:
                 seen.discard(id(item))
@@ -169,7 +284,7 @@ def tool_audit_text(value: Any, cap: int = 200) -> str:
 
 def tool_top_k_or_none(value: Any) -> Optional[int]:
     """Selection count: true int in [0, 100] or None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 100 else None
 
@@ -200,5 +315,8 @@ def tool_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
+        # Fallback is judged too: a secret/container fallback never
+        # rides the envelope (tool-check-d).
+        parts["message"] = tool_text_or_none(fallback, 512) \
+            or "tool core refused"
     return parts
