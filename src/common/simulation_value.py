@@ -246,19 +246,29 @@ def chaos_verdict_or_none(value: Any, method: Any,
                           "detail_source", "error_keep",
                           "duration_ms"}:
             return None
-        failed = params.get("failed") is True
+        # chaos-check-b: staged facts are exact shapes; a
+        # "false" failed flag, negative error_len, or a huge
+        # elapsed (duration the report judge would reject whole)
+        # never passes the verdict.
+        if type(params.get("failed")) is not bool \
+                or type(params.get("detail_present")) is not bool:
+            return None
+        failed = params["failed"]
         status = "failed" if failed else "passed"
         source = "failed" if failed else (
-            "evidence" if params.get("detail_present") is True
-            else "default")
+            "evidence" if params["detail_present"] else "default")
         error_len = params.get("error_len")
-        if type(error_len) is not int:
+        if type(error_len) is not int or not 0 <= error_len <= 1_000_000:
             return None
-        keep = min(max(error_len, 0), 300)
+        keep = min(error_len, 300)
         try:
-            duration = round(float(params.get("elapsed_ms")))
+            elapsed = float(params.get("elapsed_ms"))
         except (TypeError, ValueError, OverflowError):
             return None
+        if not math.isfinite(elapsed) \
+                or not 0 <= elapsed <= 3_600_000:
+            return None
+        duration = round(elapsed)
         if value.get("status") != status \
                 or value.get("detail_source") != source \
                 or type(value.get("error_keep")) is not int \
@@ -272,8 +282,14 @@ def chaos_verdict_or_none(value: Any, method: Any,
         if set(value) != {"error", "code", "counts", "tier"}:
             return None
         statuses = params.get("statuses")
-        if type(statuses) is not list or len(statuses) > 1000 \
-                or any(type(s) is not str for s in statuses):
+        # chaos-check-b: non-empty known statuses only; an empty
+        # list read tier ready and a bogus status silently
+        # counted failed before. (The report judge separately
+        # requires exactly the four emitted scenarios.)
+        if type(statuses) is not list or not statuses \
+                or len(statuses) > 1000 \
+                or any(s not in ("passed", "failed")
+                       for s in statuses):
             return None
         passed = sum(1 for s in statuses if s == "passed")
         total = len(statuses)
@@ -316,6 +332,12 @@ def _chaos_text(value: Any, limit: int) -> Optional[str]:
     if type(value) is not str or not value or len(value) > limit:
         return None
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    # chaos-check-b: secret-shaped text content (not just secret
+    # key names) never rides detail/evidence into the ledger;
+    # contains_secret is the redaction sole authority.
+    from .redaction import contains_secret
+    if contains_secret(value):
         return None
     return value
 
@@ -372,6 +394,22 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
     finished = _chaos_text(value.get("finished_at"), 64)
     if drill_id is None or started is None or finished is None:
         return None
+    # chaos-check-b: emitted drill_id is uuid hex[:16] and the
+    # stamps are tz-aware ISO with finished >= started; garbage
+    # or reversed stamps and secret-text ids rode in before.
+    if len(drill_id) != 16 or any(
+            ch not in "0123456789abcdef" for ch in drill_id):
+        return None
+    from datetime import datetime, timedelta
+    try:
+        started_dt = datetime.fromisoformat(started)
+        finished_dt = datetime.fromisoformat(finished)
+    except ValueError:
+        return None
+    if started_dt.tzinfo is None or finished_dt.tzinfo is None \
+            or not timedelta(0) <= finished_dt - started_dt \
+            <= timedelta(days=1):
+        return None
     raw_scenarios = value.get("scenarios")
     if type(raw_scenarios) is not list \
             or len(raw_scenarios) != len(CHAOS_SCENARIOS):
@@ -389,6 +427,17 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
         if detail is None or evidence is None \
                 or type(duration) is not int \
                 or not 0 <= duration <= 3_600_000:
+            return None
+        # chaos-check-b: status/evidence/detail agree with the
+        # emitted shape -- passed carries non-empty evidence and
+        # no error, failed carries exactly the error evidence
+        # and the fixed failed detail.
+        if raw["status"] == "passed":
+            if not evidence or "error" in evidence \
+                    or detail == "演练未通过，见 evidence.error":
+                return None
+        elif set(evidence) != {"error"} \
+                or detail != "演练未通过，见 evidence.error":
             return None
         passed += raw["status"] == "passed"
         scenarios.append({
@@ -417,9 +466,14 @@ def judged_chaos_history(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
+    seen_ids = set()
     for row in reversed(value[-1000:]):
         judged = chaos_report_or_none(row)
-        if judged is not None:
+        # chaos-check-b: replaying one report (same drill_id)
+        # must not inflate the count; newest copy wins.
+        if judged is not None \
+                and judged["drill_id"] not in seen_ids:
+            seen_ids.add(judged["drill_id"])
             out.append(judged)
             if len(out) >= CHAOS_HISTORY_CAP:
                 break

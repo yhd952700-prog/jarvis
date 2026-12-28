@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List
 
 from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
-from src.common.redaction import redact_text
+from src.common.redaction import contains_secret, redact_text
 from src.common.simulation_value import (
     CHAOS_SCENARIOS, chaos_evidence_or_none, chaos_text_or_none,
     chaos_verdict_or_none)
@@ -133,6 +133,11 @@ def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
     except Exception as exc:  # noqa: BLE001 - 演练失败如实入报告，不抛
         failed = True
         error_text = redact_text(f"{type(exc).__name__}: {exc}")
+        # chaos-check-b: if redaction still leaves secret-shaped
+        # text, keep only the exception type; the report judge
+        # rejects secret text and must not lose the whole report.
+        if contains_secret(error_text):
+            error_text = f"{type(exc).__name__}: [redacted]"
         evidence = {}
         detail_present = False
         detail_value = None
