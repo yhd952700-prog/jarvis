@@ -53,9 +53,25 @@ def preset_id_for_message(value: Any) -> str:
 
 
 def _text_or_none(value: Any, high: int, *, empty_ok: bool = False):
-    if empty_ok and value == "":
+    # exact "" only: an evil-eq subclass read garbage as empty
+    # (preset-check-c).
+    if empty_ok and type(value) is str and value == "":
         return ""
     return label_or_none(value, high)
+
+
+def _unsafe_text(value: str) -> bool:
+    return any(
+        (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+         and ch not in ("\u200c", "\u200d"))
+        or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
+        or "\U000e0100" <= ch <= "\U000e01ef"
+        for ch in value)
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
 
 
 def mcp_preset_or_none(preset: Any) -> Optional[dict]:
@@ -65,7 +81,7 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
     catalog dict, or one mutation rewrites the command/env every
     later install registers.
     """
-    if not isinstance(preset, dict):
+    if type(preset) is not dict:
         return None
     pid = preset_id_or_none(preset.get("id"))
     name = label_or_none(preset.get("name"), 128)
@@ -77,7 +93,7 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
     args_raw = preset.get("args")
     if None in (pid, name, title, description, transport, command):
         return None
-    if not isinstance(args_raw, (list, tuple)) or len(args_raw) > MAX_ARGS:
+    if type(args_raw) not in (list, tuple) or len(args_raw) > MAX_ARGS:
         return None
     args = []
     for arg in args_raw:
@@ -88,12 +104,13 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
     env_raw = preset.get("env")
     if env_raw is None:
         env = None
-    elif isinstance(env_raw, dict) and len(env_raw) <= MAX_ARGS:
+    elif type(env_raw) is dict and len(env_raw) <= MAX_ARGS:
         env = {}
         for key, val in env_raw.items():
             k = label_or_none(key, 128)
             v = _text_or_none(val, 512, empty_ok=True)
-            if k is None or v is None:
+            # normalized duplicates ("A" / " A ") last-won silently
+            if k is None or v is None or k in env:
                 return None
             env[k] = v
     else:
@@ -119,7 +136,7 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
 
 def discovered_tool_name_or_none(tool: Any) -> Optional[str]:
     """Discovered tool row name: bounded label or None (skip row)."""
-    if not isinstance(tool, dict):
+    if type(tool) is not dict:
         return None
     return label_or_none(tool.get("name"), 128)
 
@@ -142,7 +159,8 @@ def subscription_fields_or_none(*, pid, display_name, status,
     name = label_or_none(display_name, 128)
     if judged_id is None or name is None:
         return None
-    if status not in ("official_oauth", "pending_official"):
+    if type(status) is not str or status not in (
+            "official_oauth", "pending_official"):
         return None
     auth_url = base_url_or_none(authorization_url)
     tok_url = base_url_or_none(token_url)
@@ -154,7 +172,7 @@ def subscription_fields_or_none(*, pid, display_name, status,
             return None
     if status == "official_oauth" and not (auth_url and tok_url):
         return None
-    if isinstance(scopes, str) or not isinstance(scopes, (list, tuple)):
+    if type(scopes) not in (list, tuple):
         return None
     if len(scopes) > MAX_SCOPES:
         return None
@@ -165,7 +183,7 @@ def subscription_fields_or_none(*, pid, display_name, status,
             return None
         if judged not in judged_scopes:
             judged_scopes.append(judged)
-    if not isinstance(extra_authorize_params, dict):
+    if type(extra_authorize_params) is not dict:
         return None
     if len(extra_authorize_params) > MAX_EXTRA_PARAMS:
         return None
@@ -173,7 +191,8 @@ def subscription_fields_or_none(*, pid, display_name, status,
     for key, val in extra_authorize_params.items():
         k = label_or_none(key, 64)
         v = _text_or_none(val, 512, empty_ok=True)
-        if k is None or v is None or k.lower() in RESERVED_AUTHORIZE_PARAMS:
+        if (k is None or v is None or k in extra
+                or k.lower() in RESERVED_AUTHORIZE_PARAMS):
             return None
         extra[k] = v
     judged_note = _text_or_none(note, 512, empty_ok=True)
@@ -198,10 +217,10 @@ def supported_providers_or_none(value: Any) -> Optional[list]:
     every built-in preset as unsupported); garbage entries reject
     the whole collection instead of riding into the TS core.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         label = label_or_none(value, 64)
         return [label] if label else None
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
         return None
     if len(value) > 256:
         return None
@@ -215,43 +234,73 @@ def supported_providers_or_none(value: Any) -> Optional[list]:
     return out
 
 
+def _fact_text_or_none(value: Any, high: int):
+    """Fact field crossing to the TS core: short exact garbage
+    still crosses (the core reports the problem), but secret-
+    shaped / invisible / huge / subclass values read None so
+    they never ride IPC or a problem line (preset-check-c)."""
+    if value is None:
+        return None
+    if type(value) is not str or len(value) > high:
+        return None
+    if _unsafe_text(value) or _secret(value):
+        return None
+    return value
+
+
+def _fact_keys(preset: dict):
+    if len(preset) > 64:
+        return None
+    keys = []
+    for key in preset.keys():
+        judged = _fact_text_or_none(key, 64)
+        keys.append(judged if judged is not None else "<invalid>")
+    return keys
+
+
 def preset_table_facts_or_none(provider_presets, compat_presets):
     """Vendor preset tables -> TS facts, or None on garbage shape.
 
     Fact extraction only (key names + judged fields, api_key value
     never crosses); a non-dict table/entry or non-string key is a
     shape refusal here instead of an AttributeError crash, while
-    field-value judgement stays with the TS core.
+    field-value judgement stays with the TS core. Exact containers
+    only (evil dict/list hooks fabricated entries), and secret /
+    huge / invisible names, keys and fields never cross
+    (preset-check-c).
     """
-    if not isinstance(provider_presets, dict):
+    if type(provider_presets) is not dict:
         return None
-    if not isinstance(compat_presets, (list, tuple)):
+    if type(compat_presets) not in (list, tuple):
         return None
     if len(provider_presets) > 256 or len(compat_presets) > 256:
         return None
     provider_facts = []
     for name, preset in provider_presets.items():
-        if not isinstance(name, str) or not isinstance(preset, dict):
+        if type(preset) is not dict:
             return None
-        keys = [k for k in preset.keys() if isinstance(k, str)]
-        if len(keys) != len(preset):
+        keys = _fact_keys(preset)
+        if keys is None:
             return None
+        judged_name = _fact_text_or_none(name, 128)
         provider_facts.append({
-            "name": name, "keys": keys,
-            "base_url": preset.get("base_url"),
-            "model": preset.get("model"),
+            "name": judged_name if judged_name is not None else "<invalid>",
+            "keys": keys,
+            "base_url": _fact_text_or_none(preset.get("base_url"), 2000),
+            "model": _fact_text_or_none(preset.get("model"), 256),
         })
     compat_facts = []
     for item in compat_presets:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             return None
-        keys = [k for k in item.keys() if isinstance(k, str)]
-        if len(keys) != len(item):
+        keys = _fact_keys(item)
+        if keys is None:
             return None
         compat_facts.append({
-            "keys": keys, "id": item.get("id"),
-            "base_url": item.get("base_url"),
-            "model": item.get("model"),
+            "keys": keys,
+            "id": _fact_text_or_none(item.get("id"), 128),
+            "base_url": _fact_text_or_none(item.get("base_url"), 2000),
+            "model": _fact_text_or_none(item.get("model"), 256),
         })
     return provider_facts, compat_facts
 
@@ -264,21 +313,24 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
     ride a 100k-char id into the TS refusal text or the store;
     candidate normalisation/judgement stays with the TS core.
     """
-    if not isinstance(item, dict):
+    if type(item) is not dict or len(item) > 32:
         return None
-    keys = [k for k in item.keys() if isinstance(k, str)]
-    if len(keys) != len(item) or len(keys) > 32:
-        return None
+    keys = []
+    for key in item.keys():
+        # api_key key name must cross (TS refuses it); secret-shaped
+        # or invisible key names refuse the whole item.
+        if _fact_text_or_none(key, 64) is None:
+            return None
+        keys.append(key)
     bounds = {"id": 64, "label": 128, "base_url": 512,
               "model": 128, "hint": 512}
     for field, high in bounds.items():
         value = item.get(field)
         if value is None:
             continue
-        if not isinstance(value, str) or len(value) > high:
+        if type(value) is not str or len(value) > high:
             return None
-        if any(unicodedata.category(ch).startswith("C")
-               and ch not in "\t" for ch in value):
+        if _unsafe_text(value) or _secret(value):
             return None
     return {"keys": keys,
             "item": {f: item.get(f) for f in bounds}}
