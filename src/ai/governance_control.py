@@ -44,10 +44,10 @@ from src.common.coded_error import CodedError
 from src.common.bool_value import parse_bool
 from src.common.governance_value import (
     MAX_CREDENTIAL_FINDINGS, MAX_GOV_TABLE_ENTRIES,
-    gov_key_or_empty, gov_prompt_parts, gov_reference_body,
-    gov_source_label, gov_text_or_empty, gov_timestamp_or_none,
-    judged_tool_verdict)
-from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
+    gov_actor_or_empty, gov_inspection_text, gov_key_or_empty,
+    gov_prompt_parts, gov_reference_body, gov_source_label,
+    gov_text_or_empty, gov_timestamp_or_none, judged_tool_verdict)
+from src.common.owner_value import owner_flag, stored_flag
 from src.common.cancel_value import (
     cancel_error_text as _cancel_error_text,
     op_ids as _cancel_op_ids,
@@ -125,9 +125,16 @@ def inspect_external_content(text: Any, *, source: str = "") -> Dict[str, Any]:
     can surface them to the Owner instead of acting on them.
     """
     body = gov_text_or_empty(text)
+    # Matching form folds full-width/zero-width/CJK-spaced spellings
+    # to the same rule (governance-check-c); a tail past the scan
+    # window was not scanned and must never read clean.
     matched: List[str] = []
+    if len(body) > 200000:
+        matched.append("scan_truncated")
+        body = body[:200000]
+    folded = gov_inspection_text(body)
     for name, pattern in _INSTRUCTION_PATTERNS:
-        if pattern.search(body):
+        if pattern.search(folded):
             matched.append(name)
     return {
         "source": gov_source_label(source),
@@ -161,9 +168,22 @@ _CREDENTIAL_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}")),
     ("bearer_token", re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}")),
-    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----")),
     ("password_assignment", re.compile(r"(?i)(password|passwd|pwd|密码)\s*[:=]\s*\S{4,}")),
     ("generic_secret_assignment", re.compile(r"(?i)(api[_-]?key|secret|token|access[_-]?key)\s*[:=]\s*[\"']?[A-Za-z0-9._\-]{12,}")),
+    # Shapes the first list missed (governance-check-c): vendor
+    # tokens, JWTs, URL userinfo passwords, Basic auth, PGP /
+    # encrypted private-key blocks, temporary AWS keys. The
+    # redaction authority backstops anything still unlisted.
+    ("vendor_token", re.compile(
+        r"\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35}"
+        r"|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}"
+        r"|pypi-[A-Za-z0-9_-]{20,}|dop_v1_[a-f0-9]{64}"
+        r"|SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})\b")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
+    ("url_password", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{4,}@")),
+    ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{12,}")),
+    ("aws_temp_key", re.compile(r"\bASIA[0-9A-Z]{16}\b")),
 )
 
 
@@ -179,6 +199,15 @@ def find_credentials(text: Any) -> List[Dict[str, Any]]:
                 break
         if len(findings) >= MAX_CREDENTIAL_FINDINGS:
             break
+    if not findings:
+        # Backstop: the redaction authority judges secret shape;
+        # a shape this list does not name must not read clean
+        # (second-judgement drift, governance-check-c).
+        from src.common.redaction import contains_secret
+
+        if contains_secret(body):
+            findings.append({"kind": "secret_shape",
+                             "start": 0, "end": len(body)})
     findings.sort(key=lambda f: f["start"])
     return findings
 
@@ -194,6 +223,12 @@ def scrub_credentials(text: Any) -> Tuple[str, List[Dict[str, Any]]]:
     cleaned = body
     for _kind, pattern in _CREDENTIAL_PATTERNS:
         cleaned = pattern.sub(REDACTED, cleaned)
+    from src.common.redaction import contains_secret, redact_text
+
+    if contains_secret(cleaned):
+        # Unlisted secret shape: the redaction authority scrubs
+        # it; findings already carry the secret_shape marker.
+        cleaned = redact_text(cleaned)
     return cleaned, findings
 
 
@@ -340,6 +375,12 @@ def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
     if type(state) is not dict:
         state = {}
     clean: Dict[str, Any] = json.loads(json.dumps(_EMPTY_STATE))
+    # Stored timestamps in the future are tampered rows, not facts.
+    _now = time.time() + 300
+
+    def _past_stamp(value):
+        stamp = gov_timestamp_or_none(value)
+        return stamp if stamp is not None and stamp <= _now else None
     estop = state.get("estop")
     if type(estop) is not dict:
         clean["estop"] = {"active": True, "stop_kind": "human_sovereign",
@@ -352,46 +393,74 @@ def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
         stop_state = estop.get("stop_state")
         if stop_state not in ("running", "stop_requested", "stopped"):
             stop_state = "stop_requested" if active else "running"
+        if active and stop_state == "running":
+            # Active estop never reads running (governance-check-c).
+            stop_state = "stop_requested"
+        if not active:
+            stop_state = "running"
         pending = estop.get("pending_ops")
+        pending_rows = []
+        seen_ops = set()
+        if type(pending) is list and active:
+            for op in pending[:MAX_GOV_TABLE_ENTRIES]:
+                if type(op) is not dict:
+                    continue
+                op_id = gov_key_or_empty(op.get("op_id"))
+                if not op_id or op_id in seen_ops:
+                    continue
+                seen_ops.add(op_id)
+                pending_rows.append({
+                    "op_id": op_id,
+                    "surface": gov_source_label(op.get("surface")),
+                    "cancellable": op.get("cancellable") is True,
+                    "state": op.get("state") if op.get("state") in
+                    ("running", "stop_requested", "stopped")
+                    else "stop_requested"})
+        triggered_at = _past_stamp(estop.get("triggered_at")) \
+            if active else None
+        stopped_at = _past_stamp(estop.get("actually_stopped_at"))
+        if stop_state != "stopped" or (
+                triggered_at is not None and stopped_at is not None
+                and stopped_at < triggered_at):
+            stopped_at = None
         clean["estop"] = {
             "active": active,
             "stop_kind": "human_sovereign",
-            "reason": owner_actor_or_empty(estop.get("reason"), max_len=500),
-            "triggered_by": owner_actor_or_empty(estop.get("triggered_by")),
-            "triggered_at": gov_timestamp_or_none(estop.get("triggered_at")),
+            "reason": gov_actor_or_empty(estop.get("reason"), max_len=500)
+            if active else "",
+            "triggered_by": gov_actor_or_empty(estop.get("triggered_by"))
+            if active else "",
+            "triggered_at": triggered_at,
             "stop_state": stop_state,
-            "pending_ops": [
-                {"op_id": gov_key_or_empty(op.get("op_id")),
-                 "surface": gov_source_label(op.get("surface")),
-                 "cancellable": op.get("cancellable") is True,
-                 "state": op.get("state") if op.get("state") in
-                 ("running", "stop_requested", "stopped")
-                 else "stop_requested"}
-                for op in pending[:MAX_GOV_TABLE_ENTRIES]
-                if type(op) is dict and gov_key_or_empty(op.get("op_id"))
-            ] if type(pending) is list else [],
-            "actually_stopped_at": gov_timestamp_or_none(
-                estop.get("actually_stopped_at")),
+            "pending_ops": pending_rows,
+            "actually_stopped_at": stopped_at,
         }
-    clean["paused_at"] = gov_timestamp_or_none(state.get("paused_at"))
-    clean["updated_at"] = gov_timestamp_or_none(state.get("updated_at"))
-    clean["version"] = state["version"] if type(state.get("version")) is int else 1
     clean["paused_all"] = stored_flag(state.get("paused_all"), garbage=True)
-    clean["pause_reason"] = owner_actor_or_empty(
-        state.get("pause_reason"), max_len=500)
-    clean["paused_by"] = owner_actor_or_empty(state.get("paused_by"))
+    clean["paused_at"] = _past_stamp(state.get("paused_at")) \
+        if clean["paused_all"] else None
+    clean["updated_at"] = _past_stamp(state.get("updated_at"))
+    _version = state.get("version")
+    clean["version"] = _version if type(_version) is int \
+        and 1 <= _version <= 100000 else 1
+    clean["pause_reason"] = gov_actor_or_empty(
+        state.get("pause_reason"), max_len=500) \
+        if clean["paused_all"] else ""
+    clean["paused_by"] = gov_actor_or_empty(state.get("paused_by")) \
+        if clean["paused_all"] else ""
     for key in ("paused_bots", "paused_tasks"):
         raw = state.get(key)
         if type(raw) is dict:
             rows = {}
             for k, v in list(raw.items())[:MAX_GOV_TABLE_ENTRIES]:
                 key_id = gov_key_or_empty(k)
-                if key_id and type(v) is dict:
+                # First normalised key wins: a later duplicate
+                # spelling must not overwrite the stored row.
+                if key_id and key_id not in rows and type(v) is dict:
                     rows[key_id] = {
-                        "reason": owner_actor_or_empty(
+                        "reason": gov_actor_or_empty(
                             v.get("reason"), max_len=500),
-                        "by": owner_actor_or_empty(v.get("by")),
-                        "at": gov_timestamp_or_none(v.get("at"))}
+                        "by": gov_actor_or_empty(v.get("by")),
+                        "at": _past_stamp(v.get("at"))}
             clean[key] = rows
             if len(raw) > MAX_GOV_TABLE_ENTRIES:
                 # Overflow rows were dropped; never read the
@@ -414,7 +483,8 @@ def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
         overflow = len(raw_wl) > MAX_GOV_TABLE_ENTRIES
         for bot, entry in list(raw_wl.items())[:MAX_GOV_TABLE_ENTRIES]:
             bot_id = gov_key_or_empty(bot)
-            if not bot_id or contains_secret(bot_id):
+            if not bot_id or bot_id in cleaned \
+                    or contains_secret(bot_id):
                 continue
             if type(entry) in (list, tuple, set, frozenset):
                 if len(entry) > MAX_GOV_TABLE_ENTRIES:
@@ -440,11 +510,12 @@ def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
         rows = {}
         for item, entry in list(raw_claims.items())[:MAX_GOV_TABLE_ENTRIES]:
             item_id = gov_key_or_empty(item)
-            if item_id and type(entry) is dict \
+            if item_id and item_id not in rows \
+                    and type(entry) is dict \
                     and gov_key_or_empty(entry.get("bot_key")):
                 rows[item_id] = {
                     "bot_key": gov_key_or_empty(entry.get("bot_key")),
-                    "at": gov_timestamp_or_none(entry.get("at"))}
+                    "at": _past_stamp(entry.get("at"))}
         clean["claims"] = rows
         if len(raw_claims) > MAX_GOV_TABLE_ENTRIES:
             clean["paused_all"] = True
@@ -549,8 +620,8 @@ class GovernanceControl:
         """Pause everything, one Bot, or one task. Anyone may pause
         (stopping is always safe); only the Owner may resume."""
         scope, target = _scope_target(scope, target)
-        actor = owner_actor_or_empty(actor)
-        reason = owner_actor_or_empty(reason, max_len=500)
+        actor = gov_actor_or_empty(actor)
+        reason = gov_actor_or_empty(reason, max_len=500)
         with self._lock:
             state = self._load()
             if scope == "bot":
@@ -581,7 +652,7 @@ class GovernanceControl:
         """Resume after a pause. Owner-only: a Bot or an unattended
         routine must never resume work by itself (正式暂停语义)."""
         scope, target = _scope_target(scope, target)
-        actor = owner_actor_or_empty(actor)
+        actor = gov_actor_or_empty(actor)
         if not owner_flag(owner):
             self._audit("governance.resume_denied", outcome="deny", details={
                 "scope": scope, "target": target, "actor": actor,
@@ -734,8 +805,8 @@ class GovernanceControl:
         清单 exception，V2.0 前补）不受此闸保护，状态面如实列明。
         审计四事件：emergency_stop / estop_cancel_requested /
         estop_actually_stopped / emergency_stop_cleared。"""
-        actor = owner_actor_or_empty(actor)
-        reason = owner_actor_or_empty(reason, max_len=500)
+        actor = gov_actor_or_empty(actor)
+        reason = gov_actor_or_empty(reason, max_len=500)
         owner = owner_flag(owner)
         with self._lock:
             op_ids = sorted(self._inflight.keys())
@@ -778,7 +849,7 @@ class GovernanceControl:
     def clear_estop(self, *, actor: str = "", owner: bool = False) -> Dict[str, Any]:
         """解除急停必须由 Owner 明确操作（七项⑤）：非 Owner 拒绝并
         记审计；急停不因重启/超时/排队任务自动解除（七项④）。"""
-        actor = owner_actor_or_empty(actor)
+        actor = gov_actor_or_empty(actor)
         if not owner_flag(owner):
             self._audit("governance.estop_clear_denied", outcome="deny", details={
                 "actor": actor, "reason": "estop_clear_requires_owner"})
@@ -813,6 +884,16 @@ class GovernanceControl:
             return {"allowed": False, "blocked_by": "paused_all",
                     "reason": state.get("pause_reason") or "全局暂停中"}
         bot_id, task_key = gov_key_or_empty(bot_key), gov_key_or_empty(task_id)
+        # An identity that is present but unjudgeable (container,
+        # secret-shaped, newline) cannot prove it is not the
+        # paused bot/task: fail closed instead of reading allowed
+        # (governance-check-c). Absent identity keeps baseline.
+        for raw_id, judged_id in ((bot_key, bot_id), (task_id, task_key)):
+            present = raw_id is not None and not (
+                type(raw_id) is str and raw_id == "")
+            if present and not judged_id:
+                return {"allowed": False, "blocked_by": "invalid_identity",
+                        "reason": "执行身份无效，已按安全口径拒绝"}
         if bot_id and bot_id in (state.get("paused_bots") or {}):
             return {"allowed": False, "blocked_by": "bot_paused",
                     "reason": f"Bot {bot_id} 已暂停"}
@@ -929,7 +1010,7 @@ class GovernanceControl:
         """Add one tool to a Bot's whitelist. Owner-only, audited.
         Granting materialises an explicit whitelist seeded with the
         granted tool plus nothing else high-risk."""
-        actor = owner_actor_or_empty(actor)
+        actor = gov_actor_or_empty(actor)
         if not owner_flag(owner):
             self._audit("governance.tool_grant_denied", outcome="deny", details={
                 "bot_key": gov_key_or_empty(bot_key),
@@ -958,7 +1039,7 @@ class GovernanceControl:
 
     def revoke_tool(self, bot_key: str, tool_name: str, *, actor: str = "",
                     owner: bool = False) -> Dict[str, Any]:
-        actor = owner_actor_or_empty(actor)
+        actor = gov_actor_or_empty(actor)
         if not owner_flag(owner):
             raise GovernanceError(403, "TOOL_REVOKE_REQUIRES_OWNER",
                                   "只有机主能撤销 Bot 的工具授权")

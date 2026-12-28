@@ -28,8 +28,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
-from src.common.governance_value import gov_key_or_empty, scope_level_or_none
-from src.common.owner_value import owner_actor_or_empty
+from src.common.governance_value import (
+    gov_actor_or_empty, gov_key_or_empty, scope_level_or_none)
+from src.common.session_value import secret_shaped_text
 from src.common.threat_value import delegation_request, normalize_threat_blob
 from src.kernels.security import get_security_engine
 from .observability import observe
@@ -310,8 +311,12 @@ class ThreatDetector:
         # A scope that is present but unjudgeable (``L99``, ``7``, a
         # list) cannot prove the grant covers the request; it reads
         # as escalation instead of silently clean.
-        req_present = dict.get(request, "requested_scope") not in (None, "")
-        grant_present = dict.get(request, "granted_scope") not in (None, "")
+        def _present(value):
+            return value is not None and not (
+                type(value) is str and value == "")
+
+        req_present = _present(dict.get(request, "requested_scope"))
+        grant_present = _present(dict.get(request, "granted_scope"))
         if req_present and (requested is None
                             or (grant_present and granted is None)):
             return ThreatFinding(
@@ -380,23 +385,44 @@ class SecurityChain:
 
     @observe("security_chain.evaluate")
     def evaluate(self, request: dict, required_permission: str) -> Dict[str, Any]:
-        if type(request) is not dict:
-            request = {}
-        principal_id = (gov_key_or_empty(request.get("principal_id"))
-                        or gov_key_or_empty(request.get("principal"))
+        # A dict-subclass request is unjudgeable, never an empty
+        # clean request: detection sees it and blocks
+        # (governance-check-c).
+        judged_request = request if type(request) is dict else {}
+        principal_id = (gov_key_or_empty(judged_request.get("principal_id"))
+                        or gov_key_or_empty(judged_request.get("principal"))
                         or "anonymous")
-        scope_level = scope_level_or_none(request.get("scope", "L1"))
+        scope_level = scope_level_or_none(judged_request.get("scope", "L1"))
         scope = f"L{scope_level}" if scope_level is not None else ""
         permission = gov_key_or_empty(required_permission)
-        attributes = request.get("attributes")
+        attributes = judged_request.get("attributes")
         if type(attributes) is not dict or len(attributes) > 100:
             attributes = None
         else:
-            attributes = dict(dict.items(attributes))
+            # Only judged scalar attributes reach the kernel:
+            # container/secret values never ride the decision.
+            attributes = {}
+            for attr_key, attr_value in dict.items(
+                    judged_request["attributes"]):
+                key = gov_key_or_empty(attr_key)
+                if not key:
+                    continue
+                if type(attr_value) is str and len(attr_value) <= 256 \
+                        and not secret_shaped_text(attr_value):
+                    attributes[key] = attr_value
+                elif type(attr_value) in (int, float, bool) \
+                        or attr_value is None:
+                    if type(attr_value) is float and not (
+                            attr_value == attr_value
+                            and abs(attr_value) != float("inf")):
+                        continue
+                    attributes[key] = attr_value
 
         # Step 1: detect (findings re-judged: exact finding rows
         # only, anything else is itself a blocking finding)
-        raw_findings = self._detector.scan(request)
+        # Unbound call: an instance-attribute scan override must
+        # not replace the real detector.
+        raw_findings = ThreatDetector.scan(self._detector, request)
         findings = []
         if type(raw_findings) is list and len(raw_findings) <= 1000:
             for finding in raw_findings:
@@ -404,7 +430,11 @@ class SecurityChain:
                         and type(finding.category) is ThreatCategory
                         and type(finding.severity) is GovernanceSeverity
                         and type(finding.detail) is str
-                        and type(finding.evidence) is str):
+                        and len(finding.detail) <= 500
+                        and not secret_shaped_text(finding.detail)
+                        and type(finding.evidence) is str
+                        and len(finding.evidence) <= 500
+                        and not secret_shaped_text(finding.evidence)):
                     findings.append(finding)
                 else:
                     findings.append(ThreatFinding(
@@ -463,7 +493,9 @@ class SecurityChain:
                 raw = None
             verdict = dict.get(raw, "decision") \
                 if type(raw) is dict else None
-            decision = raw if type(verdict) is str \
+            # Judgement only: extra kernel keys (secret-shaped or
+            # not) never ride the returned decision.
+            decision = {"decision": verdict} if type(verdict) is str \
                 and verdict in ("allow", "deny") else {"decision": "deny"}
         status = "allowed" if decision["decision"] == "allow" else "denied"
         self._record({
@@ -504,7 +536,7 @@ class EmergencyControl:
 
     @observe("emergency_control.activate")
     def activate(self, reason: str = "") -> Dict[str, Any]:
-        cleaned = owner_actor_or_empty(reason, max_len=500)
+        cleaned = gov_actor_or_empty(reason, max_len=500)
         with self._lock:
             self._active = True
             self._reason = cleaned or None
@@ -530,9 +562,7 @@ class EmergencyControl:
 
     def reason(self) -> Optional[str]:
         with self._lock:
-            from src.common.signal_value import bounded_text
-
-            return bounded_text(self._reason, 500)
+            return gov_actor_or_empty(self._reason, max_len=500) or None
 
     def guard(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run *fn* only when the kill-switch is NOT active.
@@ -542,11 +572,9 @@ class EmergencyControl:
         """
         with self._lock:
             if self._active is not False or not callable(fn):
-                from src.common.signal_value import bounded_text
-
                 return {
                     "blocked": True,
-                    "reason": bounded_text(self._reason, 500)
+                    "reason": gov_actor_or_empty(self._reason, max_len=500)
                     or "emergency control active",
                 }
         return fn(*args, **kwargs)
