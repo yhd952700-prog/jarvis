@@ -13,6 +13,7 @@ Space 物理隔离（每条记录带 space_id，跨 Space 不可见）；
 from __future__ import annotations
 
 import json
+import re
 import threading
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -23,6 +24,7 @@ from uuid import uuid4
 # (account-check 2026-12-26); re-exported name kept.
 from src.common.ledger_value import ACCOUNT_TYPES  # noqa: E402,F401
 _lock = threading.Lock()
+_MONEY_SHAPE = re.compile(r"^-?\d+(\.\d+)?$")
 
 
 class FinanceError(ValueError):
@@ -68,11 +70,20 @@ def _account_key(name: Any) -> str:
 
 
 def _money(value: Any) -> Decimal:
-    if isinstance(value, bool):
-        raise FinanceError(f"金额非法: {value!r}")
-    try:
-        amount = Decimal(str(value))
-    except (InvalidOperation, ValueError):
+    # Exact types and canonical decimal text only
+    # (tax-check E): an evil str subclass forged the
+    # amount through __str__, and underscore/fullwidth/
+    # scientific/float spellings rode a ledger that
+    # promises Decimal-exact string amounts.  Stored
+    # amounts are str(Decimal) canonical, so the tax
+    # face reading them back is unaffected.
+    if type(value) is Decimal:
+        amount = value
+    elif type(value) is int:
+        amount = Decimal(value)
+    elif type(value) is str and _MONEY_SHAPE.match(value):
+        amount = Decimal(value)
+    else:
         raise FinanceError(f"金额非法: {value!r}")
     if not amount.is_finite() or abs(amount) > Decimal("1e15"):
         raise FinanceError(f"金额非法: {value!r}")
@@ -238,9 +249,15 @@ def list_accounts(*, space_id: str,
     rows = []
     for account in _load(path)["accounts"]:
         if _space_key(account.get("space_id")) == space:
-            row = dict(account)
-            row["space_id"] = space
-            rows.append(row)
+            # Project known fields only (tax-check E):
+            # stored extra keys (secret-shaped values,
+            # giant notes) echoed verbatim on read.
+            rows.append({
+                "id": account.get("id"),
+                "space_id": space,
+                "name": account.get("name"),
+                "type": account.get("type"),
+                "currency": account.get("currency")})
     return rows
 
 
@@ -347,12 +364,27 @@ def list_entries(*, space_id: str, since: Optional[str] = None,
     for entry in _load(path)["entries"]:
         if _space_key(entry.get("space_id")) != space:
             continue
-        row = dict(entry)
-        row["space_id"] = space
-        # Stored shadow date (fullwidth/padded) is the
-        # same day; raw string comparison silently
-        # dropped it from the period (tax-check C).
-        row["date"] = ledger_date_or_none(entry["date"])
+        # Project known fields only (tax-check E):
+        # stored extra keys echoed verbatim, and a
+        # secret-shaped stored memo rode the read face
+        # while the export face already cleaned it.
+        from src.common.ledger_value import _secret_shaped
+        from src.common.memo_value import memo_or_none
+
+        memo = memo_or_none(entry.get("memo"))
+        row = {
+            "id": entry.get("id"),
+            "space_id": space,
+            # Stored shadow date (fullwidth/padded) is
+            # the same day; raw string comparison
+            # silently dropped it from the period
+            # (tax-check C).
+            "date": ledger_date_or_none(entry["date"]),
+            "memo": memo if memo and not _secret_shaped(memo)
+                    else "",
+            "lines": [{"account": line.get("account"),
+                       "amount": line.get("amount")}
+                      for line in entry["lines"]]}
         rows.append(row)
     if start:
         rows = [e for e in rows if e["date"] >= start]

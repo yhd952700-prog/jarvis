@@ -131,14 +131,50 @@ def account_type_or_none(value: Any) -> Optional[str]:
     return None
 
 
+def _namespace_or_alias(label: str) -> bool:
+    """Namespace-prefix / Windows-alias second identity.
+
+    ``agent:alice`` and ``CON``/``con.txt`` rode as account
+    names and Space ids beside the bare identity while
+    approval/budget/member faces already refused them
+    (tax-check E).  Judgement delegates to the approval
+    reserved-identity authority and the path alias-stem
+    authority; hierarchy colon (``Assets:Cash``), real
+    labels and non-Latin names keep.  Account/Space faces
+    only: expense category/merchant labels keep ``CON``
+    (expense check D), so this never enters _clean_text.
+    """
+    from .approval_value import _reserved_identity
+    from .path_value import _windows_alias_stem
+
+    return _reserved_identity(label) \
+        or _windows_alias_stem(label)
+
+
 def account_name_or_none(value: Any) -> Optional[str]:
     """Trimmed single-line account name within cap, or None."""
-    return _clean_text(value, MAX_ACCOUNT_NAME_CHARS)
+    label = _clean_text(value, MAX_ACCOUNT_NAME_CHARS)
+    if label is None or _namespace_or_alias(label):
+        return None
+    return label
 
 
 def space_id_or_none(value: Any) -> Optional[str]:
-    """Trimmed single-line Space id within cap, or None."""
-    return _clean_text(value, MAX_SPACE_ID_CHARS)
+    """Trimmed single-line Space id within cap, or None.
+
+    A Space id is one identity component: namespace
+    prefixes and Windows alias/path spellings (``alice.``,
+    ``alice:ads``, ``a/b``) are a second Space beside the
+    bare id (tax-check E), judged by the path component
+    authority like every other identity face.
+    """
+    from .path_value import component_or_none
+
+    label = _clean_text(value, MAX_SPACE_ID_CHARS)
+    if label is None or _namespace_or_alias(label) \
+            or component_or_none(label) is None:
+        return None
+    return label
 
 
 def ledger_date_or_none(value: Any) -> Optional[str]:
