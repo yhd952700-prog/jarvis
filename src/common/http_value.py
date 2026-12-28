@@ -95,20 +95,20 @@ def http_headers_or_raise(headers: Any) -> Dict[str, str]:
         return {}
     from src.common.http_headers import headers_from_mapping_or_pairs
 
+    # 单次判定读（header-check）：二次读原输入会被 evil items()
+    # 造头、生成器耗尽静默空；只认判定快照。
     judged = headers_from_mapping_or_pairs(headers)
-    pairs = (list(headers.items()) if isinstance(headers, Mapping)
-             or hasattr(headers, "items") else list(headers))
     out: Dict[str, str] = {}
     seen: Dict[str, str] = {}
-    for name, value in pairs:
+    for name, value in judged.items():
         key = name.lower()
         if key in seen:
             if seen[key] != value:
-                raise ValueError(f"duplicate http header with "
-                                 f"conflicting values: {name}")
+                raise ValueError("duplicate http header with "
+                                 "conflicting values")
             continue
         seen[key] = value
-        out[name] = judged.get(name)
+        out[name] = value
     return out
 
 

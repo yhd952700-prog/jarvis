@@ -36,6 +36,9 @@ import re
 from typing import Any, Iterable, Mapping, Optional, Tuple
 
 __all__ = [
+    "MAX_HEADER_COUNT",
+    "MAX_HEADER_NAME",
+    "MAX_HEADER_VALUE",
     "FORWARDED_IDENTITY_HEADERS",
     "RELAY_IDENTITY_HEADERS",
     "relay_identity_present",
@@ -54,6 +57,12 @@ __all__ = [
 _TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 #: 头值禁 CTL（HTAB \x09 除外）与 DEL。
 _CTL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+#: 有界（header-check）：头数/名长/值长/总量封顶，巨头不整段拷贝。
+MAX_HEADER_COUNT = 1000
+MAX_HEADER_NAME = 256
+MAX_HEADER_VALUE = 65536
+_MAX_HEADER_TOTAL = 4 * 1024 * 1024
+_KNOWN_MAPPING_MODULES = {"httpx", "starlette", "multidict", "aiohttp", "requests"}
 
 
 class HttpHeadersError(ValueError):
@@ -61,68 +70,115 @@ class HttpHeadersError(ValueError):
 
 
 def _validate(name: Any, value: Any) -> Tuple[str, str]:
-    if not isinstance(name, str) or not _TOKEN_RE.match(name):
-        raise HttpHeadersError(f"非法头名：{name!r}")
-    if not isinstance(value, str) or _CTL_RE.search(value):
-        raise HttpHeadersError(f"非法头值（{name}）")
-    return name, value
+    # exact 类型：evil str 子类 strip/lower/split/eq 钩子永不跑
+    # （header-check）；错误文案不带原名/原值，secret 形不骑行。
+    if type(name) is not str or not name or len(name) > MAX_HEADER_NAME \
+            or not _TOKEN_RE.match(name):
+        raise HttpHeadersError("非法头名")
+    if type(value) is not str or len(value) > MAX_HEADER_VALUE \
+            or _CTL_RE.search(value):
+        raise HttpHeadersError("非法头值")
+    import unicodedata
+
+    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
+           for c in value):
+        raise HttpHeadersError("非法头值")
+    # OWS 不是字段值的一部分（RFC 9110），判定面统一剥离，
+    # 下游 strip 与否不再口径分裂。
+    return name, value.strip(" \t")
+
+
+def _judged_pairs(pairs: Any) -> Tuple[Tuple[str, str], ...]:
+    if type(pairs) not in (list, tuple) or len(pairs) > MAX_HEADER_COUNT:
+        raise HttpHeadersError("头对序列非法或超限")
+    out = []
+    total = 0
+    for pair in pairs:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
+            raise HttpHeadersError("头对畸形")
+        name, value = _validate(pair[0], pair[1])
+        total += len(name) + len(value)
+        if total > _MAX_HEADER_TOTAL:
+            raise HttpHeadersError("头总量超限")
+        out.append((name, value))
+    return tuple(out)
 
 
 class HttpHeaders:
-    """大小写不敏感多值头只读视图（存储委托 multidict CIMultiDict）。"""
+    """大小写不敏感多值头只读视图（存储委托 multidict CIMultiDict）。
 
-    __slots__ = ("_data",)
+    读面走判定快照 ``_pairs``（exact 有界），构造后篡改 ``_data``
+    不崩不改判（header-check）。
+    """
+
+    __slots__ = ("_data", "_pairs")
 
     def __init__(self, pairs: Iterable[Tuple[str, str]]) -> None:
         from multidict import CIMultiDict
 
-        self._data = CIMultiDict(_validate(k, v) for k, v in pairs)
+        self._pairs = _judged_pairs(pairs)
+        self._data = CIMultiDict(self._pairs)
+
+    def _snapshot(self) -> Tuple[Tuple[str, str], ...]:
+        return _judged_pairs(self._pairs)
+
+    @staticmethod
+    def _judged_name(name: Any) -> str:
+        if type(name) is not str or not name or len(name) > MAX_HEADER_NAME \
+                or not _TOKEN_RE.match(name):
+            raise HttpHeadersError("非法头名")
+        return name.lower()
 
     def get(self, name: str, default: Optional[str] = None) -> Optional[str]:
         """取单值头：缺失回 default；同名多值冲突报错，同值折叠。"""
-        values = self._data.getall(name, [])
+        wanted = self._judged_name(name)
+        values = [v for k, v in self._snapshot() if k.lower() == wanted]
         if not values:
             return default
         if len(set(values)) > 1:
-            raise HttpHeadersError(f"头 {name} 多值冲突，拒绝猜测")
+            raise HttpHeadersError("头多值冲突，拒绝猜测")
         return values[0]
 
     def get_all(self, name: str) -> Tuple[str, ...]:
-        return tuple(self._data.getall(name, []))
+        wanted = self._judged_name(name)
+        return tuple(v for k, v in self._snapshot() if k.lower() == wanted)
+
+    def items(self) -> Tuple[Tuple[str, str], ...]:
+        return self._snapshot()
 
     def __contains__(self, name: str) -> bool:
-        return name in self._data
+        try:
+            wanted = self._judged_name(name)
+        except HttpHeadersError:
+            return False
+        return any(k.lower() == wanted for k, _ in self._snapshot())
 
     def __len__(self) -> int:
-        return len(self._data)
+        return len(self._snapshot())
 
 
 def headers_from_asgi_scope(scope_headers: Any) -> HttpHeaders:
     """ASGI scope ``headers``（(bytes, bytes) 对序列）→ HttpHeaders。
 
-    None/空序列为空头集；其余畸形（非对、非 bytes、元数不对、
-    非 token 名、CTL 值）一律 HttpHeadersError。
+    None/空序列为空头集；其余畸形（非 exact 容器、非 bytes、
+    元数不对、非 token 名、CTL 值、超限）一律 HttpHeadersError。
     """
     if scope_headers is None:
         return HttpHeaders(())
-    if isinstance(scope_headers, (str, bytes, Mapping)):
-        raise HttpHeadersError("ASGI scope 头须 (bytes, bytes) 对序列")
+    if type(scope_headers) not in (list, tuple) \
+            or len(scope_headers) > MAX_HEADER_COUNT:
+        raise HttpHeadersError("ASGI scope 头须有界 (bytes, bytes) 对序列")
     pairs = []
-    try:
-        iterator = iter(scope_headers)
-    except TypeError:
-        raise HttpHeadersError("ASGI scope 头不可迭代") from None
-    for pair in iterator:
-        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
-            raise HttpHeadersError(f"ASGI scope 头对畸形：{pair!r}")
+    for pair in scope_headers:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
+            raise HttpHeadersError("ASGI scope 头对畸形")
         raw_name, raw_value = pair
-        if not isinstance(raw_name, (bytes, bytearray)) or not isinstance(
-            raw_value, (bytes, bytearray)
-        ):
-            raise HttpHeadersError("ASGI scope 头名/值须 bytes")
+        if type(raw_name) is not bytes or type(raw_value) is not bytes \
+                or len(raw_name) > MAX_HEADER_NAME \
+                or len(raw_value) > MAX_HEADER_VALUE:
+            raise HttpHeadersError("ASGI scope 头名/值须有界 bytes")
         pairs.append(
-            (bytes(raw_name).decode("latin-1"),
-             bytes(raw_value).decode("latin-1"))
+            (raw_name.decode("latin-1"), raw_value.decode("latin-1"))
         )
     return HttpHeaders(pairs)
 
@@ -130,24 +186,28 @@ def headers_from_asgi_scope(scope_headers: Any) -> HttpHeaders:
 def headers_from_mapping_or_pairs(headers: Any) -> HttpHeaders:
     """映射或 (str, str) 对序列 → HttpHeaders；None 为空头集。
 
-    键值非 str 一律 HttpHeadersError（旧面 str() 强转冒充合法头）。
+    exact dict 只读真实内容（evil 子类 items() 钩子不跑）；exact
+    list/tuple 对序列；已知框架映射（httpx/starlette/multidict 等）
+    有界读 items；其余自定义映射/生成器一律拒绝（二次读耗尽/
+    钩子造头，header-check）。键值非 exact str 一律报错。
     """
     if headers is None:
         return HttpHeaders(())
-    if isinstance(headers, Mapping) or hasattr(headers, "items"):
-        return HttpHeaders(list(headers.items()))
-    if isinstance(headers, (str, bytes)):
-        raise HttpHeadersError("头须映射或 (str, str) 对序列")
-    pairs = []
-    try:
-        iterator = iter(headers)
-    except TypeError:
-        raise HttpHeadersError("头不可迭代") from None
-    for pair in iterator:
-        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
-            raise HttpHeadersError(f"头对畸形：{pair!r}")
-        pairs.append((pair[0], pair[1]))
-    return HttpHeaders(pairs)
+    if isinstance(headers, dict):
+        if len(headers) > MAX_HEADER_COUNT:
+            raise HttpHeadersError("头数超限")
+        return HttpHeaders(list(dict.items(headers)))
+    if type(headers) in (list, tuple):
+        return HttpHeaders(headers)
+    if isinstance(headers, Mapping) and \
+            type(headers).__module__.split(".")[0] in _KNOWN_MAPPING_MODULES:
+        pairs = []
+        for pair in headers.items():
+            if len(pairs) > MAX_HEADER_COUNT:
+                raise HttpHeadersError("头数超限")
+            pairs.append(pair)
+        return HttpHeaders(pairs)
+    raise HttpHeadersError("头须映射或 (str, str) 对序列")
 
 
 # ---- 请求头判定扫查（2026-12-26）扩展面 ----
@@ -300,7 +360,7 @@ def parse_nonneg_int_header(raw: Any) -> Optional[int]:
     只认 ASCII 数字串（OWS 包裹容忍）；符号/下划线/Unicode
     数字/小数/内部空白/超 18 位一律 None，绝不 int() 宽松强转。
     """
-    if not isinstance(raw, str):
+    if type(raw) is not str or len(raw) > 32:
         return None
     text = raw.strip(" \t")
     if not text or len(text) > 18 or not _DIGITS_RE.match(text):
@@ -314,7 +374,7 @@ def content_type_main(raw: Any) -> str:
     判定须精确等值，禁止子串匹配（参数里塞
     ``x=multipart/form-data`` 不得冒充 multipart）。
     """
-    if not isinstance(raw, str):
+    if type(raw) is not str or len(raw) > 8192:
         return ""
     main = raw.split(";", 1)[0].strip().lower()
     if main.count("/") != 1:
@@ -337,7 +397,7 @@ def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
             value = getter(name)
         except Exception:  # noqa: BLE001 - 取头失败按不在场，调用方另有对端门
             value = None
-        if isinstance(value, str) and value.strip():
+        if type(value) is str and len(value) <= 512 and value.strip():
             out.append((name, value.strip()))
     return tuple(out)
 
@@ -349,7 +409,7 @@ def relay_identity_present(getter: Any) -> bool:
             value = getter(name)
         except Exception:  # noqa: BLE001
             value = None
-        if isinstance(value, str) and value.strip():
+        if type(value) is str and len(value) <= 512 and value.strip():
             return True
     return False
 
@@ -361,32 +421,40 @@ def scope_header_conflicts(
 
     Starlette ``Headers.get`` 先写胜出会静默吞掉冲突第二头；
     安全判定面（Host/Origin/XFF 等）须先查冲突 fail-closed。
-    同值重复（代理常见）不算冲突。畸形头对忽略（另有解析门）。
+    同值重复（代理常见）不算冲突。畸形头对忽略（另有解析门）；
+    exact 容器/类型（evil lower 钩子不造冲突名，header-check），
+    scope 超限 fail-closed 全名单冲突。
     """
-    wanted = {str(n).lower() for n in names}
+    if type(names) not in (list, tuple) or len(names) > 64:
+        return ()
+    wanted = {
+        n.lower() for n in names
+        if type(n) is str and 0 < len(n) <= MAX_HEADER_NAME
+        and _TOKEN_RE.match(n)
+    }
+    if not wanted or scope_headers is None:
+        return ()
+    if type(scope_headers) not in (list, tuple):
+        return tuple(sorted(wanted))
+    if len(scope_headers) > MAX_HEADER_COUNT:
+        return tuple(sorted(wanted))
     seen: dict = {}
     conflicts = []
-    if not scope_headers:
-        return ()
-    try:
-        iterator = iter(scope_headers)
-    except TypeError:
-        return ()
-    for pair in iterator:
-        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+    for pair in scope_headers:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
             continue
         raw_name, raw_value = pair
-        if isinstance(raw_name, (bytes, bytearray)):
-            name = bytes(raw_name).decode("latin-1").lower()
-        elif isinstance(raw_name, str):
+        if type(raw_name) is bytes and len(raw_name) <= MAX_HEADER_NAME:
+            name = raw_name.decode("latin-1").lower()
+        elif type(raw_name) is str and len(raw_name) <= MAX_HEADER_NAME:
             name = raw_name.lower()
         else:
             continue
         if name not in wanted:
             continue
-        if isinstance(raw_value, (bytes, bytearray)):
-            value = bytes(raw_value).decode("latin-1")
-        elif isinstance(raw_value, str):
+        if type(raw_value) is bytes and len(raw_value) <= MAX_HEADER_VALUE:
+            value = raw_value.decode("latin-1")
+        elif type(raw_value) is str and len(raw_value) <= MAX_HEADER_VALUE:
             value = raw_value
         else:
             continue
