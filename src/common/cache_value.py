@@ -39,16 +39,37 @@ _SECRET_HINTS = ("sk-", "ghp_", "gho_", "github_pat_", "AKIA", "xoxb-",
 
 
 def _text_ok(value: Any, max_len: int) -> bool:
-    if type(value) is not str or len(value) > max_len:
+    # redis-check-b: empty/padded/PUA/leading-mark/fullwidth and
+    # percent-encoded spellings were second keys/prefixes beside
+    # the bare one; an empty prefix made clear() delete every
+    # tenant's keys. Shadow/split-secret/encoded judgement
+    # delegates to the org/grant authorities, no second table.
+    if type(value) is not str or not value or len(value) > max_len:
+        return False
+    if value != value.strip():
         return False
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
            for ch in value):
         return False
+    from .grant_value import _encoded_shadow
+    from .org_value import _shadow_text, _split_secret
+
+    if _shadow_text(value) \
+            or ("%" in value and _encoded_shadow(value)):
+        return False
+    # Fullwidth/ligature spelling of an ASCII key is a second
+    # visual identity (cafe/Chinese keep: NFKC leaves them).
+    if any(unicodedata.normalize("NFKC", ch) != ch
+           and unicodedata.normalize("NFKC", ch).isascii()
+           for ch in value):
+        return False
     # Cheap prefilter: full secret scan per hot-path key is
     # catastrophic (20k ops regression). Only secret-shaped
-    # candidates (known prefix or long opaque token) are scanned.
+    # candidates (known prefix or long opaque token) are scanned;
+    # the split spelling (``s.k-<token>``) judges in the same
+    # branch, it evaded the exact scan into the keyspace.
     if len(value) >= 32 or any(h in value for h in _SECRET_HINTS):
-        return not contains_secret(value)
+        return not contains_secret(value) and not _split_secret(value)
     return True
 
 
@@ -110,11 +131,14 @@ def cache_timestamp_or_none(value: Any) -> Optional[float]:
     """Finite non-negative epoch seconds or None."""
     if type(value) not in (int, float):
         return None
-    parsed = float(value)
-    if not math.isfinite(parsed) or parsed < 0 \
-            or parsed > MAX_CACHE_TIMESTAMP:
+    # redis-check-b: giant int crashed float(); judge range
+    # before converting, -0.0 normalises to positive zero.
+    if value < 0 or value > MAX_CACHE_TIMESTAMP:
         return None
-    return parsed
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        return None
+    return parsed + 0.0
 
 
 def cache_tags_or_none(value: Any) -> Optional[List[str]]:
@@ -173,20 +197,45 @@ def redis_keys_or_empty(value: Any) -> List[Any]:
     """
     if type(value) not in (list, tuple, set, frozenset):
         return []
+    # redis-check-b: garbage bytes (NUL/secret/non-UTF8) rode
+    # into delete() unjudged, and the str/bytes spellings of one
+    # key counted/deleted twice. Bytes judge as their text;
+    # first spelling wins, one entry per key.
     out = []
+    seen = set()
     for key in value:
         if len(out) >= MAX_BATCH_KEYS:
             break
-        if type(key) is bytes and len(key) <= MAX_CACHE_KEY_LEN + 256:
-            out.append(key)
-        elif type(key) is str and _text_ok(key, MAX_CACHE_KEY_LEN + 256):
-            out.append(key)
+        if type(key) is bytes:
+            if len(key) > MAX_CACHE_KEY_LEN + 256:
+                continue
+            try:
+                text = key.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+        elif type(key) is str:
+            text = key
+        else:
+            continue
+        if not _text_ok(text, MAX_CACHE_KEY_LEN + 256) \
+                or text in seen:
+            continue
+        seen.add(text)
+        out.append(key)
     return out
 
 
 def cache_prefix_or_raise(value: Any) -> str:
-    """Exact bounded redis prefix; secret/bidi prefixes never ride."""
-    if not _text_ok(value, 256):
+    """Exact bounded redis prefix; secret/bidi prefixes never ride.
+
+    redis-check-b: an empty prefix made clear()/stats span the
+    whole keyspace (every tenant deleted/counted), and a
+    boundaryless prefix (``app``) spanned ``apple:``/``app2:``.
+    A prefix is a namespace: non-empty, ending in a separator
+    (``jarvis:cache:``/``p:``/``cache-``; glob chars stay literal
+    via redis_glob_literal, ``jarvis:*`` keeps).
+    """
+    if not _text_ok(value, 256) or value[-1].isalnum():
         raise ValueError("redis cache prefix must be bounded text")
     return value
 
@@ -210,6 +259,13 @@ def redis_url_or_none(value: Any) -> Optional[str]:
     if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
            for ch in value):
         return None
+    # redis-check-b: query/fragment rode to from_url (a query
+    # password/socket_timeout overrides the judged config), the
+    # db path was any text (``/abc``/``/-1``/``/0/extra``), and
+    # underscore/trailing-dot/hex/encoded/uppercase hosts were
+    # second spellings of one server. Canonical shapes only.
+    if "?" in value or "#" in value:
+        return None
     from urllib.parse import urlsplit
 
     try:
@@ -217,14 +273,49 @@ def redis_url_or_none(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
+    if not value.startswith(parts.scheme + "://"):
+        return None
     if parts.scheme in ("redis", "rediss"):
-        if not parts.hostname:
+        host = parts.hostname
+        # urlsplit lowercases hostname: judge the raw netloc
+        # host spelling, uppercase is a second spelling.
+        raw_host = parts.netloc.rsplit("@", 1)[-1]
+        raw_host = raw_host[1:].split("]", 1)[0] \
+            if raw_host.startswith("[") \
+            else raw_host.rsplit(":", 1)[0]
+        if not host or raw_host != host or "%" in host:
             return None
         if port is not None and not (0 < port <= 65535):
             return None
-        return value
+        if parts.path not in ("", "/"):
+            db = parts.path[1:]
+            if not db.isascii() or not db.isdigit() \
+                    or (len(db) > 1 and db.startswith("0")) \
+                    or int(db) > 1023:
+                return None
+        import ipaddress
+
+        try:
+            ipaddress.ip_address(host)
+            return value
+        except ValueError:
+            pass
+        # Numeric/hex single labels and dotted-numeric forms are
+        # inet_aton spellings of an IP, never a DNS name.
+        if all(ch in "0123456789." for ch in host) \
+                or host.startswith("0x"):
+            return None
+        from .admin_value import egress_hostname_shape_ok
+
+        return value if egress_hostname_shape_ok(host) else None
     if parts.scheme == "unix":
-        return value if parts.path and parts.path != "/" else None
+        path = parts.path
+        if parts.netloc or not path.startswith("/") or path == "/" \
+                or path.endswith("/") or "%" in path \
+                or "//" in path \
+                or any(seg in (".", "..") for seg in path.split("/")):
+            return None
+        return value
     return None
 
 

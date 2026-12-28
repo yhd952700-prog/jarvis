@@ -469,9 +469,14 @@ class RedisCacheTier:
         self.prefix = cache_prefix_or_raise(prefix)
         if url is not None and redis_url_or_none(url) is None:
             raise ValueError("redis url must be a redis url")
-        if type(connect_timeout) not in (int, float) \
-                or not (0 < float(connect_timeout) <= 60):
+        # redis-check-b: giant int crashed float() before the
+        # range check; judged_ttl judges range first (ttl sole
+        # authority), exact numeric type keeps "1" refused.
+        judged_timeout = judged_ttl(connect_timeout, high=60.0) \
+            if type(connect_timeout) in (int, float) else None
+        if not judged_timeout:
             raise ValueError("connect_timeout must be finite seconds")
+        connect_timeout = judged_timeout
         self.stats = CacheStats()
         self._url = url
         self._connect_timeout = connect_timeout
