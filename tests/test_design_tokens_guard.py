@@ -76,6 +76,18 @@ def _css():
     assert dark, "dark token override block missing"
     root = root + "\n" + dark.group(0)
     body = body[:dark.start()] + body[dark.end():]
+    # ci36: prefers-contrast token redefinition (beauty6-b131 item034
+    # 高对比: --line deepened under more-contrast) is token-area, not
+    # component CSS. Exempt only a media block whose every inner rule
+    # is :root/dark custom-property definitions; a component rule or
+    # literal declaration inside it does not match and still fails.
+    contrast = re.search(
+        r"@media\(prefers-contrast:more\)\{"
+        r"((?:(?::root|html\[data-theme=\"dark\"\])"
+        r"\{(?:--[a-z0-9-]+:[^};]+;?)+\})+)\}", body)
+    if contrast:
+        root = root + "\n" + contrast.group(0)
+        body = body[:contrast.start()] + body[contrast.end():]
     body = re.sub(r"html\{color-scheme:[a-z]+\}", "", body)
     # Strip comments from the component area.
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)

@@ -25,9 +25,17 @@ def test_master186_sections_and_no_fake_done():
                  "逻辑58·安全兜底10", "逻辑58·极端18", "功能43·管事干活盯着变强17",
                  "功能43·连接外面16", "功能43·协作10", "底子15"):
         assert head in text, head
-    # b71: Hughes nodded, beauty 001-006 sitewide; later beauty
-    # batches checked off 10 more (17 at ci34 rebase head).
-    assert text.count("- [x]") == 17
+    # b71: Hughes nodded, beauty 001-006 sitewide; beauty batches
+    # b122-b140 checked off more with per-item evidence notes in the
+    # doc (23 at public f92530221 / CI 52339419429, 28 at ci36 head).
+    # Exact checked set, not just a count: checking a new item must
+    # update this list in the same batch (配套同轮), and unchecking
+    # or swapping an item fails here instead of passing on count.
+    checked = [int(n) for n in
+               re.findall(r"^- \[x\] (\d{3}) ", text, re.M)]
+    assert checked == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16,
+                       18, 19, 20, 22, 24, 27, 28, 31, 33, 34, 35, 36,
+                       47, 52], checked
     assert "- [~]" not in text
     assert "b71" in text
 
