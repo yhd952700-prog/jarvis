@@ -81,6 +81,12 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
     rel = _normalise(judged_rel)
     if not rel or rel == ".":
         return False
+    # Windows alias spellings name the same file: trailing
+    # dot/space and ADS colon must not bypass protection.
+    rel = "/".join(
+        part.split(":", 1)[0].rstrip(". ") if part not in (".", "..")
+        else part
+        for part in rel.split("/"))
     parts = _resolve_dotdot(rel.split("/"))
     if parts is None:
         return True  # escapes the root: protected

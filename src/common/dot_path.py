@@ -69,24 +69,28 @@ def resolve_dot_path(
     current = document
     for segment in segments:
         if isinstance(current, dict):
-            # Plain shallow copy via unbound dict access: subclass
-            # hooks never run, defaultdict missing stays unwritten.
-            current = {
-                key: dict.__getitem__(current, key)
-                for key in dict.keys(current)
-            }
+            # Unbound access: subclass hooks never run, defaultdict
+            # missing stays unwritten, and a huge mapping is never
+            # copied whole for one lookup.  jsonpointer still
+            # judges the step, on a plain single-key mapping.
+            if not dict.__contains__(current, segment):
+                return MISSING
+            plain = {segment: dict.__getitem__(current, segment)}
         elif exact_bool(allow_sequence) and isinstance(current, (list, tuple)):
-            if type(current) is not tuple:
-                current = [
-                    list.__getitem__(current, i)
-                    for i in range(list.__len__(current))
-                ]
+            kind = list if isinstance(current, list) else tuple
+            length = kind.__len__(current)
+            if segment.isascii() and segment.isdigit() \
+                    and len(segment) <= 9 and int(segment) < length:
+                idx = int(segment)
+                plain = [None] * idx + [kind.__getitem__(current, idx)]
+            else:
+                plain = []  # jsonpointer judges garbage/"-" index
         else:
             # str/bytes/scalar/None 不遍历（裸 jsonpointer 会把
             # bytes 当序列回 int，出口在此 fail-closed 拦下）。
             return MISSING
         try:
-            current = resolve_pointer(current, "/" + escape(segment))
+            current = resolve_pointer(plain, "/" + escape(segment))
         except JsonPointerException:
             return MISSING
         if isinstance(current, EndOfList):

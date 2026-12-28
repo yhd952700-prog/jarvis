@@ -22,7 +22,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
-from .path_value import exact_bool, path_text_or_none
+from .path_value import alias_component_or_none, exact_bool, path_text_or_none
 from .session_value import secret_shaped_text
 
 __all__ = [
@@ -49,8 +49,6 @@ _ENCODINGS = frozenset({"utf-8", "utf8", "ascii", "utf-8-sig"})
 _ORPHAN_TAIL = re.compile(r"\.[A-Za-z0-9_]{8}\.tmp\Z")
 _MAX_JSON_CHARS = 32 * 1024 * 1024
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
-_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL"} | {
-    f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
 
 
 def _invisible(text: str) -> bool:
@@ -80,12 +78,9 @@ def atomic_path_or_none(value: Any) -> Optional[Path]:
     path = Path(text)
     if path.name in ("", ".", ".."):
         return None
-    # Windows aliases one file under several spellings (trailing
-    # dot/space, ADS colon) and reserves device stems; a store
-    # written under an alias reads back as a different file.
-    if path.name.endswith((".", " ")) or ":" in path.name:
-        return None
-    if path.name.split(".", 1)[0].upper() in _RESERVED_STEMS:
+    # Windows alias/reserved component judgement delegates to
+    # path_value (sole authority, path-check-b).
+    if alias_component_or_none(path.name) is None:
         return None
     try:
         if len(path.name.encode("utf-8")) > _MAX_COMPONENT_BYTES:

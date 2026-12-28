@@ -13,15 +13,22 @@ riding. Garbage now fails closed: only exact bounded text
 crosses, store filenames stay under their root, garbage
 glob judgement reads protected, nothing echoes.
 path_guard/redirect_guard (guard-check) surfaces not redone.
+
+path-check-b: Windows alias/reserved store names, empty quote
+segments (protocol-relative ``//host``), glob alias bypass and
+dot-path hook/unbounded-copy shapes judged here too.
 """
 from __future__ import annotations
 
 import glob as _glob
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
 __all__ = [
+    "alias_component_or_none",
+    "component_or_none",
     "env_name_or_none",
     "exact_bool",
     "glob_pattern_or_none",
@@ -39,6 +46,49 @@ _MAX_QUOTE_CHARS = 8192
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _DRIVE = re.compile(r"[A-Za-z]:")
 _MAX_INT_BITS = 256
+_MAX_COMPONENT_BYTES = 255
+_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL"} | {
+    f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+_ILLEGAL_COMPONENT = frozenset('<>:"|?*')
+
+
+def _invisible(text: str) -> bool:
+    """Invisible format chars split one visual name into shadows."""
+    for ch in text:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        code = ord(ch)
+        if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xE0000 <= code <= 0xE007F:
+            return True
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
+def component_or_none(value: Any) -> Optional[str]:
+    """One exact path component; Windows alias/reserved None.
+
+    Windows aliases one file under several spellings (trailing
+    dot/space, ADS colon) and reserves device stems; a store
+    written under an alias reads back as a different file.
+    Secret-shaped/invisible names never name a store file.
+    """
+    from .session_value import secret_shaped_text
+
+    text = _exact_text(value, _MAX_FILENAME_CHARS)
+    if text is None or not text or text in (".", "..") \
+            or "/" in text or "\\" in text \
+            or text.endswith((".", " ")) or text.startswith(" ") \
+            or _ILLEGAL_COMPONENT.intersection(text) \
+            or _invisible(text) or secret_shaped_text(text):
+        return None
+    if text.split(".", 1)[0].upper() in _RESERVED_STEMS:
+        return None
+    if len(text.encode("utf-8")) > _MAX_COMPONENT_BYTES:
+        return None
+    return text
 
 
 def _exact_text(value: Any, limit: int) -> Optional[str]:
@@ -56,6 +106,18 @@ def exact_bool(value: Any) -> bool:
     return value is True
 
 
+def alias_component_or_none(value: Any) -> Optional[str]:
+    """Existing-file component; Windows alias/reserved None only."""
+    text = _exact_text(value, _MAX_FILENAME_CHARS)
+    if text is None or not text or text in (".", "..") \
+            or "/" in text or "\\" in text \
+            or text.endswith((".", " ")) or ":" in text:
+        return None
+    if text.split(".", 1)[0].upper() in _RESERVED_STEMS:
+        return None
+    return text
+
+
 def store_filename_or_none(value: Any) -> Optional[str]:
     """Relative store filename that cannot escape its root.
 
@@ -67,7 +129,8 @@ def store_filename_or_none(value: Any) -> Optional[str]:
     if text is None or not text.strip() or "\\" in text \
             or text.startswith("/") or _DRIVE.match(text):
         return None
-    if any(part in ("", ".", "..") for part in text.split("/")):
+    if any(component_or_none(part) is None
+           for part in text.split("/")):
         return None
     return text
 
@@ -113,9 +176,16 @@ def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
     name is escaped here (sole authority); garbage reads None and the
     caller skips cleanup fail-closed.
     """
+    from .session_value import secret_shaped_text
+
     literal = _exact_text(name, _MAX_FILENAME_CHARS)
+    if literal is not None and (not literal or literal in (".", "..")
+                                or secret_shaped_text(literal)
+                                or _invisible(literal)):
+        literal = None
     suffix = _exact_text(tail, _MAX_PATTERN_CHARS)
-    if not literal or suffix is None or "/" in literal or "\\" in literal:
+    if literal is None or suffix is None or "/" in suffix \
+            or "\\" in suffix or _invisible(suffix):
         return None
     return _glob.escape(literal) + suffix
 
@@ -126,4 +196,7 @@ def quote_value_or_none(value: Any) -> Optional[str]:
         if value.bit_length() > _MAX_INT_BITS:
             return None
         return str(value)
-    return _exact_text(value, _MAX_QUOTE_CHARS)
+    text = _exact_text(value, _MAX_QUOTE_CHARS)
+    if not text or _invisible(text):
+        return None
+    return text

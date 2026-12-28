@@ -41,3 +41,43 @@ Residual: stock bad rows not rewritten/deleted (Hughes
 approved deletion needs backup+list+CI-green round).
 Unverified: CI terminal, full conftest, resident old tree,
 Windows, real accounts.
+
+## path-check-b 2026-12-27
+
+Residual exact/secret/unbounded shapes; first batch not redone.
+Probe only temp dirs; guard tests/test_path_check_b_20261227.py
+red 5 -> green 5. Judgement sole authority path_value
+(secret-shaped delegates session_value).
+
+1. Store filename accepted Windows reserved stems (CON/NUL/
+   COM1/LPT9), ADS colon, trailing dot/space aliases, illegal
+   `<>:"|?*`, >255-byte components, secret-shaped and
+   invisible/bidi names. Now every segment judged by new
+   `component_or_none`; atomic_path delegates the alias half
+   (`alias_component_or_none`, duplicate stems deleted from
+   atomic_value) so existing POSIX files with glob chars stay
+   reachable for cleanup.
+2. quote_path_segments preserved empty segments: `//evil.com/x`
+   protocol-relative host injection, `a//b`, leading/trailing
+   slash. Now empty segment refused; quote empty/invisible
+   refused (secret-shaped stays: bot-token API paths).
+3. Glob protection bypassed by Windows alias spellings
+   `data/state.db.` and `cert.pem:ads`. Relpath parts now
+   alias-normalised before matching.
+4. literal_glob accepted `.`/`..`/secret names and a
+   traversing tail (`../../*`). Now refused; `key*` literal
+   cleanup contract preserved.
+5. dot_path tuple-subclass hooks crashed, and every dict step
+   copied the whole mapping (200k keys). Now unbound access
+   with a plain single-key/index mapping for jsonpointer;
+   no whole-container copy.
+
+Validation: guard 5 passed; narrow regression guard+path+
+glob+atomic a/b/c+dot-path equivalence 96 passed / 1 red
+(empty literal, fixed in-batch, rerun green) plus quote-sweep/
+wcmatch 2 red = stash baseline same red (--noconftest, high
+load, terminal CI authoritative); ruff F,E9 clean.
+Residual: stock bad rows not rewritten/deleted (Hughes
+approved deletion needs backup+list+CI-green round).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, real accounts.

@@ -31,4 +31,9 @@ def quote_path_segments(value) -> str:
     text = quote_value_or_none(value)
     if text is None:
         raise ValueError("invalid URL path")
-    return "/".join(quote_segment(part) for part in text.split("/"))
+    parts = text.split("/")
+    if any(not part for part in parts):
+        # Empty segment: leading "//" is protocol-relative (host
+        # injection), trailing/double slash changes the route.
+        raise ValueError("invalid URL path")
+    return "/".join(quote_segment(part) for part in parts)
