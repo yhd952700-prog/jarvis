@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from itertools import islice
 from typing import Any, Dict, List, Mapping, Optional, Set
 
 from src.common.principal_names import shadow_fold_text
@@ -104,7 +105,7 @@ def _homoglyph_shadow(text: str) -> bool:
         and shadow_fold_text(text) != demarked
 
 
-def _shadow_identity(text: str, *, namespace: bool = True) -> bool:
+def _shadow_identity(text: str) -> bool:
     """Colon/encoded/leading-mark/namespace-separator shadow.
 
     ``alice:ads`` (ADS stream), ``alice%3aads`` (encoded
@@ -132,22 +133,9 @@ def _shadow_identity(text: str, *, namespace: bool = True) -> bool:
         decoded = chr(int(pair, 16))
         if decoded.isalnum() or decoded in "_-.":
             return True
-    if not namespace:
-        return False
-    from src.common.principal_names import (
-        RESERVED_PRINCIPAL_NAMESPACES)
-
-    folded = shadow_fold_text(text)
-    for prefix in RESERVED_PRINCIPAL_NAMESPACES:
-        stem = prefix[:-1]
-        for sep in (".", ";"):
-            if folded.startswith(stem + sep) \
-                    and len(folded) > len(stem) + 1:
-                return True
-        if folded.startswith(stem + "@"):
-            rest = folded[len(stem) + 1:]
-            if rest and "." not in rest:
-                return True
+    # Separator-namespace judgement (agent.alice etc.) lives
+    # in principal_names.reserved_principal_identity, the one
+    # authority (grant-check-k); callers judge it beside this.
     return False
 
 
@@ -326,9 +314,10 @@ def grants_or_empty(grants: Any,
     # fabricated a granted row (grant-check-h 20261228).
     out = {}
     if type(categories) is dict:
-        for cat, acts in categories.items():
+        for cat, acts in islice(categories.items(), 1000):
             if type(cat) is str and type(acts) in (list, tuple):
-                out[cat] = {act: "denied" for act in acts
+                out[cat] = {act: "denied"
+                            for act in islice(iter(acts), 1000)
                             if type(act) is str}
     if type(grants) is not dict:
         return out
@@ -339,11 +328,26 @@ def grants_or_empty(grants: Any,
     # canonical grant denies.
     seen = set()
     denied = set()
+    # Cheap fold pre-filter before the expensive operation
+    # judgement (grant-check-k: a tampered 50k-category
+    # stored grants map was secret-scanned whole on every
+    # read); unknown categories/actions skip cheap, known
+    # spellings still get the full judgement, so a shadow
+    # spelling of a known category still refuses there.
     for cat, acts in grants.items():
+        if type(cat) is not str or len(cat) > MAX_OPERATION_CHARS * 4 \
+                or shadow_fold_text(cat.strip()) not in out \
+                or type(acts) is not dict:
+            continue
         judged_cat = operation_or_none(cat)
-        if judged_cat not in out or type(acts) is not dict:
+        if judged_cat not in out:
             continue
         for act, state in acts.items():
+            if type(act) is not str \
+                    or len(act) > MAX_OPERATION_CHARS * 4 \
+                    or shadow_fold_text(act.strip()) \
+                    not in out[judged_cat]:
+                continue
             judged_act = operation_or_none(act)
             if judged_act not in out[judged_cat]:
                 continue
@@ -379,25 +383,44 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
     out: Dict[str, str] = {}
     if type(rules) is not dict:
         return out
-    judged_reserved = {operation_or_none(item) for item in reserved} \
+    judged_reserved = {operation_or_none(item)
+                       for item in islice(iter(reserved), 1000)} \
         if type(reserved) in (list, tuple, set, frozenset) else set()
-    judged_sensitive = {operation_or_none(item) for item in sensitive} \
+    judged_sensitive = {operation_or_none(item)
+                        for item in islice(iter(sensitive), 1000)} \
         if type(sensitive) in (list, tuple, set, frozenset) else set()
     judged_aliases = {}
     if type(aliases) is dict:
-        for key, target in aliases.items():
+        for key, target in islice(aliases.items(), 1000):
             judged_key = operation_or_none(key)
             judged_target = operation_or_none(target)
             if judged_key and judged_target:
                 judged_aliases[judged_key] = judged_target
+    # Bounded expensive judgement, protective rules first
+    # (grant-check-k: a tampered 50k-entry stored rules map
+    # was secret-scanned whole, ~10s, on every read; the
+    # write face caps rules at 256).  Decision folding is
+    # cheap, so deny/ask entries are collected wherever
+    # they sit -- filler auto rows cannot mask a deny --
+    # and only bounded rows get the full operation scan.
+    # Excess auto rows drop (fail-closed), excess
+    # protective rows beyond the cap drop too.
+    protective = []
+    permissive = []
     for op, decision in rules.items():
+        if type(decision) is not str or len(decision) > 64:
+            continue
+        folded = shadow_fold_text(decision.strip())
+        if folded in ("deny", "ask"):
+            if len(protective) < 4096:
+                protective.append((op, decision, folded))
+        elif folded == "auto" and len(permissive) < 256:
+            permissive.append((op, decision, folded))
+    for op, decision, judged in protective + permissive:
         nop = operation_or_none(op)
-        if nop is None or type(decision) is not str:
+        if nop is None:
             continue
         nop = judged_aliases.get(nop, nop)
-        judged = shadow_fold_text(decision.strip())
-        if judged not in _DECISION_STRICTNESS:
-            continue
         # A shadow spelling must not permissively auto; the
         # protective deny/ask spellings still fold (i2).
         if judged == "auto" \
@@ -414,9 +437,16 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
 
 
 def stricter_decision(first: str, second: str) -> str:
-    """The stricter of two approval decisions (deny > ask > auto)."""
-    if _DECISION_STRICTNESS.get(second, -1) > _DECISION_STRICTNESS.get(
-            first, -1):
+    """The stricter of two approval decisions (deny > ask > auto).
+
+    A garbage decision is never the permissive side
+    (grant-check-k: stricter("garbage", "auto") read auto);
+    unknown fails closed to deny.
+    """
+    if first not in _DECISION_STRICTNESS \
+            or second not in _DECISION_STRICTNESS:
+        return "deny"
+    if _DECISION_STRICTNESS[second] > _DECISION_STRICTNESS[first]:
         return second
     return first
 
@@ -431,7 +461,7 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
         out = set()
         # Bounded scan: an unbounded id collection was scanned
         # whole before any cap (permission-check-e).
-        for item in list(value)[:10000]:
+        for item in islice(iter(value), 10000):
             judged = id_or_none(item)
             if judged:
                 out.add(judged)
@@ -448,7 +478,7 @@ def claim_ids_or_empty(value: Any) -> List[str]:
     if type(value) in (list, tuple):
         out: List[str] = []
         seen = set()
-        for item in list(value)[:10000]:
+        for item in islice(iter(value), 10000):
             judged = id_or_none(item)
             if judged and judged not in seen:
                 seen.add(judged)
@@ -487,9 +517,18 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     # reserved scan missed pay_invoice (permission-check-e).
     folded = unicodedata.normalize("NFKC", judged)
     if _homoglyph_shadow(folded) or _invisible(folded) \
-            or _shadow_identity(folded, namespace=False) \
+            or _shadow_identity(folded) \
             or _secret_shaped(folded) \
             or _alias_identity(folded, slash=True):
+        return None
+    # A device stem in ANY segment is the alias identity
+    # (grant-check-k: ``CON/search`` / ``alice/CON`` rode
+    # beside the bare tool; id face already refused them).
+    from src.common.path_value import _RESERVED_STEMS
+
+    segments = folded.replace("\\", "/").split("/")
+    if any(seg.split(".", 1)[0].upper() in _RESERVED_STEMS
+           for seg in segments):
         return None
     return folded
 
@@ -523,16 +562,21 @@ def declared_operation_texts(value: Any) -> List[str]:
     # all read no declaration).  Scan bounded but wide
     # enough that filler cannot mask the declaration, and
     # never copy a huge container whole to cap it.
-    from itertools import islice
-
     def _walk(item: Any, depth: int) -> None:
         if len(out) >= 256 or depth > 8:
             return
         if type(item) is str:
             _add(item)
-        elif type(item) is bytes:
-            if len(item) <= MAX_OPERATION_CHARS * 4:
-                _add(item.decode("utf-8", "ignore"))
+        elif type(item) in (bytes, bytearray, memoryview):
+            # bytearray/memoryview declarations masked a
+            # reserved operation the same way bytes did
+            # (grant-check-k); bounded by byte count.
+            size = item.nbytes if type(item) is memoryview \
+                else len(item)
+            raw = bytes(item) if size <= MAX_OPERATION_CHARS * 4 \
+                else b""
+            if raw:
+                _add(raw.decode("utf-8", "ignore"))
         elif type(item) in (list, tuple, set, frozenset):
             for sub in islice(iter(item), 256):
                 _walk(sub, depth + 1)
@@ -560,7 +604,10 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     crashed check_tool outright. Reasons are bounded judged
     text, never repr. Non-dict reads None (gate denies).
     """
-    if type(value) is not dict:
+    if type(value) is not dict or len(value) > 10000:
+        # Unbounded stored evaluation was shadow-folded whole
+        # on every gate check (grant-check-k); oversize reads
+        # None and the gate denies, never fail-open.
         return None
     # A shadow duplicate flag beside the exact one is a
     # second unjudged claim (grant-check-j: ``allowed: true``

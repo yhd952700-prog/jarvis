@@ -158,8 +158,27 @@ def reserved_principal_identity(text: str) -> bool:
         return True
     squashed = raw.translate(
         {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
-    return squashed in RESERVED_PRINCIPAL_IDENTITIES \
-        or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES)
+    if squashed in RESERVED_PRINCIPAL_IDENTITIES \
+            or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES):
+        return True
+    # Separator namespace spellings are the same second
+    # identity (grant-check-k 20261228: ``agent.alice`` /
+    # ``agent;alice`` / ``agent@alice`` rode grant identity
+    # beside ``alice`` while permission/owner already
+    # refused them; judgement lives here, the one authority,
+    # not in each face).  Dashed/underscored ids and
+    # email-shaped ``agent@alice.example`` keep.
+    for prefix in RESERVED_PRINCIPAL_NAMESPACES:
+        stem = prefix[:-1]
+        for sep in (".", ";"):
+            if squashed.startswith(stem + sep) \
+                    and len(squashed) > len(stem) + 1:
+                return True
+        if squashed.startswith(stem + "@"):
+            rest = squashed[len(stem) + 1:]
+            if rest and "." not in rest:
+                return True
+    return False
 
 
 def normalize_principal(principal: object) -> str:

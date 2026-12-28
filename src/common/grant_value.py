@@ -219,6 +219,13 @@ def _encoded_shadow(text: str) -> bool:
     if any(ch in ":/\\" or ord(ch) < 0x20 or ord(ch) == 0x7f
            for ch in encoded):
         return True
+    # Percent-encoded word characters are a second spelling
+    # of the same token (grant-check-k: ``pay%5finvoice``
+    # beside ``pay_invoice``, ``alice%2ealice``; permission
+    # identity already refused them).  A bare percent in
+    # prose (no hex pair) keeps.
+    if any(ch.isalnum() or ch in "_-." for ch in encoded):
+        return True
     decoded = text
     for _ in range(3):
         nxt = unquote(decoded)
@@ -310,6 +317,12 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # (consent-check-h 20261228; approval/budget/voice/member
     # faces already refuse them).  Version dots (``1.0``), model
     # colons (``llama3:8b``) and spaced purposes keep.
+    # ADS stream suffix on any head is the bare identity on
+    # Windows, never a second grant (grant-check-k:
+    # ``alice:ads`` / ``alice:$DATA``; owner/permission
+    # already refused them).
+    if squashed.endswith((":ads", ":$data")):
+        return None
     if homoglyph or _reserved_identity(canonical) \
             or _invisible(canonical) or _shadow_glyph(canonical) \
             or _leading_mark(canonical) or _colon_shadow(canonical) \
