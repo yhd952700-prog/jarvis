@@ -27,6 +27,13 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.common.artifact_value import (
+    artifact_status_or_unknown,
+    exact_int_or_none,
+    judged_cleanup_result,
+    judged_latest_indices,
+    judged_usage_result,
+)
 from src.common.deliverable_value import (
     failed_task_names_or_empty,
     journal_event_fact,
@@ -150,9 +157,9 @@ _STATUS_LABELS = {
 
 
 def status_label(status: str) -> str:
-    if not isinstance(status, str):
-        return _STATUS_LABELS["unverifiable"]
-    return _STATUS_LABELS.get(status, status)
+    # Judged (artifact-check): unknown/container status previously
+    # echoed verbatim (secret/unbounded) into CLI presentation.
+    return _STATUS_LABELS[artifact_status_or_unknown(status)]
 
 
 # --------------------------------------------------------------------------- #
@@ -211,12 +218,39 @@ class _Encoder:
         return None if value is None else self._ranks[value]
 
 
+def _judged_records(records: Any) -> List[ArtifactRecord]:
+    # Judged (artifact-check): bare-string/garbage records
+    # iterated as records and crashed/echoed; exact records only.
+    if type(records) not in (list, tuple) or len(records) > 1000000:
+        raise ArtifactReportError("artifact records shape invalid")
+    for record in records:
+        if type(record) is not ArtifactRecord:
+            raise ArtifactReportError("artifact records shape invalid")
+        for value in (record.artifact_id, record.workspace,
+                      record.path, record.abs_path,
+                      record.recorded_at):
+            if type(value) is not str or len(value) > 10000:
+                raise ArtifactReportError(
+                    "artifact records shape invalid")
+        if exact_int_or_none(record.version) is None:
+            raise ArtifactReportError("artifact records shape invalid")
+        for value in (record.content_sha256, record.execution_id,
+                      record.goal_id, record.task_id,
+                      record.task_name):
+            if value is not None and (
+                    type(value) is not str or len(value) > 10000):
+                raise ArtifactReportError(
+                    "artifact records shape invalid")
+    return list(records)
+
+
 def latest_per_path(records: Sequence[ArtifactRecord]) -> List[ArtifactRecord]:
     """每个 ``(workspace, path)`` 只保留 ``version`` 最大的一行。
 
     判定唯一权威是 TS 核心 ``sidecar/src/artifact-report.ts``；
     本函数只编码事实与适配结果，核心不可用上抛（fail-closed）。
     """
+    records = _judged_records(records)
     ws = _Encoder([record.workspace for record in records])
     paths = _Encoder([record.path for record in records])
     result = _call(
@@ -232,24 +266,39 @@ def latest_per_path(records: Sequence[ArtifactRecord]) -> List[ArtifactRecord]:
             ]
         },
     )
-    return [records[int(index)] for index in result["indices"]]
+    # Judged refill: index -1 previously wrapped to another
+    # artifact, 999 crashed, duplicates/bool/str were trusted.
+    indices = judged_latest_indices(result, len(records))
+    if indices is None:
+        raise ArtifactReportError("artifact report verdict invalid")
+    return [records[index] for index in indices]
 
 
 # ---------------------------------------------------------------------------
 # 状态 / 占用
 # ---------------------------------------------------------------------------
 def state_for(index: ArtifactIndex, record: ArtifactRecord) -> FileState:
+    _judged_records([record])
     verification = index.verify(record.artifact_id)
+    # Judged: exists="false"/container status previously read
+    # truthy and rode into presentation.
+    status = artifact_status_or_unknown(
+        getattr(verification, "status", None))
+    exists = getattr(verification, "exists", None)
+    if type(exists) is not bool or (
+            status in ("present_unchanged", "present_changed")
+            and not exists) or (status == "missing" and exists):
+        raise ArtifactReportError("artifact verification invalid")
     size: Optional[int] = None
-    if verification.exists:
+    if exists:
         try:
             size = os.path.getsize(record.abs_path)
         except OSError:
             size = None
     return FileState(
         record=record,
-        status=verification.status,
-        exists=verification.exists,
+        status=status,
+        exists=exists,
         size=size,
     )
 
@@ -257,7 +306,8 @@ def state_for(index: ArtifactIndex, record: ArtifactRecord) -> FileState:
 def states_for_records(
     index: ArtifactIndex, records: Sequence[ArtifactRecord]
 ) -> List[FileState]:
-    return [state_for(index, record) for record in records]
+    return [state_for(index, record)
+            for record in _judged_records(records)]
 
 
 def usage(
@@ -269,6 +319,8 @@ def usage(
     ``index_records`` 是索引里的观测行数，用来提醒「历史版本堆积」。
     聚合判定唯一权威是 TS 核心；本函数只读索引/文件系统事实与适配。
     """
+    if type(top) is not int or abs(top) > 10 ** 6:
+        raise ArtifactReportError("artifact usage top invalid")
     ws = _normalize_workspace(workspace)
     records = _all_records(index, workspace=ws)
     latest = latest_per_path(records)
@@ -302,23 +354,37 @@ def usage(
     directory_names = {
         dir_enc.id(name): name for name in set(directories)
     }
+    # Judged refill reconciled with staged facts: negative/
+    # container totals and dir/largest -1 previously rode or
+    # crashed instead of failing closed neutrally.
+    judged = judged_usage_result(
+        result, index_records=len(records),
+        latest_count=len(states), dir_count=len(directory_names),
+        exists_count=sum(1 for state in states if state.exists),
+        exists_bytes=sum(state.size or 0 for state in states
+                         if state.exists),
+        top=top)
+    if judged is None or any(
+            not states[position].exists
+            for position in judged["largest_indices"]):
+        raise ArtifactReportError("artifact report verdict invalid")
     return UsageSummary(
         workspace=ws,
-        total_files=int(result["total_files"]),
-        total_bytes=int(result["total_bytes"]),
-        index_records=int(result["index_records"]),
-        missing_records=int(result["missing_records"]),
+        total_files=judged["total_files"],
+        total_bytes=judged["total_bytes"],
+        index_records=judged["index_records"],
+        missing_records=judged["missing_records"],
         directories=tuple(
             UsageEntry(
-                directory_names[int(entry["dir"])],
-                int(entry["files"]),
-                int(entry["bytes"]),
+                directory_names[entry["dir"]],
+                entry["files"],
+                entry["bytes"],
             )
-            for entry in result["directories"]
+            for entry in judged["directories"]
         ),
         largest=tuple(
-            states[int(position)]
-            for position in result["largest_indices"]
+            states[position]
+            for position in judged["largest_indices"]
         ),
     )
 
@@ -371,6 +437,8 @@ def cleanup_suggestions(
     本函数只读索引/文件系统/journal 事实、编码进 IPC 并组装文案，
     核心不可用上抛（fail-closed），绝不编造建议清单。
     """
+    if type(min_versions) is not int or abs(min_versions) > 10 ** 6:
+        raise ArtifactReportError("artifact cleanup threshold invalid")
     ws = _normalize_workspace(workspace)
     records = _all_records(index, workspace=ws)
     latest = latest_per_path(records)
@@ -439,11 +507,18 @@ def cleanup_suggestions(
     state_by_record = {
         record_index[state.record.artifact_id]: state for state in states
     }
+    # Judged refill: garbage kind echoed, outcome garbage read
+    # cancelled, indices/counts/status/size were trusted.
+    judged = judged_cleanup_result(
+        result, record_count=len(records),
+        latest_indices=set(state_by_record))
+    if judged is None:
+        raise ArtifactReportError("artifact report verdict invalid")
     suggestions: List[CleanupSuggestion] = []
-    for item in result["suggestions"]:
-        kind = str(item["kind"])
-        indices = [int(position) for position in item["record_indices"]]
-        reclaimable = int(item["reclaimable_bytes"])
+    for item in judged:
+        kind = item["kind"]
+        indices = item["record_indices"]
+        reclaimable = item["reclaimable_bytes"]
         if kind == "failed_execution":
             kept = [state_by_record[position] for position in indices]
             outcome = str(item["outcome"])
@@ -467,13 +542,13 @@ def cleanup_suggestions(
                         "goal_id": kept[0].record.goal_id,
                         "outcome": outcome,
                         "failed_tasks": failed,
-                        "files": int(item["files"]),
+                        "files": item["files"],
                     },
                 )
             )
         elif kind == "version_pileup":
             path = records[indices[0]].path
-            versions = int(item["versions"])
+            versions = item["versions"]
             suggestions.append(
                 CleanupSuggestion(
                     kind=kind,
@@ -486,7 +561,7 @@ def cleanup_suggestions(
                     ),
                     evidence={
                         "versions": versions,
-                        "latest_version": int(item["latest_version"]),
+                        "latest_version": item["latest_version"],
                         "latest_status": item["latest_status"],
                         "latest_size": item["latest_size"],
                     },
@@ -494,7 +569,7 @@ def cleanup_suggestions(
             )
         elif kind == "duplicate_content":
             group = [state_by_record[position] for position in indices]
-            keep = state_by_record[int(item["keep_index"])]
+            keep = state_by_record[item["keep_index"]]
             suggestions.append(
                 CleanupSuggestion(
                     kind=kind,
@@ -507,7 +582,7 @@ def cleanup_suggestions(
                     ),
                     evidence={
                         "sha256": keep.record.content_sha256,
-                        "files": int(item["files"]),
+                        "files": item["files"],
                         "size_each": item["size_each"],
                         "keep": keep.path,
                     },
@@ -526,11 +601,11 @@ def cleanup_suggestions(
                         "（裁剪前请确认不是被移动到别处）"
                     ),
                     evidence={
-                        "records": int(item["records"]),
+                        "records": item["records"],
                         "statuses": list(item["statuses"]),
                     },
                 )
             )
         else:  # 核心只回四类；未知类 fail-closed 不编造文案
-            raise ArtifactReportError(f"未知清理建议类：{kind}")
+            raise ArtifactReportError("artifact report verdict invalid")
     return suggestions

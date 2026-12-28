@@ -32,6 +32,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any, Optional
 
+from src.common.artifact_value import judged_cli_verdict
 from src.common.cli_value import argv_or_raise
 from src.ai.workspace import resolve_in_workspace, workspace_root
 from src.common.byte_format import ByteFormatError, format_byte_size
@@ -50,7 +51,14 @@ from .report import (
 
 
 def _judge(**params: Any) -> dict[str, Any]:
-    return _contract.judge("cli", _contract.GLOBAL_SPACE, params)
+    # Judged refill (artifact-check): a tampered verdict
+    # previously dispatched lookup/handler to arbitrary
+    # methods and crashed/echoed on garbage shapes.
+    verdict = _contract.judge("cli", _contract.GLOBAL_SPACE, params)
+    judged = judged_cli_verdict(verdict, params)
+    if judged is None:
+        raise SidecarUnavailableError("artifacts_cli verdict invalid")
+    return judged
 
 
 # --------------------------------------------------------------------------- #
@@ -82,7 +90,7 @@ def _fmt_bytes(value: Optional[int]) -> str:
 
 
 def _emit_json(payload: dict[str, Any]) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 # --------------------------------------------------------------------------- #
@@ -560,6 +568,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if outcome_verdict.get("action") == "raise" \
                 and captured is not None:
             raise captured
+        if type(result) is not int:
+            raise SidecarUnavailableError(
+                "artifacts_cli handler result invalid")
         return result
     finally:
         index.close()
