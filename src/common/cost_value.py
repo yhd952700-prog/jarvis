@@ -48,7 +48,11 @@ def _unsafe_text(value: str) -> bool:
     from .session_value import secret_shaped_text
 
     return secret_shaped_text(value) or any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me")
+        or 0x20D0 <= ord(ch) <= 0x20F0
+        or ord(ch) == 0x034F
+        or 0xFE00 <= ord(ch) <= 0xFE0F
+        or 0xE0100 <= ord(ch) <= 0xE01EF
         for ch in value)
 
 
@@ -68,6 +72,11 @@ def cost_label_or_none(value: Any, cap: int,
     if label is None or (required and not label) \
             or _unsafe_text(label):
         return None
+    if label:
+        from .principal_names import shadow_fold_text
+        squashed = "".join(shadow_fold_text(label).split())
+        if squashed in ("null", "none", "undefined", "n/a"):
+            return None
     return label
 
 
@@ -130,7 +139,7 @@ def cost_period_or_none(value: Any) -> Optional[str]:
     """daily/weekly/monthly, case/space normalised."""
     if type(value) is not str or len(value) > 32:
         return None
-    period = unicodedata.normalize("NFC", value.strip().lower())
+    period = unicodedata.normalize("NFKC", value.strip()).lower()
     return period if period in COST_PERIODS else None
 
 
@@ -161,17 +170,25 @@ def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
 
 
 def cost_provider_label(value: Any) -> str:
-    """Display label for a normalised provider (enum or str)."""
+    """Display label for a normalised provider (enum or str).
+
+    Canonical one identity: a fullwidth spelling displays as
+    the provider, homoglyph/punctuation/reserved spellings
+    display empty, never a shadow second provider."""
     raw = enum_raw_or_none(value)
-    return raw if type(raw) is str else ""
+    return cost_label_or_none(
+        raw, MAX_COST_PROVIDER_CHARS) or ""
 
 
 def cost_policy_name_or_none(value: Any) -> Optional[str]:
-    """Lookup key shape: non-string/unhashable reads None."""
-    if type(value) is not str or len(value) > MAX_COST_NAME_CHARS \
-            or _unsafe_text(value):
-        return None
-    return value
+    """Lookup key: same canonical identity as stored names.
+
+    Stored policy names are label-canonicalised (NFKC), so a
+    raw fullwidth/NBSP/padded lookup missed the policy and
+    read unknown instead of the budget verdict; homoglyph,
+    enclosing-mark, pure-punctuation and reserved spellings
+    were second policy identities."""
+    return cost_label_or_none(value, MAX_COST_NAME_CHARS)
 
 
 def validate_usage_record(record: Any, provider_enum: Any,
@@ -279,7 +296,8 @@ def cost_money_or_none(value: Any) -> Optional[float]:
     if type(value) not in (int, float, str) or (
             type(value) is str and len(value) > 64):
         return None
-    return finite_nonnegative(value)
+    amount = finite_nonnegative(value)
+    return 0.0 if amount == 0 else amount
 
 
 def cost_count_or_none(value: Any, *, minimum: int = 0,
@@ -306,7 +324,7 @@ def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
     raw = enum_raw_or_none(value)
     if type(raw) is not str or len(raw) > 32:
         return None
-    period = unicodedata.normalize("NFC", raw.strip().lower())
+    period = unicodedata.normalize("NFKC", raw.strip()).lower()
     return period if period in COST_OPTIMIZER_PERIODS else None
 
 
@@ -363,6 +381,14 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
     (never a pause on unjudged numbers)."""
     if type(value) is not dict:
         return None
+    from .principal_names import shadow_fold_text
+    folded_keys = [shadow_fold_text(k) if type(k) is str else None
+                   for k in value]
+    if len(set(folded_keys)) != len(folded_keys) or any(
+            type(k) is str and k not in ("tier", "bots")
+            and shadow_fold_text(k) in ("tier", "bots")
+            for k in value):
+        return None
     tier = value.get("tier")
     bots = value.get("bots")
     if type(tier) is not str or tier not in COST_ANOMALY_TIERS \
@@ -371,6 +397,10 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
     cleaned = {}
     for item in bots:
         if type(item) is not dict:
+            continue
+        bot_keys = [shadow_fold_text(k) if type(k) is str else None
+                    for k in item]
+        if len(set(bot_keys)) != len(bot_keys):
             continue
         index = cost_count_or_none(item.get("index"), cap=10_000_000)
         if index is None or index in cleaned:
@@ -424,6 +454,11 @@ def _cost_text_or_none(value: Any, cap: int) -> Optional[str]:
             or not 1 <= cap <= 100000 or len(value) > cap:
         return None
     if _unsafe_text(value.replace("\n", "").replace("\t", "")):
+        return None
+    if any(unicodedata.category(ch) == "Me"
+           or ord(ch) == 0x034F
+           or 0xFE00 <= ord(ch) <= 0xFE0F
+           or 0xE0100 <= ord(ch) <= 0xE01EF for ch in value):
         return None
     return value
 
@@ -604,7 +639,7 @@ def _cost_cli_money_or_none(value: Any) -> Optional[float]:
             float("inf"), float("-inf")) or amount < 0 \
             or amount > MAX_COST_TRACKER_AMOUNT:
         return None
-    return amount
+    return 0.0 if amount == 0 else amount
 
 
 def _cost_cli_stamp_or_none(value: Any) -> Optional[str]:
