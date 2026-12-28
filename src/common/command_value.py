@@ -26,7 +26,7 @@ _WRAPPER_ARG = (r"(?:-\S+(?:\s+(?!-\S)\S+)?|\d+(?:\.\d+)?[smhd]?|"
 # command.  A bare space is NOT command position (``echo sudo``
 # and ``grep sudo file`` stay safe).
 _COMMAND_POSITION = (
-    r"(?:^|[\n;&|({`!]\s*|\$\(\s*"
+    r"(?:^|[\n;&|({`!]\s*|\)\s*|\$\(\s*"
     r"|(?:^|[\n;&|({]\s*)(?:if|while|until|then|do|else|elif|coproc)\s+)")
 _ASSIGNMENT = r"[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+"
 _SUDO_RE = re.compile(
@@ -119,6 +119,9 @@ DANGER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"(?i)" + _PROG + r"vssadmin(\.exe)?[\x22']?\s+delete\b")),
     ("wbadmin-delete", re.compile(
         r"(?i)" + _PROG + r"wbadmin(\.exe)?[\x22']?\s+delete\b")),
+    ("raw-device-wipe", re.compile(
+        r"(?i)" + _PROG + r"(shred|wipefs|blkdiscard)(\.exe)?[\x22']?\b"
+        r"[^\r\n]*/dev/(sd|nvme|hd|mmcblk|vd|xvd)[a-z0-9]*")),
     ("cipher-wipe", re.compile(
         r"(?i)" + _PROG + r"cipher(\.exe)?[\x22']?\s+/w\b")),
     ("wevtutil-clear", re.compile(
@@ -162,6 +165,15 @@ _SENSITIVE_RES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(?:scp|rsync|sftp)\b[^;&|\n]*\s(?:\S+@)?[\w][\w.-]*:",
                 re.IGNORECASE),
      "remote file transfer (external send)"),
+    (re.compile(r"\bsftp\b[^;&|\n]*\s(?:\S+@)?[\w][\w.-]*"
+                r"(?:\s*(?:$|[;&|])|\s+-)", re.IGNORECASE),
+     "remote file transfer (external send)"),
+    (re.compile(r"\bgh\s+gist\s+create\b|"
+                r"\bgit\s+send-email\b", re.IGNORECASE),
+     "external publish/send"),
+    (re.compile(r"\bngrok\s+(?:http|tcp|tls|tunnel)\b|"
+                r"\bcloudflared\s+tunnel\b", re.IGNORECASE),
+     "public tunnel exposure (external send)"),
     (re.compile(r"\b(?:gh|glab)\b[^;&|\n]*\b(?:release|pr\s+merge|"
                 r"api\b[^;&|\n]*-X\s*(?:POST|PUT|PATCH|DELETE))",
                 re.IGNORECASE),
@@ -172,7 +184,15 @@ _SENSITIVE_RES: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"terraform\.d)(?:/|\s|$|['\"])|"
                 + _HOME + r"/\.(?:netrc|pgpass|npmrc|pypirc|"
                 r"git-credentials|vault-token)\b|"
-                + _HOME + r"/\.config/(?:gcloud|gh)(?:/|\s|$|['\"])|"
+                + _HOME + r"/\.config/(?:gcloud|gh|docker|containers|"
+                r"google-chrome|chromium)(?:/|\s|$|['\"])|"
+                + _HOME + r"/\.config/git/credentials\b|"
+                + _HOME + r"/\.local/share/keyrings(?:/|\s|$|['\"])|"
+                + _HOME + r"/\.(?:password-store)(?:/|\s|$|['\"])|"
+                + _HOME + r"/Library/Keychains(?:/|\s|$|['\"])|"
+                + _HOME + r"/\.(?:bash|zsh|python)_history\b|"
+                + _HOME + r"/\.mozilla/[^\s'\"]*/(?:logins\.json|key4\.db)\b|"
+                r"/proc/(?:\d+|self)/environ\b|"
                 + _HOME + r"/\.cargo/credentials(?:\.toml)?\b|"
                 + _HOME + r"/\.composer/auth\.json\b|"
                 r"/etc/shadow\b|"
@@ -192,7 +212,16 @@ _SENSITIVE_RES: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"\bpass\s+(?:show|insert|edit|generate)\b|"
                 r"\bop\s+read\s+op://|"
                 r"\bgpg\b[^;&|\n]*--export-secret-keys\b|"
-                r"\bvault\s+(?:kv\s+get|read)\b",
+                r"\bvault\s+(?:kv\s+get|read)\b|"
+                r"\bsecurity\s+dump-keychain\b|"
+                r"\bsecret-tool\s+(?:lookup|search)\b|"
+                r"\bkwallet-query\b|"
+                r"\bnpm\s+config\s+get\b[^;&|\n]*auth_?token|"
+                r"\b(?:echo|printf|printenv)\b[^;&|\n]*"
+                r"\$\{?\w*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|"
+                r"CREDENTIAL)\w*\}?|"
+                r"\bprintenv\s+\w*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
+                r"API_?KEY|CREDENTIAL)\w*\b",
                 re.IGNORECASE),
      "credential/secret extraction"),
     (re.compile(r"\b(?:docker\s+push|podman\s+push|buildah\s+push|"
@@ -212,13 +241,27 @@ _SENSITIVE_RES: tuple[tuple[re.Pattern[str], str], ...] = (
                 re.IGNORECASE),
      "cloud upload (external send)"),
     (re.compile(r"\b(?:nc|ncat|netcat)\b[^;&|\n]*"
-                r"(?:--send-only|<\s*\S+)", re.IGNORECASE),
+                r"(?:--send-only|<\s*\S+)|"
+                r"\|\s*(?:nc|ncat|netcat)\b(?!\s+-[a-zA-Z]*l)",
+                re.IGNORECASE),
      "raw socket send (external send)"),
+    (re.compile(r"\baz\s+storage\s+blob\s+upload\b|"
+                r"\bgcloud\s+storage\s+(?:cp|mv|rsync)\b[^;&|\n]*gs://|"
+                r"\bazcopy\s+copy\b[^;&|\n]*https://", re.IGNORECASE),
+     "cloud upload (external send)"),
+    (re.compile(r"\b(?:docker|podman)\s+(?:run|create)\b[^;&|\n]*"
+                r"(?:--privileged(?:=true)?\b|"
+                r"--cap-add[=\s]+(?:SYS_ADMIN|ALL)\b|"
+                r"(?:-v|--volume)[=\s]+/:/|--mount\b[^;&|\n]*"
+                r"(?:source|src)=/[,\\s])|"
+                r"\bkubectl\s+exec\b", re.IGNORECASE),
+     "privileged container / remote exec"),
     (re.compile(r"\b(?:mail|mailx|sendmail|msmtp|mutt)\b[^;&|\n]*"
                 r"(?:\S+@\S+|<\s*\S+)", re.IGNORECASE),
      "mail send (external send)"),
-    (re.compile(r"\b(?:passwd|useradd|usermod|userdel|groupadd|"
-                r"groupmod|groupdel|visudo)\b", re.IGNORECASE),
+    (re.compile(r"\b(?:passwd|chpasswd|htpasswd|useradd|usermod|"
+                r"userdel|groupadd|groupmod|groupdel|visudo)\b",
+                re.IGNORECASE),
      "account/privilege administration"),
     # Windows escalation / log-clearing / ACL seizure: the host
     # danger face flags these; the terminal face must not read
