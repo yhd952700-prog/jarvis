@@ -58,8 +58,10 @@ from src.common.grant_value import (
     actor_or_none, enum_or_none, grant_id_or_none,
     grant_ids_or_none, stored_enabled, true_flag)
 from src.common.integration_value import (
-    credential_or_none, credential_ref_or_none, detail_text,
-    display_text_or, service_id_or_none, status_count,
+    approval_request_out, credential_doc_or_none, credential_or_none,
+    credential_ref_or_none, detail_text, display_text_or,
+    incident_id_or_none, permission_verdict_or_none,
+    probe_result_or_none, service_id_or_none, status_count,
     status_moment_or_none, stored_string_list, string_list_or_none)
 from src.common.sqlite_store import SqlitePathConnectMixin
 
@@ -336,7 +338,14 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 " 'account:%' AND (?='' OR service_id=?)"
                 " ORDER BY id DESC LIMIT 1000",
                 (key, key)).fetchall()
-        return [dict(r) for r in rows]
+        return [{
+            "id": status_count(r["id"]) if "id" in r.keys() else 0,
+            "service_id": display_text_or(r["service_id"]),
+            "action": display_text_or(r["action"]),
+            "actor": display_text_or(r["actor"]),
+            "detail": detail_text(r["detail"]),
+            "at": status_moment_or_none(r["at"]),
+        } for r in rows]
 
     @staticmethod
     def _out(row) -> Dict[str, Any]:
@@ -639,8 +648,10 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     scoped.append(a)
                 else:
                     grant = self._space_grant(a["account_id"], space_id)
-                    if grant and grant["enabled"] \
-                            and grant["max_access"] != "none":
+                    if grant and stored_enabled(grant["enabled"]) \
+                            and enum_or_none(
+                                grant["max_access"],
+                                SPACE_MAX_ACCESS) in ("read", "write"):
                         scoped.append(a)
             candidates = scoped
         return candidates[0] if candidates else None
@@ -1099,9 +1110,14 @@ class ConnectAppsService(SqlitePathConnectMixin):
     # -- 撤销 / 停用 ----------------------------------------------------
     def revoke_account(self, account_id: str, actor: str = ""
                        ) -> Dict[str, Any]:
+        actor = actor_or_none(actor) or ""
         account = self._require(account_id)
         row = self._row(account_id)
         fingerprint = row["credential_fingerprint"] if row else None
+        if type(fingerprint) is not str or len(fingerprint) != 64 \
+                or any(ch not in "0123456789abcdef"
+                       for ch in fingerprint):
+            fingerprint = None
         ref = account["credential_ref"]
         if ref:
             try:
@@ -1119,14 +1135,20 @@ class ConnectAppsService(SqlitePathConnectMixin):
                      time.time(), actor))
             for row in c.execute(
                     "SELECT state_hash FROM connection_oauth_pending"
-                    " WHERE account_id=?", (account_id,)).fetchall():
-                self.vault.delete(_pkce_vault_key(row[0]))
+                    " WHERE account_id=? LIMIT 1000",
+                    (account_id,)).fetchall():
+                state_hash = display_text_or(row[0])
+                if state_hash:
+                    try:
+                        self.vault.delete(_pkce_vault_key(state_hash))
+                    except Exception:
+                        pass
             c.execute("DELETE FROM connection_oauth_pending"
                       " WHERE account_id=?", (account_id,))
             self._set_status(
                 c, account_id, "revoked", credential_ref=None,
                 credential_fingerprint=None, revoked_at=time.time(),
-                generation=int(account["generation"]) + 1,
+                generation=status_count(account["generation"]) + 1,
                 health_detail="")
             self._audit(c, account_id, "revoked", actor,
                         f"service={account['service_id']}")
@@ -1213,13 +1235,18 @@ class ConnectAppsService(SqlitePathConnectMixin):
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM connection_space_grants"
-                " WHERE account_id=? ORDER BY space_id",
+                " WHERE account_id=? ORDER BY space_id LIMIT 1000",
                 (account_id,)).fetchall()
-        return [{**dict(r),
-                 "enabled": stored_enabled(r["enabled"]),
-                 "max_access": enum_or_none(
-                     r["max_access"], SPACE_MAX_ACCESS) or "none"}
-                for r in rows]
+        return [{
+            "account_id": display_text_or(r["account_id"]),
+            "space_id": display_text_or(r["space_id"]),
+            "company_id": display_text_or(r["company_id"]) or None,
+            "enabled": stored_enabled(r["enabled"]),
+            "max_access": enum_or_none(
+                r["max_access"], SPACE_MAX_ACCESS) or "none",
+            "granted_by": display_text_or(r["granted_by"]),
+            "updated_at": status_moment_or_none(r["updated_at"]),
+        } for r in rows]
 
     def set_tool_grant(self, account_id: str, *, agent_id: str,
                        tool_id: str, access: str = "read",
@@ -1267,9 +1294,19 @@ class ConnectAppsService(SqlitePathConnectMixin):
             rows = c.execute(
                 "SELECT * FROM connection_tool_grants WHERE account_id=?"
                 " AND (? IS NULL OR agent_id=?)"
-                " ORDER BY agent_id, tool_id",
+                " ORDER BY agent_id, tool_id LIMIT 1000",
                 (account_id, agent_id, agent_id)).fetchall()
-        return [dict(r) for r in rows]
+        return [{
+            "account_id": display_text_or(r["account_id"]),
+            "agent_id": display_text_or(r["agent_id"]),
+            "tool_id": display_text_or(r["tool_id"]),
+            "access": enum_or_none(r["access"], ACCESS_LEVELS)
+            or "read",
+            "policy": enum_or_none(r["policy"], TOOL_POLICIES)
+            or "deny",
+            "granted_by": display_text_or(r["granted_by"]),
+            "updated_at": status_moment_or_none(r["updated_at"]),
+        } for r in rows]
 
     # -- B28 界面迁移缺口处置（旧 ownership/visible-bots/
     #    revoke-with-provider 账号面等价，界面迁后删旧路由） ----
@@ -1285,8 +1322,12 @@ class ConnectAppsService(SqlitePathConnectMixin):
         同名同归属已有活账号时拒绝，避免改绑造重复账号。
         """
         account = self._require(account_id)
-        space_id = str(space_id or "").strip() or None
-        company_id = str(company_id or "").strip() or None
+        actor = actor_or_none(actor) or ""
+        for _v in (space_id, company_id):
+            if _v is not None and display_text_or(_v) != _v:
+                raise ValueError("invalid space/company id")
+        space_id = space_id or None
+        company_id = company_id or None
         self._validate_space(space_id, company_id, owners=owners)
         with self._conn() as c:
             dup = c.execute(
@@ -1356,9 +1397,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
         成功，本地撤销照常执行。吊销 URL 派生自 PROVIDERS
         契约 revoke_url，不另登记第二份。
         """
+        actor = actor_or_none(actor) or ""
         account = self._require(account_id)
         service_id = account["service_id"]
         revoke_url = (PROVIDERS.get(service_id) or {}).get("revoke_url")
+        if type(revoke_url) is not str or not revoke_url.startswith(
+                "https://") or "#" in revoke_url:
+            revoke_url = None
         if account["status"] != "connected":
             provider = {"service_id": service_id,
                         "provider_revoke": "not_connected",
@@ -1399,7 +1444,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                         except urllib.error.HTTPError as exc:
                             return int(exc.code)
                 try:
-                    status = int(transport(revoke_url, token_value))
+                    _raw_status = transport(revoke_url, token_value)
+                    status = _raw_status if type(_raw_status) is int \
+                        and 100 <= _raw_status <= 599 else 0
                     provider = {
                         "service_id": service_id,
                         "provider_revoke": "succeeded"
@@ -1575,7 +1622,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                         "拒绝绕过授权直执行")
         pc_action = ("call_tool" if operation == "write"
                      else "use_authorized_account")
-        pc_operation = operation_type or f"connected_app_{operation}"
+        pc_operation = display_text_or(operation_type) \
+            or f"connected_app_{operation}"
         approval_reason = None
         if self._permission_service is not None:
             try:
@@ -1587,16 +1635,16 @@ class ConnectAppsService(SqlitePathConnectMixin):
             except Exception:  # noqa: BLE001 授权面异常 fail-closed
                 return deny("permission_center",
                             "员工工具授权面异常，拒绝执行")
-            decision["permission_center"] = {
-                k: ev.get(k) for k in
-                ("allowed", "requires_approval", "capability_state",
-                 "reason", "reserved_boundary", "sensitive_boundary",
-                 "approval_tier", "approval_reason")}
-            if not ev.get("allowed"):
+            judged_ev = permission_verdict_or_none(ev)
+            if judged_ev is None:
                 return deny("permission_center",
-                            ev.get("reason") or "权限中心拒绝")
-            if ev.get("requires_approval"):
-                approval_reason = ev.get("approval_reason") \
+                            "员工工具授权面裁定无效，拒绝执行")
+            decision["permission_center"] = judged_ev
+            if judged_ev["allowed"] is not True:
+                return deny("permission_center",
+                            judged_ev.get("reason") or "权限中心拒绝")
+            if judged_ev["requires_approval"] is True:
+                approval_reason = judged_ev.get("approval_reason") \
                     or "审批策略要求请示"
         if tool_grant["policy"] == "ask_each_time" \
                 and approval_reason is None:
@@ -1612,9 +1660,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 return self._maybe_create_approval(
                     decision, account, create_approval, actor,
                     pc_action, pc_operation, approval_args)
-            decision["approval_request"] = {
-                k: consumed.get(k)
-                for k in ("request_id", "status", "approver")}
+            decision["approval_request"] = consumed
             decision["approval_consumed"] = True
         decision.update(allowed=True, level="tool", reason=None)
         with self._conn() as c:
@@ -1642,13 +1688,18 @@ class ConnectAppsService(SqlitePathConnectMixin):
         调用方据此建单拒绝；批准只能放行同参重试一次。"""
         pc = self._permission_service
         consume = getattr(pc, "consume_approved_request", None)
-        if pc is None or consume is None:
+        if pc is None or not callable(consume):
             return None
-        return consume(
-            decision["agent_id"], "external_mcp", action,
-            operation_type, resource=self._approval_resource(decision),
-            space_id=decision.get("space_id") or "",
-            args=approval_args, actor=actor)
+        try:
+            consumed = consume(
+                decision["agent_id"], "external_mcp", action,
+                operation_type,
+                resource=self._approval_resource(decision),
+                space_id=decision.get("space_id") or "",
+                args=approval_args, actor=actor)
+        except Exception:
+            return None
+        return approval_request_out(consumed)
 
     def _pending_approval(self, decision, action, operation_type,
                           approval_args):
@@ -1666,7 +1717,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
                              status="pending")
         except Exception:  # noqa: BLE001 - 查不到按无处理，建单兜底
             return None
-        for req in rows:
+        if type(rows) not in (list, tuple):
+            return None
+        for req in list(rows)[:1000]:
+            if type(req) is not dict:
+                continue
             if req.get("category") != "external_mcp" \
                     or req.get("action") != action \
                     or req.get("operation_type") != operation_type \
@@ -1678,7 +1733,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     != fingerprint \
                     or req.get("consumed_at"):
                 continue
-            return req
+            return req if approval_request_out(req) else None
         return None
 
     def _maybe_create_approval(self, decision, account,
@@ -1702,8 +1757,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     # 归属回填出与消费面不一致的 Space。
                     space_id=decision.get("space_id") or "",
                     args=approval_args)
-            decision["approval_request"] = {
-                k: req.get(k) for k in ("request_id", "status", "approver")}
+            judged_req = approval_request_out(req)
+            if judged_req is not None:
+                decision["approval_request"] = judged_req
         with self._conn() as c:
             self._audit(c, decision["account_id"],
                         "tool_authorize_approval_required", actor,
@@ -1752,11 +1808,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                             "revoked_credential_rejected", "runtime", "")
             raise RevokedCredentialError(
                 "检出已撤销的旧凭证，拒绝调用")
-        try:
-            doc = json.loads(raw)
-        except (TypeError, ValueError):
-            doc = {}
-        if isinstance(doc, dict) and doc.get("expires_at"):
+        doc = credential_doc_or_none(raw) or {}
+        if doc.get("expires_at"):
             try:
                 from src.common.expiry import epoch_expired
 
@@ -1778,12 +1831,25 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 raise ToolNotAuthorizedError(
                     {**decision, "allowed": False, "level": "status",
                      "reason": "凭据过期时间损坏，请重新授权"})
-        if isinstance(doc, dict) and doc.get("access_token"):
-            return str(doc["access_token"])
-        return raw
+        token = credential_or_none(doc.get("access_token"), space=True)
+        if token:
+            return token
+        if doc:
+            raise ToolNotAuthorizedError(
+                {**decision, "allowed": False, "level": "credential",
+                 "reason": "凭据材料无效"})
+        material = credential_or_none(raw, space=True)
+        if material is None:
+            raise ToolNotAuthorizedError(
+                {**decision, "allowed": False, "level": "credential",
+                 "reason": "凭据材料无效"})
+        return material
 
     # -- 健康检查 / 异常中心 --------------------------------------------
     def _open_incident(self, account_id, kind, detail=""):
+        account_id = display_text_or(account_id)
+        kind = display_text_or(kind) or "probe_failed"
+        detail = detail_text(detail)
         with self._conn() as c:
             existing = c.execute(
                 "SELECT id FROM connection_health_incidents"
@@ -1820,6 +1886,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         本地明确失败（凭据缺失/撤销重放/过期）无论有无 probe
         都如实降级。
         """
+        actor = actor_or_none(actor) or "health"
         account = self._require(account_id)
         if account["status"] in ("not_connected", "revoked", "disabled",
                                  "pending_authorization"):
@@ -1844,11 +1911,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 local_ok, detail, kind = (False, "revoked_credential_present",
                                           "revoked_credential_replay")
             else:
-                try:
-                    doc = json.loads(raw)
-                except (TypeError, ValueError):
-                    doc = {}
-                if isinstance(doc, dict) and doc.get("expires_at"):
+                doc = credential_doc_or_none(raw) or {}
+                if doc.get("expires_at"):
                     try:
                         from src.common.expiry import epoch_expired
 
@@ -1856,25 +1920,27 @@ class ConnectAppsService(SqlitePathConnectMixin):
                             local_ok, detail, kind = (False, "token_expired",
                                                       "token_expired")
                     except (TypeError, ValueError):
-                        pass
+                        local_ok, detail, kind = (
+                            False, "corrupt_expires_at",
+                            "corrupt_expires_at")
         ok = local_ok
         upstream_checked = bool(local_ok and probe is not None)
         if upstream_checked:
-            result = probe(account, raw)
+            try:
+                result = probe(account, raw)
+            except Exception:
+                result = (False, "probe_failed", "probe_failed")
             if result is None:
                 # probe 无法确认（无验证能力/网络不通）：按本地
                 # 检查口径，不升格也不降级。
                 upstream_checked = False
-                result = True
-            if isinstance(result, tuple):
-                ok = bool(result[0])
-                detail = str(result[1]) if len(result) > 1 else detail
-                kind = str(result[2]) if len(result) > 2 else (
-                    "" if ok else "probe_failed")
             else:
-                ok = bool(result)
-                detail = "upstream_probe_ok" if ok else "probe_failed"
-                kind = "" if ok else "probe_failed"
+                judged_probe = probe_result_or_none(result)
+                if judged_probe is None:
+                    ok, detail, kind = False, "probe_failed", \
+                        "probe_failed"
+                else:
+                    ok, detail, kind = judged_probe
         now = time.time()
         if ok and upstream_checked:
             with self._conn() as c:
@@ -1922,18 +1988,46 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 if a["status"] in ("connected", "degraded", "expired",
                                    "invalid", "saved_unverified")]
 
+    @staticmethod
+    def _incident_out(r) -> Dict[str, Any]:
+        status = r["status"] if type(r["status"]) is str and r[
+            "status"] in ("open", "acknowledged", "resolved") \
+            else "open"
+        return {
+            "id": status_count(r["id"]),
+            "account_id": display_text_or(r["account_id"]),
+            "kind": display_text_or(r["kind"]) or "probe_failed",
+            "detail": detail_text(r["detail"]),
+            "status": status,
+            "opened_at": status_moment_or_none(r["opened_at"]),
+            "resolved_at": status_moment_or_none(r["resolved_at"]),
+            "ack_by": display_text_or(r["ack_by"]),
+        }
+
     def incidents(self, *, status: Optional[str] = "open",
                   account_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        if status is not None and status not in (
+                "open", "acknowledged", "resolved"):
+            return []
+        if account_id is not None \
+                and display_text_or(account_id) != account_id:
+            return []
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM connection_health_incidents"
                 " WHERE (? IS NULL OR status=?)"
-                " AND (? IS NULL OR account_id=?) ORDER BY id DESC",
+                " AND (? IS NULL OR account_id=?)"
+                " ORDER BY id DESC LIMIT 1000",
                 (status, status, account_id, account_id)).fetchall()
-        return [dict(r) for r in rows]
+        return [self._incident_out(r) for r in rows]
 
     def ack_incident(self, incident_id: int, actor: str = ""
                      ) -> Dict[str, Any]:
+        judged_id = incident_id_or_none(incident_id)
+        if judged_id is None:
+            raise AccountNotFoundError("没有待处理异常单")
+        incident_id = judged_id
+        actor = actor_or_none(actor) or ""
         with self._conn() as c:
             cur = c.execute(
                 "UPDATE connection_health_incidents"
@@ -1945,10 +2039,15 @@ class ConnectAppsService(SqlitePathConnectMixin):
             row = c.execute(
                 "SELECT * FROM connection_health_incidents WHERE id=?",
                 (incident_id,)).fetchone()
-        return dict(row)
+        return self._incident_out(row)
 
     def resolve_incident(self, incident_id: int, actor: str = ""
                          ) -> Dict[str, Any]:
+        judged_id = incident_id_or_none(incident_id)
+        if judged_id is None:
+            raise AccountNotFoundError("没有待处理异常单")
+        incident_id = judged_id
+        actor = actor_or_none(actor) or ""
         with self._conn() as c:
             cur = c.execute(
                 "UPDATE connection_health_incidents SET status='resolved',"
@@ -1961,7 +2060,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
             row = c.execute(
                 "SELECT * FROM connection_health_incidents WHERE id=?",
                 (incident_id,)).fetchone()
-        return dict(row)
+        return self._incident_out(row)
 
     def exception_center(self, **filters) -> Dict[str, Any]:
         """异常中心：待处理账号（降级/过期/无效/待授权）+ 未关异常单

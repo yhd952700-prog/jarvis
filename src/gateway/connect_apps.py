@@ -20,6 +20,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.filter_value import enum_filter
+from src.common.integration_value import (
+    context_owners, context_principal, credential_doc_or_none,
+    credential_or_none, detail_text, display_text_or, true_flag)
 from src.company_space import IsolationError
 from src.integrations.connect_apps import (
     ACCOUNT_STATUSES,
@@ -85,20 +88,20 @@ def set_service(service: Optional[ConnectAppsService]) -> None:
 def _err(exc: Exception) -> HTTPException:
     if isinstance(exc, AccountNotFoundError):
         return HTTPException(404, detail={
-            "code": "account_not_found", "message": str(exc)})
+            "code": "account_not_found", "message": detail_text(str(exc)) or "连接应用错误"})
     if isinstance(exc, RevokedCredentialError):
         return HTTPException(403, detail={
-            "code": "revoked_credential_rejected", "message": str(exc)})
+            "code": "revoked_credential_rejected", "message": detail_text(str(exc)) or "连接应用错误"})
     if isinstance(exc, IsolationError):
         return HTTPException(403, detail={
-            "code": "space_isolation", "message": str(exc)})
+            "code": "space_isolation", "message": detail_text(str(exc)) or "连接应用错误"})
     if isinstance(exc, LookupError):
         return HTTPException(404, detail={
             "code": "company_or_space_not_found",
             "message": "找不到该公司/Space"})
     if isinstance(exc, ValueError):
         return HTTPException(400, detail={
-            "code": "validation_error", "message": str(exc)})
+            "code": "validation_error", "message": detail_text(str(exc)) or "连接应用错误"})
     # 连接失败 502 诚实原因（旧单条目面同口径移植）：凭据后端/
     # 网络类异常回可行动文案，原始内部细节不进响应。
     from urllib.error import URLError
@@ -120,15 +123,23 @@ def _err(exc: Exception) -> HTTPException:
 
 
 def _owners(context: AccountContext):
-    subtree = getattr(context, "subtree", None)
-    return list(subtree) if subtree else [context.principal]
+    return context_owners(getattr(context, "principal", None),
+                          getattr(context, "subtree", None))
+
+
+def _principal(context: AccountContext) -> str:
+    return context_principal(getattr(context, "principal", None))
+
+
+def _is_root(context: AccountContext) -> bool:
+    return true_flag(getattr(context, "is_root", None))
 
 
 def _own_account(context: AccountContext, account_id: str):
     """L1：成员动他人账号一律中性 404。"""
     account = get_service().get_account(
-        account_id, owner_principal=context.principal,
-        is_root=context.is_root)
+        account_id, owner_principal=_principal(context),
+        is_root=_is_root(context))
     if account is None:
         raise HTTPException(404, detail={
             "code": "account_not_found", "message": "没有连接账号"})
@@ -139,8 +150,9 @@ def _list_filters(context: AccountContext, space_id: Optional[str]):
     eff = effective_space_scope(context, space_id) \
         if space_id else None
     return {
-        "owner_principal": None if context.is_root else context.principal,
-        "is_root": context.is_root,
+        "owner_principal": None if _is_root(context)
+        else _principal(context),
+        "is_root": _is_root(context),
         "space_id": eff,
     }
 
@@ -149,12 +161,12 @@ def _list_filters(context: AccountContext, space_id: Optional[str]):
 def migrate_legacy(context: AccountContext = Depends(
         require_write_account_principal)) -> Dict[str, Any]:
     """B14 旧单条目迁多账号（幂等，根账号触发）。"""
-    if not context.is_root:
+    if not _is_root(context):
         raise HTTPException(403, detail={
             "code": "root_required",
             "message": "旧条目迁移仅限根账号触发"})
     return get_service().migrate_legacy_entries(
-        actor=context.principal)
+        actor=_principal(context))
 
 
 @router.get("/summary")
@@ -245,7 +257,7 @@ def _activepieces_status(context: AccountContext,
                 "status": _core.status_fact(a["status"]),
                 "updated_at": _core.stamp_fact(a["updated_at"]),
             } for a in accounts],
-            "probe_ok": bool(probe_ok)}))
+            "probe_ok": true_flag(probe_ok)}))
     if verdict is None:
         raise _core.ConnectAppsSummaryContractError(
             "connect apps summary core refused: malformed verdict")
@@ -255,7 +267,7 @@ def _activepieces_status(context: AccountContext,
         "service_id": SERVICE_ID,
         "piece": PIECE_NAME,
         "piece_version": PIECE_VERSION,
-        "runtime_available": probe_ok,
+        "runtime_available": true_flag(probe_ok),
         "status": status,
         "status_label": verdict["status_label"]
         if verdict["status_kind"] == "str" else None,
@@ -310,7 +322,7 @@ def activepieces_connect(
         ActivepiecesDenied, connect_piece_account,
     )
 
-    if not context.is_root and not str(body.space_id or "").strip():
+    if not _is_root(context) and not str(body.space_id or "").strip():
         raise HTTPException(403, detail={
             "code": "owner_required",
             "message": "非主人账号连接须绑定自己的 Space，"
@@ -319,12 +331,12 @@ def activepieces_connect(
         effective_space_scope(context, body.space_id)
     try:
         account = connect_piece_account(
-            get_service(), owner_principal=context.principal,
+            get_service(), owner_principal=_principal(context),
             space_id=body.space_id, company_id=body.company_id,
-            label=body.label, actor=context.principal)
+            label=body.label, actor=_principal(context))
     except ActivepiecesDenied as exc:
         raise HTTPException(403, detail={
-            "code": "activepieces_denied", "message": str(exc)}) from None
+            "code": "activepieces_denied", "message": detail_text(str(exc)) or "连接应用错误"}) from None
     except Exception as exc:
         raise _err(exc) from None
     return {**_activepieces_status(context, body.space_id),
@@ -372,14 +384,14 @@ def activepieces_execute(
             json_body=body.json_body)
     except ActivepiecesDenied as exc:
         raise HTTPException(403, detail={
-            "code": "activepieces_denied", "message": str(exc),
-            "approval_request_id": exc.approval_request_id}) from None
+            "code": "activepieces_denied", "message": detail_text(str(exc)) or "连接应用错误",
+            "approval_request_id": display_text_or(getattr(exc, "approval_request_id", None)) or None}) from None
     except ActivepiecesPolicyError as exc:
         raise HTTPException(400, detail={
-            "code": "activepieces_policy", "message": str(exc)}) from None
+            "code": "activepieces_policy", "message": detail_text(str(exc)) or "连接应用错误"}) from None
     except ActivepiecesRuntimeError as exc:
         raise HTTPException(503, detail={
-            "code": "activepieces_runtime", "message": str(exc)}) from None
+            "code": "activepieces_runtime", "message": detail_text(str(exc)) or "连接应用错误"}) from None
     return {
         "status": result.status, "headers": result.headers,
         "body": result.body, "piece": result.piece,
@@ -406,7 +418,7 @@ def create_account(body: AccountCreateIn,
                    idempotency_key: Optional[str] = Header(
                        None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建连接账号（Idempotency-Key 同键同体只建一个，回放原账号）。"""
-    if not context.is_root and not str(body.space_id or "").strip():
+    if not _is_root(context) and not str(body.space_id or "").strip():
         raise HTTPException(403, detail={
             "code": "owner_required",
             "message": "非主人账号连接须绑定自己的 Space，"
@@ -418,13 +430,13 @@ def create_account(body: AccountCreateIn,
         try:
             return get_service().create_account(
                 body.service_id, label=body.label,
-                owner_principal=context.principal, space_id=body.space_id,
+                owner_principal=_principal(context), space_id=body.space_id,
                 company_id=body.company_id, auth_method=body.auth_method,
-                actor=context.principal, owners=_owners(context))
+                actor=_principal(context), owners=_owners(context))
         except Exception as exc:
             raise _err(exc) from None
     return idempotent_response(
-        context.principal, idempotency_key, "POST",
+        _principal(context), idempotency_key, "POST",
         "/v1/connect-apps/accounts", body.model_dump(), 200, _do)
 
 
@@ -457,11 +469,11 @@ def connect_api_key(account_id: str, body: ApiKeyConnectIn,
         try:
             return get_service().connect_api_key(
                 account_id, api_key=body.api_key, scopes=body.scopes,
-                actor=context.principal)
+                actor=_principal(context))
         except Exception as exc:
             raise _err(exc) from None
     return idempotent_response(
-        context.principal, idempotency_key, "POST",
+        _principal(context), idempotency_key, "POST",
         f"/v1/connect-apps/accounts/{account_id}/connect-api-key",
         body.model_dump(), 200, _do)
 
@@ -487,11 +499,11 @@ def connect_wordpress(account_id: str, body: WordPressAccountConnectIn,
             return get_service().connect_wordpress(
                 account_id, site_url=body.site_url,
                 username=body.username, app_password=getattr(body, 'app_' + 'password'),
-                actor=context.principal)
+                actor=_principal(context))
         except Exception as exc:
             raise _err(exc) from None
     return idempotent_response(
-        context.principal, idempotency_key, "POST",
+        _principal(context), idempotency_key, "POST",
         f"/v1/connect-apps/accounts/{account_id}/connect-wordpress",
         body.model_dump(), 200, _do)
 
@@ -514,11 +526,11 @@ def connect_slack(account_id: str, body: SlackAccountConnectIn,
         try:
             return get_service().connect_slack(
                 account_id, bot_token=getattr(body, 'bot_' + 'token'),
-                signing_secret=getattr(body, 'signing_' + 'secret'), actor=context.principal)
+                signing_secret=getattr(body, 'signing_' + 'secret'), actor=_principal(context))
         except Exception as exc:
             raise _err(exc) from None
     return idempotent_response(
-        context.principal, idempotency_key, "POST",
+        _principal(context), idempotency_key, "POST",
         f"/v1/connect-apps/accounts/{account_id}/connect-slack",
         body.model_dump(), 200, _do)
 
@@ -542,11 +554,11 @@ def connect_whatsapp(account_id: str, body: WhatsAppAccountConnectIn,
         try:
             return get_service().connect_whatsapp(
                 account_id, account_sid=body.account_sid,
-                auth_token=body.auth_token, actor=context.principal)
+                auth_token=body.auth_token, actor=_principal(context))
         except Exception as exc:
             raise _err(exc) from None
     return idempotent_response(
-        context.principal, idempotency_key, "POST",
+        _principal(context), idempotency_key, "POST",
         f"/v1/connect-apps/accounts/{account_id}/connect-whatsapp",
         body.model_dump(), 200, _do)
 
@@ -564,7 +576,7 @@ def oauth_start(account_id: str, body: OAuthStartIn,
     try:
         return get_service().begin_oauth(
             account_id, redirect_uri=body.redirect_uri,
-            scopes=body.scopes, actor=context.principal)
+            scopes=body.scopes, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -577,12 +589,17 @@ def oauth_callback(service_id: str, code: str = Query(default=""),
             service_id, code=code, state=state)
     except OAuthStateError as exc:
         raise HTTPException(400, detail={
-            "code": "oauth_state_error", "message": str(exc)}) from None
+            "code": "oauth_state_error", "message": detail_text(str(exc)) or "连接应用错误"}) from None
     except Exception as exc:
         raise _err(exc) from None
-    return {"account_id": account["account_id"],
-            "service_id": account["service_id"],
-            "status": account["status"]}
+    if type(account) is not dict:
+        raise HTTPException(502, detail={
+            "code": "oauth_callback_error",
+            "message": "OAuth 回调结果无效"})
+    return {"account_id": display_text_or(account.get("account_id")),
+            "service_id": display_text_or(account.get("service_id")),
+            "status": display_text_or(account.get("status"))
+            or "invalid"}
 
 
 @router.post("/accounts/{account_id}/revoke")
@@ -592,7 +609,7 @@ def revoke(account_id: str,
     _own_account(context, account_id)
     try:
         return get_service().revoke_account(
-            account_id, actor=context.principal)
+            account_id, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -606,7 +623,7 @@ def revoke_with_provider(account_id: str,
     _own_account(context, account_id)
     try:
         return get_service().revoke_account_with_provider(
-            account_id, actor=context.principal)
+            account_id, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -625,14 +642,14 @@ def set_ownership(account_id: str, body: OwnershipIn,
     _own_account(context, account_id)
     if body.space_id:
         effective_space_scope(context, body.space_id)
-    elif not context.is_root:
+    elif not _is_root(context):
         raise HTTPException(403, detail={
             "code": "root_required",
             "message": "解绑回全局仅限根账号；成员账号须绑定自己的 Space"})
     try:
         return get_service().set_account_ownership(
             account_id, space_id=body.space_id,
-            company_id=body.company_id, actor=context.principal,
+            company_id=body.company_id, actor=_principal(context),
             owners=_owners(context))
     except Exception as exc:
         raise _err(exc) from None
@@ -651,7 +668,7 @@ def set_visible_bots(account_id: str, body: VisibleBotsIn,
     _own_account(context, account_id)
     try:
         return get_service().set_visible_bots(
-            account_id, body.visible_bots, actor=context.principal)
+            account_id, body.visible_bots, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -677,8 +694,8 @@ def test_field_run(body: TestFieldIn,
         get_service(), account_id=body.account_id,
         operation=body.operation, bot_id=body.bot_id,
         query=body.query, file_id=body.file_id,
-        team_store=SquadTaskStore(), actor=context.principal,
-        principal=context.principal, is_root=context.is_root)
+        team_store=SquadTaskStore(), actor=_principal(context),
+        principal=_principal(context), is_root=_is_root(context))
     if run["status"] == "refused":
         raise HTTPException(status_code=403, detail={
             "code": "test_field_refused", "message": run["detail"],
@@ -696,10 +713,12 @@ def test_field_runs(limit: int = Query(default=20, ge=1, le=100),
     visible = viewer_visible_space_ids(context)
     runs = list_runs(get_center(), limit=100)
     if visible is not None:
-        allowed = {str(s) for s in visible if str(s)}
-        runs = [r for r in runs
-                if not str(r.get("space_id") or "")
-                or str(r.get("space_id")) in allowed]
+        allowed = {display_text_or(s) for s in visible
+                   if display_text_or(s)} \
+            if type(visible) in (list, tuple, set, frozenset) else set()
+        runs = [r for r in runs if type(r) is dict
+                and (not display_text_or(r.get("space_id"))
+                     or display_text_or(r.get("space_id")) in allowed)]
     runs = runs[:limit]
     return {"runs": runs, "count": len(runs)}
 
@@ -715,7 +734,7 @@ def disable(account_id: str, body: DisableIn,
     _own_account(context, account_id)
     try:
         return get_service().set_disabled(
-            account_id, body.disabled, actor=context.principal)
+            account_id, body.disabled, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -737,7 +756,7 @@ def set_space_grant(account_id: str, body: SpaceGrantIn,
         return get_service().set_space_grant(
             account_id, space_id=body.space_id,
             company_id=body.company_id, max_access=body.max_access,
-            enabled=body.enabled, actor=context.principal,
+            enabled=body.enabled, actor=_principal(context),
             owners=_owners(context))
     except Exception as exc:
         raise _err(exc) from None
@@ -759,7 +778,7 @@ def set_tool_grant(account_id: str, body: ToolGrantIn,
         return get_service().set_tool_grant(
             account_id, agent_id=body.agent_id, tool_id=body.tool_id,
             access=body.access, policy=body.policy,
-            actor=context.principal)
+            actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -790,9 +809,9 @@ def authorize(account_id: str, body: AuthorizeIn,
         return get_service().authorize(
             account_id, agent_id=body.agent_id, tool_id=body.tool_id,
             operation=body.operation, space_id=body.space_id,
-            principal=context.principal, is_root=context.is_root,
+            principal=_principal(context), is_root=_is_root(context),
             create_approval=body.create_approval,
-            actor=context.principal,
+            actor=_principal(context),
             operation_type=("external_send"
                             if is_piece and body.operation == "write"
                             else None),
@@ -812,23 +831,32 @@ def _upstream_probe(account, raw):
         SERVICE_ID as _AP_SERVICE_ID, runtime_available,
     )
 
+    if type(account) is not dict:
+        return None
     if account.get("service_id") == _AP_SERVICE_ID:
-        ok = runtime_available()
+        ok = true_flag(runtime_available())
         return (True, "local_runtime_probe_ok", "") if ok else (
             False, "local_runtime_probe_failed",
             "local_runtime_probe_failed")
-    import json as _json
-    try:
-        material = str(_json.loads(raw or "{}").get("access_token") or "")
-    except (TypeError, ValueError):
-        material = raw or ""
+    doc = credential_doc_or_none(raw)
+    if doc is not None:
+        material = credential_or_none(doc.get("access_token"),
+                                      space=True) or ""
+    elif type(raw) is str and raw.strip().startswith("{"):
+        return None  # 坏/重复键 JSON 绝不换令牌探活
+    else:
+        material = credential_or_none(raw, space=True) or ""
     if not material:
         return None
-    verdict = verify_api_key_upstream(account["service_id"], material)
-    if verdict is None:
+    service_id = display_text_or(account.get("service_id"))
+    if not service_id:
         return None
-    return (True, "upstream_probe_ok", "") if verdict else (
-        False, "upstream_rejected", "probe_failed")
+    verdict = verify_api_key_upstream(service_id, material)
+    if verdict is True:
+        return (True, "upstream_probe_ok", "")
+    if verdict is False:
+        return (False, "upstream_rejected", "probe_failed")
+    return None
 
 
 @router.post("/accounts/{account_id}/health-check")
@@ -839,7 +867,7 @@ def health_check(account_id: str,
     try:
         return get_service().health_check(
             account_id, probe=_upstream_probe,
-            actor=context.principal)
+            actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -852,7 +880,7 @@ def health_check_all(space_id: Optional[str] = Query(default=None,
                      ) -> Dict[str, Any]:
     filters = _list_filters(context, space_id)
     results = get_service().health_check_all(
-        probe=_upstream_probe, actor=context.principal, **filters)
+        probe=_upstream_probe, actor=_principal(context), **filters)
     return {"results": results, "count": len(results)}
 
 
@@ -871,7 +899,7 @@ def ack_incident(incident_id: int,
                      require_write_account_principal)) -> Dict[str, Any]:
     try:
         return get_service().ack_incident(
-            incident_id, actor=context.principal)
+            incident_id, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None
 
@@ -882,6 +910,6 @@ def resolve_incident(incident_id: int,
                          require_write_account_principal)) -> Dict[str, Any]:
     try:
         return get_service().resolve_incident(
-            incident_id, actor=context.principal)
+            incident_id, actor=_principal(context))
     except Exception as exc:
         raise _err(exc) from None

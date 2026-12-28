@@ -378,3 +378,91 @@ def state_ttl_seconds(value: Any) -> float:
 def revoked_flag(value: Any) -> bool:
     """env_fallback_revoked 只认真 1/True，文本 "false" 不读已撤销。"""
     return value is True or (type(value) is int and value == 1)
+
+
+# ---- connect-check-b 残留面（20261227）----
+
+def permission_verdict_or_none(value: Any) -> Optional[dict]:
+    """permission_center evaluate 裁定：exact dict、allowed/
+    requires_approval 只认真 bool，文字字段脱敏呈现；垃圾
+    裁定读 None（调用方 fail-closed 拒绝，绝不假放行）。"""
+    if type(value) is not dict:
+        return None
+    allowed = value.get("allowed")
+    requires = value.get("requires_approval")
+    if type(allowed) is not bool:
+        return None
+    if requires is not None and type(requires) is not bool:
+        return None
+    out: dict = {"allowed": allowed,
+                 "requires_approval": requires is True}
+    for key in ("capability_state", "reason", "reserved_boundary",
+                "sensitive_boundary", "approval_tier",
+                "approval_reason"):
+        item = value.get(key)
+        out[key] = detail_text(item) or None \
+            if type(item) is str else None
+    return out
+
+
+def approval_request_out(value: Any) -> Optional[dict]:
+    """审批单回吐：exact dict 白名单字段判定，垃圾读 None。"""
+    if type(value) is not dict:
+        return None
+    rid = display_text_or(value.get("request_id"))
+    if not rid:
+        return None
+    return {"request_id": rid,
+            "status": display_text_or(value.get("status")) or None,
+            "approver": display_text_or(value.get("approver")) or None}
+
+
+def probe_result_or_none(value: Any) -> Optional[tuple]:
+    """健康 probe 结果：exact bool 或 (bool, detail, kind) 元组，
+    detail/kind 脱敏有界；假值字符串/容器读 None（fail-closed）。"""
+    if type(value) is bool:
+        return (value, "upstream_probe_ok" if value else "probe_failed",
+                "" if value else "probe_failed")
+    if type(value) is tuple and 1 <= len(value) <= 3 \
+            and type(value[0]) is bool:
+        ok = value[0]
+        detail = detail_text(value[1]) if len(value) > 1 else ""
+        kind = display_text_or(value[2]) if len(value) > 2 else ""
+        return (ok, detail or ("upstream_probe_ok" if ok
+                                else "probe_failed"),
+                kind or ("" if ok else "probe_failed"))
+    return None
+
+
+def incident_id_or_none(value: Any) -> Optional[int]:
+    if type(value) is not int or not 1 <= value <= 10 ** 12:
+        return None
+    return value
+
+
+def credential_doc_or_none(value: Any) -> Optional[dict]:
+    """存量凭据 JSON：严格解析 exact dict，重复键换令牌拒绝。"""
+    if type(value) is not str or len(value) > 65536:
+        return None
+    from src.common.atomic_value import strict_json_loads
+    ok, doc = strict_json_loads(value)
+    return doc if ok and type(doc) is dict else None
+
+
+def context_principal(value: Any) -> str:
+    return display_text_or(value)
+
+
+def context_owners(principal: Any, subtree: Any) -> list:
+    """调用者子树：只认 exact list/tuple 判定条目，裸串绝不
+    逐字拆、容器/secret 条目丢弃；垃圾回落本人。"""
+    me = context_principal(principal)
+    if type(subtree) in (list, tuple) and len(subtree) <= 256:
+        out: list = []
+        for item in subtree:
+            text = display_text_or(item)
+            if text and text not in out:
+                out.append(text)
+        if out:
+            return out
+    return [me] if me else []
