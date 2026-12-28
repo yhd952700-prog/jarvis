@@ -21,7 +21,7 @@ from ...kernels.memory import (
     filter_memory,
 )
 from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
-from ...common.prompt_value import prompt_single_line, prompt_tools
+from ...common.prompt_value import prompt_attr, prompt_single_line, prompt_tools
 from ...common.ratio_value import ratio_or_default
 from ...common.search_value import (
     search_identity_or_none, search_query_or_none, search_tags_clean)
@@ -2627,7 +2627,7 @@ def _tool_params_hint(tool: Tool) -> str:
     类型、枚举、默认值都留在 ``schema`` 里给校验/审计用；提示词里塞长 schema
     会把小模型带偏（实测它会照抄字段说明而不是真的调用工具）。
     """
-    schema = getattr(tool, "schema", None)
+    schema = prompt_attr(tool, "schema")
     if not isinstance(schema, dict):
         return ""
     properties = schema.get("properties")
@@ -2658,11 +2658,11 @@ def build_tool_prompt(tools: List[Tool]) -> str:
         "可用的工具：",
     ]
     for t in tools:
-        name = prompt_single_line(getattr(t, "name", None), 100)
+        name = prompt_single_line(prompt_attr(t, "name"), 100)
         if not name:
             continue
         description = prompt_single_line(
-            getattr(t, "description", None), 500)
+            prompt_attr(t, "description"), 500)
         lines.append(f"- {name}: {description}{_tool_params_hint(t)}")
     # 保险库运行时取用协议（vault-runtime）：模型只写引用，明文由
     # 服务端在 Hughes 批准后注入工具执行内存，模型永不见明文。
