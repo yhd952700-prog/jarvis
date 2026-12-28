@@ -30,50 +30,62 @@ HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 _WHATSAPP_DIGITS_RE = re.compile(r"\+?([0-9]{7,15})")
 
 
+def _decoded(text: str) -> str:
+    """Entity/percent-decoded judgement spelling (owner-check-m).
+
+    ``&#97;lice`` / ``%61lice`` / double-encoded namespace
+    spellings decode to the bare identity beside it; judgement
+    only, stored text is never rewritten.  Bounded rounds so a
+    nested encoding cannot loop."""
+    import html
+    from urllib.parse import unquote
+    out = text
+    for _ in range(3):
+        nxt = unquote(html.unescape(out))
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
 #: Scan bound for read-face collections: invalid entries past this
 #: are never walked (owner-check-f unbounded invalid iteration).
 MAX_OWNER_SCAN = 10000
 
 
 def _secret_text(text: str) -> bool:
-    """Exact/split/combining-mark secret judgement (owner-check-h).
+    """Exact/split/encoded secret judgement (owner-check-m).
 
-    A secret (exact, space/NBSP-split, or mark-split) rode the
-    owner actor/label/warnings face verbatim."""
+    Punctuation-split (``s,k-`` / ``s(k-``) and entity/percent
+    encoded (``&#115;k-`` / ``%73k-``) secrets rode the owner
+    actor/label/warnings face past the local separator table;
+    split judgement delegates to the grant authority instead of
+    a weaker local copy, decoded spellings judge the same.
+    Prose (``docs/guide: intro``, ``rock & roll``,
+    ``100% coverage``) keeps."""
+    from .grant_value import _split_secret
     from .session_value import secret_shaped_text
-    if secret_shaped_text(text):
-        return True
-    tokens = text.split()
-    variants = ["".join(tokens[i:i + 4]) for i in range(len(tokens))]
-    variants.append("".join(
-        ch for ch in text
-        if not unicodedata.category(ch).startswith("M")))
-    # Separator-split spellings judge the same (owner-check-j;
-    # principal-check-h shape): ``sk-/ <token>`` rode the owner
-    # actor/label/warnings face past the space-join scan.
-    stripped = ["".join(ch for ch in token if ch not in "/|:")
-                for token in tokens]
-    variants += ["".join(stripped[i:i + n])
-                 for i in range(len(stripped))
-                 for n in (1, 2, 3, 4) if i + n <= len(stripped)]
-    # Dot/middle-dot/dash separator spellings judge the same
-    # (owner-check-k; label-check-d shape): ``s.k-...``,
-    # ``sk·-...`` and ``ghp/. ...`` rode the owner face.
-    # Underscore/@/#/+... spellings judge the same too
-    # (owner-check-l): ``s_k-...`` and ``sk@-...`` rode the face.
-    separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
-                  "\u2015\u2212_@#+=~%")
-    variants.append("".join(ch for ch in text if ch not in separators))
-    for mark in ("-", "_"):
-        folded = []
-        for ch in text:
-            if ch in separators:
-                if not folded or folded[-1] != mark:
-                    folded.append(mark)
-            else:
-                folded.append(ch)
-        variants.append("".join(folded))
-    return any(secret_shaped_text(variant) for variant in variants)
+    for variant in (text, _decoded(text)):
+        if secret_shaped_text(variant) or _split_secret(variant):
+            return True
+        # Underscore-fold spelling (``s_k-``) is the same secret
+        # (owner-check-l contract the grant scan keeps apart).
+        separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
+                      "\u2015\u2212_@#+=~%")
+        if secret_shaped_text(
+                "".join(ch for ch in variant if ch not in separators)):
+            return True
+        for mark in ("-", "_"):
+            folded = []
+            for ch in variant:
+                if ch in separators:
+                    if not folded or folded[-1] != mark:
+                        folded.append(mark)
+                else:
+                    folded.append(ch)
+            if secret_shaped_text("".join(folded)):
+                return True
+    return False
 
 
 def _unsafe_text(text: str) -> bool:
@@ -137,7 +149,11 @@ def is_human_principal(value: Any) -> bool:
     """True iff ``value`` names the human owner principal."""
     if not isinstance(value, str):
         return False
-    return normalize_principal(value).casefold() in HUMAN_PRINCIPALS
+    # Shadow/wrapped spellings are the same human principal
+    # (owner-check-m): ZWSP-suffixed / ``(owner)`` read no owner.
+    folded = shadow_fold_text(normalize_principal(value)).strip()
+    folded = folded.strip("()[]{}<>'\"`,.!*?;:")
+    return folded in HUMAN_PRINCIPALS
 
 
 def decider_allowed(requester: Any, approver: Any) -> bool:
@@ -168,11 +184,17 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
         # person too (owner-check-l): ``agent.alice``,
         # ``agent%3Aalice``, ``alice.`` and ``alice:ads``
         # self-approved as ``alice``.
-        folded = shadow_fold_text(text)
-        for encoded in ("%3a", "%2f", "%5c", "%7c"):
-            folded = folded.replace(encoded, ":")
+        # Wrapped/entity/percent/ADS-extension spellings are the
+        # same person too (owner-check-m): ``(alice)``,
+        # ``&#97;lice``, ``alice:ads.txt`` and ``(agent:alice)``
+        # self-approved as ``alice``.  Decoding and edge
+        # punctuation never merge ``mary-ann`` with ``ann`` or
+        # ``alice smith`` with ``alice``.
+        folded = shadow_fold_text(_decoded(text))
+        folded = re.sub(r":(?:ads|\$data)(?:\..*)?$", "", folded.strip())
         squashed = re.sub(r"\s+", ":", folded.strip()).translate(
-            {ord(ch): ":" for ch in "/\\|∕⁄╱⧸._-;@#+=~"})
+            {ord(ch): ":" for ch in
+             "/\\|∕⁄╱⧸._-;@#+=~()[]{}<>'\"`,!*?^&"})
         squashed = squashed.strip(":")
         if squashed.endswith(":ads"):
             squashed = squashed[:-4]
@@ -284,7 +306,16 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             # usernames are case-insensitive, so ``@Alice`` /
             # ``ALICE`` canonicalize to one identity and
             # ``global_legacy`` is no sender (owner-check-k).
-            name = text[1:] if text.startswith("@") else text
+            # Link and shadow spellings are the same sender
+            # (owner-check-m): ``t.me/alice`` and fullwidth
+            # ``alice`` read no identity beside ``@alice``.
+            name = text
+            for prefix in ("https://t.me/", "http://t.me/", "t.me/"):
+                if name.casefold().startswith(prefix):
+                    name = name[len(prefix):]
+                    break
+            name = name[1:] if name.startswith("@") else name
+            name = shadow_fold_text(name)
             if name.casefold() in (
                     "null", "none", "undefined", "n/a",
                     "global_legacy", "__unassigned__",
@@ -302,7 +333,20 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             "NFKC", str.__str__(value)).strip().lower()
         # tel:/wa.me/whatsapp:// spellings are the same sender
         # (owner-check-l), not a no-identity spelling.
-        for prefix in ("whatsapp://", "whatsapp:", "tel:", "wa.me/"):
+        # JID and link spellings are the same sender too
+        # (owner-check-m): ``1555@c.us`` /
+        # ``1555@s.whatsapp.net`` (the inbound JID shape),
+        # ``https://wa.me/...`` and
+        # ``whatsapp://send?phone=...`` read no identity.
+        for suffix in ("@c.us", "@s.whatsapp.net"):
+            if text.endswith(suffix):
+                text = text[:-len(suffix)].strip()
+                break
+        if text.startswith("whatsapp://send?"):
+            match = re.search(r"[?&]phone=([^&]+)", text)
+            text = match.group(1) if match else ""
+        for prefix in ("https://wa.me/", "http://wa.me/",
+                       "whatsapp://", "whatsapp:", "tel:", "wa.me/"):
             if text.startswith(prefix):
                 text = text[len(prefix):].strip()
                 break
@@ -476,9 +520,11 @@ def owner_source_is_migration(value: Any) -> bool:
         return False
     # Homoglyph / separator / filler spellings are the same
     # origin (owner-check-j): ``m\u0456gration`` hid migration.
+    # Wrapped/entity/percent spellings hide the same origin
+    # (owner-check-m): ``(migration)`` / ``migr&#97;tion``.
     folded = "".join(
-        ch for ch in shadow_fold_text(raw)
-        if ch not in " -_./|:")
+        ch for ch in shadow_fold_text(_decoded(raw))
+        if ch not in " -_./|:;,()[]{}<>'\"`,!*?")
     return folded == "migration"
 
 
@@ -489,7 +535,16 @@ def owner_created_at(value: Any) -> Optional[str]:
     owner creation time on the owner face."""
     if type(value) is not str or len(value) > 64:
         return None
-    text = value.strip()
+    # Shadow-digit and lowercase t/z spellings are the same
+    # stamp (owner-check-m), not a blank owner face.
+    text = "".join(
+        str(unicodedata.decimal(ch))
+        if unicodedata.category(ch) == "Nd" else ch
+        for ch in unicodedata.normalize("NFKC", value.strip()))
+    if "T" not in text and "t" in text:
+        text = text.replace("t", "T", 1)
+    if text.endswith("z"):
+        text = text[:-1] + "Z"
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:

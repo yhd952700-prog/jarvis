@@ -1,0 +1,6 @@
+# OWNER-CHECK-M 20261228
+范围: owner残留m——包裹/实体/百分编码/ADS扩展名自批、标点与编码拆分secret、渠道JID/链接拼写、包裹迁移来源、影子数字/小写时间戳、影子human; owner a-l已判定面未重做, 探针只临时目录先实证全中。判定归唯一权威 owner_value, 拆分secret委托 grant_value._split_secret, 影子折叠委托 principal_names.shadow_fold_text, 不另立副本。24家对手嘲讽一直开到他们嘲我们变态真狠, 本批还账: 属主加个括号就能自批。
+缺陷: (alice)/[alice]/&#97;lice/%61lice/alice:ads.txt/alice:$data.txt/agent&#58;alice/(agent:alice)/alice,/alice! 与 alice 读两人照自批; s,k-/sk;-/s(k-/ghp,/s[k-/s&k-/&#115;k-/%73k- 标点编码拆分secret骑actor/label/warnings; WhatsApp 1555@c.us/1555@s.whatsapp.net/https://wa.me/whatsapp://send?phone= 与 Telegram t.me/全角用户名读无身份; (migration)/migr&#97;tion/mig;ration 隐藏migration来源; 小写t/z与全角数字创建时间读空; ZWSP/(owner) human读非owner。
+修复: decider解码(entity/percent三轮)+ADS扩展名剥离+包裹边缘标点一身份比较(mary-ann与ann、alice smith与alice仍两人); _secret_text委托grant拆分判定+解码副本同判, 下划线折叠契约保留, docs/guide/rock & roll/100% coverage保留; WhatsApp JID/https wa.me/send phone与Telegram t.me/影子用户名规范一身份, 保留占位仍拒绝; migration解码+包裹分隔符折叠; created_at影子数字折叠+小写t/z规范; is_human影子折叠+包裹剥离。
+验证: 守卫 tests/test_owner_check_m_20261228.py 先红6后绿6; 窄回归 owner a-m 见journal (--noconftest高载标注, 终态以CI为准); ruff F,E9净; premerge脚本不在稀疏树未跑如实; tests零删除。
+残留: 存量坏行不回写不删(Hughes已批删, 须备份+清单+CI绿轮)。部署注意: 包裹/编码身份今后与裸名同人不得自批, WhatsApp JID与Telegram链接拼写规范为同一sender。未验CI终态/全量conftest/常驻旧树/Windows/真账号。
