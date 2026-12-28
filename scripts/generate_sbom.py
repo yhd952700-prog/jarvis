@@ -776,8 +776,16 @@ def parse_requirements(path: Path) -> dict:
         # Hashed lock lines end with a continuation backslash
         # (``name==ver \`` + ``--hash=...`` lines); markers follow
         # ``;``. The version is the first whitespace token either way.
-        version = version.split(";", 1)[0].strip().split()[0].rstrip("\\")
-        out[_norm(name)] = version
+        tokens = version.split(";", 1)[0].strip().split()
+        if not tokens or not tokens[0].rstrip("\\"):
+            raise ValueError(f"{path}: pin without version")
+        version = tokens[0].rstrip("\\")
+        key = _norm(name)
+        if not key:
+            raise ValueError(f"{path}: pin without name")
+        if key in out:
+            raise ValueError(f"{path}: duplicate pin {key}")
+        out[key] = version
     return out
 
 
@@ -796,13 +804,20 @@ def parse_uv_lock(path: Path) -> dict:
 def sbom_components(path: Path) -> dict:
     """``{name: version}`` from a CycloneDX JSON SBOM."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("bomFormat") != "CycloneDX":
+    if type(data) is not dict or data.get("bomFormat") != "CycloneDX" \
+            or type(data.get("components")) is not list:
         raise ValueError(f"{path}: not a CycloneDX SBOM")
     out: dict = {}
-    for component in data.get("components") or []:
-        out[_norm(str(component.get("name") or ""))] = str(
-            component.get("version") or ""
-        )
+    for component in data["components"]:
+        if type(component) is not dict \
+                or type(component.get("name")) is not str \
+                or not component["name"].strip() \
+                or type(component.get("version")) is not str:
+            raise ValueError(f"{path}: malformed SBOM component")
+        key = _norm(component["name"])
+        if key in out:
+            raise ValueError(f"{path}: duplicate SBOM component {key}")
+        out[key] = component["version"]
     return out
 
 
