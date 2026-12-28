@@ -223,8 +223,40 @@ def expense_merchant_or_none(value: Any) -> Optional[str]:
     return _clean_optional_text(value, MAX_EXPENSE_MERCHANT_CHARS)
 
 
+EXPENSE_SOURCES = ("manual", "ocr")
+
+
 def expense_source_or_none(value: Any) -> Optional[str]:
-    return _clean_text(value, MAX_EXPENSE_SOURCE_CHARS)
+    """Expense source vocab: manual|ocr (expense check B).
+
+    Any label rode before (``banana`` stored and presented);
+    shadow/case spellings read the true word, unknown refuses.
+    """
+    label = _clean_text(value, MAX_EXPENSE_SOURCE_CHARS)
+    if label is None:
+        return None
+    from .principal_names import shadow_fold_text
+    folded = shadow_fold_text(label.lower())
+    for source in EXPENSE_SOURCES:
+        if folded == shadow_fold_text(source):
+            return source
+    return None
+
+
+def expense_date_or_none(value: Any) -> Optional[str]:
+    """Expense date within the listable period (1900-2200).
+
+    A 9999/0001 expense wrote fine but no period list could
+    ever show it (expense check B); refuse at the authority.
+    Accepts a date object or canonical string.
+    """
+    if type(value) is date:
+        text = value.isoformat()
+    else:
+        text = ledger_date_or_none(value)
+        if text is None:
+            return None
+    return text if 1900 <= int(text[:4]) <= 2200 else None
 
 
 def expense_account_or_none(value: Any) -> Optional[str]:

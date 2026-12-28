@@ -31,9 +31,10 @@ from typing import Collection, Dict, List, Optional
 from src.common.data_paths import resolve_store_path
 from src.common.ledger_value import (
     expense_account_or_none, expense_amount_or_none,
+    expense_date_or_none,
     expense_category_or_none, expense_merchant_or_none,
     expense_ocr_or_none, expense_source_or_none,
-    ledger_account_ids_or_none, ledger_date_or_none,
+    ledger_account_ids_or_none,
     ledger_id_or_none, ledger_period_or_none,
     stored_text_or_empty)
 from src.common.note_value import (
@@ -115,9 +116,30 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
     facts 提取与文案回填，核心不可用 fail-closed。"""
     from src.dual_engine import ledger_judgement as contract
 
-    raw = (text or "").strip()
-    labeled = _AMOUNT_RE.findall(raw)
-    bare = _BARE_AMOUNT_RE.findall(raw)
+    if type(text) is not str:
+        text = ""
+    raw = text[:20000].strip()
+
+    def _candidates(pattern):
+        out = []
+        for m in pattern.finditer(raw):
+            value = m.group(1)
+            # Negative/accounting amounts are not positive
+            # expenses (expense check B): a minus or opening
+            # paren before the digits must not flip sign.
+            before = raw[max(0, m.start(1) - 3):m.start(1)]
+            if any(c in before for c in "-\u2212("):
+                continue
+            # Garbage comma grouping (1,2,3.45) is not an amount.
+            int_part = value.split(".")[0]
+            if "," in int_part and not re.fullmatch(
+                    r"\d{1,3}(,\d{3})+", int_part):
+                continue
+            out.append(value)
+        return out
+
+    labeled = _candidates(_AMOUNT_RE)
+    bare = _candidates(_BARE_AMOUNT_RE)
     match = _DATE_RE.search(raw)
     lines = [line.strip() for line in raw.splitlines() if line.strip()]
     verdict = contract.judge("parse_invoice", contract.GLOBAL_SPACE, {
@@ -144,13 +166,15 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
                         verdict["occurred_on"]["day"])
     merchant = ""
     if verdict["merchant_index"] >= 0:
-        merchant = lines[verdict["merchant_index"]][:verdict["merchant_max"]]
+        merchant = expense_merchant_or_none(
+            lines[verdict["merchant_index"]][:verdict["merchant_max"]]
+        ) or ""
     return ParsedInvoice(
         amount_cents=amount_cents,
         occurred_on=occurred,
         merchant=merchant,
         category=_category_name(verdict["category_index"]),
-        raw_text=raw,
+        raw_text=expense_ocr_or_none(raw) or "",
     )
 
 
@@ -210,8 +234,7 @@ class LedgerStore(SqlitePathConnectMixin):
         amount = expense_amount_or_none(expense.amount_cents)
         if amount is None:
             raise ValueError("金额必须是大于 0 的整数分。")
-        if (not isinstance(expense.occurred_on, date)
-                or isinstance(expense.occurred_on, datetime)):
+        if type(expense.occurred_on) is not date or expense_date_or_none(expense.occurred_on) is None:
             raise ValueError("记账日期无效。")
         clean_id = ledger_id_or_none(expense.id)
         category = expense_category_or_none(expense.category)
@@ -307,11 +330,12 @@ class LedgerStore(SqlitePathConnectMixin):
         return result
 
     def get(self, expense_id: str) -> Optional[Expense]:
-        if ledger_id_or_none(expense_id) is None:
+        clean_id = ledger_id_or_none(expense_id)
+        if clean_id is None:
             return None
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM expenses WHERE id = ?", (expense_id,)
+                "SELECT * FROM expenses WHERE id = ?", (clean_id,)
             ).fetchone()
         if not row:
             return None
@@ -319,7 +343,8 @@ class LedgerStore(SqlitePathConnectMixin):
 
     def delete(self, expense_id: str,
                account_ids: Optional[Collection[str]] = None) -> bool:
-        if ledger_id_or_none(expense_id) is None:
+        expense_id = ledger_id_or_none(expense_id)
+        if expense_id is None:
             return False
         account_ids = ledger_account_ids_or_none(account_ids)
         with self._connect() as conn:
@@ -345,7 +370,7 @@ class LedgerStore(SqlitePathConnectMixin):
         不可用 fail-closed。"""
         from src.dual_engine import ledger_judgement as contract
 
-        if ledger_period_or_none(year, month) is None or month is None:
+        if ledger_period_or_none(year, month) is None or year is None or month is None:
             raise ValueError("记账期间无效。")
         expenses = self.list(year=year, month=month, account_ids=account_ids)
         codes: Dict[object, int] = {}
@@ -395,7 +420,7 @@ def _row_to_expense(row) -> Optional[Expense]:
     blob category does not hide the amount from summaries.
     """
     expense_id = ledger_id_or_none(row["id"])
-    occurred = ledger_date_or_none(row["occurred_on"])
+    occurred = expense_date_or_none(row["occurred_on"])
     amount = expense_amount_or_none(row["amount_cents"])
     if expense_id is None or occurred is None or amount is None:
         return None
