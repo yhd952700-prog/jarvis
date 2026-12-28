@@ -104,6 +104,53 @@ def _homoglyph_shadow(text: str) -> bool:
         and shadow_fold_text(text) != demarked
 
 
+def _shadow_identity(text: str, *, namespace: bool = True) -> bool:
+    """Colon/encoded/leading-mark/namespace-separator shadow.
+
+    ``alice:ads`` (ADS stream), ``alice%3aads`` (encoded
+    separator), a leading combining mark and ``agent.alice``
+    rode id/actor/name beside the bare identity while consent
+    already refused them (permission-check-g 20261228).
+    Colon/encoded/leading-mark judgement delegates to the
+    grant authority; namespace stems to principal_names.
+    Dashed/underscored ids (``agent-alice``) and emails keep.
+    """
+    from src.common.grant_value import (
+        _colon_shadow, _encoded_shadow, _leading_mark)
+
+    if _colon_shadow(text) or _encoded_shadow(text) \
+            or _leading_mark(text):
+        return True
+    # ADS stream suffix on any head (owner-check-l: alice:ads
+    # is alice on Windows, never a second identity).
+    if shadow_fold_text(text).endswith((":ads", ":$data")):
+        return True
+    # Percent-encoded word characters are a second spelling
+    # of the same token (pay%5finvoice beside pay_invoice);
+    # a bare percent in prose keeps (no hex pair).
+    for pair in re.findall(r"%([0-9A-Fa-f]{2})", text):
+        decoded = chr(int(pair, 16))
+        if decoded.isalnum() or decoded in "_-.":
+            return True
+    if not namespace:
+        return False
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_NAMESPACES)
+
+    folded = shadow_fold_text(text)
+    for prefix in RESERVED_PRINCIPAL_NAMESPACES:
+        stem = prefix[:-1]
+        for sep in (".", ";"):
+            if folded.startswith(stem + sep) \
+                    and len(folded) > len(stem) + 1:
+                return True
+        if folded.startswith(stem + "@"):
+            rest = folded[len(stem) + 1:]
+            if rest and "." not in rest:
+                return True
+    return False
+
+
 def flag_or_none(value: Any) -> Optional[bool]:
     """Only a real JSON bool is a flag; "false"/1/None are not."""
     if value is True or value is False:
@@ -124,6 +171,7 @@ def name_or_none(value: Any) -> Optional[str]:
     # pure-script names (anna in Cyrillic, cafe) keep.
     if not judged or _homoglyph_shadow(judged) \
             or _reserved_or_invisible(judged) \
+            or _shadow_identity(judged) \
             or _secret_shaped(judged):
         return None
     return judged
@@ -148,8 +196,10 @@ def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
     # Bidi/format controls and secret-shaped text never ride
     # the approval card/audit detail (grant-check-i2).
     from src.common.approval_value import _invisible
+    from src.common.grant_value import _leading_mark
 
-    if _invisible(text, body=True) or _secret_shaped(text):
+    if _invisible(text, body=True) or _leading_mark(text) \
+            or _secret_shaped(text):
         return None
     return text
 
@@ -163,8 +213,10 @@ def title_or_none(value: Any) -> Optional[str]:
     # Title is free text: a namespace-looking prefix is prose,
     # only invisible shadow / secret shape refuse (i2).
     from src.common.approval_value import _invisible
+    from src.common.grant_value import _leading_mark
 
-    if not judged or _invisible(judged) or _secret_shaped(judged):
+    if not judged or _invisible(judged) or _leading_mark(judged) \
+            or _secret_shaped(judged):
         return None
     return judged
 
@@ -186,6 +238,7 @@ def id_or_none(value: Any) -> Optional[str]:
     folded = unicodedata.normalize("NFKC", judged)
     if _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
+            or _shadow_identity(folded) \
             or _secret_shaped(folded):
         return None
     # Windows device stems / trailing-dot / traversal spellings
@@ -221,13 +274,16 @@ def actor_or_none(value: Any) -> Optional[str]:
     # grant-check-i); the bare id after it is judged as an id.
     if folded[:4].casefold() == "bot:":
         bare = folded[4:]
-        if not bare or _homoglyph_shadow(bare) \
-                or _reserved_or_invisible(bare) \
-                or _secret_shaped(bare):
+        # The bare id is judged as an id (permission-check-g:
+        # bot:CON / bot:../alice / bot:a/b / bot:alice smith
+        # rode beside the real bot actor).
+        if not bare or id_or_none(bare) != bare \
+                or _alias_identity(bare):
             return None
         return "bot:" + bare
     if _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
+            or _shadow_identity(folded) \
             or _secret_shaped(folded) \
             or _alias_identity(folded):
         return None
@@ -431,6 +487,7 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     # reserved scan missed pay_invoice (permission-check-e).
     folded = unicodedata.normalize("NFKC", judged)
     if _homoglyph_shadow(folded) or _invisible(folded) \
+            or _shadow_identity(folded, namespace=False) \
             or _secret_shaped(folded) \
             or _alias_identity(folded, slash=True):
         return None
