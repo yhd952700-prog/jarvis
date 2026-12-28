@@ -60,6 +60,8 @@ __all__ = [
     "compliance_exact_text",
     "compliance_exact_text_dict",
     "compliance_exact_text_or_none",
+    "compliance_exact_rows",
+    "compliance_metadata_or_empty",
 ]
 
 _PRIORITIES = ("critical", "high", "medium", "low")
@@ -368,3 +370,19 @@ def compliance_danger_flag(value: Any) -> bool:
 def compliance_answer(value: Any) -> Optional[bool]:
     """Exact bool answer only; "false"/1 reads unanswered."""
     return value if type(value) is bool else None
+
+
+def compliance_exact_rows(store: Any, row_cls: Any,
+                          cap: int = 10000) -> list:
+    """Exact rows from an exact list store, bounded to the newest
+    cap rows; evil list subclasses/rows fabricate nothing."""
+    if type(store) is not list:
+        return []
+    rows = store[-cap:] if len(store) > cap else list(store)
+    return [row for row in rows if type(row) is row_cls]
+
+
+def compliance_metadata_or_empty(value: Any) -> dict:
+    """Sanitized metadata copy; garbage/secret shapes read empty."""
+    judged = compliance_exact_text_dict(value)
+    return judged if judged is not None else {}

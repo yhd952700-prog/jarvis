@@ -18,7 +18,6 @@ global_legacy 信封（进程全局判定）。
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
 from typing import Any, ClassVar
 
 __all__ = ["BreachDeadlineMixin", "BreachWindowMixin"]
@@ -41,10 +40,11 @@ class BreachDeadlineMixin:
     def __post_init__(self) -> None:
         from src.dual_engine.breach_window import numeric_fact
 
+        fields = vars(self) if type(vars(self)) is dict else {}
         verdict = _judge("deadline", {
-            "detected_at": numeric_fact(self.detected_at),
+            "detected_at": numeric_fact(dict.get(fields, "detected_at")),
             "notification_deadline": numeric_fact(
-                self.notification_deadline),
+                dict.get(fields, "notification_deadline")),
             "window_seconds": numeric_fact(
                 self._notification_window_seconds),
         })
@@ -53,12 +53,12 @@ class BreachDeadlineMixin:
         # inf/nan/container deadline would never read overdue).
         from src.common.deadline_value import computed_deadline_or_none
 
-        if not isinstance(verdict, Mapping) \
-                or not isinstance(verdict.get("use_computed"), bool):
+        if type(verdict) is not dict \
+                or not isinstance(dict.get(verdict, "use_computed"), bool):
             raise ValueError("breach deadline verdict malformed")
         if verdict["use_computed"]:
             computed = computed_deadline_or_none(
-                verdict.get("notification_deadline"))
+                dict.get(verdict, "notification_deadline"))
             if computed is None:
                 raise ValueError("breach deadline verdict malformed")
             self.notification_deadline = computed
@@ -72,22 +72,30 @@ class BreachWindowMixin:
     def is_within_notification_window(self, breach_id: str) -> bool:
         from src.dual_engine.breach_window import numeric_fact
 
-        breaches = self._breaches if isinstance(
-            self._breaches, Mapping) else {}
-        try:
-            breach = breaches.get(breach_id)
-        except TypeError:  # unhashable id reads not-found
-            breach = None
+        # hipaa-check: exact store/id/row fields only; an evil
+        # store or deadline property never fabricates a window.
+        breach = None
+        if type(self._breaches) is dict and type(breach_id) is str:
+            row = dict.get(self._breaches, breach_id)
+            try:
+                fields = vars(row) if row is not None else {}
+            except TypeError:
+                fields = {}
+            row_id = dict.get(fields, "breach_id", breach_id) \
+                if type(fields) is dict else None
+            if type(row_id) is str and row_id == breach_id:
+                breach = row
+        fields = vars(breach) if breach is not None else {}
         verdict = _judge("window", {
             "found": breach is not None,
             "now": numeric_fact(time.time()),
             "notification_deadline": numeric_fact(
-                getattr(breach, "notification_deadline", None)
+                dict.get(fields, "notification_deadline")
                 if breach is not None else 0.0),
         })
         # Only a real True is inside; "false"/tampered reads outside.
         from src.common.deadline_value import deadline_flag
 
         return deadline_flag(
-            verdict.get("within") if isinstance(verdict, Mapping)
-            else None)
+            dict.get(verdict, "within")
+            if type(verdict) is dict else None)

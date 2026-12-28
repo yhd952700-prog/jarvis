@@ -22,12 +22,13 @@ from src.common.compliance_value import (
     compliance_exact_epoch, compliance_exact_id,
     compliance_exact_optional, compliance_exact_str_list,
     compliance_exact_text, compliance_exact_text_dict,
-    compliance_exact_text_or_none, compliance_id,
+    compliance_exact_rows, compliance_exact_text_or_none,
+    compliance_id, compliance_metadata_or_empty,
     exact_store_get, exact_store_values,
 )
 from src.common.expiry_value import days_window_or_none, epoch_or_none
 from src.common.grant_value import (
-    consent_flag_or_none, grant_id_or_none, stored_grant_ids, text_or_none)
+    consent_flag_or_none, grant_id_or_none, stored_grant_ids)
 
 from .breach import BreachDeadlineMixin, BreachWindowMixin
 
@@ -243,11 +244,11 @@ class PhiAccessManager:
     # ---- Access control ----
 
     def _record(self, phi_id: Any) -> Optional[PhiDataRecord]:
-        judged = grant_id_or_none(phi_id)
-        if judged is None or not isinstance(self._records, dict):
-            return None
-        record = self._records.get(judged)
-        return record if isinstance(record, PhiDataRecord) else None
+        # hipaa-check: exact store/row/identity only; an evil store
+        # or subclass row never fabricates authorization.
+        return exact_store_get(
+            self._records, grant_id_or_none(phi_id) or "",
+            PhiDataRecord, "record_id")
 
     def check_access(
         self,
@@ -314,23 +315,27 @@ class PhiAccessManager:
             phi_type=phi_type,
             phi_id=phi_id,
             access_type=access_type,
-            ip_address=text_or_none(ip_address, 128)
-            if ip_address is not None else None,
-            purpose=text_or_none(purpose, 2000) or "",
+            ip_address=compliance_exact_text_or_none(
+                ip_address, cap=128),
+            purpose=compliance_exact_text_or_none(
+                purpose, cap=2000) or "",
             minimum_necessary_compliant=consent_flag_or_none(
                 minimum_necessary_compliant),
             authorized=authorized is True,
             patient_id=patient_id,
         )
 
-        if not isinstance(self._access_logs, list):
+        if type(self._access_logs) is not list:
             self._access_logs = []
         self._access_logs.append(log_entry)
 
-        # Update record metadata
-        if record:
+        # Update record metadata only for authorized access; an
+        # unauthorized attempt is audit evidence, not access.
+        if record and log_entry.authorized:
             count = record.access_count
-            record.access_count = count + 1 if type(count) is int else 1
+            record.access_count = (
+                min(count + 1, 10_000_000)
+                if type(count) is int and count >= 0 else 1)
             record.last_accessed_at = log_entry.timestamp
             record.last_accessed_by = user_id
             if access_type == AccessType.MODIFY:
@@ -351,6 +356,8 @@ class PhiAccessManager:
             return False
         users = stored_grant_ids(record.authorized_users)
         if user_id not in users:
+            if len(users) >= 1000:
+                return False
             users.append(user_id)
         record.authorized_users = users
         return True
@@ -373,6 +380,39 @@ class PhiAccessManager:
 
     # ---- Audit controls ----
 
+    def _judged_logs(self) -> list[PhiAccessLog]:
+        """Sanitized log copies; tampered rows never ride secrets,
+        containers, or live aliases back to callers."""
+        out: list[PhiAccessLog] = []
+        for entry in compliance_exact_rows(
+                self._access_logs, PhiAccessLog):
+            log_id = compliance_exact_id(entry.log_id)
+            timestamp = compliance_exact_epoch(entry.timestamp)
+            if log_id is None or timestamp is None:
+                continue
+            out.append(PhiAccessLog(
+                log_id=log_id,
+                user_id=grant_id_or_none(entry.user_id) or "",
+                phi_type=(entry.phi_type
+                          if type(entry.phi_type) is PhiType
+                          else PhiType.OTHER),
+                phi_id=grant_id_or_none(entry.phi_id) or "",
+                access_type=(entry.access_type
+                             if type(entry.access_type) is AccessType
+                             else AccessType.VIEW),
+                timestamp=timestamp,
+                ip_address=compliance_exact_text_or_none(
+                    entry.ip_address, cap=128),
+                purpose=compliance_exact_text_or_none(
+                    entry.purpose, cap=2000) or "",
+                minimum_necessary_compliant=consent_flag_or_none(
+                    entry.minimum_necessary_compliant),
+                authorized=entry.authorized is True,
+                patient_id=grant_id_or_none(entry.patient_id),
+                metadata=compliance_metadata_or_empty(entry.metadata),
+            ))
+        return out
+
     def get_access_logs(
         self,
         user_id: Optional[str] = None,
@@ -383,46 +423,41 @@ class PhiAccessManager:
         end_time: Optional[float] = None,
         limit: int = 100,
     ) -> list[PhiAccessLog]:
-        """Query PHI access logs."""
-        logs = [entry for entry in self._access_logs
-                if isinstance(entry, PhiAccessLog)] \
-            if isinstance(self._access_logs, list) else []
-
-        if user_id:
-            logs = [entry for entry in logs if entry.user_id == user_id]
-        if phi_id:
-            logs = [entry for entry in logs if entry.phi_id == phi_id]
-        if patient_id:
-            logs = [entry for entry in logs if entry.patient_id == patient_id]
-        if access_type:
-            logs = [entry for entry in logs if entry.access_type == access_type]
-        start = epoch_or_none(start_time)
-        if start is not None:
-            logs = [entry for entry in logs
-                    if epoch_or_none(entry.timestamp) is not None
-                    and entry.timestamp >= start]
-        end = epoch_or_none(end_time)
-        if end is not None:
-            logs = [entry for entry in logs
-                    if epoch_or_none(entry.timestamp) is not None
-                    and entry.timestamp <= end]
-
+        """Query PHI access logs; garbage filters read empty."""
+        logs = self._judged_logs()
+        for value, attr in ((user_id, "user_id"), (phi_id, "phi_id"),
+                            (patient_id, "patient_id")):
+            if value is not None:
+                judged = grant_id_or_none(value)
+                if judged is None:
+                    return []
+                logs = [e for e in logs if getattr(e, attr) == judged]
+        if access_type is not None:
+            if type(access_type) is not AccessType:
+                return []
+            logs = [e for e in logs if e.access_type is access_type]
+        for value, keep in (
+                (start_time, lambda e, v: e.timestamp >= v),
+                (end_time, lambda e, v: e.timestamp <= v)):
+            if value is not None:
+                judged_time = epoch_or_none(value)
+                if judged_time is None:
+                    return []
+                logs = [e for e in logs if keep(e, judged_time)]
         judged_limit = limit if type(limit) is int and limit > 0 else 100
         return logs[-min(judged_limit, 10000):]
 
     def get_unauthorized_attempts(
         self, start_time: Optional[float] = None
     ) -> list[PhiAccessLog]:
-        """Get unauthorized PHI access attempts."""
-        logs = [entry for entry in self._access_logs
-                if isinstance(entry, PhiAccessLog)] \
-            if isinstance(self._access_logs, list) else []
-        start = epoch_or_none(start_time)
-        if start is not None:
-            logs = [entry for entry in logs
-                    if epoch_or_none(entry.timestamp) is not None
-                    and entry.timestamp >= start]
-        return [entry for entry in logs if entry.authorized is not True]
+        """Unauthorized attempts, sanitized and bounded."""
+        logs = self._judged_logs()
+        if start_time is not None:
+            start = epoch_or_none(start_time)
+            if start is None:
+                return []
+            logs = [e for e in logs if e.timestamp >= start]
+        return [e for e in logs if e.authorized is not True]
 
     # ---- PHI record management ----
 
@@ -444,7 +479,7 @@ class PhiAccessManager:
             patient_id=patient_id,
             created_by=created_by,
         )
-        if not isinstance(self._records, dict):
+        if type(self._records) is not dict:
             self._records = {}
         self._records[record.record_id] = record
         return record
@@ -460,9 +495,10 @@ class PhiAccessManager:
     def _get_authorized_users(self, phi_id: str) -> set[str]:
         """Get all users authorized for a PHI record."""
         judged = grant_id_or_none(phi_id)
-        if judged is None or not isinstance(self._user_authorizations, dict):
+        if judged is None or type(self._user_authorizations) is not dict:
             return set()
-        return set(stored_grant_ids(self._user_authorizations.get(judged)))
+        return set(stored_grant_ids(
+            dict.get(self._user_authorizations, judged)))
 
     def _can_modify(self, user_id: str, phi_id: str) -> bool:
         """Check if a user can modify PHI (simplified)."""
@@ -963,8 +999,9 @@ class SecurityRuleChecker:
         if type(self._controls) is not dict:
             return {}
         out: dict = {}
-        for cid, control in list(dict.items(self._controls))[:1000]:
-            if type(cid) is not str or type(control) is not dict:
+        for raw_cid, control in list(dict.items(self._controls))[:1000]:
+            cid = compliance_exact_id(raw_cid)
+            if cid is None or type(control) is not dict:
                 continue
             category = compliance_exact_text_or_none(
                 dict.get(control, "category"), cap=256)
@@ -1000,9 +1037,16 @@ class SecurityRuleChecker:
             return False
         try:
             evidence = compliance_exact_optional(evidence, "evidence")
-            compliance_exact_optional(implementation, "implementation")
+            impl = compliance_exact_optional(
+                implementation, "implementation")
         except ValueError:
             return False
+        if impl:
+            raw_impl = dict.get(control, "implementations")
+            known = (compliance_exact_str_list(raw_impl) or []) \
+                if type(raw_impl) in (list, tuple) else []
+            if impl not in known:
+                return False
         control["implemented"] = True
         if evidence:
             raw = dict.get(control, "evidence")
@@ -1122,6 +1166,10 @@ class HipaaBreachManager(BreachWindowMixin):
         risk = compliance_exact_text_dict(risk_assessment)
         if breach is None or judged is None or risk is None:
             return False
+        if (breach.hhs_notified is True
+                or breach.individuals_notified is True) \
+                and judged is not BreachClassification.BREACH:
+            return False
         breach.classification = judged
         if risk:
             breach.risk_assessment = risk
@@ -1135,7 +1183,8 @@ class HipaaBreachManager(BreachWindowMixin):
     def notify_hhs(self, breach_id: str) -> bool:
         """Record notification to HHS (once; never overwrites)."""
         breach = self.get_breach(breach_id)
-        if breach is None or breach.hhs_notified is True:
+        if breach is None or breach.hhs_notified is True \
+                or breach.notification_required is False:
             return False
         breach.hhs_notified = True
         breach.hhs_notified_at = time.time()
@@ -1144,7 +1193,8 @@ class HipaaBreachManager(BreachWindowMixin):
     def notify_individuals(self, breach_id: str) -> bool:
         """Record notification to affected individuals (once)."""
         breach = self.get_breach(breach_id)
-        if breach is None or breach.individuals_notified is True:
+        if breach is None or breach.individuals_notified is True \
+                or breach.notification_required is False:
             return False
         breach.individuals_notified = True
         breach.individuals_notified_at = time.time()
@@ -1157,7 +1207,8 @@ class HipaaBreachManager(BreachWindowMixin):
             b for b in exact_store_values(
                 self._breaches, HipaaBreachRecord)
             if compliance_danger_flag(b.notification_required)
-            and b.hhs_notified is not True
+            and (b.hhs_notified is not True
+                 or b.individuals_notified is not True)
         ]
 
     def get_breach(self, breach_id: str) -> Optional[HipaaBreachRecord]:
