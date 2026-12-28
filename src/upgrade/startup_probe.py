@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 
 from ..common.interval_value import interval_seconds_or_default
+from ..common.timeout_value import timeout_seconds_clamped
 from ..common.redaction import redact_text
 
 # Failure kinds surfaced to the user and the ledger.
@@ -187,6 +188,29 @@ class StartupCheckConfig:
         "JARVIS_RELEASE.json",
     )
     env: Dict[str, str] = field(default_factory=dict)
+
+
+def _judged_config_timeouts(config: StartupCheckConfig) -> Dict[str, float]:
+    """Config timeouts judged before spawning (timeout-check-c).
+
+    Garbage crashed float() after the child was already running
+    (leaked process), inf hung the deadline/request/shutdown
+    wait forever. Floors are the shipped ones; garbage reads
+    the shipped defaults.
+    """
+    rounds = config.health_fallback_after_missing_rounds
+    return {
+        "startup": timeout_seconds_clamped(
+            config.startup_timeout_seconds, 90.0, low=1.0),
+        "shutdown": timeout_seconds_clamped(
+            config.shutdown_timeout_seconds, 15.0, low=1.0, high=3600.0),
+        "health": timeout_seconds_clamped(
+            config.health_timeout_seconds, 1.0, low=0.2, high=3600.0),
+        "budget": timeout_seconds_clamped(
+            config.health_probe_budget_seconds, 90.0, low=1.0),
+        "fallback_rounds": (
+            max(1, min(rounds, 100)) if type(rounds) is int else 2),
+    }
 
 
 @dataclass
@@ -577,6 +601,7 @@ def run_startup_check(
 ) -> StartupReport:
     """Start the installed service on a temp port and verify it becomes healthy."""
     config = config or StartupCheckConfig()
+    timeouts = _judged_config_timeouts(config)
     root = Path(app_root)
     sandbox = Path(
         tempfile.mkdtemp(prefix=f"jarvis-selfcheck-{os.getpid()}-")
@@ -622,7 +647,7 @@ def run_startup_check(
                 stderr=subprocess.STDOUT,
             )
 
-            deadline = time.monotonic() + max(1.0, float(config.startup_timeout_seconds))
+            deadline = time.monotonic() + timeouts["startup"]
             allowed_paths = tuple(config.health_paths)
             fallback_path = (
                 config.fallback_health_path
@@ -642,9 +667,9 @@ def run_startup_check(
             # rounds are bounded no matter how fast a single round fails.
             probe_deadline = min(
                 deadline,
-                time.monotonic() + max(1.0, float(config.health_probe_budget_seconds)),
+                time.monotonic() + timeouts["budget"],
             )
-            request_timeout = max(0.2, float(config.health_timeout_seconds))
+            request_timeout = timeouts["health"]
             probe_interval = interval_seconds_or_default(
                 config.health_probe_interval_seconds, 0.25, low=0.05, high=60.0)
             health_path = ""
@@ -676,7 +701,7 @@ def run_startup_check(
                     if (
                         fallback_path
                         and missing_rounds
-                        >= max(1, int(config.health_fallback_after_missing_rounds))
+                        >= timeouts["fallback_rounds"]
                     ):
                         path, status, body, _ = _probe_health(
                             config.host, port, (fallback_path,), request_timeout
@@ -728,7 +753,7 @@ def run_startup_check(
         shutdown_ok = False
         exit_code: Optional[int] = None
         try:
-            exit_code = process.wait(timeout=max(1.0, float(config.shutdown_timeout_seconds)))
+            exit_code = process.wait(timeout=timeouts["shutdown"])
             shutdown_ok = exit_code == 0
         except subprocess.TimeoutExpired:
             process.kill()

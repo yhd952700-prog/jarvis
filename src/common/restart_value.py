@@ -13,8 +13,10 @@ and never rides repr/secret into results or errors.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
+
+from src.common.duration_value import judged_duration_number
+from src.common.timeout_value import timeout_seconds_clamped
 
 _PROBATION_STATES = ("probation", "supervised", "promoted")
 
@@ -30,10 +32,10 @@ def judged_restart_times(value: Any, *, cap: int = 1000) -> list:
         return []
     out = []
     for item in value:
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if type(item) not in (int, float):
             continue
-        stamp = float(item)
-        if math.isfinite(stamp) and stamp >= 0:
+        stamp = judged_duration_number(item)
+        if stamp is not None and stamp >= 0:
             out.append(stamp)
     return out[-cap:] if cap > 0 else []
 
@@ -55,12 +57,7 @@ def judged_escalated_window(value: Any) -> Any:
 
 
 def judged_window_seconds(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return float(default)
-    window = float(value)
-    if not math.isfinite(window) or window <= 0:
-        return float(default)
-    return min(window, 7 * 86400.0)
+    return timeout_seconds_clamped(value, default, high=7 * 86400.0)
 
 
 def judged_max_restarts(value: Any, default: int) -> int:
@@ -70,12 +67,17 @@ def judged_max_restarts(value: Any, default: int) -> int:
 
 
 def judged_backoff_seconds(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return float(default)
-    backoff = float(value)
-    if not math.isfinite(backoff):
-        return float(default)
-    return max(0.0, min(backoff, 86400.0))
+    # 0 is a shipped backoff; negative clamps to 0, garbage
+    # reads the judged default (timeout-check-c).
+    if type(value) in (int, float):
+        backoff = judged_duration_number(value)
+        if backoff is not None:
+            return max(0.0, min(backoff, 86400.0))
+    judged_default = judged_duration_number(default) \
+        if type(default) in (int, float) else None
+    if judged_default is None:
+        return 0.0
+    return max(0.0, min(judged_default, 86400.0))
 
 
 def judged_port(value: Any) -> int:
@@ -86,12 +88,8 @@ def judged_port(value: Any) -> int:
 
 
 def judged_timeout(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return float(default)
-    timeout = float(value)
-    if not math.isfinite(timeout) or timeout <= 0:
-        return float(default)
-    return max(0.1, min(timeout, 3600.0))
+    return timeout_seconds_clamped(
+        value, default, high=3600.0, low=0.1)
 
 
 def judged_error_text(value: Any) -> Optional[str]:

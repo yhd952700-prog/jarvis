@@ -548,7 +548,9 @@ class MCPAdapter:
         """
         if not config.url:
             return None
-        timeout = min(float(config.timeout or 30.0), 5.0)
+        # timeout-check-c: tampered config timeout read
+        # nan/negative or crashed the probe; judge at use.
+        timeout = min(mcp_timeout_or_none(config.timeout) or 30.0, 5.0)
         try:
             from src.common.http_client import http_request
 

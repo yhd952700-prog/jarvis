@@ -129,6 +129,7 @@ from src.common.dead_letter import (
     fire_dead_letter_hooks,
 )
 from src.common.duration_value import bounded_duration
+from src.common.timeout_value import timeout_seconds_or_none
 from src.common.lease_value import id_or_none as _lease_id_or_none
 from src.common.lease_value import true_flag as _lease_true_flag
 from src.common.env_parse import env_failfast_int
@@ -367,19 +368,37 @@ def default_max_queue() -> int:
 
 
 def default_job_timeout_seconds() -> float:
-    """``JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT`` (seconds, default 300, min 0.1)."""
+    """``JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT`` (seconds, default 300, min 0.1).
+
+    Fail-fast contract kept, judgement delegated (timeout-check-c):
+    inf/nan/shadow digits previously passed float() and read an
+    unbounded or never-firing handler timeout.
+    """
     raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT")
     if not raw:
         return DEFAULT_JOB_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
+    value = timeout_seconds_or_none(raw)
+    if value is None:
         raise ValueError(
-            f"JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must be a number, got {raw!r}"
-        ) from exc
-    if value <= 0:
-        raise ValueError("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must be > 0")
+            "JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must be a finite "
+            "positive number of seconds")
     return value
+
+
+def _judged_job_timeout(job: Any, default: Any) -> float:
+    """Stored/job timeout judged at use (timeout-check-c).
+
+    A tampered row (text in the REAL column, inf) crashed
+    claiming for every job or hung the handler forever;
+    garbage reads the judged instance default, else 300s.
+    """
+    raw = job.get("timeout_seconds") if type(job) is dict else None
+    judged = timeout_seconds_or_none(raw)
+    if judged is not None:
+        return judged
+    fallback = timeout_seconds_or_none(default)
+    return fallback if fallback is not None \
+        else DEFAULT_JOB_TIMEOUT_SECONDS
 
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
@@ -1601,7 +1620,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                             "payload": json.loads(row[3]),
                             "attempts": int(row[4]) + 1,
                             "max_attempts": int(row[5]),
-                            "timeout_seconds": float(row[6]) if row[6] is not None else None,
+                            "timeout_seconds": timeout_seconds_or_none(row[6]),
                             "space_id": row[7],
                             "priority": normalize_priority(row[8])
                             or DEFAULT_PRIORITY,
@@ -2123,16 +2142,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             )
             return
         self.raise_if_cancel_requested(job["id"])
-        timeout = job.get("timeout_seconds") or self.job_timeout_seconds
+        timeout = _judged_job_timeout(job, self.job_timeout_seconds)
         try:
             result = await asyncio.wait_for(
-                handler(**job["payload"]), timeout=float(timeout)
+                handler(**job["payload"]), timeout=timeout
             )
         except asyncio.TimeoutError:
             await _terminal(
                 self._fail,
                 job,
-                f"TimeoutError: handler exceeded {float(timeout):g}s "
+                f"TimeoutError: handler exceeded {timeout:g}s "
                 "and was cancelled",
             )
         except asyncio.CancelledError:

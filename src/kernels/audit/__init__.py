@@ -52,6 +52,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
 from src.common.redaction import redact_text
+from src.common.timeout_value import timeout_seconds_judged
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.data_paths import default_data_file
 from src.common.bool_value import parse_bool
@@ -558,6 +559,14 @@ def _is_closed_connection_error(exc: BaseException) -> bool:
         "closed database" in str(exc).lower())
 
 
+def _probe_timeout_seconds() -> float:
+    """Integrity-probe bound (timeout-check-c): env inf/nan/
+    negative/shadow digits read unbounded and hung recovery;
+    garbage reads the shipped 300s bound, never no bound."""
+    return timeout_seconds_judged(
+        os.environ.get("JARVIS_AUDIT_PROBE_TIMEOUT_SEC"), 300.0)
+
+
 def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
     """Read-only verdict on a DB file: integrity + chain tail, never writes.
 
@@ -586,15 +595,9 @@ def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
         # Bound the probe itself: integrity_check on a huge/torn file
         # must not hang recovery forever. A deadline abort is
         # inconclusive -> transient (never quarantine, never ok).
-        try:
-            probe_timeout = float(os.environ.get(
-                "JARVIS_AUDIT_PROBE_TIMEOUT_SEC", "300"))
-        except (TypeError, ValueError):
-            probe_timeout = 300.0
-        if probe_timeout > 0:
-            deadline = time.monotonic() + probe_timeout
-            conn.set_progress_handler(
-                lambda: 1 if time.monotonic() > deadline else 0, 1000)
+        deadline = time.monotonic() + _probe_timeout_seconds()
+        conn.set_progress_handler(
+            lambda: 1 if time.monotonic() > deadline else 0, 1000)
         try:
             row = conn.execute(
                 "SELECT last_seq, last_hash, last_link_hash "

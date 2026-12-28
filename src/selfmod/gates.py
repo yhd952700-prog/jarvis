@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.policy_value import canonical_rel_path, path_key
+from src.common.timeout_value import (
+    timeout_seconds_clamped, timeout_seconds_or_none)
 from src.common.selfmod_value import (
     approver_present, backup_entries_or_none, command_tokens_or_none,
     duration_ms_or_zero, gate_status_or_fail, input_manifest_problems,
@@ -466,7 +468,13 @@ def _execute(
     timeout_seconds: float,
 ) -> CommandResult:
     started = time.monotonic()
-    effective = replace(limits, timeout_seconds=max(1.0, float(timeout_seconds)))
+    # timeout-check-c: inf hung the gate, garbage crashed
+    # outside the fail-result path; judge before running.
+    default_timeout = timeout_seconds_or_none(
+        getattr(limits, "timeout_seconds", None)) or 300.0
+    judged_timeout = timeout_seconds_clamped(
+        timeout_seconds, default_timeout, low=1.0)
+    effective = replace(limits, timeout_seconds=judged_timeout)
     try:
         run = run_isolated(command, cwd=cwd, limits=effective)
     except Exception as exc:  # 跑不起来 = FAIL，不记 SKIP
@@ -483,7 +491,7 @@ def _execute(
     tail = run.output_tail or ""
     digest = hashlib.sha256(tail.encode("utf-8", "replace")).hexdigest()
     if run.timed_out:
-        return CommandResult(list(command), run.returncode, "fail", f"命令超时（>{int(timeout_seconds)}秒）", elapsed, tail, digest)
+        return CommandResult(list(command), run.returncode, "fail", f"命令超时（>{int(judged_timeout)}秒）", elapsed, tail, digest)
     if run.limit_reason == "memory":
         return CommandResult(list(command), run.returncode, "fail", "命令超出内存上限", elapsed, tail, digest)
     if run.limit_reason == "cpu":

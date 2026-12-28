@@ -50,6 +50,8 @@ from .durable import (
     run_durable_segment,
 )
 from src.common.deadline_value import wait_seconds_or_default, wall_deadline
+from src.common.timeout_value import (
+    MAX_TIMEOUT_SECONDS, timeout_seconds_or_none)
 from src.common.render_value import render_scalar, render_template
 from src.common.workflow_value import (
     workflow_attribution,
@@ -86,6 +88,29 @@ def _retry_policy(retry: Any) -> Tuple[int, int]:
 def _node_config(node: Dict[str, Any]) -> Dict[str, Any]:
     config = node.get("config") if type(node) is dict else None
     return config if type(config) is dict else {}
+
+
+def _branch_timeout_seconds(node: Any) -> float:
+    """Parallel-branch wall bound (timeout-check-c).
+
+    Unset (no config value, no env) keeps the shipped 0 =
+    branch nodes' own timeouts decide. A present-but-garbage
+    value (inf/nan/huge/bool/shadow digits, non-dict config)
+    read unbounded or crashed; it now reads the day ceiling,
+    never no bound.
+    """
+    config = node.get("config") if type(node) is dict else None
+    if config is not None and type(config) is not dict:
+        return MAX_TIMEOUT_SECONDS
+    raw = config.get("timeout_seconds") if type(config) is dict else None
+    if raw is None or (type(raw) is str and raw == "") \
+            or (type(raw) in (int, float) and raw == 0):
+        raw = os.environ.get(
+            "JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS")
+        if raw is None or raw == "":
+            return 0.0
+    judged = timeout_seconds_or_none(raw)
+    return judged if judged is not None else MAX_TIMEOUT_SECONDS
 
 
 def _config_text(config: Dict[str, Any], key: str) -> str:
@@ -1685,14 +1710,7 @@ class WorkflowRuntime:
         # TS 唯一权威会剥 parallel config，运营界走 env 不改判定面）。
         # 未设置时靠分支内节点自身超时（agent 默认 600s）；设置后超时
         # 置取消标记（分支在节点间/agent should_stop 处停），不陪等迟到分支。
-        try:
-            branch_timeout = float(
-                (node.get("config") or {}).get("timeout_seconds")
-                or os.environ.get("JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS")
-                or 0
-            )
-        except (TypeError, ValueError):
-            branch_timeout = 0.0
+        branch_timeout = _branch_timeout_seconds(node)
         pool = ThreadPoolExecutor(max_workers=min(8, len(targets)))
         try:
             if ctx.durable:

@@ -15,6 +15,8 @@ import math
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.timeout_value import timeout_seconds_clamped
+
 DEFAULT_PORT = 8080
 
 
@@ -34,12 +36,7 @@ def judged_port(value: Any, default: int = DEFAULT_PORT) -> int:
 
 def judged_wait_timeout(value: Any, default: float = 60.0) -> float:
     """Finite positive timeout capped at 3600s, else default."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    timeout = float(value)
-    if not math.isfinite(timeout) or timeout <= 0:
-        return default
-    return min(timeout, 3600.0)
+    return timeout_seconds_clamped(value, default, high=3600.0)
 
 
 def judged_command(value: Any) -> Optional[list]:

@@ -12,13 +12,13 @@ golden decision allowed="false" 假 pass、判定异常崩）。
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
 from src.common.automation_value import identity_or_none, verdict_flag
 from src.common.dispatch_value import judged_dispatch_text
+from src.common.timeout_value import timeout_seconds_or_none
 
 __all__ = [
     "automation_verdict_or_none", "canary_verdict_or_none",
@@ -124,10 +124,12 @@ def gate_path(value: Any) -> Path:
 
 
 def gate_timeout(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # timeout-check-c: exact numeric only, day ceiling; evil
+    # subclass hooks forged and huge ints crashed float().
+    if type(value) not in (int, float):
         raise ValueError("gate timeout must be a finite positive number")
-    timeout = float(value)
-    if not math.isfinite(timeout) or timeout <= 0:
+    timeout = timeout_seconds_or_none(value)
+    if timeout is None:
         raise ValueError("gate timeout must be a finite positive number")
     return timeout
 

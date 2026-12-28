@@ -13,13 +13,13 @@ __float__ 钩子永不跑，判定值永不带子类），secret 形与 bidi 控
 from __future__ import annotations
 
 import ipaddress
-import math
 import os
 import re
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any
 
 from src.common.redaction import contains_secret
+from src.common.timeout_value import timeout_seconds_or_none
 
 MAX_TIMEOUT_S = 3600.0
 MAX_TOKEN_LEN = 4096
@@ -86,10 +86,7 @@ def clean_token(value: Any) -> str | None:
 def clean_timeout_s(value: Any) -> float | None:
     if type(value) not in (int, float):
         return None
-    timeout = float(value)
-    if not math.isfinite(timeout) or not 0 < timeout <= MAX_TIMEOUT_S:
-        return None
-    return timeout
+    return timeout_seconds_or_none(value, high=MAX_TIMEOUT_S)
 
 
 def clean_status(value: Any) -> int | None:
