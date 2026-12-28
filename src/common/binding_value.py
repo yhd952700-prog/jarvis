@@ -180,7 +180,13 @@ def judged_id_or_none(value: Any) -> Optional[str]:
             or ":$" in judged \
             or judged.rsplit(":", 1)[-1].casefold() == "ads" \
             or any(ch in _INVISIBLE_FILLERS for ch in judged) \
-            or _mixed_homoglyph(judged):
+            or _mixed_homoglyph(judged) \
+            or unicodedata.category(judged[0]).startswith(("P", "S")) \
+            or unicodedata.category(judged[-1]).startswith(("P", "S")) \
+            or ".." in judged:
+        # Edge-punctuation identity (.alice/-alice/(alice)) resolved
+        # to nobody and read legacy/promoted past the probation
+        # gate (d); a..b is the same second identity.
         return None
     return judged
 
@@ -251,6 +257,12 @@ def _shadow_key_present(item: Dict[str, Any],
     return False
 
 
+def shadow_key_present(item: Any, keys: Tuple[str, ...]) -> bool:
+    """Public face of the shadow-key judgement for pump faces."""
+    judged = exact_dict_or_none(item)
+    return judged is None or _shadow_key_present(judged, keys)
+
+
 def _id_conflict(item: Dict[str, Any],
                  keys: Tuple[str, ...]) -> bool:
     """Two id faces naming different identities: the gate read
@@ -270,11 +282,29 @@ def _id_conflict(item: Dict[str, Any],
     return len(seen) > 1
 
 
+def _alias_faces_garbage(item: Dict[str, Any],
+                         keys: Tuple[str, ...]) -> bool:
+    """Present-but-garbage alias face beside a valid first face
+    rode other consumers verbatim (d): every present face must
+    judge, even when this face does not read it."""
+    for key in keys:
+        value = item.get(key)
+        if value is None or (type(value) is str
+                             and len(value) <= 20064
+                             and not value.strip()):
+            continue
+        if judged_id_or_none(value) is None:
+            return True
+    return False
+
+
 def bot_key_state(item: Any) -> Tuple[str, Optional[str]]:
     """("named", key) / ("unnamed", None) / ("invalid", None)."""
     judged = exact_dict_or_none(item)
     if judged is None or _shadow_key_present(judged, _BOT_KEYS) \
-            or _id_conflict(judged, ("bot_id", "assignee_id")):
+            or _id_conflict(judged, ("bot_id", "assignee_id")) \
+            or _id_conflict(judged, ("employee_name", "bot")) \
+            or _alias_faces_garbage(judged, _BOT_KEYS):
         return "invalid", None
     present, value = _first_present(judged, _BOT_KEYS)
     if not present:
@@ -291,7 +321,11 @@ def gate_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
     only on true ``True``.
     """
     verdict = exact_dict_or_none(value)
-    if verdict is None:
+    if verdict is None or _shadow_key_present(
+            verdict, ("allowed", "allow", "reason",
+                      "approval_id", "mutated")):
+        # Shadow allowed/mutated beside the exact face read
+        # differently here than on another consumer (d).
         return None
     allowed = verdict.get("allowed", verdict.get("allow"))
     if "allowed" in verdict and "allow" in verdict \
@@ -317,7 +351,10 @@ def governance_block_or_none(value: Any) -> Optional[Dict[str, Any]]:
     gate never fails open on a shape it cannot read.
     """
     verdict = exact_dict_or_none(value)
-    if verdict is None:
+    if verdict is None or _shadow_key_present(
+            verdict, ("allowed", "blocked_by", "reason")):
+        # Shadow allowed=False beside exact True passed the
+        # emergency-stop gate (d).
         return {"allowed": False, "blocked_by": "unavailable",
                 "reason": ""}
     if verdict.get("allowed") is True:
@@ -340,13 +377,26 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
     judged = exact_dict_or_none(item)
     if judged is None or _shadow_key_present(
             judged, _GOAL_KEYS + _BOT_KEYS
-            + ("owner_account_id", "goal_id", "id")) \
-            or _id_conflict(judged, ("bot_id", "assignee_id")):
+            + ("owner_account_id", "owner", "goal_id", "id")) \
+            or _id_conflict(judged, ("bot_id", "assignee_id")) \
+            or _id_conflict(judged, ("employee_name", "bot")) \
+            or _id_conflict(judged, ("owner_account_id", "owner")) \
+            or _alias_faces_garbage(judged, _BOT_KEYS):
         # NB: goal_id and id are NOT two faces of one identity --
         # a pump queue item legitimately carries id (queue entry)
         # beside goal_id (goal); treating the pair as a conflict
         # refused every real promoted item (ci37 s3_2).
         return None
+    for key in _GOAL_KEYS:
+        face = judged.get(key)
+        if face is None or (type(face) is str
+                            and len(face) <= 20064
+                            and not face.strip()):
+            continue
+        if _judged_free_text(face, 20000) is None:
+            # Garbage title/goal beside a valid description rode
+            # the ledger face verbatim (d).
+            return None
     present, raw_goal = _first_present(judged, _GOAL_KEYS)
     if not present:
         return None
@@ -358,7 +408,10 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
     bot_id = judged_id_or_none(raw_bot) if present else ""
     if present and not bot_id:
         return None
-    present, raw_owner = _first_present(judged, ("owner_account_id",))
+    # bot_patrol reads goal.owner as the owner alias face; an
+    # owner-only item ran ownerless here (d).
+    present, raw_owner = _first_present(
+        judged, ("owner_account_id", "owner"))
     owner = judged_id_or_none(raw_owner) if present else ""
     if present and not owner:
         return None
@@ -383,8 +436,14 @@ def _judged_usage(verdict: Dict[str, Any]) -> Dict[str, int]:
     aggregate = verdict.get("aggregate")
     if aggregate is not None and type(aggregate) is not dict:
         return zero
+    if aggregate is not None and _shadow_key_present(
+            aggregate, ("usage_total",)):
+        return zero
     usage_total = (aggregate or {}).get("usage_total")
     if usage_total is not None and type(usage_total) is not dict:
+        return zero
+    if usage_total is not None and _shadow_key_present(
+            usage_total, ("tokens_in", "tokens_out", "calls")):
         return zero
     usage_total = usage_total or {}
     counts = {}
@@ -413,7 +472,11 @@ def _judged_usage(verdict: Dict[str, Any]) -> Dict[str, int]:
             return zero
         total = tokens_in + tokens_out
     else:
-        total = counts["total_tokens"] or 0
+        # Producer derives tokens_used from usage_total; a bare
+        # positive total with zero calls is fabricated (d).
+        if counts["total_tokens"]:
+            return zero
+        total = 0
     if total > 0 and usage_total and calls == 0:
         return zero
     return {"total_tokens": total, "tokens_in": tokens_in,
@@ -441,6 +504,21 @@ def executor_out_or_none(out: Any, route: Any) -> Dict[str, Any]:
         and verdict.get("status") == "completed"
     raw_text = verdict.get("result_text")
     result_text = _judged_free_text(raw_text, MAX_RESULT_CHARS)
+    if completed:
+        # A completed verdict carrying a non-empty error face or
+        # a different output face is a conflicting fake success
+        # (d); producer emits neither beside completed.
+        raw_error = verdict.get("error")
+        if raw_error is not None and not (
+                type(raw_error) is str and not raw_error.strip()):
+            completed = False
+            result_text = None
+        raw_output = verdict.get("output")
+        if completed and raw_output is not None and \
+                _judged_free_text(raw_output, MAX_RESULT_CHARS) \
+                != result_text:
+            completed = False
+            result_text = None
     if completed and not result_text:
         completed = False
         result_text = None

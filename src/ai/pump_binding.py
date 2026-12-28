@@ -47,6 +47,7 @@ from src.common.binding_value import (
     gate_verdict_or_none,
     governance_block_or_none,
     judged_id_or_none,
+    shadow_key_present,
     slip_or_none,
 )
 
@@ -199,8 +200,26 @@ def build_probation_gate(
             return {"allow": False, "reason": "probation_unavailable",
                     "approval_id": None}
         judged_item = exact_dict_or_none(item) or {}
+        if shadow_key_present(
+                judged_item,
+                ("probation_approval_id", "approval_id")):
+            # Shadow slip key was ignored and a fresh slip-less
+            # consult ran (d).
+            return {"allow": False, "reason": "invalid_approval_id",
+                    "approval_id": None}
         raw_slip = judged_item.get("probation_approval_id")
+        raw_alias = judged_item.get("approval_id")
         approval_id = slip_or_none(raw_slip)
+        alias_id = slip_or_none(raw_alias)
+        if approval_id is not None and alias_id is not None \
+                and approval_id != alias_id:
+            return {"allow": False, "reason": "invalid_approval_id",
+                    "approval_id": None}
+        if approval_id is None and (raw_slip is None or (
+                type(raw_slip) is str and not raw_slip.strip())):
+            # Alias is a fallback face only; a present-but-garbage
+            # primary slip is never masked by it (c/d).
+            raw_slip, approval_id = raw_alias, alias_id
         if raw_slip is not None and not (
                 type(raw_slip) is str and not raw_slip.strip()) \
                 and approval_id is None:
@@ -339,6 +358,11 @@ def build_governance_gate(
             # Garbage identity passed to the inner gate, which
             # could allow it as unnamed (c).
             return {"allow": False, "reason": "invalid_bot_identity",
+                    "approval_id": None}
+        if shadow_key_present(judged_item, ("goal_id", "id")):
+            # Shadow goal_id read task-less, bypassing the
+            # per-task pause face (d).
+            return {"allow": False, "reason": "invalid_item",
                     "approval_id": None}
         raw_task = judged_item.get("goal_id")
         if raw_task is None or (type(raw_task) is str
