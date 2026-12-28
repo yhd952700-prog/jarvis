@@ -45,6 +45,15 @@ def _unsafe(char: str, *, body: bool = False) -> bool:
     code = ord(char)
     if 0xD800 <= code <= 0xDFFF:
         return True
+    # Noncharacters and invisible fillers (braille blank, Hangul
+    # filler, object replacement) split one visual identity into
+    # shadow spellings (audit-check-e); filler set delegates to
+    # the principal shadow authority.
+    if 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE:
+        return True
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if char in _INVISIBLE_FILLERS:
+        return True
     if body and char in "\n\t\r":
         return False
     category = unicodedata.category(char)
@@ -53,20 +62,101 @@ def _unsafe(char: str, *, body: bool = False) -> bool:
     return category == "Cf" and char not in _FORMAT_KEEP
 
 
+def _shadow_spelling(text: str) -> bool:
+    """Homoglyph/filler spelling of another identity (label shape)."""
+    from src.common.principal_names import shadow_fold_text
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in _FORMAT_KEEP).casefold()
+    return shadow_fold_text(text) != demarked
+
+
+def _exact_view(value: Any) -> Optional[dict]:
+    """Dict view with exact-str keys only; evil key hooks never run."""
+    if type(value) is not dict:
+        return None
+    out = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            continue
+        name = str.__str__(key)
+        if name in out:
+            return None
+        out[name] = item
+    return out
+
+
+def _split_secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text):
+        return True
+    # Separator-split spellings judge the same (principal shape):
+    # ``sk-|<token>`` / ``sk-: <token>`` rode past the exact scan.
+    tokens = text.split()
+    stripped = ["".join(ch for ch in token if ch not in "/|:")
+                for token in tokens]
+    variants = ["".join(stripped[i:i + n])
+                for i in range(len(stripped))
+                if any(sep in tokens[i] for sep in "/|:-_")
+                for n in (1, 2, 3, 4) if i + n <= len(stripped)
+                and len(stripped[i]) <= 512]
+    variants.append("".join(
+        ch for ch in text
+        if not unicodedata.category(ch).startswith("M")))
+    return any(secret_shaped_text(variant) for variant in variants)
+
+
+def _shadow_fields(value: Any, known) -> Optional[dict]:
+    """Known fields by exact or shadow spelling; conflicts garbage.
+
+    A fullwidth ``data_eq_app``/``session_id`` is that field,
+    never an absent/unknown one beside it (audit-check-e).
+    Unknown keys are dropped here; callers that refuse unknown
+    keys check the raw key set themselves.
+    """
+    view = _exact_view(value)
+    if view is None:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    folds = {shadow_fold_text(k): k for k in known}
+    out = {}
+    for key, item in view.items():
+        if len(key) > 4096:
+            return None
+        name = key if key in known else folds.get(shadow_fold_text(key))
+        if name is None:
+            continue
+        if name in out:
+            return None
+        out[name] = item
+    return out
+
+
 def _exact_int(value: Any) -> Optional[int]:
     return value if type(value) is int else None
 
 
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
-    """One bounded single-token identity/type, else None."""
-    if type(value) is not str:
+    """One bounded single-token identity/type, else None.
+
+    Fullwidth/NFD spellings are the canonical token, never a
+    second identity beside it; homoglyph/filler/noncharacter
+    spellings and pure punctuation are garbage (audit-check-e).
+    """
+    if type(value) is not str or len(value) > 4096:
         return None
-    text = value.strip()
+    text = unicodedata.normalize("NFKC", value).strip()
     if not text or len(text) > cap:
         return None
     if any(char.isspace() or _unsafe(char) for char in text):
         return None
-    if contains_secret(text):
+    if text != "*" and not any(
+            char.isalnum()
+            or unicodedata.category(char).startswith("S")
+            for char in text):
+        return None
+    if _shadow_spelling(text) or _split_secret(text):
         return None
     return text
 
@@ -89,7 +179,12 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
         return None
     if any(_unsafe(char) or char in "\n\r" for char in value):
         return None
-    return value.strip()
+    # NFC + Zs variants read as plain spaces: one text identity,
+    # never an NBSP shadow beside the spaced spelling.
+    text = "".join(
+        " " if unicodedata.category(char) == "Zs" else char
+        for char in unicodedata.normalize("NFC", value))
+    return text.strip()
 
 
 def optional_text_or_none(value: Any, cap: int = MAX_TEXT):
@@ -107,6 +202,13 @@ def message_or_none(value: Any) -> Optional[str]:
         return None
     if any(_unsafe(char, body=True) for char in value):
         return None
+    # A split secret (``sk- <token>``) rode the chain verbatim:
+    # redact_text alone cannot see it.  Benign messages stay
+    # verbatim; secret-shaped ones redact, and a shape redaction
+    # cannot mask reads the placeholder, never the credential.
+    if _split_secret(value):
+        cleaned = redact_text(value)
+        return cleaned if not _split_secret(cleaned) else "[redacted]"
     return value
 
 
@@ -153,12 +255,19 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
         if type(value) is dict:
             out = {}
             for key, item in value.items():
-                if type(key) is not str:
+                if type(key) is not str or len(key) > 4096 \
+                        or any(_unsafe(c) for c in key):
+                    return None
+                # Fullwidth key is the canonical key, never a
+                # second field beside it; shadow duplicates of
+                # one field are garbage, not last-wins.
+                name = unicodedata.normalize("NFKC", key)
+                if name in out:
                     return None
                 cleaned = _normalize_json(item, _depth + 1, _seen)
                 if cleaned is None and item is not None:
                     return None
-                out[key] = cleaned
+                out[name] = cleaned
             return out
         out_list = []
         for item in value:
@@ -167,7 +276,13 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
                 return None
             out_list.append(cleaned)
         return out_list
-    if type(value) in (str, int, float, bool) or value is None:
+    if type(value) is float:
+        return value + 0.0  # -0.0 reads canonical 0.0
+    if type(value) is str:
+        if any(_unsafe(c, body=True) for c in value):
+            return None
+        return value
+    if type(value) in (int, bool) or value is None:
         return value
     return None
 
@@ -196,7 +311,7 @@ def epoch_filter_or_none(value: Any):
     if value is None:
         return True, None
     epoch = epoch_or_none(value)
-    return (epoch is not None), epoch
+    return (epoch is not None), (epoch + 0.0 if epoch is not None else None)
 
 
 def count_cap_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
@@ -221,11 +336,13 @@ def duration_ms_or_none(value: Any):
         return True, None
     if type(value) not in (int, float):
         return False, None
+    if type(value) is int and not 0 <= value <= 86_400_000:
+        return False, None
     num = float(value)
     if num != num or num in (float("inf"), float("-inf")) \
             or not 0.0 <= num <= 86_400_000.0:
         return False, None
-    return True, num
+    return True, num + 0.0
 
 
 # Credential-field judgement delegates to redaction's token
@@ -277,12 +394,14 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
     if type(obj) is float:
         if obj != obj or obj in (float("inf"), float("-inf")):
             return None
-        return obj
+        return obj + 0.0
     if type(obj) is str:
         if len(obj) > 1_000_000 or any(
                 _unsafe(c, body=True) for c in obj):
             return None
-        return redact_text(obj)
+        cleaned = redact_text(obj)
+        # Split/separator secrets survive redact_text; mask whole.
+        return "[redacted]" if _split_secret(cleaned) else cleaned
     if obj is None or type(obj) is bool:
         return obj
     if type(obj) is int:
@@ -330,8 +449,12 @@ def trail_details_or_none(details: Any, reserved=(),
     if not isinstance(redacted, dict) or not bounded_value_ok(
             redacted, max_string=max_string):
         return None
-    for key in reserved:
-        redacted.pop(key, None)
+    from src.common.principal_names import shadow_fold_text
+    reserved_folds = {shadow_fold_text(k) for k in reserved
+                      if type(k) is str}
+    for key in list(redacted):
+        if shadow_fold_text(key) in reserved_folds:
+            redacted.pop(key, None)
     return redacted
 
 
@@ -369,6 +492,8 @@ def projection_redact(value: Any, *, max_items: int = 20,
                 for item in value[:max_items]]
     if type(value) is str:
         text = redact_text(value)
+        if _split_secret(text):
+            text = "[redacted]"
         if len(text) > max_string:
             return text[:max_string] + "...[truncated]"
         return text
@@ -377,8 +502,8 @@ def projection_redact(value: Any, *, max_items: int = 20,
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else "[truncated]"
     if type(value) is float:
-        return value if value == value and abs(value) != float("inf") \
-            else "[truncated]"
+        return value + 0.0 if value == value \
+            and abs(value) != float("inf") else "[truncated]"
     return "[unsupported]"
 
 
@@ -403,7 +528,8 @@ def db_path_or_none(value: Any) -> Optional[str]:
     if type(value) in (os.PathLike,) or type(value).__name__ in (
             "PosixPath", "WindowsPath"):
         value = os.fspath(value)
-    if type(value) is not str or not value.strip() or "\x00" in value:
+    if type(value) is not str or not value.strip() or "\x00" in value \
+            or any(_unsafe(c) for c in value):
         return None
     return value
 
@@ -421,7 +547,8 @@ def judged_seq(value: Any) -> Optional[int]:
 
 def judged_epoch(value: Any) -> Optional[float]:
     """Finite epoch seconds only; NaN/inf/containers read None."""
-    return epoch_or_none(value)
+    epoch = epoch_or_none(value)
+    return epoch + 0.0 if epoch is not None else None
 
 
 def approval_status_or_none(value: Any) -> Optional[str]:
@@ -434,13 +561,15 @@ def decision_or_none(value: Any) -> Optional[str]:
 
 def judged_coverage(value: Any) -> Optional[dict]:
     """Verification coverage facts judged; garbage reads None."""
-    if type(value) is not dict:
+    value = _exact_view(value)
+    if value is None:
         return None
     ratio = value.get("coverage_ratio")
     if ratio is not None:
-        if type(ratio) not in (int, float):
+        if type(ratio) not in (int, float) \
+                or (type(ratio) is int and not 0 <= ratio <= 1):
             return None
-        ratio = float(ratio)
+        ratio = float(ratio) + 0.0
         if ratio != ratio or ratio in (float("inf"), float("-inf")) \
                 or not 0.0 <= ratio <= 1.0:
             return None
@@ -458,18 +587,20 @@ def judged_coverage(value: Any) -> Optional[dict]:
 def verdict_ok(value: Any) -> bool:
     """TS reconcile verdict shape: dict totals/counts/chain, list gaps,
     real non-negative int counts; garbage never reads as a report."""
-    if type(value) is not dict:
+    value = _exact_view(value)
+    if value is None:
         return False
-    if not all(type(value.get(k)) is dict
-               for k in ("totals", "counts", "chain")):
+    inner = {k: _exact_view(value.get(k))
+             for k in ("totals", "counts", "chain")}
+    if any(v is None for v in inner.values()):
         return False
     if type(value.get("gaps")) is not list or len(value["gaps"]) > 100000:
         return False
     for key in ("critical", "warning", "total"):
-        num = strict_int(value["counts"].get(key))
+        num = strict_int(inner["counts"].get(key))
         if num is None or num < 0:
             return False
-    for val in value["totals"].values():
+    for val in inner["totals"].values():
         num = strict_int(val)
         if num is None or num < 0:
             return False
@@ -509,15 +640,16 @@ def separation_facts_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if type(value) is not dict:
+    fields = _shadow_fields(value, _SEPARATION_FACTS)
+    if fields is None:
         return None
     out = {}
     for key in _SEPARATION_FACTS:
-        if key not in value:
+        if key not in fields:
             continue
-        if value[key] is not True and value[key] is not False:
+        if fields[key] is not True and fields[key] is not False:
             return None
-        out[key] = value[key]
+        out[key] = fields[key]
     return out
 
 
@@ -529,7 +661,8 @@ def separation_verdict_or_none(value: Any,
     vocabularies, checks exactly the expected names in order;
     empty or ``ok="false"`` verdicts read garbage.
     """
-    if type(value) is not dict:
+    value = _exact_view(value)
+    if value is None:
         return None
     if value.get("ok") is not True and value.get("ok") is not False:
         return None
@@ -541,8 +674,9 @@ def separation_verdict_or_none(value: Any,
     if len(checks) != len(names):
         return None
     out_checks = []
-    for check, name in zip(checks, names):
-        if type(check) is not dict or check.get("name") != name:
+    for raw_check, name in zip(checks, names):
+        check = _exact_view(raw_check)
+        if check is None or check.get("name") != name:
             return None
         if check.get("ok") is not True and check.get("ok") is not False:
             return None
@@ -567,12 +701,13 @@ def event_kwargs_or_none(kwargs: Any, allowed) -> Optional[dict]:
     session_id/extra and any unknown kwarg, reporting success
     while losing audit fields.
     """
-    if type(kwargs) is not dict:
+    if type(kwargs) is not dict \
+            or any(type(k) is not str for k in kwargs):
         return None
-    if any(type(k) is not str for k in kwargs) \
-            or set(kwargs) - set(allowed):
+    fields = _shadow_fields(kwargs, tuple(allowed))
+    if fields is None or len(fields) != len(kwargs):
         return None
-    return dict(kwargs)
+    return fields
 
 
 def hash_chain_or_none(value: Any) -> Optional[list]:
@@ -580,10 +715,12 @@ def hash_chain_or_none(value: Any) -> Optional[list]:
     if type(value) is not list or len(value) > MAX_EVENTS_CAP:
         return None
     out = []
+    seen = set()
     for item in value:
         judged = token_or_none(item, 128)
-        if judged is None:
+        if judged is None or judged in seen:
             return None
+        seen.add(judged)
         out.append(judged)
     return out
 
@@ -621,13 +758,19 @@ def stats_breakdown(value: Any) -> dict:
         return {}
     out = {}
     for key, count in list(value.items())[:MAX_BREAKDOWN_ENTRIES]:
-        judged_key = text_or_none(key, MAX_TOKEN)
-        if not judged_key or contains_secret(judged_key):
+        if type(key) is not str:
+            continue
+        judged_key = text_or_none(
+            unicodedata.normalize("NFKC", key), MAX_TOKEN)
+        if not judged_key or contains_secret(judged_key) \
+                or _shadow_spelling(judged_key):
             continue
         num = strict_int(count)
         if num is None or not 0 <= num <= MAX_STATS_COUNT:
             continue
-        out[judged_key] = num
+        # Shadow spellings are one breakdown row; counts add.
+        out[judged_key] = min(
+            MAX_STATS_COUNT, out.get(judged_key, 0) + num)
     return out
 
 
