@@ -35,3 +35,25 @@ go_engine/engines/file_hash 委托）：
 残留：存量坏行不回写（删数据待 Hughes 批）。未验：CI 终态、
 全量 conftest、常驻旧树、真 Go 二进制全流程（本机未建）、
 Windows 真机。
+
+## 续批 f（2026-12-27）
+
+范围：引擎残留 exact/secret/无界形状——hello 额外键、响应严格
+JSON、params 明文凭据/无界、evil 子类钩子、detail/error/space
+secret 与 bidi、错误载体篡改、go 通信异常/有界读。探针临时
+目录先实证全中。判定仍唯一权威 `src/common/engine_value.py`
+（严格 JSON 委托 atomic_value、secret 形委托 redaction）。
+
+真缺陷与修复：hello 重建只留 protocol/engine/go_version/methods
+（api_key 等额外键不再骑行）；响应重复键/NaN/Infinity/超长行/
+secret 形 result fail-closed、顶层只留 id/result/error；params
+判定拷贝（exact 类型、节点/文本/整数封顶、敏感键与 secret 形值
+拒绝、vault *_ref 引用放行、代理字符拒绝）；detail/error/space/
+hint exact 文本（evil strip 钩子不跑、secret/bidi 拒绝）；
+EngineUnavailableError detail/hint 篡改后读面再判定；go 派生/通信
+异常中性 fail-closed、响应行有界读。
+
+验证：守卫先红 5 后绿 7；窄回归守卫 f+首批+file_hash
+13 passed 4 skipped（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。残留：存量坏行不回写不删。未验：CI 终态、全量
+conftest、常驻旧树、真 Go 二进制、Windows 真机、真账号。

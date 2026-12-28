@@ -30,5 +30,25 @@ class EngineUnavailableError(RuntimeError):
         if judged_detail is None or judged_hint is None:
             raise ValueError("engine unavailable detail/hint must be text")
         super().__init__(judged_detail)
-        self.detail = judged_detail
-        self.install_hint = judged_hint
+        self._detail = judged_detail
+        self._install_hint = judged_hint
+
+    @property
+    def detail(self) -> str:
+        judged = engine_detail(self._detail)
+        return judged if judged is not None else "引擎不可用"
+
+    @detail.setter
+    def detail(self, value) -> None:
+        judged = engine_detail(value)
+        self._detail = judged if judged is not None else "引擎不可用"
+
+    @property
+    def install_hint(self) -> str:
+        judged = engine_hint(self._install_hint)
+        return judged if judged is not None else ""
+
+    @install_hint.setter
+    def install_hint(self, value) -> None:
+        judged = engine_hint(value)
+        self._install_hint = judged if judged is not None else ""

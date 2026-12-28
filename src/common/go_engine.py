@@ -26,6 +26,7 @@ from .engine_value import (
     engine_response,
     engine_space_id,
     engine_status_hello,
+    MAX_LINE_LEN,
 )
 
 _PROTOCOL = 1
@@ -70,7 +71,7 @@ def _spawn() -> subprocess.Popen:
             text=True,
             encoding="utf-8",
         )
-    except OSError as exc:
+    except Exception as exc:
         # Spawn failure fails closed in the unavailable shape;
         # the binary path / OS error text never rides out.
         raise GoEngineUnavailable(
@@ -108,8 +109,8 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
             assert proc.stdin is not None and proc.stdout is not None
             proc.stdin.write(json.dumps(req) + "\n")
             proc.stdin.flush()
-            line = proc.stdout.readline()
-        except (OSError, AssertionError) as exc:
+            line = proc.stdout.readline(MAX_LINE_LEN + 2)
+        except Exception as exc:
             raise GoEngineUnavailable(
                 f"Go 引擎通信失败（{type(exc).__name__}），fail-closed。") from exc
         if not line:
