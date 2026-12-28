@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common.callback_value import judged_callbacks, register_callback
 from src.common.listeners import ListenerRegistryMixin
 from src.common.limit_value import (
     judged_header_int, judged_rate_key, judged_rate_limit,
@@ -578,11 +579,11 @@ class RateLimitManager(ListenerRegistryMixin):
         Listeners are called after every rate limit check and can be used
         for logging, alerts, or analytics.
         """
-        self._listeners.append(callback)
+        self._listeners = register_callback(self._listeners, callback)
 
     def _notify_listeners(self, result: RateLimitResult) -> None:
         """Notify all registered listeners."""
-        for listener in self._listeners:
+        for listener in judged_callbacks(self._listeners):
             try:
                 listener(result)
             except Exception:

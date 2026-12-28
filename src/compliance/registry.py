@@ -26,6 +26,7 @@ from src.common.compliance_value import (
     compliance_text,
     valid_enum_member,
 )
+from src.common.callback_value import judged_callbacks, register_callback
 from src.common.listeners import ListenerRegistryMixin
 
 
@@ -717,16 +718,20 @@ class ComplianceRegistry(ListenerRegistryMixin):
         }
         self._activity_log.append(entry)
 
-        # Notify listeners
-        for listener in self._listeners:
+        # Notify listeners: judged snapshot; each listener gets its
+        # own copy so it can never rewrite the activity log entry
+        # (callback-check-b: action/secret injection via mutation).
+        import copy
+
+        for listener in judged_callbacks(self._listeners):
             try:
-                listener(entry)
+                listener(copy.deepcopy(entry))
             except Exception:
                 pass
 
     def add_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
         """Add a listener for compliance events."""
-        self._listeners.append(callback)
+        self._listeners = register_callback(self._listeners, callback)
 
     def get_activity_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent activity log entries."""

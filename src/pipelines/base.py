@@ -32,6 +32,12 @@ from typing import (
     TypeVar,
 )
 
+from src.common.callback_value import (
+    hook_name_or_none,
+    judged_callbacks,
+    register_callback,
+    unregister_callback,
+)
 from src.common.pipeline_value import (
     pipeline_count_or_none,
     pipeline_duration_or_zero,
@@ -411,71 +417,65 @@ class PipelineHooks:
         - on_resume: Called when pipeline is resumed.
     """
 
+    _VALID_HOOKS = (
+        "on_start", "on_stage_start", "on_stage_end", "on_end",
+        "on_error", "on_pause", "on_resume",
+    )
+
     def __init__(self) -> None:
         self._hooks: Dict[str, List[Callable[..., None]]] = {
-            "on_start": [],
-            "on_stage_start": [],
-            "on_stage_end": [],
-            "on_end": [],
-            "on_error": [],
-            "on_pause": [],
-            "on_resume": [],
+            name: [] for name in self._VALID_HOOKS
         }
+
+    def _judged_hooks(self) -> Dict[str, List[Callable[..., None]]]:
+        """Tampered _hooks reads judged buckets, never crashes."""
+        raw = self._hooks if type(self._hooks) is dict else {}
+        self._hooks = {
+            name: judged_callbacks(raw.get(name))
+            for name in self._VALID_HOOKS
+        }
+        return self._hooks
+
+    def snapshot(self) -> Dict[str, List[Callable[..., None]]]:
+        return {name: list(cbs)
+                for name, cbs in self._judged_hooks().items()}
 
     def register(self, hook_name: str, callback: Callable[..., None]) -> None:
         """Register a callback for a hook point.
 
-        Args:
-            hook_name: Name of the hook point.
-            callback: Callable to invoke when the hook fires.
-
         Raises:
-            ValueError: If hook_name is not a recognized hook.
+            ValueError: If hook_name is not a recognized hook, the
+                callback is not callable, or the hook is full.
         """
-        if pipeline_node_id_or_none(hook_name) not in self._hooks:
+        judged = hook_name_or_none(hook_name, self._VALID_HOOKS)
+        if judged is None:
             raise ValueError(
-                f"Unknown hook. Valid hooks: {list(self._hooks.keys())}"
+                f"Unknown hook. Valid hooks: {list(self._VALID_HOOKS)}"
             )
-        if not callable(callback):
-            raise ValueError("Hook callback must be callable")
-        self._hooks[hook_name].append(callback)
+        hooks = self._judged_hooks()
+        hooks[judged] = register_callback(hooks[judged], callback)
 
     def unregister(self, hook_name: str, callback: Callable[..., None]) -> bool:
-        """Unregister a previously registered callback.
-
-        Args:
-            hook_name: Name of the hook point.
-            callback: The callback to remove.
-
-        Returns:
-            True if the callback was found and removed, False otherwise.
-        """
-        if pipeline_node_id_or_none(hook_name) not in self._hooks:
+        """Unregister by identity; evil-eq never removes another."""
+        judged = hook_name_or_none(hook_name, self._VALID_HOOKS)
+        if judged is None:
             return False
-        try:
-            self._hooks[hook_name].remove(callback)
-            return True
-        except ValueError:
-            return False
+        hooks = self._judged_hooks()
+        hooks[judged], removed = unregister_callback(
+            hooks[judged], callback)
+        return removed
 
     def fire(self, hook_name: str, *args: Any, **kwargs: Any) -> None:
-        """Fire a hook, invoking all registered callbacks.
-
-        Errors in callbacks are logged but do not propagate.
-
-        Args:
-            hook_name: Name of the hook to fire.
-            *args: Positional arguments to pass to callbacks.
-            **kwargs: Keyword arguments to pass to callbacks.
-        """
-        if pipeline_node_id_or_none(hook_name) not in self._hooks:
+        """Fire a hook over a judged snapshot; errors never propagate."""
+        judged = hook_name_or_none(hook_name, self._VALID_HOOKS)
+        if judged is None:
             return
-        for callback in list(self._hooks[hook_name]):
+        for callback in judged_callbacks(self._judged_hooks()[judged]):
             try:
                 callback(*args, **kwargs)
             except Exception as e:
                 logger.error("Hook callback '%s' failed: %s",
-                             hook_name, type(e).__name__)
+                             judged, type(e).__name__)
 
     def _fluent(self, hook_name: str, callback) -> "PipelineHooks":
         """on_* 流式注册唯一判定（backend-five23）：五处此前逐字

@@ -476,8 +476,7 @@ class PipelineBuilder:
         # Snapshot: later builder mutation must not mutate an
         # already-built pipeline (builder-check alias defect).
         hooks = PipelineHooks()
-        for hook_name, callbacks in self._hooks._hooks.items():
-            hooks._hooks[hook_name] = list(callbacks)
+        hooks._hooks = self._hooks.snapshot()
         built = Pipeline(name=self._pipeline.name, hooks=hooks)
         for node_id in self._pipeline.topological_order():
             node = self._pipeline._nodes[node_id]

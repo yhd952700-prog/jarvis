@@ -25,6 +25,10 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.callback_value import (
+    callback_timeout_or_default,
+    webhook_url_or_none,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -833,9 +837,15 @@ class TrelloAdapter(BaseIntegrationAdapter):
         Returns:
             Created TrelloWebhook.
         """
+        judged_url = webhook_url_or_none(callback_url)
+        if judged_url is None or type(id_model) is not str \
+                or not id_model.strip() or len(id_model) > 256 \
+                or type(description) is not str \
+                or len(description) > 1024:
+            raise ValueError("invalid webhook callback parameters")
         params = {
-            "callbackURL": callback_url,
-            "idModel": id_model,
+            "callbackURL": judged_url,
+            "idModel": id_model.strip(),
             "description": description,
         }
         data = self._api_call("POST", "webhooks", params=params)
@@ -870,27 +880,23 @@ class TrelloAdapter(BaseIntegrationAdapter):
         Returns:
             True only if the endpoint answers HEAD with HTTP 200.
         """
-        if not callback_url:
-            return False
-        from urllib.parse import urlparse
-
-        scheme = urlparse(callback_url).scheme.lower()
-        if scheme not in ("http", "https"):
+        judged_url = webhook_url_or_none(callback_url)
+        if judged_url is None:
             return False
         try:
-            import urllib.error
             import urllib.request
 
-            # Bound the wait: config timeout defaults to 30s, which is
-            # too long for a verification probe; cap at 10s.
-            timeout = min(self.config.timeout, 10) if self.config.timeout else 10
-            req = urllib.request.Request(callback_url, method="HEAD")
+            timeout = callback_timeout_or_default(
+                getattr(self.config, "timeout", None))
+            req = urllib.request.Request(judged_url, method="HEAD")
             with credential_safe_urlopen(req, timeout=timeout) as resp:
                 return resp.status == 200
         except Exception as exc:  # noqa: BLE001 - any failure = unverified
+            # Never log the callback URL / exception text: both can
+            # carry credentials (callback-check-b).
             self._logger.warning(
-                "Webhook callback verification failed for %s: %s",
-                callback_url, exc,
+                "Webhook callback verification failed: %s",
+                type(exc).__name__,
             )
             return False
 

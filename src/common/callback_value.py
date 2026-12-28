@@ -38,6 +38,7 @@ import re
 from typing import Any, Dict, Optional
 
 __all__ = [
+    "MAX_CALLBACK_LISTENERS",
     "MAX_CALLBACK_TEXT",
     "MAX_WEBHOOK_PAYLOAD_BYTES",
     "MAX_WEBHOOK_URL",
@@ -45,6 +46,7 @@ __all__ = [
     "attempts_cap_or_default",
     "backoff_or_default",
     "callback_id_or_empty",
+    "callback_timeout_or_default",
     "callback_label_or_empty",
     "callback_text_or_none",
     "delivery_counts_or_empty",
@@ -54,7 +56,11 @@ __all__ = [
     "dict_or_empty",
     "epoch_or_zero",
     "form_params_or_none",
+    "hook_name_or_none",
+    "judged_callbacks",
     "http_status_or_none",
+    "register_callback",
+    "unregister_callback",
     "is_delivered_status",
     "retry_after_or_none",
     "telegram_secret_or_none",
@@ -394,3 +400,72 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
             return None
         out[key] = value
     return out
+
+
+# --- listener/hook registration (callback-check-b) -----------------------
+# 合规/限流 add_listener 此前非 callable 照收、无界重复、篡改
+# _listeners 崩 add/check、通知期注册放大、合规监听器可改写
+# 活动日志条目注 secret；管线 hooks 空格名 KeyError 裸崩、
+# evil-eq unregister 删错、无界重复。判定收本权威一处。
+
+MAX_CALLBACK_LISTENERS = 256
+
+
+def judged_callbacks(value: Any) -> list:
+    """监听器表清洗快照：exact list、callable、身份去重、封顶。
+
+    篡改表（str/None/evil 子类）读空，通知方拿快照迭代，
+    通知期注册不放大本轮通知。
+    """
+    if type(value) is not list:
+        return []
+    out: list = []
+    for item in value[: MAX_CALLBACK_LISTENERS * 4]:
+        if not callable(item):
+            continue
+        if any(existing is item for existing in out):
+            continue
+        out.append(item)
+        if len(out) >= MAX_CALLBACK_LISTENERS:
+            break
+    return out
+
+
+def register_callback(listeners: Any, callback: Any) -> list:
+    """注册判定：非 callable/超封顶 ValueError，重复身份 no-op。
+
+    返回判定后的新表，调用方整体替换自有表（篡改表先清洗）。
+    """
+    if not callable(callback):
+        raise ValueError("callback must be callable")
+    judged = judged_callbacks(listeners)
+    if any(existing is callback for existing in judged):
+        return judged
+    if len(judged) >= MAX_CALLBACK_LISTENERS:
+        raise ValueError("too many callbacks")
+    judged.append(callback)
+    return judged
+
+
+def unregister_callback(listeners: Any, callback: Any) -> tuple:
+    """注销判定：只认身份，evil-eq 绝不删错他人。返回 (新表, 是否删)。"""
+    judged = judged_callbacks(listeners)
+    kept = [existing for existing in judged if existing is not callback]
+    return kept, len(kept) != len(judged)
+
+
+def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
+    """hook 名判定：字符串去空白后须在合法集，余者 None。"""
+    if type(value) is not str or type(valid) not in (list, tuple):
+        return None
+    text = value.strip()
+    return text if text in valid else None
+
+
+def callback_timeout_or_default(value: Any, default: float = 10.0,
+                                cap: float = 10.0) -> float:
+    """回叫探活超时：exact 有限正数封顶，垃圾/bool/inf 读默认。"""
+    if type(value) not in (int, float) or not math.isfinite(value) \
+            or value <= 0:
+        return float(default)
+    return min(float(value), float(cap))
