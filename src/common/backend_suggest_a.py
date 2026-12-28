@@ -1,7 +1,7 @@
 """Backend suggestion A single authorities (Hughes 2026-12-19).
 
 Mature cores reused, no second systems:
-- OpenAPI contract validation via jsonschema (already declared, MIT);
+- OpenAPI contract judgement via schema_value sole authority;
   deterministic TypeScript client generation from the contract.
 - Backup/restore drill status over the existing drill evidence and
   SQLite integrity_check; the drill itself stays scripts/ops.
@@ -19,20 +19,11 @@ import json
 import re
 import sqlite3
 import time
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, Iterable, List, Mapping, Tuple
 
 # ---------------------------------------------------------------- contract
 
-_OPENAPI_MIN_SCHEMA = {
-    "type": "object",
-    "required": ["openapi", "paths"],
-    "properties": {
-        "openapi": {"type": "string", "pattern": r"^3\."},
-        "paths": {"type": "object"},
-    },
-}
-_METHODS = ("get", "post", "put", "delete", "patch", "head", "options")
 _IDENT = re.compile(r"[^0-9A-Za-z]+")
 
 
@@ -40,6 +31,9 @@ def _op_name(method: str, path: str, operation_id: str = "") -> str:
     if operation_id:
         clean = _IDENT.sub("", operation_id)
         if clean:
+            # A digit-leading operationId is not a TS identifier.
+            if clean[0].isdigit():
+                return "op" + clean
             return clean[:1].lower() + clean[1:]
     raw = f"{method}_{path}"
     parts = [p for p in _IDENT.split(raw) if p]
@@ -51,24 +45,16 @@ def _op_name(method: str, path: str, operation_id: str = "") -> str:
 def generate_ts_client(spec: Mapping[str, Any]) -> str:
     """Deterministic TS client from an OpenAPI 3 spec; fail-closed.
 
-    Garbage shapes raise ValueError with a fixed message: the
-    jsonschema ValidationError text echoes the offending instance,
-    and container shapes used to crash with AttributeError or
-    str()-ify into the generated client.
+    Garbage shapes raise ValueError with a fixed message: container
+    shapes used to crash with AttributeError or str()-ify into the
+    generated client, and a bare ``^3.`` version prefix accepted
+    garbage versions.  Judgement is schema_value's alone.
     """
-    import jsonschema
-
-    from .schema_value import openapi_paths_or_none
+    from .schema_value import openapi_paths_or_none, openapi_version_or_none
 
     paths = openapi_paths_or_none(spec)
-    if paths is None:
+    if paths is None or openapi_version_or_none(spec.get("openapi")) is None:
         raise ValueError("invalid OpenAPI spec shape")
-    try:
-        jsonschema.validate(
-            {"openapi": spec.get("openapi"), "paths": paths},
-            _OPENAPI_MIN_SCHEMA)
-    except Exception:
-        raise ValueError("invalid OpenAPI spec") from None
     lines = [
         "// GENERATED from openapi.yaml by scripts/generate_api_client.py — do not edit.",
         "export interface ApiOperation { method: string; path: string }",
@@ -95,28 +81,61 @@ def generate_ts_client(spec: Mapping[str, Any]) -> str:
 _CONTRACT_CACHE: Dict[str, Any] = {}
 
 
+def _judged_contract_result(value: Any):
+    """Exact cached contract result, else None (tamper recomputes)."""
+    if type(value) is not dict or set(value) != {
+            "available", "operations", "paths"}:
+        return None
+    available = value["available"]
+    operations = value["operations"]
+    paths = value["paths"]
+    if type(available) is not bool or type(operations) is not int \
+            or type(paths) is not int \
+            or not 0 <= paths <= 4096 \
+            or not 0 <= operations <= 4096 * 8:
+        return None
+    if not available and (operations or paths):
+        return None
+    return {"available": available, "operations": operations,
+            "paths": paths}
+
+
 def contract_status(spec_path: Path) -> Dict[str, Any]:
+    unavailable = {"available": False, "operations": 0, "paths": 0}
+    # Exact path type only: garbage crashed with AttributeError, and a
+    # symlinked spec counted a file outside the repo as the contract.
+    if type(spec_path) not in (PosixPath, WindowsPath):
+        return dict(unavailable)
     try:
+        if spec_path.is_symlink() or not spec_path.is_file():
+            return dict(unavailable)
         stat = spec_path.stat()
         stamp = (str(spec_path.resolve()), stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        return {"available": False, "operations": 0, "paths": 0}
-    cached = _CONTRACT_CACHE.get("stamp")
-    if cached == stamp:
-        return dict(_CONTRACT_CACHE["result"])
+    except (OSError, ValueError):
+        return dict(unavailable)
+    if _CONTRACT_CACHE.get("stamp") == stamp:
+        hit = _judged_contract_result(_CONTRACT_CACHE.get("result"))
+        if hit is not None:
+            return hit
     try:
+        from src.common.schema_value import openapi_paths_or_none
         from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
 
         text = read_yaml_text_bounded(spec_path, max_bytes=16 * 1024 * 1024)
         if text is None:
             raise ValueError("contract spec unreadable or oversize")
         spec = parse_yaml_mapping(text, max_bytes=16 * 1024 * 1024)
-        paths = spec.get("paths")
-        client = generate_ts_client(spec)
-        result = {"available": True, "operations": client.count(": { method:"),
-                  "paths": len(paths) if isinstance(paths, dict) else 0}
+        # Count judged operations, never substrings of the generated
+        # client (a path containing the marker inflated the count).
+        generate_ts_client(spec)
+        paths = openapi_paths_or_none(spec)
+        if paths is None:
+            raise ValueError("invalid OpenAPI spec shape")
+        result = {"available": True,
+                  "operations": sum(len(ops) for ops in paths.values()),
+                  "paths": len(paths)}
     except Exception:
-        result = {"available": False, "operations": 0, "paths": 0}
+        result = dict(unavailable)
     _CONTRACT_CACHE["stamp"] = stamp
     _CONTRACT_CACHE["result"] = result
     return dict(result)

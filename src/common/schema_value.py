@@ -369,6 +369,68 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
     return judged if type(judged) is dict else None
 
 
+_OPENAPI_METHODS = ("get", "post", "put", "delete", "patch", "head",
+                    "options", "trace")
+_OPENAPI_VERSION_RE = re.compile(r"3\.[0-9]{1,3}(\.[0-9]{1,3})?\Z")
+_TEMPLATE_VAR_RE = re.compile(r"[A-Za-z0-9_]+\Z")
+
+
+def openapi_version_or_none(value: Any) -> Optional[str]:
+    """Judged OpenAPI 3.x version text, else None.
+
+    A bare ``^3\\.`` prefix accepted ``3.``, ``3.evil``, a 100k-digit
+    version and a secret-shaped newline tail as a valid contract.
+    Only exact bounded ``3.<minor>[.<patch>]`` rides.
+    """
+    if type(value) is not str or len(value) > 16 \
+            or _unsafe_text(value) \
+            or not _OPENAPI_VERSION_RE.match(value):
+        return None
+    return value
+
+
+def _openapi_path_ok(path: str) -> bool:
+    """One judged OpenAPI path template.
+
+    Paths are emitted verbatim into the generated client, so a
+    scheme/authority, query, fragment, whitespace, quote, backslash,
+    dot segment, empty segment or unbalanced/duplicate template
+    variable is garbage, never a route.
+    """
+    if not path.startswith("/") or _unsafe_text(path):
+        return False
+    if any(ch in path for ch in ' \t"\\?#<>'):
+        return False
+    if "//" in path:
+        return False
+    for segment in path.split("/"):
+        if segment in (".", ".."):
+            return False
+    seen_vars = set()
+    index = 0
+    while index < len(path):
+        ch = path[index]
+        if ch == "%":
+            if not re.match(r"[0-9A-Fa-f]{2}", path[index + 1:index + 3]):
+                return False
+            index += 3
+            continue
+        if ch == "{":
+            end = path.find("}", index + 1)
+            if end < 0:
+                return False
+            var = path[index + 1:end]
+            if not _TEMPLATE_VAR_RE.match(var) or var in seen_vars:
+                return False
+            seen_vars.add(var)
+            index = end + 1
+            continue
+        if ch == "}":
+            return False
+        index += 1
+    return True
+
+
 def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
     """Judged ``{path: {method: operationId}}`` from an OpenAPI spec.
 
@@ -376,38 +438,63 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
     operations and container operationIds are refused (None) instead
     of crashing or str()-ifying into a generated client.  Exact
     types only, and secret-shaped/bidi/surrogate paths or ids never
-    ride into the generated client.  Version judgement
-    (``openapi: 3.x``) stays with the caller/library.
+    ride into the generated client.  Garbage path templates, unknown
+    or uppercase method keys, unresolved ``$ref`` path items and
+    duplicate operationIds are refused rather than silently dropped
+    (a dropped operation reads as a smaller, valid contract).
+    Version judgement is ``openapi_version_or_none``.
     """
     if type(spec) is not dict:
         return None
     paths = spec.get("paths")
     if type(paths) is not dict or len(paths) > 4096:
         return None
-    methods = ("get", "post", "put", "delete", "patch", "head", "options")
     out: Dict[str, Dict[str, str]] = {}
+    seen_ids = set()
     for path, item in paths.items():
         if type(path) is not str or not path or len(path) > 2048 \
-                or _unsafe_text(path):
+                or not _openapi_path_ok(path):
             return None
         if item is None:
             item = {}
         if type(item) is not dict:
             return None
         ops: Dict[str, str] = {}
-        for method in methods:
-            if method not in item:
+        for key, value in item.items():
+            if type(key) is not str:
+                return None
+            if key in _OPENAPI_METHODS:
+                if type(value) is not dict:
+                    return None
+                operation_id = value.get("operationId", "")
+                if operation_id is None:
+                    operation_id = ""
+                if type(operation_id) is not str \
+                        or len(operation_id) > 512 \
+                        or _unsafe_text(operation_id):
+                    return None
+                if operation_id:
+                    if operation_id in seen_ids:
+                        return None
+                    seen_ids.add(operation_id)
+                ops[key] = operation_id
+            elif key in ("summary", "description"):
+                if type(value) is not str or len(value) > 4096 \
+                        or _unsafe_text(value):
+                    return None
+            elif key == "parameters":
+                if type(value) is not list or len(value) > 256 \
+                        or any(type(entry) is not dict for entry in value):
+                    return None
+            elif key == "servers":
+                if type(value) is not list or len(value) > 64 \
+                        or any(type(entry) is not dict for entry in value):
+                    return None
+            elif key.startswith("x-") and len(key) <= 128:
                 continue
-            op = item[method]
-            if type(op) is not dict:
+            else:
+                # $ref (unresolved here), uppercase/unknown methods and
+                # any other key would silently lose operations.
                 return None
-            operation_id = op.get("operationId", "")
-            if operation_id is None:
-                operation_id = ""
-            if type(operation_id) is not str \
-                    or len(operation_id) > 512 \
-                    or _unsafe_text(operation_id):
-                return None
-            ops[method] = operation_id
         out[path] = ops
     return out

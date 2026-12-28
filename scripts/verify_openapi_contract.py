@@ -94,43 +94,82 @@ def _probe_whitelisted(path: str) -> int:
 
 
 def _load_committed(path: str):
-    import yaml
+    """Bounded strict-YAML contract read (duplicate keys refused).
 
-    with open(path, encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+    A bare ``yaml.safe_load`` whole-read an unbounded file and let a
+    duplicate ``paths:`` key silently replace the contract.
+    """
+    from pathlib import Path
+
+    from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
+
+    spec_path = Path(path)
+    if spec_path.is_symlink() or not spec_path.is_file():
+        raise FileNotFoundError(path)
+    text = read_yaml_text_bounded(spec_path, max_bytes=16 * 1024 * 1024)
+    if text is None:
+        raise ValueError("contract file unreadable or oversize")
+    return parse_yaml_mapping(text, max_bytes=16 * 1024 * 1024)
+
+
+def _judged_paths(spec):
+    """Exact ``{normalised_path: entry}`` or ValueError.
+
+    Garbage shapes used to crash the gate (entry int, paths list) or
+    fake-pass it (spec list, garbage path key ignored, duplicate
+    normalised paths hiding an extra operation).
+    """
+    if type(spec) is not dict:
+        raise ValueError("invalid contract shape")
+    paths = spec.get("paths")
+    if paths is None:
+        paths = {}
+    if type(paths) is not dict or len(paths) > 8192:
+        raise ValueError("invalid contract shape")
+    out = {}
+    for path, entry in paths.items():
+        if type(path) is not str or not path or path != path.strip() \
+                or len(path) > 2048:
+            raise ValueError("invalid contract shape")
+        if entry is None:
+            entry = {}
+        if type(entry) is not dict:
+            raise ValueError("invalid contract shape")
+        normalised = path.rstrip("/") if len(path) > 1 else path
+        if normalised in out:
+            raise ValueError("invalid contract shape")
+        out[normalised] = entry
+    return out
 
 
 def _paths_of(spec):
-    return set((spec or {}).get("paths") or {})
+    return set(_judged_paths(spec))
 
 
 def _normalise(paths):
-    """Strip a trailing/leading slash so `/v1/x` and `/v1/x/` are one path.
-
-    Servers in this repo are mounted at the root, so the path already contains
-    its own prefix. The comparison is purely about which routes EXIST; request
-    and response schema drift is FastAPI's own contract and is out of scope.
-    """
+    """Strip a trailing slash so `/v1/x` and `/v1/x/` are one path."""
     out = set()
     for p in paths:
-        if not isinstance(p, str):
-            continue
-        p = p.strip()
-        if len(p) > 1 and p.endswith("/"):
-            p = p.rstrip("/")
-        out.add(p)
+        if type(p) is not str:
+            raise ValueError("invalid contract shape")
+        out.add(p.rstrip("/") if len(p) > 1 else p)
     return out
+
+
+_METHODS = {"get", "post", "put", "delete", "patch", "head",
+            "options", "trace"}
 
 
 def _operations(paths):
     """Map path -> set of HTTP methods, so a method-only change is still drift."""
     ops = {}
-    for p in paths:
-        entry = paths[p] or {}
+    for p, entry in paths.items():
+        if type(entry) is not dict:
+            raise ValueError("invalid contract shape")
         ops[p] = {
             m.upper()
             for m in entry
-            if isinstance(m, str) and m.lower() in {"get", "post", "put", "delete", "patch", "head", "options"}
+            if type(m) is str and m in _METHODS
         }
     return ops
 
@@ -139,7 +178,10 @@ def _canonical(obj) -> str:
     """Order-insensitive canonical form, so YAML/JSON key order is not drift."""
     import json
 
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    try:
+        return json.dumps(obj, sort_keys=True, ensure_ascii=False)
+    except (TypeError, ValueError):
+        raise ValueError("invalid contract shape") from None
 
 
 def compare_contracts(runtime, committed, documented_excluded=()):
@@ -152,17 +194,17 @@ def compare_contracts(runtime, committed, documented_excluded=()):
     a route *change* without regenerating openapi.yaml must fail too,
     not only route additions/removals.
     """
-    runtime_paths = _normalise(_paths_of(runtime))
-    committed_paths = _normalise(_paths_of(committed))
+    rt_raw = _judged_paths(runtime)
+    cm_raw = _judged_paths(committed)
+    runtime_paths = set(rt_raw)
+    committed_paths = set(cm_raw)
     excluded = set(documented_excluded) & committed_paths
 
     ghosts = sorted((committed_paths - runtime_paths) - excluded)
     absent = sorted(runtime_paths - committed_paths)
 
-    rt_raw = (runtime or {}).get("paths") or {}
-    cm_raw = (committed or {}).get("paths") or {}
-    rt_ops = _operations({p: rt_raw[p] for p in runtime_paths if p in rt_raw})
-    cm_ops = _operations({p: cm_raw[p] for p in committed_paths if p in cm_raw})
+    rt_ops = _operations(rt_raw)
+    cm_ops = _operations(cm_raw)
     common = sorted(set(cm_ops) & set(rt_ops))
     method_drift = sorted(
         f"{p}: committed={sorted(cm_ops.get(p, set()))} runtime={sorted(rt_ops.get(p, set()))}"
@@ -174,8 +216,8 @@ def compare_contracts(runtime, committed, documented_excluded=()):
         for p in common
         if p not in excluded and _canonical(cm_raw.get(p)) != _canonical(rt_raw.get(p))
     )
-    components_drift = _canonical((committed or {}).get("components")) != _canonical(
-        (runtime or {}).get("components")
+    components_drift = _canonical(committed.get("components")) != _canonical(
+        runtime.get("components")
     )
     return {
         "ghosts": ghosts,
@@ -219,7 +261,11 @@ def main(argv=None) -> int:
         print("      This gate cannot verify anything without the real app object.")
         return 2
 
-    runtime_paths = _normalise(_paths_of(runtime))
+    try:
+        runtime_paths = _normalise(_paths_of(runtime))
+    except ValueError:
+        print("FAIL: runtime OpenAPI spec shape is invalid")
+        return 2
     if not runtime_paths:
         print("FAIL: the running gateway exposed ZERO paths -- that is not a real contract.")
         return 2
@@ -294,13 +340,20 @@ def main(argv=None) -> int:
     except FileNotFoundError:
         print(f"FAIL: contract file not found: {args.contract}")
         return 1
+    except Exception:
+        print("FAIL: contract file is not a valid bounded YAML mapping")
+        return 1
 
     if committed is None:
         print(f"FAIL: {os.path.relpath(args.contract, REPO_ROOT)} is empty -- a missing contract")
         print("      is not a contract. Run with --write.")
         return 1
 
-    committed_paths = _normalise(_paths_of(committed))
+    try:
+        committed_paths = _normalise(_paths_of(committed))
+    except ValueError:
+        print("FAIL: contract shape is invalid (garbage paths/entries)")
+        return 1
 
     documented_excluded = set(SCHEMA_EXCLUDED_BUT_DOCUMENTED) & committed_paths
     if documented_excluded:
@@ -322,7 +375,11 @@ def main(argv=None) -> int:
             print(f"FAIL: could not probe the whitelisted paths: {type(exc).__name__}: {exc}")
             return 2
 
-    drift = compare_contracts(runtime, committed, documented_excluded)
+    try:
+        drift = compare_contracts(runtime, committed, documented_excluded)
+    except ValueError:
+        print("FAIL: contract shape is invalid (garbage paths/entries)")
+        return 1
     ghosts = drift["ghosts"]
     absent = drift["absent"]
     method_drift = drift["method_drift"]
