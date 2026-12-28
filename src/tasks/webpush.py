@@ -195,7 +195,14 @@ def validate_push_endpoint(endpoint: str) -> str:
         raise ValueError("推送 endpoint 域名无法解析，已拒绝。") from None
     if not ips or not all(_ip_is_public(ip) for ip in ips):
         raise ValueError("推送 endpoint 解析到非公网地址，已拒绝。")
-    return raw
+    # Canonical identity (endpoint-check): case/trailing-dot/:443
+    # variants are one subscription, never duplicate rows/sends.
+    from src.common.notify_value import canonical_push_endpoint_or_none
+
+    canonical = canonical_push_endpoint_or_none(raw)
+    if canonical is None:
+        raise ValueError("推送 endpoint 主机名不合法。")
+    return canonical
 
 
 #: 推送正文（最小化口径，见模块说明；这两组文案是唯一允许的推送正文）。
@@ -595,11 +602,14 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
         store = _load_store()
         if not push_enabled_value(store.get("enabled")):
             raise ValueError("推送总开关还没开：先开启推送，再登记订阅。")
+        from src.common.notify_value import (
+            canonical_push_endpoint_or_none as _canon)
+
         rows = [
             row
             for row in store["subscriptions"]
             if not (row.get("account") == clean_account
-                    and row.get("endpoint") == endpoint)
+                    and _canon(row.get("endpoint")) == endpoint)
         ]
         mine = sum(1 for row in judged_push_rows(rows)
                    if row["account"] == clean_account)
@@ -622,9 +632,9 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
     from src.common.notify_value import push_account_or_none
 
     clean_account = push_account_or_none(account)
-    from src.common.notify_value import push_endpoint_text_or_none
+    from src.common.notify_value import canonical_push_endpoint_or_none
 
-    clean_endpoint = push_endpoint_text_or_none(endpoint) or ""
+    clean_endpoint = canonical_push_endpoint_or_none(endpoint) or ""
     if clean_account is None or not clean_endpoint:
         # 无效注销是 no-op：绝不读改写订阅库（损坏库会被空库
         # 覆盖，push-check）。
@@ -636,7 +646,8 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
             row
             for row in store["subscriptions"]
             if not (row.get("account") == clean_account
-                    and row.get("endpoint") == clean_endpoint)
+                    and canonical_push_endpoint_or_none(
+                        row.get("endpoint")) == clean_endpoint)
         ]
         removed = before - len(store["subscriptions"])
         if removed:
@@ -773,13 +784,17 @@ def send_push(
         # 存量坏行（缺 endpoint/keys、非字符串）只计本条失败，
         # 绝不拖垮整批发送；同 endpoint 重复行只发一次
         # （push-check：此前 KeyError 崩整批、重复行双发）。
-        raw_endpoint = row.get("endpoint") if type(row) is dict else None
-        endpoint = raw_endpoint.strip() if type(raw_endpoint) is str else ""
-        keys = row.get("keys") if type(row) is dict else None
-        if (not endpoint or endpoint in seen_endpoints
-                or type(keys) is not dict
-                or type(keys.get("p256dh")) is not str
-                or type(keys.get("auth")) is not str):
+        from src.common.notify_value import (
+            canonical_push_endpoint_or_none,
+            push_subscription_keys_or_none,
+        )
+
+        endpoint = canonical_push_endpoint_or_none(
+            row.get("endpoint")) if type(row) is dict else None
+        endpoint = endpoint or ""
+        keys = push_subscription_keys_or_none(
+            row.get("keys")) if type(row) is dict else None
+        if not endpoint or endpoint in seen_endpoints or keys is None:
             if endpoint and endpoint in seen_endpoints:
                 continue
             failed += 1
@@ -819,10 +834,13 @@ def send_push(
             store = _load_store()
             # 只删本账号失效行：同 endpoint 他账号行绝不连带
             # 删除（push-check-b）。
+            from src.common.notify_value import (
+                canonical_push_endpoint_or_none as _canon_dead)
+
             store["subscriptions"] = [
                 row for row in store["subscriptions"]
                 if not (row.get("account") == clean_account
-                        and row.get("endpoint") in dead)
+                        and _canon_dead(row.get("endpoint")) in dead)
             ]
             _save_store(store)
     return {"sent": sent, "failed": failed, "expired_removed": len(dead)}

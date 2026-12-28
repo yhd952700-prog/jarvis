@@ -376,11 +376,58 @@ PUSH_ENDPOINT_MAX = 2048
 
 
 def push_endpoint_text_or_none(value: Any) -> Optional[str]:
-    """Exact bounded endpoint text; evil strip hooks refuse."""
+    """Exact bounded endpoint text; evil strip hooks refuse.
+
+    Endpoint-check 2026-12-27: bidi/surrogate/control-bearing
+    and secret-shaped endpoints were stored verbatim and rode
+    outward in judged rows; they refuse here, at the authority.
+    """
     if type(value) is not str or len(value) > PUSH_ENDPOINT_MAX + 64:
         return None
     text = value.strip()
-    return text if text and len(text) <= PUSH_ENDPOINT_MAX else None
+    if not text or len(text) > PUSH_ENDPOINT_MAX \
+            or any(char.isspace() for char in text) \
+            or _label(text, PUSH_ENDPOINT_MAX) != text \
+            or _secret_shaped(text):
+        return None
+    if any(unicodedata.category(char) in ("Cc", "Cs", "Cf")
+           for char in text):
+        return None
+    return text
+
+
+def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
+    """Canonical https push endpoint identity, else None.
+
+    Scheme/host case, a trailing-dot host and an explicit :443
+    are the same subscription: registering each variant created
+    duplicate rows, duplicate sends, and removal by the
+    canonical form left the variants behind. Canonical form is
+    the url_parse authority's normalized URL with the trailing
+    host dot removed; path/query bytes are preserved.
+    """
+    text = push_endpoint_text_or_none(value)
+    if text is None:
+        return None
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(text, allowed_schemes=("https",))
+    except UrlParseError:
+        return None
+    if parsed.has_userinfo or parsed.has_fragment \
+            or parsed.explicit_port not in (None, 443) \
+            or not parsed.host_ascii:
+        return None
+    canonical = parsed.normalized
+    dotted = f"https://{parsed.host_ascii}."
+    if canonical.startswith(dotted):
+        canonical = f"https://{parsed.host_ascii}" \
+            + canonical[len(dotted):]
+    if len(canonical) > PUSH_ENDPOINT_MAX \
+            or _secret_shaped(canonical):
+        return None
+    return canonical
 
 
 def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
@@ -421,18 +468,14 @@ def judged_push_row(row: Any) -> Optional[dict]:
     if type(row) is not dict:
         return None
     account = push_account_or_none(row.get("account"))
-    endpoint = push_endpoint_text_or_none(row.get("endpoint"))
-    keys = row.get("keys")
-    if account is None or endpoint is None or type(keys) is not dict:
-        return None
-    p256dh = subscription_key_or_none(keys.get("p256dh"),
-                                      min_len=80, max_len=128)
-    auth = subscription_key_or_none(keys.get("auth"),
-                                    min_len=16, max_len=64)
-    if not p256dh or not auth:
+    # Canonical identity + decoded-shape keys (endpoint-check):
+    # variant rows dedupe to one, fake-shape keys never count.
+    endpoint = canonical_push_endpoint_or_none(row.get("endpoint"))
+    clean_keys = push_subscription_keys_or_none(row.get("keys"))
+    if account is None or endpoint is None or clean_keys is None:
         return None
     clean = {"account": account, "endpoint": endpoint,
-             "keys": {"p256dh": p256dh, "auth": auth}}
+             "keys": clean_keys}
     created = row.get("created_at")
     if type(created) is int and 0 <= created <= 4102444800:
         clean["created_at"] = created
