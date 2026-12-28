@@ -54,19 +54,52 @@ class CritiqueDimension(str, Enum):
     """How creative/novel is the output."""
 
 
+def _judged_dimension_score(dimension: Any, score: Any,
+                            feedback: Any):
+    """(dimension, judged score, judged feedback) or None."""
+    from src.common.score_value import (
+        critique_text_or_none, score_or_none)
+
+    if type(dimension) is not CritiqueDimension:
+        return None
+    judged_score = score_or_none(score, allow_none=False)
+    judged_feedback = critique_text_or_none(feedback)
+    if judged_score is False or judged_feedback is None:
+        return None
+    return dimension, judged_score, judged_feedback
+
+
 @dataclass
 class CritiqueScore:
-    """A score for a specific critique dimension."""
+    """A score for a specific critique dimension.
+
+    Judged at construction (score-check-b): dimension is the
+    enum, score a [0, 1] judged score, feedback bounded
+    non-secret text -- 999/NaN/string/bool scores and secret
+    feedback refuse instead of riding the verdict.
+    """
 
     dimension: CritiqueDimension
     score: float  # 0.0 - 1.0
     feedback: str  # Specific feedback for this dimension
 
+    def __post_init__(self) -> None:
+        judged = _judged_dimension_score(
+            self.dimension, self.score, self.feedback)
+        if judged is None:
+            raise ValueError("invalid critique score")
+        self.dimension, self.score, self.feedback = judged
+
     def to_dict(self) -> Dict[str, Any]:
+        judged = _judged_dimension_score(
+            self.dimension, self.score, self.feedback)
+        if judged is None:
+            raise ValueError("invalid critique score")
+        dimension, score, feedback = judged
         return {
-            "dimension": self.dimension.value,
-            "score": self.score,
-            "feedback": self.feedback,
+            "dimension": dimension.value,
+            "score": score,
+            "feedback": feedback,
         }
 
 
@@ -81,20 +114,80 @@ class SelfCritique:
     weaknesses: List[str]
     suggestions: List[str]
 
+    def __post_init__(self) -> None:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid critique")
+        self._apply(judged)
+
+    def _judged(self):
+        """Judged fields off current values, or None.
+
+        Re-judged on every read face so a critique tampered
+        after construction (overall 999, secret summary) never
+        passes, converges, or echoes.
+        """
+        from src.common.score_value import critique_fields_judged
+
+        if type(self.scores) not in (list, tuple):
+            return None
+        triples = []
+        for entry in self.scores:
+            if type(entry) is not CritiqueScore:
+                return None
+            dim = entry.dimension
+            triples.append((
+                dim.value if type(dim) is CritiqueDimension else dim,
+                entry.score, entry.feedback))
+        return critique_fields_judged(
+            self.overall_score, triples, self.summary,
+            self.strengths, self.weaknesses, self.suggestions,
+            {d.value for d in CritiqueDimension})
+
+    def _apply(self, judged: Dict[str, Any]) -> None:
+        self.overall_score = judged["overall_score"]
+        self.scores = [
+            CritiqueScore(CritiqueDimension(dim), score, feedback)
+            for dim, score, feedback in judged["scores"]]
+        self.summary = judged["summary"]
+        self.strengths = judged["strengths"]
+        self.weaknesses = judged["weaknesses"]
+        self.suggestions = judged["suggestions"]
+
+    def judged_copy(self) -> "SelfCritique":
+        """Clean judged copy, or ValueError on tampered fields."""
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid critique")
+        copy = object.__new__(SelfCritique)
+        copy._apply(judged)
+        return copy
+
     def to_dict(self) -> Dict[str, Any]:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid critique")
         return {
-            "overall_score": self.overall_score,
-            "scores": [s.to_dict() for s in self.scores],
-            "summary": self.summary,
-            "strengths": list(self.strengths),
-            "weaknesses": list(self.weaknesses),
-            "suggestions": list(self.suggestions),
+            "overall_score": judged["overall_score"],
+            "scores": [
+                {"dimension": dim, "score": score,
+                 "feedback": feedback}
+                for dim, score, feedback in judged["scores"]],
+            "summary": judged["summary"],
+            "strengths": list(judged["strengths"]),
+            "weaknesses": list(judged["weaknesses"]),
+            "suggestions": list(judged["suggestions"]),
         }
 
     @property
     def passed(self) -> bool:
-        """Whether the output passes the quality bar."""
-        return self.overall_score >= 0.7
+        """Whether the output passes the quality bar.
+
+        Tampered/garbage overall never passes (999 read True
+        before score-check-b).
+        """
+        judged = self._judged()
+        return judged is not None and judged["overall_score"] >= 0.7
 
 
 @dataclass
@@ -165,6 +258,20 @@ class ReflectionResult:
         }
 
 
+def _journal_content(output: Any) -> str:
+    """Journal-safe output text.
+
+    Exact bounded non-secret str rides as-is; anything else
+    (evil __str__, container, secret-shaped, huge) reads a
+    placeholder -- the journal never crashes on or echoes it.
+    The real output still returns as final_output untouched.
+    """
+    from src.common.score_value import critique_text_or_none
+
+    judged = critique_text_or_none(output)
+    return judged if judged is not None else "<output>"
+
+
 class ReflectionEngine:
     """Reflection and self-improvement engine.
 
@@ -206,11 +313,17 @@ class ReflectionEngine:
             target_score: Stop if score reaches or exceeds this.
         """
         from src.common.limit_value import clamped_limit
+        from src.common.score_value import (
+            convergence_threshold_or_default, target_score_or_default)
 
         self.max_iterations = clamped_limit(
             max_iterations, default=5, low=0, high=1000)
-        self.convergence_threshold = convergence_threshold
-        self.target_score = target_score
+        # Garbage target/threshold (NaN/inf/string/999) read the
+        # defaults: never/always-converge and comparison crashes
+        # are not engine settings (score-check-b).
+        self.convergence_threshold = \
+            convergence_threshold_or_default(convergence_threshold)
+        self.target_score = target_score_or_default(target_score)
         self._journal: List[ReflectionEntry] = []
 
     # ------------------------------------------------------------------
@@ -257,12 +370,17 @@ class ReflectionEngine:
                     entry_id=f"ref_{uuid.uuid4().hex[:8]}",
                     iteration=iteration,
                     phase=ReflectionPhase.ACTION,
-                    content=str(current_output),
+                    content=_journal_content(current_output),
                     metadata={"iteration": iteration},
                 ))
 
             # --- Phase 2: Observation (evaluate output) ---
-            critique = evaluate_fn(current_output, context)
+            raw_critique = evaluate_fn(current_output, context)
+            if type(raw_critique) is not SelfCritique:
+                raise ValueError("invalid critique")
+            # Re-judged clean copy: a tampered critique (999/NaN/
+            # secret) fails closed instead of converging/echoing.
+            critique = raw_critique.judged_copy()
             self._journal.append(ReflectionEntry(
                 entry_id=f"ref_{uuid.uuid4().hex[:8]}",
                 iteration=iteration,
@@ -367,22 +485,25 @@ class ReflectionEngine:
             A SelfCritique object.
         """
         scores: List[CritiqueScore] = []
-        if dimension_scores:
+        if dimension_scores is not None:
+            if type(dimension_scores) is not dict:
+                raise ValueError("invalid critique")
             for dim, score in dimension_scores.items():
-                feedback = self._default_feedback(dim, score)
-                scores.append(CritiqueScore(
-                    dimension=dim,
-                    score=score,
-                    feedback=feedback,
-                ))
+                # CritiqueScore judges dim/score; feedback text is
+                # built only from the judged score.
+                probe = CritiqueScore(dimension=dim, score=score,
+                                      feedback="")
+                probe.feedback = self._default_feedback(
+                    probe.dimension, probe.score)
+                scores.append(probe)
 
         return SelfCritique(
             overall_score=overall_score,
             scores=scores,
             summary=summary,
-            strengths=list(strengths or []),
-            weaknesses=list(weaknesses or []),
-            suggestions=list(suggestions or []),
+            strengths=[] if strengths is None else strengths,
+            weaknesses=[] if weaknesses is None else weaknesses,
+            suggestions=[] if suggestions is None else suggestions,
         )
 
     # ------------------------------------------------------------------
@@ -404,11 +525,17 @@ class ReflectionEngine:
 
     def score_history(self) -> List[float]:
         """Get the list of overall scores across iterations."""
-        return [
-            e.critique.overall_score
-            for e in self._journal
-            if e.phase == ReflectionPhase.OBSERVATION and e.critique is not None
-        ]
+        history = []
+        for entry in self._journal:
+            if entry.phase is not ReflectionPhase.OBSERVATION \
+                    or entry.critique is None:
+                continue
+            if type(entry.critique) is not SelfCritique:
+                continue
+            judged = entry.critique._judged()
+            if judged is not None:
+                history.append(judged["overall_score"])
+        return history
 
     # ------------------------------------------------------------------
     # Internal helpers
