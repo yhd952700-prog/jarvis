@@ -72,11 +72,43 @@ def _invisible(ch: str) -> bool:
         or "\U000e0100" <= ch <= "\U000e01ef"
 
 
+def _noncharacter(ch: str) -> bool:
+    o = ord(ch)
+    return 0xFDD0 <= o <= 0xFDEF or (o & 0xFFFE) == 0xFFFE
+
+
 def _bad_line_text(text: str) -> bool:
     from .session_value import secret_shaped_text
 
     return secret_shaped_text(text) or any(
-        _invisible(ch) for ch in text)
+        _invisible(ch) or _noncharacter(ch) for ch in text)
+
+
+def _has_substance(text: str) -> bool:
+    """Visible substance: a letter/number/symbol, or the exact
+    wildcard.  Pure punctuation / pure combining marks are a
+    shadow identity with nothing to read (check e)."""
+    import unicodedata
+
+    return text == "*" or any(
+        unicodedata.category(ch)[0] in "LNS" for ch in text)
+
+
+def _canonical_line(text: str) -> str:
+    """One spelling for a single-line identity (check e): NFC,
+    every Zs space folds to a plain space, runs collapse -- an
+    NBSP / ideographic-space / double-space spelling is the same
+    name/target, never a second grant row."""
+    import unicodedata
+
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    # Only plain-space runs collapse: Zl/Zp stay in place for the
+    # invisible check below to refuse (check d), never folded.
+    import re
+
+    return re.sub(" +", " ", folded).strip(" ")
 
 
 def true_flag(value: Any) -> bool:
@@ -88,10 +120,10 @@ def single_line_or_none(value: Any,
                         max_chars: int = 512) -> Optional[str]:
     """Bounded single-line text (targets, document ids), or None."""
     cap = _judged_cap(max_chars, MAX_SINGLE_LINE_CHARS)
-    if cap is None or type(value) is not str or len(value) > cap + 64:
+    if cap is None or type(value) is not str or len(value) > cap + 4096:
         return None
-    text = value.strip()
-    if not text or len(text) > cap:
+    text = _canonical_line(value)
+    if not text or len(text) > cap or not _has_substance(text):
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7f
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
@@ -111,6 +143,7 @@ def text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
         return "" if allow_empty else None
     if type(value) is not str or len(value) > cap \
             or "\x00" in value \
+            or any(_noncharacter(ch) for ch in value) \
             or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
     if not allow_empty and not value.strip():
@@ -141,6 +174,7 @@ def audit_text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
         if ch in ("\n", "\t", "\u200c", "\u200d"):
             continue
         if ord(ch) < 0x20 or ord(ch) == 0x7f or ch == "\u034f" \
+                or _noncharacter(ch) \
                 or unicodedata.category(ch) in ("Cf", "Zl", "Zp"):
             return None
     return judged
@@ -175,9 +209,10 @@ def actions_or_none(value: Any) -> Optional[FrozenSet[str]]:
         value, max_items=MAX_ITEMS, max_chars=MAX_TOKEN_CHARS)
     if items is None:
         return None
-    if any(token_or_none(item, MAX_TOKEN_CHARS) is None for item in items):
+    judged = [token_or_none(item, MAX_TOKEN_CHARS) for item in items]
+    if any(item is None for item in judged):
         return None
-    return frozenset(items)
+    return frozenset(judged)
 
 
 def string_set_or_none(value: Any) -> Optional[FrozenSet[str]]:
@@ -197,7 +232,7 @@ def finite_epoch_or_none(value: Any) -> Optional[float]:
     number = judged_finite_number(value)
     if number is None or not 0.0 <= number <= MAX_EPOCH:
         return None
-    return number
+    return number + 0.0 if number else 0.0
 
 
 def ttl_or_none(value: Any, max_seconds: float) -> Optional[float]:
@@ -229,10 +264,24 @@ def token_or_none(value: Any,
                   max_chars: int = 128) -> Optional[str]:
     """Exact-text token: subclass hooks never run (check b)."""
     cap = _judged_cap(max_chars, MAX_TOKEN_CAP_CHARS)
-    if cap is None or type(value) is not str or len(value) > cap + 64:
+    if cap is None or type(value) is not str or len(value) > cap + 4096:
         return None
-    judged = _shell_token_or_none(value, cap)
-    if judged is None or _bad_line_text(judged):
+    import unicodedata
+
+    # One spelling (check e): NFKC folds fullwidth and NFD
+    # spellings onto the identity they read as, so a shadow
+    # spelling can never register/lookup as a second capability,
+    # owner, principal or action.
+    judged = _shell_token_or_none(
+        unicodedata.normalize("NFKC", value), cap)
+    if judged is None or _bad_line_text(judged) \
+            or not _has_substance(judged):
+        return None
+    from .principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(judged).split()).casefold()
+    if squashed.startswith(("role:", "principal:", "human:")) \
+            or squashed in ("global_legacy", "__unassigned__"):
         return None
     return judged
 
@@ -261,6 +310,8 @@ def metadata_or_none(value: Any) -> Optional[dict]:
         return None
 
     def _bound(node):
+        if type(node) is float and node == 0:
+            return 0.0
         if type(node) is str:
             return node[:4096]
         if type(node) is list:
@@ -278,7 +329,10 @@ def metadata_or_none(value: Any) -> Optional[dict]:
         # presentation (check d); secret values already drop in
         # the shell judgement above.
         if type(node) is str:
-            return not any(_invisible(ch) for ch in node)
+            from .session_value import secret_shaped_text
+
+            return not secret_shaped_text(node) and not any(
+                _invisible(ch) or _noncharacter(ch) for ch in node)
         if type(node) is list:
             return all(_clean(item) for item in node)
         if type(node) is dict:
