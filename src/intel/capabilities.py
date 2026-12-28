@@ -84,17 +84,14 @@ def parse_capability_map(
     result = _client(client).call(
         "parse", _space(space_id), {"text": text}
     )
+    from src.common.intel_value import judged_capability_rows
+
+    rows = judged_capability_rows(result)
+    if rows is None:
+        raise RuntimeError("capability core returned invalid rows")
     return [
-        CapabilityRow(
-            row_id=str(row["row_id"]),
-            layer=str(row["layer"]),
-            title=str(row["title"]),
-            state=GapStatus(str(row["state"])),
-            state_label=str(row["state_label"]),
-            evidence=str(row["evidence"]),
-            file_paths=tuple(str(path) for path in row["file_paths"]),
-        )
-        for row in result["rows"]
+        CapabilityRow(**{**row, "state": GapStatus(row["state"])})
+        for row in rows
     ]
 
 
@@ -105,11 +102,21 @@ def load_capability_map(
     space_id: Any = None,
 ) -> list[CapabilityRow]:
     """读取并解析能力地图；文件不存在时明确报错。"""
-    map_path = Path(path)
+    from src.common.scan_value import path_or_none
+
+    try:
+        judged_path = path_or_none(path)
+    except ValueError:
+        judged_path = None
+    if judged_path is None:
+        raise FileNotFoundError("能力对照唯一来源不存在；不会退回关键词扫描")
+    map_path = judged_path
     if not map_path.is_file():
         raise FileNotFoundError(
             f"能力对照唯一来源不存在：{map_path}；不会退回关键词扫描或凭 README 猜测"
         )
+    if map_path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("能力地图过大")
     rows = parse_capability_map(
         map_path.read_text(encoding="utf-8"), client=client, space_id=space_id
     )
@@ -139,7 +146,12 @@ def select_relevant_rows(
             "rows": [_row_payload(row) for row in rows],
         },
     )
-    return [rows[index] for index in result["indices"]]
+    from src.common.intel_value import judged_indices
+
+    indices = judged_indices(result, len(rows))
+    if indices is None:
+        raise RuntimeError("capability core returned invalid indices")
+    return [rows[index] for index in indices]
 
 
 def build_gap_records(
@@ -166,18 +178,14 @@ def build_gap_records(
             "map_path": map_path,
         },
     )
-    return [
-        GapRecord(
-            repo_url=record["repo_url"],
-            capability=str(record["capability"]),
-            status=str(record["status"]),
-            file_paths=[str(path) for path in record["file_paths"]],
-            assessed_at=record["assessed_at"],
-            note=str(record["note"]),
-            relevant=bool(record["relevant"]),
-        )
-        for record in result["records"]
-    ]
+    from src.common.intel_value import judged_gap_records
+
+    records = judged_gap_records(
+        result, repo_url=candidate.repo_url,
+        assessed_at=assessed_at, count=len(rows))
+    if records is None:
+        raise RuntimeError("capability core returned invalid gap records")
+    return [GapRecord(**record) for record in records]
 
 
 __all__ = [

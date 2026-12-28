@@ -64,6 +64,8 @@ def _value_fact(value, spec):
     if type(value) is bool:
         return {"kind": "bool", "value": value}, None
     if type(value) is int:
+        if abs(value) > 10**18:
+            return {"kind": "int", "value": "0"}, ValueError("int fact too large")
         return {"kind": "int", "value": str(value)}, None
     if type(value) is float:
         if value != value:
@@ -74,17 +76,31 @@ def _value_fact(value, spec):
             return {"kind": "neg_inf"}, None
         return {"kind": "float", "value": value}, None
     try:
-        return {"kind": "probed", "text": format(value, spec)}, None
+        text = format(value, spec)
+        if type(text) is not str or len(text) > 64:
+            raise ValueError("probed fact too large")
+        return {"kind": "probed", "text": text}, None
     except BaseException as exc:  # probe outcome; TS selects
         return None, exc
 
 
 def _raise_verdict(verdict, sources):
+    if type(verdict) is not dict:
+        raise RuntimeError("weekly core returned invalid verdict")
     if verdict.get("action") == "raise":
-        raise sources[verdict["source"]]
+        source = verdict.get("source")
+        if set(verdict) != {"action", "source"} or source not in sources:
+            raise RuntimeError("weekly core returned invalid verdict")
+        raise sources[source]
     if verdict.get("action") == "raise_error":
-        raise {"ValueError": ValueError}[verdict["error_type"]](
-            verdict["message"])
+        from src.common.intel_value import exact_text
+
+        message = exact_text(verdict.get("message"), 256)
+        if (set(verdict) != {"action", "error_type", "message"}
+                or verdict.get("error_type") != "ValueError"
+                or message is None):
+            raise RuntimeError("weekly core returned invalid verdict")
+        raise ValueError(message)
 
 
 @dataclass
@@ -120,8 +136,12 @@ def next_weekly_run(now: datetime) -> datetime:
     judged = datetime_or_none(now)
     if judged is None:
         raise ValueError("now must be a datetime")
-    verdict = _weekly_judge("next_run", {})
-    return judged + timedelta(days=verdict["days"])
+    from src.common.intel_value import judged_weekly_days
+
+    days = judged_weekly_days(_weekly_judge("next_run", {}))
+    if days is None:
+        raise RuntimeError("weekly core returned invalid next_run verdict")
+    return judged + timedelta(days=days)
 
 
 def weekly_job_key(run_at: datetime) -> str:
@@ -165,7 +185,12 @@ def weekly_job_key(run_at: datetime) -> str:
     })
     _raise_verdict(verdict, {
         "iso": iso_exc, "year": year_exc, "week": week_exc})
-    return verdict["job_key"]
+    from src.common.intel_value import judged_job_key
+
+    job_key = judged_job_key(verdict)
+    if job_key is None:
+        raise RuntimeError("weekly core returned invalid job_key verdict")
+    return job_key
 
 
 def register_weekly_jobs(scheduler: Any) -> list[str]:
@@ -220,9 +245,13 @@ def _resolve_now(now: Any, scheduler: Any) -> datetime:
         "now_truthy": truthy,
     })
     _raise_verdict(verdict, {"bool": bool_exc})
+    from src.common.intel_value import judged_action
     from src.common.scheduler_value import datetime_or_none
 
-    if verdict["action"] == "given":
+    action = judged_action(verdict, ("given", "clock"))
+    if action is None:
+        raise RuntimeError("weekly core returned invalid now_source verdict")
+    if action == "given":
         judged = datetime_or_none(now)
         if judged is None:
             raise ValueError("now must be a datetime")
@@ -255,24 +284,38 @@ def scheduler_now(scheduler: Any) -> datetime:
     })
     _raise_verdict(verdict, {
         "getattr": getattr_exc, "callable": callable_exc})
-    if verdict["action"] == "call":
+    from src.common.intel_value import judged_action
+
+    action = judged_action(verdict, ("call", "utc"))
+    if action is None:
+        raise RuntimeError("weekly core returned invalid scheduler_now verdict")
+    if action == "call":
         return now_fn()
     return utc_now()
 
 
 def _allow_network(explicit: bool | None) -> bool:
     if explicit is not None:
-        _weekly_judge("allow_network", {"explicit_present": True})
+        from src.common.intel_value import judged_action
+
+        if judged_action(_weekly_judge(
+                "allow_network", {"explicit_present": True}),
+                ("explicit",)) is None:
+            raise RuntimeError("weekly core returned invalid allow verdict")
         # Only a real True opens the network; "false"/1/container
         # payload values must never read as permission.
         return explicit is True
     normalized = os.environ.get(
         "JARVIS_INTEL_ALLOW_NETWORK", "").strip().lower()
-    verdict = _weekly_judge("allow_network", {
+    from src.common.intel_value import judged_allow_env
+
+    allow = judged_allow_env(_weekly_judge("allow_network", {
         "explicit_present": False,
         "env_normalized": normalized,
-    })
-    return verdict["allow"]
+    }))
+    if allow is None:
+        raise RuntimeError("weekly core returned invalid allow verdict")
+    return allow
 
 
 def _report_path(report_dir: Any, timestamp: Any) -> str | None:
@@ -304,9 +347,16 @@ def _report_path(report_dir: Any, timestamp: Any) -> str | None:
         "timestamp": timestamp_fact,
     })
     _raise_verdict(verdict, {"bool": bool_exc, "stamp": stamp_exc})
-    if verdict["action"] == "none":
+    from src.common.intel_value import judged_report_stamp
+
+    judged = judged_report_stamp(verdict)
+    if judged is None:
+        raise RuntimeError("weekly core returned invalid report_stamp verdict")
+    if judged[0] == "none":
         return None
-    return os.path.join(report_dir, verdict["filename"])
+    if type(report_dir) is not str:
+        raise RuntimeError("report_dir must be str")
+    return os.path.join(report_dir, judged[1])
 
 
 def execute_weekly_scan(
@@ -338,9 +388,21 @@ def execute_weekly_scan(
     }
 
     try:
-        tracked = [str(row["repo_url"]) for row in context.store.list_candidates()]
-        branch = _weekly_judge(
-            "summary_branch", {"tracked_count": len(tracked)})
+        from src.common.intel_value import exact_text, judged_summary_branch
+
+        raw_rows = context.store.list_candidates()
+        tracked = []
+        if type(raw_rows) is list:
+            for row in raw_rows[:10000]:
+                if type(row) is dict:
+                    url = exact_text(row.get("repo_url"), 500)
+                    if url:
+                        tracked.append(url)
+        branch = judged_summary_branch(
+            _weekly_judge("summary_branch", {"tracked_count": len(tracked)}),
+            tracked_count=len(tracked))
+        if branch is None:
+            raise RuntimeError("weekly core returned invalid summary verdict")
         if branch["action"] == "skipped":
             summary.update(branch["patch"])
         else:
@@ -398,7 +460,9 @@ def execute_weekly_scan(
         job_key=weekly_job_key(next_run),
         payload={},
     )
-    summary["next_job_id"] = job_id
+    from src.common.scheduler_value import job_id_or_none
+
+    summary["next_job_id"] = job_id_or_none(job_id)
     summary["next_run_at"] = next_run.isoformat()
     scheduler.audit_event("intel.weekly_scan", "completed", summary)
     return summary

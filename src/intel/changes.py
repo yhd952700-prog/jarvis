@@ -110,16 +110,14 @@ def detect_change(
             "current_available": current_available,
         },
     )
-    payload = result["decision"]
-    return ChangeDecision(
-        changed=bool(payload["changed"]),
-        first_capture=bool(payload["first_capture"]),
-        previous_version=payload["previous_version"],
-        current_version=payload["current_version"],
-        previous_commit=payload["previous_commit"],
-        current_commit=payload["current_commit"],
-        reason=str(payload["reason"]),
-    )
+    from src.common.intel_value import judged_change_decision
+
+    payload = judged_change_decision(
+        result, current_version=current_version,
+        current_commit=current_commit)
+    if payload is None:
+        raise RuntimeError("version change core returned invalid decision")
+    return ChangeDecision(**payload)
 
 
 __all__ = ["ChangeDecision", "detect_change"]
