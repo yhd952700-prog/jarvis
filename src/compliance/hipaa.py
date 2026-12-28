@@ -265,7 +265,7 @@ class PhiAccessManager:
         user_id = grant_id_or_none(user_id)
         phi_id = grant_id_or_none(phi_id)
         if user_id is None or phi_id is None \
-                or not isinstance(access_type, AccessType):
+                or type(access_type) is not AccessType:
             return False, "User not authorized to access this PHI"
         record = self._record(phi_id)
         if record is None:
@@ -274,7 +274,8 @@ class PhiAccessManager:
         # Check user authorization (grant-check-c: a stored
         # bare-string list is ONE user, never substring-grants).
         authorized_users = self._get_authorized_users(phi_id)
-        if user_id not in authorized_users \
+        if grant_id_or_none(record.created_by) != user_id \
+                and user_id not in authorized_users \
                 and user_id not in stored_grant_ids(record.authorized_users):
             return False, "User not authorized to access this PHI"
 
@@ -302,7 +303,7 @@ class PhiAccessManager:
         # containers never ride the audit log or crash it.
         user_id = grant_id_or_none(user_id) or ""
         phi_id = grant_id_or_none(phi_id) or ""
-        if not isinstance(access_type, AccessType):
+        if type(access_type) is not AccessType:
             access_type = AccessType.VIEW
         record = self._record(phi_id) if phi_id else None
         phi_type = record.phi_type if record and isinstance(
@@ -321,13 +322,18 @@ class PhiAccessManager:
                 purpose, cap=2000) or "",
             minimum_necessary_compliant=consent_flag_or_none(
                 minimum_necessary_compliant),
-            authorized=authorized is True,
+            # hipaa-check-b: caller-asserted authorized never fakes
+            # an authorized log; derive from the access check.
+            authorized=(authorized is True and bool(user_id)
+                        and bool(phi_id) and self.check_access(
+                            user_id, phi_id, access_type)[0]),
             patient_id=patient_id,
         )
 
         if type(self._access_logs) is not list:
             self._access_logs = []
         self._access_logs.append(log_entry)
+        del self._access_logs[:-10000]
 
         # Update record metadata only for authorized access; an
         # unauthorized attempt is audit evidence, not access.
@@ -349,10 +355,15 @@ class PhiAccessManager:
     ) -> bool:
         """Authorize a user to access a specific PHI record."""
         user_id = grant_id_or_none(user_id)
-        if user_id is None or grant_id_or_none(granted_by) is None:
+        granted_by = grant_id_or_none(granted_by)
+        if user_id is None or granted_by is None:
             return False
         record = self._record(phi_id)
         if record is None:
+            return False
+        # hipaa-check-b: no self-authorization (creator excepted).
+        if granted_by == user_id \
+                and grant_id_or_none(record.created_by) != user_id:
             return False
         users = stored_grant_ids(record.authorized_users)
         if user_id not in users:
@@ -481,6 +492,8 @@ class PhiAccessManager:
         )
         if type(self._records) is not dict:
             self._records = {}
+        if len(self._records) >= 10000:
+            raise ValueError("PHI record store full")
         self._records[record.record_id] = record
         return record
 
@@ -624,6 +637,7 @@ class MinimumNecessityEnforcer:
         if type(self._evaluations) is not list:
             self._evaluations = []
         self._evaluations.append(evaluation)
+        del self._evaluations[:-10000]
         return evaluation
 
     def add_role_profile(self, role: str, phi_types: list[PhiType]) -> None:
@@ -634,6 +648,8 @@ class MinimumNecessityEnforcer:
             return
         if type(self._role_profiles) is not dict:
             self._role_profiles = {}
+        if judged not in self._role_profiles and len(self._role_profiles) >= 1000:
+            return
         self._role_profiles[judged] = set(members)
 
     def add_purpose_profile(self, purpose: str, phi_types: list[PhiType]) -> None:
@@ -644,6 +660,8 @@ class MinimumNecessityEnforcer:
             return
         if type(self._purpose_profiles) is not dict:
             self._purpose_profiles = {}
+        if judged not in self._purpose_profiles and len(self._purpose_profiles) >= 1000:
+            return
         self._purpose_profiles[judged] = set(members)
 
     def get_allowed_phi_types(self, role: str, purpose: str) -> list[PhiType]:
@@ -685,6 +703,8 @@ class BaaManager:
         )
         if type(self._baas) is not dict:
             self._baas = {}
+        if len(self._baas) >= 10000:
+            raise ValueError("BAA store full")
         self._baas[baa.baa_id] = baa
         return baa
 
@@ -697,13 +717,15 @@ class BaaManager:
     def sign_baa(self, baa_id: str, effective_date: float, expiration_date: float) -> bool:
         """Mark a pending BAA signed; terminated/signed never resurrect."""
         baa = self.get_baa(baa_id)
-        if baa is None or baa.status not in (
-                BaaStatus.PENDING, BaaStatus.UNDER_REVIEW):
+        if baa is None or type(baa.status) is not BaaStatus \
+                or baa.status not in (
+                    BaaStatus.PENDING, BaaStatus.UNDER_REVIEW):
             return False
         effective = compliance_exact_epoch(effective_date)
         expiration = compliance_exact_epoch(expiration_date)
         if effective is None or expiration is None \
-                or expiration <= effective:
+                or expiration <= effective \
+                or expiration <= time.time():
             return False
         baa.status = BaaStatus.SIGNED
         baa.signed_date = time.time()
@@ -714,7 +736,8 @@ class BaaManager:
     def terminate_baa(self, baa_id: str, reason: str = "") -> bool:
         """Terminate a BAA once; garbage reason changes nothing."""
         baa = self.get_baa(baa_id)
-        if baa is None or baa.status is BaaStatus.TERMINATED:
+        if baa is None or type(baa.status) is not BaaStatus \
+                or baa.status is BaaStatus.TERMINATED:
             return False
         try:
             text = compliance_exact_optional(reason, "reason")
@@ -752,7 +775,10 @@ class BaaManager:
         out = []
         for b in exact_store_values(self._baas, BusinessAssociateAgreement):
             expiration = compliance_exact_epoch(b.expiration_date)
-            if (b.status is BaaStatus.SIGNED and expiration is not None
+            effective = compliance_exact_epoch(b.effective_date)
+            if (b.status is BaaStatus.SIGNED
+                    and effective is not None and effective <= now
+                    and expiration is not None
                     and not epoch_expired(expiration, now=now)
                     and expiration <= cutoff):
                 out.append(b)
@@ -1001,7 +1027,7 @@ class SecurityRuleChecker:
         out: dict = {}
         for raw_cid, control in list(dict.items(self._controls))[:1000]:
             cid = compliance_exact_id(raw_cid)
-            if cid is None or type(control) is not dict:
+            if cid is None or cid in out or type(control) is not dict:
                 continue
             category = compliance_exact_text_or_none(
                 dict.get(control, "category"), cap=256)
@@ -1020,7 +1046,9 @@ class SecurityRuleChecker:
                 "category": category,
                 "required": dict.get(control, "required") is True,
                 "implementations": implementations or [],
-                "implemented": dict.get(control, "implemented") is True,
+                "implemented": (
+                    dict.get(control, "implemented") is True
+                    and bool(implementations)),
                 "evidence": evidence or [],
             }
         return out
@@ -1146,10 +1174,12 @@ class HipaaBreachManager(BreachWindowMixin):
                 classification is BreachClassification.BREACH),
             media_notification_required=(
                 classification is BreachClassification.BREACH
-                and count >= 500),
+                and count > 500),
         )
         if type(self._breaches) is not dict:
             self._breaches = {}
+        if len(self._breaches) >= 10000:
+            raise ValueError("breach store full")
         self._breaches[breach.breach_id] = breach
         return breach
 
@@ -1170,6 +1200,16 @@ class HipaaBreachManager(BreachWindowMixin):
                 or breach.individuals_notified is True) \
                 and judged is not BreachClassification.BREACH:
             return False
+        # hipaa-check-b: clearing the duty needs a basis -- RCE
+        # only for secured/encrypted PHI, low-probability and
+        # not-a-breach only with a judged risk assessment.
+        if judged is BreachClassification.RCE_EXCEPTION and not (
+                breach.unsecured_phi is False
+                or breach.rce_applied is True):
+            return False
+        if judged in (BreachClassification.LOW_PROBABILITY,
+                      BreachClassification.NOT_A_BREACH) and not risk:
+            return False
         breach.classification = judged
         if risk:
             breach.risk_assessment = risk
@@ -1177,14 +1217,16 @@ class HipaaBreachManager(BreachWindowMixin):
             judged is BreachClassification.BREACH)
         breach.media_notification_required = (
             judged is BreachClassification.BREACH
-            and compliance_exact_count(breach.individuals_affected) >= 500)
+            and compliance_exact_count(breach.individuals_affected) > 500)
         return True
 
     def notify_hhs(self, breach_id: str) -> bool:
         """Record notification to HHS (once; never overwrites)."""
         breach = self.get_breach(breach_id)
+        # hipaa-check-b: duty derives from classification, a
+        # tampered notification_required flag decides nothing.
         if breach is None or breach.hhs_notified is True \
-                or breach.notification_required is False:
+                or breach.classification is not BreachClassification.BREACH:
             return False
         breach.hhs_notified = True
         breach.hhs_notified_at = time.time()
@@ -1193,8 +1235,10 @@ class HipaaBreachManager(BreachWindowMixin):
     def notify_individuals(self, breach_id: str) -> bool:
         """Record notification to affected individuals (once)."""
         breach = self.get_breach(breach_id)
+        # hipaa-check-b: duty derives from classification, a
+        # tampered notification_required flag decides nothing.
         if breach is None or breach.individuals_notified is True \
-                or breach.notification_required is False:
+                or breach.classification is not BreachClassification.BREACH:
             return False
         breach.individuals_notified = True
         breach.individuals_notified_at = time.time()
@@ -1206,7 +1250,7 @@ class HipaaBreachManager(BreachWindowMixin):
         return [
             b for b in exact_store_values(
                 self._breaches, HipaaBreachRecord)
-            if compliance_danger_flag(b.notification_required)
+            if b.classification is BreachClassification.BREACH
             and (b.hhs_notified is not True
                  or b.individuals_notified is not True)
         ]
