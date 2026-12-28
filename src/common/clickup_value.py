@@ -1,13 +1,17 @@
 """ClickUp 面判定唯一权威（adapter-check 20261227）。
 
 任务/清单/文件夹/空间/工作区/评论/工时/清单项/自定义字段
-的写面形状与读面解析同走本模块。通用布尔/id/重试判定委托
-crm_value、secret 键清洗委托 token_value 既有权威，不重判；
-路径段转义归 path_quote，配置形状归 integration_value，
-multipart 编码归 multipart_form。垃圾写形状抛 ValueError
-零调用拒绝；读面垃圾清洗读空/跳过坏行，绝不崩整表、绝不
-repr 身份骑行、假值字符串绝不读真、kwargs 绝不覆盖具名
-字段、approval_id 绝不进载荷、空应答绝不假连接。
+的写面形状与读面解析同走本模块。通用布尔/重试判定委托
+crm_value、secret 键清洗委托 token_value、secret 文字委托
+distill_value.secret_shaped、公网 URL 委托 callback_value、
+凭据形状委托 integration_value 既有权威，不重判；路径段
+转义归 path_quote，multipart 编码归 multipart_form。垃圾写
+形状抛 ValueError 零调用拒绝；读面垃圾清洗读空/跳过坏行，
+绝不崩整表、绝不 repr 身份骑行、假值字符串绝不读真、
+kwargs 绝不覆盖具名字段、approval_id 绝不进载荷、空应答
+绝不假连接。clickup-check-b：base_url 只认官方 https（凭据
+绝不发任意主机）、id 第二拼写拒绝、secret 文字不发不骑、
+影子 kwargs 拒绝、垃圾前缀不藏真行、err 信封不假成功。
 """
 from __future__ import annotations
 from .enum_value import enum_raw_or_none
@@ -17,31 +21,42 @@ import math
 import re
 import unicodedata
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
-from src.common.crm_value import (
-    crm_bool_or_raise, crm_id_or_raise, crm_retry_after,
-)
+from src.common.callback_value import webhook_url_or_none
+from src.common.crm_value import crm_bool_or_raise, crm_retry_after
+from src.common.distill_value import secret_shaped
+from src.common.integration_value import credential_or_none
 from src.common.token_value import judged_token_params
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
-    "clickup_attachment_or_raise", "clickup_features_or_raise",
-    "clickup_bool_value", "clickup_dict_value",
-    "clickup_epoch_or_raise", "clickup_epoch_value",
-    "clickup_extra_clean", "clickup_id_list_or_raise",
+    "clickup_attachment_or_raise", "clickup_base_url_or_raise",
+    "clickup_bool_value", "clickup_credential_or_none",
+    "clickup_dict_value", "clickup_epoch_or_raise",
+    "clickup_epoch_value", "clickup_extra_clean",
+    "clickup_features_or_raise", "clickup_id_list_or_raise",
     "clickup_id_or_raise", "clickup_id_value",
     "clickup_int_or_raise", "clickup_int_value",
-    "clickup_kwargs_or_raise", "clickup_order_by_or_raise",
-    "clickup_page_or_raise", "clickup_priority_or_raise",
-    "clickup_priority_value", "clickup_rows",
-    "clickup_string_list_or_raise", "clickup_text_or_raise",
-    "clickup_text_value", "clickup_value_or_raise",
+    "clickup_json_loads", "clickup_kwargs_or_raise",
+    "clickup_order_by_or_raise", "clickup_page_or_raise",
+    "clickup_priority_or_raise", "clickup_priority_value",
+    "clickup_result_or_raise", "clickup_rows",
+    "clickup_string_list_or_raise", "clickup_tag_names",
+    "clickup_text_or_raise", "clickup_text_value",
+    "clickup_url_value", "clickup_value_or_raise",
 ]
 
+CLICKUP_BASE_URL = "https://api.clickup.com/api/v2"
 _MAX_ITEMS = 100
 _MAX_ROWS = 1000
+_MAX_SCAN = 100_000
 _MAX_EPOCH = 10 ** 15
+_MAX_EPOCH_MS = 4102444800000  # 2100-01-01 UTC in ms
 _ORDER_BY = frozenset({"id", "created", "updated", "due_date"})
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+_KWARG_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+_INT_TEXT = re.compile(r"^-?(0|[1-9][0-9]{0,15})$")
 _CONTENT_TYPE = re.compile(
     r"^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"
     r"(\s*;\s*[A-Za-z0-9!#$&^_.+-]+=[^;\r\n]+)?$")
@@ -49,44 +64,99 @@ _CONTENT_TYPE = re.compile(
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    # clickup-check-b: exact str only (evil strip hook rode),
+    # PUA shadow glyphs refused like Cf controls.
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
         return None
     allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co")
            and ch not in allowed for ch in text):
         return None
     return text
 
 
+def clickup_base_url_or_raise(value: Any) -> str:
+    """API base：只认 ClickUp 官方 https，凭据绝不发任意主机。
+
+    空串读官方默认；api.clickup.com 根路径归一到 /api/v2。
+    clickup-check-b 探针：evil/http/metadata 此前照收且构造
+    后篡改照发 Authorization。
+    """
+    if value is None or (type(value) is str and not value.strip()):
+        return CLICKUP_BASE_URL
+    text = _clean(value, 2048)
+    if text is None or any(ch.isspace() for ch in text):
+        raise ValueError("invalid clickup base_url")
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise ValueError("invalid clickup base_url") from None
+    if parts.scheme != "https" \
+            or parts.hostname != "api.clickup.com" \
+            or parts.username or parts.password \
+            or port not in (None, 443) \
+            or parts.path not in ("", "/", "/api/v2", "/api/v2/") \
+            or parts.query or parts.fragment:
+        raise ValueError("invalid clickup base_url")
+    return CLICKUP_BASE_URL
+
+
+def clickup_credential_or_none(value: Any) -> Optional[str]:
+    """凭据形状委托 integration_value；容器/evil 读 None。"""
+    return credential_or_none(value)
+
+
 def clickup_text_or_raise(value: Any, what: str, limit: int = 255,
                           multiline: bool = False) -> str:
     text = _clean(value, limit, multiline)
-    if text is None:
+    # clickup-check-b: plain/split/encoded secret rode task
+    # names and comments straight to the vendor.
+    if text is None or secret_shaped(text):
         raise ValueError(f"invalid clickup {what}")
     return text
 
 
 def clickup_text_value(value: Any, limit: int = 10000) -> str:
-    """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
-    if not isinstance(value, str):
+    """读面文字：非文字/控制/PUA/secret 读空，绝不 repr 骑行。"""
+    if type(value) is not str:
         return ""
     text = value.strip()
     if len(text) > limit:
         text = text[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co")
            and ch not in "\n\t\r" for ch in text):
+        return ""
+    if secret_shaped(text):
         return ""
     return text
 
 
+def clickup_url_value(value: Any) -> str:
+    """读面 URL：公网 http(s) 无凭据/secret，javascript/file 读空。"""
+    text = clickup_text_value(value, 2048)
+    if not text:
+        return ""
+    return webhook_url_or_none(text) or ""
+
+
 def clickup_id_or_raise(value: Any, what: str = "id") -> str:
-    try:
-        return crm_id_or_raise(value, what)
-    except ValueError:
-        raise ValueError(f"invalid clickup {what}") from None
+    """记录 id：字母数字加 -/_ 一拼写，第二身份拒绝。
+
+    clickup-check-b：%61/entity/ADS/括号/边缘/human:/逗号/
+    问号/../全角/secret/conin$/(null) 此前照作 id 与裸名并存。
+    """
+    if type(value) is int:
+        if value <= 0:
+            raise ValueError(f"invalid clickup {what}")
+        return str(value)
+    text = _clean(value, 128)
+    if text is None or not _ID.match(text) or secret_shaped(text):
+        raise ValueError(f"invalid clickup {what}")
+    return text
 
 
 def clickup_id_value(value: Any) -> str:
@@ -102,35 +172,39 @@ def clickup_bool_value(value: Any) -> bool:
 
 
 def clickup_int_value(value: Any) -> int:
-    """读面整数：真整数或数字文字，bool/假值文字读 0。"""
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int):
+    """读面整数：真整数或规范 ASCII 数字文字，其余读 0。
+
+    clickup-check-b：全角/阿拉伯数字与前导零第二拼写此前
+    照读 123，evil int 子类钩子照跑。
+    """
+    if type(value) is int:
         return value if abs(value) <= _MAX_EPOCH else 0
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
-        if re.fullmatch(r"-?\d{1,16}", text):
+        if _INT_TEXT.match(text):
             parsed = int(text)
             return parsed if abs(parsed) <= _MAX_EPOCH else 0
     return 0
 
 
 def clickup_epoch_value(value: Any) -> Optional[int]:
-    """读面毫秒时刻：正整数/数字文字，其余读 None。"""
+    """读面毫秒时刻：正整数且不远于 2100，其余读 None。"""
     parsed = clickup_int_value(value)
-    return parsed if parsed > 0 else None
+    return parsed if 0 < parsed <= _MAX_EPOCH_MS else None
 
 
 def clickup_int_or_raise(value: Any, what: str,
-                         minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not minimum <= value <= _MAX_EPOCH:
+                         minimum: int = 0,
+                         maximum: int = _MAX_EPOCH) -> int:
+    if type(value) is not int \
+            or not minimum <= value <= maximum:
         raise ValueError(f"invalid clickup {what}")
     return value
 
 
 def clickup_epoch_or_raise(value: Any, what: str) -> int:
-    return clickup_int_or_raise(value, what, minimum=1)
+    return clickup_int_or_raise(
+        value, what, minimum=1, maximum=_MAX_EPOCH_MS)
 
 
 def clickup_priority_or_raise(value: Any) -> int:
@@ -144,7 +218,7 @@ def clickup_priority_or_raise(value: Any) -> int:
 
 def clickup_priority_value(data: Any) -> Optional[int]:
     """读面优先级 id：1–4 才认，bool 绝不读紧急。"""
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         return None
     parsed = clickup_int_value(data.get("id"))
     return parsed if parsed in (1, 2, 3, 4) else None
@@ -154,7 +228,7 @@ def clickup_id_list_or_raise(value: Any, what: str) -> Optional[list]:
     """整数 id 列表（assignees）：裸值/文字/bool 拒绝，去重。"""
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid clickup {what}")
     out = []
@@ -170,32 +244,48 @@ def clickup_string_list_or_raise(
     """文字列表：裸字符串是一个条目（绝不逐字拆），去重。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid clickup {what}")
     out = []
+    seen = set()
     for item in value:
         text = clickup_text_or_raise(item, what)
-        if text not in out:
+        # clickup-check-b: fullwidth/case spellings double-counted.
+        folded = unicodedata.normalize("NFKC", text).casefold()
+        if folded not in seen:
+            seen.add(folded)
             out.append(text)
     return out
 
 
+def _squashed(key: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKC", key).casefold()
+        if ch.isalnum())
+
+
 def clickup_kwargs_or_raise(named: Any, kwargs: Any) -> dict:
     """额外载荷：不得覆盖具名字段，approval_id 不进载荷，
-    值须有界有限 JSON（secret 键清洗委托 token_value）。"""
-    if not isinstance(kwargs, dict):
+    值须有界有限 JSON（secret 键清洗委托 token_value）。
+
+    clickup-check-b：Name/approvalId/ID/Archived/statuses[0]
+    影子拼写此前作第二载荷键与具名字段并存照发。
+    """
+    if type(kwargs) is not dict:
         raise ValueError("invalid clickup kwargs")
     extra = {k: v for k, v in kwargs.items() if k != "approval_id"}
-    if set(named) & set(extra):
-        raise ValueError("clickup field given twice")
+    named_squashed = {_squashed(k) for k in named
+                      if type(k) is str}
     if len(extra) > _MAX_ITEMS:
         raise ValueError("invalid clickup kwargs")
     for key in extra:
-        if not isinstance(key, str) or _clean(key, 128) is None \
-                or any(ch.isspace() for ch in key):
+        if type(key) is not str or not _KWARG_KEY.match(key) \
+                or secret_shaped(key) \
+                or _squashed(key) in named_squashed \
+                or _squashed(key) in ("approvalid", "id"):
             raise ValueError("invalid clickup kwargs")
     try:
         encoded = json.dumps(extra, allow_nan=False)
@@ -204,69 +294,153 @@ def clickup_kwargs_or_raise(named: Any, kwargs: Any) -> dict:
     if len(encoded) > 1_000_000:
         raise ValueError("invalid clickup kwargs")
     cleaned = judged_token_params(extra)
-    return cleaned if isinstance(cleaned, dict) else {}
+    return cleaned if type(cleaned) is dict else {}
 
 
 def clickup_value_or_raise(value: Any, what: str = "value") -> Any:
-    """自定义字段值：有界有限 JSON 原生形状才放行。"""
+    """自定义字段值：有界有限 JSON 原生形状才放行。
+
+    clickup-check-b：标量 secret 文字此前照发外部。
+    """
+    stack = [value]
+    seen = 0
+    while stack:
+        item = stack.pop()
+        seen += 1
+        if seen > _MAX_SCAN:
+            raise ValueError(f"invalid clickup {what}")
+        if type(item) is str:
+            if secret_shaped(item):
+                raise ValueError(f"invalid clickup {what}")
+        elif type(item) is dict:
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif type(item) is list:
+            stack.extend(item)
+        elif type(item) not in (int, float, bool, type(None)):
+            raise ValueError(f"invalid clickup {what}")
     try:
         encoded = json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
         raise ValueError(f"invalid clickup {what}") from None
     if len(encoded) > 1_000_000 or (
-            isinstance(value, float) and not math.isfinite(value)):
+            type(value) is float and not math.isfinite(value)):
         raise ValueError(f"invalid clickup {what}")
-    if isinstance(value, (dict, list)):
+    if type(value) in (dict, list):
         cleaned = judged_token_params({"value": value})
-        if isinstance(cleaned, dict) and "value" in cleaned:
+        if type(cleaned) is dict and "value" in cleaned:
             return cleaned["value"]
-        return {} if isinstance(value, dict) else []
+        return {} if type(value) is dict else []
     return value
 
 
 def clickup_features_or_raise(value: Any) -> dict:
     """空间 features：须 dict 对象，文字/数字/列表照发拒绝。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid clickup features")
     cleaned = clickup_value_or_raise(value, "features")
-    return cleaned if isinstance(cleaned, dict) else {}
+    return cleaned if type(cleaned) is dict else {}
 
 
 def clickup_order_by_or_raise(value: Any) -> str:
-    if not isinstance(value, str) or value not in _ORDER_BY:
+    if type(value) is not str or value not in _ORDER_BY:
         raise ValueError("invalid clickup order_by")
     return value
 
 
 def clickup_page_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 0 <= value <= 100_000:
+    if type(value) is not int or not 0 <= value <= 100_000:
         raise ValueError("invalid clickup page")
     return value
 
 
 def clickup_rows(result: Any, key: str) -> list:
-    """应答行表：坏行跳过不崩整表，有界。"""
-    rows = result.get(key) if isinstance(result, dict) else None
-    if not isinstance(rows, list):
+    """应答行表：坏行跳过不崩整表，有界扫描收集判定行。
+
+    clickup-check-b：1000 条垃圾前缀吃光切片帽，真行全藏；
+    evil dict 子类行照骑。
+    """
+    rows = result.get(key) if type(result) is dict else None
+    if type(rows) is not list:
         return []
-    return [row for row in rows[:_MAX_ROWS] if isinstance(row, dict)]
+    out = []
+    for row in rows[:_MAX_SCAN]:
+        if type(row) is dict:
+            out.append(row)
+            if len(out) >= _MAX_ROWS:
+                break
+    return out
+
+
+def clickup_tag_names(data: Any) -> list:
+    """标签名表：垃圾前缀不藏真标签，折叠去重，有界。"""
+    raw = data.get("tags") if type(data) is dict else None
+    if type(raw) is not list:
+        return []
+    out = []
+    seen = set()
+    for tag in raw[:_MAX_SCAN]:
+        if type(tag) is not dict:
+            continue
+        name = clickup_text_value(tag.get("name"), 255)
+        folded = unicodedata.normalize("NFKC", name).casefold()
+        if name and folded not in seen:
+            seen.add(folded)
+            out.append(name)
+            if len(out) >= _MAX_ITEMS:
+                break
+    return out
 
 
 def clickup_dict_value(result: Any, key: str) -> dict:
     """应答嵌套对象：非 dict 读空，不崩 .get。"""
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         return {}
     data = result.get(key)
-    return data if isinstance(data, dict) else {}
+    return data if type(data) is dict else {}
 
 
 def clickup_extra_clean(data: Any) -> dict:
     """extra 读面：有界副本，secret 键丢弃，不别名原载荷。"""
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         return {}
     cleaned = judged_token_params(data)
-    return cleaned if isinstance(cleaned, dict) else {}
+    return cleaned if type(cleaned) is dict else {}
+
+
+def clickup_result_or_raise(result: Any) -> dict:
+    """应答信封：err/error/errors 在场绝不假成功。
+
+    clickup-check-b：delete/set_custom_field 收到
+    {"err": "not found"} 此前照读 True。
+    """
+    if type(result) is not dict:
+        raise ValueError("invalid clickup response")
+    for key in ("err", "error", "errors"):
+        value = result.get(key)
+        if value not in (None, "", [], {}):
+            raise ValueError("clickup response error")
+    return result
+
+
+def clickup_json_loads(text: Any) -> Any:
+    """应答 JSON：重复键/NaN/Infinity 拒绝，不换 id 不骑行。"""
+    if type(text) is not str:
+        raise ValueError("invalid clickup response")
+
+    def _pairs(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate clickup response key")
+            out[key] = value
+        return out
+
+    def _constant(_value):
+        raise ValueError("invalid clickup response constant")
+
+    return json.loads(
+        text, object_pairs_hook=_pairs, parse_constant=_constant)
 
 
 def clickup_attachment_or_raise(filename: Any, file_data: Any,
@@ -275,7 +449,7 @@ def clickup_attachment_or_raise(filename: Any, file_data: Any,
     name = clickup_text_or_raise(filename, "filename")
     if any(ch in name for ch in "/\\") or name in (".", ".."):
         raise ValueError("invalid clickup filename")
-    if not isinstance(file_data, (bytes, bytearray)) \
+    if type(file_data) not in (bytes, bytearray) \
             or not 0 < len(file_data) <= 50 * 1024 * 1024:
         raise ValueError("invalid clickup file_data")
     ctype = clickup_text_or_raise(content_type, "content_type")

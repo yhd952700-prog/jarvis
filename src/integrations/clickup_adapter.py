@@ -28,17 +28,19 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.clickup_value import (
-    clickup_attachment_or_raise, clickup_bool_value,
+    clickup_attachment_or_raise, clickup_base_url_or_raise,
+    clickup_bool_value, clickup_credential_or_none,
     clickup_dict_value, clickup_epoch_or_raise, clickup_epoch_value,
     clickup_extra_clean, clickup_features_or_raise,
     clickup_id_list_or_raise,
     clickup_id_or_raise, clickup_id_value, clickup_int_or_raise,
-    clickup_int_value, clickup_kwargs_or_raise,
+    clickup_int_value, clickup_json_loads, clickup_kwargs_or_raise,
     clickup_order_by_or_raise, clickup_page_or_raise,
-    clickup_priority_or_raise, clickup_priority_value, clickup_rows,
-    clickup_string_list_or_raise, clickup_text_or_raise,
-    clickup_text_value, clickup_value_or_raise, crm_bool_or_raise,
-    crm_retry_after,
+    clickup_priority_or_raise, clickup_priority_value,
+    clickup_result_or_raise, clickup_rows,
+    clickup_string_list_or_raise, clickup_tag_names,
+    clickup_text_or_raise, clickup_text_value, clickup_url_value,
+    clickup_value_or_raise, crm_bool_or_raise, crm_retry_after,
 )
 
 _MAX_RESPONSE = 16 * 1024 * 1024
@@ -234,8 +236,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             raise TypeError("config must be IntegrationConfig")
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.API_KEY
-        if not config.base_url:
-            config.base_url = "https://api.clickup.com/api/v2"
+        # clickup-check-b: credential never to arbitrary host.
+        config.base_url = clickup_base_url_or_raise(
+            config.base_url)
         super().__init__(config)
         self._user_id: Optional[int] = None
         self._username: Optional[str] = None
@@ -258,6 +261,26 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             raise self._handle_error(
                 f"Invalid ClickUp {what} response: missing id")
         return entity
+
+    def _require_result(self, result: Any, what: str) -> Dict[str, Any]:
+        """err 信封绝不假成功（clickup-check-b）。"""
+        try:
+            return clickup_result_or_raise(result)
+        except ValueError:
+            raise self._handle_error(
+                f"Invalid ClickUp {what} response: error envelope")
+
+    def _judged_credential(self) -> str:
+        """发送前重判定 base_url+凭据，篡改零发送。"""
+        self.config.base_url = clickup_base_url_or_raise(
+            self.config.base_url)
+        credential = clickup_credential_or_none(
+            self.config.api_key) or clickup_credential_or_none(
+            self.config.access_token)
+        if not credential:
+            raise self._handle_error(
+                "Request error: missing credential")
+        return credential
 
     # ------------------------------------------------------------------
     # Base interface implementation
@@ -398,6 +421,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if priority is not None:
             payload["priority"] = clickup_priority_or_raise(priority)
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
+        if not payload:
+            raise ValueError("invalid clickup empty update")
         result = self._api_call(
             f"task/{quote_segment(task_id)}", data=payload,
             http_method="PUT")
@@ -407,8 +432,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def delete_task(self, task_id: str) -> bool:
         task_id = clickup_id_or_raise(task_id, "task_id")
-        self._api_call(
-            f"task/{quote_segment(task_id)}", http_method="DELETE")
+        self._require_result(self._api_call(
+            f"task/{quote_segment(task_id)}", http_method="DELETE"),
+            "delete task")
         if isinstance(self._cached_tasks, dict):
             self._cached_tasks.pop(task_id, None)
         return True
@@ -447,15 +473,15 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         return {
             "tasks": tasks,
             "last_page": clickup_bool_value(
-                result.get("last_page") if isinstance(result, dict)
+                result.get("last_page") if type(result) is dict
                 else None),
             "page": max(0, clickup_int_value(
-                result.get("page") if isinstance(result, dict)
+                result.get("page") if type(result) is dict
                 else None)),
         }
 
     def _parse_task(self, data: Dict[str, Any]) -> ClickUpTask:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         status_data = clickup_dict_value(data, "status")
         list_data = clickup_dict_value(data, "list")
@@ -463,14 +489,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         space_data = clickup_dict_value(data, "space")
         creator = clickup_dict_value(data, "creator")
         priority_id = clickup_priority_value(data.get("priority"))
-        tags = []
-        raw_tags = data.get("tags")
-        if isinstance(raw_tags, list):
-            for tag in raw_tags[:100]:
-                if isinstance(tag, dict):
-                    name = clickup_text_value(tag.get("name"), 255)
-                    if name:
-                        tags.append(name)
+        tags = clickup_tag_names(data)
         return ClickUpTask(
             id=clickup_id_value(data.get("id")),
             name=clickup_text_value(data.get("name")),
@@ -497,7 +516,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             date_updated=clickup_epoch_value(data.get("date_updated")),
             date_closed=clickup_epoch_value(data.get("date_closed")),
             creator_id=max(0, clickup_int_value(creator.get("id"))),
-            url=clickup_text_value(data.get("url"), 2048),
+            url=clickup_url_value(data.get("url")),
             time_estimate=max(0, clickup_int_value(
                 data.get("time_estimate"))),
             time_spent=max(0, clickup_int_value(
@@ -544,6 +563,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if name is not None:
             payload["name"] = clickup_text_or_raise(name, "name")
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
+        if not payload:
+            raise ValueError("invalid clickup empty update")
         result = self._api_call(
             f"list/{quote_segment(list_id)}", data=payload,
             http_method="PUT")
@@ -553,14 +574,15 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def delete_list(self, list_id: str) -> bool:
         list_id = clickup_id_or_raise(list_id, "list_id")
-        self._api_call(
-            f"list/{quote_segment(list_id)}", http_method="DELETE")
+        self._require_result(self._api_call(
+            f"list/{quote_segment(list_id)}", http_method="DELETE"),
+            "delete list")
         if isinstance(self._cached_lists, dict):
             self._cached_lists.pop(list_id, None)
         return True
 
     def _parse_list(self, data: Dict[str, Any]) -> ClickUpList:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         folder = clickup_dict_value(data, "folder")
         space = clickup_dict_value(data, "space")
@@ -603,6 +625,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if name is not None:
             payload["name"] = clickup_text_or_raise(name, "name")
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
+        if not payload:
+            raise ValueError("invalid clickup empty update")
         result = self._api_call(
             f"folder/{quote_segment(folder_id)}", data=payload,
             http_method="PUT")
@@ -610,8 +634,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def delete_folder(self, folder_id: str) -> bool:
         folder_id = clickup_id_or_raise(folder_id, "folder_id")
-        self._api_call(
-            f"folder/{quote_segment(folder_id)}", http_method="DELETE")
+        self._require_result(self._api_call(
+            f"folder/{quote_segment(folder_id)}",
+            http_method="DELETE"), "delete folder")
         return True
 
     def list_folders(self, space_id: str,
@@ -625,7 +650,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                 for f in clickup_rows(result, "folders")]
 
     def _parse_folder(self, data: Dict[str, Any]) -> ClickUpFolder:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         space = clickup_dict_value(data, "space")
         return ClickUpFolder(
@@ -680,6 +705,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if name is not None:
             payload["name"] = clickup_text_or_raise(name, "name")
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
+        if not payload:
+            raise ValueError("invalid clickup empty update")
         result = self._api_call(
             f"space/{quote_segment(space_id)}", data=payload,
             http_method="PUT")
@@ -687,8 +714,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def delete_space(self, space_id: str) -> bool:
         space_id = clickup_id_or_raise(space_id, "space_id")
-        self._api_call(
-            f"space/{quote_segment(space_id)}", http_method="DELETE")
+        self._require_result(self._api_call(
+            f"space/{quote_segment(space_id)}", http_method="DELETE"),
+            "delete space")
         return True
 
     def list_spaces(self, workspace_id: str,
@@ -703,13 +731,13 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                 for s in clickup_rows(result, "spaces")]
 
     def _parse_space(self, data: Dict[str, Any]) -> ClickUpSpace:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         return ClickUpSpace(
             id=clickup_id_value(data.get("id")),
             name=clickup_text_value(data.get("name")),
             color=clickup_text_value(data.get("color"), 64),
-            avatar=clickup_text_value(data.get("avatar"), 2048),
+            avatar=clickup_url_value(data.get("avatar")),
             admin=clickup_bool_value(data.get("admin")),
             archived=clickup_bool_value(data.get("archived")),
             statuses=[clickup_extra_clean(row) for row in
@@ -758,7 +786,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"task/{quote_segment(task_id)}/comment", data=payload,
             http_method="POST")
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         user = clickup_dict_value(result, "user")
         return self._require_id(ClickUpComment(
@@ -804,9 +832,10 @@ class ClickUpAdapter(BaseIntegrationAdapter):
     def delete_comment(self, task_id: str, comment_id: str) -> bool:
         task_id = clickup_id_or_raise(task_id, "task_id")
         comment_id = clickup_id_or_raise(comment_id, "comment_id")
-        self._api_call(
+        self._require_result(self._api_call(
             f"task/{quote_segment(task_id)}/comment/"
-            f"{quote_segment(comment_id)}", http_method="DELETE")
+            f"{quote_segment(comment_id)}", http_method="DELETE"),
+            "delete comment")
         return True
 
     def create_attachment(self, task_id: str,
@@ -818,10 +847,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         filename, file_data, content_type = \
             clickup_attachment_or_raise(
                 filename, file_data, content_type)
-        credential = self.config.api_key or self.config.access_token
-        if not credential:
-            raise self._handle_error(
-                "Attachment upload error: missing credential")
+        credential = self._judged_credential()
         self._check_rate_limit()
         self._mark_request()
         url = self._build_url(
@@ -848,11 +874,16 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                         "Attachment upload error: response too large")
                 response_body = raw.decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
-                parsed = json.loads(response_body)
-                if not isinstance(parsed, dict):
+                parsed = clickup_json_loads(response_body)
+                if type(parsed) is not dict:
                     raise self._handle_error(
                         "Attachment upload error: invalid response")
-                return clickup_extra_clean(parsed)
+                self._require_result(parsed, "attachment")
+                cleaned = clickup_extra_clean(parsed)
+                if not clickup_id_value(cleaned.get("id")):
+                    raise self._handle_error(
+                        "Attachment upload error: missing id")
+                return cleaned
         except IntegrationError:
             raise
         except Exception as e:
@@ -896,26 +927,27 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def _parse_time_entry(self, data: Dict[str, Any],
                           task_id: str = "") -> ClickUpTimeEntry:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         task = clickup_dict_value(data, "task")
         user = clickup_dict_value(data, "user")
-        tags = []
-        raw_tags = data.get("tags")
-        if isinstance(raw_tags, list):
-            for tag in raw_tags[:100]:
-                if isinstance(tag, dict):
-                    name = clickup_text_value(tag.get("name"), 255)
-                    if name:
-                        tags.append(name)
+        tags = clickup_tag_names(data)
+        start = clickup_epoch_value(data.get("start"))
+        end = clickup_epoch_value(data.get("end"))
+        duration = max(0, clickup_int_value(data.get("duration")))
+        if start is not None and end is not None:
+            if end < start:
+                end, duration = None, 0
+            else:
+                duration = min(duration, end - start)
         return ClickUpTimeEntry(
             id=clickup_id_value(data.get("id")),
             task_id=clickup_id_value(task.get("id")) or task_id,
             user_id=max(0, clickup_int_value(user.get("id"))),
             billable=clickup_bool_value(data.get("billable")),
-            start=clickup_epoch_value(data.get("start")),
-            end=clickup_epoch_value(data.get("end")),
-            duration=max(0, clickup_int_value(data.get("duration"))),
+            start=start,
+            end=end,
+            duration=duration,
             description=clickup_text_value(
                 data.get("description"), 10000),
             tags=tags,
@@ -939,6 +971,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if end_date is not None:
             params["end_date"] = clickup_epoch_or_raise(
                 end_date, "end_date")
+        if "start_date" in params and "end_date" in params \
+                and params["end_date"] < params["start_date"]:
+            raise ValueError("invalid clickup time range")
         params.update(clickup_kwargs_or_raise(params, kwargs))
         result = self._api_call(
             f"team/{quote_segment(workspace_id)}/time_entries",
@@ -952,7 +987,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def _parse_checklist(self, data: Dict[str, Any],
                          task_id: str) -> ClickUpChecklist:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         return ClickUpChecklist(
             id=clickup_id_value(data.get("id")),
@@ -994,9 +1029,10 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         task_id = clickup_id_or_raise(task_id, "task_id")
         checklist_id = clickup_id_or_raise(
             checklist_id, "checklist_id")
-        self._api_call(
+        self._require_result(self._api_call(
             f"task/{quote_segment(task_id)}/checklist/"
-            f"{quote_segment(checklist_id)}", http_method="DELETE")
+            f"{quote_segment(checklist_id)}", http_method="DELETE"),
+            "delete checklist")
         return True
 
     def create_checklist_item(self, task_id: str,
@@ -1052,11 +1088,11 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                                value: Any) -> bool:
         task_id = clickup_id_or_raise(task_id, "task_id")
         field_id = clickup_id_or_raise(field_id, "field_id")
-        self._api_call(
+        self._require_result(self._api_call(
             f"task/{quote_segment(task_id)}/field/"
             f"{quote_segment(field_id)}",
             data={"value": clickup_value_or_raise(value)},
-            http_method="POST")
+            http_method="POST"), "set custom field")
         return True
 
     # ------------------------------------------------------------------
@@ -1069,14 +1105,11 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                   http_method: str = "GET") -> Dict[str, Any]:
         if http_method not in ("GET", "POST", "PUT", "DELETE"):
             raise ValueError("invalid clickup http_method")
-        if params is not None and not isinstance(params, dict):
+        if params is not None and type(params) is not dict:
             raise ValueError("invalid clickup params")
-        if data is not None and not isinstance(data, dict):
+        if data is not None and type(data) is not dict:
             raise ValueError("invalid clickup data")
-        credential = self.config.api_key or self.config.access_token
-        if not credential:
-            raise self._handle_error(
-                "Request error: missing credential")
+        credential = self._judged_credential()
         self._check_rate_limit()
         self._mark_request()
         url = self._build_url(path)
@@ -1110,8 +1143,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                     http_method, url, response.status, response_body)
                 if not response_body.strip():
                     return {}
-                parsed = json.loads(response_body)
-                if not isinstance(parsed, dict):
+                parsed = clickup_json_loads(response_body)
+                if type(parsed) is not dict:
                     raise self._handle_error(
                         "Request error: invalid response")
                 return parsed
