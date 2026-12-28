@@ -53,7 +53,7 @@
 - [ ] 045 数字金额时间格式统一
 - [ ] 046 拖拽分栏吸附记忆
 - [x] 047 光标手型、抓手、禁止（b127核销: cursor:pointer/grab/not-allowed实存+守卫test_beauty6_b127_residual）
-- [ ] 048 标题栏同色
+- [x] 048 标题栏同色（b150核销: theme-color浅#f4f6f8深#0f141b同--paper+主题同步+manifest去米黄+守卫test_beauty6_b150_residual; manifest深色变体如实）
 - [ ] 049 托盘三状态
 - [ ] 050 更新小卡不打断
 - [ ] 051 安装界面吉祥物进度

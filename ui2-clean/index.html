@@ -1,6 +1,6 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f6f8">
 <title>JARVIS 贾维斯工作台</title><link rel="manifest" href="manifest.webmanifest"><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/ui2/sw.js",{scope:"/ui2/"}).catch(function(){})}</script>
-<script>try{var _mq=matchMedia("(prefers-color-scheme: dark)");var _applyTheme=function(){var _t=localStorage.getItem("jarvis-theme");if(_t==="dark"||((_t==="system"||!_t)&&_mq.matches))document.documentElement.dataset.theme="dark";else delete document.documentElement.dataset.theme};_applyTheme();_mq.onchange=_applyTheme;if(localStorage.getItem("jarvis-lang")==="en")document.documentElement.lang="en"}catch(e){}</script><style>
+<script>try{var _mq=matchMedia("(prefers-color-scheme: dark)");/*beauty6-b150 titlebar*/var _syncBar=function(){var _m=document.querySelector('meta[name="theme-color"]');if(_m)_m.content=document.documentElement.dataset.theme==="dark"?"#0f141b":"#f4f6f8"};var _applyTheme=function(){var _t=localStorage.getItem("jarvis-theme");if(_t==="dark"||((_t==="system"||!_t)&&_mq.matches))document.documentElement.dataset.theme="dark";else delete document.documentElement.dataset.theme;_syncBar()};_applyTheme();_mq.onchange=_applyTheme;new MutationObserver(_syncBar).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});if(localStorage.getItem("jarvis-lang")==="en")document.documentElement.lang="en"}catch(e){}</script><style>
 @layer workbench,guarantees;
 @layer workbench{
 :root{
