@@ -49,10 +49,26 @@ def _clean_text(value: Any) -> Optional[str]:
            or char == "\u034f"
            or "\ufe00" <= char <= "\ufe0f"
            or "\U000e0100" <= char <= "\U000e01ef"
+           # cron-check-f: noncharacters are invisible shadow
+           # spellings too, never a stored identity.
+           or "\ufdd0" <= char <= "\ufdef"
+           or ord(char) & 0xFFFE == 0xFFFE
+           for char in value):
+        return None
+    # cron-check-f: combining marks are never part of a cron
+    # expression or IANA name; on a base they are a shadow
+    # spelling, alone a pure-invisible field.
+    if any(unicodedata.category(char) in ("Mn", "Me")
            for char in value):
         return None
     from .redaction import contains_secret
     if contains_secret(value):
+        return None
+    # cron-check-f: whitespace-split secret ("sk- <token>")
+    # reassembles verbatim in stored/error text; judge the
+    # compact spelling too.
+    compact = "".join(value.split())
+    if compact != value and contains_secret(compact):
         return None
     return value
 
@@ -97,7 +113,8 @@ def epoch_or_none(value: Any) -> Optional[float]:
         value, minimum=MIN_EPOCH_SECONDS, maximum=MAX_EPOCH_SECONDS)
     if moment is None:
         return None
-    return moment
+    # cron-check-f: -0.0 is not a canonical stored moment.
+    return moment + 0.0 if moment == 0 else moment
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -269,13 +286,40 @@ def _tick_error_fact(facts: dict, key: str) -> Optional[bool]:
     value = facts.get(key)
     if value is None:
         return False
-    if type(value) is str and value:
+    # cron-check-f: staged error facts are exception type names
+    # (_err); a secret/giant/garbage string is not one and must
+    # not be read as a real probe error.
+    if type(value) is str and 0 < len(value) <= 128 \
+            and value[0].isascii() and value[0].isalpha() \
+            and all(char.isascii()
+                    and (char.isalnum() or char in "_.")
+                    for char in value):
         return True
     return None
 
 
+def _tick_bool_fact(facts: dict, key: str) -> Optional[bool]:
+    """Staged bool fact: exact bool, missing reads False.
+
+    cron-check-f: garbage ("yes"/1) previously read False, so a
+    present scheduler could be judged noop / not running /
+    synthesized instead of failing closed. The producer stages
+    exact bools only.
+    """
+    value = facts.get(key)
+    if value is None:
+        return False
+    if type(value) is bool:
+        return value
+    return None
+
+
 def _tick_exact(verdict: Any, expected: dict) -> Optional[dict]:
-    if type(verdict) is not dict or set(verdict) != set(expected):
+    # cron-check-f: exact str keys first -- set()/lookup on evil
+    # str-subclass keys ran their hash/eq hooks and crashed.
+    if type(verdict) is not dict \
+            or any(type(key) is not str for key in verdict) \
+            or set(verdict) != set(expected):
         return None
     for key, want in expected.items():
         got = verdict[key]
@@ -298,7 +342,8 @@ def _tick_exact(verdict: Any, expected: dict) -> Optional[dict]:
 def judged_tick_verdict(method: Any, verdict: Any,
                         facts: Any) -> Optional[dict]:
     """Exact TS verdict for staged facts, else None (fail closed)."""
-    if type(method) is not str or type(facts) is not dict:
+    if type(method) is not str or type(facts) is not dict \
+            or any(type(key) is not str for key in facts):
         return None
     if method == "interval":
         error = _tick_error_fact(facts, "float_error")
@@ -329,9 +374,11 @@ def judged_tick_verdict(method: Any, verdict: Any,
         if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "version"})
+        truthy = _tick_bool_fact(facts, "truthy")
+        if truthy is None:
+            return None
         return _tick_exact(verdict, {
-            "source": "version" if facts.get("truthy") is True
-            else "empty"})
+            "source": "version" if truthy else "empty"})
     if method == "job_error":
         error = _tick_error_fact(facts, "exception_error")
         if error is None:
@@ -339,15 +386,21 @@ def judged_tick_verdict(method: Any, verdict: Any,
         if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "exception"})
-        if facts.get("truthy") is not True:
+        truthy = _tick_bool_fact(facts, "truthy")
+        cancelled = _tick_bool_fact(facts, "is_cancelled")
+        if truthy is None or cancelled is None:
+            return None
+        if not truthy:
             return _tick_exact(verdict, {"action": "synthesize"})
-        if facts.get("is_cancelled") is True:
+        if cancelled:
             return _tick_exact(verdict, {"action": "ignore_cancelled"})
         return _tick_exact(verdict, {"action": "report"})
     if method == "shutdown_plan":
+        present = _tick_bool_fact(facts, "scheduler_present")
+        if present is None:
+            return None
         return _tick_exact(verdict, {
-            "action": "shutdown"
-            if facts.get("scheduler_present") is True else "noop"})
+            "action": "shutdown" if present else "noop"})
     if method == "running":
         error = _tick_error_fact(facts, "running_error")
         if error is None:
@@ -355,9 +408,12 @@ def judged_tick_verdict(method: Any, verdict: Any,
         if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "running"})
+        present = _tick_bool_fact(facts, "scheduler_present")
+        running = _tick_bool_fact(facts, "running_truthy")
+        if present is None or running is None:
+            return None
         return _tick_exact(verdict, {"running": bool(
-            facts.get("scheduler_present") is True
-            and facts.get("running_truthy") is True)})
+            present and running)})
     if method == "status":
         for key, source in (("jobs_error", "jobs"),
                             ("job_probe_error", "job_probe"),
@@ -374,19 +430,26 @@ def judged_tick_verdict(method: Any, verdict: Any,
         interval = _tick_interval_or_none(facts.get("interval"))
         if interval is None:
             return None
+        present = _tick_bool_fact(facts, "scheduler_present")
+        running = _tick_bool_fact(facts, "running_truthy")
+        version = _tick_bool_fact(facts, "version_truthy")
+        if present is None or running is None or version is None:
+            return None
         next_index = None
         for index, job in enumerate(jobs):
-            if type(job) is not dict:
+            if type(job) is not dict \
+                    or any(type(key) is not str for key in job):
                 return None
-            if job.get("id_is_tick") is True \
-                    and job.get("next_run_present") is True:
+            is_tick = _tick_bool_fact(job, "id_is_tick")
+            has_next = _tick_bool_fact(job, "next_run_present")
+            if is_tick is None or has_next is None:
+                return None
+            if is_tick and has_next:
                 next_index = index
         return _tick_exact(verdict, {
             "engine": "apscheduler",
-            "version_source": "version"
-            if facts.get("version_truthy") is True else "empty",
-            "running": bool(facts.get("scheduler_present") is True
-                            and facts.get("running_truthy") is True),
+            "version_source": "version" if version else "empty",
+            "running": bool(present and running),
             "interval_seconds": interval,
             "job_count": len(jobs),
             "next_run_index": next_index,
