@@ -28,33 +28,29 @@ _TEXT_CAP = 2000
 
 
 def _secret_shaped(text: str) -> bool:
+    from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
         return True
-    # Split-secret spellings (``sk- <token>``, NBSP/VS/combining
-    # mark or separator ``sk-|<token>`` inserted) compact back to
-    # the plain secret; scan that too (registry-check-j).
-
-    def compact_of(part: str) -> str:
-        return "".join(
-            ch for ch in part
-            if not ch.isspace() and ch not in "/|:;,"
-            and not ("\ufe00" <= ch <= "\ufe0f")
-            and not ("\U000e0100" <= ch <= "\U000e01ef")
-            and _unicodedata.category(ch) != "Mn")
-
-    # Adjacent-token windows: compacting the whole body glues the
-    # preceding word onto the secret and loses the boundary.
-    tokens = text.split()
-    for start in range(len(tokens)):
-        joined = ""
-        for token in tokens[start:start + 4]:
-            joined += token
-            compact = compact_of(joined)
-            if compact != joined and secret_shaped_text(compact):
-                return True
-    compact = compact_of(text)
-    return compact != text and secret_shaped_text(compact)
+    # Split-secret spellings compact back to the plain secret;
+    # judgement delegates to the one grant split-secret
+    # authority (every punctuation separator, registry-check-k;
+    # the local /|:;, compact table copy is deleted).
+    # Underscore is a secret character itself, so s_k- judges
+    # via the underscore folds (catalog-check-g precedent).
+    if _split_secret(text) \
+            or secret_shaped_text(text.replace("_", "")) \
+            or secret_shaped_text(text.replace("_", "-")):
+        return True
+    # Encoded split secret (%73k- / &#115;k-) decodes to the
+    # plain secret beside it (registry-check-k).
+    import html as _html
+    from urllib.parse import unquote as _unquote
+    for decoded in (_unquote(text), _html.unescape(text)):
+        if decoded != text and (secret_shaped_text(decoded)
+                                or _split_secret(decoded)):
+            return True
+    return False
 
 
 def _invisible(ch: str, *, body: bool = False) -> bool:
@@ -115,7 +111,39 @@ def _shadow_identity_refused(text: str) -> bool:
     return False
 
 
-def _identity_text(value: Any, cap: int) -> Optional[str]:
+def _identity_shape_refused(text: str) -> bool:
+    """Traversal/entity/device/edge identity shapes (check-k).
+
+    Registry identities (plugin/migration/error-code names)
+    accepted ``../alice`` / ``c:/alice`` / ``conin$`` /
+    ``alice:ads.txt`` / ``&#97;lice`` / ``%61lice`` / ``(null)``
+    / ``CON`` beside the bare spelling while the catalog label
+    authority already refused them. Traversal/entity/$-device/
+    wrapped-reserved judgement delegates to that one shared
+    shape judgement; percent-encoded, Windows-alias and
+    edge-punctuation spellings refuse here. Ordinary slash /
+    colon labels (a/b, llama3:8b, docs/guide: intro) and
+    dotted system ids keep.
+    """
+    from src.common.catalog_value import _label_shape_refused
+    from src.common.path_value import _windows_alias_stem
+    if _label_shape_refused(text):
+        return True
+    if _re.search(r"%[0-9a-fA-F]{2}", text):
+        return True
+    if ".." in text or text.endswith((".", ":")) \
+            or text.startswith(":") or ":$" in text:
+        return True
+    if _unicodedata.category(text[0])[0] in "PM" \
+            or _unicodedata.category(text[-1])[0] == "P":
+        return True
+    segments = text.replace("\\", "/").split("/")
+    return any(_windows_alias_stem(seg.split(":", 1)[0])
+               for seg in segments)
+
+
+def _identity_text(value: Any, cap: int,
+                   *, shape: bool = True) -> Optional[str]:
     """Exact canonical identity text (registry-check-i).
 
     A str subclass strip() fabricated ``admin``, secret/bidi/CGJ/
@@ -137,7 +165,8 @@ def _identity_text(value: Any, cap: int) -> Optional[str]:
                 for ch in text).split())
     if not text or len(text) > cap or not _visible(text) \
             or _secret_shaped(text) \
-            or _shadow_identity_refused(text):
+            or _shadow_identity_refused(text) \
+            or (shape and _identity_shape_refused(text)):
         return None
     return text
 
@@ -328,15 +357,28 @@ def egress_host_or_none(value: Any) -> Optional[str]:
         text = host
     if text.endswith("."):
         text = text[:-1]
-    if not text or len(text) > 253:
+    if not text or len(text) > 253 or "%" in text:
+        # A zone id ([fe80::1%25eth0]) names an interface, not
+        # a registrable host (registry-check-k).
         return None
     try:
         return str(_ipaddress.ip_address(text))
     except ValueError:
         pass
-    labels = text.split(".")
+    # IDN canonical form (registry-check-k): münchen.example
+    # was refused while its punycode spelling registered, two
+    # identities for one host; both now read the punycode form.
+    labels = []
+    for label in text.split("."):
+        if not label.isascii():
+            try:
+                label = label.encode("idna").decode("ascii")
+            except (UnicodeError, ValueError):
+                return None
+        labels.append(label)
     if any(not _HOST_LABEL.match(label) for label in labels):
         return None
+    text = ".".join(labels)
     # Numeric garbage (999.999.999.999 / 1.2.3.4.5 / 0xzz) is not
     # a DNS name; numeric-host judgement stays with discovery.
     from src.common.discovery_value import numeric_host_ok
@@ -357,13 +399,22 @@ def egress_is_loopback(value: Any) -> bool:
 
 
 def egress_text_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line canonical text for egress entry fields."""
-    return _identity_text(value, _TEXT_CAP)
+    """Bounded single-line canonical text for egress entry fields.
+
+    Free-text fields (purpose etc.) are sentences, not
+    identities, so the identity shape judgement does not apply.
+    """
+    return _identity_text(value, _TEXT_CAP, shape=False)
 
 
 def egress_personal_data_or_none(value: Any) -> Optional[str]:
+    # Exact forms only (registry-check-k): 否认/是的/视配置而定
+    # start with a judged prefix but say something else; the
+    # producer forms are 否/是/视配置 with an optional
+    # parenthetical note.
     text = egress_text_or_none(value)
-    if text is None or not text.startswith(("否", "是", "视配置")):
+    if text is None or not _re.fullmatch(
+            r"(?:否|是|视配置)(?:\([^()]+\)|（[^（）]+）)?", text):
         return None
     return text
 
@@ -391,6 +442,15 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
             return None
         while text.startswith("./"):
             text = text[2:]
+        # Encoded traversal/entity/$-device segments address a
+        # different file than spelled (registry-check-k:
+        # docs/%2e%2e/secret.md, docs/conin$ rode as disclosed
+        # paths); shape judgement delegates to the catalog
+        # label authority, percent-encoding refuses here.
+        from src.common.catalog_value import _label_shape_refused
+        if _re.search(r"%[0-9a-fA-F]{2}", text) \
+                or _label_shape_refused(text):
+            return None
         segments = text.split("/")
         if any(alias_component_or_none(seg) is None
                for seg in segments):
@@ -505,7 +565,10 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
         raw = verdict[key]
         if type(raw) is not list or len(raw) > len(label_tokens):
             return None
-        out, group_seen = [], set()
+        # One id in two groups of the same dimension is a
+        # fabricated grouping (registry-check-k): an item has
+        # one provider and one status.
+        out, group_seen, ids_seen = [], set(), set()
         for group in raw:
             if not _exact_keys(group, {"token", "ids"}):
                 return None
@@ -517,9 +580,11 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
             if type(ids) is not list or len(ids) > len(seen) \
                     or any(type(i) is not int or i not in seen
                            for i in ids) \
-                    or len(set(ids)) != len(ids):
+                    or len(set(ids)) != len(ids) \
+                    or ids_seen.intersection(ids):
                 return None
             group_seen.add(token)
+            ids_seen.update(ids)
             out.append({"token": token, "ids": list(ids)})
         groups[key] = out
     error = verdict["group_error_item"]
@@ -686,6 +751,16 @@ def judged_model_registry_params(method: Any,
                     return None
                 item[key] = raw[key]
             items.append(item)
+        # Cross-field staged consistency (registry-check-k):
+        # the producer stages disk_mode none only with no disk
+        # entries, and every entry's item_index addresses a
+        # distinct staged item; contradictions never cross IPC.
+        # Duplicate disk id_token (historical list) still stages.
+        indices = [e["item_index"] for e in disk + memory]
+        if (params["disk_mode"] == "none" and disk) \
+                or len(set(indices)) != len(indices) \
+                or any(i >= len(items) for i in indices):
+            return None
         return {"disk_mode": params["disk_mode"], "disk": disk,
                 "deleted": deleted, "memory": memory, "items": items}
     return None
