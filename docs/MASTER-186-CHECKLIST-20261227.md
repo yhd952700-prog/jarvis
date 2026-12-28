@@ -20,7 +20,7 @@
 - [x] 012 图标线条统一（b149核销: --icon-stroke:1.9单源+壳图标源属性/CSS双归一+守卫test_beauty6_b149_residual; 下拉小箭头光学补偿/组织连线非图标如实）
 - [x] 013 分隔线
 - [x] 014 深色模式单独调（b122核销: 双端深浅截图click-audit-b122-dark/light+守卫test_beauty6_b122_residual）
-- [ ] 015 手机按钮放大、底部导航同语言
+- [x] 015 手机按钮放大、底部导航同语言（b162核销: 手机底栏三钮等分flex1点区放大+按下surface-hover+标签同字号同色+守卫test_beauty6_b162_residual; 底栏高守恒72）
 - [x] 016 轻过渡动效
 - [ ] 017 配色各一色号
 - [x] 018 选中文字品牌色（b125核销: ::selection amber+on-accent守卫test_beauty6_b125_residual）
