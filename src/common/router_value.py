@@ -433,6 +433,20 @@ SENSITIVE_MARKS = frozenset({
     # route-check: IT/ES/PT + JP/KR non-public markings
     "riservato", "reservado", "取扱注意", "関係者外秘",
     "비공개", "非公開",
+    # sensitivity-check-d: medium classification level, GDPR
+    # special-category / genetic / inside-information, Canadian
+    # Protected A/C, SBU/FYEO, and further foreign confidential
+    # markings are the same stay-local declaration.  Bare
+    # "amber"/"genetic" are not marks (amber_alert /
+    # genetic_algorithms stay non-sensitive).
+    "medium", "moderate", "elevated", "amber_strict",
+    "special_category", "special_category_data", "genetic_data",
+    "inside_information", "insider_information",
+    "official_sensitive", "protected_a", "protected_c",
+    "sbu", "fyeo", "genetic", "segreto", "segredo", "gizli", "rahsia",
+    "poufne", "fortrolig", "konfidentiellt",
+    "luottamuksellinen", "конфиденциально", "εμπιστευτικό",
+    "गोपनीय", "ลับ", "bí mật",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -450,6 +464,12 @@ _SENSITIVITY_KEYS = (
     # sensitivity-check-c: protection/grade key spellings
     "protection", "data_grade", "security_grade",
     "sensitivity_grade", "classification_grade",
+    # sensitivity-check-d: caveat/dissemination/release/
+    # restriction/category keys carry the same declaration
+    # (caveat=eyes_only, dissemination=limited,
+    # release=restricted, data_category=special_category).
+    "caveat", "dissemination", "release", "restriction",
+    "data_category",
 )
 
 
@@ -502,6 +522,10 @@ _SENSITIVE_TOKENS = frozenset({
     "confidentiel", "vertraulich", "confidencial", "geheim",
     # route-check: unpublished/compartmented/foreign tokens
     "unpublished", "compartmented", "riservato", "reservado",
+    # sensitivity-check-d: confidentiality-required and
+    # foreign confidential tokens in compounds.
+    "confidentiality", "segreto", "segredo", "gizli",
+    "rahsia", "poufne", "fortrolig",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -522,6 +546,10 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     "tag", "tags", "labels", "flag", "flags", "marker",
     "markers", "annotation", "annotations", "badge",
     "badges", "instruction", "instructions",
+    # sensitivity-check-d: caveat/dissemination/release/
+    # restriction/category key tokens.
+    "caveat", "dissemination", "release", "restriction",
+    "restrictions", "category", "grade", "tier",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -546,6 +574,10 @@ _PERMISSION_DENIED = frozenset({
     # route-check: denial synonyms
     "declined", "vetoed", "revoked", "suspended",
     "withdrawn", "negative",
+    # sensitivity-check-d: only-local / internal-only values
+    # deny cloud/external permission (cloud_allowed=only_local).
+    "onlylocal", "internalonly", "ondeviceonly",
+    "localdeviceonly",
 })
 
 
@@ -646,12 +678,14 @@ def _permission_key(key: Any) -> bool:
     token_set = set(tokens)
     if token_set & {"exportable", "transferable"}:
         return True
+    if {"third", "party"} == token_set:
+        return True
     if token_set & {"remote", "offsite", "vendor"} or \
             {"third", "party"} <= token_set:
         return len(tokens) == 1 or bool(token_set & {
             "can", "may", "allowed", "able", "permitted",
             "permission", "allow", "eligible", "processing",
-            "access"})
+            "access", "ok"})
     if "leaves" in tokens or "leave" in tokens:
         return True
     return "off" in tokens and bool(
@@ -703,13 +737,21 @@ def _compound_mark_sensitive(value: Any) -> bool:
         if token in _SENSITIVE_TOKENS and not (
                 i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
-        if token in ("level", "tier") and i + 1 < len(tokens):
+        if token in ("level", "tier", "grade") \
+                and i + 1 < len(tokens):
             nxt = tokens[i + 1]
-            if nxt in ("high", "critical", "ii", "iii", "iv", "v") \
+            if nxt in ("high", "critical", "medium", "moderate",
+                       "ii", "iii", "iv", "v") \
                     or (nxt.isdigit() and int(nxt) >= 1):
                 return True
-        if token in ("high", "critical") and i + 1 < len(tokens) \
-                and tokens[i + 1] in ("level", "tier"):
+        if token in ("high", "critical", "medium", "moderate") \
+                and i + 1 < len(tokens) \
+                and tokens[i + 1] in ("level", "tier", "grade"):
+            return True
+        if token in ("sensitivity", "classification",
+                     "confidentiality", "protection") \
+                and i + 1 < len(tokens) and tokens[i + 1] in (
+                    "high", "critical", "medium", "moderate"):
             return True
         # redteam-check-p: TLP:RED/AMBER markings stay local;
         # TLP:CLEAR/GREEN are shareable and never match.
@@ -732,10 +774,13 @@ def _compound_mark_sensitive(value: Any) -> bool:
                     "export", "distribute", "distribution",
                     "disclose", "disclosure", "forward",
                     "circulate", "circulating", "forwarding",
-                    "copy", "print"} and (
+                    "copy", "print", "disclosed", "shared",
+                    "distributed", "circulated", "forwarded",
+                    "published", "released", "retain",
+                    "retention"} and (
             token_set & {"never", "no", "not", "forbidden",
                          "prohibited", "denied", "blocked",
-                         "disallowed", "banned"}
+                         "disallowed", "banned", "shall", "must"}
             or tokens[:2] == ["do", "not"]):
         return True
     # sensitivity-check-c: must_not_leave / never_leaves
@@ -781,6 +826,47 @@ def _compound_mark_sensitive(value: Any) -> bool:
                     "prem", "offline", "locally"} and token_set & {
             "remain", "remains", "bound", "confined",
             "locally", "only", "this"}:
+        return True
+    # sensitivity-check-d residual compounds: special-category /
+    # genetic-data / inside-information, clean-team /
+    # outside-counsel, controlled dissemination, export-control,
+    # NDA-bound, burn-after-reading.  Bare genetic/category/
+    # amber never match (genetic_algorithms, amber_alert).
+    if {"special", "category"} <= token_set:
+        return True
+    if "genetic" in token_set and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if token_set & {"inside", "insider"} and \
+            "information" in token_set:
+        return True
+    if {"clean", "team"} <= token_set or \
+            {"outside", "counsel"} <= token_set:
+        return True
+    if token_set & {"controlled", "limited", "restricted"} \
+            and token_set & {"dissemination", "distribution",
+                             "circulation", "sharing",
+                             "disclosure", "release"}:
+        return True
+    if "dissemination" in token_set and token_set & {
+            "limited", "controlled", "restricted"}:
+        return True
+    if {"export", "controlled"} <= token_set or \
+            {"ear", "controlled"} <= token_set or \
+            {"controlled", "technical"} <= token_set:
+        return True
+    if "nda" in token_set and token_set & {
+            "under", "protected", "bound", "covered"}:
+        return True
+    if {"burn", "after", "reading"} <= token_set:
+        return True
+    if "amber" in token_set and "strict" in token_set:
+        return True
+    if "caveat" in token_set and token_set & {
+            "handling", "dissemination", "distribution"}:
+        return True
+    if token_set & {"no", "never", "not"} and token_set & {
+            "external", "cloud", "remote", "offsite"}:
         return True
     return False
 
@@ -908,6 +994,15 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 # Overlong key: same padding-burial fail-closed.
                 return True
             if _permission_key(k) and _permission_denied(v):
+                return True
+            # sensitivity-check-d: dissemination/distribution/
+            # circulation = limited/controlled/restricted is a
+            # limited-dissemination declaration; bare "limited"
+            # under other keys (sensitivity=limited) is not.
+            if set(_shadow_tokens(k)) & {
+                    "dissemination", "distribution",
+                    "circulation"} and _squash_shadow(v) in (
+                    "limited", "controlled", "restricted"):
                 return True
             if _bool_key_sensitive(k, v):
                 return True
