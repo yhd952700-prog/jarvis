@@ -55,6 +55,7 @@ __all__ = [
     "compliance_exact_str_list_or_empty",
     "exact_row_fields",
     "compliance_exact_scope_list",
+    "compliance_scope_key",
 ]
 
 _PRIORITIES = ("critical", "high", "medium", "low")
@@ -100,13 +101,36 @@ def compliance_approved(value: Any) -> bool:
     return value is True
 
 
+def _shadow_word(value: Any) -> Optional[str]:
+    """Recognizable shadow spelling of a status word (gdpr-check-d):
+    case / NBSP / invisible-inserted "HIGH" reads its true level,
+    so a tampered shadow risk never hides a pending duty."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    import unicodedata
+
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", value)
+        if unicodedata.category(ch) not in ("Cf", "Cs")
+        and ch != "\u034f"
+        and not ("\ufe00" <= ch <= "\ufe0f")
+        and not (0xFDD0 <= ord(ch) <= 0xFDEF)
+        and ord(ch) & 0xFFFE != 0xFFFE)
+    word = " ".join(text.split()).casefold()
+    return word or None
+
+
 def compliance_priority(value: Any) -> str:
-    return value if type(value) is str and value in _PRIORITIES else "medium"
+    word = _shadow_word(value)
+    return word if word in _PRIORITIES else "medium"
 
 
 def compliance_limit(value: Any, default: int = 50) -> int:
+    # A garbage/astronomical default never widens the bound
+    # (gdpr-check-d).
     if type(value) is not int:
-        return default if type(default) is int else 50
+        value = default if type(default) is int else 50
     return min(10000, max(0, value))
 
 
@@ -118,7 +142,7 @@ def compliance_flag(value: Any) -> bool:
 def compliance_count(value: Any, default: int = 0) -> int:
     """Exact int count clamped [0, 10_000_000]; garbage reads default."""
     if type(value) is not int:
-        return default if type(default) is int else 0
+        value = default if type(default) is int else 0
     return min(10_000_000, max(0, value))
 
 
@@ -162,8 +186,13 @@ def compliance_details(value: Any) -> dict:
     if type(value) is not dict:
         raise ValueError("invalid compliance details")
     budget = [20000]
+    chars = [1000000]
 
     def walk(item: Any, depth: int) -> None:
+        # Total character budget (gdpr-check-d): 20000 nodes of
+        # 100k text was a gigabyte payload; noncharacter/CGJ
+        # keys and space-split secrets rode verbatim; 1e308
+        # floats rode unbounded.
         budget[0] -= 1
         if budget[0] < 0 or depth > 8:
             raise ValueError("invalid compliance details")
@@ -171,7 +200,11 @@ def compliance_details(value: Any) -> dict:
             if len(item) > 1000:
                 raise ValueError("invalid compliance details")
             for key, sub in dict.items(item):
-                if type(key) is not str or len(key) > 256:
+                if type(key) is not str or len(key) > 256 \
+                        or _unsafe_text(key):
+                    raise ValueError("invalid compliance details")
+                chars[0] -= len(key)
+                if chars[0] < 0:
                     raise ValueError("invalid compliance details")
                 walk(sub, depth + 1)
         elif type(item) in (list, tuple):
@@ -180,13 +213,16 @@ def compliance_details(value: Any) -> dict:
             for sub in item:
                 walk(sub, depth + 1)
         elif type(item) is str:
-            if len(item) > 100000:
+            if len(item) > 100000 or _unsafe_text(item):
+                raise ValueError("invalid compliance details")
+            chars[0] -= len(item)
+            if chars[0] < 0:
                 raise ValueError("invalid compliance details")
         elif type(item) is int:
             if not -10**18 <= item <= 10**18:
                 raise ValueError("invalid compliance details")
         elif type(item) is float:
-            if not math.isfinite(item):
+            if not math.isfinite(item) or abs(item) > 10**12:
                 raise ValueError("invalid compliance details")
         elif item is not None and type(item) is not bool:
             raise ValueError("invalid compliance details")
@@ -197,15 +233,33 @@ def compliance_details(value: Any) -> dict:
     cleaned = clean_export_value(value)
     if type(cleaned) is not dict:
         raise ValueError("invalid compliance details")
-    return cleaned
+
+    def canon(item: Any) -> Any:
+        # Secret values strip (existing details contract), now
+        # including space-split spellings clean_export missed.
+        if type(item) is float:
+            return item + 0.0  # -0.0 reads canonical 0.0
+        if type(item) is dict:
+            return {k: canon(v) for k, v in dict.items(item)
+                    if not (type(v) is str
+                            and _contains_secret_joined(v))}
+        if type(item) is list:
+            return [canon(v) for v in item
+                    if not (type(v) is str
+                            and _contains_secret_joined(v))]
+        return item
+
+    return canon(cleaned)
 
 
 _RISK_LEVELS = ("low", "medium", "high")
 
 
 def compliance_risk_level(value: Any) -> Optional[str]:
-    """Exact risk text only; an evil-eq str never reads medium/high."""
-    return value if type(value) is str and value in _RISK_LEVELS else None
+    """Judged risk word only; an evil-eq str never reads
+    medium/high, a recognizable shadow spelling reads true."""
+    word = _shadow_word(value)
+    return word if word in _RISK_LEVELS else None
 
 
 def compliance_category_key(value: Any) -> Optional[str]:
@@ -220,6 +274,14 @@ def compliance_erased_count(value: Any) -> int:
     if type(value) in (list, tuple, set, frozenset, str, bytes):
         return min(len(value), 10_000_000)
     return 1
+
+
+def _judged_cap(cap: Any, default: int = 10000) -> int:
+    """Exact bounded scan cap; garbage reads the constant, an
+    astronomical cap never unbounds the scan (gdpr-check-d)."""
+    if type(cap) is not int or cap < 0:
+        return default
+    return min(100000, cap)
 
 
 def exact_store_get(store: Any, key: Any, row_cls: Any,
@@ -243,7 +305,8 @@ def exact_store_values(store: Any, row_cls: Any,
         return []
     from itertools import islice
 
-    return [row for row in islice(dict.values(store), cap)
+    return [row for row in islice(dict.values(store),
+                                      _judged_cap(cap))
             if type(row) is row_cls]
 
 
@@ -257,7 +320,7 @@ def compliance_exact_store_rows(store: Any, row_cls: Any,
     from itertools import islice
 
     out = []
-    for key, row in islice(dict.items(store), cap):
+    for key, row in islice(dict.items(store), _judged_cap(cap)):
         if type(key) is not str or type(row) is not row_cls:
             continue
         row_id = getattr(row, id_attr, None)
@@ -275,26 +338,73 @@ def _surrogate(text: str) -> bool:
 
 
 def _unsafe_text(text: str) -> bool:
+    # Body-text unsafe (gdpr-check-d): noncharacters and CGJ join
+    # control/format; an emoji variation selector stays legitimate
+    # in body text (identity faces refuse it via the catalog
+    # label authority).
     import unicodedata
 
     for ch in text:
         if ch in "\n\r\t":
             continue
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+                or ch == "\u034f" \
+                or 0xFDD0 <= ord(ch) <= 0xFDEF \
+                or ord(ch) & 0xFFFE == 0xFFFE:
             return True
     return False
 
 
-def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]:
-    """Exact bounded text or None; secret-shaped text never rides."""
-    if type(value) is not str or len(value) > cap or _unsafe_text(value):
-        return None
-    text = value.strip()
-    if not text:
-        return None
+def _contains_secret_joined(text: str) -> bool:
+    """Secret scan over space-split spellings (gdpr-check-d):
+    "sk- <token>" rode compliance text/details verbatim because
+    the exact scan never saw it joined.  Adjacent tokens (up to
+    four) are scanned joined; judgement delegates to the
+    redaction authority, no second copy."""
     from src.common.redaction import contains_secret
 
-    return None if contains_secret(text) else text
+    if contains_secret(text):
+        return True
+    tokens = text.split()
+    for start in range(min(len(tokens), 10000)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            if len(joined) > 256:
+                break
+            if len(joined) >= 12 and contains_secret(joined):
+                return True
+    return False
+
+
+def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]:
+    """Exact bounded text or None; secret-shaped text never rides.
+
+    Identity faces (cap <= 256) delegate to the catalog label
+    authority: NFD/NFC and NBSP/multi-space spellings are one
+    identity, noncharacters/CGJ/variation selectors/pure marks
+    refuse, a space-split secret still reads secret
+    (gdpr-check-d).  Body text is NFC-canonical with the same
+    invisible/secret judgement, spacing preserved.  A garbage
+    or astronomical cap refuses instead of crashing/widening.
+    """
+    if type(cap) is not int or not 1 <= cap <= 100000:
+        return None
+    if cap <= 256:
+        from src.common.catalog_value import label_or_none
+
+        return label_or_none(value, cap)
+    if type(value) is not str or len(value) > cap + 1024:
+        return None
+    import unicodedata
+
+    text = unicodedata.normalize("NFC", value).strip()
+    if not text or len(text) > cap or _unsafe_text(text):
+        return None
+    if all(unicodedata.category(ch).startswith("M")
+           or ch.isspace() for ch in text):
+        return None
+    return None if _contains_secret_joined(text) else text
 
 
 def compliance_exact_text(value: Any, what: str, cap: int = 10000) -> str:
@@ -315,7 +425,7 @@ def compliance_exact_optional(value: Any, what: str,
 def compliance_exact_id(value: Any) -> Optional[str]:
     """Exact bounded id text (no whitespace/control), else None."""
     text = compliance_exact_text_or_none(value, cap=256)
-    if text is None or any(ch.isspace() or ord(ch) < 32 for ch in text):
+    if text is None or " " in text:
         return None
     return text
 
@@ -335,8 +445,10 @@ def compliance_exact_epoch(value: Any) -> Optional[float]:
     if type(value) is int and not 0 <= value <= 253402300799:
         return None
     number = float(value)
-    return number if math.isfinite(number) \
-        and 0 <= number <= 253402300799 else None
+    if not math.isfinite(number) \
+            or not 0 <= number <= 253402300799:
+        return None
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def compliance_exact_enum(value: Any, enum_cls: Any) -> Any:
@@ -360,7 +472,9 @@ def compliance_exact_enum_list(value: Any, enum_cls: Any) -> Optional[list]:
     if type(value) is enum_cls or type(value) is str:
         items = [value]
     elif type(value) in (list, tuple, set, frozenset):
-        items = list(value)[:200]
+        from itertools import islice
+
+        items = islice(iter(value), 200)
     else:
         return None
     out: list = []
@@ -379,12 +493,18 @@ def compliance_exact_str_list(value: Any) -> Optional[list]:
     if type(value) is str:
         items = [value]
     elif type(value) in (list, tuple, set, frozenset):
-        items = list(value)[:200]
+        from itertools import islice
+
+        items = islice(iter(value), 200)
     else:
         return None
+    # Entries are labels: canonical identity judgement, so shadow
+    # spellings dedupe instead of double-presenting (gdpr-check-d).
+    from src.common.catalog_value import label_or_none
+
     out: list = []
     for item in items:
-        text = compliance_exact_text_or_none(item)
+        text = label_or_none(item, 10000)
         if text and text not in out:
             out.append(text)
     return out
@@ -402,7 +522,9 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
     for key, item in dict.items(value):
         k = compliance_exact_text_or_none(key, cap=256)
         v = compliance_exact_text_or_none(item)
-        if k is None or v is None:
+        if k is None or v is None or k in out:
+            # Canonical duplicate keys ("a"/"a ", NFD/NFC) never
+            # silently overwrite or double-present (gdpr-check-d).
             return None
         out[k] = v
     return out
@@ -424,7 +546,9 @@ def compliance_exact_rows(store: Any, row_cls: Any,
     cap rows; evil list subclasses/rows fabricate nothing."""
     if type(store) is not list:
         return []
-    rows = store[-cap:] if len(store) > cap else list(store)
+    cap = _judged_cap(cap)
+    rows = store[-cap:] if cap and len(store) > cap else \
+        (list(store) if cap else [])
     return [row for row in rows if type(row) is row_cls]
 
 
@@ -470,23 +594,35 @@ def exact_row_fields(row: Any, row_cls: Any) -> dict:
     return dict(fields) if type(fields) is dict else {}
 
 
+def compliance_scope_key(value: Any) -> Optional[str]:
+    """Canonical erasure-scope key: catalog label judgement with
+    secret-shaped selectors allowed to select (never reported),
+    so a stored shadow category still matches its scope."""
+    from src.common.catalog_value import label_or_none
+
+    return label_or_none(value, 256, allow_secret=True)
+
+
 def compliance_exact_scope_list(value: Any) -> Optional[list]:
     """Erasure scope selector list: exact container/text only.
     Secret-shaped selectors may select a category for deletion
     (never reported by name); garbage/evil containers read None
-    so a garbage scope never widens to erase-all."""
+    so a garbage scope never widens to erase-all.  Selectors are
+    canonical (gdpr-check-d): an NFC scope erases the NFD-stored
+    category instead of leaving personal data behind."""
     if type(value) is str:
         items = [value] if value.strip() else []
     elif type(value) in (list, tuple, set, frozenset):
-        items = list(value)[:10000]
+        from itertools import islice
+
+        items = islice(iter(value), 10000)
     else:
         return None
     out: list = []
     for item in items:
-        if type(item) is not str or len(item) > 256 \
-                or _unsafe_text(item):
+        text = compliance_scope_key(item)
+        if text is None:
             return None
-        text = item.strip()
-        if text and text not in out:
+        if text not in out:
             out.append(text)
     return out

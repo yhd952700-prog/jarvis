@@ -32,7 +32,8 @@ from src.common.compliance_value import (
     compliance_exact_store_rows, compliance_exact_str_list,
     compliance_exact_str_list_or_empty, compliance_exact_text,
     compliance_exact_text_or_none, compliance_risk_level,
-    exact_row_fields, exact_store_get, valid_enum_member,
+    compliance_scope_key, exact_row_fields, exact_store_get,
+    valid_enum_member,
 )
 
 
@@ -418,16 +419,35 @@ class DataSubjectRightsManager:
 
     # ---- Right-specific operations ----
 
+    def _stored_user_keys(self, uid: str) -> list:
+        """Stored keys for a canonical user id (gdpr-check-d):
+        stock shadow spellings (NFD/NBSP) are the same person,
+        so access/erasure never miss personal data behind a
+        shadow spelling -- an empty canonical row must not
+        shadow a stock row holding the data."""
+        if type(self._user_data) is not dict:
+            return []
+        from itertools import islice
+
+        return [key for key in islice(dict.keys(self._user_data), 10000)
+                if compliance_scope_key(key) == uid]
+
     def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
         """导出读面唯一清洗（export-check e）：存量篡改表读空、
         敏感键剥离、非 JSON 值读 None、深拷贝绝不活别名。"""
         uid = compliance_exact_text_or_none(user_id, cap=256)
         if uid is None or type(self._user_data) is not dict:
             return {}
-        raw = dict.get(self._user_data, uid)
-        if type(raw) is not dict:
-            return {}
-        cleaned = clean_export_value(raw)
+        merged: dict[str, Any] = {}
+        for stored in self._stored_user_keys(uid):
+            raw = dict.get(self._user_data, stored)
+            if type(raw) is not dict:
+                continue
+            from itertools import islice
+
+            for key, value in islice(dict.items(raw), 10000):
+                merged[compliance_scope_key(key) or key] = value
+        cleaned = clean_export_value(merged)
         return cleaned if type(cleaned) is dict else {}
 
     def get_data_for_access(self, user_id: str) -> dict[str, Any]:
@@ -480,9 +500,46 @@ class DataSubjectRightsManager:
         """
         erased: dict[str, int] = {}
         uid = compliance_exact_text_or_none(user_id, cap=256)
-        if uid is None or type(self._user_data) is not dict \
-                or uid not in self._user_data:
+        if uid is None or type(self._user_data) is not dict:
             return erased
+        stored_keys = self._stored_user_keys(uid)
+        if not stored_keys:
+            return erased
+        judged_scope = compliance_exact_scope_list(scope) \
+            if scope is not None else []
+        if judged_scope is None:
+            return erased  # garbage scope must never widen to erase-all
+        from itertools import islice
+
+        for stored_key in stored_keys:
+            user_data = dict.get(self._user_data, stored_key)
+            if type(user_data) is not dict:
+                continue
+            if judged_scope:
+                for category in judged_scope:
+                    # Every shadow spelling of the category erases,
+                    # not only the exact stored spelling.
+                    for stored_cat in list(islice(
+                            dict.keys(user_data), 10000)):
+                        if compliance_scope_key(stored_cat) != category:
+                            continue
+                        key = compliance_category_key(stored_cat)
+                        count = compliance_erased_count(
+                            dict.get(user_data, stored_cat))
+                        if key is not None:
+                            erased[key] = erased.get(key, 0) + count
+                        del user_data[stored_cat]
+            else:
+                for category in list(islice(
+                        dict.keys(user_data), 10000)):
+                    key = compliance_category_key(category)
+                    if key is not None:
+                        erased[key] = erased.get(key, 0) + \
+                            compliance_erased_count(
+                                dict.get(user_data, category))
+                self._user_data[stored_key] = {}
+
+        return erased
         user_id = uid
         user_data = dict.get(self._user_data, user_id)
         if type(user_data) is not dict:
@@ -537,11 +594,19 @@ class DataSubjectRightsManager:
             raise ValueError("invalid compliance user data")
         if type(self._user_data) is not dict:
             self._user_data = {}
-        existing = dict.get(self._user_data, uid)
-        if type(existing) is not dict:
-            existing = {}
-            self._user_data[uid] = existing
-        for key, value in list(dict.items(cleaned))[:10000]:
+        existing = {}
+        for stored in self._stored_user_keys(uid):
+            raw = dict.get(self._user_data, stored)
+            if type(raw) is dict:
+                for key, value in list(dict.items(raw))[:10000]:
+                    existing.setdefault(
+                        compliance_scope_key(key) or key, value)
+            if stored != uid:
+                del self._user_data[stored]
+        self._user_data[uid] = existing
+        from itertools import islice
+
+        for key, value in islice(dict.items(cleaned), 10000):
             if key in existing or len(existing) < 10000:
                 existing[key] = value
 
@@ -654,7 +719,7 @@ class ConsentManager:
             return False
         if record.withdrawn_at is not None:
             return False
-        if record.granted_at > now + 86400:
+        if record.granted_at > now + 300:
             return False
         if record.expires_at is not None \
                 and record.expires_at <= record.granted_at:
@@ -843,7 +908,9 @@ class ConsentManager:
         seen_ids = set()
         if type(self._consents) is not dict:
             return expired
-        for user_id in list(self._consents)[:10000]:
+        from itertools import islice
+
+        for user_id in islice(dict.keys(self._consents), 10000):
             judged = grant_id_or_none(user_id)
             if judged is None:
                 continue
@@ -1027,7 +1094,10 @@ class ProcessingRecordsManager:
         active = []
         for r in rows:
             f = exact_row_fields(r, DataProcessingRecord)
+            started = compliance_exact_epoch(f.get("started_at"))
             if f.get("ended_at") is None \
+                    and (started is None
+                         or started <= time.time() + 300) \
                     and valid_enum_member(
                         f.get("activity_type"), ProcessingActivityType) \
                     and type(f.get("data_categories")) in (list, tuple):

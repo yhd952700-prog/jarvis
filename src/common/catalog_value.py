@@ -45,7 +45,8 @@ def _secret(text: str) -> bool:
     return secret_shaped_text(text)
 
 
-def label_or_none(value: Any, high: int = MAX_LABEL) -> Optional[str]:
+def label_or_none(value: Any, high: int = MAX_LABEL, *,
+                  allow_secret: bool = False) -> Optional[str]:
     """Single-line bounded label; containers/control read None.
 
     Exact str only (a subclass strip() fabricated "admin"),
@@ -75,7 +76,11 @@ def label_or_none(value: Any, high: int = MAX_LABEL) -> Optional[str]:
             unicodedata.category(ch).startswith("M")
             or ch in ("\u200c", "\u200d", " ") for ch in text):
         return None
-    if _secret(text) or _secret(text.replace(" ", "")):
+    # allow_secret (gdpr-check-d): an erasure scope selector may
+    # name a secret-shaped category for deletion; it is never
+    # reported by name, only matched canonically.
+    if not allow_secret and (
+            _secret(text) or _secret(text.replace(" ", ""))):
         return None
     return text
 
