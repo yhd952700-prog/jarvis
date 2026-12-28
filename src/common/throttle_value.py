@@ -81,12 +81,14 @@ def judged_proxies(value: Any) -> Tuple[str, ...]:
 
     Network judgement itself stays with proxy_value at use time.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
-    return tuple(item for item in value
-                 if isinstance(item, str) and 0 < len(item) <= 128)
+    # Exact container slice + cap: subclass iteration hooks must
+    # never materialize unbounded entries (proxy-check-b).
+    return tuple(item for item in value[:1000]
+                 if type(item) is str and 0 < len(item) <= 128)
 
 
 def global_limit_or_zero(value: Any) -> int:

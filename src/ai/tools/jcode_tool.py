@@ -134,8 +134,20 @@ def build_env(*, home: Path, workdir: Path, api_key: str,
         "JCODE_NO_TELEMETRY": "1",
         "JCODE_CODEMODE": "0",
     }
+    # proxy-check-b: proxy variables judged before passthrough --
+    # garbage (javascript:/bad host) dropped instead of riding
+    # into the subprocess; NO_PROXY rewritten keeping bypass.
+    from src.common.proxy_value import (
+        judged_no_proxy_env, proxy_url_or_none)
+
     for name in _PROXY_VARS:
-        value = judged_env_text(parent.get(name))
+        raw = parent.get(name)
+        if name.lower() == "no_proxy":
+            value = judged_no_proxy_env(raw)
+        elif name.lower().endswith("_proxy"):
+            value = proxy_url_or_none(raw)
+        else:
+            value = judged_env_text(raw)
         if value:
             env[name] = value
     key = judged_env_text(api_key, max_len=8192)

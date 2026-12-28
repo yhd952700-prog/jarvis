@@ -14,13 +14,29 @@ trusted* -- fail-closed for credential-bearing requests.
 from __future__ import annotations
 
 import ipaddress
+import unicodedata
 import urllib.parse
 from typing import Any, Iterable, Optional, Tuple
 
 MAX_PROXY_URL = 2048
 MAX_NO_PROXY_ENTRIES = 1000
+MAX_NO_PROXY_TEXT = 65536
 MAX_TRUSTED_NETWORKS = 1000
 _PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
+
+
+def _exact_text(value: Any, max_len: int) -> Optional[str]:
+    """Exact bounded text; subclass hooks never run (proxy-check-b).
+
+    Surrogates and format/bidi characters are garbage: a judged
+    proxy host carrying them crashed httpx IDNA at client build.
+    """
+    if type(value) is not str or len(value) > max_len:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in value):
+        return None
+    return value
 
 
 def proxy_url_or_none(value: Any) -> Optional[str]:
@@ -34,13 +50,13 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
     scheme, so accepting it here would promise a proxy that never
     carries the request.
     """
-    if not isinstance(value, str):
+    exact = _exact_text(value, MAX_PROXY_URL + 2)
+    if exact is None:
         return None
-    text = value.strip()
-    if not text or len(text) > MAX_PROXY_URL:
+    text = exact.strip()
+    if not text or len(text) > MAX_PROXY_URL or "\\" in text:
         return None
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
-           for ch in text):
+    if any(ch.isspace() for ch in text):
         return None
     try:
         parsed = urllib.parse.urlparse(text)
@@ -54,11 +70,27 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
         return None
     if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         return None
+    # Host/userinfo shapes httpx crashes on or reads differently
+    # (proxy-check-b): %-encoded or empty-label hosts, IPv6 zone
+    # ids, empty username, over-long port text.
+    if "%" in host or host.startswith(".") or ".." in host:
+        return None
+    if "@" in parsed.netloc and not parsed.username:
+        return None
+    hostport = parsed.netloc.rsplit("@", 1)[-1]
+    if hostport.startswith("["):
+        closing = hostport.find("]")
+        port_text = hostport[closing + 2:] if closing >= 0 else ""
+    else:
+        port_text = hostport.rsplit(":", 1)[-1] \
+            if ":" in hostport else ""
+    if port_text and (not port_text.isdigit() or len(port_text) > 5):
+        return None
     return text
 
 
 def _normalize_host(host: Any) -> str:
-    if not isinstance(host, str):
+    if _exact_text(host, 1024) is None:
         return ""
     value = host.strip().lower().rstrip(".")
     if value.startswith("[") and value.endswith("]"):
@@ -88,7 +120,7 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
     a proxy the operator told it to skip.
     """
     normalized = _normalize_host(host)
-    if not normalized or not isinstance(no_proxy, str):
+    if not normalized or _exact_text(no_proxy, MAX_NO_PROXY_TEXT) is None:
         return False
     host_ip = _coerce_ip(normalized)
     for raw in no_proxy.split(",")[:MAX_NO_PROXY_ENTRIES]:
@@ -129,6 +161,44 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
     return False
 
 
+def judged_no_proxy_env(value: Any) -> Optional[str]:
+    """NO_PROXY text safe to hand a client, bypass intent kept.
+
+    httpx crashes constructing a client when an entry is bracketed
+    (``[::1]``) or carries a non-numeric port (``host:banana``).
+    The old sanitizer deleted bracketed entries, silently losing
+    the operator's bypass; rewriting ``[::1]`` -> ``::1`` and
+    ``host:banana`` -> ``host`` keeps the bypass and parses.
+    Garbage/oversized input reads None (drop the variable).
+    """
+    exact = _exact_text(value, MAX_NO_PROXY_TEXT)
+    if exact is None:
+        return None
+    kept = []
+    for raw in exact.split(",")[:MAX_NO_PROXY_ENTRIES]:
+        entry = raw.strip()
+        if not entry:
+            continue
+        if any(ch.isspace() for ch in entry):
+            continue
+        if entry.startswith("["):
+            closing = entry.find("]")
+            if closing <= 0:
+                continue
+            inner = entry[1:closing]
+            if _coerce_ip(inner) is None:
+                continue
+            entry = inner
+        elif entry.count(":") == 1 and "://" not in entry \
+                and "/" not in entry:
+            host_part, _, port_part = entry.partition(":")
+            if not port_part.isdigit():
+                entry = host_part
+        if entry:
+            kept.append(entry)
+    return ",".join(kept) or None
+
+
 def env_proxy_for_url(url: Any) -> Optional[str]:
     """Environment proxy for ``url`` or None (direct).
 
@@ -140,7 +210,7 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
     https. Loopback/unspecified targets never proxy. A garbage
     proxy value reads as direct, never mounts.
     """
-    if not isinstance(url, str):
+    if _exact_text(url, 8192) is None:
         return None
     try:
         parsed = urllib.parse.urlparse(url.strip())
@@ -180,15 +250,17 @@ def trusted_networks(values: Any) -> Tuple:
     from any peer defeats the protection this config exists for, so
     an explicit ``0.0.0.0/0`` must not silently open it.
     """
-    if isinstance(values, str):
+    if type(values) is str:
         items: Iterable[Any] = (values,)
-    elif isinstance(values, (list, tuple)):
-        items = values
+    elif type(values) in (list, tuple):
+        # Exact container slice: a subclass __iter__/__len__ hook
+        # must never materialize unbounded entries (proxy-check-b).
+        items = values[:MAX_TRUSTED_NETWORKS]
     else:
         return ()
     networks = []
-    for raw in list(items)[:MAX_TRUSTED_NETWORKS]:
-        if not isinstance(raw, str):
+    for raw in items:
+        if _exact_text(raw, 128) is None:
             continue
         value = raw.strip()
         if not value or "%" in value:
@@ -208,7 +280,7 @@ def trusted_networks(values: Any) -> Tuple:
             network = ipaddress.IPv4Network(
                 (network.network_address.ipv4_mapped,
                  network.prefixlen - 96))
-        if network.prefixlen == 0:
+        if network.prefixlen == 0 or network in networks:
             continue
         networks.append(network)
     return tuple(networks)
@@ -216,15 +288,22 @@ def trusted_networks(values: Any) -> Tuple:
 
 def ip_in_networks(addr: Any, networks: Iterable) -> bool:
     """Membership with IPv4-mapped IPv6 coerced to IPv4 first."""
-    if isinstance(addr, str):
+    if type(addr) is str and _exact_text(addr, 128) is not None:
         addr = _coerce_ip(addr.strip().lower())
-    elif isinstance(addr, ipaddress.IPv6Address) \
+    elif type(addr) is ipaddress.IPv6Address \
             and addr.ipv4_mapped is not None:
         addr = addr.ipv4_mapped
-    if addr is None:
+    if type(addr) not in (ipaddress.IPv4Address,
+                          ipaddress.IPv6Address):
         return False
-    return any(addr.version == net.version and addr in net
-               for net in networks)
+    if type(networks) not in (list, tuple):
+        return False
+    # Exact network objects only: an evil __contains__ must never
+    # read as trusted (proxy-check-b).
+    return any(type(net) in (ipaddress.IPv4Network,
+                             ipaddress.IPv6Network)
+               and addr.version == net.version and addr in net
+               for net in networks[:MAX_TRUSTED_NETWORKS])
 
 
 MAX_FORWARDED_FOR = 4096
@@ -233,7 +312,7 @@ MAX_FORWARDED_HOPS = 32
 
 def canonical_ip_or_none(value: Any) -> Optional[str]:
     """Canonical IP literal text or None (mapped coerced, zone refused)."""
-    if not isinstance(value, str):
+    if _exact_text(value, 66) is None:
         return None
     text = value.strip()
     if not text or len(text) > 64 or "%" in text:
@@ -253,10 +332,11 @@ def peer_bucket_or_unknown(value: Any) -> str:
     canonical = canonical_ip_or_none(value)
     if canonical is not None:
         return canonical
-    if isinstance(value, str):
+    if _exact_text(value, 66) is not None:
         text = value.strip().lower()
         if text and len(text) <= 64 and all(
-                ch.isalnum() or ch in "._-" for ch in text):
+                ch.isascii() and (ch.isalnum() or ch in "._-")
+                for ch in text):
             return text
     return "unknown"
 
@@ -268,7 +348,7 @@ def parse_forwarded_for(value: Any) -> Optional[Tuple]:
     zone ids, host:port / bracket forms, oversized headers and
     over-long chains are never skipped-and-trusted (xff-check).
     """
-    if not isinstance(value, str) or len(value) > MAX_FORWARDED_FOR:
+    if _exact_text(value, MAX_FORWARDED_FOR) is None:
         return None
     if not value.strip():
         return None

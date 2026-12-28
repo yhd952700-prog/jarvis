@@ -48,6 +48,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
 from ..common.env_parse import env_clamped_float  # noqa: E402
+from ..common.throttle_value import judged_proxies as _judged_trusted_proxies  # noqa: E402
 from ..common.rate_value import clamped_rate as _clamped_rate  # noqa: E402
 from ..common.size_value import size_or_default as _size_or_default  # noqa: E402
 from ..common.remote_value import (  # noqa: E402
@@ -839,18 +840,10 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         },
         # proxy-check: bare string is one entry (never per-character),
         # non-string items dropped, never str()-ified into networks.
-        "trusted_proxies": (
-            [server_cfg["trusted_proxies"].strip()]
-            if isinstance(server_cfg.get("trusted_proxies"), str)
-            and server_cfg["trusted_proxies"].strip()
-            else [
-                item.strip()
-                for item in (server_cfg.get("trusted_proxies") or [])
-                if isinstance(item, str) and item.strip()
-            ]
-            if isinstance(server_cfg.get("trusted_proxies"), (list, tuple))
-            else []
-        ),
+        # proxy-check-b: exact bounded entries via throttle_value
+        # (bare string one entry, subclass iteration never runs).
+        "trusted_proxies": list(_judged_trusted_proxies(
+            server_cfg.get("trusted_proxies"))),
         # ``idle_seconds`` 由 ``__main__.py`` 映射为 uvicorn 的
         # ``timeout_keep_alive``（真实生效）；``read_seconds/write_seconds``
         # 是套接字级 deadline，uvicorn 不提供对应参数，启动时会显式告警
@@ -3572,7 +3565,10 @@ def get_app() -> FastAPI:
     # 必须比 CORS **先注册**：后注册的中间件在外层，这样 429 也会经过 CORS
     # 拿到跨域响应头，控制台才能读懂"限流了"而不是只看到 CORS 报错。
     rate_cfg = runtime.get("rate_limit") or {}
-    trusted_proxies = tuple(runtime.get("trusted_proxies") or ())
+    # proxy-check-b: a bare-string runtime value is one entry,
+    # never tuple()-split per character into trusted networks.
+    trusted_proxies = _judged_trusted_proxies(
+        runtime.get("trusted_proxies"))
     if rate_cfg.get("enabled", True):
         from .rate_limiter import DEFAULT_PROTECTED_PATHS, RateLimitMiddleware
 

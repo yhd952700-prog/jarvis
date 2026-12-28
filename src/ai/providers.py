@@ -3675,7 +3675,9 @@ class OpenAIProvider(BaseProvider):
                 guarded_transport = _guarded_transport_cls(httpx)(
                     verify=self._verify,
                     trust_env=self._env_proxy_applies(),
-                    proxy=self.proxy or None,
+                    # proxy-check-b: tampered self.proxy judged at
+                    # use, never raw-mounted (Anthropic same口径).
+                    proxy=_pv.proxy_or_none(self.proxy),
                     context="模型服务",
                     has_credential=bool(self.api_key),
                 )
@@ -3708,7 +3710,7 @@ class OpenAIProvider(BaseProvider):
 
         显式 proxy 配置永远优先；回环与本机地址一律绕过系统代理。
         """
-        if self.proxy:
+        if _pv.proxy_or_none(self.proxy):
             return False
         return not self._is_local_target()
 

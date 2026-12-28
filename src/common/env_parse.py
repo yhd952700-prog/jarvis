@@ -13,7 +13,8 @@ integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
   opt-in 开关误开）；词表唯一权威 bool_value。
   注意 ``src.data_retention._env_flag`` 语义不同（显式空串=关），
   刻意不并入本权威。
-* NO_PROXY：只删含 ``[`` 的条目，其余原样保留；无变化不回写。
+* NO_PROXY：方括号/坏端口条目改写保留绕过意图（proxy-check-b），
+  垃圾/超限删除；无变化不回写。
 
 本模块只读 ``os.environ`` 本名，不做旧名回退（旧名回退的唯一
 权威是 ``src.common.env_compat.get_env``，两件事不混）。
@@ -224,14 +225,20 @@ def sanitize_no_proxy_env() -> None:
     faster-whisper 出网即炸。用户机器上一般没这类条目；只删含
     ``[`` 的条目，其余原样保留。
     """
+    # proxy-check-b: judgement sole authority proxy_value --
+    # bracketed/bad-port entries are rewritten keeping the bypass
+    # intent instead of deleted; garbage/oversized reads dropped.
+    from src.common.proxy_value import judged_no_proxy_env
+
     for name in ("NO_PROXY", "no_proxy"):
         raw = os.environ.get(name)
         if not raw:
             continue
-        parts = raw.split(",")
-        kept = [part for part in parts if "[" not in part]
-        if len(kept) != len(parts):
-            os.environ[name] = ",".join(kept)
+        cleaned = judged_no_proxy_env(raw)
+        if cleaned is None:
+            del os.environ[name]
+        elif cleaned != raw:
+            os.environ[name] = cleaned
 
 
 def demo_seed_enabled() -> bool:

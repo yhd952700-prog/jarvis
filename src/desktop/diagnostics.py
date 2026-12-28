@@ -1578,17 +1578,14 @@ def _collect_log_signals(logs: dict[str, str]) -> dict[str, Any]:
 
 
 def _proxy_configured() -> bool:
-    for name in (
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "ALL_PROXY",
-        "http_proxy",
-        "https_proxy",
-        "all_proxy",
-    ):
-        if (os.environ.get(name) or "").strip():
-            return True
-    return False
+    # proxy-check-b: only a judged HTTP(S) proxy counts -- garbage
+    # values and ALL_PROXY (not read by the clients, proxy-check
+    # 口径) must not read as "proxy configured" in the note.
+    from ..common.proxy_value import proxy_url_or_none
+
+    return any(proxy_url_or_none(os.environ.get(name)) is not None
+               for name in ("HTTP_PROXY", "HTTPS_PROXY",
+                            "http_proxy", "https_proxy"))
 
 
 def _probe_endpoint(model: dict[str, Any]) -> dict[str, Any]:
