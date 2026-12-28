@@ -30,21 +30,54 @@ def exact_text(value: Any, max_len: int = MAX_META,
     return value
 
 
+def secret_shaped(text: str) -> bool:
+    """Exact, separator/entity/percent-split secret is the same
+    secret (distill-check-b): ``s,k-...`` / ``&#115;k-...`` /
+    ``%73k-...`` rode sanitize/meta/rows into the store and
+    few-shot prompt while other faces refused them. Split
+    judgement delegates to the grant authority, decoded copies
+    judge too; ordinary prose keeps."""
+    from src.common.grant_value import _split_secret
+    from src.common.redaction import contains_secret
+
+    if contains_secret(text) or _split_secret(text):
+        return True
+    if any(ch in text for ch in "%&\\"):
+        import html as _html
+        from urllib.parse import unquote
+
+        decoded = text
+        for _ in range(3):
+            nxt = _html.unescape(unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+            if contains_secret(decoded) or _split_secret(decoded):
+                return True
+    return False
+
+
+_BIDI_CONTROLS = frozenset(
+    chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A),
+                     0xFEFF, 0x200E, 0x200F))
+
+
 def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
     text = exact_text(value, MAX_META, allow_empty=allow_empty)
     if text is None:
         return None
     if any(ord(ch) < 32 and ch not in "\t" for ch in text):
         return None
+    if any(ch in _BIDI_CONTROLS for ch in text):
+        return None
     if text:
-        from src.common.redaction import contains_secret
         # Namespaced identifiers (seed:teacher-claude) are meta
         # labels, not credential assignments; the KV secret
         # pattern reads "seed:" as a label. Plain identifier
         # values under a namespace prefix stay allowed.
         import re as _re
 
-        if contains_secret(text) and not _re.fullmatch(
+        if secret_shaped(text) and not _re.fullmatch(
                 r"(?:seed|teacher|source|model):"
                 r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", text):
             return None
@@ -59,20 +92,27 @@ def flag_or_none(value: Any) -> Optional[bool]:
     return value if type(value) is bool else None
 
 
+def _bounded_float(value: Any, maximum: float) -> Optional[float]:
+    """Bound before converting: a giant int (10**400) crashed
+    float() instead of reading invalid (distill-check-b)."""
+    if type(value) is int:
+        if not 0 <= value <= maximum:
+            return None
+        return float(value)
+    if type(value) is not float:
+        return None
+    if not math.isfinite(value) or not 0.0 <= value <= maximum:
+        return None
+    return value
+
+
 def epoch_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= MAX_EPOCH:
-        return None
-    return number
+    return _bounded_float(value, MAX_EPOCH)
 
 
 def cost_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= MAX_COST:
+    number = _bounded_float(value, MAX_COST)
+    if number is None:
         return None
     return number + 0.0  # -0.0 reads 0.0 (exam-check-c)
 
@@ -107,12 +147,14 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
         return None
     out = []
     for item in value:
-        if type(item) not in (int, float):
+        if type(item) is int:
+            if not -10 ** 15 <= item <= 10 ** 15:
+                return None
+            out.append(float(item))
+        elif type(item) is float and math.isfinite(item):
+            out.append(item)
+        else:
             return None
-        number = float(item)
-        if not math.isfinite(number):
-            return None
-        out.append(number)
     return out
 
 
@@ -134,12 +176,10 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY) -> Optional[str]:
     text = exact_text(value, max_len)
     if text is None:
         return None
-    from src.common.grant_value import _leading_mark, _shadow_glyph, \
-        _split_secret
-    from src.common.redaction import contains_secret
+    from src.common.grant_value import _leading_mark, _shadow_glyph
 
     if _shadow_glyph(text) or _leading_mark(text) \
-            or _split_secret(text) or contains_secret(text):
+            or secret_shaped(text):
         return None
     return text
 
@@ -173,19 +213,23 @@ def row_or_none(row: Any, categories: Any, labels: Any,
     if type(row) is not dict:
         return None
     example_id = exact_text(row.get("example_id"), MAX_ID)
-    category = row.get("category")
+    # Shadow category spelling is the one canonical category
+    # (distill-check-b): the row used to serve the shadow
+    # spelling, invisible to canonical list/count/retrieve.
+    category = category_or_none(row.get("category"), categories)
     question = body_text(row.get("question"))
     answer = body_text(row.get("answer"))
     classification = row.get("classification")
     created = epoch_or_none(row.get("created_at"))
-    if (example_id is None or category_or_none(category, categories) is None
+    if (example_id is None or category is None
             or question is None or answer is None
             or type(classification) is not str
             or classification not in levels
             or classification == "sensitive" or created is None):
         return None
-    from src.common.redaction import contains_secret
-    if contains_secret(question) or contains_secret(answer):
+    if secret_shaped(example_id) \
+            or any(ch in _BIDI_CONTROLS for ch in example_id) \
+            or secret_shaped(question) or secret_shaped(answer):
         return None
     assumed_raw = row.get("classification_assumed")
     assumed = assumed_raw if type(assumed_raw) is bool else (

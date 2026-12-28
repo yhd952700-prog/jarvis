@@ -57,10 +57,17 @@ _LEVEL_ALIASES = {
 
 
 def normalize_level(value: Any) -> Optional[str]:
-    """分级标记归一；无法识别/缺失返回 None（调用方按内部级处理并留痕）。"""
+    """分级标记归一；无法识别/缺失返回 None（调用方按内部级处理并留痕）。
+
+    Shadow spelling is the same level (distill-check-b):
+    fullwidth/homoglyph ``sensitive`` used to read unknown and
+    reject as invalid instead of the sensitive gate itself."""
     if value is None or type(value) is not str or len(value) > 64:
         return None
-    return _LEVEL_ALIASES.get(value.strip().lower())
+    level = _LEVEL_ALIASES.get(value.strip().lower())
+    if level is not None:
+        return level
+    return _LEVEL_ALIASES.get(_dv.exam_fold(value))
 
 
 # ── 范例分类（可扩展：新增类别只往这里加，旧数据不受影响） ──────
@@ -120,7 +127,10 @@ def normalize_category(value: Any, *, fallback_text: str = "") -> str:
         return _dv.category_or_none(category, CATEGORY_LABELS) or CATEGORY_OTHER
     if type(value) is not str or len(value) > 64:
         return normalize_category(None, fallback_text=fallback_text)
-    stripped = value.strip()
+    # Shadow code spelling is the one canonical category
+    # (distill-check-b), never a fallback-classify miss.
+    stripped = _dv.category_or_none(value.strip(), CATEGORY_LABELS) \
+        or value.strip()
     codes = list(CATEGORY_LABELS)
     code_index = codes.index(stripped) if stripped in CATEGORY_LABELS else -1
     if code_index >= 0:
@@ -185,9 +195,10 @@ def sanitize_text(text: str) -> Tuple[str, int]:
     for _kind, pattern in _SECRET_PATTERNS:
         cleaned, n = pattern.subn(REDACTED_PLACEHOLDER, cleaned)
         hits += n
-    from src.common.redaction import contains_secret
-    if contains_secret(cleaned):
-        # evasion shapes the local patterns missed: whole text held
+    if _dv.secret_shaped(cleaned):
+        # evasion shapes the local patterns missed (separator/
+        # entity/percent-split secret, distill-check-b): whole
+        # text held, never stored or served in pieces
         return REDACTED_PLACEHOLDER, hits + 1
     return cleaned, hits
 
@@ -281,37 +292,46 @@ class ExampleStore(SqliteCloseMixin):
             ).fetchone()
         return self._row_to_dict(row) if row is not None else None
 
+    def _judged_rows(self, category: Optional[str]) -> List[Dict[str, Any]]:
+        """Bounded scan collecting judged rows (distill-check-b):
+        tampered/sensitive rows used to consume the SQL LIMIT
+        and hide every valid example behind a garbage prefix,
+        and count() counted rows list never serves. Shadow
+        category spelling filters as the canonical category."""
+        canonical = None
+        if category is not None:
+            canonical = _dv.category_or_none(category, CATEGORY_LABELS)
+            if canonical is None:
+                return []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM distill_examples"
+                " ORDER BY created_at ASC, example_id ASC LIMIT 100000"
+            ).fetchall()
+        out = []
+        for r in rows:
+            item = self._row_to_dict(r)
+            if item is None:
+                continue
+            if canonical is not None and item["category"] != canonical:
+                continue
+            out.append(item)
+        return out
+
     def list_examples(
         self, *, category: Optional[str] = None, limit: int = 100, offset: int = 0
     ) -> List[Dict[str, Any]]:
         if category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None:
             return []
-        query = "SELECT * FROM distill_examples"
-        params: List[Any] = []
-        if category:
-            query += " WHERE category = ?"
-            params.append(category)
-        query += " ORDER BY created_at ASC, example_id ASC LIMIT ? OFFSET ?"
-        params += list(clamp_page(limit, offset, max_limit=100000))
-        with self._lock:
-            rows = self._conn.execute(query, params).fetchall()
-        return [item for r in rows
-                if (item := self._row_to_dict(r)) is not None]
+        page_limit, page_offset = clamp_page(
+            limit, offset, max_limit=100000)
+        rows = self._judged_rows(category)
+        return rows[page_offset:page_offset + page_limit]
 
     def count(self, *, category: Optional[str] = None) -> int:
         if category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None:
             return 0
-        with self._lock:
-            if category:
-                row = self._conn.execute(
-                    "SELECT COUNT(*) FROM distill_examples WHERE category = ?",
-                    (category,),
-                ).fetchone()
-            else:
-                row = self._conn.execute(
-                    "SELECT COUNT(*) FROM distill_examples"
-                ).fetchone()
-        return int(row[0])
+        return len(self._judged_rows(category))
 
     def delete(self, example_id: str) -> bool:
         """真删：物理 DELETE。返回是否确有此行被删。"""
@@ -426,10 +446,18 @@ def harvest_conversation_turns(
         source_id_prefix = ""
     if type(turns) not in (list, tuple):
         return {"pairs": 0, "stored": 0, "rejected": []}
-    for turn in list(turns)[:10000]:
+    # Bounded scan, judged pairs collected (distill-check-b):
+    # a garbage prefix used to consume the turn cap and hide
+    # every real pair; shadow/case role spelling is the same
+    # role, never a lost pair.
+    for turn in list(turns)[:100000]:
+        if pairs >= 10000:
+            break
         if type(turn) is not dict:
             continue
-        role = turn.get("role") if type(turn.get("role")) is str else ""
+        raw_role = turn.get("role")
+        role = _dv.exam_fold(raw_role) \
+            if type(raw_role) is str and len(raw_role) <= 64 else ""
         if role == "user":
             pending_user = turn
         elif role == "assistant" and pending_user is not None:
@@ -516,7 +544,10 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9]+|[一-鿿]")
 
 
 def _tokens(text: str) -> set:
-    raw = _TOKEN_RE.findall(text.lower() if type(text) is str else "")
+    # Fullwidth/homoglyph query spelling tokenizes as the one
+    # canonical spelling (distill-check-b).
+    folded = _dv.exam_fold(text) if type(text) is str else ""
+    raw = _TOKEN_RE.findall(folded)
     tokens = set(raw)
     cjk = [t for t in raw if len(t) == 1 and "一" <= t <= "鿿"]
     tokens.update(a + b for a, b in zip(cjk, cjk[1:]))
@@ -552,6 +583,8 @@ def retrieve_examples(
             or (category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None)):
         return []
     k = k_judged
+    if category is not None:
+        category = _dv.category_or_none(category, CATEGORY_LABELS)
     category_truthy = bool(category)
     classify = None if category_truthy else _classify_facts(query)
     query_tokens = _tokens(query)
@@ -620,7 +653,10 @@ _FEWSHOT_HEADER = (
 
 def _max_chars_fact(max_chars: Any) -> Dict[str, Any]:
     if type(max_chars) is int:
-        return {"kind": "finite", "value": float(max_chars),
+        # Cap before converting: 10**400 crashed float()
+        # (distill-check-b); no context exceeds the cap.
+        capped = max(-10 ** 9, min(10 ** 9, max_chars))
+        return {"kind": "finite", "value": float(capped),
                 "is_int": True}
     if type(max_chars) is float:
         if max_chars != max_chars:
@@ -659,6 +695,8 @@ def build_fewshot_block(
                 if _dv.category_or_none(category, CATEGORY_LABELS)
                 else CATEGORY_OTHER,
                 "reason": "invalid_shape"}
+    if category is not None:
+        category = _dv.category_or_none(category, CATEGORY_LABELS)
     category_truthy = bool(category)
     classify = None if category_truthy else _classify_facts(message)
     enabled_truthy = enabled is True
@@ -701,9 +739,8 @@ def build_fewshot_block(
     if type(verdict) is not dict:
         verdict = {}
     resolved_category = category if category_truthy else (
-        verdict.get("category")
-        if _dv.category_or_none(verdict.get("category"),
-                                CATEGORY_LABELS) else CATEGORY_OTHER)
+        _dv.category_or_none(verdict.get("category"),
+                             CATEGORY_LABELS) or CATEGORY_OTHER)
     if verdict.get("used") is not True:
         return {
             "used": False, "context": "", "example_ids": [],
@@ -717,7 +754,7 @@ def build_fewshot_block(
     if type(included) not in (list, tuple):
         included = []
     seen_idx = set()
-    for entry in included:
+    for entry in list(included)[:1000]:
         if type(entry) is not dict:
             continue
         index = entry.get("index")
@@ -728,10 +765,19 @@ def build_fewshot_block(
         part = parts[index]
         slice_value = entry.get("slice")
         if slice_value is not None:
-            if type(slice_value) not in (int, float):
-                continue
-            limit = int(slice_value)
-            if limit < 0:
+            # Judged slice (distill-check-b): inf/NaN/giant
+            # crashed int() or rode past the part.
+            if type(slice_value) is int:
+                if slice_value < 0:
+                    continue
+                limit = min(slice_value, len(part))
+            elif type(slice_value) is float \
+                    and slice_value == slice_value \
+                    and abs(slice_value) != float("inf") \
+                    and slice_value >= 0:
+                limit = min(int(slice_value), len(part)) \
+                    if slice_value <= len(part) else len(part)
+            else:
                 continue
             part = part[:limit]
         chosen.append(part)
@@ -740,9 +786,23 @@ def build_fewshot_block(
         return {"used": False, "context": "", "example_ids": [],
                 "truncated": verdict.get("was_cut") is True,
                 "category": resolved_category, "reason": "invalid_verdict"}
+    context = _FEWSHOT_HEADER + "\n\n" + "\n\n".join(chosen)
+    # Verdict backfill judged: a tampered verdict including
+    # parts past a finite max_chars never rides into the
+    # prompt (the legitimate verdict already fits).
+    if type(max_chars) is int and len(context) > max_chars:
+        return {"used": False, "context": "", "example_ids": [],
+                "truncated": True,
+                "category": resolved_category, "reason": "invalid_verdict"}
+    if type(max_chars) is float and max_chars == max_chars \
+            and abs(max_chars) != float("inf") \
+            and len(context) > max_chars:
+        return {"used": False, "context": "", "example_ids": [],
+                "truncated": True,
+                "category": resolved_category, "reason": "invalid_verdict"}
     return {
         "used": True,
-        "context": _FEWSHOT_HEADER + "\n\n" + "\n\n".join(chosen),
+        "context": context,
         "example_ids": used_ids,
         "truncated": verdict.get("was_cut") is True,
         "category": resolved_category,
@@ -780,8 +840,20 @@ def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
     value_truthy = None
     if settings_truthy:
         # only exact True enables; "false"/1/garbage read off, absent
-        # key keeps the default-on口径
+        # key keeps the default-on口径. A shadow spelling of the
+        # key set to anything but exact True also reads off
+        # (distill-check-b): the exact key absent used to read
+        # default-on beside a fullwidth/camel False.
+        from src.common.catalog_value import shadow_known_key
+
         value_truthy = settings.get("distill_fewshot_enabled", True) is True
+        if value_truthy:
+            for key, value in list(settings.items())[:1000]:
+                if key != "distill_fewshot_enabled" and shadow_known_key(
+                        key, {"distill_fewshot_enabled"}) \
+                        and value is not True:
+                    value_truthy = False
+                    break
     verdict = _judge("fewshot_enabled", {
         "settings_truthy": settings_truthy,
         "value_truthy": value_truthy,
