@@ -41,51 +41,100 @@ __all__ = [
     "is_origin_bound_header",
 ]
 
-#: 名字段命中即凭据类（按 -/_ 切段小写比对）。
+#: 名字段命中即凭据类（按非字母数字切段、影子折叠后比对）。
 _CREDENTIAL_SEGMENTS = frozenset({
-    "authorization", "auth", "token", "secret", "password", "passwd",
-    "pwd", "credential", "credentials", "signature", "session",
-    "cookie", "apikey", "key", "bearer", "jwt", "otp", "pin", "dsn",
-    "csrf", "xsrf", "csrftoken", "xsrftoken",
+    "authorization", "authorisation", "authentication", "auth",
+    "token", "secret", "password", "passwd", "passphrase",
+    "passcode", "passkey", "pwd", "credential", "signature",
+    "session", "cookie", "apikey", "key", "bearer", "jwt", "otp",
+    "totp", "hotp", "mfa", "2fa", "hmac", "pat", "mnemonic",
+    "pin", "dsn", "csrf", "xsrf", "csrftoken", "xsrftoken",
+    # 粘连拼写（无分隔符/camelCase 的整段形）。
+    "authtoken", "accesstoken", "refreshtoken", "idtoken",
+    "sessionid", "sessionkey", "secretkey", "privatekey",
+    "clientsecret", "bearertoken", "apisecret", "appsecret",
+    "signingkey", "encryptionkey", "masterkey", "recoverycode",
+    "backupcode", "verificationcode", "onetimecode", "invitecode",
+    "seedphrase", "sharedaccesssignature",
+})
+#: 相邻段组合命中（单段本身不算凭据，如 code/seed/phrase）。
+_CREDENTIAL_PAIRS = frozenset({
+    ("recovery", "code"), ("backup", "code"),
+    ("verification", "code"), ("one", "time"), ("time", "code"),
+    ("invite", "code"), ("seed", "phrase"),
 })
 #: 整名命中（段判定覆盖不到的）。
 _CREDENTIAL_NAMES = frozenset({
     "authorization", "proxy-authorization", "cookie", "api-key",
     "x-api-key", "apikey",
 })
-#: 原源校验器：跨源必须剥（ETag/Last-Modified 是原源的）。
-_ORIGIN_BOUND_NAMES = frozenset({"if-none-match", "if-modified-since"})
+#: 原源头：跨源必须剥（校验器是原源的；Referer 带原源
+#: 路径/查询，跨源只许剥净，不照带）。
+_ORIGIN_BOUND_NAMES = frozenset({
+    "if-none-match", "if-modified-since", "if-match",
+    "if-unmodified-since", "if-range", "referer", "referrer",
+})
 
 
 def is_credential_header(name) -> bool:
     """头名是否凭据类（跨源重定向必须剥）。
 
-    段判定按 -/_ 与 camelCase 切段（authToken / X-Csrftoken /
-    clientSecret 此前整段不命中、跨源照带，redirect-check-b
-    实证）；非字符串头名读 False，不 str() 化 repr 冒充。
+    段判定按 camelCase 与任意非字母数字分隔切段（authToken /
+    X.Auth.Token），影子折叠委托 principal_names 权威（全角/
+    同形/零宽拼写是同一头名，redirect-check-c 实证），复数与
+    数字后缀归一（tokens/token2）；非字符串头名读 False，
+    不 str() 化 repr 冒充。
+    """
+    segments = _header_segments(name)
+    if not segments:
+        return False
+    if "-".join(segments) in _CREDENTIAL_NAMES:
+        return True
+    if any(s in _CREDENTIAL_SEGMENTS for s in segments):
+        return True
+    return any(pair in _CREDENTIAL_PAIRS
+               for pair in zip(segments, segments[1:]))
+
+
+def _header_segments(name) -> list:
+    """头名判定段：camelCase 切分→影子折叠→非字母数字切段。
+
+    每段剥数字后缀与复数 s（cookies→cookie）；判定专用，
+    不改写实际发送的头名。
     """
     from src.common.guard_value import guard_header_name_or_empty
+    from src.common.principal_names import shadow_fold_text
 
     name = guard_header_name_or_empty(name)
     if not name:
-        return False
-    lowered = name.lower()
-    if lowered in _CREDENTIAL_NAMES:
-        return True
+        return []
     import re
 
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", name)
-    segments = [s for s in spaced.replace("_", "-").lower().split("-")
-                if s]
-    return any(s in _CREDENTIAL_SEGMENTS for s in segments)
+    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", "-", name)
+    folded = shadow_fold_text(spaced)
+    segments = []
+    for seg in re.split(r"[^a-z0-9]+", folded):
+        if not seg:
+            continue
+        seg = seg.rstrip("0123456789") or seg
+        if seg.endswith("ies") and len(seg) > 3:
+            # cookies→cookie、companies→company 两形都认。
+            seg = seg[:-1] if seg[:-3] + "y" not in \
+                _CREDENTIAL_SEGMENTS else seg[:-3] + "y"
+            if seg == "cookie" or seg[:-1] + "y" in \
+                    _CREDENTIAL_SEGMENTS:
+                pass
+            elif seg.endswith("ie"):
+                seg = seg[:-2] + "y"
+        elif seg.endswith("s") and len(seg) > 1:
+            seg = seg[:-1]
+        segments.append(seg)
+    return segments
 
 
 def is_origin_bound_header(name) -> bool:
-    """原源校验器头（ETag/Last-Modified 是原源的，跨源剥）。"""
-    from src.common.guard_value import guard_header_name_or_empty
-
-    return guard_header_name_or_empty(name).lower() in \
-        _ORIGIN_BOUND_NAMES
+    """原源头（校验器/Referer 是原源的，跨源剥；影子拼写同判）。"""
+    return "-".join(_header_segments(name)) in _ORIGIN_BOUND_NAMES
 
 
 def check_redirect(old_url, new_url, *, has_credential=False,
