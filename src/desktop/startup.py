@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..common.clock_value import monotonic_reading
 from ..common.startup_value import (
     clean_errors, clean_plugins, clean_text, flag_true, seconds_or,
     text_or)
@@ -311,7 +312,7 @@ def wait_until_ready(
     timeout = seconds_or(timeout, STARTUP_TIMEOUT)
     min_interval = seconds_or(min_interval, MIN_INTERVAL) or MIN_INTERVAL
     max_interval = seconds_or(max_interval, MAX_INTERVAL) or MAX_INTERVAL
-    started_at = clock()
+    started_at = monotonic_reading(clock)
     interval = max(0.01, min_interval)
     polls = 0
     snapshot: dict[str, Any] = {
@@ -327,7 +328,7 @@ def wait_until_ready(
         if not isinstance(snapshot, dict):
             snapshot = {"reachable": False, "state": "starting",
                         "body": None, "error": None, "legacy": False}
-        elapsed = round(clock() - started_at, 2)
+        elapsed = round(monotonic_reading(clock) - started_at, 2)
         if on_progress is not None:
             on_progress(
                 {
@@ -383,7 +384,7 @@ def wait_until_ready(
                 log_hint=log_hint,
                 diagnose_hint=diagnose_hint,
             )
-        if clock() - started_at >= timeout:
+        if monotonic_reading(clock) - started_at >= timeout:
             return _build_result(
                 snapshot,
                 state="timeout",

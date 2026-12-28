@@ -925,7 +925,7 @@ class AvatarStateEngine:
     # ------------------------------------------------------------------ #
     def tick(self, now: Optional[float] = None) -> List[Snapshot]:
         """推进逻辑时钟：到期 completed 回 idle，返回发生变化的快照。"""
-        moment = epoch_or_none(self._clock() if now is None else now)
+        moment = wall_reading(self._clock) if now is None else epoch_or_none(now)
         if moment is None:
             raise ValueError("now must be a finite epoch")
         with self._lock:
@@ -1426,7 +1426,7 @@ class AvatarStateEngine:
           锁定作用域的任务保留。offline/idle 保留。
         幂等：重复调用结果一致。返回各类计数供日志/证据。
         """
-        judged_now = epoch_or_none(self._clock() if now is None else now)
+        judged_now = wall_reading(self._clock) if now is None else epoch_or_none(now)
         moment = judged_now if judged_now is not None else 0.0
         counts = {
             "locked_kept": 0,

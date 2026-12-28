@@ -52,6 +52,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.engines import EngineUnavailableError
 from src.common.rate_value import sample_rate_or_default
 from src.common.session_value import session_id_or_none
@@ -67,13 +68,8 @@ _INBOX_MAXSIZE = 50
 
 
 def _finite_seconds(value: Any) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    if number != number or number in (float("inf"), float("-inf")):
-        return 0.0
-    return round(max(number, 0.0), 1)
+    number = monotonic_or_none(value)
+    return round(number, 1) if number is not None else 0.0
 
 
 def _put_drop_oldest(inbox: "queue.Queue[Any]", item: Any) -> None:
@@ -264,7 +260,7 @@ class VoiceSession:
         self._clock = clock
         self._lock = threading.Lock()
         self._state = STATE_OFF
-        self._state_since = clock()
+        self._state_since = monotonic_reading(clock)
         self._last_turn: Optional[TurnRecord] = None
         self._last_prompt = ""
         self._turns_done = 0
@@ -280,7 +276,7 @@ class VoiceSession:
         with self._lock:
             previous = self._state
             self._state = state
-            self._state_since = self._clock()
+            self._state_since = monotonic_reading(self._clock)
             if turn is not None and (not turn.states or turn.states[-1] != state):
                 turn.states.append(state)
         # 真实聆听开始/结束 -> 11 状态（同状态重复设置不重发）。
@@ -309,7 +305,7 @@ class VoiceSession:
             return {
                 "state": self._state,
                 "state_seconds": _finite_seconds(
-                    self._clock() - self._state_since),
+                    monotonic_reading(self._clock) - self._state_since),
                 "running": self._running,
                 "turns_done": self._turns_done,
                 "last_prompt": self._last_prompt,
@@ -484,7 +480,7 @@ class VoiceSession:
         cooldown = setting_seconds_or_default(
             settings.get("interrupt_cooldown_ms"),
             default_ms=0, low_ms=0, high_ms=2000)
-        if self._clock() - speaking_since < cooldown:
+        if monotonic_reading(self._clock) - speaking_since < cooldown:
             return None
         need = setting_seconds_or_default(
             settings.get("interrupt_min_ms"),
@@ -523,8 +519,8 @@ class VoiceSession:
         """跑一轮；被插话打断时返回插话种子（下一轮免唤醒），否则 None。"""
         import numpy as np
 
-        turn = TurnRecord(started_at=self._clock())
-        wake_at = self._clock()
+        turn = TurnRecord(started_at=monotonic_reading(self._clock))
+        wake_at = monotonic_reading(self._clock)
         self._set_state(STATE_AWAKE, turn)
         settings = self._settings()
         from src.common.speech_value import setting_seconds_or_default
@@ -572,7 +568,7 @@ class VoiceSession:
             if captured_seconds >= MAX_COMMAND_SECONDS:
                 break
 
-        capture_done = self._clock()
+        capture_done = monotonic_reading(self._clock)
         turn.timings_ms["capture"] = round((capture_done - wake_at) * 1000, 1)
         if not heard_speech or not captured:
             with self._lock:
@@ -584,7 +580,7 @@ class VoiceSession:
 
         # 转写。
         self._set_state(STATE_TRANSCRIBING, turn)
-        t0 = self._clock()
+        t0 = monotonic_reading(self._clock)
         try:
             result = self._stt_provider().transcribe(
                 samples_to_wav_bytes(audio, self._sample_rate),
@@ -595,11 +591,11 @@ class VoiceSession:
         except Exception as exc:  # noqa: BLE001 - 翻成人话提示，不炸会话
             logger.warning("语音转写失败：%s", exc)
             turn.error = human_voice_error(exc, stage="stt")
-            turn.timings_ms["transcribe"] = round((self._clock() - t0) * 1000, 1)
+            turn.timings_ms["transcribe"] = round((monotonic_reading(self._clock) - t0) * 1000, 1)
             self._finish_turn(turn)
             self._emit_prompt(turn.error, turn)
             return None
-        turn.timings_ms["transcribe"] = round((self._clock() - t0) * 1000, 1)
+        turn.timings_ms["transcribe"] = round((monotonic_reading(self._clock) - t0) * 1000, 1)
         if turn.timings_ms["transcribe"] > transcribe_budget_ms(audio_seconds):
             turn.overruns.append("transcribe")
         turn.transcript = text
@@ -611,7 +607,7 @@ class VoiceSession:
         # 处理（命令 → 回复）。思考期间采集泵不停，插话块在队列里
         # 等播报开始即被打断判定消费，不丢失。
         self._set_state(STATE_THINKING, turn)
-        t0 = self._clock()
+        t0 = monotonic_reading(self._clock)
         try:
             reply = ""
             if self._handler is not None:
@@ -619,11 +615,11 @@ class VoiceSession:
         except Exception as exc:  # noqa: BLE001
             logger.warning("语音命令处理失败：%s", exc)
             turn.error = human_voice_error(exc)
-            turn.timings_ms["think"] = round((self._clock() - t0) * 1000, 1)
+            turn.timings_ms["think"] = round((monotonic_reading(self._clock) - t0) * 1000, 1)
             self._finish_turn(turn)
             self._emit_prompt(PROMPT_GENERIC, turn)
             return None
-        turn.timings_ms["think"] = round((self._clock() - t0) * 1000, 1)
+        turn.timings_ms["think"] = round((monotonic_reading(self._clock) - t0) * 1000, 1)
         turn.reply_chars = len(reply)
         if not reply:
             self._finish_turn(turn)
@@ -634,7 +630,7 @@ class VoiceSession:
         self._set_state(STATE_SPEAKING, turn)
         from .tts import split_sentences
 
-        t0 = self._clock()
+        t0 = monotonic_reading(self._clock)
         first = True
         try:
             for sentence in split_sentences(reply):
@@ -649,7 +645,7 @@ class VoiceSession:
                 synth = self._tts_provider().synthesize(sentence)
                 if first:
                     turn.timings_ms["first_audio"] = round(
-                        (self._clock() - t0) * 1000, 1
+                        (monotonic_reading(self._clock) - t0) * 1000, 1
                     )
                     if turn.timings_ms["first_audio"] > _budget_ms("first_audio"):
                         turn.overruns.append("first_audio")
@@ -665,7 +661,7 @@ class VoiceSession:
         return None
 
     def _finish_turn(self, turn: TurnRecord) -> None:
-        turn.timings_ms["turn_total"] = round((self._clock() - turn.started_at) * 1000, 1)
+        turn.timings_ms["turn_total"] = round((monotonic_reading(self._clock) - turn.started_at) * 1000, 1)
         if turn.timings_ms["turn_total"] > _budget_ms("turn_total"):
             turn.overruns.append("turn_total")
         with self._lock:
