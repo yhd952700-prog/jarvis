@@ -65,38 +65,40 @@ from .computer import (
 def numeric_fact(value: Any) -> dict[str, Any]:
     """Encode a Python value as a typed numeric fact.
 
-    Structural encoding only (no judgement): bool, finite
-    int/float, nan/inf specials, and ``other`` for any
-    non-numeric value whose content never crosses IPC.
+    Structural encoding only (no judgement): exact bool, finite
+    exact int/float, nan/inf specials, and ``other`` for any
+    non-numeric or subclass value whose content never crosses
+    IPC. Huge ints are capped structurally (state-check): the
+    cap preserves every at-or-past-threshold comparison the TS
+    core makes, instead of float() overflowing the adapter.
     """
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"bool": value}
-    if isinstance(value, (int, float)):
-        number = float(value)
-        if math.isnan(number):
+    if type(value) is int:
+        return {"value": float(max(-(10 ** 15), min(10 ** 15, value)))}
+    if type(value) is float:
+        if math.isnan(value):
             return {"special": "nan"}
-        if math.isinf(number):
-            return {"special": "inf" if number > 0 else "-inf"}
-        return {"value": number}
+        if math.isinf(value):
+            return {"special": "inf" if value > 0 else "-inf"}
+        return {"value": value + 0.0}
     return {"other": True}
 
 
 def state_fact(value: Any) -> dict[str, Any]:
     """Encode a Python state value as a typed state fact.
 
-    Structural encoding only (no judgement): a string crosses
-    as the internal state enum fact; any other hashable value
-    is ``other`` (never a known/transient state); an
-    unhashable value is ``unhashable`` (the deleted Python
-    set-membership recovery raised TypeError on it, tuple
-    membership in enter simply refused). Content of
-    non-string values never crosses IPC.
+    Structural encoding only (no judgement): an exact string
+    crosses as the internal state enum fact; any other hashable
+    value is ``other`` (never a known/transient state); an
+    unhashable value is ``unhashable``. Subclass hooks never run
+    (state-check). Content of non-string values never crosses.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         return {"kind": "text", "text": value}
     try:
         hash(value)
-    except TypeError:
+    except Exception:  # noqa: BLE001 - evil __hash__ reads unhashable
         return {"kind": "unhashable"}
     return {"kind": "other"}
 

@@ -19,8 +19,8 @@ global_legacy 信封（进程全局判定）。
 from __future__ import annotations
 
 import json
-import math
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,16 @@ from typing import Any
 from src.common.atomic_write import (
     atomic_write_json,
     exclusive_file_lock,
+)
+
+from src.common.state_value import (
+    clean_journal_record,
+    clean_known_good,
+    clean_state_snapshot,
+    state_detail_clean,
+    state_token_or_none,
+    verdict_counter_or_none,
+    verdict_token_or_none,
 )
 
 from .manifest import canonical_json, sha256_bytes
@@ -41,17 +51,62 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
         method, contract.GLOBAL_SPACE, params)
 
 
-def _counter(value: Any) -> int | float:
-    # 非有限计数以字符串回传（JSON 载不了 nan/inf）；整数值回 int，
-    # 与旧 Python int 计数落盘形态一致。
-    if value == "nan":
-        return math.nan
-    if value == "inf":
-        return math.inf
-    if value == "-inf":
-        return -math.inf
-    number = float(value)
-    return int(number) if number.is_integer() else number
+def _counter(value: Any) -> int:
+    # Verdict counter backfill is judged exact int (state-check):
+    # garbage/bool/negative/huge verdicts fail closed, never echo.
+    counter = verdict_counter_or_none(value)
+    if counter is None:
+        raise ValueError("自升级状态判定形状不对")
+    return counter
+
+
+def _verdict(verdict: Any) -> dict[str, Any]:
+    if type(verdict) is not dict:
+        raise ValueError("自升级状态判定形状不对")
+    return verdict
+
+
+def _verdict_state(verdict: dict[str, Any]) -> str:
+    state = state_token_or_none(verdict.get("state"))
+    if state is None:
+        raise ValueError("自升级状态判定形状不对")
+    return state
+
+
+def _verdict_event(verdict: dict[str, Any]) -> str:
+    event = verdict_token_or_none(verdict.get("event"))
+    if event is None:
+        raise ValueError("自升级状态判定形状不对")
+    return event
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise ValueError("自升级状态文件形状不对") from None
+
+
+def _clean_snap(snap: "StateSnapshot") -> "StateSnapshot":
+    clean = clean_state_snapshot({
+        "state": snap.state,
+        "consecutive_failures": snap.consecutive_failures,
+        "max_consecutive_failures": snap.max_consecutive_failures,
+        "attempt_id": snap.attempt_id,
+        "last_error": snap.last_error,
+        "updated_at": snap.updated_at,
+        "history": snap.history,
+    })
+    if clean is None:
+        raise ValueError("自升级状态文件形状不对")
+    snap.state = clean["state"]
+    snap.consecutive_failures = clean["consecutive_failures"]
+    snap.max_consecutive_failures = clean["max_consecutive_failures"]
+    snap.attempt_id = clean["attempt_id"]
+    snap.last_error = clean["last_error"]
+    snap.updated_at = clean["updated_at"]
+    snap.history = clean["history"]
+    return snap
 
 
 @dataclass
@@ -65,19 +120,13 @@ class StateSnapshot:
     history: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "state": self.state,
-            "consecutive_failures": self.consecutive_failures,
-            "max_consecutive_failures": self.max_consecutive_failures,
-            "attempt_id": self.attempt_id,
-            "last_error": self.last_error,
-            "updated_at": self.updated_at,
-            "history": self.history[-50:],
-        }
+        return dict(_clean_snap(self).__dict__)
 
 
 class StateStore:
     def __init__(self, root: Path):
+        if type(root) is not str and not isinstance(root, Path):
+            raise ValueError("自升级状态目录形状不对")
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.state_path = self.root / "state.json"
@@ -94,30 +143,27 @@ class StateStore:
     def _load_locked(self) -> StateSnapshot:
         if not self.state_path.is_file():
             return StateSnapshot()
-        data = json.loads(self.state_path.read_text(encoding="utf-8-sig"))
-        snap = StateSnapshot(
-            state=data.get("state", "IDLE"),
-            consecutive_failures=int(data.get("consecutive_failures", 0)),
-            max_consecutive_failures=int(data.get("max_consecutive_failures", 3)),
-            attempt_id=data.get("attempt_id", ""),
-            last_error=data.get("last_error", ""),
-            updated_at=data.get("updated_at", ""),
-            history=list(data.get("history", [])),
-        )
+        # Garbage snapshot fails closed readably (state-check):
+        # never AttributeError/int() crash, never silently reset
+        # the failure counter past the lock threshold.
+        clean = clean_state_snapshot(_read_json(self.state_path))
+        if clean is None:
+            raise ValueError("自升级状态文件形状不对")
+        snap = StateSnapshot(**clean)
         # 崩溃恢复判定在 TS 核心：上次停在瞬态按一次失败处理。
         from src.dual_engine.selfupgrade_state import numeric_fact, state_fact
 
-        verdict = _judge("recover", {
+        verdict = _verdict(_judge("recover", {
             "state": state_fact(snap.state),
             "consecutive_failures": numeric_fact(snap.consecutive_failures),
             "max_consecutive_failures": numeric_fact(
                 snap.max_consecutive_failures),
-        })
-        if verdict["recovered"]:
+        }))
+        if verdict.get("recovered") is True:
             snap.consecutive_failures = _counter(
-                verdict["consecutive_failures"])
+                verdict.get("consecutive_failures"))
             snap.last_error = f"检测到上次未完成的 {snap.state}，按失败计"
-            snap.state = verdict["state"]
+            snap.state = _verdict_state(verdict)
             snap.history.append({"at": _now(), "event": "crash_recovery", "detail": snap.last_error})
             self.save(snap)
         return snap
@@ -133,35 +179,29 @@ class StateStore:
         failures=0 判定落盘，计数只到 1，锁死门槛被绕过。磁盘
         计数/历史与 snap 不同即有人先写过：计数、历史、上限以
         磁盘为准（attempt_id 是本进程当前尝试，保留本地值）。
+        磁盘垃圾 fail-closed 拒绝（state-check），不按陈旧快照
+        继续判定绕锁。
         """
+        _clean_snap(snap)
         if not self.state_path.is_file():
             return
-        try:
-            data = json.loads(
-                self.state_path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            return
-        if not isinstance(data, dict):
-            return
+        clean = clean_state_snapshot(_read_json(self.state_path))
+        if clean is None:
+            raise ValueError("自升级状态文件形状不对")
         # 不能比 updated_at：秒级精度下同秒两次保存时间戳相同，
         # 陈旧快照会被误判为最新。直接比计数与历史内容。
-        history = data.get("history")
-        disk_history = list(history) if isinstance(history, list) else None
-        disk_failures = int(data.get(
-            "consecutive_failures", snap.consecutive_failures))
-        disk_max = int(data.get(
-            "max_consecutive_failures", snap.max_consecutive_failures))
-        if (disk_failures == snap.consecutive_failures
-                and disk_max == snap.max_consecutive_failures
-                and disk_history == snap.history):
+        if (clean["consecutive_failures"] == snap.consecutive_failures
+                and clean["max_consecutive_failures"]
+                == snap.max_consecutive_failures
+                and clean["history"] == snap.history):
             return
-        snap.consecutive_failures = disk_failures
-        snap.max_consecutive_failures = disk_max
-        if disk_history is not None:
-            snap.history = disk_history
-        snap.updated_at = data.get("updated_at", snap.updated_at)
+        snap.consecutive_failures = clean["consecutive_failures"]
+        snap.max_consecutive_failures = clean["max_consecutive_failures"]
+        snap.history = clean["history"]
+        snap.updated_at = clean["updated_at"] or snap.updated_at
 
     def save(self, snap: StateSnapshot) -> None:
+        _clean_snap(snap)
         snap.updated_at = _now()
         # 原子替换（唯一临时名）：旧固定 .tmp 名并发保存互相踩。
         atomic_write_json(self.state_path, snap.to_dict())
@@ -172,20 +212,24 @@ class StateStore:
 
     def _enter_locked(self, snap, state, detail=""):
         self._refresh(snap)
+        clean_state = state_token_or_none(state)
+        if clean_state is None:
+            raise ValueError("未知状态")
+        clean_detail = state_detail_clean(detail)
         from src.dual_engine.selfupgrade_state import state_fact
 
-        verdict = _judge("enter", {
-            "state": state_fact(state),
-            "detail_present": bool(detail),
-        })
-        if not verdict["valid"]:
-            raise ValueError(f"未知状态 {state}")
-        snap.state = state
-        if verdict["set_last_error"]:
-            snap.last_error = detail
-        snap.history.append({"at": _now(), "event": "enter", "state": state, "detail": detail})
+        verdict = _verdict(_judge("enter", {
+            "state": state_fact(clean_state),
+            "detail_present": bool(clean_detail),
+        }))
+        if verdict.get("valid") is not True:
+            raise ValueError(f"未知状态 {clean_state}")
+        snap.state = clean_state
+        if verdict.get("set_last_error") is True:
+            snap.last_error = clean_detail
+        snap.history.append({"at": _now(), "event": "enter", "state": clean_state, "detail": clean_detail})
         self.save(snap)
-        self.journal({"event": "enter", "state": state, "detail": detail})
+        self.journal({"event": "enter", "state": clean_state, "detail": clean_detail})
         return snap
 
     def success(self, snap: StateSnapshot, detail: str = "") -> StateSnapshot:
@@ -194,13 +238,15 @@ class StateStore:
 
     def _success_locked(self, snap, detail=""):
         self._refresh(snap)
-        verdict = _judge("success", {})
-        snap.state = verdict["state"]
-        snap.consecutive_failures = _counter(verdict["consecutive_failures"])
-        snap.last_error = detail
-        snap.history.append({"at": _now(), "event": verdict["event"], "detail": detail})
+        clean_detail = state_detail_clean(detail)
+        verdict = _verdict(_judge("success", {}))
+        snap.state = _verdict_state(verdict)
+        snap.consecutive_failures = _counter(
+            verdict.get("consecutive_failures"))
+        snap.last_error = clean_detail
+        snap.history.append({"at": _now(), "event": _verdict_event(verdict), "detail": clean_detail})
         self.save(snap)
-        self.journal({"event": "success", "detail": detail})
+        self.journal({"event": "success", "detail": clean_detail})
         return snap
 
     def failure(self, snap: StateSnapshot, detail: str) -> StateSnapshot:
@@ -209,20 +255,22 @@ class StateStore:
 
     def _failure_locked(self, snap, detail):
         self._refresh(snap)
+        clean_detail = state_detail_clean(detail)
         from src.dual_engine.selfupgrade_state import numeric_fact
 
-        verdict = _judge("failure", {
+        verdict = _verdict(_judge("failure", {
             "consecutive_failures": numeric_fact(snap.consecutive_failures),
             "max_consecutive_failures": numeric_fact(
                 snap.max_consecutive_failures),
-        })
-        snap.consecutive_failures = _counter(verdict["consecutive_failures"])
-        snap.last_error = detail
-        snap.state = verdict["state"]
-        event = verdict["event"]
-        snap.history.append({"at": _now(), "event": event, "detail": detail})
+        }))
+        snap.consecutive_failures = _counter(
+            verdict.get("consecutive_failures"))
+        snap.last_error = clean_detail
+        snap.state = _verdict_state(verdict)
+        event = _verdict_event(verdict)
+        snap.history.append({"at": _now(), "event": event, "detail": clean_detail})
         self.save(snap)
-        self.journal({"event": event, "failures": snap.consecutive_failures, "detail": detail})
+        self.journal({"event": event, "failures": snap.consecutive_failures, "detail": clean_detail})
         return snap
 
     def unlock(self, snap: StateSnapshot, reason: str) -> StateSnapshot:
@@ -231,30 +279,40 @@ class StateStore:
 
     def _unlock_locked(self, snap, reason):
         self._refresh(snap)
-        verdict = _judge("unlock", {
-            "reason_present": bool(reason.strip()),
-        })
-        if not verdict["valid"]:
+        clean_reason = state_detail_clean(reason)
+        verdict = _verdict(_judge("unlock", {
+            "reason_present": bool(clean_reason),
+        }))
+        if verdict.get("valid") is not True or not clean_reason:
             raise ValueError("解锁必须写明理由")
-        snap.state = verdict["state"]
-        snap.consecutive_failures = _counter(verdict["consecutive_failures"])
+        snap.state = _verdict_state(verdict)
+        snap.consecutive_failures = _counter(
+            verdict.get("consecutive_failures"))
         snap.last_error = ""
-        snap.history.append({"at": _now(), "event": verdict["event"], "detail": reason})
+        snap.history.append({"at": _now(), "event": _verdict_event(verdict), "detail": clean_reason})
         self.save(snap)
-        self.journal({"event": "unlock", "reason": reason})
+        self.journal({"event": "unlock", "reason": clean_reason})
         return snap
 
     # ---------------------------------------------------------------- 已知可用版本
     def known_good(self) -> dict[str, Any] | None:
         if not self.known_good_path.is_file():
             return None
-        return json.loads(self.known_good_path.read_text(encoding="utf-8-sig"))
+        try:
+            data = json.loads(
+                self.known_good_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return None
+        return clean_known_good(data)
 
     def set_known_good(self, record: dict[str, Any]) -> None:
-        payload = dict(record)
+        payload = dict(record) if type(record) is dict else {}
         payload.setdefault("recorded_at", _now())
-        atomic_write_json(self.known_good_path, payload)
-        self.journal({"event": "known_good", **payload})
+        clean = clean_known_good(payload)
+        if clean is None:
+            raise ValueError("known-good 记录形状不对")
+        atomic_write_json(self.known_good_path, clean)
+        self.journal({"event": "known_good", **clean})
 
     # ---------------------------------------------------------------- 审计日志
     def journal(self, record: dict[str, Any]) -> None:
@@ -264,13 +322,26 @@ class StateStore:
                 f"{self.journal_path}.lock", description="自升级日志"):
             prev = ""
             if self.journal_path.is_file():
-                lines = [ln for ln in self.journal_path.read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
+                # Bounded tail read: a huge/tampered journal must
+                # not be loaded whole just to find the chain head.
+                with open(self.journal_path, "rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    size = handle.tell()
+                    handle.seek(max(0, size - 65536))
+                    tail = handle.read().decode(
+                        "utf-8-sig", errors="replace")
+                lines = [ln for ln in tail.splitlines() if ln.strip()]
                 if lines:
                     try:
-                        prev = json.loads(lines[-1]).get("line_sha256", "")
-                    except json.JSONDecodeError:
-                        prev = ""
-            body = dict(record)
+                        last = json.loads(lines[-1])
+                    except ValueError:
+                        last = None
+                    candidate = (last.get("line_sha256", "")
+                                 if type(last) is dict else "")
+                    if type(candidate) is str and re.fullmatch(
+                            r"[0-9a-f]{64}", candidate):
+                        prev = candidate
+            body = clean_journal_record(record)
             body.setdefault("at", _now())
             body["prev"] = prev
             body["line_sha256"] = sha256_bytes(
