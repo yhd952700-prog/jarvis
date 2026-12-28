@@ -272,14 +272,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=409,
                 detail={"code": "channel_not_ready", "message": "Telegram 渠道还没打开"},
             )
-        try:
-            update = await request.json()
-        except Exception as exc:  # noqa: BLE001 - Body 不是 JSON 时 400，不炸
+        # 严格解析（webhook-check-b）：重复键 last-wins 翻转消息、
+        # NaN/Infinity、非 dict 一律 400 中性文案，不回吐异常原文。
+        from src.common.callback_value import webhook_json_or_none
+
+        update = webhook_json_or_none(await request.body())
+        if update is None:
             raise HTTPException(
-                status_code=400, detail={"code": "bad_body", "message": str(exc)[:200]}
-            ) from exc
-        return await asyncio.to_thread(
-            _telegram_deliver, update if isinstance(update, dict) else {})
+                status_code=400,
+                detail={"code": "bad_body", "message": "推送内容不合法"},
+            )
+        return await asyncio.to_thread(_telegram_deliver, update)
 
     @router.post("/webhook/whatsapp")
     async def whatsapp_webhook(request: Request) -> Dict[str, Any]:
@@ -288,9 +291,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         注意：签名按 Twilio 收到的完整公网 URL 算；Jarvis 若在反向代理
         后面，要保证 Host 头就是 Twilio 配的那个公网地址，否则签名会对不上。
         """
+        # 表单形状判定（webhook-check-b）：重复字段静默取后者会让
+        # 签名面与归一化面看到不同消息，文件字段 str() 化是 repr
+        # 骑行；一律 400。签名头有界。
+        from src.common.callback_value import form_params_or_none
+
         form = await request.form()
-        params = {str(k): str(v) for k, v in form.multi_items()}
-        signature = str(request.headers.get("x-twilio-signature") or "")
+        params = form_params_or_none(list(form.multi_items()))
+        if params is None:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "bad_body", "message": "推送内容不合法"},
+            )
+        signature = request.headers.get("x-twilio-signature") or ""
+        if len(signature) > 512:
+            signature = ""
         refusal, result = await asyncio.to_thread(
             _whatsapp_sync, str(request.url), params, signature)
         if refusal == "bad_signature":

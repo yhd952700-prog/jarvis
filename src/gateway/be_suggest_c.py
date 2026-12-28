@@ -12,7 +12,6 @@ import hashlib
 import hmac
 import io
 import json
-import math
 import sqlite3
 import zipfile
 from datetime import datetime, timezone
@@ -24,8 +23,15 @@ from fastapi import APIRouter
 from src.common.attachment_value import (
     email_attachment_facts, judged_email_verdict)
 from src.common.callback_value import (
+    attempts_cap_or_default,
+    backoff_or_default,
     callback_id_or_empty,
+    delivery_counts_or_empty,
+    delivery_error_label,
+    delivery_id_or_none,
+    delivery_secret_or_none,
     is_delivered_status,
+    retry_after_or_none,
     webhook_payload_text_or_none,
     webhook_url_or_none,
 )
@@ -334,10 +340,15 @@ class WebhookDeliveryStore:
 
     @staticmethod
     def sign(secret: str, payload: bytes) -> str:
-        if not isinstance(secret, str) or not secret:
+        clean_secret = delivery_secret_or_none(secret)
+        if not clean_secret:
             raise ValueError("webhook secret 不合法")
+        if type(payload) is bytearray:
+            payload = bytes(payload)
+        if type(payload) is not bytes:
+            raise ValueError("webhook payload 不合法")
         return "sha256=" + hmac.new(
-            secret.encode(), payload, hashlib.sha256).hexdigest()
+            clean_secret.encode(), payload, hashlib.sha256).hexdigest()
 
     def enqueue(self, url: str, payload: Dict[str, Any], *,
                 space_id: str = "") -> int:
@@ -350,7 +361,8 @@ class WebhookDeliveryStore:
         payload_text = webhook_payload_text_or_none(payload)
         if payload_text is None:
             raise ValueError("webhook payload 必须是 dict 且 JSON 可序列化、≤256KiB")
-        if space_id and callback_id_or_empty(space_id) != space_id:
+        if type(space_id) is not str or (
+                space_id and callback_id_or_empty(space_id) != space_id):
             raise ValueError("webhook space_id 不合法")
         with self._db() as db:
             cur = db.execute(
@@ -365,47 +377,73 @@ class WebhookDeliveryStore:
                 sender: Optional[Callable[..., Any]] = None,
                 max_attempts: int = 3,
                 backoff_base_seconds: float = 0.5) -> Dict[str, Any]:
-        # Bounded backoff (retry sweep 2026-12-26): wait_none hammered
-        # a failing receiver with unbounded immediate retries and
-        # ignored Retry-After. Exponential wait, capped, honouring a
-        # finite Retry-After up to 60s.
+        # Bounded backoff (retry sweep 2026-12-26): exponential wait,
+        # capped, honouring a finite Retry-After up to 60s. 形状判定
+        # 归 callback_value（webhook-check-b）：id/secret/重试参数/
+        # 错误呈现全判定，垃圾不发送、不崩、不回吐原文。
         from tenacity import Retrying, stop_after_attempt
-        try:
-            attempts_cap = max(1, min(10, int(max_attempts)))
-        except (TypeError, ValueError, OverflowError):
-            attempts_cap = 3
-        try:
-            base = float(backoff_base_seconds)
-        except (TypeError, ValueError):
-            base = 0.5
-        if not math.isfinite(base):
-            base = 0.5
-        base = min(max(base, 0.0), 60.0)
+        clean_id = delivery_id_or_none(delivery_id)
+        if clean_id is None:
+            return {"ok": False, "status": "not_found"}
+        attempts_cap = attempts_cap_or_default(max_attempts)
+        base = backoff_or_default(backoff_base_seconds)
         with self._db() as db:
             row = db.execute(
-                "SELECT url,payload FROM webhook_deliveries WHERE id=?",
-                (delivery_id,)).fetchone()
+                "SELECT url,payload,status,attempts FROM webhook_deliveries"
+                " WHERE id=?", (clean_id,)).fetchone()
         if row is None:
             return {"ok": False, "status": "not_found"}
-        url, payload_text = row
+        url, payload_text, status, stored_attempts = row
+        # 只有 pending 可投递：已 delivered 再 deliver 重复发送、
+        # dead 直调绕过 replay 门，此前全照发。delivering 是并发
+        # claim 中，如实报不重复发。
+        if status == "delivered":
+            return {"ok": True, "status": "delivered",
+                    "attempts": stored_attempts
+                    if type(stored_attempts) is int else 0}
+        if status == "dead":
+            return {"ok": False, "status": "dead",
+                    "error": "only dead deliveries can be replayed"}
+        if status == "delivering":
+            return {"ok": False, "status": "delivering",
+                    "error": "delivery already in progress"}
+        if status != "pending":
+            self._mark(clean_id, "dead", 0, "stored delivery invalid")
+            return {"ok": False, "status": "dead", "attempts": 0,
+                    "error": "stored delivery invalid"}
         # 存量行复检：旧版落盘的回环/file URL、坏 payload、非字符串
         # secret 不发送、不崩，如实死信。
         clean_url = webhook_url_or_none(url)
         if clean_url is None or not isinstance(payload_text, str) \
                 or len(payload_text.encode("utf-8", "ignore")) > 256 * 1024:
-            self._mark(delivery_id, "dead", 0, "stored delivery invalid")
+            self._mark(clean_id, "dead", 0, "stored delivery invalid")
             return {"ok": False, "status": "dead", "attempts": 0,
                     "error": "stored delivery invalid"}
         url = clean_url
-        if secret and not isinstance(secret, str):
-            self._mark(delivery_id, "dead", 0, "webhook secret invalid")
+        clean_secret = delivery_secret_or_none(secret)
+        if clean_secret is None:
+            self._mark(clean_id, "dead", 0, "webhook secret invalid")
             return {"ok": False, "status": "dead", "attempts": 0,
                     "error": "webhook secret invalid"}
+        if sender is not None and not callable(sender):
+            self._mark(clean_id, "dead", 0, "webhook sender invalid")
+            return {"ok": False, "status": "dead", "attempts": 0,
+                    "error": "webhook sender invalid"}
+        # 原子 claim：pending→delivering 只有一个赢家，并发 deliver
+        # 第二个如实报 delivering，绝不双发。
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE webhook_deliveries SET status='delivering'"
+                " WHERE id=? AND status='pending'", (clean_id,))
+            claimed = cur.rowcount == 1
+        if not claimed:
+            return {"ok": False, "status": "delivering",
+                    "error": "delivery already in progress"}
         body = payload_text.encode()
         headers = {"Content-Type": "application/json",
-                   "X-Jarvis-Delivery": str(delivery_id)}
-        if secret:
-            headers["X-Jarvis-Signature"] = self.sign(secret, body)
+                   "X-Jarvis-Delivery": str(clean_id)}
+        if clean_secret:
+            headers["X-Jarvis-Signature"] = self.sign(clean_secret, body)
         send = sender or self._httpx_send
         attempts = 0
 
@@ -418,10 +456,10 @@ class WebhookDeliveryStore:
             exc = retry_state.outcome.exception() \
                 if retry_state.outcome else None
             delay = min(30.0, base * (2 ** (retry_state.attempt_number - 1)))
-            retry_after = getattr(exc, "retry_after", None)
-            if isinstance(retry_after, (int, float)) \
-                    and math.isfinite(retry_after) and retry_after > 0:
-                delay = max(delay, min(float(retry_after), 60.0))
+            retry_after = retry_after_or_none(
+                getattr(exc, "retry_after", None))
+            if retry_after is not None:
+                delay = max(delay, retry_after)
             return delay
 
         try:
@@ -432,23 +470,28 @@ class WebhookDeliveryStore:
                     response = send(url, content=body, headers=headers)
                     # 只有 2xx 算送达：302 不跟随（签名不外送）也
                     # 不冒充成功，bool/垃圾状态码同样失败重试。
-                    if not is_delivered_status(
-                            getattr(response, "status_code", None)):
-                        status = getattr(response, "status_code", None)
+                    status_code = getattr(response, "status_code", None)
+                    if not is_delivered_status(status_code):
                         retry_after = None
-                        hdrs = getattr(response, "headers", None) or {}
                         try:
+                            hdrs = getattr(response, "headers", None)
                             raw = hdrs.get("Retry-After") \
-                                or hdrs.get("retry-after")
-                            retry_after = float(raw) if raw else None
-                        except (TypeError, ValueError, AttributeError):
+                                or hdrs.get("retry-after") \
+                                if hdrs is not None else None
+                            retry_after = retry_after_or_none(raw)
+                        except Exception:  # noqa: BLE001 - evil headers
                             retry_after = None
-                        raise _Retryable(f"HTTP {status}", retry_after)
+                        raise _Retryable(
+                            delivery_error_label(status=status_code),
+                            retry_after)
         except Exception as exc:  # noqa: BLE001 - 死信如实记录
-            self._mark(delivery_id, "dead", attempts, str(exc)[:200])
+            # 错误只留标签：异常原文可能含签名头/令牌，绝不落盘回吐。
+            label = str(exc) if isinstance(exc, _Retryable) \
+                else delivery_error_label(exc)
+            self._mark(clean_id, "dead", attempts, label)
             return {"ok": False, "status": "dead", "attempts": attempts,
-                    "error": str(exc)[:200]}
-        self._mark(delivery_id, "delivered", attempts, "")
+                    "error": label}
+        self._mark(clean_id, "delivered", attempts, "")
         return {"ok": True, "status": "delivered", "attempts": attempts}
 
     @staticmethod
@@ -478,22 +521,35 @@ class WebhookDeliveryStore:
                 (status, attempts, error, delivery_id))
 
     def replay(self, delivery_id: int, **kwargs: Any) -> Dict[str, Any]:
-        """死信重放：只有 dead 可重放；已投递重放会重复发送，拒绝。"""
+        """死信重放：只有 dead（或崩溃遗留 delivering）可重放。
+
+        已投递重放会重复发送，拒绝；id 形状判定归 callback_value。
+        """
+        clean_id = delivery_id_or_none(delivery_id)
+        if clean_id is None:
+            return {"ok": False, "status": "not_found"}
         with self._db() as db:
             row = db.execute(
                 "SELECT status FROM webhook_deliveries WHERE id=?",
-                (delivery_id,)).fetchone()
+                (clean_id,)).fetchone()
             if row is None:
                 return {"ok": False, "status": "not_found"}
-            if row[0] != "dead":
-                return {"ok": False, "status": str(row[0]),
+            if row[0] not in ("dead", "delivering"):
+                status = row[0] if row[0] in (
+                    "pending", "delivered") else "dead"
+                return {"ok": False, "status": status,
                         "error": "only dead deliveries can be replayed"}
             db.execute(
-                "UPDATE webhook_deliveries SET status='pending' WHERE id=?",
-                (delivery_id,))
-        return self.deliver(delivery_id, **kwargs)
+                "UPDATE webhook_deliveries SET status='pending'"
+                " WHERE id=? AND status IN ('dead','delivering')",
+                (clean_id,))
+        return self.deliver(clean_id, **kwargs)
 
     def counts(self, *, space_id: Optional[str] = None) -> Dict[str, int]:
+        if space_id is not None and (
+                type(space_id) is not str
+                or (space_id and callback_id_or_empty(space_id) != space_id)):
+            raise ValueError("webhook space_id 不合法")
         sql = ("SELECT status,COUNT(*) FROM webhook_deliveries")
         args: tuple = ()
         if space_id is not None:
@@ -501,10 +557,7 @@ class WebhookDeliveryStore:
             args = (space_id,)
         with self._db() as db:
             rows = db.execute(sql + " GROUP BY status", args).fetchall()
-        out = {"pending": 0, "delivered": 0, "dead": 0}
-        for status, count in rows:
-            out[str(status)] = int(count)
-        return out
+        return delivery_counts_or_empty(rows)
 
 
 # ---------------------------------------------------------------- 邮件/日历
@@ -617,7 +670,7 @@ def browser_profile_dirs(base: Path, *, space_id: str,
 def status_counts(store: Optional[WebhookDeliveryStore] = None) -> Dict[str, Any]:
     """前端状态计数（只计数不摊路径/载荷）。"""
     counts = store.counts() if store is not None else {
-        "pending": 0, "delivered": 0, "dead": 0}
+        "pending": 0, "delivering": 0, "delivered": 0, "dead": 0}
     return {"webhook_deliveries": counts,
             "surfaces": ["bundle_verify", "plugin_devkit",
                          "webhook_delivery", "mail_calendar",

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import re
 from typing import Any, Dict, Optional
 
@@ -41,14 +42,23 @@ __all__ = [
     "MAX_WEBHOOK_PAYLOAD_BYTES",
     "MAX_WEBHOOK_URL",
     "approval_id_or_none",
+    "attempts_cap_or_default",
+    "backoff_or_default",
     "callback_id_or_empty",
     "callback_label_or_empty",
     "callback_text_or_none",
+    "delivery_counts_or_empty",
+    "delivery_error_label",
+    "delivery_id_or_none",
+    "delivery_secret_or_none",
     "dict_or_empty",
     "epoch_or_zero",
+    "form_params_or_none",
     "http_status_or_none",
     "is_delivered_status",
+    "retry_after_or_none",
     "telegram_secret_or_none",
+    "webhook_json_or_none",
     "webhook_payload_text_or_none",
     "webhook_url_or_none",
 ]
@@ -58,6 +68,12 @@ MAX_WEBHOOK_URL = 2048
 MAX_WEBHOOK_PAYLOAD_BYTES = 256 * 1024
 _MAX_ID = 128
 _MAX_LABEL = 128
+_MAX_DELIVERY_SECRET = 4096
+_MAX_WEBHOOK_BODY_BYTES = 1024 * 1024
+_MAX_FORM_FIELDS = 100
+_MAX_FORM_KEY = 128
+_MAX_FORM_VALUE = 10000
+_DELIVERY_STATUSES = ("pending", "delivering", "delivered", "dead")
 _TELEGRAM_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 _TOKEN_RE = re.compile(r"^\S{1,128}$")
 
@@ -215,8 +231,10 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
     if not isinstance(value, dict):
         return None
     try:
-        text = json.dumps(value, ensure_ascii=False)
-    except (TypeError, ValueError):
+        # allow_nan=False：NaN/Infinity 不是合法 JSON，接收方解析
+        # 必失败，不许冒充可投递 payload 落盘。
+        text = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
         return None
     if len(text.encode("utf-8")) > MAX_WEBHOOK_PAYLOAD_BYTES:
         return None
@@ -237,3 +255,142 @@ def http_status_or_none(value: Any) -> Optional[int]:
 def is_delivered_status(value: Any) -> bool:
     """只有 2xx 算投递成功；3xx 不跟随、不冒充已送达。"""
     return _verdict_number("delivered", _int_fact(value)) is not None
+
+
+# ── webhook-check-b 残留面（2026-12-27）────────────────────────────
+# 出站投递 id/secret/重试参数/错误呈现/计数与入站 body 严格解析
+# 此前各写一套或没判：deliver(True) 投递 id=1、已 delivered 再
+# deliver 重复发送、容器 id 崩 sqlite、空白 secret 照签名、sender
+# 异常原文（含签名）进 last_error、counts 篡改 status 键骑行前端、
+# Telegram body 重复键 last-wins 翻转消息、Twilio 表单重复字段
+# 静默取后者。判定全归本权威，调用方只执行。
+
+def delivery_id_or_none(value: Any) -> Optional[int]:
+    """投递 id：exact int 1..2^63-1；bool/str/float/容器读 None。"""
+    if type(value) is not int:
+        return None
+    return value if 1 <= value <= 2 ** 63 - 1 else None
+
+
+def delivery_secret_or_none(value: Any) -> Optional[str]:
+    """出站签名 secret：空串读空（无签名）；空白/控制/超长读 None。
+
+    空白 secret 与 Telegram 空白 Secret 同理是可猜密钥，绝不签名；
+    合法 secret 原样返回（首尾空格可能是密钥本体，不裁剪）。
+    """
+    if type(value) is not str:
+        return None
+    if value == "":
+        return ""
+    if not value.strip() or len(value) > _MAX_DELIVERY_SECRET:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value
+
+
+def attempts_cap_or_default(value: Any, default: int = 3) -> int:
+    """重试上限：exact int 封顶 1..10；bool/str/垃圾读默认。"""
+    if type(value) is not int:
+        return default
+    return max(1, min(10, value))
+
+
+def backoff_or_default(value: Any, default: float = 0.5) -> float:
+    """退避基数秒：exact 有限数字封顶 0..60；bool/str/垃圾读默认。"""
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return default
+    return min(max(float(value), 0.0), 60.0)
+
+
+def retry_after_or_none(value: Any) -> Optional[float]:
+    """Retry-After：数字或数字串，有限正数封顶 60；垃圾读 None。"""
+    if type(value) is str:
+        text = value.strip()
+        if not text or len(text) > 32:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return None
+    if value <= 0:
+        return None
+    return min(float(value), 60.0)
+
+
+def delivery_error_label(exc: Any = None, status: Any = None) -> str:
+    """投递错误呈现：只留异常类型名/判定后状态码，绝不回吐原文。
+
+    sender 异常原文可能含签名头/令牌 URL，evil status repr 同理；
+    last_error 与返回 error 只认本标签。
+    """
+    if status is not None:
+        judged = http_status_or_none(status)
+        return f"HTTP {judged}" if judged is not None else "HTTP invalid"
+    name = type(exc).__name__ if exc is not None else "Error"
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
+        name = "Error"
+    return f"send failed: {name}"
+
+
+def delivery_counts_or_empty(rows: Any) -> Dict[str, int]:
+    """计数行清洗：只认已知 status 与 exact 非负计数，余者丢弃。
+
+    存量篡改 status（如 secret 文本）绝不作键骑行到前端状态面。
+    """
+    out = {status: 0 for status in _DELIVERY_STATUSES}
+    if type(rows) not in (list, tuple):
+        return out
+    for row in rows[:64]:
+        if type(row) not in (list, tuple) or len(row) != 2:
+            continue
+        status, count = row
+        if status not in out or type(count) is not int or count < 0:
+            continue
+        out[status] = min(count, 10 ** 12)
+    return out
+
+
+def webhook_json_or_none(body: Any) -> Optional[Dict[str, Any]]:
+    """入站 webhook JSON body：exact bytes、≤1MiB、严格解析只认 dict。
+
+    重复键/NaN/Infinity 拒绝（委托 atomic_value 严格 JSON 权威），
+    不让 last-wins 翻转平台消息；网关 body 上限之外的第二道闸。
+    """
+    if type(body) is not bytes or len(body) > _MAX_WEBHOOK_BODY_BYTES:
+        return None
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    from src.common.atomic_value import strict_json_loads
+
+    ok, value = strict_json_loads(text)
+    if not ok or type(value) is not dict:
+        return None
+    return value
+
+
+def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
+    """入站表单参数：(str,str) 对、键不重复、字段/键/值全有界。
+
+    重复字段静默取后者会让签名面与归一化面看到不同消息；文件
+    字段（非 str）str() 化是 repr 骑行。一律拒绝，调用方 400。
+    """
+    if type(pairs) not in (list, tuple) or len(pairs) > _MAX_FORM_FIELDS:
+        return None
+    out: Dict[str, str] = {}
+    for pair in pairs:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
+            return None
+        key, value = pair
+        if type(key) is not str or type(value) is not str:
+            return None
+        if not key or len(key) > _MAX_FORM_KEY or len(value) > _MAX_FORM_VALUE:
+            return None
+        if key in out:
+            return None
+        out[key] = value
+    return out

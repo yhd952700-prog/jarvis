@@ -891,34 +891,47 @@ def build_router(
         x_routine_secret: Optional[str] = Header(default=None),
         payload: Optional[Dict[str, Any]] = Body(default=None),
     ) -> Dict[str, Any]:
-        """webhook 触发：不走人类登录，只认密钥。密钥错了 401 并记审计。"""
+        """webhook 触发：不走人类登录，只认密钥。密钥错了 401 并记审计。
+
+        payload 只作触发信号、不传入例程执行（webhook-check-b 如实
+        标注 payload_received/payload_forwarded，绝不假装已投递
+        内容）；404 不回吐未判定 routine_id，审计只认判定后 id。
+        """
         routine = _store().get_routine(routine_id)
         if routine is None:
             raise HTTPException(
                 status_code=404,
-                detail={"code": "routine_not_found", "message": f"例程不存在：{routine_id}"},
+                detail={"code": "routine_not_found", "message": "例程不存在"},
+            )
+        judged_id = routine.get("routine_id")
+        if type(judged_id) is not str or not judged_id:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "routine_not_found", "message": "例程不存在"},
             )
         secret = (x_routine_secret or "").strip()
-        if not secret or not _store().verify_webhook_secret(routine_id, secret):
+        if len(secret) > 512 or not secret or not _store().verify_webhook_secret(judged_id, secret):
             _audit(
                 "routine.webhook_denied",
                 principal_id="webhook",
                 outcome="deny",
-                details={"routine_id": routine_id},
-                correlation_id=routine_id,
+                details={"routine_id": judged_id},
+                correlation_id=judged_id,
             )
             raise HTTPException(
                 status_code=401,
                 detail={"code": "bad_webhook_secret", "message": "webhook 密钥不对"},
             )
-        if not routine.get("enabled"):
+        if routine.get("enabled") is not True:
             raise HTTPException(
                 status_code=409,
                 detail={"code": "routine_disabled", "message": "例程已停用，webhook 不触发"},
             )
+        payload_note = {"payload_received": payload is not None,
+                        "payload_forwarded": False}
         if _store().get_paused_all():
             record = _store().record_run(
-                routine_id=routine_id,
+                routine_id=judged_id,
                 trigger="webhook",
                 reason="webhook 调用（已跳过：全局暂停）",
                 status="skipped",
@@ -926,10 +939,10 @@ def build_router(
                 started_at=time.time(),
                 ended_at=time.time(),
             )
-            return {"run": record}
+            return {"run": record, **payload_note}
         record = RoutineRunner(_store()).run_once(
             routine, trigger="webhook", reason="webhook 调用"
         )
-        return {"run": record}
+        return {"run": record, **payload_note}
 
     return router
