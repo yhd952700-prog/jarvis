@@ -25,21 +25,48 @@ from src.common.atomic_write import atomic_write_text, exclusive_file_lock, read
 _HWM_WRITE_LOCK = threading.Lock()
 
 
+def _judged_counter(value: Any) -> Optional[int]:
+    """Exact bounded non-negative counter or None (volatility-check).
+
+    bool is an int subclass and huge ints pin the verdict
+    TRUNCATED forever; neither is a counter this process wrote.
+    Delegates the bound to health_value, the counter authority.
+    """
+    from src.common.health_value import judged_health_counter
+    judged = judged_health_counter(value)
+    return judged if judged is not None and judged >= 0 else None
+
+
 def load_hwm(path: Optional[str], logger: Any) -> int:
     """Load the monotonic ``entries_ever_written`` counter from disk.
 
     Fail-open: ANY error (missing file, unreadable, malformed, wrong
     type) returns 0. The HWM file holds ONLY a counter and must NEVER
     influence a trust decision, so it is safe to ignore bad content.
+    Duplicate keys take the monotonic max (volatility-check):
+    last-write-wins let a tampered file roll 999 back to 1.
     """
-    if not path:
+    if not path or type(path) is not str:
         return 0
     try:
-        data = json.loads(read_text_with_retry(path))
+        def _pairs(pairs: Any) -> dict:
+            merged: dict = {}
+            for key, value in pairs:
+                if key == "entries_ever_written" and key in merged:
+                    judged = [_judged_counter(merged[key]),
+                              _judged_counter(value)]
+                    good = [v for v in judged if v is not None]
+                    merged[key] = max(good) if good else value
+                else:
+                    merged[key] = value
+            return merged
+
+        data = json.loads(read_text_with_retry(path),
+                          object_pairs_hook=_pairs)
         if isinstance(data, dict):
-            val = data.get("entries_ever_written")
-            if isinstance(val, int) and val >= 0:
-                return val
+            judged = _judged_counter(data.get("entries_ever_written"))
+            if judged is not None:
+                return judged
         logger.warning(
             "HWM file %s has unexpected content; starting counter at 0",
             path,
@@ -48,7 +75,10 @@ def load_hwm(path: Optional[str], logger: Any) -> int:
     except FileNotFoundError:
         return 0
     except Exception as exc:  # noqa: BLE001 - fail-open on any HWM error
-        logger.warning("Failed to load HWM file %s: %s", path, exc)
+        try:
+            logger.warning("Failed to load HWM file %s: %s", path, exc)
+        except Exception:  # noqa: BLE001 - evil logger never crashes
+            pass
         return 0
 
 
@@ -58,9 +88,19 @@ def save_hwm(path: Optional[str], current: int, lock: Any, logger: Any) -> int:
     no-path / any failure). Fail-open: ANY error is logged and
     swallowed so a bad/locked file can NEVER break audit logging.
     """
-    if not path:
+    if not path or type(path) is not str:
         return current
-    with lock:
+    if _judged_counter(current) is None and not (
+            type(current) is int and current < 0):
+        # Garbage current (float/bool/str/huge) must never poison
+        # the file: a float written today reloads as 0 tomorrow,
+        # silently rolling the counter back (volatility-check).
+        return current
+    try:
+        lock.__enter__()
+    except Exception:  # noqa: BLE001 - evil/None lock, fail-open
+        return current
+    try:
         with _HWM_WRITE_LOCK:
             try:
                 with exclusive_file_lock(
@@ -78,8 +118,17 @@ def save_hwm(path: Optional[str], current: int, lock: Any, logger: Any) -> int:
                         pass
                     return value
             except Exception as exc:  # noqa: BLE001 - fail-open (telemetry)
-                logger.warning("Failed to save HWM file %s: %s", path, exc)
+                try:
+                    logger.warning(
+                        "Failed to save HWM file %s: %s", path, exc)
+                except Exception:  # noqa: BLE001 - evil logger
+                    pass
                 return current
+    finally:
+        try:
+            lock.__exit__(None, None, None)
+        except Exception:  # noqa: BLE001 - evil lock, fail-open
+            pass
 
 
 __all__ = ["load_hwm", "save_hwm"]

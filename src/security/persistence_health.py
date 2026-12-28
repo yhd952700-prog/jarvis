@@ -165,7 +165,12 @@ def resolve_persistence_health(
         return PersistenceHealth.DESTROYED if hwm > 0 else PersistenceHealth.IDLE
 
     epoch_written = hwm - baseline
-    if epoch_written - dropped - held > 0:
+    # Both directions of a broken identity are unexplained
+    # (volatility-check): missing entries (gap > 0) and
+    # over-accounted entries (gap < 0 -- more buffered/evicted
+    # than written this epoch: fabricated buffer or a rolled-back
+    # counter) must never read as a healthy EXPECTED_EVICTION.
+    if epoch_written - dropped - held != 0:
         return PersistenceHealth.TRUNCATED
     return PersistenceHealth.EXPECTED_EVICTION
 
@@ -192,7 +197,10 @@ def unaccounted_loss(
     baseline = min(max(judged[3], 0), hwm)
     # Negative components clamp like the verdict (health-check-b):
     # unclamped they inflated the reported loss past the identity.
-    return max((hwm - baseline) - max(judged[1], 0) - max(judged[2], 0), 0)
+    # Magnitude either direction (volatility-check): an
+    # over-accounted chain reports its excess, not a healthy 0
+    # beside a TRUNCATED verdict.
+    return abs((hwm - baseline) - max(judged[1], 0) - max(judged[2], 0))
 
 
 class PersistenceHealthMixin:
@@ -219,10 +227,12 @@ class PersistenceHealthMixin:
         try:
             with self._lock:
                 buffer = getattr(self, self._persistence_buffer_attr, None)
-                # A str/dict/int buffer is tampered shape, not entries:
-                # len() on it faked a held count (health-check-b).
-                if isinstance(buffer, (str, bytes, dict)) \
-                        or not hasattr(buffer, "__len__"):
+                # Only a real ring buffer counts as held
+                # (volatility-check): str/dict/set/range and evil
+                # list subclasses faked a held count via __len__
+                # (health-check-b covered str/dict/int only).
+                import collections
+                if type(buffer) not in (collections.deque, list, tuple):
                     return PersistenceHealth.TRUNCATED
                 held = len(buffer)
                 return resolve_persistence_health(

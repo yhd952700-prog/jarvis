@@ -29,6 +29,7 @@ from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
     PersistenceHealthMixin,
+    resolve_persistence_health,
     unaccounted_loss,
 )
 import collections
@@ -425,11 +426,16 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
     # ------------------------------------------------------------------
     def stats(self) -> Dict[str, Any]:
         """Telemetry snapshot (NOT audit evidence) including persistence health."""
-        health = self.persistence_health()
+        # One snapshot under one lock (volatility-check): health
+        # computed before the numbers could contradict them.
         with self._lock:
             buffered = len(self._events)
             hwm = self._entries_ever_written
             dropped = self._dropped_count
+            health = resolve_persistence_health(
+                hwm, dropped, buffered,
+                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
+            )
         return {
             "persistence_health": health.value,
             "buffered_entries": buffered,
