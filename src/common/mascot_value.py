@@ -684,6 +684,25 @@ _VERDICT_KEYS = frozenset({
     "state", "badge", "animation_class", "reduced_motion_class",
     "static_badge", "activity_badge", "detail_keys"})
 
+# Badge icon/tone and animation classes are single CSS-class
+# tokens the core emits (dot/neutral, mascot-anim-idle);
+# multiword spellings injected extra classes when concatenated
+# and upper/fullwidth/punct/emoji spellings were shadow badges
+# beside the canonical one (badge-check).
+_BADGE_TOKEN = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
+_ANIMATION_TOKEN = re.compile(
+    r"mascot-anim-[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
+_STATE_TOKEN = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")
+
+
+def _badge_token_or_none(value: Any, pattern: re.Pattern,
+                         cap: int) -> str | None:
+    if type(value) is not str or len(value) > cap \
+            or not pattern.match(value) \
+            or mascot_id_or_none(value, cap=cap) is None:
+        return None
+    return value
+
 
 def presentation_verdict_or_none(
         value: Any, state: str,
@@ -696,6 +715,8 @@ def presentation_verdict_or_none(
     # in set membership / lookup and could forge fields.
     if (type(value) is not dict
             or any(type(key) is not str for key in value)
+            or type(state) is not str or len(state) > 64
+            or not _STATE_TOKEN.match(state)
             or mascot_id_or_none(state, cap=64) is None
             or type(collaborating) is not bool
             or not set(value) <= _VERDICT_KEYS
@@ -707,16 +728,16 @@ def presentation_verdict_or_none(
             or any(type(key) is not str for key in badge) \
             or set(badge) != {"icon", "tone"}:
         return None
-    icon = mascot_id_or_none(badge.get("icon"), cap=64)
-    tone = mascot_id_or_none(badge.get("tone"), cap=64)
-    animation = mascot_id_or_none(value.get("animation_class"), cap=128)
+    icon = _badge_token_or_none(badge.get("icon"), _BADGE_TOKEN, 64)
+    tone = _badge_token_or_none(badge.get("tone"), _BADGE_TOKEN, 64)
+    animation = _badge_token_or_none(
+        value.get("animation_class"), _ANIMATION_TOKEN, 128)
     reduced = mascot_id_or_none(value.get("reduced_motion_class"), cap=128)
     static = value.get("static_badge")
     if (icon is None or tone is None or animation is None
             or reduced is None or type(static) is not str
             or not static.strip() or static != static.strip()
             or len(static) > 64
-            or not animation.startswith("mascot-anim-")
             or reduced != "mascot-static"
             or _has_control(static) or not _has_substance(static)
             or any(ch in _FILLERS for ch in static)
@@ -732,6 +753,7 @@ def presentation_verdict_or_none(
     # contract): a tampered verdict never surfaces a waiting
     # prompt / blocked reason on an idle mascot.
     if (type(detail_keys) is not list
+            or any(type(key) is not str for key in detail_keys)
             or detail_keys != _DETAIL_KEYS_BY_STATE.get(state, [])):
         return None
     activity = value.get("activity_badge")
@@ -762,8 +784,13 @@ def presentation_verdict_or_none(
                 return None
             cleaned[key] = text
         if (cleaned["activity"] != "collaborating"
-                or not cleaned["animation_class"].startswith(
-                    "mascot-anim-")
+                or _badge_token_or_none(
+                    cleaned["icon"], _BADGE_TOKEN, 64) is None
+                or _badge_token_or_none(
+                    cleaned["tone"], _BADGE_TOKEN, 64) is None
+                or _badge_token_or_none(
+                    cleaned["animation_class"],
+                    _ANIMATION_TOKEN, 128) is None
                 or cleaned["reduced_motion_class"] != "mascot-static"
                 or cleaned["label_zh"] != cleaned["label_zh"].strip()
                 or _homoglyph_shadow(cleaned["label_zh"])
