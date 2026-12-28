@@ -19,6 +19,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -26,8 +27,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Sequence
 
+from src.common.atomic_value import strict_json_loads
 from src.common.atomic_write import atomic_write_bytes
-from src.common.backup_value import judged_backup_path
+from src.common.backup_value import judged_backup_path, judged_backup_sources
 from src.common.snapshot_value import (
     clean_export_meta, judged_entry_kind, judged_relpath_text,
     judged_sha256,
@@ -143,6 +145,103 @@ _PROTECTED_BACKUP_NAMES = frozenset(
     }
 )
 
+_MANIFEST_MAX_BYTES = 16 * 1024 * 1024
+_ENTRIES_MAX = 100000
+
+
+def _read_manifest(path, errcls, label):
+    """清单只认有界严格 JSON 对象：重复键/NaN/非 dict/超限一律拒绝，
+    绝不让篡改清单翻转 secrets_excluded 等安全字段。"""
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise errcls(f"{label}清单缺失，拒绝使用")
+        if path.stat().st_size > _MANIFEST_MAX_BYTES:
+            raise errcls(f"{label}清单过大，拒绝使用")
+        text = path.read_text(encoding="utf-8")
+    except errcls:
+        raise
+    except (OSError, UnicodeDecodeError):
+        raise errcls(f"{label}清单无法读取") from None
+    ok, payload = strict_json_loads(text)
+    if not ok or not isinstance(payload, dict):
+        raise errcls(f"{label}清单非法，拒绝使用")
+    return payload
+
+
+def _judged_entries(manifest, errcls):
+    """条目全判定：kind/relpath/sha256 真形状、去重、封顶；空哈希
+    绝不算核验通过（未核验文件不恢复/不导出）。"""
+    entries = manifest.get("entries", [])
+    if not isinstance(entries, (list, tuple)) or len(entries) > _ENTRIES_MAX:
+        raise errcls("数据备份条目非法，拒绝使用")
+    out, seen = [], set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise errcls("数据备份条目非法，拒绝使用")
+        kind = judged_entry_kind(entry.get("kind"))
+        rel_text = judged_relpath_text(entry.get("relpath"))
+        sha = judged_sha256(entry.get("sha256"))
+        if kind is None or rel_text is None or sha is None:
+            raise errcls("数据备份条目非法，拒绝使用")
+        try:
+            rel = safe_relpath(rel_text)
+        except PackageValidationError:
+            raise errcls("数据备份条目路径非法，拒绝使用") from None
+        if (kind, rel) in seen:
+            raise errcls("数据备份条目重复，拒绝使用")
+        seen.add((kind, rel))
+        out.append({"kind": kind, "relpath": rel, "sha256": sha,
+                    "sqlite": judged_flag(entry.get("sqlite"))})
+    return out
+
+
+def _judged_roots(value, errcls):
+    """install roots：裸串是一个根（绝不逐字拆成单字母目录），
+    表须全为真文本相对路径，去重封顶。"""
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise errcls("代码备份根目录非法，拒绝使用")
+    if not items or len(items) > 256:
+        raise errcls("代码备份根目录非法，拒绝使用")
+    out = []
+    for item in items:
+        text = judged_relpath_text(item)
+        if text is None:
+            raise errcls("代码备份根目录非法，拒绝使用")
+        try:
+            rel = safe_relpath(text)
+        except PackageValidationError:
+            raise errcls("代码备份根目录非法，拒绝使用") from None
+        if rel not in out:
+            out.append(rel)
+    return out
+
+
+def _judged_dir(value, errcls, label):
+    path = judged_backup_path(value)
+    if path is None:
+        raise errcls(f"{label}路径非法，拒绝使用")
+    return path
+
+
+def _entry_source(backup_dir, entry, errcls):
+    """条目源文件须是备份 kind 目录内的普通文件：符号链接/父目录
+    链接逃逸一律拒绝，绝不把目录外文件恢复进数据目录。"""
+    source = backup_dir / entry["kind"] / entry["relpath"]
+    if source.is_symlink() or not source.is_file():
+        raise errcls(f"数据备份缺少文件：{entry['relpath']}")
+    try:
+        source.resolve().relative_to((backup_dir / entry["kind"]).resolve())
+    except ValueError:
+        raise errcls(
+            f"数据备份文件不在备份目录内：{entry['relpath']}") from None
+    if _sha256(source) != entry["sha256"]:
+        raise errcls(f"数据备份文件 SHA256 与记录不符：{entry['relpath']}")
+    return source
+
 
 def _is_runtime_state_path(relpath: str) -> bool:
     """该相对路径是否属于运行期状态（不能、也不该进升级备份）。"""
@@ -185,13 +284,16 @@ def _is_secret_state_path(relpath: str) -> bool:
 
 def _declares_secrets_excluded(backup_dir: Path) -> bool:
     """备份清单是否声明「按不含密钥口径生成」。读不到按未声明处理。"""
+    path = Path(backup_dir) / "data-backup.json"
     try:
-        payload = json.loads(
-            (Path(backup_dir) / "data-backup.json").read_text(encoding="utf-8")
-        )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    return isinstance(payload, dict) and payload.get("secrets_excluded") is True
+        if path.is_symlink() or path.stat().st_size > _MANIFEST_MAX_BYTES:
+            return True
+        ok, payload = strict_json_loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return True
+    if not ok or not isinstance(payload, dict):
+        return True
+    return payload.get("secrets_excluded") is True
 
 
 def _allow_new_master_key() -> bool:
@@ -261,7 +363,7 @@ def verify_backup(backup_dir: Path) -> None:
     ``code.zip`` would leave the user half-old/half-new. This check runs first,
     so a damaged backup is refused with the current installation untouched.
     """
-    backup_dir = Path(backup_dir)
+    backup_dir = _judged_dir(backup_dir, BackupCorrupt, "备份")
     # 校验即安全门禁：备份目录里只要出现受保护文件，就不允许把它当作可用的
     # 备份（无论是回滚还是导出）。这是“打包后逐项断言”的另一半——创建端已经
     # 拒绝写入，这里再对既有目录做一次物理复查。
@@ -284,44 +386,23 @@ def verify_backup(backup_dir: Path) -> None:
             ", ".join(tolerated),
         )
     code_zip = backup_dir / "code.zip"
-    code_manifest_path = backup_dir / "code-backup.json"
-    if not code_zip.is_file() or not code_manifest_path.is_file():
-        raise BackupNotFound(
-            "备份中缺少旧版本代码包（code.zip 或 code-backup.json 不存在）"
-        )
-    try:
-        code_manifest = json.loads(code_manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BackupCorrupt(f"代码备份清单无法读取：{exc}") from exc
+    if code_zip.is_symlink() or not code_zip.is_file():
+        raise BackupNotFound("备份中缺少旧版本代码包（code.zip 不存在）")
+    code_manifest = _read_manifest(
+        backup_dir / "code-backup.json", BackupCorrupt, "代码备份")
     if code_manifest.get("schema") not in _ACCEPTED_CODE_BACKUP_SCHEMAS:
         raise BackupCorrupt("代码备份清单 schema 不匹配")
-    expected = str(code_manifest.get("sha256", "")).lower()
-    actual = _sha256(code_zip)
-    if expected and actual != expected:
-        raise BackupCorrupt(
-            f"代码备份包 SHA256 与记录不符（记录 {expected[:16]}…，实际 {actual[:16]}…）"
-        )
-
-    data_manifest_path = backup_dir / "data-backup.json"
-    if not data_manifest_path.is_file():
-        raise BackupNotFound("备份中缺少数据快照清单（data-backup.json 不存在）")
-    try:
-        data_manifest = json.loads(data_manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BackupCorrupt(f"数据备份清单无法读取：{exc}") from exc
+    expected = judged_sha256(code_manifest.get("sha256"))
+    if expected is None or _sha256(code_zip) != expected:
+        raise BackupCorrupt("代码备份包 SHA256 与记录不符")
+    if "roots" in code_manifest:
+        _judged_roots(code_manifest.get("roots"), BackupCorrupt)
+    data_manifest = _read_manifest(
+        backup_dir / "data-backup.json", BackupCorrupt, "数据备份")
     if data_manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise BackupCorrupt("数据备份清单 schema 不匹配")
-    for entry in data_manifest.get("entries", []):
-        kind = str(entry.get("kind") or "")
-        if kind not in ("data", "extra"):
-            raise BackupCorrupt(f"数据备份条目类型非法：{kind!r}")
-        rel = safe_relpath(str(entry.get("relpath") or ""))
-        source = backup_dir / kind / rel
-        if not source.is_file():
-            raise BackupNotFound(f"数据备份缺少文件：{rel}")
-        expected = str(entry.get("sha256", "")).lower()
-        if expected and _sha256(source) != expected:
-            raise BackupCorrupt(f"数据备份文件 SHA256 与记录不符：{rel}")
+    for entry in _judged_entries(data_manifest, BackupCorrupt):
+        _entry_source(backup_dir, entry, BackupCorrupt)
 
 
 def _backup_one(source: Path, target: Path, *, sqlite: bool) -> int:
@@ -366,6 +447,18 @@ def backup_data(
     exclude_dirs: Sequence[Path] = (),
 ) -> DataBackup:
     """Back up ``data_dir`` and extra state files into ``dest_dir``."""
+    app_root = _judged_dir(app_root, RollbackError, "应用")
+    data_dir = _judged_dir(data_dir, RollbackError, "数据")
+    dest_dir = _judged_dir(dest_dir, RollbackError, "备份目标")
+    if not data_dir.is_dir():
+        raise RollbackError("数据目录不存在，拒绝备份")
+    extra_judged = judged_backup_sources(extra_files) \
+        if extra_files not in ([], ()) else []
+    exclude_judged = judged_backup_sources(exclude_dirs) \
+        if exclude_dirs not in ([], ()) else []
+    if extra_judged is None or exclude_judged is None:
+        raise RollbackError("备份来源路径非法，拒绝备份")
+    extra_files, exclude_dirs = extra_judged, exclude_judged
     dest_dir.mkdir(parents=True, exist_ok=True)
     data_out = dest_dir / "data"
     extra_out = dest_dir / "extra"
@@ -378,7 +471,7 @@ def backup_data(
     # ``<data>/upgrade-backups``。两种形态遍历数据目录时都必须跳过它们：备份
     # 目录会把“正在写入的备份”当成用户数据再备份一遍；状态目录的操作锁正被
     # 当前进程独占打开，读取会报 Permission denied，而它本身也不是用户数据。
-    skipped = [dest_dir.resolve()] + [Path(item).resolve() for item in exclude_dirs]
+    skipped = [dest_dir.resolve()] + [item.resolve() for item in exclude_dirs]
     excluded_protected = 0
     excluded_runtime = 0
 
@@ -413,7 +506,6 @@ def backup_data(
         )
 
     for source in extra_files:
-        source = Path(source)
         if not source.is_file():
             continue
         try:
@@ -496,13 +588,9 @@ def export_data_snapshot(
         raise SnapshotError("数据快照路径非法，拒绝导出")
     backup_dir = judged_backup
     dest = judged_dest
-    manifest_path = backup_dir / "data-backup.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SnapshotError(f"数据快照清单无法读取：{exc}") from exc
-    if not isinstance(manifest, dict) or \
-            manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
+    manifest = _read_manifest(
+        backup_dir / "data-backup.json", SnapshotError, "数据快照")
+    if manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise SnapshotError("数据快照清单 schema 不匹配")
     entries = manifest.get("entries", [])
     if not isinstance(entries, (list, tuple)):
@@ -660,19 +748,19 @@ def assert_restore_preconditions(data_dir: Path, backup_dir: Path) -> None:
     也会再调一次，保证直接调用者同样受保护。清单缺失/不可读时不在这里报错，
     由 ``verify_backup`` / ``restore_data`` 的既有检查负责。
     """
-    try:
-        manifest = json.loads(
-            (Path(backup_dir) / "data-backup.json").read_text(encoding="utf-8")
-        )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    data_dir = _judged_dir(data_dir, RollbackError, "数据")
+    backup_dir = _judged_dir(backup_dir, RollbackError, "备份")
+    manifest_path = backup_dir / "data-backup.json"
+    if not manifest_path.is_file() and not manifest_path.is_symlink():
         return
-    if not isinstance(manifest, dict):
-        return
+    # 清单在场却严格解析失败（重复键翻转安全字段等）：fail-closed，
+    # 绝不按未声明处理放行跨机恢复。
+    manifest = _read_manifest(manifest_path, RollbackError, "数据备份")
     if manifest.get("secrets_excluded") is not True:
         return
     if manifest.get("master_key_present") is not True:
         return
-    master_key_path = Path(data_dir) / "master.key"
+    master_key_path = data_dir / "master.key"
     if master_key_path.is_file() or _allow_new_master_key():
         return
     raise RollbackError(
@@ -693,40 +781,38 @@ def restore_data(app_root: Path, data_dir: Path, backup_dir: Path) -> int:
     place; this avoids deleting user data while still restoring every captured
     database/state file to its pre-upgrade bytes.
     """
-    manifest_path = backup_dir / "data-backup.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RollbackError(f"数据备份清单无法读取：{exc}") from exc
+    app_root = _judged_dir(app_root, RollbackError, "应用")
+    data_dir = _judged_dir(data_dir, RollbackError, "数据")
+    backup_dir = _judged_dir(backup_dir, RollbackError, "备份")
+    manifest = _read_manifest(
+        backup_dir / "data-backup.json", RollbackError, "数据备份")
     if manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise RollbackError("数据备份清单 schema 不匹配")
     # 跨机恢复预检：复制任何文件之前先判定，避免「旧密文 + 新密钥」。
     assert_restore_preconditions(data_dir, backup_dir)
+    entries = _judged_entries(manifest, RollbackError)
+    # 先全量校验（源文件/链接逃逸/哈希）再写任何文件：坏条目在后
+    # 绝不留下恢复一半的数据目录。
+    planned = []
+    for entry in entries:
+        if is_protected_state_file(entry["relpath"]):
+            planned.append((entry, None))
+        else:
+            planned.append((entry, _entry_source(backup_dir, entry,
+                                                 RollbackError)))
     restored = 0
     skipped_protected = 0
     sqlite_targets: List[Path] = []
-    for entry in manifest.get("entries", []):
-        kind = entry.get("kind")
-        rel = safe_relpath(str(entry.get("relpath", "")))
-        if is_protected_state_file(rel):
+    for entry, source in planned:
+        kind = entry["kind"]
+        rel = entry["relpath"]
+        if source is None:
             # 本机机密（master.key / admin.token / 凭据 / 模型密钥）永不从备份
             # 写回：同机恢复时磁盘上那份才是对的；旧备份里带着的副本也一并跳过。
             skipped_protected += 1
             continue
-        sqlite = bool(entry.get("sqlite"))
-        if kind == "data":
-            source = backup_dir / "data" / rel
-            target = data_dir / rel
-        elif kind == "extra":
-            source = backup_dir / "extra" / rel
-            target = app_root / rel
-        else:
-            raise RollbackError(f"未知的数据备份条目类型：{kind!r}")
-        if not source.is_file():
-            raise RollbackError(f"数据备份缺少文件：{source}")
-        expected = str(entry.get("sha256", "")).lower()
-        if expected and _sha256(source) != expected:
-            raise RollbackError(f"数据备份文件哈希不符：{source}")
+        sqlite = entry["sqlite"]
+        target = (data_dir if kind == "data" else app_root) / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         if sqlite:
             try:
@@ -784,38 +870,55 @@ def _iter_code_files(root: Path):
         yield candidate
 
 
-def backup_code(app_root: Path, roots: Sequence[str], dest_dir: Path) -> CodeBackup:
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = dest_dir / "code.zip"
-    file_count = 0
-    seen: set[str] = set()
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+def _write_code_zip(app_root, roots, zip_path, seen):
+    with zipfile.ZipFile(zip_path, "w",
+                         compression=zipfile.ZIP_DEFLATED) as archive:
         for root_name in roots:
-            safe_relpath(root_name)
             root = app_root / root_name
-            if not root.exists():
+            if root.is_symlink() or not root.exists():
                 continue
             if root.is_file():
                 arc = safe_relpath(root_name)
                 if arc not in seen:
                     archive.write(root, arc)
                     seen.add(arc)
-                    file_count += 1
                 continue
             for candidate in _iter_code_files(root):
-                arc = safe_relpath(candidate.relative_to(app_root).as_posix())
+                arc = safe_relpath(
+                    candidate.relative_to(app_root).as_posix())
                 if arc in seen:
                     continue
                 archive.write(candidate, arc)
                 seen.add(arc)
-                file_count += 1
-    if file_count == 0:
-        raise RollbackError("代码备份为空：配置的 install roots 不存在")
-    with zipfile.ZipFile(zip_path, "r") as check:
-        bad = check.testzip()
-        if bad:
-            raise RollbackError(f"代码备份 ZIP 校验失败：{bad}")
 
+
+def backup_code(app_root: Path, roots: Sequence[str], dest_dir: Path) -> CodeBackup:
+    app_root = _judged_dir(app_root, RollbackError, "应用")
+    dest_dir = _judged_dir(dest_dir, RollbackError, "备份目标")
+    roots = _judged_roots(roots, RollbackError)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = dest_dir / "code.zip"
+    file_count = 0
+    seen: set[str] = set()
+    # 先写不可预测临时文件再原子替换：预置 code.zip 符号链接绝不
+    # 跟随覆写备份目录外文件，失败也不留半成品冒充代码包。
+    fd, tmp_name = tempfile.mkstemp(
+        dir=dest_dir, prefix=".code-", suffix=".zip")
+    os.close(fd)
+    tmp_zip = Path(tmp_name)
+    try:
+        _write_code_zip(app_root, roots, tmp_zip, seen)
+        file_count = len(seen)
+        if file_count == 0:
+            raise RollbackError("代码备份为空：配置的 install roots 不存在")
+        with zipfile.ZipFile(tmp_zip, "r") as check:
+            bad = check.testzip()
+            if bad:
+                raise RollbackError(f"代码备份 ZIP 校验失败：{bad}")
+        os.replace(tmp_zip, zip_path)
+    except BaseException:
+        tmp_zip.unlink(missing_ok=True)
+        raise
     manifest = {
         "schema": _CODE_BACKUP_SCHEMA,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -858,18 +961,21 @@ def restore_code(
     新根，回滚时整根移入回收区，不留新根与旧版混跑；原地恢复时
     其点文件/缓存不享受通用豁免（豁免只保护 config/.env 类用户件）。
     """
-    manifest_path = backup_dir / "code-backup.json"
+    app_root = _judged_dir(app_root, RollbackError, "应用")
+    backup_dir = _judged_dir(backup_dir, RollbackError, "备份")
+    trash_root = _judged_dir(trash_root, RollbackError, "回收区")
     zip_path = backup_dir / "code.zip"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RollbackError(f"代码备份清单无法读取：{exc}") from exc
+    manifest = _read_manifest(
+        backup_dir / "code-backup.json", RollbackError, "代码备份")
     if manifest.get("schema") not in _ACCEPTED_CODE_BACKUP_SCHEMAS:
         raise RollbackError("代码备份清单 schema 不匹配")
-    if _sha256(zip_path) != str(manifest.get("sha256", "")).lower():
+    expected = judged_sha256(manifest.get("sha256"))
+    if zip_path.is_symlink() or not zip_path.is_file() \
+            or expected is None or _sha256(zip_path) != expected:
         raise RollbackError("代码备份 ZIP 哈希不符，拒绝回滚")
-    roots = [safe_relpath(str(item)) for item in manifest.get("roots", [])]
-    strict = [safe_relpath(str(item)) for item in strict_roots]
+    roots = _judged_roots(manifest.get("roots"), RollbackError)
+    strict = _judged_roots(strict_roots, RollbackError) \
+        if strict_roots not in ([], ()) else []
     # 备份清单外的 strict 根：旧版没有这根，当前树里的是升级带入的
     # 新根。只移走不解压（备份里没有它的旧版内容可恢复）。
     extra_roots = [root for root in strict if root not in roots]
