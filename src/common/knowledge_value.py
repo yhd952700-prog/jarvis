@@ -38,6 +38,10 @@ __all__ = [
     "knowledge_error_parts",
     "judged_roster",
     "judged_store_copy",
+    "judged_version_or_none",
+    "judged_max_chars",
+    "judged_visibility_or_private",
+    "clean_version_meta",
 ]
 _SENSITIVE = {
     "token",
@@ -320,3 +324,56 @@ def judged_store_copy(store: Any) -> dict:
     if not isinstance(store, dict):
         return {}
     return {k: v for k, v in store.items() if isinstance(k, str)}
+
+
+# knowledge-check-f: enterprise service residual shapes -- version
+# views leaked the on-disk file_path, garbage version/days/category
+# shapes crashed int()/.strip()/SQL binding, clear_expiry="false"
+# cleared expiry, tampered current_version/counts crashed readers,
+# tampered text fields rode raw. Judgement lives here only.
+
+
+def judged_version_or_none(value: Any) -> Optional[int]:
+    """Document version only as exact int in [1, 1_000_000];
+    bool/str/container/float/negative read None (neutral 404)."""
+    if type(value) is not int:
+        return None
+    return value if 1 <= value <= 1000000 else None
+
+
+def judged_max_chars(value: Any, default: int = 20000) -> int:
+    """Text cap only as exact int in [0, 2_000_000]; a negative
+    cap reads 0 (never a negative slice dropping the tail),
+    garbage reads the default."""
+    if type(value) is not int:
+        return default
+    return max(0, min(value, 2000000))
+
+
+def judged_visibility_or_private(value: Any, allowed: Any) -> str:
+    """Stored visibility only as a known exact text; tampered
+    rows read the narrowest level, never ride raw."""
+    text = judged_text_or_empty(value).lower()
+    return text if text in allowed else "private"
+
+
+def clean_version_meta(row: Any) -> dict:
+    """Version row projection: extracted_text and the on-disk
+    file_path never leave the service; counts/text judged."""
+    data = dict(row) if isinstance(row, dict) else {}
+    return {
+        "id": judged_identity_or_empty(data.get("id")),
+        "document_id": judged_identity_or_empty(data.get("document_id")),
+        "version": judged_version_or_none(data.get("version")) or 0,
+        "content_hash": judged_text_or_empty(data.get("content_hash")),
+        "chunk_count": judged_count_or_zero(data.get("chunk_count")),
+        "origin_filename": judged_text_or_empty(
+            data.get("origin_filename")),
+        "mime": judged_text_or_empty(data.get("mime")),
+        "size_bytes": judged_count_or_zero(
+            data.get("size_bytes"), cap=10 ** 15),
+        "text_source": judged_text_or_empty(data.get("text_source")),
+        "note": judged_text_or_empty(data.get("note")),
+        "created_by": judged_identity_or_empty(data.get("created_by")),
+        "created_at": judged_text_or_empty(data.get("created_at")) or None,
+    }

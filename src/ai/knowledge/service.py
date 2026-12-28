@@ -34,13 +34,15 @@ from src.common.fulltext_search import (
 )
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.iso_time import parse_iso_datetime
-from src.common.expiry_value import notice_days_or_default
+from src.common.expiry_value import days_window_or_none, notice_days_or_default
 from src.common.note_value import (
     MAX_KNOWLEDGE_NOTE_CHARS, note_or_none)
 from src.common.query_text import like_escape
 from src.common.knowledge_value import (
-    judged_db_flag, judged_owners, judged_scope_flag, judged_scope_text,
-    judged_text_or_empty)
+    clean_version_meta, judged_count_or_zero, judged_db_flag,
+    judged_identity_or_empty, judged_max_chars, judged_owners,
+    judged_scope_flag, judged_scope_text, judged_text_or_empty,
+    judged_version_or_none, judged_visibility_or_private)
 from src.common.search_value import (
     search_flag, search_identity_or_none, search_limit,
     search_min_score, search_offset, search_query_or_none)
@@ -235,7 +237,8 @@ def _stored_doc_key(viewer: Viewer, key: str) -> str:
     return f"{_SPACE_DOC_KEY_PREFIX}{digest}:{key}"
 
 
-def _display_doc_key(stored: str) -> str:
+def _display_doc_key(stored: Any) -> str:
+    stored = judged_text_or_empty(stored)
     if stored.startswith(_SPACE_DOC_KEY_PREFIX):
         _, _, rest = stored.partition(":")
         _, _, key = rest.partition(":")
@@ -335,11 +338,16 @@ def _descendant_ids(
     for item in categories.values():
         parent = item.get("parent_id") or ""
         children.setdefault(parent, []).append(item["id"])
+    # Tampered parent cycle must not hang the reader: visit once.
     result: List[str] = [root_id] if include_self else []
+    seen = {root_id}
     stack = [root_id]
     while stack:
         current = stack.pop()
         for child in children.get(current, []):
+            if child in seen:
+                continue
+            seen.add(child)
             result.append(child)
             stack.append(child)
     return result
@@ -408,8 +416,12 @@ def _require_category(
 def _rebuild_category_paths(connection: sqlite3.Connection, root_id: str) -> None:
     categories = _category_map(_category_rows(connection))
     stack: List[Tuple[str, str]] = [(root_id, f"/{root_id}")]
+    seen = set()
     while stack:
         category_id, path = stack.pop()
+        if category_id in seen:
+            continue
+        seen.add(category_id)
         connection.execute(
             "UPDATE kb_categories SET path = ? WHERE id = ?", (path, category_id)
         )
@@ -426,6 +438,9 @@ def create_category(
     visibility: str = "team",
     description: str = "",
 ) -> Dict[str, Any]:
+    if parent_id is not None and not isinstance(parent_id, str):
+        raise invalid("父分类标识格式不对")
+    parent_id = (parent_id or "").strip()
     clean_name = _clean_title(name, "")
     if len(clean_name) > 80:
         raise invalid("分类名过长（上限 80 字符）")
@@ -490,10 +505,13 @@ def update_category(
         params: List[Any] = []
         if name is not None:
             clean_name = _clean_title(name, category["name"])
+            # Sibling-name judgement is Space-isolated like create:
+            # another Space's same name neither blocks nor leaks.
             sibling = connection.execute(
                 "SELECT id FROM kb_categories WHERE COALESCE(parent_id, '') = ?"
-                " AND name = ? AND id <> ?",
-                (category.get("parent_id") or "", clean_name, category_id),
+                " AND name = ? AND id <> ? AND space_id = ?",
+                (category.get("parent_id") or "", clean_name, category_id,
+                 judged_text_or_empty(category.get("space_id"))),
             ).fetchone()
             if sibling is not None:
                 raise conflict("同一层级下已有同名分类")
@@ -504,6 +522,8 @@ def update_category(
             params.append(judged_text_or_empty(description))
         moved = False
         if parent_id is not None:
+            if not isinstance(parent_id, str):
+                raise invalid("父分类标识格式不对")
             target = parent_id.strip()
             if target and target != category_id:
                 _require_visible_category(connection, viewer, target)
@@ -533,9 +553,10 @@ def update_category(
         )
         if moved:
             _rebuild_category_paths(connection, category_id)
-        if new_visibility is not None and VISIBILITY_RANK[new_visibility] < VISIBILITY_RANK[
-            category["visibility"]
-        ]:
+        stored_rank = VISIBILITY_RANK[
+            judged_visibility_or_private(category.get("visibility"),
+                                         VISIBILITY_RANK)]
+        if new_visibility is not None and VISIBILITY_RANK[new_visibility] < stored_rank:
             # 只收窄：把比新可见性更宽的文档同步压到新级别。
             wider = [
                 name
@@ -617,15 +638,16 @@ def _category_view(
     row: Dict[str, Any], children: List[Dict[str, Any]], count: int = 0
 ) -> Dict[str, Any]:
     return {
-        "id": row["id"],
-        "name": row["name"],
-        "parent_id": row.get("parent_id"),
-        "visibility": row["visibility"],
-        "description": row.get("description") or "",
-        "created_by": row.get("created_by") or "",
-        "space_id": row.get("space_id") or "",
+        "id": judged_identity_or_empty(row.get("id")),
+        "name": judged_text_or_empty(row.get("name")),
+        "parent_id": judged_identity_or_empty(row.get("parent_id")) or None,
+        "visibility": judged_visibility_or_private(
+            row.get("visibility"), VISIBILITY_RANK),
+        "description": judged_text_or_empty(row.get("description")),
+        "created_by": judged_identity_or_empty(row.get("created_by")),
+        "space_id": judged_identity_or_empty(row.get("space_id")),
         "system": judged_db_flag(row.get("system")),
-        "document_count": int(count),
+        "document_count": judged_count_or_zero(count),
         "children": children,
     }
 
@@ -726,9 +748,9 @@ def _document_row(connection: sqlite3.Connection, document_id: str) -> Dict[str,
 
 
 def _version_meta(row: sqlite3.Row) -> Dict[str, Any]:
-    data = dict(row)
-    data.pop("extracted_text", None)
-    return data
+    # Projection judged in knowledge_value: extracted_text and the
+    # on-disk file_path never leave the service.
+    return clean_version_meta(dict(row))
 
 
 def _doc_summary(
@@ -744,33 +766,39 @@ def _doc_summary(
     category_id = document.get("category_id")
     breadcrumb = _breadcrumb(categories, category_id)
     summary = {
-        "id": document["id"],
-        "title": document["title"],
-        "doc_key": _display_doc_key(document["doc_key"]),
-        "owner_account_id": document["owner"],
-        "space_id": document.get("space_id") or "",
-        "project_id": document.get("project_id") or "",
-        "category_id": category_id,
+        "id": judged_identity_or_empty(document.get("id")),
+        "title": judged_text_or_empty(document.get("title")),
+        "doc_key": _display_doc_key(document.get("doc_key")),
+        "owner_account_id": judged_identity_or_empty(document.get("owner")),
+        "space_id": judged_identity_or_empty(document.get("space_id")),
+        "project_id": judged_identity_or_empty(document.get("project_id")),
+        "category_id": judged_identity_or_empty(category_id) or None,
         "category_name": breadcrumb[-1] if breadcrumb else "",
         "category_path": breadcrumb,
-        "source_type": document.get("source_type") or "",
-        "source_ref": document.get("source_ref") or "",
-        "origin_filename": document.get("origin_filename") or "",
-        "mime": document.get("mime") or "",
-        "visibility": document["visibility"],
+        "source_type": judged_text_or_empty(document.get("source_type")),
+        "source_ref": judged_text_or_empty(document.get("source_ref")),
+        "origin_filename": judged_text_or_empty(
+            document.get("origin_filename")),
+        "mime": judged_text_or_empty(document.get("mime")),
+        "visibility": judged_visibility_or_private(
+            document.get("visibility"), VISIBILITY_RANK),
         "tags": loads_tags(document.get("tags")),
-        "description": document.get("description") or "",
-        "current_version": int(document.get("current_version") or 0),
-        "chunk_count": int((version or {}).get("chunk_count") or 0),
-        "size_bytes": int((version or {}).get("size_bytes") or 0),
-        "text_source": (version or {}).get("text_source") or "",
-        "expires_at": document.get("expires_at"),
+        "description": judged_text_or_empty(document.get("description")),
+        "current_version": judged_version_or_none(
+            document.get("current_version")) or 0,
+        "chunk_count": judged_count_or_zero(
+            (version or {}).get("chunk_count")),
+        "size_bytes": judged_count_or_zero(
+            (version or {}).get("size_bytes"), cap=10 ** 15),
+        "text_source": judged_text_or_empty(
+            (version or {}).get("text_source")),
+        "expires_at": judged_text_or_empty(document.get("expires_at")) or None,
         "expiry_notice_days": notice_days_or_default(
             document.get("expiry_notice_days")),
         "expiry_state": state,
         "days_left": days,
-        "created_at": document.get("created_at"),
-        "updated_at": document.get("updated_at"),
+        "created_at": judged_text_or_empty(document.get("created_at")) or None,
+        "updated_at": judged_text_or_empty(document.get("updated_at")) or None,
     }
     if match:
         summary["match"] = match
@@ -782,7 +810,8 @@ def _current_version(
 ) -> Optional[Dict[str, Any]]:
     row = connection.execute(
         "SELECT * FROM kb_document_versions WHERE document_id = ? AND version = ?",
-        (document["id"], int(document.get("current_version") or 0)),
+        (document["id"],
+         judged_version_or_none(document.get("current_version")) or 0),
     ).fetchone()
     return _version_meta(row) if row is not None else None
 
@@ -1090,7 +1119,9 @@ def ingest_text(
     tags: Optional[Sequence[str]] = None,
     note: str = "",
 ) -> Dict[str, Any]:
-    body = (text or "").strip()
+    if not isinstance(text, str):
+        raise invalid("正文格式不对")
+    body = text.strip()
     if not body:
         raise invalid("正文不能为空")
     if len(body) > _MAX_TEXT_CHARS:
@@ -1204,26 +1235,37 @@ def _ingest_extracted_impl(
         ).fetchone()
         # 新版本默认继承旧可见性；分类更窄时取更窄者。显式放宽一律拒绝。
         if existing is not None:
-            default_visibility = existing["visibility"]
-            if category and VISIBILITY_RANK[category["visibility"]] < VISIBILITY_RANK[
-                default_visibility
-            ]:
-                default_visibility = category["visibility"]
+            default_visibility = judged_visibility_or_private(
+                existing["visibility"], VISIBILITY_RANK)
+            if category and VISIBILITY_RANK[
+                    judged_visibility_or_private(
+                        category["visibility"], VISIBILITY_RANK)] < \
+                    VISIBILITY_RANK[default_visibility]:
+                default_visibility = judged_visibility_or_private(
+                    category["visibility"], VISIBILITY_RANK)
         else:
-            default_visibility = category["visibility"] if category else "team"
+            default_visibility = judged_visibility_or_private(
+                category["visibility"], VISIBILITY_RANK) if category else "team"
         vis = _normalize_visibility(visibility, default_visibility)
-        if category and VISIBILITY_RANK[vis] > VISIBILITY_RANK[category["visibility"]]:
+        if category and VISIBILITY_RANK[vis] > VISIBILITY_RANK[
+                judged_visibility_or_private(
+                    category["visibility"], VISIBILITY_RANK)]:
             raise invalid("文档可见性不能宽于所属分类")
-        if existing is not None and VISIBILITY_RANK[vis] > VISIBILITY_RANK[existing["visibility"]]:
+        if existing is not None and VISIBILITY_RANK[vis] > VISIBILITY_RANK[
+                judged_visibility_or_private(
+                    existing["visibility"], VISIBILITY_RANK)]:
             raise invalid("新版本不能放宽文档可见性；如需放宽请新建文档")
         now = _now()
         if existing is not None:
             document = dict(existing)
-            if document["status"] == "active" and int(document["current_version"] or 0) > 0:
+            if document["status"] == "active" and (
+                    judged_version_or_none(
+                        document.get("current_version")) or 0) > 0:
                 current = connection.execute(
                     "SELECT content_hash FROM kb_document_versions"
                     " WHERE document_id = ? AND version = ?",
-                    (document["id"], int(document["current_version"])),
+                    (document["id"], judged_version_or_none(
+                        document.get("current_version"))),
                 ).fetchone()
                 if current is not None and current["content_hash"] == content_hash:
                     summary = _doc_summary(
@@ -1407,7 +1449,9 @@ def list_documents(
         ).fetchall()
         documents = [dict(row) for row in rows]
         if expiring_within_days is not None:
-            days = max(0, int(expiring_within_days))
+            days = days_window_or_none(expiring_within_days)
+            if days is None:
+                raise invalid("过期窗口天数格式不对")
             documents = [
                 item
                 for item in documents
@@ -1416,7 +1460,9 @@ def list_documents(
         if q.strip():
             documents.sort(key=lambda item: rank_map.get(item["id"], 0.0), reverse=True)
         else:
-            documents.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
+            documents.sort(
+                key=lambda item: judged_text_or_empty(item.get("updated_at")),
+                reverse=True)
         total = len(documents)
         page = documents[offset:offset + limit]
         versions: Dict[str, Dict[str, Any]] = {}
@@ -1685,8 +1731,8 @@ def search(
         hits = []
         for row in rows:
             state, days = expiry_state(
-                row["expires_at"], int(row["expiry_notice_days"] or 30)
-            )
+                row["expires_at"],
+                notice_days_or_default(row["expiry_notice_days"]))
             if row["chunk_id"] in tantivy_scores:
                 raw = tantivy_scores[row["chunk_id"]]
                 score = round(raw / (raw + 1.0), 4) if raw > 0 else 0.0
@@ -1707,7 +1753,7 @@ def search(
                     "excerpt": excerpt(row["text"], text),
                     "heading_path": row["heading_path"] or "",
                     "page": row["page"],
-                    "version": int(row["version"]),
+                    "version": judged_version_or_none(row["version"]) or 0,
                     "owner_account_id": row["owner"],
                     "space_id": row["space_id"] or "",
                     "category_id": row["category_id"],
@@ -1800,13 +1846,15 @@ def get_document(viewer: Viewer, document_id: str, *, include_text: bool = True)
         current = _current_version(connection, document)
         summary = _doc_summary(document, categories, current)
         summary["versions"] = versions
-        if include_text and current is not None:
+        if judged_scope_flag(include_text) and current is not None:
             row = connection.execute(
                 "SELECT extracted_text FROM kb_document_versions"
                 " WHERE document_id = ? AND version = ?",
-                (document_id, int(document["current_version"])),
+                (document_id,
+             judged_version_or_none(document.get("current_version")) or 0),
             ).fetchone()
-            text = row["extracted_text"] if row is not None else ""
+            text = row["extracted_text"] if row is not None and isinstance(
+                row["extracted_text"], str) else ""
             summary["text"] = text[:20_000]
             summary["text_truncated"] = len(text) > 20_000
         summary["can_write"] = viewer.can_write(document["owner"], document.get("space_id"))
@@ -1822,17 +1870,24 @@ def get_version(
             document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
+        judged = judged_version_or_none(version)
+        if judged is None:
+            raise not_found()
         row = connection.execute(
             "SELECT * FROM kb_document_versions WHERE document_id = ? AND version = ?",
-            (document_id, int(version)),
+            (document_id, judged),
         ).fetchone()
         if row is None:
             raise not_found()
-        data = dict(row)
-        text = data.pop("extracted_text", "")
-        data["text"] = text[:max_chars]
-        data["text_truncated"] = len(text) > max_chars
-        data["is_current"] = int(version) == int(document["current_version"])
+        raw = dict(row)
+        text = raw.get("extracted_text")
+        text = text if isinstance(text, str) else ""
+        cap = judged_max_chars(max_chars)
+        data = clean_version_meta(raw)
+        data["text"] = text[:cap]
+        data["text_truncated"] = len(text) > cap
+        data["is_current"] = judged == judged_version_or_none(
+            document.get("current_version"))
         return data
 
 
@@ -1845,21 +1900,26 @@ def diff_versions(
             document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
+        judged_from = judged_version_or_none(from_version)
+        judged_to = judged_version_or_none(to_version)
+        if judged_from is None or judged_to is None:
+            raise not_found()
         texts: Dict[int, str] = {}
-        for version in (from_version, to_version):
+        for version in (judged_from, judged_to):
             row = connection.execute(
                 "SELECT extracted_text FROM kb_document_versions"
                 " WHERE document_id = ? AND version = ?",
-                (document_id, int(version)),
+                (document_id, version),
             ).fetchone()
             if row is None:
                 raise not_found()
-            texts[int(version)] = row["extracted_text"]
-        old = texts[int(from_version)].splitlines()
-        new = texts[int(to_version)].splitlines()
+            raw_text = row["extracted_text"]
+            texts[version] = raw_text if isinstance(raw_text, str) else ""
+        old = texts[judged_from].splitlines()
+        new = texts[judged_to].splitlines()
         unified = list(
             difflib.unified_diff(
-                old, new, fromfile=f"v{from_version}", tofile=f"v{to_version}", lineterm="", n=2
+                old, new, fromfile=f"v{judged_from}", tofile=f"v{judged_to}", lineterm="", n=2
             )
         )
         added = sum(1 for line in unified if line.startswith("+") and not line.startswith("+++"))
@@ -1867,8 +1927,8 @@ def diff_versions(
         body = "\n".join(unified)
         return {
             "document_id": document_id,
-            "from_version": int(from_version),
-            "to_version": int(to_version),
+            "from_version": judged_from,
+            "to_version": judged_to,
             "added_lines": added,
             "removed_lines": removed,
             "changed": bool(unified),
@@ -1905,6 +1965,8 @@ def update_document(
             params.append(new_title)
         target_category = document.get("category_id")
         if category_id is not None:
+            if not isinstance(category_id, str):
+                raise invalid("分类标识格式不对")
             target_category = category_id.strip() or None
             if target_category:
                 _require_visible_category(connection, viewer, target_category)
@@ -1915,20 +1977,27 @@ def update_document(
             category = (
                 _require_category(connection, target_category) if target_category else None
             )
-            if category and VISIBILITY_RANK[vis] > VISIBILITY_RANK[category["visibility"]]:
+            if category and VISIBILITY_RANK[vis] > VISIBILITY_RANK[
+                    judged_visibility_or_private(
+                        category.get("visibility"), VISIBILITY_RANK)]:
                 raise invalid("文档可见性不能宽于所属分类")
-            if document["visibility"] == "private" and vis != "private":
+            if judged_visibility_or_private(
+                    document.get("visibility"),
+                    VISIBILITY_RANK) == "private" and vis != "private":
                 raise invalid("私有文档只能由本人保持私有，不能扩大可见范围")
             updates.append("visibility = ?")
             params.append(vis)
-        if clear_expiry:
+        if judged_scope_flag(clear_expiry):
             updates.append("expires_at = NULL")
         elif expires_at is not None:
             updates.append("expires_at = ?")
             params.append(_normalize_expiry(expires_at))
         if expiry_notice_days is not None:
+            judged_days = days_window_or_none(expiry_notice_days)
+            if judged_days is None:
+                raise invalid("过期提醒天数格式不对")
             updates.append("expiry_notice_days = ?")
-            params.append(max(0, min(int(expiry_notice_days), 3650)))
+            params.append(judged_days)
         if tags is not None:
             updates.append("tags = ?")
             params.append(dumps_tags(tags))
@@ -2042,7 +2111,10 @@ def _remove_vector_mirror(viewer: Viewer, document: Dict[str, Any]) -> bool:
 
 
 def expiring_documents(viewer: Viewer, *, days: int = 30, limit: int = 100) -> Dict[str, Any]:
-    days = max(0, min(int(days), 3650))
+    judged_days = days_window_or_none(days)
+    if judged_days is None:
+        raise invalid("过期窗口天数格式不对")
+    days = judged_days
     with open_knowledge() as connection:
         where, params = _visible_documents(viewer, connection, include_expired=True)
         rows = connection.execute(
@@ -2053,8 +2125,8 @@ def expiring_documents(viewer: Viewer, *, days: int = 30, limit: int = 100) -> D
         counts = {"expired": 0, "expiring": 0}
         for row in rows:
             state, _ = expiry_state(
-                row["expires_at"], int(row["expiry_notice_days"] or 30)
-            )
+                row["expires_at"],
+                notice_days_or_default(row["expiry_notice_days"]))
             if state in counts:
                 counts[state] += 1
     result = list_documents(
@@ -2081,7 +2153,10 @@ def document_file_info(
             document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
-        target_version = int(version or document["current_version"])
+        target_version = judged_version_or_none(version) if version is not None \
+            else judged_version_or_none(document.get("current_version"))
+        if target_version is None:
+            raise not_found()
         row = connection.execute(
             "SELECT file_path, origin_filename, mime FROM kb_document_versions"
             " WHERE document_id = ? AND version = ?",
@@ -2106,7 +2181,10 @@ def document_file_info(
                 code="file_not_stored",
                 status=404,
             )
-        return stored, row["origin_filename"] or stored.name, row["mime"] or "application/octet-stream"
+        return (stored,
+                judged_text_or_empty(row["origin_filename"]) or stored.name,
+                judged_text_or_empty(row["mime"])
+                or "application/octet-stream")
 
 
 def document_file_path(viewer: Viewer, document_id: str, version: Optional[int] = None) -> Path:
