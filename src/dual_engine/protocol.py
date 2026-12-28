@@ -38,6 +38,7 @@ pass.
 from __future__ import annotations
 from src.common.dual_engine_value import (
     clean_body,
+    clean_identity,
     clean_loopback_host,
     clean_message,
     clean_node_version,
@@ -119,14 +120,19 @@ class SidecarError(Exception):
     ) -> None:
         # 形状判定（dual-engine-check）：垃圾 code/message/retryable/
         # status 不骑行进错误面（含敏感字段的容器 repr），人话拒绝。
-        try:
-            judged_code = ErrorCode(code)
-        except (ValueError, TypeError):
-            raise ValueError("invalid sidecar error code") from None
+        if type(code) is ErrorCode:
+            judged_code = code
+        elif type(code) is str:
+            try:
+                judged_code = ErrorCode(code)
+            except ValueError:
+                raise ValueError("invalid sidecar error code") from None
+        else:
+            raise ValueError("invalid sidecar error code")
         judged_message = clean_message(message)
         if judged_message is None:
             raise ValueError("invalid sidecar error message")
-        if not isinstance(retryable, bool):
+        if type(retryable) is not bool:
             raise ValueError("invalid sidecar error retryable flag")
         judged_status = clean_status(status)
         if judged_status == -1:
@@ -821,16 +827,16 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
 
 
 def method_schema(method: str) -> dict[str, Any]:
-    if isinstance(method, str) and method in FORBIDDEN_STATE_WRITE_METHODS:
+    if type(method) is str and method in FORBIDDEN_STATE_WRITE_METHODS:
         # Explicit anti-double-write refusal, same wording as the
         # sidecar server (B-15): never a silent unknown-method shrug.
         raise SidecarError(
             ErrorCode.METHOD_UNKNOWN,
-            f"state-write method {method!r} is not in the dual-engine "
+            "state-write method is not in the dual-engine "
             "contract: task/session/approval truth lives only in "
             "the Python main engine (anti double-write)",
         )
-    if not isinstance(method, str) or not method or len(method) > 128 \
+    if type(method) is not str or not method or len(method) > 128 \
             or "\n" in method or "\r" in method:
         raise SidecarError(ErrorCode.METHOD_UNKNOWN, "unknown method")
     try:
@@ -839,7 +845,7 @@ def method_schema(method: str) -> dict[str, Any]:
         return copy.deepcopy(METHOD_SCHEMAS[method])
     except KeyError:
         raise SidecarError(
-            ErrorCode.METHOD_UNKNOWN, f"unknown method {method!r}"
+            ErrorCode.METHOD_UNKNOWN, "unknown method"
         ) from None
 
 
@@ -884,7 +890,7 @@ def sign_response(token: str, request_id: str, body: bytes) -> str:
 def verify_response_signature(
     token: str, request_id: str, body: bytes, header_value: str | None
 ) -> bool:
-    if not isinstance(header_value, str) or not header_value \
+    if type(header_value) is not str or not header_value \
             or len(header_value) > 256 \
             or clean_token(token) is None \
             or clean_request_id(request_id) is None \
@@ -913,13 +919,30 @@ def build_request(
 ) -> SignedRequest:
     """Build and sign one RPC request, validating params first."""
     schema = method_schema(method)
+    if params is not None and type(params) is not dict:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request params")
     params = {} if params is None else params
     validate(schema["params"], params, "$.params")
-    request_id = request_id or uuid.uuid4().hex
+    if request_id is None:
+        request_id = uuid.uuid4().hex
+    if clean_request_id(request_id) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request id")
     timestamp_ms = (
         int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
     )
-    nonce = nonce or secrets.token_hex(16)
+    if clean_timestamp_ms(timestamp_ms) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request timestamp")
+    if nonce is None:
+        nonce = secrets.token_hex(16)
+    if clean_nonce(nonce) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request nonce")
+    if space_id is not None and clean_identity(space_id) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request space")
     envelope = {
         "protocol": PROTOCOL_VERSION,
         "id": request_id,
@@ -957,7 +980,7 @@ def parse_response(
     if clean_status(status) == -1 or status is None \
             or clean_request_id(expected_id) is None \
             or clean_body(body) is None \
-            or not isinstance(method, str):
+            or type(method) is not str:
         raise SidecarError(
             ErrorCode.CONTRACT_INVALID, "invalid response envelope input")
     if not verify_response_signature(token, expected_id, body, signature_header):
@@ -966,9 +989,24 @@ def parse_response(
             "sidecar response signature verification failed",
             status=status,
         )
+    def _no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    def _reject_constant(name):
+        raise ValueError("non-JSON constant")
+
     try:
-        envelope = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        envelope = json.loads(
+            body.decode("utf-8"),
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_reject_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError,
+            RecursionError):
         raise SidecarError(
             ErrorCode.CONTRACT_INVALID, "sidecar response is not valid JSON",
             status=status,
@@ -1015,13 +1053,16 @@ def parse_response(
         # process that knows the token: never propagate it with
         # the token embedded into callers/logs/last_error (the
         # validate() no-echo rule, applied to error text).
-        message = str(error["message"])
-        if token:
+        raw_message = error["message"]
+        message = raw_message if type(raw_message) is str else ""
+        if type(token) is str and token:
             message = message.replace(token, "[redacted]")
+        if clean_message(message) is None:
+            message = "sidecar error"
         raise SidecarError(
             code,
             message,
-            retryable=bool(error["retryable"]),
+            retryable=error["retryable"] is True,
             status=status,
         )
     raise SidecarError(

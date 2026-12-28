@@ -38,6 +38,7 @@ from src.common.dual_engine_value import (
     clean_executable,
     clean_fs_path,
     clean_message,
+    clean_timeout_s,
 )
 
 from .client import SidecarCancelled, SidecarClient, SidecarTimeout
@@ -231,17 +232,15 @@ class SidecarConfig:
             "health_probe_timeout_s",
         ):
             value = getattr(self, name)
-            # NaN/inf pass a plain ``<= 0`` check (nan comparisons
-            # are False) and then hang every deadline built on
-            # them; a bool/fractional budget is likewise not the
-            # bound the caller wrote. Refuse at this one surface.
-            if isinstance(value, bool) \
-                    or not isinstance(value, (int, float)) \
-                    or not math.isfinite(value) or value <= 0 \
-                    or value > _MAX_DURATION_S:
+            # Exact duration via sole authority (dual-check-b):
+            # evil float/int subclass hooks never run, judged
+            # plain float is stored so later comparisons are safe.
+            judged = clean_timeout_s(value)
+            if judged is None or judged > _MAX_DURATION_S:
                 raise ValueError(
                     f"{name} must be a finite positive number "
                     f"<= {_MAX_DURATION_S:g}")
+            object.__setattr__(self, name, judged)
         # Identity/path shapes (sidecar-check): a container
         # node_executable was stored and returned as the explicit
         # executable, and container roots crashed only later at

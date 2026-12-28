@@ -23,6 +23,7 @@ from src.common.dual_engine_value import (
     clean_token,
 )
 from src.common.http11_framing import Http11Exchange, Http11FramingError
+from src.common.restart_value import judged_cancelled
 
 from .protocol import (
     MAX_BODY_BYTES,
@@ -118,19 +119,16 @@ class SidecarClient:
             # ValueError; inf hung past the hard deadline.
             raise ValueError(
                 "timeout_s must be positive and finite")
-        if cancel_event is not None and not callable(
-                getattr(cancel_event, "is_set", None)):
-            raise ValueError("cancel_event must be a threading.Event")
         deadline = time.monotonic() + timeout
         signed = build_request(method, params, self._token, space_id=space_id)
 
         def remaining() -> float:
-            if cancel_event is not None and cancel_event.is_set():
+            if judged_cancelled(cancel_event):
                 raise SidecarCancelled()
             left = deadline - time.monotonic()
             if left <= 0:
                 raise SidecarTimeout(
-                    f"sidecar method {method!r} exceeded {timeout:.3f}s"
+                    f"sidecar request exceeded {timeout:.3f}s"
                 )
             return left
 
@@ -179,7 +177,7 @@ class SidecarClient:
             status=status,
             method=method,
         )
-        if cancel_event is not None and cancel_event.is_set():
+        if judged_cancelled(cancel_event):
             # Delivery fence (46B): remaining() honours cancel
             # while connecting/sending/reading, but a cancel
             # landing during the final parse segment was still

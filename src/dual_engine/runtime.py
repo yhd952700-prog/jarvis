@@ -250,6 +250,12 @@ def validate_runtime_job(
         _fail("space_mismatch",
               "envelope space does not match params space")
     if op is None:
+        raw_op = request.get("op")
+        if type(raw_op) is str and raw_op.strip() \
+                and len(raw_op) <= MAX_OP_LEN:
+            # Present but unjudgeable (secret/bidi/control shape):
+            # unknown op, never echoed (dual-check-b).
+            _fail("op_unknown", "runtime op not in contract", 404)
         _fail("op_missing", "runtime.agent requires an op")
     if op in RUNTIME_STATE_WRITE_OPS:
         _fail("state_write_forbidden",
