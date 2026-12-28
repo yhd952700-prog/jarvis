@@ -86,11 +86,8 @@ def ent_count(value: Any) -> int:
 
 def ent_cursor(value: Any) -> Optional[str]:
     """分页游标：有界无空白文字才保留，容器/垃圾读 None。"""
-    try:
-        text = ent_text(value, "cursor", 1024, no_space=True)
-    except ValueError:
-        return None
-    return text or None
+    from src.common.cursor_value import cursor_or_none
+    return cursor_or_none(value, 1024)
 
 
 def ent_mail_host(value: Any, required: bool = True) -> str:

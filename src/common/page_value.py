@@ -47,11 +47,8 @@ def page_number_or_raise(value):
 
 
 def page_cursor_or_raise(value, maximum=512):
-    if not isinstance(value, str) or not value \
-            or len(value) > maximum \
-            or any(ord(c) <= 32 or ord(c) == 127 for c in value):
-        raise ValueError("invalid cursor")
-    return value
+    from src.common.cursor_value import cursor_or_raise
+    return cursor_or_raise(value, maximum)
 
 
 def page_envelope(result):

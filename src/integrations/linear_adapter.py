@@ -27,6 +27,13 @@ from .base_adapter import (
 )
 
 
+def _judged_page_info(value):
+    info = value if isinstance(value, dict) else {}
+    from src.common.cursor_value import cursor_or_none
+    return {"endCursor": cursor_or_none(info.get("endCursor"), 4096),
+            "hasNextPage": info.get("hasNextPage") is True}
+
+
 class LinearIssueState(str, Enum):
     """Issue state types."""
     BACKLOG = "backlog"
@@ -454,7 +461,8 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if filters:
             variables["filter"] = filters
         if after:
-            variables["after"] = after
+            from src.common.cursor_value import cursor_or_raise
+            variables["after"] = cursor_or_raise(after, 4096)
 
         result = self._graphql(query, variables)
         issues_result = result.get("data", {}).get("issues", {})
@@ -466,7 +474,7 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         return {
             "issues": issues,
-            "page_info": issues_result.get("pageInfo", {}),
+            "page_info": _judged_page_info(issues_result.get("pageInfo")),
             "total_count": issues_result.get("totalCount", 0),
         }
 
@@ -1081,7 +1089,7 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         return {
             "issues": issues,
-            "page_info": search_result.get("pageInfo", {}),
+            "page_info": _judged_page_info(search_result.get("pageInfo")),
         }
 
     # ------------------------------------------------------------------

@@ -226,9 +226,8 @@ def slk_page(data: Any, key: str) -> tuple:
     meta = data.get("response_metadata")
     cursor = None
     if isinstance(meta, dict):
-        raw = meta.get("next_cursor")
-        if isinstance(raw, str) and raw.strip():
-            cursor = crm_cursor_or_none(raw)
+        from src.common.cursor_value import cursor_or_none
+        cursor = cursor_or_none(meta.get("next_cursor"), 1024)
     return out, cursor
 
 

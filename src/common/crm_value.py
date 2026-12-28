@@ -111,12 +111,10 @@ def crm_email_or_raise(value: Any) -> str:
 
 
 def crm_cursor_or_none(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and not value.strip()):
         return None
-    text = _clean_text(value, 1024)
-    if text is None or any(ch.isspace() for ch in text):
-        raise ValueError("invalid crm cursor")
-    return text
+    from src.common.cursor_value import cursor_or_raise
+    return cursor_or_raise(value, 1024, "crm cursor")
 
 
 def crm_property_list_or_none(value: Any) -> Optional[list]:
@@ -435,11 +433,8 @@ def crm_page(data: Any, key: str = "results") -> tuple:
     if isinstance(paging, dict):
         nxt = paging.get("next")
         if isinstance(nxt, dict):
-            after = nxt.get("after")
-            if isinstance(after, str) and after.strip() \
-                    and len(after) <= 1024 \
-                    and not any(ch.isspace() for ch in after):
-                cursor = after.strip()
+            from src.common.cursor_value import cursor_or_none
+            cursor = cursor_or_none(nxt.get("after"), 1024)
     return rows, cursor, cursor is not None
 
 

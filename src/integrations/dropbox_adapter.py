@@ -20,7 +20,8 @@ from src.common.dropbox_value import (
     DBX_MAX_RESPONSE_BYTES, DBX_MAX_UPLOAD_BYTES,
     crm_bool_or_raise, crm_limit_or_raise,
     dbx_api_base_or_raise, dbx_bool_value, dbx_bounded_body,
-    dbx_content_base, dbx_count_value, dbx_cursor_value,
+    dbx_content_base, dbx_count_value, dbx_cursor_or_raise,
+    dbx_cursor_value,
     dbx_dict_value, dbx_doc_ids_value, dbx_entries,
     dbx_enum_or_raise, dbx_highlights_value,
     dbx_id_list_or_raise, dbx_id_or_raise,
@@ -664,12 +665,12 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             result = {}
         return {
             "entries": entries,
-            "cursor": dbx_id_value(result.get("cursor")),
+            "cursor": dbx_cursor_value(result.get("cursor")) or "",
             "has_more": dbx_bool_value(result.get("has_more")),
         }
 
     def list_folder_continue(self, cursor: str) -> Dict[str, Any]:
-        cursor = dbx_id_or_raise(cursor, "cursor")
+        cursor = dbx_cursor_or_raise(cursor)
         result = self._api_call(
             "files/list_folder/continue",
             data={"cursor": cursor},
@@ -681,13 +682,13 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             result = {}
         return {
             "entries": entries,
-            "cursor": dbx_id_value(result.get("cursor")),
+            "cursor": dbx_cursor_value(result.get("cursor")) or "",
             "has_more": dbx_bool_value(result.get("has_more")),
         }
 
     def list_folder_longpoll(self, cursor: str,
                              timeout: int = 30) -> Dict[str, Any]:
-        cursor = dbx_id_or_raise(cursor, "cursor")
+        cursor = dbx_cursor_or_raise(cursor)
         timeout = crm_limit_or_raise(timeout, 480)
         result = self._api_call(
             "files/list_folder/longpoll",

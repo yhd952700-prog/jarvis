@@ -245,8 +245,6 @@ def ntn_page(data: Any) -> tuple:
             if isinstance(row, dict) \
                     and ntn_id_value(row.get("id")):
                 out.append(row)
-    cursor = None
-    raw = data.get("next_cursor")
-    if isinstance(raw, str):
-        cursor = ntn_id_value(raw) or None
+    from src.common.cursor_value import cursor_or_none
+    cursor = cursor_or_none(data.get("next_cursor"), 512)
     return out, cursor, data.get("has_more") is True

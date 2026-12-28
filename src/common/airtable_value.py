@@ -79,12 +79,10 @@ def airtable_id_or_raise(value: Any, what: str = "id") -> str:
 
 def airtable_cursor_or_none(value: Any, what: str = "offset"
                             ) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and not value.strip()):
         return None
-    text = _clean(value, 1024)
-    if text is None or any(ch.isspace() for ch in text):
-        raise ValueError(f"invalid airtable {what}")
-    return text
+    from src.common.cursor_value import cursor_or_raise
+    return cursor_or_raise(value, 1024, f"airtable {what}")
 
 
 def _json_copy(value: Any, what: str) -> Any:

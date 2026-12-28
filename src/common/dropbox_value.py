@@ -325,8 +325,13 @@ def dbx_dict_value(value: Any) -> dict:
 
 
 def dbx_cursor_value(value: Any) -> Optional[str]:
-    text = dbx_id_value(value)
-    return text or None
+    from src.common.cursor_value import cursor_or_none
+    return cursor_or_none(value, 4096)
+
+
+def dbx_cursor_or_raise(value: Any) -> str:
+    from src.common.cursor_value import cursor_or_raise
+    return cursor_or_raise(value, 4096, "dropbox cursor")
 
 
 def dbx_doc_ids_value(value: Any) -> list:

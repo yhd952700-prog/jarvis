@@ -635,19 +635,25 @@ class MondayAdapter(BaseIntegrationAdapter):
         }
         """
         result = self._graphql(query, {"boardId": board_id, "limit": limit})
-        boards = result.get("data", {}).get("boards", [])
-        if not boards:
+        data = result.get("data") if isinstance(result, dict) else None
+        boards = data.get("boards") if isinstance(data, dict) else None
+        if not isinstance(boards, list) or not boards                 or not isinstance(boards[0], dict):
             return {"items": [], "cursor": None}
-        items_page = boards[0].get("items_page", {})
-        items_data = items_page.get("items", [])
+        items_page = boards[0].get("items_page")
+        if not isinstance(items_page, dict):
+            items_page = {}
+        items_data = items_page.get("items")
+        if not isinstance(items_data, list):
+            items_data = []
         items = [self._parse_item(i) for i in items_data]
         for item in items:
             if item.id:
                 self._cached_items[item.id] = item
 
+        from src.common.cursor_value import cursor_or_none
         return {
             "items": items,
-            "cursor": items_page.get("cursor"),
+            "cursor": cursor_or_none(items_page.get("cursor"), 4096),
         }
 
     def _parse_item(self, data: Dict[str, Any]) -> MondayItem:
