@@ -16,6 +16,46 @@ from typing import Any, Optional
 
 #: Lifecycle state values (mirrors KernelLifecycle values; kept as
 #: plain strings so this module never imports the kernel layer).
+
+# --- kernel-check-c 20261228 ----------------------------------------------
+# Residual identity/echo shapes: namespace/reserved/Windows/shadow
+# kernel names rode beside the bare name, evil str subclasses ran
+# hooks, fullwidth lifecycle read garbage instead of the same gate,
+# secret/split-secret text echoed through safe_text/reason, and
+# fullwidth/homoglyph action names judged armed while risk lookup
+# missed them (silent disarm).  Judgement stays here; reserved
+# identity delegates to principal_names, Windows stems to
+# path_value, secret shape to session_value.
+
+def _unsafe_glyph(text: str) -> bool:
+    import unicodedata
+
+    for ch in text:
+        category = unicodedata.category(ch)
+        if category[0] == "C" or category in ("Zl", "Zp", "Me"):
+            return True
+    return bool(text) and unicodedata.category(text[0]).startswith("M")
+
+
+def _secret_text(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    if secret_shaped_text(text):
+        return True
+    # Separator-split markers (s.k- / s_k- / sk/-) are the same
+    # secret with punctuation threaded through it.
+    squashed = "".join(
+        ch for ch in text if ch not in "._/@#+=~%\u00b7")
+    squashed = squashed.replace("--", "-")
+    return squashed != text and secret_shaped_text(squashed)
+
+
+def _reason_ok(value: Any) -> bool:
+    return (type(value) is str and len(value) <= 4096
+            and not _unsafe_glyph(value)
+            and not _secret_text(value))
+
+
 LIFECYCLE_VALUES = (
     "uninitialized", "initializing", "ready",
     "paused", "stopped", "error",
@@ -36,6 +76,10 @@ def lifecycle_state(value: Any) -> Optional[str]:
     """
     if value is None:
         return None
+    if type(value) is str:
+        import unicodedata
+
+        value = unicodedata.normalize("NFKC", value)
     judged = canonical_enum_folded_or_none(value, LIFECYCLE_VALUES)
     if judged:
         return judged
@@ -50,17 +94,40 @@ def lifecycle_state(value: Any) -> Optional[str]:
                 raw = klass.__dict__["value"]
                 break
     if type(raw) is str:
+        import unicodedata
+
+        raw = unicodedata.normalize("NFKC", raw)
         return canonical_enum_folded_or_none(
             raw, LIFECYCLE_VALUES) or ""
     return ""
 
 
 def kernel_name_or_none(value: Any) -> Optional[str]:
-    """Exact kernel name or None; containers never hash/repr."""
-    if isinstance(value, str) and value and value == value.strip() \
-            and len(value) <= 128:
-        return value
-    return None
+    """Exact kernel name or None; containers never hash/repr.
+
+    Namespace/reserved/Windows-alias/shadow spellings are a second
+    identity beside the bare kernel name, never a kernel name:
+    ``agent:audit`` / ``CON`` / fullwidth / case / invisible /
+    encoded / secret shapes refuse.  Cafe/Chinese names keep.
+    """
+    if type(value) is not str or not value or len(value) > 128 \
+            or value != value.strip():
+        return None
+    import unicodedata
+
+    from .path_value import _windows_alias_stem, mixed_homoglyph
+    from .principal_names import reserved_principal_identity
+
+    if unicodedata.normalize("NFKC", value) != value \
+            or value.casefold() != value \
+            or _unsafe_glyph(value) or mixed_homoglyph(value) \
+            or reserved_principal_identity(value) \
+            or _windows_alias_stem(value) \
+            or value.endswith(".") or ":" in value \
+            or "/" in value or "\\" in value \
+            or "%" in value or _secret_text(value):
+        return None
+    return value
 
 
 def entry_fields_ok(name: Any, target_class: Any, module: Any,
@@ -72,9 +139,9 @@ def entry_fields_ok(name: Any, target_class: Any, module: Any,
         and isinstance(target_class, type)
         and (module is None or isinstance(module, types.ModuleType))
         and (var_name is None
-             or (isinstance(var_name, str) and var_name.isidentifier()))
+             or (type(var_name) is str and var_name.isidentifier()))
         and callable(accessor)
-        and isinstance(reason, str)
+        and _reason_ok(reason)
     )
 
 
@@ -91,11 +158,13 @@ def entry_shape_ok(entry: Any, *, need_target: bool = False) -> bool:
             return False
         if not callable(entry.accessor):
             return False
-        if not isinstance(entry.reason, str):
+        if not _reason_ok(entry.reason):
             return False
         if need_target:
             target_name = entry.target_class.__name__
-            if not isinstance(target_name, str) or not target_name:
+            if type(target_name) is not str or not target_name \
+                    or _unsafe_glyph(target_name) \
+                    or _secret_text(target_name):
                 return False
     except Exception:
         return False
@@ -103,10 +172,21 @@ def entry_shape_ok(entry: Any, *, need_target: bool = False) -> bool:
 
 
 def safe_text(value: Any, cap: int = 200) -> str:
-    """Bounded single-line text; ``str()`` explosions read invalid."""
+    """Bounded single-line text; ``str()`` explosions read invalid.
+
+    Secret/split-secret text never echoes (accessor errors and
+    operation names ride dashboards/logs); str subclasses read
+    invalid so hooks never run.
+    """
+    if type(cap) is not int or not 1 <= cap <= 4096:
+        cap = 200
+    if isinstance(value, str) and type(value) is not str:
+        return "invalid"
     try:
-        text = value if isinstance(value, str) else str(value)
+        text = value if type(value) is str else str(value)
     except Exception:
+        return "invalid"
+    if type(text) is not str or _secret_text(text[:8192]):
         return "invalid"
     cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
     return cleaned.strip()[:cap]
@@ -123,7 +203,16 @@ def action_name_or_none(value: Any) -> Optional[str]:
         return None
     if value != value.strip():
         return None
+    if not value.isascii() or value.casefold() != value:
+        return None
     if not all(ch.isalnum() or ch in "._-" for ch in value):
+        return None
+    from .path_value import _windows_alias_stem
+    from .principal_names import reserved_principal_identity
+
+    if _secret_text(value) or reserved_principal_identity(value):
+        return None
+    if any(_windows_alias_stem(seg) for seg in value.split(".")):
         return None
     return value
 
@@ -160,7 +249,7 @@ def judged_risk_row(row: Any) -> Optional[tuple]:
         return None
     if tier is None or type(authority) is not bool \
             or type(destructive) is not bool \
-            or type(rationale) is not str or len(rationale) > 4096:
+            or not _reason_ok(rationale):
         return None
     return (tier, authority, destructive, rationale)
 

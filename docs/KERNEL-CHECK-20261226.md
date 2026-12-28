@@ -60,3 +60,30 @@ policy/c2+risk+crosscutting 77 passed（--noconftest 高载标注，
 AUDIT_DB_PATH 临时隔离，终态以 CI 为准）。
 残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
 常驻旧树、Windows 真机、真账号。
+
+## 续批 c（2026-12-28）身份/回显残留
+
+探针临时目录实证，判定仍归唯一权威 `src/common/kernel_value.py`，
+保留身份委托 principal_names、Windows 茎委托 path_value、secret
+形状委托 session_value，不另立副本。24 家嘲讽常开，本批还账点：
+内核名还能有第二拼写、secret 还能从错误文本回显。
+
+1. 内核名命名空间/保留/Windows 别名/尾点/ADS/路径/编码/全角/
+   大小写/隐形/bidi/私用未分配/secret 与分隔拆分 secret 照骑，
+   与裸名并存第二身份；evil str 子类钩子照跑。现 exact 判定
+   拒绝，café/中文保留。
+2. 动作名全角/同形拼写照判武装、risk lookup 却查不到静默
+   解除。现只认小写 ASCII canonical 名，保留/Windows 段拒绝；
+   51 个已登记动作全过。
+3. 全角 lifecycle 读垃圾而非同一门（risk tier 早已折叠）。
+   现 NFKC 折叠同判，隐形/同形仍垃圾 fail-closed。
+4. safe_text/entry reason/risk rationale secret 与分隔拆分
+   secret 原样回显、reason 无界、evil 子类照骑。现 secret
+   读 invalid/拒绝，reason exact 有界 4096，中文保留。
+
+验证：守卫 `tests/test_kernel_check_c_20261228.py` 先红 5 后绿 5；
+窄回归见 journal（--noconftest 高载标注，终态以 CI 为准）。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+部署注意：命名空间/别名/影子内核名与动作名今后拒绝，存量此类
+行读面跳过。未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真账号。
