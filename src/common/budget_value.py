@@ -33,7 +33,10 @@ Former Python numeric verdicts deleted.
 """
 from __future__ import annotations
 
+import math
 import unicodedata
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, Dict, Optional
 
 MAX_BUDGET_COST = 1e9
@@ -43,17 +46,38 @@ MAX_RELEASE_HOURS = 720.0
 MAX_TASK_ID_CHARS = 256
 MAX_RELEASE_REASON_CHARS = 200
 BUDGET_PERIODS = ("day", "week", "month")
+MAX_TEXT_INPUT_CHARS = 16_384
+MAX_FACT_TEXT_CHARS = 128
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _unsafe_text(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] == "C"
+               or unicodedata.category(ch) in ("Zl", "Zp")
+               for ch in text)
+
+
+def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
+    if type(value) is not int or not 1 <= value <= ceiling:
+        return None
+    return value
 
 
 def _int_fact(value: Any):
+    if type(value) is int and value.bit_length() > 63:
+        return "overflow_neg" if value < 0 else "overflow_pos"
     try:
         number = int(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    text = str(number)
-    if len(text.lstrip("-")) > 19:
+    if number.bit_length() > 63:
         return "overflow_neg" if number < 0 else "overflow_pos"
-    return text
+    return str(number)
 
 
 def _float_fact(value: Any):
@@ -68,32 +92,45 @@ def _float_fact(value: Any):
 def _fact(value: Any) -> dict:
     """Probe: kind + int/float repr; verdict in TS.
 
-    String int()/float() parsing keeps the existing
-    setter contracts (``" 5 "``/``"+5"`` counts, numeric
-    cost strings); other int()/float()-able shapes
-    (Decimal) keep the old limit/cost contract kind.
+    Exact types only (budget-check-g): str/int/float
+    subclasses forged facts through strip/int/float hooks
+    and arbitrary int()/float()-able objects ran hooks in
+    judgement.  Exact Decimal/Fraction keep the old
+    limit/cost contract kind, bounded so a huge exponent
+    cannot materialise a giant int.
     """
+    invalid = {"kind": "invalid", "int": None, "float": None}
     if value is None:
         return {"kind": "none", "int": None, "float": None}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "int": None, "float": None}
-    if isinstance(value, str):
+    if type(value) is str:
         if value == "":
             return {"kind": "empty", "int": None, "float": None}
+        if len(value) > MAX_FACT_TEXT_CHARS:
+            return {"kind": "str", "int": None, "float": None}
         return {"kind": "str", "int": _int_fact(value),
                 "float": _float_fact(value)}
-    if isinstance(value, int):
+    if type(value) is int:
         return {"kind": "int", "int": _int_fact(value),
                 "float": _float_fact(value)}
-    if isinstance(value, float):
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value)}
-    int_fact = _int_fact(value)
-    float_fact = _float_fact(value)
-    if int_fact is None and float_fact is None:
-        return {"kind": "invalid", "int": None, "float": None}
-    return {"kind": "other", "int": int_fact,
-            "float": float_fact}
+    if type(value) is Decimal:
+        if not value.is_finite() or abs(value.adjusted()) > 18:
+            if value.is_nan() or value.is_infinite():
+                return {"kind": "other", "int": None,
+                        "float": _float_fact(value)}
+            return invalid
+    elif type(value) is Fraction:
+        if value.numerator.bit_length() > 63 or \
+                value.denominator.bit_length() > 63:
+            return invalid
+    else:
+        return invalid
+    return {"kind": "other", "int": _int_fact(value),
+            "float": _float_fact(value)}
 
 
 def _judge(method: str, params: dict):
@@ -103,7 +140,7 @@ def _judge(method: str, params: dict):
         verdict = judge(method, "global_legacy", params)
     except Exception:
         return None
-    return verdict if isinstance(verdict, dict) else None
+    return verdict if type(verdict) is dict else None
 
 
 def _optional(method: str, params: dict, message: str):
@@ -113,7 +150,7 @@ def _optional(method: str, params: dict, message: str):
     raw = verdict.get("value")
     if raw is None:
         return None
-    if not isinstance(raw, str):
+    if type(raw) is not str or len(raw) > 64:
         raise ValueError(message)
     return raw
 
@@ -124,10 +161,18 @@ def limit_int_or_none(value: Any, maximum: int) -> Optional[int]:
     Raises ValueError on garbage (bool, non-integer float,
     non-numeric, negative, over maximum, huge int).
     """
+    cap = _judged_cap(maximum, MAX_BUDGET_TOKENS)
+    if cap is None:
+        raise ValueError("count limit must be an integer in range")
     raw = _optional("limit_int", {
-        "value": _fact(value), "maximum": str(maximum)},
+        "value": _fact(value), "maximum": str(cap)},
         "count limit must be an integer in range")
-    return None if raw is None else int(raw)
+    if raw is None:
+        return None
+    number = int(raw)
+    if not 0 <= number <= cap:
+        raise ValueError("count limit must be an integer in range")
+    return number
 
 
 def cost_limit_or_none(value: Any) -> Optional[float]:
@@ -139,19 +184,29 @@ def cost_limit_or_none(value: Any) -> Optional[float]:
     """
     raw = _optional("cost_limit", {"value": _fact(value)},
                     "cost limit must be a number in range")
-    return None if raw is None else float(raw)
+    if raw is None:
+        return None
+    number = float(raw)
+    if not math.isfinite(number) or not 0 <= number <= MAX_BUDGET_COST:
+        raise ValueError("cost limit must be a number in range")
+    return number
 
 
 def warn_ratio_or_none(value: Any) -> Optional[float]:
     """Warn ratio strictly inside (0, 1); None/"" unset."""
     raw = _optional("warn_ratio", {"value": _fact(value)},
                     "warn ratio must be inside (0, 1)")
-    return None if raw is None else float(raw)
+    if raw is None:
+        return None
+    number = float(raw)
+    if not 0 < number < 1:
+        raise ValueError("warn ratio must be inside (0, 1)")
+    return number
 
 
 def period_or_none(value: Any) -> Optional[str]:
     """day/week/month, case/space normalised, else None."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     period = unicodedata.normalize("NFC", value.strip().lower())
     return period if period in BUDGET_PERIODS else None
@@ -162,14 +217,17 @@ def task_id_or_none(value: Any) -> Optional[str]:
 
     A list id used to str()-ify into a repr key and an
     empty id evaluated the default cap and passed the
-    hard gate; both are invalid shapes now.
+    hard gate; both are invalid shapes now.  Exact str
+    only and secret-shaped ids are refused
+    (budget-check-g: subclasses forged ids, secret ids
+    rode stored views).
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 4096:
         return None
     tid = unicodedata.normalize("NFC", value.strip())
     if not tid or len(tid) > MAX_TASK_ID_CHARS:
         return None
-    if any(unicodedata.category(ch).startswith("C") for ch in tid):
+    if _unsafe_text(tid) or _secret_shaped(tid):
         return None
     return tid
 
@@ -184,22 +242,28 @@ def id_or_none(value: Any) -> Optional[str]:
     """
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 4096:
         return None
     if not value.strip():
         return ""
     return task_id_or_none(value)
 
 
+def _clean_text(value: Any, maximum: int) -> Optional[str]:
+    cap = _judged_cap(maximum, 10_000)
+    if cap is None or type(value) is not str:
+        return None
+    if len(value) > MAX_TEXT_INPUT_CHARS:
+        return None
+    text = " ".join(value.split())
+    if _unsafe_text(text) or _secret_shaped(text):
+        return None
+    return text[:cap]
+
+
 def text_or_empty(value: Any, maximum: int = 128) -> str:
     """Stored display text: judged single-line or ""."""
-    if not isinstance(value, str):
-        return ""
-    text = " ".join(value.split())
-    if any(unicodedata.category(ch).startswith("C")
-           for ch in text):
-        return ""
-    return text[:maximum]
+    return _clean_text(value, maximum) or ""
 
 
 def release_grant(extra_cost: Any, extra_calls: Any,
@@ -221,19 +285,28 @@ def release_grant(extra_cost: Any, extra_calls: Any,
         raise ValueError("release grant numbers out of range")
     if reason is None:
         text = ""
-    elif isinstance(reason, str):
-        text = " ".join(reason.split())[:MAX_RELEASE_REASON_CHARS]
     else:
-        raise ValueError("reason must be text")
+        cleaned = _clean_text(reason, MAX_RELEASE_REASON_CHARS)
+        if cleaned is None:
+            raise ValueError("reason must be text")
+        text = cleaned
     try:
-        return {"extra_cost": float(verdict["extra_cost"]),
-                "extra_calls": int(verdict["extra_calls"]),
-                "extra_tokens": int(verdict["extra_tokens"]),
-                "hours": float(verdict["hours"]),
-                "reason": text}
-    except (KeyError, TypeError, ValueError) as exc:
+        grant = {"extra_cost": float(verdict["extra_cost"]),
+                 "extra_calls": int(verdict["extra_calls"]),
+                 "extra_tokens": int(verdict["extra_tokens"]),
+                 "hours": float(verdict["hours"]),
+                 "reason": text}
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError(
             "release grant numbers out of range") from exc
+    if not (math.isfinite(grant["extra_cost"])
+            and 0 <= grant["extra_cost"] <= MAX_BUDGET_COST
+            and 0 <= grant["extra_calls"] <= MAX_BUDGET_CALLS
+            and 0 <= grant["extra_tokens"] <= MAX_BUDGET_TOKENS
+            and math.isfinite(grant["hours"])
+            and 0 < grant["hours"] <= MAX_RELEASE_HOURS):
+        raise ValueError("release grant numbers out of range")
+    return grant
 
 
 def stored_release_extra(releases: Any) -> Dict[str, float]:
@@ -243,21 +316,35 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
     caps and the sum is capped too, so a hand-edited
     1e308/10**30 row cannot crash evaluation or lift the
     gate past every legal limit.  Non-finite/negative/
-    non-numeric extras contribute nothing.
+    non-numeric extras contribute nothing.  Exact rows
+    only, bounded before IPC, and a tampered verdict is
+    clamped to the same caps (budget-check-g).
     """
     totals = {"extra_calls": 0.0, "extra_tokens": 0.0,
               "extra_cost": 0.0}
-    if not isinstance(releases, (list, tuple)):
+    if type(releases) not in (list, tuple):
         return totals
     rows = [{key: _fact(row.get(key)) for key in totals}
-            for row in releases if isinstance(row, dict)]
+            for row in releases[:MAX_RELEASE_ROWS]
+            if type(row) is dict]
     verdict = _judge("stored_extra", {"rows": rows})
     if not verdict:
         return totals
-    try:
-        return {key: float(verdict[key]) for key in totals}
-    except (KeyError, TypeError, ValueError):
-        return totals
+    caps = {"extra_calls": MAX_BUDGET_CALLS,
+            "extra_tokens": MAX_BUDGET_TOKENS,
+            "extra_cost": MAX_BUDGET_COST}
+    judged = {}
+    for key, cap in caps.items():
+        value = verdict.get(key)
+        if type(value) not in (int, float):
+            return totals
+        if type(value) is int and value.bit_length() > 63:
+            judged[key] = float(cap) if value > 0 else 0.0
+            continue
+        number = float(value)
+        judged[key] = (min(max(number, 0.0), float(cap))
+                       if math.isfinite(number) else 0.0)
+    return judged
 
 
 def context_window_or_none(value: Any,
@@ -268,17 +355,19 @@ def context_window_or_none(value: Any,
     configured window (budget-check-b probes); garbage
     reads unset so resolution falls through honestly.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    cap = _judged_cap(maximum, MAX_BUDGET_TOKENS)
+    if cap is None or type(value) is not int:
         return None
-    return value if 1 <= value <= maximum else None
+    return value if 1 <= value <= cap else None
 
 
 def count_or_none(value: Any,
                   maximum: int = 1_000_000) -> Optional[int]:
     """True-int count in [0, maximum], else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    cap = _judged_cap(maximum, MAX_BUDGET_TOKENS)
+    if cap is None or type(value) is not int:
         return None
-    return value if 0 <= value <= maximum else None
+    return value if 0 <= value <= cap else None
 
 
 def seq_tag_or_empty(value: Any) -> str:
@@ -287,9 +376,7 @@ def seq_tag_or_empty(value: Any) -> str:
     A container seq used to repr (secret included) into
     the deterministic summary text.
     """
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, int):
+    if type(value) is int:
         return f"[#{value}] " if 0 <= value <= 10**12 else ""
     text = task_id_or_none(value)
     return f"[#{text}] " if text else ""
@@ -301,13 +388,12 @@ def amount_or_none(value: Any) -> Optional[float]:
     reserve(True) used to encode as a 1.0 fact and hold
     $1 (budget-check-c probe); bool is not money.
     """
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    try:
-        return float(value)
-    except OverflowError:
+    if type(value) is int and value.bit_length() > 63:
         return None
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def reservation_id_or_none(value: Any) -> Optional[str]:
@@ -317,7 +403,7 @@ def reservation_id_or_none(value: Any) -> Optional[str]:
 
 def verdict_accepted(verdict: Any) -> bool:
     """Only a true True accepts; "false" used to reserve."""
-    return isinstance(verdict, dict) and (
+    return type(verdict) is dict and (
         verdict.get("accepted") is True)
 
 
@@ -325,26 +411,22 @@ def decoded_number_or_none(fact: Any) -> Optional[float]:
     """Judged encoded-number fact, else None (fail closed).
 
     Garbage verdict numbers used to crash float() raw and
-    could ride container repr into errors.
+    could ride container repr into errors.  Exact dict /
+    exact value only: evil get/eq forged nan
+    (budget-check-g).
     """
-    if not isinstance(fact, dict):
+    if type(fact) is not dict:
         return None
     value = fact.get("value")
-    if value == "nan":
-        return float("nan")
-    if value == "inf":
-        return float("inf")
-    if value == "-inf":
-        return float("-inf")
-    if value == "-0":
-        return -0.0
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    if type(value) is str:
+        return {"nan": float("nan"), "inf": float("inf"),
+                "-inf": float("-inf"), "-0": -0.0}.get(value)
+    if type(value) not in (int, float):
         return None
-    try:
-        return float(value)
-    except OverflowError:
+    if type(value) is int and value.bit_length() > 63:
         return None
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def judged_budget_params(value: Any):
@@ -362,10 +444,54 @@ def judged_budget_params(value: Any):
 
 
 def budget_verdict_or_none(value: Any):
-    """Real mapping verdict only; garbage reads None."""
-    if not isinstance(value, dict):
+    """Bounded plain snapshot of a verdict, else None.
+
+    Shallow copies let nested mutation ride back into the
+    judged verdict and evil dicts forged fields
+    (budget-check-g); only exact plain shapes survive,
+    secret-shaped text refuses the whole verdict.
+    """
+    budget = [10_000]
+
+    def snapshot(item: Any, depth: int):
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 6:
+            raise ValueError
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            if item.bit_length() > 63:
+                raise ValueError
+            return item
+        if type(item) is float:
+            return item
+        if type(item) is str:
+            if len(item) > 4096 or _unsafe_text(item) \
+                    or _secret_shaped(item):
+                raise ValueError
+            return item
+        if type(item) in (list, tuple):
+            if len(item) > 10_000:
+                raise ValueError
+            return [snapshot(v, depth + 1) for v in item]
+        if type(item) is dict:
+            if len(item) > 10_000:
+                raise ValueError
+            out = {}
+            for key, val in item.items():
+                if type(key) is not str or len(key) > 256 \
+                        or _unsafe_text(key) or _secret_shaped(key):
+                    raise ValueError
+                out[key] = snapshot(val, depth + 1)
+            return out
+        raise ValueError
+
+    if type(value) is not dict:
         return None
-    return dict(value)
+    try:
+        return snapshot(value, 0)
+    except (ValueError, RecursionError):
+        return None
 
 
 MAX_BUDGET_STORE_BYTES = 16 * 1024 * 1024
@@ -381,11 +507,9 @@ def snapshot_count(value: Any) -> int:
     into stored usage (budget-check-e probes); garbage
     reads 0 here (dispatch fallback still counts 1 call).
     """
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int):
+    if type(value) is int:
         return value if 0 <= value <= MAX_SNAPSHOT_COUNT else 0
-    if isinstance(value, float) and value.is_integer():
+    if type(value) is float and value.is_integer():
         return int(value) if 0 <= value <= MAX_SNAPSHOT_COUNT else 0
     return 0
 
@@ -397,13 +521,11 @@ def stored_count_or_none(value: Any) -> Optional[int]:
     only true int / integral float within the snapshot
     cap is a count we could have written.
     """
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return 0
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    if type(value) is int:
         return value if 0 <= value <= MAX_SNAPSHOT_COUNT else None
-    if isinstance(value, float) and value.is_integer():
+    if type(value) is float and value.is_integer():
         return int(value) if 0 <= value <= MAX_SNAPSHOT_COUNT else None
     return None
 
@@ -422,13 +544,11 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
 
     def _extra(key: str, cap: float) -> float:
         value = row.get(key)
-        if isinstance(value, bool) or not isinstance(
-                value, (int, float)):
+        if type(value) is int:
+            return float(min(max(value, 0), int(cap)))
+        if type(value) is not float or not math.isfinite(value):
             return 0.0
-        number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
-            return 0.0
-        return min(max(number, 0.0), cap)
+        return min(max(value, 0.0), cap)
 
     judged = {
         "extra_cost": _extra("extra_cost", MAX_BUDGET_COST),
@@ -461,7 +581,9 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
         return None
     if not store_path.strip() or not backup_path.strip():
         return None
-    if len(backup_path) > 4096 or "\x00" in backup_path:
+    if len(store_path) > 4096 or len(backup_path) > 4096:
+        return None
+    if _unsafe_text(store_path) or _unsafe_text(backup_path):
         return None
     store_abs = os.path.abspath(store_path)
     backup_abs = os.path.abspath(backup_path)
