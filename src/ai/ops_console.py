@@ -358,8 +358,7 @@ class OpsStateStore:
         # the ledger (judged deep copy); fake/secret/garbage
         # reports are refused before any write.
         from src.common.simulation_value import (
-            CHAOS_HISTORY_CAP, chaos_report_or_none,
-            judged_chaos_history)
+            chaos_report_or_none, judged_chaos_history)
         judged = chaos_report_or_none(report)
         if judged is None:
             raise ValueError("chaos drill report shape is invalid")
@@ -368,10 +367,11 @@ class OpsStateStore:
             history = judged_chaos_history(data.get("chaos_drills"))
             # simulation-check-b: replaying one report replaces
             # its row, never stores a duplicate.
-            history = [row for row in history
-                       if row["drill_id"] != judged["drill_id"]]
-            history.append(judged)
-            data["chaos_drills"] = history[-CHAOS_HISTORY_CAP:]
+            # chaos-check-c: retention is by finished_at through
+            # the sole history judge; recording an old replay
+            # into a full ledger evicted a newer drill before.
+            data["chaos_drills"] = judged_chaos_history(
+                [*history, judged])
             return chaos_report_or_none(judged)
         return self._mutate(fn)
 

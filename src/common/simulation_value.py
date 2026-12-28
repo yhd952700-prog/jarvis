@@ -187,12 +187,95 @@ def simulation_error_parts(error: Any) -> dict:
     return parts
 
 
+def _exact_keys(value: Any, keys: Any) -> bool:
+    # chaos-check-c: evil str-subclass keys ran eq/hash hooks in
+    # set comparison; keys are exact str only, checked first.
+    return (type(value) is dict
+            and all(type(key) is str for key in value)
+            and set(value) == set(keys))
+
+
+def _exact_text_is(value: Any, expected: Any) -> bool:
+    # chaos-check-c: evil objects ran eq hooks against the
+    # expected label; only exact str can equal it.
+    return type(value) is str and type(expected) is str \
+        and value == expected
+
+
+def _compact_text(text: str) -> str:
+    """Text with invisible/space/accent insertions removed.
+
+    chaos-check-c: a secret split by a variation selector,
+    combining mark, NBSP or plain space rode detail/evidence/
+    error text because the exact secret scan never saw it
+    joined; the compact form is scanned as well.
+    """
+    import unicodedata
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", text)
+        if unicodedata.category(ch) not in ("Mn", "Me", "Cf", "Zs")
+        and not ch.isspace())
+
+
+def _contains_secret_joined(text: str) -> bool:
+    """Secret scan over invisible/space-split spellings.
+
+    Removing every space joins the preceding word onto the
+    secret prefix and the exact scan misses it, so adjacent
+    tokens (up to four) are also scanned joined, with the
+    invisible insertions removed first.
+    """
+    import unicodedata
+    from .redaction import contains_secret
+    cleaned = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFD", text)
+        if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
+    if contains_secret(cleaned):
+        return True
+    tokens = cleaned.split()
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            if len(joined) > 256:
+                break
+            if len(joined) >= 12 and contains_secret(joined):
+                return True
+    return False
+
+
 def _num_fact_parts(value: Any):
-    if type(value) is not dict:
-        return "", ""
+    # chaos-check-c: inf/inf read count-ok, unicode-digit /
+    # underscore / padded nums parsed, a bool num of 999 and a
+    # 100k-digit float num rode; staged facts are exactly
+    # str(int) / repr(float) / "0"|"1" / "" (chaos_drill
+    # _num_fact), bounded like evidence ints.
+    if not _exact_keys(value, {"kind", "num"}):
+        return None
     kind, num = value.get("kind"), value.get("num")
-    return (kind if type(kind) is str else "",
-            num if type(num) is str else "")
+    if type(kind) is not str or type(num) is not str \
+            or len(kind) > 64 or len(num) > 32:
+        return None
+    if kind == "bool":
+        return (kind, num) if num in ("0", "1") else None
+    if kind == "int":
+        digits = num[1:] if num.startswith("-") else num
+        if not digits or (len(digits) > 1 and digits[0] == "0") \
+                or any(ch not in "0123456789" for ch in digits) \
+                or abs(int(num)) > 10 ** 9:
+            return None
+        return kind, num
+    if kind == "float":
+        try:
+            parsed = float(num)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not math.isfinite(parsed) or abs(parsed) > 10 ** 9 \
+                or repr(parsed) != num:
+            return None
+        return kind, num
+    return (kind, num) if num == "" else None
 
 
 def _expected_failure(method: str, params: dict):
@@ -223,8 +306,12 @@ def _expected_failure(method: str, params: dict):
         return (True, None, None, None) if fact("busy") \
             else (False, "not_busy", None, None)
     if method == "process_count":
-        b_kind, b_num = _num_fact_parts(params.get("before"))
-        a_kind, a_num = _num_fact_parts(params.get("after"))
+        before = _num_fact_parts(params.get("before"))
+        after = _num_fact_parts(params.get("after"))
+        if before is None or after is None:
+            return None
+        b_kind, b_num = before
+        a_kind, a_num = after
         if b_kind not in ("int", "bool", "float"):
             return False, None, "TypeError", b_kind
         try:
@@ -239,7 +326,10 @@ def _expected_failure(method: str, params: dict):
         return (True, None, None, None) if equal \
             else (False, "count", None, None)
     if method == "db_recovered":
-        r_kind, r_num = _num_fact_parts(params.get("rows"))
+        rows_fact = _num_fact_parts(params.get("rows"))
+        if rows_fact is None:
+            return None
+        r_kind, r_num = rows_fact
         try:
             rows_ok = (int(r_num or "0") == 2
                        if r_kind in ("int", "bool")
@@ -262,7 +352,8 @@ def chaos_verdict_or_none(value: Any, method: Any,
     # hooks in set comparison; keys are exact str only, and
     # the judged verdict is a copy (caller refill after
     # judgement mutated the accepted verdict before).
-    if any(type(key) is not str for key in value):
+    if any(type(key) is not str for key in value) \
+            or any(type(key) is not str for key in params):
         return None
     if value.get("error") is not None or value.get("code") is not None:
         return None
@@ -275,11 +366,17 @@ def chaos_verdict_or_none(value: Any, method: Any,
         if error_kind is not None:
             keys.add("error_before_kind")
         if set(value) != keys or value.get("ok") is not ok \
-                or value.get("failure") != failure \
-                or value.get("error_kind") != error_kind:
+                or not (value.get("failure") is None
+                        and failure is None
+                        or _exact_text_is(
+                            value.get("failure"), failure)) \
+                or not (value.get("error_kind") is None
+                        and error_kind is None
+                        or _exact_text_is(
+                            value.get("error_kind"), error_kind)):
             return None
-        if error_kind is not None \
-                and value.get("error_before_kind") != before_kind:
+        if error_kind is not None and not _exact_text_is(
+                value.get("error_before_kind"), before_kind):
             return None
         return dict(value)
     if method == "scenario":
@@ -322,8 +419,9 @@ def chaos_verdict_or_none(value: Any, method: Any,
                 or not 0 <= elapsed <= 3_600_000:
             return None
         duration = round(elapsed)
-        if value.get("status") != status \
-                or value.get("detail_source") != source \
+        if not _exact_text_is(value.get("status"), status) \
+                or not _exact_text_is(
+                    value.get("detail_source"), source) \
                 or type(value.get("error_keep")) is not int \
                 or value.get("error_keep") != keep \
                 or type(value.get("duration_ms")) is not int \
@@ -351,9 +449,10 @@ def chaos_verdict_or_none(value: Any, method: Any,
                   "failed": total - passed}
         tier = "ready" if passed == total else "degraded"
         got = value.get("counts")
-        if type(got) is not dict or got != counts \
+        if not _exact_keys(got, counts) \
                 or any(type(v) is not int for v in got.values()) \
-                or value.get("tier") != tier:
+                or got != counts \
+                or not _exact_text_is(value.get("tier"), tier):
             return None
         return {**value, "counts": dict(got)}
     return None
@@ -417,8 +516,7 @@ def _chaos_text(value: Any, limit: int,
     # chaos-check-b: secret-shaped text content (not just secret
     # key names) never rides detail/evidence into the ledger;
     # contains_secret is the redaction sole authority.
-    from .redaction import contains_secret
-    if contains_secret(text):
+    if _contains_secret_joined(text):
         return None
     return text
 
@@ -433,8 +531,13 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # drill-check-c: canonical duplicate keys ("a"/"a ",
         # NFD/NFC) silently overwrote; a 1e308 float rode while
         # ints were capped at 1e9.
+        # chaos-check-c: shadow secret keys ("api\u200dkey",
+        # "api key", accented) bypassed the exact secret-key
+        # scan; the compact key is scanned as well.
         if clean_key is None or clean_key in out \
-                or secret_key(clean_key):
+                or secret_key(clean_key) or secret_key(
+                    _compact_text(clean_key).replace(
+                        "_", "").replace("-", "").replace(".", "")):
             return None
         if type(item) is bool or item is None:
             out[clean_key] = item
@@ -471,7 +574,10 @@ def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
     the shape chaos_report_or_none accepts.
     """
     judged = _chaos_evidence(value)
-    if not judged or "error" in judged:
+    # chaos-check-c: shadow error keys ("error\u200d", "Error")
+    # bypassed the exact error check on a passed scene.
+    if not judged or any(
+            _compact_text(key).lower() == "error" for key in judged):
         return None
     return judged
 
@@ -499,8 +605,7 @@ def chaos_error_text(value: Any) -> str:
         and not (0xFDD0 <= ord(ch) <= 0xFDEF
                  or ord(ch) & 0xFFFE == 0xFFFE) else " "
         for ch in value[:4096]).strip()
-    from .redaction import contains_secret
-    if not text or contains_secret(text) or not any(
+    if not text or _contains_secret_joined(text[:1024]) or not any(
             unicodedata.category(ch) not in ("Mn", "Me")
             and ch not in ("\u200c", "\u200d") for ch in text):
         return "Error: [redacted]"
@@ -515,13 +620,15 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
     for isolated/real_data_touched, and garbage scenario rows
     all fail closed.
     """
-    if type(value) is not dict or set(value) != _CHAOS_REPORT_KEYS:
+    if not _exact_keys(value, _CHAOS_REPORT_KEYS):
         return None
-    if value.get("schema") != "jarvis.chaos-drill/v1" \
+    if not _exact_text_is(value.get("schema"),
+                          "jarvis.chaos-drill/v1") \
             or value.get("isolated") is not True \
             or value.get("real_data_touched") is not False \
-            or value.get("isolation") \
-            != "temporary directory stand-ins only":
+            or not _exact_text_is(
+                value.get("isolation"),
+                "temporary directory stand-ins only"):
         return None
     drill_id = _chaos_text(value.get("drill_id"), 64)
     started = _chaos_text(value.get("started_at"), 64)
@@ -540,7 +647,16 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
         finished_dt = datetime.fromisoformat(finished)
     except ValueError:
         return None
+    # chaos-check-c: ancient (year 0001) and non-emitted stamp
+    # spellings (space separator, basic format, Z, +09:00) rode
+    # as a fake ready report; emitted stamps are exactly
+    # datetime.now(timezone.utc).isoformat(), year >= 2000.
     if started_dt.tzinfo is None or finished_dt.tzinfo is None \
+            or started_dt.year < 2000 \
+            or started_dt.utcoffset() != timedelta(0) \
+            or finished_dt.utcoffset() != timedelta(0) \
+            or started_dt.isoformat() != started \
+            or finished_dt.isoformat() != finished \
             or not timedelta(0) <= finished_dt - started_dt \
             <= timedelta(days=1):
         return None
@@ -556,8 +672,10 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
     scenarios = []
     passed = 0
     for raw, (sid, label) in zip(raw_scenarios, CHAOS_SCENARIOS):
-        if type(raw) is not dict or set(raw) != _CHAOS_SCENARIO_KEYS \
-                or raw.get("id") != sid or raw.get("label") != label \
+        if not _exact_keys(raw, _CHAOS_SCENARIO_KEYS) \
+                or not _exact_text_is(raw.get("id"), sid) \
+                or not _exact_text_is(raw.get("label"), label) \
+                or type(raw.get("status")) is not str \
                 or raw.get("status") not in ("passed", "failed"):
             return None
         detail = _chaos_text(raw.get("detail"), 512)
@@ -572,8 +690,12 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
         # no error, failed carries exactly the error evidence
         # and the fixed failed detail.
         if raw["status"] == "passed":
-            if not evidence or "error" in evidence \
-                    or detail == "演练未通过，见 evidence.error":
+            # chaos-check-c: shadow error keys and a shadow
+            # failed detail (joiner insertion) read passed.
+            if not evidence or any(
+                    _compact_text(key).lower() == "error"
+                    for key in evidence) or _compact_text(detail) \
+                    == _compact_text("演练未通过，见 evidence.error"):
                 return None
         elif set(evidence) != {"error"} \
                 or detail != "演练未通过，见 evidence.error":
@@ -593,9 +715,11 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
               "failed": len(scenarios) - passed}
     tier = "ready" if passed == len(scenarios) else "degraded"
     got_counts = value.get("counts")
-    if type(got_counts) is not dict or got_counts != counts \
-            or any(type(v) is not int for v in got_counts.values()) \
-            or value.get("tier") != tier:
+    if not _exact_keys(got_counts, counts) \
+            or any(type(v) is not int
+                   for v in got_counts.values()) \
+            or got_counts != counts \
+            or not _exact_text_is(value.get("tier"), tier):
         return None
     return {
         "schema": "jarvis.chaos-drill/v1", "drill_id": drill_id,
@@ -610,23 +734,21 @@ def judged_chaos_history(value: Any) -> list:
     cap; garbage/tampered rows are skipped, never counted."""
     if type(value) is not list:
         return []
-    out = []
-    seen_ids = set()
-    for row in reversed(value[-1000:]):
-        judged = chaos_report_or_none(row)
-        # chaos-check-b: replaying one report (same drill_id)
-        # must not inflate the count; newest copy wins.
-        if judged is not None \
-                and judged["drill_id"] not in seen_ids:
-            seen_ids.add(judged["drill_id"])
-            out.append(judged)
-            if len(out) >= CHAOS_HISTORY_CAP:
-                break
-    out.reverse()
-    # simulation-check-c: stored rows out of order presented
-    # an older report as the last drill; judged history is
-    # chronological, newest last.
+    # chaos-check-c: cap/dedupe selected by stored position, so
+    # an out-of-order newest drill dropped out of the cap and an
+    # older replay copy of one drill_id won over the newer copy;
+    # selection is by finished_at (later position wins a tie).
     from datetime import datetime
-    out.sort(key=lambda row: datetime.fromisoformat(
-        row["finished_at"]))
-    return out
+    by_id = {}
+    for row in value[-1000:]:
+        judged = chaos_report_or_none(row)
+        if judged is None:
+            continue
+        existing = by_id.get(judged["drill_id"])
+        if existing is None or datetime.fromisoformat(
+                judged["finished_at"]) >= datetime.fromisoformat(
+                existing["finished_at"]):
+            by_id[judged["drill_id"]] = judged
+    out = sorted(by_id.values(), key=lambda row:
+                 datetime.fromisoformat(row["finished_at"]))
+    return out[-CHAOS_HISTORY_CAP:]
