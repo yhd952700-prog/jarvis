@@ -8389,6 +8389,7 @@ const e = {
   转派发送: "Reassign & send",
   问负责人: "Ask the lead",
   技能分类: "Skill categories",
+  分类统计: "Category stats",
   操作记录: "Activity log",
   订阅通知: "Subscribe to notifications",
   设置密码: "Set password",

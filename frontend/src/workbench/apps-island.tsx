@@ -212,6 +212,8 @@ function AppsPage({ snap, bridge }:
       <React.Fragment key={sec.key}>
         <div className="jc-sec-row jc-sec-fold">
           <h3 className="jc-sec-h">{sec.title}</h3>
+          {!secOpen(sec) && sec.rows.length ? (
+            <span className="jc-sec-preview">{sec.rows.slice(0, 4).map((r) => r.name).join(" · ")}</span>) : null}
           <button className="jc-apps-all" aria-expanded={secOpen(sec)}
             onClick={() => setOpenSec((m) => ({
               ...m, [sec.key]: !secOpen(sec) }))}>

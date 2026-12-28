@@ -417,7 +417,7 @@ function SkillsPage({ snap, bridge }:
         <button className="chip" onClick={() => {
           setLibStats("正在读取技能分类…");
           void bridge.onLibraryStats().then(setLibStats);
-        }}>技能分类</button>
+        }}>分类统计</button>
       </div>
       {libStats ? libStats.split("\n").map((line, i) => (
         <p key={i} role="status">{line}</p>)) : null}

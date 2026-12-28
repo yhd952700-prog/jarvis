@@ -24567,7 +24567,7 @@ function vA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsx("button", { className: "btn-p jc-btn-inline", title: e.live ? "新建一个技能" : "还没连接后端：可以先写草稿，连接后才能启用", onClick: () => t.onSkillAdd(), children: "＋ 新建技能" }),
         /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => {
           s("正在读取技能分类…"), t.onLibraryStats().then(s);
-        }, children: "技能分类" })
+        }, children: "分类统计" })
       ] }),
       o ? o.split(`
 `).map((p, f) => /* @__PURE__ */ i.jsx("p", { role: "status", children: p }, f)) : null,
@@ -25424,6 +25424,7 @@ function xA({ snap: e, bridge: t }) {
     e.sections.map((a) => /* @__PURE__ */ i.jsxs(ee.Fragment, { children: [
       /* @__PURE__ */ i.jsxs("div", { className: "jc-sec-row jc-sec-fold", children: [
         /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: a.title }),
+        !l(a) && a.rows.length ? /* @__PURE__ */ i.jsx("span", { className: "jc-sec-preview", children: a.rows.slice(0, 4).map((c) => c.name).join(" · ") }) : null,
         /* @__PURE__ */ i.jsx(
           "button",
           {
