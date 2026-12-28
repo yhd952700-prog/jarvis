@@ -55,12 +55,40 @@ def token_limit_or_none(value: Any) -> Optional[int]:
         # cap-check-c: a 5000-digit string crashed int() and an
         # evil int subclass ran hooks downstream; exact types
         # and a bounded scan only.
-        if len(text) > 32 or not text.lstrip("+-").isdigit():
+        # limit-check-e: superscript digit crashed int() and
+        # fullwidth/Arabic digits, sign and leading-zero
+        # spellings were second spellings of one limit; only
+        # canonical ASCII digits judge.
+        if len(text) > 32 or not text.isascii() \
+                or not text.isdigit() \
+                or (len(text) > 1 and text.startswith("0")):
             return None
         value = int(text)
     elif type(value) not in (int, float):
         return None
     return bounded_limit(value, low=0, high=MAX_TOKEN_LIMIT)
+
+
+def _shadow_identity(text: str) -> bool:
+    """Encoded/PUA/leading-mark/colon-shadow second identity.
+
+    Percent-encoded spellings (``alice%3aads``), private-use /
+    unassigned glyphs, a leading combining mark and ADS/edge/
+    double colons rode rate keys and quota owners beside the
+    bare identity (limit-check-e); judgement delegates to the
+    grant authority, bare ``%`` prose keeps.
+    """
+    import re
+    import unicodedata
+
+    from .grant_value import _colon_shadow, _shadow_glyph
+
+    if re.search(r"%[0-9A-Fa-f]{2}", text):
+        return True
+    if _shadow_glyph(text) or _colon_shadow(text):
+        return True
+    return bool(text) and unicodedata.category(
+        text[0]).startswith("M")
 
 
 def judged_quota_owner(value: Any) -> Optional[str]:
@@ -89,7 +117,8 @@ def judged_quota_owner(value: Any) -> Optional[str]:
     from .approval_value import _reserved_identity
     from .path_value import component_or_none
 
-    if _reserved_identity(text) or component_or_none(text) is None:
+    if _reserved_identity(text) or component_or_none(text) is None \
+            or _shadow_identity(text):
         return None
     return text
 
@@ -123,7 +152,9 @@ def judged_quota_purpose(value: Any) -> str:
         return ""
     import unicodedata
 
-    from .audit_value import _split_secret, _unsafe
+    from .audit_value import _unsafe
+    from .grant_value import _shadow_glyph
+    from .grant_value import _split_secret
 
     text = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
@@ -132,8 +163,13 @@ def judged_quota_purpose(value: Any) -> str:
     # limit-check-d: separator-split secrets and invisible
     # fillers rode into allocation purpose; evil str hooks
     # forged it.  Exact str, unsafe/split-secret reads empty.
+    # limit-check-e: separator-split secrets (s.k-/s@k-/ghp/.)
+    # and PUA/leading-mark text rode purpose past the audit
+    # split scan; grant authority judges split secrets.
     if not text or len(text) > 500 or any(
-            _unsafe(ch) for ch in text) or _split_secret(text):
+            _unsafe(ch) for ch in text) or _split_secret(text) \
+            or _shadow_glyph(text) \
+            or unicodedata.category(text[0]).startswith("M"):
         return ""
     if not any(ch.isalnum() for ch in text):
         return ""
@@ -175,7 +211,19 @@ def judged_rate_key(value: Any) -> Optional[str]:
     # and split-secret keys rode in.  Canonical label
     # authority judges identity (exact str, one spelling).
     text = usage_label_or_none(value, 512)
-    return text or None
+    if not text:
+        return None
+    # limit-check-e: encoded/PUA/ADS/edge-colon spellings and
+    # reserved placeholders were second buckets beside the
+    # canonical key; separator-split secrets (s@k-/ghp/.) rode
+    # in.  Composite scope keys (user:alice:api), endpoints
+    # (/api/v1) and model scopes (llama3:8b) keep.
+    from .grant_value import _split_secret
+
+    if text.casefold() in ("null", "none", "undefined", "n/a") \
+            or _shadow_identity(text) or _split_secret(text):
+        return None
+    return text
 
 
 def judged_header_int(value: Any) -> int:
@@ -233,6 +281,12 @@ def judged_allocation_id(value: Any) -> Optional[str]:
     if not any(ch.isalnum() for ch in value) \
             or _reserved_identity(value) \
             or _windows_alias_stem(value):
+        return None
+    # limit-check-e: edge punctuation (.alice/alice./-alice)
+    # and double dots were second allocation ids beside the
+    # bare one (trailing dot is the same file on Windows).
+    if not (value[0].isalnum() and value[-1].isalnum()) \
+            or ".." in value:
         return None
     return value
 
