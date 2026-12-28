@@ -116,6 +116,37 @@ def clock_or_none(value: Any) -> Optional[float]:
     return out if math.isfinite(out) else None
 
 
+def components_slice(value: Any) -> list:
+    """Exact list/tuple only, capped before materializing.
+
+    An evil list subclass __iter__ crashed the whole watchdog and
+    list(components)[:cap] copied an unbounded container first
+    (reliability-check-b).
+    """
+    if type(value) in (list, tuple):
+        return list(value[:MAX_COMPONENTS])
+    return []
+
+
+def restart_window_hist(value: Any, now: float,
+                        window_s: float) -> list:
+    """Restart timestamps truly inside the window, judged.
+
+    Future timestamps (stock/injected history, clock stepped back)
+    blocked the bounded budget as if a restart had just happened;
+    stale entries were presented as in-window count. Only
+    0 <= now - t < window counts; scan is bounded.
+    """
+    if type(value) not in (list, tuple):
+        return []
+    out = []
+    for item in value[-4096:]:
+        t = clock_or_none(item)
+        if t is not None and 0 <= now - t < window_s:
+            out.append(t)
+    return out
+
+
 def pid_or_none(value: Any) -> Optional[int]:
     if type(value) is not int:
         return None

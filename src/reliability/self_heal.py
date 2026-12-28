@@ -29,9 +29,9 @@ from ..common.restart_value import (
     restart_outcome_ok,
 )
 from ..common.reliability_value import (
-    MAX_COMPONENTS, auto_states, clock_or_none, counts_or_none,
+    auto_states, clock_or_none, components_slice, counts_or_none,
     detail_text, estop_active as _estop_judged, identity_or,
-    pid_or_none, state_or_unknown,
+    pid_or_none, restart_window_hist, state_or_unknown,
 )
 
 MAX_AUTO_RESTARTS = 3
@@ -63,25 +63,29 @@ class SelfHealWatchdog:
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def _budget_ok(self, cid: str, now: float) -> bool:
-        hist = [t for t in self._restarts.get(cid, [])
-                if clock_or_none(t) is not None
-                and now - t < RESTART_WINDOW_S]
+        hist = restart_window_hist(
+            self._restarts.get(cid, []), now, RESTART_WINDOW_S)
         self._restarts[cid] = hist
         if len(hist) >= MAX_AUTO_RESTARTS:
             return False
-        if hist and now - hist[-1] < BACKOFF_BASE_S * (2 ** (len(hist) - 1)):
+        if hist and now - max(hist) < BACKOFF_BASE_S * (2 ** (len(hist) - 1)):
             return False
         return True
+
+    def _clock_now(self):
+        try:
+            return clock_or_none(self.clock()) \
+                if callable(self.clock) else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def check_once(self) -> Dict[str, Any]:
         """探一轮：探针 -> 必要时有界自动拉起 -> 复探 -> 事故入账。"""
         with self._lock:
             results: List[Dict[str, Any]] = []
             incidents: List[Dict[str, Any]] = []
-            components = self.components \
-                if isinstance(self.components, (list, tuple)) else []
             seen_ids = set()
-            for comp in list(components)[:MAX_COMPONENTS]:
+            for comp in components_slice(self.components):
                 if not isinstance(comp, Component) \
                         or not callable(comp.probe):
                     continue
@@ -104,12 +108,7 @@ class SelfHealWatchdog:
                             if callable(self.estop_active) else True
                     except Exception:  # noqa: BLE001 急停读不到不盲拉
                         stopped = True
-                    now = None
-                    try:
-                        now = clock_or_none(self.clock()) \
-                            if callable(self.clock) else None
-                    except Exception:  # noqa: BLE001
-                        now = None
+                    now = self._clock_now()
                     if stopped:
                         action = "blocked_estop"
                     elif now is None or not self._budget_ok(cid, now):
@@ -143,7 +142,10 @@ class SelfHealWatchdog:
                          "detail": detail_text(snap.get("detail")),
                          "action": action,
                          "auto_restarts_in_window": len(
-                             self._restarts.get(cid, []))}
+                             restart_window_hist(
+                                 self._restarts.get(cid, []),
+                                 self._clock_now() or 0.0,
+                                 RESTART_WINDOW_S))}
                 if isinstance(snap.get("restart_error"), str) \
                         and snap["restart_error"]:
                     entry["restart_error"] = snap["restart_error"][:64]

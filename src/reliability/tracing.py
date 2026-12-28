@@ -72,17 +72,28 @@ class TracingSpan:
     def __enter__(self) -> "TracingSpan":
         if self._entered and not self._exited:
             return self
-        self._entered = True
-        self._exited = False
         self.start = time.perf_counter()
-        self._cm = _otel.create_span(
+        cm = _otel.create_span(
             self.name,
             scope=self._tracer.name,
             attributes=_otel_attributes(self.attributes),
         )
-        self.otel_span = self._cm.__enter__()
-        _tracer_logger.debug("span_start", span=self.name,
-                             **_otel_attributes(self.attributes))
+        try:
+            self.otel_span = cm.__enter__()
+        except Exception:
+            # No fake entered span: a retry must really retry
+            # (reliability-check-b).
+            self._cm = None
+            self.otel_span = None
+            raise
+        self._cm = cm
+        self._entered = True
+        self._exited = False
+        try:
+            _tracer_logger.debug("span_start", span=self.name,
+                                 **_otel_attributes(self.attributes))
+        except Exception:  # noqa: BLE001 可观测性不打断业务
+            pass
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -92,19 +103,28 @@ class TracingSpan:
         try:
             if self._cm is not None:
                 # 权威层 __exit__ 记异常/ERROR 状态并真 end span。
-                self._cm.__exit__(exc_type, exc, tb)
+                try:
+                    self._cm.__exit__(exc_type, exc, tb)
+                except Exception:  # noqa: BLE001 不掩盖业务异常
+                    pass
                 self._cm = None
         finally:
             self.end = time.perf_counter()
             self.duration = _sv.duration_s(self.start, self.end)
-            _span_duration.observe(self.duration)
-            _tracer_logger.info(
-                "span_end",
-                span=self.name,
-                duration_s=round(self.duration, 6),
-                status="error" if exc_type is not None else "ok",
-                **_otel_attributes(self.attributes),
-            )
+            try:
+                _span_duration.observe(self.duration)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                _tracer_logger.info(
+                    "span_end",
+                    span=self.name,
+                    duration_s=round(self.duration, 6),
+                    status="error" if exc_type is not None else "ok",
+                    **_otel_attributes(self.attributes),
+                )
+            except Exception:  # noqa: BLE001 不掩盖业务异常
+                pass
         return False  # never suppress exceptions
 
     # 真 span 方法面透传（未进入 with 时 otel_span 为 None，静默 no-op，
@@ -114,29 +134,48 @@ class TracingSpan:
         self.attributes.update(judged)
         for clean, clean_value in judged.items():
             if self.otel_span is not None:
-                self.otel_span.set_attribute(clean, clean_value)
+                try:
+                    self.otel_span.set_attribute(clean, clean_value)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def record_exception(self, exception) -> None:
         if self.otel_span is not None and _sv.is_exception(exception):
-            self.otel_span.record_exception(exception)
+            try:
+                self.otel_span.record_exception(exception)
+            except Exception:  # noqa: BLE001
+                pass
 
     def set_status(self, status) -> None:
         if self.otel_span is not None and _sv.status_ok(status):
-            self.otel_span.set_status(status)
+            try:
+                self.otel_span.set_status(status)
+            except Exception:  # noqa: BLE001
+                pass
 
     def add_event(self, name, attributes=None) -> None:
         judged_name = _sv.event_name(name)
         if self.otel_span is not None and judged_name:
-            self.otel_span.add_event(
-                judged_name, attributes=_sv.attributes(attributes))
+            try:
+                self.otel_span.add_event(
+                    judged_name, attributes=_sv.attributes(attributes))
+            except Exception:  # noqa: BLE001
+                pass
 
     def get_span_context(self):
         if self.otel_span is None:
             return None
-        return self.otel_span.get_span_context()
+        try:
+            return self.otel_span.get_span_context()
+        except Exception:  # noqa: BLE001
+            return None
 
     def is_recording(self) -> bool:
-        return bool(self.otel_span is not None and self.otel_span.is_recording())
+        try:
+            return bool(self.otel_span is not None
+                        and self.otel_span.is_recording())
+        except Exception:  # noqa: BLE001
+            return False
 
 
 class Tracer:
