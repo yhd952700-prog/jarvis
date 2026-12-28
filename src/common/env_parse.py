@@ -43,7 +43,16 @@ def truthy_in(value, values) -> bool:
     tasks.reminders 多 enabled）；sensitive_routing/firewall
     语义不同刻意分离。
     """
-    return str(value or "").strip().lower() in values
+    # flag-check: exact shapes only -- str(value) ran evil
+    # __str__ hooks and container reprs, an evil values
+    # container forged membership, huge words copied whole.
+    if type(value) is not str or len(value) > 256:
+        return False
+    if type(values) not in (set, frozenset, tuple, list) \
+            or len(values) > 64:
+        return False
+    word = value.strip().lower()
+    return any(type(v) is str and v == word for v in values)
 
 
 def env_int(name: str, default: int, *, minimum: int | None = None,
@@ -214,7 +223,8 @@ def env_failfast_int(name: str, default: int, minimum: int,
 def env_flag(name: str, default: bool = True) -> bool:
     from src.common.bool_value import parse_bool_or_none
     parsed = parse_bool_or_none(os.environ.get(name))
-    return default if parsed is None else parsed
+    # flag-check: garbage default never reads ON verbatim.
+    return (default is True) if parsed is None else parsed
 
 
 def sanitize_no_proxy_env() -> None:

@@ -26,7 +26,6 @@ Two entry points:
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from dataclasses import dataclass
 from enum import Enum
@@ -623,17 +622,17 @@ def provider_type_for(result: RouteResult) -> str:
 
 
 def _router_enabled() -> bool:
-    return os.environ.get("JARVIS_MODEL_ROUTER", "").strip().lower() in {
-        "1", "on", "true", "yes", "enabled"
-    }
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    return env_flag("JARVIS_MODEL_ROUTER", default=False)
 
 
 def _routing_disabled() -> bool:
     """Explicit kill switch. Absent means "route" on the live path."""
-    raw = os.environ.get("JARVIS_MODEL_ROUTER")
-    if not raw or not raw.strip():
-        return False
-    return raw.strip().lower() in {"0", "off", "false", "no", "disabled"}
+    # flag-check: explicit off-words only; garbage/unset is
+    # not a kill (env_flag default True keeps that shape).
+    from src.common.env_parse import env_flag
+    return not env_flag("JARVIS_MODEL_ROUTER", default=True)
 
 
 #: 走「默认模型优先 + 顺序回落」的聊天类任务。聊天是用户唯一直接感知的

@@ -4903,9 +4903,10 @@ def ai_provider_status() -> Dict[str, Any]:
         # into status/error; judged token only, else empty.
         ptype = _pv.provider_type_or_none(_raw_type) or ""
         source = "model_config"
-    simulated = (os.environ.get("JARVIS_ALLOW_SIMULATED_EXECUTION") or "").strip().lower() in {
-        "1", "true", "yes", "on",
-    }
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    simulated = env_flag(
+        "JARVIS_ALLOW_SIMULATED_EXECUTION", default=False)
     # 非法类型如实标记为 invalid：旧实现会在此处因 provider_mode_for() 只判断
     # "是否 mock" 而把写错的类型显示成 real，而真正调用时又悄悄降级 —— 两端
     # 都不诚实。现在调用处直接抛错，状态面同步反映 invalid。

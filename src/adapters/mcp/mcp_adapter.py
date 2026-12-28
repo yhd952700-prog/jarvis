@@ -216,9 +216,9 @@ class MCPServerConfig:
 
 def is_adapter_enabled() -> bool:
     """适配层运行时开关（默认关闭）。"""
-    return os.getenv(MCP_ADAPTER_ENABLED_ENV, "").strip().lower() in (
-        "1", "true", "yes", "on", "enabled",
-    )
+    # flag-check: switch judgement sole authority env_flag.
+    from ...common.env_parse import env_flag
+    return env_flag(MCP_ADAPTER_ENABLED_ENV, default=False)
 
 
 def _stdio_allowlist() -> set[str]:

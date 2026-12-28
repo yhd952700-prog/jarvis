@@ -41,9 +41,17 @@ def _fact(value: Any):
     if type(value) is bool:
         return {"kind": "bool", "value": value}
     if type(value) is str:
-        word = value.strip().casefold()
-        digest = hashlib.sha256(
-            word.encode("utf-8")).hexdigest()
+        # flag-check: length first -- a huge word was stripped,
+        # casefolded and hashed unbounded; surrogates crashed
+        # the encode.  Judged words are short.
+        if len(value) > 256:
+            return {"kind": "invalid", "value": None}
+        try:
+            word = value.strip().casefold()
+            digest = hashlib.sha256(
+                word.encode("utf-8")).hexdigest()
+        except (UnicodeEncodeError, ValueError):
+            return {"kind": "invalid", "value": None}
         return {"kind": "word", "value": digest}
     if type(value) in (int, float):
         try:
@@ -71,15 +79,22 @@ def parse_bool_or_none(value: Any) -> Optional[bool]:
         })
     except Exception:
         return None
-    parsed = verdict.get("parsed") if isinstance(
-        verdict, dict) else None
-    return parsed if isinstance(parsed, bool) else None
+    # flag-check: exact verdict shape -- an evil dict get()
+    # or bool subclass must not forge the parsed verdict.
+    parsed = dict.get(verdict, "parsed") \
+        if type(verdict) is dict else None
+    return parsed if type(parsed) is bool else None
 
 
 def parse_bool(value: Any, default: bool = False) -> bool:
-    """Boolean value, or ``default`` when missing/invalid."""
+    """Boolean value, or ``default`` when missing/invalid.
+
+    flag-check: a garbage default was returned verbatim --
+    ``parse_bool("garbage", "false")`` read truthy ON.  Only
+    an exact ``True`` default reads True.
+    """
     parsed = parse_bool_or_none(value)
-    return default if parsed is None else parsed
+    return (default is True) if parsed is None else parsed
 
 
 __all__ = ["parse_bool", "parse_bool_or_none"]

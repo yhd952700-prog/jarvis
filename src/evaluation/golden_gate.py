@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
@@ -35,8 +34,9 @@ ENFORCE_ENV = "JARVIS_GOLDEN_GATE_ENFORCE"
 
 
 def golden_gate_enforced() -> bool:
-    return os.environ.get(ENFORCE_ENV, "").strip().lower() in (
-        "1", "true", "yes", "on")
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    return env_flag(ENFORCE_ENV, default=False)
 
 
 def _apply_enforce(decision: "GoldenGateDecision") -> "GoldenGateDecision":

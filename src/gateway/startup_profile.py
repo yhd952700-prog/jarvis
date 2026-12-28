@@ -21,10 +21,8 @@
 """
 
 from __future__ import annotations
-from src.common.env_parse import truthy_in
 from src.common.startup_value import (
     clean_stage_extra, clean_text, flag_true, millis_or_zero, text_or)
-from functools import partial
 
 import json
 import logging
@@ -92,13 +90,12 @@ def begin_run() -> int:
         return _RUNS
 
 
-_truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on"}))
-
-
 def enable_from_env() -> None:
     """按 ``JARVIS_STARTUP_PROFILE`` 决定是否打印阶段表。"""
     global _ENABLED
-    if _truthy(os.environ.get("JARVIS_STARTUP_PROFILE")):
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    if env_flag("JARVIS_STARTUP_PROFILE", default=False):
         _ENABLED = True
 
 

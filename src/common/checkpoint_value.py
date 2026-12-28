@@ -198,7 +198,8 @@ def estimate_seconds(events: Any, us_per_event: Any) -> float:
 
 
 MAX_TICK_ERROR_CHARS = 200
-_FALSE_FAILURE_TEXT = ("", "false", "0", "[]", "none", "null")
+_FALSE_FAILURE_TEXT = ("", "false", "0", "[]", "none", "null",
+                       "no", "off", "disabled")
 
 
 def clean_tick_dict(value: Any) -> dict:
@@ -221,6 +222,10 @@ def failures_present(value: Any) -> bool:
     if type(value) in (list, tuple):
         return len(value) > 0
     if type(value) is str:
+        # flag-check: length first (huge detail copied whole);
+        # off/disabled/no fabricated a failure.
+        if len(value) > 256:
+            return True
         return value.strip().lower() not in _FALSE_FAILURE_TEXT
     if type(value) is bool:
         return value

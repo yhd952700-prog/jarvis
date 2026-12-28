@@ -69,12 +69,9 @@ def trusted_launch() -> bool:
 
     未设置时按开发模式处理：只打印告警，不阻断 ``python -m src.gateway``。
     """
-    return (os.environ.get(TRUSTED_LAUNCH_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    return env_flag(TRUSTED_LAUNCH_ENV, default=False)
 
 
 # --------------------------------------------------------------------------- #

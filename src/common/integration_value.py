@@ -124,12 +124,21 @@ def probe_value_ok(value: Any) -> bool:
     """
     if value is None or value is False:
         return False
+    if type(value) is bool:
+        return value
     if type(value) is str:
-        return value.strip().lower() not in ("", "false", "0", "no")
+        # flag-check: off/disabled/none/null read healthy.
+        if len(value) > 4096:
+            return True
+        return value.strip().lower() not in (
+            "", "false", "0", "no", "off", "disabled",
+            "none", "null")
     if type(value) in (int, float):
         # {"id": 0} 此前键值 0 读健康（adapter-check）。
         return math.isfinite(float(value)) and float(value) > 0
-    return True
+    # flag-check: only exact containers keep the empty-result
+    # contract; arbitrary objects never read healthy.
+    return type(value) in (list, tuple, dict)
 
 
 def metadata_copy(value: Any) -> dict:

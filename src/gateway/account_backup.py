@@ -328,9 +328,9 @@ _attempt_lock = threading.Lock()
 
 def remote_export_enabled() -> bool:
     """远程备份导出开关（默认关闭）；只认显式的 1/true/yes。"""
-    return (os.environ.get(REMOTE_EXPORT_ENV) or "").strip().lower() in (
-        "1", "true", "yes", "on",
-    )
+    # flag-check: switch judgement sole authority env_flag.
+    from src.common.env_parse import env_flag
+    return env_flag(REMOTE_EXPORT_ENV, default=False)
 
 
 # --------------------------------------------------------------------------- #
