@@ -16,11 +16,7 @@
   var report = { schema: SCHEMA, keys: {}, isolated: 0, backups: [] };
   var conflicts = [];
 
-  /* 单 dispatch 事件层（第七批片C）：同 target+type+capture+passive
-     只注册一个原生监听，handler 按注册序执行、异常隔离上报、
-     stopImmediatePropagation 停剩余（原生同节点语义）、once/off
-     支持；WeakMap 桶使临时节点（弹窗遮罩等）可回收。onReady 为
-     DOMContentLoaded 单入口（loading 时排队、已就绪立即执行）。 */
+  /* 单 dispatch 事件层:同 target+type 只注册一个原生监听,异常隔离 */
   var eventBuckets = new WeakMap();
   function dispatchEvent(bucket, ev) {
     var immediate = false;
@@ -519,9 +515,7 @@
     });
   }
 
-  /* enhancer 注册表：替代 window.__enh 裸数组 + 包装 8 个函数触发。
-     order 显式定序（enhanceModal 须先于 create syncState 等依赖），
-     runEnhancers 以 rAF 合并同帧多次触发（对齐旧 cleanup 块语义）。 */
+  /* enhancer 注册表:order 显式定序,runEnhancer 异常隔离 */
   var enhancers = [], enhQueued = false;
   function addEnhancer(fn, order) {
     enhancers.push({ fn: fn, order: order == null ? 50 : order });

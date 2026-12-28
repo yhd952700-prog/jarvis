@@ -2061,6 +2061,14 @@ details.jc-adv>summary::after{font-size:calc(var(--fs-20)*1.2);color:var(--ink2)
 @media(min-width:641px){body.no-emp:not(.mobile) .empty-create{min-height:min(640px,calc(100dvh - 120px));width:min(960px,calc(100% - 48px));gap:var(--sp-5);justify-content:space-evenly}body.no-emp:not(.mobile) .empty-steps{width:min(760px,100%)}#orgWrap .org-empty-guide{min-height:440px}#workWrap .work-tabs .chip{flex:1}body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note b{display:none}}
 .jc-connect-actions .jc-connect-go:disabled{color:var(--ink3);opacity:.7;border-style:dashed}
 @media(max-width:640px){.jc-apps-pills{mask-image:linear-gradient(90deg,black 91%,transparent);-webkit-mask-image:linear-gradient(90deg,black 91%,transparent)}#phWorkWrap{padding-bottom:88px}#phWorkWrap .empty-state{min-height:400px}}
+/*beauty6-b106*/
+@media(min-width:641px){body.no-emp:not(.mobile) .empty-brand{width:128px;height:128px}body.no-emp:not(.mobile) .empty-steps li{min-height:64px}#orgWrap .org-empty-guide{justify-content:space-evenly}body.no-emp .roster-empty-note{min-height:220px!important}#workWrap .work-tabs .chip:last-child{flex:.55;border-style:dashed;color:var(--ink3)}#workWrap .empty-state{width:min(1132px,100%);max-width:none;margin-inline:auto;box-sizing:border-box}}
+.jc-connect-actions button:disabled{color:var(--ink3)}
+.jc-connect-actions .jc-connect-go:disabled{color:var(--ink2);opacity:.85;border-style:dashed}
+.jc-switch.on::before{opacity:.22}
+.jc-cal .fc{height:440px}
+.jc-chan-conn{min-width:88px}
+@media(max-width:640px){.jc-apps-pills{mask-image:linear-gradient(90deg,black 88%,transparent);-webkit-mask-image:linear-gradient(90deg,black 88%,transparent);gap:2px}body.mobile .roster-empty-note{min-height:calc(100dvh - 190px)!important;justify-content:space-evenly}body.mobile .roster-empty-brand{width:112px!important;height:112px!important}#phToolsWrap .app-card{padding:var(--sp-2) var(--sp-3)}#phToolsWrap .cards{gap:var(--sp-2)}#phToolsWrap .app-card p{margin:0}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2286,11 +2294,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   var report = { schema: SCHEMA, keys: {}, isolated: 0, backups: [] };
   var conflicts = [];
 
-  /* 单 dispatch 事件层（第七批片C）：同 target+type+capture+passive
-     只注册一个原生监听，handler 按注册序执行、异常隔离上报、
-     stopImmediatePropagation 停剩余（原生同节点语义）、once/off
-     支持；WeakMap 桶使临时节点（弹窗遮罩等）可回收。onReady 为
-     DOMContentLoaded 单入口（loading 时排队、已就绪立即执行）。 */
+  /* 单 dispatch 事件层:同 target+type 只注册一个原生监听,异常隔离 */
   var eventBuckets = new WeakMap();
   function dispatchEvent(bucket, ev) {
     var immediate = false;
@@ -2789,9 +2793,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     });
   }
 
-  /* enhancer 注册表：替代 window.__enh 裸数组 + 包装 8 个函数触发。
-     order 显式定序（enhanceModal 须先于 create syncState 等依赖），
-     runEnhancers 以 rAF 合并同帧多次触发（对齐旧 cleanup 块语义）。 */
+  /* enhancer 注册表:order 显式定序,runEnhancer 异常隔离 */
   var enhancers = [], enhQueued = false;
   function addEnhancer(fn, order) {
     enhancers.push({ fn: fn, order: order == null ? 50 : order });
