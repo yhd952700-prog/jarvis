@@ -35,4 +35,10 @@ regexes = [
   # the PUA/unassigned glyph classes, not a credential value.
   '''^9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a$''',
   '''^PUA/unassigned(/enclosing)?$''',
+  # ci39: clearly-fake endpoint/vapid/probation test fixtures,
+  # exact-value anchored (any other value still blocks).
+  '''^BGsX0fLhLEJH\-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT\-NC4v4af5uO5\-tKfA\-eFivOM1drMV7Oy7ZAaDe_UfU$''',
+  '''^AQIDBAUGBwgJCgsMDQ4PEA$''',
+  '''^sk\-probe1234567890abcdef$''',
+  '''^sk\-live\-1234567890abcdef$''',
 ]

@@ -532,7 +532,6 @@ def shadow_known_key(key: Any, known) -> bool:
         squashed_key(name) for name in known}
 
 
-
 def preset_row_or_none(item: Any) -> Optional[dict]:
     """Custom vendor preset row: judged shape or None (skip/reject).
 

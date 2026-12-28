@@ -109,9 +109,17 @@ def _split_secret(text: str) -> bool:
     # and mark-stripped spellings are new shapes to judge.
     candidates = [token for token, orig in zip(tokens, raw)
                   if token != orig]
-    candidates += ["".join(tokens[i:i + n])
-                   for i in range(len(tokens))
-                   for n in (2, 3, 4) if i + n <= len(tokens)]
+
+    def _joins(parts):
+        # A split secret is ASCII fragments; joining CJK prose
+        # tokens fabricated a credential assignment out of
+        # "Key：请去掉 api_key 字段" (ci39 vendor refusal).
+        return ["".join(parts[i:i + n])
+                for i in range(len(parts))
+                for n in (2, 3, 4) if i + n <= len(parts)
+                and all(part.isascii() for part in parts[i:i + n])]
+
+    candidates += _joins(tokens)
     # Separator-split spellings judge the same (grant-check-g):
     # ``sk-/ <token>`` / ``sk-|<token>`` / ``sk-: <token>`` rode
     # reason/evidence/id past the space-join scan.  Dot/middle-dot
@@ -146,7 +154,10 @@ def _split_secret(text: str) -> bool:
     # (``docs/guide: intro``) keeps.
     import re
 
-    punct = re.compile(r"[^0-9A-Za-z\-_]+")
+    # ASCII punctuation only: CJK prose is content, not a
+    # separator -- folding it turned "去掉 api_key 字段" into
+    # a credential-assignment shape (ci39 vendor refusal).
+    punct = re.compile(r"[!-/:-@\[-`{-~]+")
     variants += [
         [punct.sub(repl, token) for token in tokens]
         for repl in ("", "-", "_")]
@@ -171,9 +182,7 @@ def _split_secret(text: str) -> bool:
         seen_variants.add(key)
         candidates += [token for token, orig in zip(variant, tokens)
                        if token != orig]
-        candidates += ["".join(variant[i:i + n])
-                       for i in range(len(variant))
-                       for n in (2, 3, 4) if i + n <= len(variant)]
+        candidates += _joins(variant)
     return any(contains_secret(candidate)
                for candidate in dict.fromkeys(candidates))
 

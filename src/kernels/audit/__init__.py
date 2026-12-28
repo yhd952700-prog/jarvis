@@ -986,7 +986,7 @@ class AuditEvent:
         # 时补 uuid）；未知 hash_alg 必须能构造，compute_hash/验链才
         # fail-closed 判坏——构造期拒掉会让"不可验事件"无从表达。
         eid_ok, eid = _av.optional_token_or_none(self.event_id, 256)
-        pid = _av.token_or_none(self.principal_id, 256)
+        pid = _av.audit_principal_or_none(self.principal_id, 256)
         cid_ok, cid = _av.optional_token_or_none(self.correlation_id, 256)
         outcome = _av.token_or_none(self.outcome, 64)
         # 审计 details 可带大证据 blob（磁盘满负测 99KB）；字符串帽
@@ -2296,7 +2296,7 @@ class AuditStore(Kernel):
         # 空/容器 principal（如未登录 actor、伪造 sovereignty 窗口的
         # bogus principal）不能让审计证据本身落不了盘：归一为
         # "unknown" 落链，原始归属仍在 details 里；outcome 同理。
-        principal_id = _av.token_or_none(principal_id, 256) or "unknown"
+        principal_id = _av.audit_principal_or_none(principal_id, 256) or "unknown"
         outcome = _av.token_or_none(outcome, 64) or "unknown"
         if correlation_id is not None:
             correlation_id = _av.token_or_none(correlation_id, 256)

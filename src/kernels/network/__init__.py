@@ -293,7 +293,8 @@ class AdapterConfig:
         self.name = _rv.route_id(self.name, "name")
         self.protocol = _rv.enum_member(
             self.protocol, ProtocolType, "protocol")
-        self.endpoint = _rv.route_id(self.endpoint, "endpoint")
+        # endpoint is a URL judged by judged_endpoint below;
+        # route_id (identity judgement) refuses every URL (ci39).
         self.config = _rv.metadata(self.config, "config")
         self.enabled = _rv.outcome_flag(self.enabled, "enabled")
         from src.common.network_value import (

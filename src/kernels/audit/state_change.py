@@ -26,7 +26,7 @@ def make_state_auditor(
         # 也不把容器 repr（含敏感字段）写进 warning 日志。
         clean_action = _av.token_or_none(action, 256)
         clean_outcome = _av.token_or_none(outcome, 64)
-        clean_principal = (_av.token_or_none(principal_id, 256)
+        clean_principal = (_av.audit_principal_or_none(principal_id, 256)
                            if principal_id else "system")
         cid_ok, clean_cid = _av.optional_token_or_none(correlation_id, 256)
         clean_details = _av.details_copy_or_none(details)

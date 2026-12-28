@@ -172,6 +172,27 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
     return text
 
 
+def audit_principal_or_none(value: Any, cap: int = MAX_TOKEN):
+    """Audit principal column identity, else None.
+
+    The canonical actor identity is ``human:<id>`` / ``bot:<id>``
+    (actor_identity_id in details); judging the column with the
+    bare-token rule read every human actor as "unknown" and
+    broke principal/actor keyspace convergence (ci39
+    sovereignty). The prefixed form keeps only when the bare
+    id itself is a judged token with no further namespace.
+    """
+    if type(value) is str:
+        for prefix in ("human:", "bot:"):
+            if value.startswith(prefix):
+                bare = token_or_none(value[len(prefix):], cap)
+                if bare is not None and ":" not in bare \
+                        and len(prefix) + len(bare) <= cap:
+                    return prefix + bare
+                return None
+    return token_or_none(value, cap)
+
+
 def optional_token_or_none(value: Any, cap: int = MAX_TOKEN):
     """None stays None; a present value must be one token.
 
@@ -329,6 +350,7 @@ def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
         return {}
     if type(value) is not dict:
         return None
+
     def _has_split(node, depth=0):
         if depth > 32:
             return True
@@ -402,6 +424,7 @@ _SENSITIVE_SYNONYMS = frozenset(
 def _sensitive_key(key: str) -> bool:
     folded = unicodedata.normalize("NFKC", key).casefold()
     return _is_secret_key(key) or folded in _SENSITIVE_SYNONYMS
+
 
 _EXPORT_MAX_DEPTH = 32
 

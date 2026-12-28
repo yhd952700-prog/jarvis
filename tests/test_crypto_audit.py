@@ -153,7 +153,11 @@ def test_verdict_is_a_pure_function_of_the_counters(
 
 
 def test_unaccounted_loss_is_never_negative() -> None:
-    assert unaccounted_loss(3, 10, 5) == 0
+    # volatility-check 20261228: over-accounted (more evicted +
+    # buffered than written) is fabrication/rollback, reported
+    # as its excess magnitude beside the TRUNCATED verdict --
+    # never negative, never a healthy 0.
+    assert unaccounted_loss(3, 10, 5) == 12
     assert unaccounted_loss(10, 0, 9) == 1
 
 
@@ -184,8 +188,10 @@ def test_unaccounted_loss_is_never_negative() -> None:
         (30, 10, 15, 5, PersistenceHealth.EXPECTED_EVICTION),
         # Empty buffer after restart is still DESTROYED (truthful for volatile).
         (5, 0, 0, 5, PersistenceHealth.DESTROYED),
-        # A rolled-back HWM file (baseline > hwm) must clamp, not crash or lie.
-        (4, 0, 4, 99, PersistenceHealth.EXPECTED_EVICTION),
+        # A rolled-back HWM file (baseline > hwm) must not crash
+        # or lie healthy: volatility-check 20261228 reads it as
+        # unexplained (TRUNCATED), never EXPECTED_EVICTION.
+        (4, 0, 4, 99, PersistenceHealth.TRUNCATED),
     ],
 )
 def test_epoch_baseline_excludes_previous_process_losses(

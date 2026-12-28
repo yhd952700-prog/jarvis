@@ -398,7 +398,7 @@ def dedupe_warmup(
     return [
         (e["key"], dedupe_seen_at(e.get("seen_at"), at),
          ttl_or_default(e.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
-                             low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS))
+                        low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS))
         for e in _load_payload()["dedupe"]
         if e.get("state") == "committed" and _entry_live(e, at)
         and isinstance(e.get("key"), str) and e["key"]

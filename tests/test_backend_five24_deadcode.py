@@ -69,7 +69,7 @@ def test_network_adapters_single_authority():
         msg2 = Message(source="a", destination="b", content={"x": 2})
         assert adapter.send(msg2) is True and seen[0].content == {"x": 2}
         cfg = AdapterConfig(
-            name="x", protocol=ProtocolType.A2A, endpoint="x://y",
+            name="x", protocol=ProtocolType.A2A, endpoint="https://e.invalid",  # network-check-f scheme
             config={"transport": {"enabled": True, "endpoint": "https://e.invalid"}})
         msg3 = Message(source="a", destination="b", content={})
         assert cls(cfg).send(msg3) is False
@@ -386,17 +386,17 @@ def test_reminders_has_status_single_authority(tmp_path):
 
     store = ReminderStore(str(tmp_path / "reminders.db"))
     try:
-        assert store.has_delivered("r1", "o1") is False
-        assert store.has_recorded("r1", "o1") is False
+        assert store.has_delivered("r1", "snooze:o1") is False
+        assert store.has_recorded("r1", "snooze:o1") is False
         with store._lock:
             store._conn.execute(
                 "INSERT INTO reminder_deliveries"
                 " (reminder_id, user_id, occurrence, status, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
-                ("r1", "u1", "o1", "missed", "2026-01-01"))
+                ("r1", "u1", "snooze:o1", "missed", "2026-01-01"))
             store._conn.commit()
-        assert store.has_delivered("r1", "o1") is False
-        assert store.has_recorded("r1", "o1") is True
+        assert store.has_delivered("r1", "snooze:o1") is False
+        assert store.has_recorded("r1", "snooze:o1") is True
     finally:
         store.close()
     assert _src("src/tasks/reminders.py").count(

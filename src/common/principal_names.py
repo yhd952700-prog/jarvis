@@ -149,7 +149,8 @@ _ACTOR_NAMESPACE_STEMS = frozenset({
     "owner", "admin", "root", "member", "employee", "ceo"})
 
 
-def reserved_principal_identity(text: str) -> bool:
+def reserved_principal_identity(
+        text: str, *, allow_dotted_system: bool = False) -> bool:
     """True iff ``text`` is a reserved/namespace identity.
 
     Judgement spelling only: fullwidth/homoglyph/combining
@@ -176,16 +177,19 @@ def reserved_principal_identity(text: str) -> bool:
     # refused them; judgement lives here, the one authority,
     # not in each face).  Dashed/underscored ids and
     # email-shaped ``agent@alice.example`` keep.
-    # ci38: dotted/semicolon separator spellings are a shadow
-    # principal only for actor namespaces (agent.alice beside
-    # alice).  System/container namespaces use dotted form as
-    # their canonical hierarchical id (jarvis.local.heartbeat,
-    # jarvis.memory.search, system.status, space.acme): refusing
-    # those broke every tool/job registration.  Colon/slash and
-    # @ spellings stay refused for every namespace above/below.
+    # ci38/ci39: on a principal/identity face every dotted
+    # reserved spelling is a shadow identity (jarvis.alice /
+    # space.alice / device.alice / session.open beside the
+    # bare name).  Only a registry/job/system face may pass
+    # allow_dotted_system=True, where system/container stems
+    # use dotted form as their canonical hierarchical id
+    # (jarvis.local.heartbeat, system.status); actor stems
+    # stay refused on every face.  Colon/slash and @
+    # spellings stay refused for every namespace.
     for prefix in RESERVED_PRINCIPAL_NAMESPACES:
         stem = prefix[:-1]
-        if stem in _ACTOR_NAMESPACE_STEMS:
+        if stem in _ACTOR_NAMESPACE_STEMS \
+                or allow_dotted_system is not True:
             for sep in (".", ";"):
                 if squashed.startswith(stem + sep) \
                         and len(squashed) > len(stem) + 1:

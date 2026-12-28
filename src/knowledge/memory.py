@@ -149,7 +149,10 @@ class MemoryItem:
         self.access_count = judged_access_count(self.access_count)
         self.importance = judged_score(self.importance)
         self.tags = judged_str_list(self.tags)
-        user = judged_identity(self.user_id)
+        # user_id is an opaque scope identity (search authority):
+        # traversal spellings are a distinct bucket whose persist
+        # filename is hashed, never a path (codeql residual).
+        user = search_identity_or_none(self.user_id)
         if user is None:
             raise ValueError("invalid memory user_id")
         self.user_id = user
@@ -433,7 +436,7 @@ class Mem0Backend(MemoryBackend):
         config: Optional[Dict[str, Any]] = None,
         user_id: str = "default"
     ):
-        judged_user = judged_identity(user_id)
+        judged_user = search_identity_or_none(user_id)
         if judged_user is None:
             raise ValueError("invalid memory user_id")
         if config is not None and not isinstance(config, dict):
@@ -729,7 +732,7 @@ class InMemoryBackend(MemoryBackend):
 
     def __init__(self, user_id: str = "default"):
         self._store: Dict[str, MemoryItem] = {}
-        judged_user = judged_identity(user_id)
+        judged_user = search_identity_or_none(user_id)
         if judged_user is None:
             raise ValueError("invalid memory user_id")
         self.user_id = judged_user
@@ -974,7 +977,7 @@ class MemoryManager:
         use_mem0: bool = False,
         space_id: Optional[str] = None
     ):
-        judged_user = judged_identity(user_id)
+        judged_user = search_identity_or_none(user_id)
         if judged_user is None:
             raise ValueError("invalid memory user_id")
         self.user_id = judged_user

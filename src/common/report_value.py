@@ -673,6 +673,7 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
         out["prefixes"] = list(out["prefixes"])
     return out
 
+
 def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
     """Exact bool list of exactly ``expected``; else None.
 
@@ -908,7 +909,7 @@ def judged_eval_report(value: Any, *, outcomes: int,
             return None
         return out
     if out["healthy"] != (out["success_rate"] >= 0.8
-                           and out["escalation_rate"] <= 0.2):
+                          and out["escalation_rate"] <= 0.2):
         return None
     successes = sum(r["success"] for r in out["by_goal"])
     if abs(out["success_rate"] - successes / total) > 1e-9:

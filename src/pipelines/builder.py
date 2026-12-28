@@ -169,6 +169,11 @@ class _BranchBuilder:
             The parent PipelineBuilder.
         """
         if self._ended:
+            # end() dedup (builder-check): a repeat plain end()
+            # is a no-op, never a second pending merge; only a
+            # late merge_into after ending is refused.
+            if merge_into is None:
+                return self._builder
             raise ValueError("Pipeline branch already ended")
         if merge_into is not None:
             # merge_into was judged then silently ignored, ghost

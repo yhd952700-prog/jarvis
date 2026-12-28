@@ -122,8 +122,15 @@ def _lock_for(upload_id: str) -> threading.Lock:
                     if len(_locks) < _LOCKS_CAP:
                         break
                     old = _locks[key]
+                    # Evict idle entries past the cap even when a
+                    # bare fetch counted a ref (lock-check-c bound:
+                    # 600 fetches must not pin 600 locks). A lock
+                    # actually held is never evicted; _upload_lock
+                    # rechecks table identity after acquiring, so
+                    # a fetched-then-evicted lock cannot split.
                     if not (type(old) is list and len(old) == 2
-                            and type(old[1]) is int and old[1] > 0):
+                            and type(old[0]) is type(threading.Lock())
+                            and old[0].locked()):
                         del _locks[key]
             entry = [threading.Lock(), 0]
             _locks[judged] = entry
@@ -146,11 +153,24 @@ def _release_lock(upload_id: str, lock: threading.Lock) -> None:
 
 @contextlib.contextmanager
 def _upload_lock(upload_id: str):
-    lock = _lock_for(upload_id)
+    while True:
+        lock = _lock_for(upload_id)
+        lock.acquire()
+        judged = judged_upload_id(upload_id)
+        with _locks_guard:
+            entry = _locks.get(judged) if judged else None
+            current = type(entry) is list and len(entry) == 2 \
+                and entry[0] is lock
+        if current:
+            break
+        # Evicted between fetch and acquire (cap pressure):
+        # retry on the table's current lock, never split.
+        lock.release()
+        _release_lock(upload_id, lock)
     try:
-        with lock:
-            yield lock
+        yield lock
     finally:
+        lock.release()
         _release_lock(upload_id, lock)
 
 

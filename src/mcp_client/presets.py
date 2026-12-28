@@ -369,6 +369,7 @@ def _status_facts(preset: dict[str, Any],
     }
     return facts, refill
 
+
 def _refill_status(plan: dict[str, Any],
                    refill: dict[str, Any]) -> dict[str, Any]:
     parts = [refill["command"], *refill["args"]]

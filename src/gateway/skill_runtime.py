@@ -225,7 +225,7 @@ class SkillApprovalStore:
         always = row.get("mode") == "always" or uses == -1
         expires = row.get("expires_at")
         if expires is None or (type(expires) is str
-                                and not expires.strip()):
+                               and not expires.strip()):
             return always
         from src.common.expiry_value import iso_expiry_or_none
 

@@ -75,6 +75,7 @@ from src.common.anchor_value import (
     count_or_none,
     index_or_none,
     record_or_none,
+    signature_text_or_none,
     token_text_or_none,
 )
 from src.common.base64_codec import b64_decode
@@ -305,7 +306,10 @@ class TimestampTokenBundle:
                 rec, {"tsa_token", "tsa_gen_time", "tsa_cert_id"})
             if judged is None:
                 return None
-            token = token_text_or_none(judged["tsa_token"], 2_000_000)
+            # A TSA token is canonical base64 DER, judged by encoding
+            # shape (signature authority), not the generic secret
+            # scan random b64 trips ~1/500 (ci39 quorum flake).
+            token = signature_text_or_none(judged["tsa_token"], 2_000_000)
             cert_id = token_text_or_none(judged["tsa_cert_id"], 256)
             gen_time = judged["tsa_gen_time"]
             if token is None or cert_id is None or cert_id in seen:

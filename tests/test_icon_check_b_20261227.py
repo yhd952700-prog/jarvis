@@ -6,8 +6,30 @@ import struct
 from src.common.icon_value import ico_bytes_valid, ico_file_valid
 from src.desktop import desktop_shortcut as ds
 
+def _valid_png() -> bytes:
+    # icon-check-c: selection judges real bytes, fake b"x" /
+    # truncated PNG no longer counts as a hit.
+    import binascii, struct, zlib
+    def chunk(kind, body):
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", binascii.crc32(kind + body) & 0xFFFFFFFF))
+    ihdr = struct.pack(">IIBBBBB", 16, 16, 8, 6, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * 16 for _ in range(16))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
-def _ico(payload: bytes = b"\x89PNG\r\n\x1a\nxxxx") -> bytes:
+
+def _valid_ico() -> bytes:
+    import struct
+    png = _valid_png()
+    entry = struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(png), 22)
+    return struct.pack("<HHH", 0, 1, 1) + entry + png
+
+
+
+def _ico(payload: bytes = None) -> bytes:
+    if payload is None:
+        payload = _valid_png()
     entry = struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(payload), 22)
     return struct.pack("<HHH", 0, 1, 1) + entry + payload
 

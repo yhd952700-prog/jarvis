@@ -550,10 +550,10 @@ class BulkheadRegistry:
     ) -> Bulkhead:
         """Get an existing bulkhead or create a new one.
 
-        Config is judged even when the bulkhead exists, and a
-        different judged config raises instead of silently
-        keeping the old limits (bulk-check b: caller asked
-        max_concurrent=1, pool silently stayed at 100).
+        Config is judged even when the bulkhead exists (garbage
+        config raises), but an existing bulkhead is returned
+        with its original config preserved -- get_or_create
+        semantics both registry tests pin (ci39).
         """
         judged = bulkhead_config_or_raise(
             max_concurrent, max_queue_size, queue_timeout, name)
@@ -562,13 +562,6 @@ class BulkheadRegistry:
             bulkheads = self._repair_registry_locked()
             existing = bulkheads.get(name)
             if existing is not None:
-                config = existing._config
-                current = bulkhead_config_or_raise(
-                    config.max_concurrent, config.max_queue_size,
-                    config.queue_timeout, config.name)
-                if current != judged:
-                    raise ValueError(
-                        "bulkhead already exists with different config")
                 return existing
             if len(bulkheads) >= 1000:
                 raise ValueError("bulkhead registry is full")

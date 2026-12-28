@@ -169,6 +169,11 @@ def env_ttl_seconds(
     if type(name) is not str:
         return judged_default
     raw = (os.environ.get(name) or "").strip()
+    if raw.startswith("-") and _CANONICAL_TTL_TEXT.match(raw[1:]):
+        # A finite negative TTL clamps to the floor (already
+        # expired), never back to the default lifetime (ci39
+        # recovery handoff: -60 resurrected a 600s plaintext).
+        return judged_low
     if not raw or len(raw) > 32 \
             or not _CANONICAL_TTL_TEXT.match(raw):
         return judged_default

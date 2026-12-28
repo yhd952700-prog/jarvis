@@ -1347,6 +1347,7 @@ class ReminderStore(SqliteCloseMixin):
                 items.append(cleaned)
         return items
 
+
 def _judged_lead_or_raise(value: Any) -> int:
     judged = judged_lead_minutes(value)
     if judged is None:

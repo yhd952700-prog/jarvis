@@ -197,7 +197,6 @@ class FeatureDefinition:
         return len(errors) == 0, errors
 
 
-
 def _cached_expired(expires_at: Any) -> bool:
     """Cached-feature expiry, fail-closed (expiry-check-g).
 
@@ -215,6 +214,7 @@ def _cached_expired(expires_at: Any) -> bool:
     judged = iso_expiry_or_none(
         expires_at, 10 * 366 * 86400, require_tz=False)
     return judged is None or datetime.now(timezone.utc) > judged
+
 
 @dataclass
 class FeatureValue:

@@ -96,7 +96,6 @@ def _decimal_of_int(value: int) -> str:
     return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
 
 
-
 def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
     """读台账；不存在/损坏/非 dict 按空账处理（不炸推送）。
 

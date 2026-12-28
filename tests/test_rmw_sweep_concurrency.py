@@ -135,7 +135,7 @@ class _FakePushCore:
                 return {"action": "skip_duplicate", "mark_attempted": True}
             if not params["ledger_checked"]:
                 return {"action": "check_ledger"}
-            return {"action": "send", "mark_attempted": True,
+            return {"action": "proceed", "mark_attempted": True,  # TS contract
                     "send_mode": "no_account" if params["account_blank"]
                     else "send"}
         if method == "classify":

@@ -10,6 +10,26 @@ import pytest
 import src.dual_engine.tray_icons_judgement as contract
 from src.desktop import tray_icons
 
+def _valid_png() -> bytes:
+    # icon-check-c: selection judges real bytes, fake b"x" /
+    # truncated PNG no longer counts as a hit.
+    import binascii, struct, zlib
+    def chunk(kind, body):
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", binascii.crc32(kind + body) & 0xFFFFFFFF))
+    ihdr = struct.pack(">IIBBBBB", 16, 16, 8, 6, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * 16 for _ in range(16))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def _valid_ico() -> bytes:
+    import struct
+    png = _valid_png()
+    entry = struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(png), 22)
+    return struct.pack("<HHH", 0, 1, 1) + entry + png
+
+
 
 def test_candidate_priority(tmp_path, monkeypatch):
     override = tmp_path / "override"
@@ -28,13 +48,13 @@ def test_asset_name_and_dir_priority(tmp_path, monkeypatch):
     monkeypatch.setenv(tray_icons.ICON_DIR_ENV, str(override))
     data_icon = tmp_path / "desktop" / "tray-icons" / "idle.ico"
     data_icon.parent.mkdir(parents=True)
-    data_icon.write_bytes(b"x")
+    data_icon.write_bytes(_valid_ico())
     # Packaged idle.ico beats data dir; override tray- name beats packaged.
     packaged = tray_icons.candidate_dirs(tmp_path)[1] / "idle.ico"
     assert tray_icons.asset_for("idle", tmp_path) == packaged
-    (override / "tray-idle.ico").write_bytes(b"x")
+    (override / "tray-idle.ico").write_bytes(_valid_ico())
     assert tray_icons.asset_for("idle", tmp_path) == override / "tray-idle.ico"
-    (override / "idle.ico").write_bytes(b"x")
+    (override / "idle.ico").write_bytes(_valid_ico())
     assert tray_icons.asset_for("idle", tmp_path) == override / "idle.ico"
     assert tray_icons.asset_for("no-such-state", tmp_path) is None
 

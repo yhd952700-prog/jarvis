@@ -1062,10 +1062,10 @@ def _canonical_b64url_part_or_none(part: str) -> Optional[bytes]:
     if not part or len(part) > 2048 \
             or not re.fullmatch(r"[A-Za-z0-9_-]+", part):
         return None
-    import base64
+    from src.common.base64_codec import b64_decode_urlsafe
 
     try:
-        raw = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+        raw = b64_decode_urlsafe(part)
     except Exception:  # noqa: BLE001 - undecodable is garbage
         return None
     if _canonical_b64url(raw) != part:
@@ -1091,8 +1091,11 @@ def vapid_authorization_or_none(value: Any,
     if type(value) is not str or len(value) > 4096 \
             or judged_audience is None:
         return None
+    # py-vapid (the signing authority) emits ",k=" with no
+    # space; RFC 8292 examples show ", k=". Both spellings
+    # are the same header -- accept either, emit canonical.
     match = re.fullmatch(
-        r"vapid t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+), "
+        r"vapid t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+), ?"
         r"k=([A-Za-z0-9_-]+)", value)
     if match is None:
         return None
@@ -1130,7 +1133,7 @@ def vapid_authorization_or_none(value: Any,
                 and (type(iat) is not int or not now - 24 * 3600 <= iat <= now)) \
             or vapid_subject_or_none(claims.get("sub")) != claims.get("sub"):
         return None
-    return value
+    return f"vapid t={token},k={public}"
 
 
 def push_post_url_or_none(value: Any) -> Optional[str]:
@@ -1327,9 +1330,11 @@ def judged_push_gate_verdict(verdict: Any, *,
         return {"action": action, "mark_attempted": mark,
                 "send_mode": None}
     if action == "skip_duplicate":
-        if mark is not True:
-            return None
-        return {"action": action, "mark_attempted": True,
+        # mark_attempted is True only for a ledger duplicate
+        # (fresh process set must learn the key); an in-process
+        # duplicate is already marked, so the core returns
+        # False -- requiring True refused every repeat (ci39).
+        return {"action": action, "mark_attempted": mark,
                 "send_mode": None}
     if action == "proceed":
         send_mode = verdict.get("send_mode")

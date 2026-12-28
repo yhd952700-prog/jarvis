@@ -288,12 +288,18 @@ def _recovery_http_scope() -> str:
     生产只有一个数据根，因此等价于“来源 + 端点”；测试每个用例用独立临时
     数据根，避免一个用例耗尽另一个用例的桶。绝不用于放宽任何来源判定。
     """
-    return (
+    raw = (
         os.environ.get("JARVIS_DATA_DIR")
         or os.environ.get("AUDIT_DB_PATH")
         or os.environ.get("JARVIS_WORKSPACE_ROOT")
         or "-"
     )
+    # The limiter key judgement refuses path spellings, so a
+    # raw data-root path made every recovery request 429
+    # (ci39). Hash the scope: same bucket isolation, judged key.
+    import hashlib
+
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
 def _recovery_http_rate_limit(request: Request, endpoint: str) -> None:

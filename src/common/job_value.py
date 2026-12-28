@@ -99,7 +99,7 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
 
-    if reserved_principal_identity(text) \
+    if reserved_principal_identity(text, allow_dotted_system=True) \
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith("."):
         return None

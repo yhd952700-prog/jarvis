@@ -44,7 +44,7 @@ def event_payload(event) -> Dict[str, Any]:
         getattr(event, "correlation_id", None), 256)
     event_type = _enum_text(getattr(event, "event_type", None))
     scope = _enum_text(getattr(event, "scope", None))
-    principal = _av.token_or_none(getattr(event, "principal_id", None), 256)
+    principal = _av.audit_principal_or_none(getattr(event, "principal_id", None), 256)
     outcome = _av.token_or_none(getattr(event, "outcome", None), 64)
     ts = getattr(event, "timestamp", None)
     details = judged_record_dict(getattr(event, "details", None))

@@ -106,7 +106,6 @@ def mutex_name_stem(name: Any) -> Optional[str]:
     return stem
 
 
-
 _WINDOWS_RESERVED = frozenset(
     ["CON", "PRN", "AUX", "NUL"]
     + [f"COM{i}" for i in range(1, 10)]
@@ -133,7 +132,11 @@ def clean_key_part(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 1024 or "\x00" in value:
         return None
     judged = " ".join(unicodedata.normalize("NFKC", value).split())
-    if not judged or _secret_shaped(judged) or _shadow_shaped(judged):
+    if not judged:
+        # An absent part is "" (callers fail closed on falsy),
+        # not garbage: the empty principal segment is legitimate.
+        return ""
+    if _secret_shaped(judged) or _shadow_shaped(judged):
         return None
     return judged
 
