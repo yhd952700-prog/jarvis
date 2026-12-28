@@ -228,7 +228,8 @@ def test_lockfile_and_sbom_audit():
     assert r["pinned"] == 1 and r["unpinned"] == ["flask"]
     assert r["missing_hash"] == []
     sbom = {"bomFormat": "CycloneDX", "components": [
-        {"name": "requests", "licenses": [{"license": {"id": "Apache-2.0"}}]},
+        {"name": "requests", "version": "2.32.0",
+         "licenses": [{"license": {"id": "Apache-2.0"}}]},
         {"name": "mystery"}]}
     s = sbom_check(sbom)
     assert s["components"] == 2 and s["missing_license"] == ["mystery"]

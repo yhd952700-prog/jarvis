@@ -20,11 +20,29 @@ MAX_LICENSES = 1_000
 MAX_TEXT = 512
 MAX_LOCKFILE_CHARS = 1_000_000
 _NO_LICENSE = {"noassertion", "none", "false", "unknown",
-               "unlicensed"}
+               "unlicensed", "unknownlicense", "na", "proprietary",
+               "nolicense", "notspecified", "notdeclared", "-"}
 _SEVERITIES = ("critical", "high", "medium", "low", "unknown")
-_PINNED = re.compile(r"^([A-Za-z0-9_.\-]+)==([^\s;\\]+)")
+_NAME = r"[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]"
+_PINNED = re.compile(
+    rf"^({_NAME})(?:\[({_NAME}(?:\s*,\s*(?:{_NAME}))*)\])?"
+    r"==([^\s;\\]+)")
+# PEP 440 release shape: a URL/path/garbage version is not a pin,
+# however good its hash looks (supply-check-b).
+_VERSION = re.compile(
+    r"^(?:\d+!)?\d+(?:\.\d+)*"
+    r"(?:[-._]?(?:a|b|c|rc|alpha|beta|pre|preview|post|dev)"
+    r"[-._]?\d*)?(?:-\d+)?"
+    r"(?:\+[A-Za-z0-9]+(?:[-._][A-Za-z0-9]+)*)?$")
 _HASH = re.compile(r"--hash=sha256:([0-9a-fA-F]{64})(?![0-9A-Za-z])")
 _UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+_MARKER_VARS = {"python_version", "python_full_version",
+                "sys_platform", "platform_system", "platform_machine",
+                "platform_python_implementation",
+                "implementation_name", "implementation_version",
+                "os_name", "extra"}
+_MARKER_OPS = {"==", "!=", "<", "<=", ">", ">=", "~=", "==="}
+_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|\S+")
 
 
 def _text(value: Any) -> str | None:
@@ -48,6 +66,47 @@ def judged_sbom_text(value: Any) -> str | None:
     return _text(value)
 
 
+def _no_license(text: str) -> bool:
+    # "Unknown license" / "N/A" / "no license" are the same empty
+    # claim as NOASSERTION, spelled out (supply-check-b).
+    norm = re.sub(r"[^a-z0-9-]", "", text.lower())
+    return norm in _NO_LICENSE or norm.startswith("licenseref-")
+
+
+def _expression_ok(expr: str) -> bool:
+    """SPDX expression syntax: ids joined by AND/OR/WITH, balanced.
+
+    "MIT OR" and "((MIT" name no complete license grant.
+    """
+    tokens = re.findall(r"\(|\)|[^\s()]+", expr)
+    if not tokens or len(tokens) > 64:
+        return False
+    depth = 0
+    expect_operand = True
+    for tok in tokens:
+        if tok == "(":
+            if not expect_operand:
+                return False
+            depth += 1
+        elif tok == ")":
+            if expect_operand or depth == 0:
+                return False
+            depth -= 1
+            expect_operand = False
+        elif tok in ("AND", "OR", "WITH"):
+            if expect_operand:
+                return False
+            expect_operand = True
+        else:
+            if not expect_operand \
+                    or not re.fullmatch(
+                        r"[A-Za-z0-9][A-Za-z0-9.+-]*", tok) \
+                    or _no_license(tok):
+                return False
+            expect_operand = False
+    return depth == 0 and not expect_operand
+
+
 def _license_ok(licenses: Any) -> bool:
     if type(licenses) is not list or not licenses \
             or len(licenses) > MAX_LICENSES:
@@ -56,13 +115,13 @@ def _license_ok(licenses: Any) -> bool:
         if type(entry) is not dict:
             continue
         expr = _text(entry.get("expression"))
-        if expr and expr.lower() not in _NO_LICENSE:
+        if expr and _expression_ok(expr):
             return True
         lic = entry.get("license")
         if type(lic) is dict:
             for key in ("id", "name"):
                 val = _text(lic.get(key))
-                if val and val.lower() not in _NO_LICENSE:
+                if val and not _no_license(val):
                     return True
     return False
 
@@ -74,7 +133,9 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
             or type(sbom.get("bomFormat")) is not str \
             or sbom["bomFormat"] != "CycloneDX" \
             or ("specVersion" in sbom
-                and _text(sbom.get("specVersion")) is None) \
+                and not (type(sbom.get("specVersion")) is str
+                         and re.fullmatch(
+                             r"1\.\d{1,2}", sbom["specVersion"]))) \
             or type(sbom.get("components")) is not list \
             or not sbom["components"] \
             or len(sbom["components"]) > MAX_COMPONENTS:
@@ -89,12 +150,16 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
             missing.append("unknown")
             continue
         name = _text(comp.get("name"))
+        version = _text(comp.get("version"))
         # A nameless/versionless component is unjudged inventory,
-        # not a passing one; duplicate names hide drift.
-        if name is None or _text(comp.get("version")) is None:
+        # not a passing one; "unknown"/"latest" spell the same
+        # absence.  Duplicate names hide drift.
+        if name is None or version is None \
+                or name.lower() in _NO_LICENSE \
+                or version.lower() in _NO_LICENSE | {"latest", "*"}:
             missing.append(name or "unknown")
             continue
-        norm = name.lower().replace("_", "-")
+        norm = re.sub(r"[-_.]+", "-", name).lower()
         if norm in seen and name not in duplicates:
             duplicates.append(name)
         seen.add(norm)
@@ -103,6 +168,64 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
     return {"ok": not missing and not duplicates,
             "components": len(sbom["components"]),
             "missing_license": missing, "duplicates": duplicates}
+
+
+def _marker_ok(tokens: list[str]) -> bool:
+    """Environment marker: known vars, comparisons, and/or/not.
+
+    A bare garbage word after ';' is not a marker.
+    """
+    if not tokens or len(tokens) > 64:
+        return False
+    comparisons = 0
+    for tok in tokens:
+        if tok in _MARKER_VARS or tok in ("and", "or", "not", "in",
+                                          "(", ")"):
+            continue
+        if tok in _MARKER_OPS:
+            comparisons += 1
+            continue
+        if len(tok) >= 2 and tok[0] in "'\"" and tok[-1] == tok[0] \
+                and _text(tok[1:-1]) is not None:
+            continue
+        return False
+    return comparisons > 0
+
+
+def _remainder_ok(remainder: str) -> bool:
+    """After the pin only --hash tokens and one marker may ride.
+
+    Trailing garbage/URLs after a pin used to pass unseen.
+    """
+    tokens = _TOKEN.findall(remainder)
+    marker: list[str] = []
+    in_marker = False
+    for tok in tokens:
+        if tok.startswith("--hash="):
+            if ";" in tok and not in_marker:
+                in_marker = True
+                rest = tok.split(";", 1)[1]
+                if rest:
+                    marker.append(rest)
+            continue
+        if tok == ";" or tok.startswith(";"):
+            if in_marker:
+                return False
+            in_marker = True
+            if len(tok) > 1:
+                marker.append(tok[1:])
+            continue
+        if in_marker:
+            # Marker pieces may be glued: sys_platform=='win32'.
+            pieces = re.findall(
+                r"'[^']*'|\"[^\"]*\"|===|==|!=|<=|>=|~=|<|>|"
+                r"\(|\)|[A-Za-z_][A-Za-z0-9_]*", tok)
+            if not pieces or "".join(pieces) != tok:
+                return False
+            marker.extend(pieces)
+            continue
+        return False
+    return not in_marker or _marker_ok(marker)
 
 
 def judged_lockfile(text: Any) -> dict[str, Any]:
@@ -120,6 +243,11 @@ def judged_lockfile(text: Any) -> dict[str, Any]:
     parts: list[str] = []
     for raw in text.splitlines():
         stripped = raw.rstrip()
+        if not parts and stripped.strip().startswith("#"):
+            # A comment's trailing backslash must not swallow the
+            # next requirement line past the gate (supply-check-b).
+            logical.append(stripped.strip())
+            continue
         if parts:
             parts.append(stripped.strip())
         else:
@@ -162,11 +290,10 @@ def judged_lockfile(text: Any) -> dict[str, Any]:
                 unsafe_options.append(
                     opt if _text(opt) else "option")
         match = _PINNED.match(code)
-        version = match.group(2) if match else None
-        if match and "*" not in version \
-                and not version.startswith("=") \
+        version = match.group(3) if match else None
+        if match and _VERSION.fullmatch(version) \
                 and _text(match.group(1)) is not None \
-                and _text(version) is not None:
+                and _remainder_ok(code[match.end():]):
             pinned += 1
             name = match.group(1)
             norm = re.sub(r"[-_.]+", "-", name).lower()
@@ -230,7 +357,10 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
             package = pkg.get("package")
             name = _text(package.get("name")) \
                 if type(package) is dict else None
-            if name is None:
+            if name is None or any(
+                    key in package and package[key] is not None
+                    and _text(package.get(key)) is None
+                    for key in ("version", "ecosystem")):
                 return fail
             for vuln in pkg["vulnerabilities"]:
                 if type(vuln) is not dict \
@@ -240,24 +370,62 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                             and _text(vuln.get("fixed")) is None):
                     return fail
                 # Judge the maximum stated severity: a low label
-                # must not mask a critical database_specific/CVSS.
+                # must not mask a critical database_specific/CVSS,
+                # and present-but-unjudged severity evidence (a
+                # string/garbage score, a garbage label) is unknown,
+                # never silently dropped (supply-check-b).
                 rank = {"unknown": -1, "low": 0, "medium": 1,
                         "high": 2, "critical": 3}
-                severity = _severity(vuln.get("severity"))
-                db = vuln.get("database_specific")
-                if type(db) is dict:
-                    other = _severity(db.get("severity"))
-                    if rank[other] > rank[severity]:
-                        severity = other
-                    score = db.get("cvss_score")
+                candidates: list[str] = []
+                unjudged = False
+
+                def by_score(score: Any, *,
+                             allow_str: bool = False) -> None:
+                    nonlocal unjudged
+                    if allow_str and type(score) is str \
+                            and re.fullmatch(
+                                r"\d{1,2}(?:\.\d{1,2})?", score):
+                        score = float(score)
                     if type(score) in (int, float) \
-                            and score == score and abs(score) != float("inf"):
-                        by_score = ("critical" if score >= 9 else
-                                    "high" if score >= 7 else
-                                    "medium" if score >= 4 else
-                                    "low" if score > 0 else "unknown")
-                        if rank[by_score] > rank[severity]:
-                            severity = by_score
+                            and score == score \
+                            and 0 < score <= 10:
+                        candidates.append(
+                            "critical" if score >= 9 else
+                            "high" if score >= 7 else
+                            "medium" if score >= 4 else "low")
+                    else:
+                        unjudged = True
+
+                stated = vuln.get("severity")
+                if type(stated) is list:
+                    # Real OSV shape: [{type: CVSS_V3, score: "9.8"}]
+                    if not stated or len(stated) > 16:
+                        unjudged = True
+                    for entry in stated[:16]:
+                        if type(entry) is dict \
+                                and "score" in entry:
+                            by_score(entry.get("score"),
+                                     allow_str=True)
+                        else:
+                            unjudged = True
+                elif stated is not None:
+                    judged = _severity(stated)
+                    candidates.append(judged)
+                    unjudged = unjudged or judged == "unknown"
+                db = vuln.get("database_specific")
+                if db is not None and type(db) is not dict:
+                    unjudged = True
+                elif type(db) is dict:
+                    if db.get("severity") is not None:
+                        judged = _severity(db.get("severity"))
+                        candidates.append(judged)
+                        unjudged = unjudged or judged == "unknown"
+                    if db.get("cvss_score") is not None:
+                        by_score(db.get("cvss_score"))
+                severity = max(candidates, key=rank.__getitem__) \
+                    if candidates else "unknown"
+                if unjudged and rank[severity] < rank["critical"]:
+                    severity = "unknown"
                 counts[severity] += 1
                 findings.append({
                     "id": _text(vuln.get("id")),
