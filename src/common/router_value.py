@@ -369,12 +369,42 @@ SENSITIVE_MARKS = frozenset({
     "highly_confidential", "strictly_confidential", "internal",
     "do_not_share", "non_public", "proprietary", "trade_secret",
     "phi", "biometric", "legal_privileged",
+    # redteam-check-c: local-only routing vocabulary (old-data
+    # declarations that mean the same: never leave this machine)
+    "local_only", "no_cloud", "on_device", "offline_only",
+    "highly_sensitive", "高敏感", "敏感数据", "机密数据",
+    "仅本地", "本地处理", "不可外发",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
     "classification", "data_classification", "privacy",
     "confidentiality", "sensitivity_level", "data_class",
+    "sensitive_data", "local_only", "routing", "data_handling",
+    "locality",
 )
+
+
+def _squash_shadow(value: Any) -> str:
+    """Shadow-squashed judgement spelling (redteam-check-c).
+
+    Homoglyph/fullwidth/separator/camel spellings of a sensitivity
+    key or mark are that key/mark, never a second non-sensitive
+    one: delegate the shadow fold to principal_names (sole shadow
+    authority), then drop separators so ``data-sensitivity`` /
+    ``data.sensitivity`` / ``dataSensitivity`` read as one key.
+    """
+    if type(value) is not str or len(value) > 4096:
+        return ""
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(value)
+    return "".join(ch for ch in folded
+                   if ch.isalnum() or ord(ch) > 127)
+
+
+_SENSITIVITY_KEYS_SQUASHED = frozenset(
+    _squash_shadow(k) for k in _SENSITIVITY_KEYS) | {"level", "value"}
+_SENSITIVE_MARKS_SQUASHED = frozenset(
+    _squash_shadow(m) for m in SENSITIVE_MARKS)
 MAX_MODELS = 256
 MAX_AUDIT_KEYS = 64
 
@@ -404,6 +434,8 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         if not as_mapping:
             if node is True:
                 return True
+            if node is None or node is False:
+                continue
             if type(node) is int:
                 if node >= 1:
                     return True
@@ -412,10 +444,26 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 if node == node and node != float("inf") and node >= 1:
                     return True
                 continue
-            if type(node) is str:
-                folded = _fold(node).lower().replace("-", "_").replace(" ", "_")
-                if folded in SENSITIVE_MARKS:
+            if type(node) in (bytes, bytearray):
+                # Old-data bytes declaration: decode bounded, judge
+                # as text; undecodable holds local (fail-closed).
+                if len(node) > 4096:
                     return True
+                try:
+                    node = bytes(node).decode("utf-8")
+                except Exception:
+                    return True
+            if type(node) is str:
+                if _squash_shadow(node) in _SENSITIVE_MARKS_SQUASHED:
+                    return True
+                # Numeric-string level ("2") judges like the number.
+                text = node.strip()
+                if text and len(text) <= 32:
+                    try:
+                        if float(text) >= 1:
+                            return True
+                    except ValueError:
+                        pass
                 continue
             if type(node) in (list, tuple, set, frozenset):
                 if (id(node), False) in seen:
@@ -426,7 +474,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
             if isinstance(node, dict):
                 stack.append((node, True))
                 continue
-            continue
+            # Evil subclass / unknown declaration shape: never run
+            # its hooks, never read it non-sensitive (fail-closed).
+            return True
         # mapping mode: search sensitivity keys at any nesting
         if type(node) in (list, tuple, set, frozenset):
             if (id(node), True) in seen:
@@ -434,6 +484,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
             seen.add((id(node), True))
             stack.extend((v, True) for v in node)
             continue
+        if isinstance(node, (list, tuple, set, frozenset)):
+            # Container subclass: hooks never run, hold local.
+            return True
         if not isinstance(node, dict):
             continue
         if (id(node), True) in seen:
@@ -444,8 +497,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         except Exception:
             return True
         for k, v in items:
-            fk = _fold(k).lower()
-            if fk in _SENSITIVITY_KEYS or fk in ("level", "value"):
+            if _squash_shadow(k) in _SENSITIVITY_KEYS_SQUASHED:
                 stack.append((v, False))
             if isinstance(v, (dict, list, tuple, set, frozenset)):
                 stack.append((v, True))
@@ -495,10 +547,13 @@ def audit_event(value: Any) -> dict:
         cleaned_key = label_or_none(key, MAX_ROUTE_ID)
         if cleaned_key is None:
             raise ValueError("audit event keys must be bounded labels")
-        low = cleaned_key.lower()
+        # Shadow-squashed key: separator/homoglyph spellings of a
+        # secret key (api-key, pass_word) drop like the plain one.
+        low = _squash_shadow(cleaned_key)
         if any(tok in low for tok in
-               ("secret", "token", "password", "api_key", "apikey",
-                "credential", "authorization")):
+               ("secret", "token", "password", "passwd", "passphrase",
+                "pwd", "apikey", "privatekey", "accesskey", "bearer",
+                "credential", "authorization", "cookie")):
             continue
         if cleaned_key in out:
             continue
