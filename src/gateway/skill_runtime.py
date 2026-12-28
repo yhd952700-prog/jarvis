@@ -198,6 +198,41 @@ class SkillApprovalStore:
             "script_sha256": script_sha,
         }
 
+    @staticmethod
+    def _uses_remaining(row: Dict[str, Any]) -> Optional[int]:
+        """Judged uses count; garbage reads None, never crashes.
+
+        expiry-check-g: int() on a tampered string row crashed
+        find_approved/remembered.
+        """
+        uses = row.get("uses_remaining", 0)
+        if type(uses) is not int:
+            return None
+        return uses
+
+    @staticmethod
+    def _approval_expired(row: Dict[str, Any]) -> bool:
+        """Approval expiry, fail-closed (expiry-check-g).
+
+        Approve-always stamps a 90-day expiry, but a stored
+        always row with empty/missing/far-future expires_at
+        read as a permanent remembered approval. Once/pending
+        rows carry no expiry by contract and stay live; a
+        present stamp must judge within the 90-day window
+        (+1d skew). Judgement delegates to expiry_value.
+        """
+        uses = SkillApprovalStore._uses_remaining(row)
+        always = row.get("mode") == "always" or uses == -1
+        expires = row.get("expires_at")
+        if expires is None or (type(expires) is str
+                                and not expires.strip()):
+            return always
+        from src.common.expiry_value import iso_expiry_or_none
+
+        judged = iso_expiry_or_none(
+            expires, (_APPROVAL_TTL_DAYS + 1) * 86400)
+        return judged is None or judged <= datetime.now(timezone.utc)
+
     def _match(
         self,
         row: Dict[str, Any],
@@ -210,12 +245,11 @@ class SkillApprovalStore:
             return False
         if approved_only and row.get("status") != "approved":
             return False
-        if require_uses and int(row.get("uses_remaining", 0) or 0) == 0:
+        uses = self._uses_remaining(row)
+        if require_uses and (uses is None or uses == 0):
             # -1 表示"始终允许"，不算用尽。
             return False
-        from src.common.expiry import iso_expired
-
-        if iso_expired(row.get("expires_at")):
+        if self._approval_expired(row):
             return False
         return True
 
@@ -338,9 +372,10 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
+                uses = self._uses_remaining(row)
                 if row.get("status") == "approved" and \
-                        int(row.get("uses_remaining", 0) or 0) > 0:
-                    row["uses_remaining"] = int(row["uses_remaining"]) - 1
+                        uses is not None and uses > 0:
+                    row["uses_remaining"] = uses - 1
                     changed = True
             if changed:
                 self._save(rows)
@@ -352,11 +387,10 @@ class SkillApprovalStore:
             for row in self._load():
                 if row.get("status") != "approved" or row.get("mode") != "always":
                     continue
-                if int(row.get("uses_remaining", 0) or 0) == 0:
+                uses = self._uses_remaining(row)
+                if uses is None or uses == 0:
                     continue
-                from src.common.expiry import iso_expired
-
-                if iso_expired(row.get("expires_at")):
+                if self._approval_expired(row):
                     continue
                 if skill_id and str(row.get("skill_id") or "") != skill_id:
                     continue
@@ -370,13 +404,12 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
-                from src.common.expiry import iso_expired
-
+                uses = self._uses_remaining(row)
                 if not (
                     row.get("status") == "approved"
                     and row.get("mode") == "always"
-                    and int(row.get("uses_remaining", 0) or 0) != 0
-                    and not iso_expired(row.get("expires_at"))
+                    and uses is not None and uses != 0
+                    and not self._approval_expired(row)
                 ):
                     # 状态机：只有仍有效的记住授权可撤销（与
                     # remembered/revoke_all 同口径）；pending 走
@@ -399,11 +432,10 @@ class SkillApprovalStore:
             for row in rows:
                 if row.get("status") != "approved" or row.get("mode") != "always":
                     continue
-                if int(row.get("uses_remaining", 0) or 0) == 0:
+                uses = self._uses_remaining(row)
+                if uses is None or uses == 0:
                     continue
-                from src.common.expiry import iso_expired
-
-                if iso_expired(row.get("expires_at")):
+                if self._approval_expired(row):
                     continue
                 if skill_id and str(row.get("skill_id") or "") != skill_id:
                     continue

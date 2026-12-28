@@ -25,7 +25,6 @@ import os
 import pickle
 import threading
 import time
-from src.common.expiry import epoch_expired
 from src.common.ttl_value import ttl_or_raise
 from dataclasses import dataclass, field
 from enum import Enum
@@ -81,14 +80,22 @@ class PromptCacheEntry:
     def is_expired(self) -> bool:
         """Check if the entry has expired.
 
-        Returns:
-            True if expired
+        expiry-check-g: an evil float subclass ``__eq__`` forged
+        the 0 = no-expiry sentinel for a past entry, and a
+        stored far-future stamp read live forever past the
+        10-year TTL ceiling. Exact number only; 0 stays the
+        no-expiry contract; garbage/far reads expired.
+        Judgement delegates to ``expiry_value``.
         """
-        if isinstance(self.expires_at, (int, float)) \
-                and not isinstance(self.expires_at, bool) \
-                and self.expires_at == 0:
+        if type(self.expires_at) not in (int, float):
+            return True
+        if self.expires_at == 0:
             return False  # 0 = 不过期（既有口径）
-        return epoch_expired(self.expires_at)
+        from src.common.expiry_value import expires_at_within_or_none
+
+        judged = expires_at_within_or_none(
+            self.expires_at, time.time(), 10 * 365 * 86400)
+        return judged is None or judged <= time.time()
 
     def touch(self) -> None:
         """Record an access to this entry."""

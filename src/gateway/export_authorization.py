@@ -127,7 +127,8 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         revoked_at = ""
     if type(expires_at) is not str or type(revoked_at) is not str:
         return None
-    for stamp in (expires_at, revoked_at):
+    for is_expiry, stamp in ((True, expires_at),
+                             (False, revoked_at)):
         if stamp:
             if single_line_or_none(stamp, 128) is None:
                 return None
@@ -138,6 +139,14 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=timezone.utc)
             if parsed < created:
+                return None
+            # expiry-check-g: create caps expires_in_days at
+            # 3650, but a stored far-future expires_at read as a
+            # live, effectively permanent export grant. Empty
+            # stays the permanent contract; a dated grant beyond
+            # the create window (+1d skew) is malformed.
+            if is_expiry \
+                    and parsed > created + timedelta(days=3651):
                 return None
     note_raw = raw.get("note")
     note = audit_text_or_none("" if note_raw is None else note_raw, 500)
@@ -184,6 +193,7 @@ def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
     created_raw = grant.get("created_at") or ""
+    created = None
     if created_raw:
         if single_line_or_none(created_raw, 128) is None:
             return False
@@ -207,6 +217,14 @@ def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
         if expiry <= current:
+            return False
+        # expiry-check-g: a full row whose dated expiry lies
+        # beyond the 3650d create window from its creation is
+        # malformed, never permanent (empty expiry above stays
+        # the permanent contract; the partial expiry-only face
+        # without created_at keeps its documented semantics).
+        if created is not None \
+                and expiry > created + timedelta(days=3651):
             return False
     return True
 

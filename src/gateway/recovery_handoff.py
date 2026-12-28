@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import atomic_write_bytes
-from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.windows_acl import (
     acl_is_current_user_only,
     tighten_current_user_only,
@@ -301,7 +300,14 @@ def clear_handoff() -> None:
 
 
 def _expired(value: Any) -> bool:
-    expires = _parse_time(value)
+    # expiry-check-g: the fallback TTL is capped at 1h on write,
+    # but a stored far-future stamp read live forever -- the
+    # plaintext recovery code never expired. Judgement delegates
+    # to expiry_value (1h cap + 300s clock skew, naive reads UTC
+    # as before); garbage/far reads expired, fail-closed.
+    from src.common.expiry_value import iso_expiry_or_none
+
+    expires = iso_expiry_or_none(value, 3600 + 300, require_tz=False)
     return expires is None or datetime.now(timezone.utc) >= expires
 
 

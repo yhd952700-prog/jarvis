@@ -219,7 +219,11 @@ class SovereigntyGrant:
         granted = finite_epoch_or_none(self.granted_at)
         expires = finite_epoch_or_none(self.expires_at)
         # No future-dated grant opens a window early (check d).
+        # expiry-check-g: issue caps TTL at MAX_GRANT_TTL_SECONDS,
+        # but direct construction with a 100-year window read as
+        # a live open-ended approval. The window itself is judged.
         if granted is None or expires is None or expires <= granted \
+                or expires - granted > MAX_GRANT_TTL_SECONDS \
                 or granted > time.time() + 300:
             raise ValueError("sovereignty grant times must be finite and ordered")
         object.__setattr__(self, "granted_at", granted)
@@ -254,10 +258,25 @@ class SovereigntyGrant:
         return judged is not None and own is not None and (
             own == WILDCARD_TARGET or own == judged)
 
+    def _judged_expiry(self) -> Optional[float]:
+        """Expiry epoch iff the whole window is judged.
+
+        expiry-check-g: a tampered expires_at stretched past
+        the 1h issue ceiling read live forever; the window
+        (granted -> expires) must fit the ceiling.
+        """
+        granted = finite_epoch_or_none(self.granted_at)
+        expires = finite_epoch_or_none(self.expires_at)
+        if granted is None or expires is None \
+                or expires <= granted \
+                or expires - granted > MAX_GRANT_TTL_SECONDS:
+            return None
+        return expires
+
     def is_expired(self, now: Optional[float] = None) -> bool:
         """True once the grant's TTL has elapsed."""
         judged_now = finite_epoch_or_none(now) if now is not None else None
-        expires = finite_epoch_or_none(self.expires_at)
+        expires = self._judged_expiry()
         if expires is None:
             return True
         return epoch_expired(
@@ -276,7 +295,7 @@ class SovereigntyGrant:
     def remaining_seconds(self, now: Optional[float] = None) -> float:
         """Seconds left before expiry (0.0 once expired)."""
         judged_now = finite_epoch_or_none(now) if now is not None else None
-        expires = finite_epoch_or_none(self.expires_at)
+        expires = self._judged_expiry()
         if expires is None:
             return 0.0
         return max(0.0, expires - (

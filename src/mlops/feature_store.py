@@ -197,6 +197,25 @@ class FeatureDefinition:
         return len(errors) == 0, errors
 
 
+
+def _cached_expired(expires_at: Any) -> bool:
+    """Cached-feature expiry, fail-closed (expiry-check-g).
+
+    Compute caps TTL at 10*366 days, but a stored far-future
+    ``expires_at`` read as a live cached value forever on both
+    serving faces. None/empty is the ttl=0 no-expiry contract;
+    a present stamp must judge within the compute ceiling
+    (naive reads UTC as before), garbage/far reads expired.
+    Judgement delegates to ``expiry_value``.
+    """
+    if expires_at is None or (type(expires_at) is str and not expires_at.strip()):
+        return False
+    from src.common.expiry_value import iso_expiry_or_none
+
+    judged = iso_expiry_or_none(
+        expires_at, 10 * 366 * 86400, require_tz=False)
+    return judged is None or datetime.now(timezone.utc) > judged
+
 @dataclass
 class FeatureValue:
     """A computed feature value.
@@ -621,16 +640,7 @@ class FeatureStore:
             del self._online_store[cache_key]
             cached = None
         if cached:
-            expired = False
-            if cached.expires_at:
-                try:
-                    exp_time = parse_iso_datetime(cached.expires_at)
-                except Exception:
-                    expired = True
-                else:
-                    if exp_time.tzinfo is None:
-                        exp_time = exp_time.replace(tzinfo=timezone.utc)
-                    expired = datetime.now(timezone.utc) > exp_time
+            expired = _cached_expired(cached.expires_at)
             if expired:
                 del self._online_store[cache_key]
             else:
@@ -737,16 +747,7 @@ class FeatureStore:
                         and mv.identity(cached.feature_name) \
                         == feature_name \
                         and mv.identity(cached.entity_key) == entity_key:
-                    expired = False
-                    if cached.expires_at:
-                        try:
-                            exp = parse_iso_datetime(cached.expires_at)
-                        except Exception:
-                            expired = True
-                        else:
-                            if exp.tzinfo is None:
-                                exp = exp.replace(tzinfo=timezone.utc)
-                            expired = datetime.now(timezone.utc) > exp
+                    expired = _cached_expired(cached.expires_at)
                     if not expired:
                         cleaned = mv.clean_value(cached.value)
                         value = None if cleaned is mv._DROP else cleaned
