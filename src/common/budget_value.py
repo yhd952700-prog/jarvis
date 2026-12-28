@@ -130,7 +130,19 @@ def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
     return value
 
 
+def _ascii_numeric_text(value: Any) -> bool:
+    # Python int()/float() silently canonicalise underscore
+    # and non-ASCII digit spellings ("1_000", fullwidth or
+    # Arabic-Indic digits) that the TS core reads as
+    # garbage; the fact probe must not mint a real limit
+    # from a shadow spelling (budget-check-j).
+    return type(value) is not str or all(
+        ch in "0123456789+-.eE \t" for ch in value)
+
+
 def _int_fact(value: Any):
+    if not _ascii_numeric_text(value):
+        return None
     if type(value) is int and value.bit_length() > 63:
         return "overflow_neg" if value < 0 else "overflow_pos"
     try:
@@ -143,6 +155,8 @@ def _int_fact(value: Any):
 
 
 def _float_fact(value: Any):
+    if not _ascii_numeric_text(value):
+        return None
     try:
         return repr(float(value))
     except OverflowError:
@@ -729,10 +743,20 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
             return 0.0
         return min(max(value, 0.0), cap) + 0.0
 
+    def _count(key: str, cap: float) -> int:
+        # Non-integral stored counts presented truncated
+        # (1.9 calls -> 1) as a grant never written; only
+        # integral counts present (budget-check-j, mirroring
+        # stored_count_or_none).
+        value = fields.get(key)
+        if type(value) is float and not value.is_integer():
+            return 0
+        return int(_extra(key, cap))
+
     judged = {
         "extra_cost": _extra("extra_cost", MAX_BUDGET_COST),
-        "extra_calls": int(_extra("extra_calls", MAX_BUDGET_CALLS)),
-        "extra_tokens": int(_extra("extra_tokens", MAX_BUDGET_TOKENS)),
+        "extra_calls": _count("extra_calls", MAX_BUDGET_CALLS),
+        "extra_tokens": _count("extra_tokens", MAX_BUDGET_TOKENS),
         "reason": text_or_empty(fields.get("reason"),
                                 MAX_RELEASE_REASON_CHARS),
         "granted_at": granted,
@@ -788,7 +812,13 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
     if os.path.islink(backup_abs) or not os.path.isfile(backup_abs):
         return None
     try:
-        if os.path.getsize(backup_abs) > MAX_BUDGET_STORE_BYTES:
+        stat = os.stat(backup_abs)
+        # A hardlink is the same arbitrary-file rollback as
+        # the refused symlink, wearing a sibling name; an
+        # own backup is a single-link regular file
+        # (budget-check-j).
+        if stat.st_nlink != 1 \
+                or stat.st_size > MAX_BUDGET_STORE_BYTES:
             return None
     except OSError:
         return None
