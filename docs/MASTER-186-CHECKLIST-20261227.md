@@ -15,7 +15,7 @@
 - [x] 007 弹窗浮现淡出（b134核销: dialog[open]/.modal pop淡入上浮+同特异性reduced-motion关动画实测+守卫test_beauty6_b134_residual; 淡出靠卸载如实）
 - [x] 008 骨架屏加载
 - [x] 009 提示气泡三色统一
-- [ ] 010 输入框聚焦亮边、自动长高
+- [x] 010 输入框聚焦亮边、自动长高（b140核销: input/select/textarea:focus边框focus-ring+textarea input事件自动长高封顶240px+守卫test_beauty6_b140_residual）
 - [x] 011 空状态吉祥物+人话+下一步（b122核销: 双端深浅截图click-audit-b122-dark/light+守卫test_beauty6_b122_residual）
 - [ ] 012 图标线条统一
 - [x] 013 分隔线
