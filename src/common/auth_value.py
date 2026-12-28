@@ -34,7 +34,36 @@ _EVENT_TYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")
 # stays legitimate.
 _SENSITIVE_SEGMENTS = frozenset({
     "password", "passwd", "secret", "token", "credential",
-    "credentials", "cookie", "session", "bearer", "otp", "auth"})
+    "credentials", "cookie", "session", "sessionid", "bearer",
+    "otp", "auth", "passphrase", "passcode", "pin", "jwt",
+    "seed", "mnemonic", "private", "apikey"})
+# Cyrillic/Greek lookalikes folded for judgement only (auth-check-e):
+# a mixed-script "аdmin"/"pаssword" was a second identity / rode as
+# an innocent metadata key.  Pure non-Latin names stay legitimate.
+_CONFUSABLES = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y",
+    "х": "x", "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d",
+    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H",
+    "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X", "І": "I",
+    "Ј": "J", "Ѕ": "S", "α": "a", "ο": "o", "ρ": "p", "τ": "t",
+    "χ": "x", "ι": "i", "κ": "k", "ν": "v", "υ": "u", "Α": "A", "Β": "B",
+    "Ε": "E", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N",
+    "Ο": "O", "Ρ": "P", "Τ": "T", "Χ": "X", "Ζ": "Z"})
+
+
+def _fold_shadow(text: str) -> str:
+    """NFKD + confusable fold + strip marks/invisibles (judge only)."""
+    folded = unicodedata.normalize("NFKD", text).translate(_CONFUSABLES)
+    return "".join(ch for ch in folded
+                   if unicodedata.category(ch) != "Mn"
+                   and not _invisible(ch, identity=True))
+
+
+def _mixed_confusable(text: str) -> bool:
+    has_latin = any("a" <= ch.lower() <= "z" and ch.isascii()
+                    for ch in text)
+    has_lookalike = any(ord(ch) in _CONFUSABLES for ch in text)
+    return has_latin and has_lookalike
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -65,30 +94,48 @@ def _canonical_label(value: Any, cap: int) -> Optional[str]:
     label = session_label_or_none(value, cap)
     if not label:
         return None
-    canonical = unicodedata.normalize("NFC", "".join(
+    # NFKC: fullwidth spellings are the same identity (auth-check-e);
+    # joiner suffixes and mixed-script homoglyphs split it, and
+    # pure punctuation ("!!!") is not an identity ("*" wildcard
+    # scope stays).
+    canonical = unicodedata.normalize("NFKC", "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in label)).strip()
     if not canonical or len(canonical) > cap \
-            or any(_invisible(ch) for ch in canonical) \
-            or not any(unicodedata.category(ch)[0] in "LNP"
-                       for ch in canonical) \
+            or any(_invisible(ch, identity=True) for ch in canonical) \
+            or _mixed_confusable(canonical) \
+            or not (canonical == "*"
+                    or any(unicodedata.category(ch)[0] in "LN"
+                           for ch in canonical)) \
             or secret_shaped_text(canonical):
         return None
     return canonical
 
 
 def _sensitive_key(key: str) -> bool:
-    if _SECRET_KEY_RE.search(key):
+    # Judge the shadow-folded spelling: fullwidth/homoglyph/
+    # separated ("pass word", "api key") sensitive keys rode as
+    # innocent metadata keys (auth-check-e).  Segment-exact after
+    # folding, so "author" stays legitimate.
+    folded = _fold_shadow(key)
+    if _SECRET_KEY_RE.search(folded):
         return True
-    segments = [seg.lower() for seg in re.split(
-        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key) if seg]
-    return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
+    segments = [seg.lower().rstrip("0123456789") for seg in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", folded) if seg]
+    if any(seg in _SENSITIVE_SEGMENTS for seg in segments):
+        return True
+    squashed = re.sub(r"[^a-z0-9]", "", folded.lower())
+    return squashed in _SENSITIVE_SEGMENTS
 
 
 def _canonical_key(key: str) -> str:
-    return unicodedata.normalize("NFC", "".join(
+    return unicodedata.normalize("NFKC", "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in key)).strip()
+
+
+def _reserved_key(key: str) -> bool:
+    return _fold_shadow(key).strip().lower() in RESERVED_CLAIMS
 
 
 def auth_principal_or_none(value: Any) -> Optional[str]:
@@ -153,7 +200,7 @@ def auth_ttl_or_none(value: Any, cap: int) -> Optional[float]:
         return None
     if value < -86400 or value > judged_cap:
         return None
-    return float(value)
+    return float(value) + 0.0  # -0.0 normalises to 0.0
 
 
 def auth_issuer_or_none(value: Any) -> Optional[str]:
@@ -215,7 +262,7 @@ def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if claims is None:
         return None
     claims = {k: v for k, v in claims.items()
-              if k.lower() not in RESERVED_CLAIMS}
+              if not _reserved_key(k)}
     try:
         if len(json.dumps(claims)) > 8192:
             return None
@@ -240,6 +287,10 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
     """
     if type(payload) is not dict or len(payload) > 64:
         return None
+    # Exact-str keys first: an evil str-subclass key ran its eq
+    # hook on the "sub" lookup (auth-check-e).
+    if any(type(k) is not str for k in dict.keys(payload)):
+        return None
     sub = auth_principal_or_none(dict.get(payload, "sub"))
     if sub is None:
         return None
@@ -259,9 +310,10 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
         out["scopes"] = scopes
     for name in ("exp", "iat", "nbf"):
         if name in payload:
-            if session_epoch_or_none(payload[name]) is None:
+            epoch = session_epoch_or_none(payload[name])
+            if epoch is None:
                 return None
-            out[name] = payload[name]
+            out[name] = epoch
     # Time consistency (auth-check-d): exp before iat, nbf at/after
     # exp, and far-future iat/nbf rode as judged payloads.
     now = time.time()
@@ -300,9 +352,9 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
             return None
         if k.lower() in RESERVED_CLAIMS:
             continue
-        # Padded/NFD reserved spellings ("sub ") canonicalised in
-        # metadata and overwrote the judged sub/type (d).
-        if _canonical_key(k).lower() in RESERVED_CLAIMS:
+        # Padded/NFD/fullwidth/homoglyph reserved spellings
+        # canonicalised in metadata and overwrote sub/type (d/e).
+        if _reserved_key(k):
             return None
         extras[k] = v
     cleaned = auth_metadata_or_none(extras)
@@ -337,7 +389,7 @@ def auth_window_or_none(value: Any) -> Optional[float]:
         return None
     if value < 0 or value > 366 * 86400:
         return None
-    return float(value)
+    return float(value) + 0.0  # -0.0 normalises to 0.0
 
 
 def auth_password_or_none(value: Any) -> Optional[str]:
@@ -370,25 +422,36 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
 
 
 def api_key_hash_or_none(value: Any) -> Optional[str]:
-    label = session_label_or_none(value, 256) \
-        if type(value) is str else None
-    return label or None
+    # Canonical identity label: pure-punctuation / joiner-shadow
+    # spellings are not a hash (auth-check-e).
+    return _canonical_label(value, 256)
 
 
-def _clean_metadata_value(value: Any, depth: int) -> Any:
+def _clean_metadata_value(value: Any, depth: int,
+                          budget: Any = None) -> Any:
     """Deep-clean JSON-native metadata; secret keys dropped any depth.
 
     Returns the cleaned copy, or the _METADATA_BAD sentinel.
+    Node/character budget first: a shared DAG expanded unbounded
+    before the final size check (auth-check-e).
     """
-    if depth > 8:
+    if budget is None:
+        budget = [8192, 16384]
+    budget[0] -= 1
+    if depth > 8 or budget[0] < 0:
         return _METADATA_BAD
     if value is None or type(value) is bool:
         return value
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else _METADATA_BAD
     if type(value) is float:
-        return value if math.isfinite(value) else _METADATA_BAD
+        if not math.isfinite(value) or abs(value) > 10 ** 15:
+            return _METADATA_BAD
+        return value + 0.0  # -0.0 normalises to 0.0
     if type(value) is str:
+        budget[1] -= len(value)
+        if budget[1] < 0:
+            return _METADATA_BAD
         # Secret-shaped values under innocent keys and invisible/
         # noncharacter text rode into stored metadata (d).
         if len(value) > 4096 or secret_shaped_text(value) \
@@ -402,7 +465,7 @@ def _clean_metadata_value(value: Any, depth: int) -> Any:
             return _METADATA_BAD
         out = []
         for item in value:
-            cleaned = _clean_metadata_value(item, depth + 1)
+            cleaned = _clean_metadata_value(item, depth + 1, budget)
             if cleaned is _METADATA_BAD:
                 return _METADATA_BAD
             out.append(cleaned)
@@ -414,12 +477,16 @@ def _clean_metadata_value(value: Any, depth: int) -> Any:
         for k, v in value.items():
             if type(k) is not str:
                 return _METADATA_BAD
+            # Sensitive shadow spellings drop before label judgement
+            # (a homoglyph password key is dropped, not fatal).
+            if _sensitive_key(k):
+                continue
             canonical = _canonical_label(k, 128)
             if not canonical:
                 return _METADATA_BAD
-            if canonical in out or _sensitive_key(canonical):
+            if canonical in out:
                 continue
-            cleaned = _clean_metadata_value(v, depth + 1)
+            cleaned = _clean_metadata_value(v, depth + 1, budget)
             if cleaned is _METADATA_BAD:
                 return _METADATA_BAD
             out[canonical] = cleaned
@@ -474,17 +541,17 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
                 for item in allowed):
         return None
     allowed_names = frozenset(
-        unicodedata.normalize("NFC", item.strip()).lower()
-        for item in allowed)
+        _canonical_label(item, 128).lower() for item in allowed)
     if type(value) is str and not stored:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > 32:
         return None
     out: List[str] = []
     for item in value:
-        if _canonical_label(item, 128) is None:
+        label = _canonical_label(item, 128)
+        if label is None:
             return None
-        name = unicodedata.normalize("NFC", item.strip()).lower()
+        name = label.lower()
         if name not in allowed_names:
             return None
         if name not in out:
