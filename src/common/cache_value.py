@@ -261,8 +261,11 @@ def redis_glob_literal(text: str) -> str:
 
     A prefix containing ``*``/``?``/``[...]`` widened KEYS/SCAN to
     other tenants' keys (stats counted them; clear was saved only
-    by its literal re-filter).
+    by its literal re-filter).  Exact text only (glob-check-d):
+    evil subclasses/garbage raise instead of riding hooks.
     """
+    if type(text) is not str:
+        raise TypeError(f"redis glob literal must be str, got {type(text).__name__}")
     return "".join("\\" + ch if ch in "*?[]\\" else ch for ch in text)
 
 

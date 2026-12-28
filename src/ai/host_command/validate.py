@@ -247,9 +247,9 @@ def validate_command(
     # 会被漏掉。
     wildcard_needs_approval = False
     for token in argv[1:]:
-        if "*" not in token and "?" not in token:
+        if "*" not in token and "?" not in token and "[" not in token:
             continue
-        head = token.split("*")[0].split("?")[0]
+        head = token.split("*")[0].split("?")[0].split("[")[0]
         head = head.strip().strip("\"'")
         if re.match(r"^[A-Za-z]:\\?$", head.strip()) or head in ("", "\\"):
             return HostCommandValidationReport(
@@ -274,7 +274,7 @@ def validate_command(
     # argv[0] 是程序本身（身份由白名单的 program 字段管），不在此检查；
     # 单独一个盘符（format c: 里的 c:）也不是文件路径参数。
     for token in argv[1:]:
-        if "*" in token or "?" in token:
+        if "*" in token or "?" in token or "[" in token:
             continue
         if re.match(r"^[A-Za-z]:$", token.strip().strip("\"'")):
             continue

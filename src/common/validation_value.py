@@ -8,11 +8,19 @@ Windows protected-file variants (``master.key.`` trailing dot,
 ``master.key:ads`` alternate data stream, ``master.*`` wildcard)
 passed validation inside allowed roots. All such judgement lives
 here; callers delegate.
+
+glob-check-d: character-class wildcard basenames (``[m]aster.key``)
+bypassed protected judgement (only ``*``/``?`` counted), fullwidth /
+homoglyph / invisible / NFD shadow spellings read clean, evil
+str/list hooks crashed, and bare-string/None/unbounded protected
+containers read clean.  Exact bounded shapes only; shadow
+spellings canonicalise to one identity or read hit (fail closed).
 """
 from __future__ import annotations
 
 import fnmatch
 import re
+import unicodedata
 from typing import Any, Iterable
 
 __all__ = [
@@ -48,9 +56,42 @@ def judged_enabled(value: Any, default: bool) -> bool:
     raise TypeError(f"enabled must be bool or None, got {type(value).__name__}")
 
 
+_MAX_NAMES = 1024
+_MAX_NAME_CHARS = 1024
+
+
+def _canonical(text: str) -> str:
+    folded = unicodedata.normalize("NFKC", text)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch for ch in folded)
+    return folded.casefold()
+
+
+def _shadow(text: str) -> bool:
+    from .path_value import filler_or_noncharacter, mixed_homoglyph
+
+    return (filler_or_noncharacter(text) or mixed_homoglyph(text)
+            or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   for ch in text))
+
+
+def _judged_names(values: Any):
+    """Exact bounded container of exact bounded names, else None."""
+    if type(values) not in (list, tuple, set, frozenset) \
+            or len(values) > _MAX_NAMES:
+        return None
+    names = set()
+    for value in values:
+        if type(value) is not str or len(value) > _MAX_NAME_CHARS \
+                or _shadow(value):
+            return None
+        names.add(_canonical(value.strip().strip("\"'")))
+    return names
+
+
 def program_basename(token: Any) -> str:
     """Bare program name: strip quotes/path/suffix, lowercased."""
-    if not isinstance(token, str):
+    if type(token) is not str:
         return ""
     text = token.strip().strip("\"'")
     text = re.split(r"[\\/]", text)[-1].lower()
@@ -64,28 +105,34 @@ def protected_basename_hit(basename: str, protected: Iterable[str]) -> bool:
     """Windows-aware protected-name match.
 
     Trailing dots/spaces and ``:stream`` ADS suffixes name the same
-    file on Windows; wildcard basenames that could expand onto a
-    protected name count as a hit (deny, not mere approval).
+    file on Windows; wildcard basenames (``*``/``?``/``[...]``)
+    that could expand onto a protected name count as a hit (deny,
+    not mere approval).  Garbage/shadow shapes read hit.
     """
-    if not isinstance(basename, str):
-        return False
-    name = basename.strip().strip("\"'").lower()
+    if type(basename) is not str or len(basename) > _MAX_NAME_CHARS \
+            or _shadow(basename):
+        return True
+    names = _judged_names(protected)
+    if names is None:
+        return True
+    name = _canonical(basename.strip().strip("\"'"))
     name = name.split(":", 1)[0].rstrip(". ")
-    names = {str(p).lower() for p in protected}
     if name in names:
         return True
-    if "*" in name or "?" in name:
+    if any(ch in name for ch in "*?["):
         return any(fnmatch.fnmatchcase(p, name) for p in names)
-    return False
+    return any(fnmatch.fnmatchcase(name, p) for p in names
+               if any(ch in p for ch in "*?["))
 
 
 def dangerous_flag(token: Any, dangerous: Iterable[str]) -> bool:
     """Dangerous switch judgement incl. ``--force=true`` long forms."""
-    if not isinstance(token, str):
-        return False
-    head = token.strip().strip("\"'").lower().split("=", 1)[0]
-    if head in {str(d).lower() for d in dangerous}:
+    if type(token) is not str:
         return True
-    if head in _DANGEROUS_LONG:
+    names = _judged_names(dangerous)
+    if names is None:
+        return True
+    head = _canonical(token.strip().strip("\"'")).split("=", 1)[0]
+    if head in names or head in _DANGEROUS_LONG:
         return True
     return bool(_COMBINED_RF.match(head))

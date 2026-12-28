@@ -82,6 +82,45 @@ def _alias_parts(parts):
     ]
 
 
+_EXTGLOB = re.compile(r"[+@*?!]\(")
+
+
+def _malformed_pattern(pat: str) -> bool:
+    """Negation/extglob/malformed-class patterns read protected.
+
+    glob-check-d: ``!data/**`` (gitignore-style negation),
+    ``+(data)/**`` (extglob) and ``data/[a-`` / ``data/[]`` /
+    ``data/[z-a]`` (malformed class) silently matched nothing,
+    so a pattern written to protect read unprotected.  Garbage
+    patterns fail closed like ``glob_pattern_or_none`` refusals.
+    Valid class negation ``[!x]`` and ranges keep working;
+    braces stay literal per the module contract.
+    """
+    if pat.startswith("!") or _EXTGLOB.search(pat):
+        return True
+    i = 0
+    while i < len(pat):
+        if pat[i] != "[":
+            i += 1
+            continue
+        j = i + 1
+        if j < len(pat) and pat[j] in "!^":
+            j += 1
+        if j < len(pat) and pat[j] == "]":
+            j += 1  # literal ] as first member
+        start = j
+        while j < len(pat) and pat[j] != "]":
+            j += 1
+        if j >= len(pat) or j == start:
+            return True  # unclosed / empty class
+        body = pat[start:j]
+        for k in range(1, len(body) - 1):
+            if body[k] == "-" and ord(body[k - 1]) > ord(body[k + 1]):
+                return True  # reversed range
+        i = j + 1
+    return False
+
+
 def _resolve_dotdot(parts):
     """Lexically resolve ``..``; None when it escapes the root."""
     out = []
@@ -137,6 +176,8 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
         pat = "/".join(pat_parts)
         if not pat:
             continue
+        if _malformed_pattern(pat):
+            return True
         if wcmatch_glob is None:
             wcmatch_glob = _load_wcmatch_glob()
             flags = (

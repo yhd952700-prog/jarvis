@@ -55,7 +55,7 @@ def expand_brace_word(word: str) -> Optional[List[str]]:
     无 brace/无替代/不平衡/全空替代/含不安全字符返回 ``None``；
     超长、展开爆炸、非字符串形状抛 ``BraceExpandError``。
     """
-    if not isinstance(word, str):
+    if type(word) is not str:
         raise BraceExpandError(
             "shape", f"brace 词必须是 str，实际 {type(word).__name__}"
         )
