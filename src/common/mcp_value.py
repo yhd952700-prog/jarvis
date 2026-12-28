@@ -39,6 +39,10 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 _TRANSPORTS = ("stdio", "http")
 
 
+def _noncharacter(ch: str) -> bool:
+    return 0xFDD0 <= ord(ch) <= 0xFDEF or ord(ch) & 0xFFFE == 0xFFFE
+
+
 def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
     """Invisible-format / surrogate text (ZWJ/ZWNJ keep name use)."""
     for ch in text:
@@ -48,7 +52,8 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
                 or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
-                or "\U000e0100" <= ch <= "\U000e01ef":
+                or "\U000e0100" <= ch <= "\U000e01ef" \
+                or _noncharacter(ch):
             return True
     return False
 
@@ -56,7 +61,74 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
 def _secret(text: str) -> bool:
     from .session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # Split secret (mcp-check-d): a space / combining mark inside
+    # the token ("sk- <token>") bypassed the exact shape check
+    # into argv / approval records. Compacted spelling judges
+    # the same; legitimate accented text keeps its marks in the
+    # stored form, only this check folds them.
+    compact = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not ch.isspace()
+        and not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+    return compact != text and secret_shaped_text(compact)
+
+
+# Cyrillic/Greek lookalikes folded for classification judgement
+# only (mcp-check-d): "p\u0430th" / "\u0430ny file" read as the
+# locator/marker they visually are, never as a safe spelling.
+_HOMOGLYPHS = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
+    "\u03c7": "x", "\u03c9": "w",
+}
+
+
+def mcp_classify_text(value: Any, cap: int = 8192) -> str:
+    """Canonical text for read/write classification judgement.
+
+    External name/description/param spellings fold NFKC (fullwidth),
+    homoglyphs, combining/invisible marks and Zs variants, so a
+    shadow spelling of a write verb / locator / arbitrary-access
+    marker classifies as what it visually says (mcp-check-d).
+    Judgement only -- stored/display text is never rewritten.
+    """
+    if type(value) is not str or type(cap) is not int \
+            or not 1 <= cap <= 65536:
+        return ""
+    folded = unicodedata.normalize("NFKD", value[:cap]).casefold()
+    out = []
+    for ch in folded:
+        ch = _HOMOGLYPHS.get(ch, ch)
+        if unicodedata.category(ch) == "Zs":
+            out.append(" ")
+        elif unicodedata.category(ch).startswith("M") \
+                or unicodedata.category(ch) in ("Cf", "Zl", "Zp") \
+                or ch == "\u034f" or _noncharacter(ch):
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def mcp_canonical_key(value: Any) -> Optional[str]:
+    """Canonical dict-key spelling for shadow-key detection.
+
+    ``readOnlyHint`` + ZWSP / fullwidth / snake variants fold to
+    one key, so a shadow annotation/schema key is recognised
+    instead of silently ignored (mcp-check-d).
+    """
+    if type(value) is not str or len(value) > 256:
+        return None
+    folded = mcp_classify_text(value, 256)
+    return "".join(ch for ch in folded if ch not in " _-") or None
 
 
 def mcp_name_or_none(value: Any) -> Optional[str]:
@@ -231,10 +303,22 @@ def _arguments_jsonable(value: Any, depth: int, seen: set,
             return False
         seen.add(id(value))
         try:
+            canonical_keys = set()
             for k, v in dict.items(value):
                 if type(k) is not str or len(k) > 256 \
                         or _unsafe_text(k) or _secret(k):
                     return False
+                # Canonical duplicate keys (NFD/NFC, NBSP/space)
+                # are one argument spelled twice; the owner
+                # approves one shape, the executor must not see
+                # a shadow second value (mcp-check-d).
+                canonical = " ".join(
+                    "".join(" " if unicodedata.category(ch) == "Zs"
+                            else ch for ch in unicodedata.normalize(
+                                "NFC", k)).split())
+                if canonical in canonical_keys:
+                    return False
+                canonical_keys.add(canonical)
                 budget[1] -= len(k)
                 if budget[1] < 0 or not _arguments_jsonable(
                         v, depth + 1, seen, budget):
@@ -266,7 +350,23 @@ def mcp_arguments_or_none(value: Any) -> Optional[Dict[str, Any]]:
             return None
         # JSON round-trip copy: tuples normalise to lists so the
         # stored form and the reusable-match form agree exactly.
-        return json.loads(encoded)
+        copied = json.loads(encoded)
+        stack = [copied]
+        while stack:
+            node = stack.pop()
+            if type(node) is dict:
+                for key, item in dict.items(node):
+                    if type(item) is float and item == 0:
+                        node[key] = 0.0  # -0.0 reads canonical 0.0
+                    elif type(item) in (dict, list):
+                        stack.append(item)
+            elif type(node) is list:
+                for index, item in enumerate(node):
+                    if type(item) is float and item == 0:
+                        node[index] = 0.0
+                    elif type(item) in (dict, list):
+                        stack.append(item)
+        return copied
     except (TypeError, ValueError):
         return None
 

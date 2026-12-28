@@ -30,7 +30,8 @@ from itertools import islice
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.mcp_value import (
-    mcp_arguments_or_none, mcp_description_or_empty, mcp_name_or_none,
+    mcp_arguments_or_none, mcp_canonical_key, mcp_classify_text,
+    mcp_description_or_empty, mcp_name_or_none,
     mcp_timeout_or_none, mcp_tool_name_or_none, mcp_transport_or_none,
 )
 from src.common.rpc_value import (
@@ -98,9 +99,10 @@ _WRITE_TOKENS = frozenset({
 def _name_tokens(text: str) -> set:
     if type(text) is not str:
         return set()
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text[:8192])
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
+                    mcp_classify_text(text))
     return {t for t in re.split(r"[^A-Za-z0-9\u4e00-\u9fff]+",
-                                spaced.lower()) if t}
+                                spaced) if t}
 
 
 def _is_locator_param(name: Any) -> bool:
@@ -113,12 +115,13 @@ def _is_locator_param(name: Any) -> bool:
         return False
     if len(name) > 256:
         return True
+    canonical = mcp_classify_text(name.strip(), 256)
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.strip())
-    tokens = {t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower()) if t}
+    tokens = {t for t in re.split(
+        r"[^A-Za-z0-9]+", mcp_classify_text(spaced, 256)) if t}
     locators = {t for param in _LOCATOR_PARAMS
                 for t in param.split("_")}
-    return bool(tokens & locators) or \
-        name.strip().lower() in _LOCATOR_PARAMS
+    return bool(tokens & locators) or canonical in _LOCATOR_PARAMS
 
 
 def _schema_has_locator(node: Any, depth: int = 0,
@@ -137,12 +140,15 @@ def _schema_has_locator(node: Any, depth: int = 0,
     if type(node) is dict:
         if len(node) > 1000:
             return True
-        properties = dict.get(node, "properties")
-        if type(properties) is dict and (
-                len(properties) > 1000 or any(
-                    _is_locator_param(name)
-                    for name in dict.keys(properties))):
-            return True
+        for key, properties in dict.items(node):
+            # Shadow "properties" key (ZWSP/fullwidth) still
+            # declares parameters (mcp-check-d).
+            if mcp_canonical_key(key) == "properties" and \
+                    type(properties) is dict and (
+                    len(properties) > 1000 or any(
+                        _is_locator_param(name)
+                        for name in dict.keys(properties))):
+                return True
         return any(_schema_has_locator(value, depth + 1, budget)
                    for value in dict.values(node))
     if type(node) is list:
@@ -161,19 +167,26 @@ def _has_arbitrary_locator(tool: Dict[str, Any]) -> bool:
     之类的无约束措辞。注解 ``readOnlyHint`` 是外部 server 的自我声明，
     不能推翻能力语义，故不在此函数里看。
     """
-    schema = dict.get(tool, "inputSchema") \
-        or dict.get(tool, "input_schema") or {}
-    if _schema_has_locator(schema):
-        return True
+    # Every schema spelling present is checked (mcp-check-d):
+    # a benign inputSchema must not hide a locator input_schema,
+    # and a shadow inputSchema key still declares parameters.
+    for key, schema in dict.items(tool):
+        if mcp_canonical_key(key) == "inputschema" and \
+                _schema_has_locator(schema):
+            return True
     name = dict.get(tool, "name")
     desc = dict.get(tool, "description")
     if (type(name) is str and len(name) > 200) or (
             type(desc) is str and len(desc) > 4000):
         return True
-    name = name if type(name) is str else ""
-    desc = desc if type(desc) is str else ""
-    haystack = f"{name} {desc}".lower()
-    return any(marker in haystack for marker in _ARBITRARY_ACCESS_MARKERS)
+    haystack = mcp_classify_text(
+        f"{name if type(name) is str else ''} "
+        f"{desc if type(desc) is str else ''}")
+    tokens = set(re.split(r"[^A-Za-z0-9\u4e00-\u9fff]+", haystack))
+    return any(mcp_classify_text(marker, 256) in haystack
+               or mcp_classify_text(marker, 256).replace(" ", "")
+               in tokens
+               for marker in _ARBITRARY_ACCESS_MARKERS)
 
 
 def classify_tool(tool: Dict[str, Any]) -> str:
@@ -192,17 +205,19 @@ def classify_tool(tool: Dict[str, Any]) -> str:
     if _has_arbitrary_locator(tool):
         return "write"
     annotations = dict.get(tool, "annotations") or {}
-    if type(annotations) is dict and (
-            dict.get(annotations, "destructiveHint") is True
-            or dict.get(annotations, "destructive_hint") is True):
+    if type(annotations) is dict and any(
+            mcp_canonical_key(key) == "destructivehint"
+            and value is True
+            for key, value in dict.items(annotations)):
         # 官方 ToolAnnotations 破坏性判定：destructiveHint=true 恒走
         # 审批，名字像只读、自称 readOnlyHint 都不能推翻（fail-closed）。
+        # 影子拼写键同判 (mcp-check-d)。
         return "write"
     name = dict.get(tool, "name")
     desc = dict.get(tool, "description")
     name = name if type(name) is str else ""
     desc = desc if type(desc) is str else ""
-    haystack = f"{name} {desc}".lower()
+    haystack = mcp_classify_text(f"{name} {desc}")
     if any(verb in haystack for verb in _WRITE_VERBS):
         return "write"
     if _name_tokens(f"{name} {desc}") & _WRITE_TOKENS:
@@ -215,9 +230,18 @@ def classify_tool(tool: Dict[str, Any]) -> str:
         # 只有真布尔 True 算只读声明："false"/1 等垃圾注解是
         # 外部 server 的畸形自我声明，一律按写类 fail-closed，
         # 绝不因字符串 "false" 真值把写工具放成读类。
-        for key in ("readOnlyHint", "read_only_hint"):
-            if key in annotations and dict.get(annotations, key) is not None:
-                return "read" if dict.get(annotations, key) is True else "write"
+        readonly = [(key, value) for key, value
+                    in dict.items(annotations)
+                    if mcp_canonical_key(key) == "readonlyhint"
+                    and value is not None]
+        if readonly:
+            # All spellings must agree True under an exact key
+            # (mcp-check-d): a shadow key or a conflicting
+            # snake/camel pair never grants read.
+            return "read" if all(
+                key in ("readOnlyHint", "read_only_hint")
+                and value is True for key, value in readonly) \
+                else "write"
     # 只读动词明确出现才判 read，其余一律 write（外部工具默认不信任）。
     if any(v in haystack for v in ("get", "list", "read", "search", "query", "fetch", "计算", "查询", "时间", "info", "status", "time", "calculate")):
         return "read"
