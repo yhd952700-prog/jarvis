@@ -2060,6 +2060,10 @@ details.jc-adv>summary::after{font-size:calc(var(--fs-20)*1.2);color:var(--ink2)
 .roster-empty-brand{aspect-ratio:1;animation:ls-bubble-pop .35s var(--ease-out)}
 @media(min-width:641px){#workWrap .empty-state{min-height:430px}body.no-emp:not(.mobile) .empty-create{min-height:min(600px,calc(100dvh - 160px));gap:40px;justify-content:center}body.no-emp:not(.mobile) .empty-brand{width:176px;height:176px}body.no-emp:not(.mobile) .empty-steps li{min-height:84px}}
 @media(max-width:640px){.jc-cal .fc-daygrid-day-frame{height:48px;min-height:48px}#phWorkWrap .empty-state{min-height:380px}#phToolsWrap .jc-builtin-card{padding:10px 12px;gap:2px}#phToolsWrap .jc-builtin-detail{min-height:28px;padding:0 10px}#phToolsWrap .app-card{padding:8px 12px;gap:1px}#phToolsWrap .app-card p{margin:0}#phToolsWrap .app-card .chip{min-height:22px}}
+/*beauty6-b109*/
+@media(min-width:641px){.cards{max-width:none}}
+@media(min-width:641px){#workWrap .empty-state{min-height:390px}body.no-emp:not(.mobile) .roster-empty-brand{display:none!important}}
+@media(max-width:640px){.jc-cal .fc-daygrid-day-frame{height:44px;min-height:44px}.jc-cal .jc-inline-acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}.jc-cal .jc-inline-acts input{min-width:0;width:100%}.jc-cal .jc-inline-acts input:nth-of-type(4){grid-column:1/-1}.jc-cal .jc-inline-acts .chip{grid-row:1;grid-column:2;justify-self:end}.jc-cal .jc-empty-line{padding:8px 12px}.jc-cal .set-row{padding-top:8px;padding-bottom:8px}#phWorkWrap .empty-state{min-height:340px}#phToolsWrap .jc-builtin-card{padding:6px 12px;gap:0}#phToolsWrap .jc-builtin-detail{min-height:40px;padding:0 12px}.jc-apps-pills .chip{min-height:32px;padding:0 10px}.set-line{padding-top:8px;padding-bottom:8px}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2365,8 +2369,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     bucket.push({ path: path, value: value });
     report.isolated++;
   }
-  /* 字符串字段归一：字符串保留；数字/布尔转字符串；缺失填默认；
-     对象/数组属坏字段——隔离原件、填默认，绝不丢数据也不崩渲染。 */
+  /* 字符串字段归一：坏字段隔离填默认。 */
   function normStr(obj, field, dflt, path, bucket, changed) {
     var v = obj[field];
     if (typeof v === "string") return changed;
@@ -2551,8 +2554,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     return { value: v, changed: changed };
   }
 
-  /* 已知键注册表：新模块新增持久化键必须在此登记归一化器，
-     未登记的旧键一律不碰（不删、不改）。 */
+  /* 已知键注册表：未登记旧键不碰。 */
   var KEYS = {
     "jarvis-avatar-studio-employees-v1": { norm: normState, fallback: function () {
       return { employees: [], chats: {}, archived: [], _schemaVersion: SCHEMA }; } },
@@ -2896,8 +2898,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 
   /* OpenMausBot 移植 a6a2b8b4 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
 
-  /* picker-placement：锚点菜单定位——按锚点所在半屏选左右对齐边、
-     下方放不下且上方更宽敞时翻到上方、宽高钳进视口并给 maxHeight。 */
+  /* picker-placement：锚点菜单定位钳视口。 */
   var PICKER_GAP = 6;
   var PICKER_MARGIN = 8;
   var PICKER_MAX_HEIGHT = 480;
@@ -2923,8 +2924,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           maxHeight: maxHeight, origin: origin };
   }
 
-  /* menu-keys：菜单打开时打字跳转——500ms 内连打拼词、停顿后重起；
-     同一字母连打则在以该字母开头的行间循环。 */
+  /* menu-keys：菜单打字跳转。 */
   var TYPEAHEAD_RESET_MS = 500;
   function typeaheadText(previous, key, at) {
     return { text: previous && at - previous.at < TYPEAHEAD_RESET_MS
@@ -2946,9 +2946,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       !event.ctrlKey && !event.metaKey && !event.altKey;
   }
 
-  /* bottom-follow：跟随中的聊天流随内容生长贴底——流式回复时平滑
-     追赶（每帧闭合大部分间隙），读者一接管滚动立即停追；间隙超过
-     视口 3/4 直接落底，不做长滑行。 */
+  /* bottom-follow：贴底跟随，读者接管即停。 */
   var BOTTOM_FOLLOW_THRESHOLD = 4;
   var chases = typeof WeakMap === "function" ? new WeakMap() : null;
   var CHASE_RATE = 40;
@@ -3014,9 +3012,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
     return true;
   }
-  /* JARVIS 接线胶水（非上游）：本页聊天全量重渲，重渲前捕获读者是否
-     贴底（上游阈值）与所看员工，重渲后贴底者跟随、翻看历史者恢复
-     原滚动位——替换旧无条件拽回底部的手搓。 */
+  /* JARVIS 接线胶水（非上游）：重渲前后保滚动位。 */
   var followState = {};
   function captureFollow(scroller, key) {
     if (!scroller) return null;
@@ -3024,8 +3020,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     var near = scroller.clientHeight > 0 &&
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
         <= BOTTOM_FOLLOW_THRESHOLD;
-    /* pending：上次贴底时流尚隐藏/无布局没落成，下次重渲重试，
-       不能误判读者在翻历史而永久停在顶部。 */
+    /* pending：贴底未落成下次重试。 */
     return { following: !prev || prev.sel !== key || near || prev.pending,
       scrollTop: scroller.scrollTop };
   }

@@ -1,0 +1,2 @@
+# visual baseline beauty6-b109 2026-12-27
+- 双端十页截图 click-audit-b109/(制作方) 与 click-audit-b109-checker/(独立查者), 深色空状态.

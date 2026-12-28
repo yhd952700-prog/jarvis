@@ -96,8 +96,7 @@
     bucket.push({ path: path, value: value });
     report.isolated++;
   }
-  /* 字符串字段归一：字符串保留；数字/布尔转字符串；缺失填默认；
-     对象/数组属坏字段——隔离原件、填默认，绝不丢数据也不崩渲染。 */
+  /* 字符串字段归一：坏字段隔离填默认。 */
   function normStr(obj, field, dflt, path, bucket, changed) {
     var v = obj[field];
     if (typeof v === "string") return changed;
@@ -282,8 +281,7 @@
     return { value: v, changed: changed };
   }
 
-  /* 已知键注册表：新模块新增持久化键必须在此登记归一化器，
-     未登记的旧键一律不碰（不删、不改）。 */
+  /* 已知键注册表：未登记旧键不碰。 */
   var KEYS = {
     "jarvis-avatar-studio-employees-v1": { norm: normState, fallback: function () {
       return { employees: [], chats: {}, archived: [], _schemaVersion: SCHEMA }; } },
@@ -627,8 +625,7 @@
 
   /* OpenMausBot 移植 a6a2b8b4 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
 
-  /* picker-placement：锚点菜单定位——按锚点所在半屏选左右对齐边、
-     下方放不下且上方更宽敞时翻到上方、宽高钳进视口并给 maxHeight。 */
+  /* picker-placement：锚点菜单定位钳视口。 */
   var PICKER_GAP = 6;
   var PICKER_MARGIN = 8;
   var PICKER_MAX_HEIGHT = 480;
@@ -654,8 +651,7 @@
           maxHeight: maxHeight, origin: origin };
   }
 
-  /* menu-keys：菜单打开时打字跳转——500ms 内连打拼词、停顿后重起；
-     同一字母连打则在以该字母开头的行间循环。 */
+  /* menu-keys：菜单打字跳转。 */
   var TYPEAHEAD_RESET_MS = 500;
   function typeaheadText(previous, key, at) {
     return { text: previous && at - previous.at < TYPEAHEAD_RESET_MS
@@ -677,9 +673,7 @@
       !event.ctrlKey && !event.metaKey && !event.altKey;
   }
 
-  /* bottom-follow：跟随中的聊天流随内容生长贴底——流式回复时平滑
-     追赶（每帧闭合大部分间隙），读者一接管滚动立即停追；间隙超过
-     视口 3/4 直接落底，不做长滑行。 */
+  /* bottom-follow：贴底跟随，读者接管即停。 */
   var BOTTOM_FOLLOW_THRESHOLD = 4;
   var chases = typeof WeakMap === "function" ? new WeakMap() : null;
   var CHASE_RATE = 40;
@@ -745,9 +739,7 @@
     chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
     return true;
   }
-  /* JARVIS 接线胶水（非上游）：本页聊天全量重渲，重渲前捕获读者是否
-     贴底（上游阈值）与所看员工，重渲后贴底者跟随、翻看历史者恢复
-     原滚动位——替换旧无条件拽回底部的手搓。 */
+  /* JARVIS 接线胶水（非上游）：重渲前后保滚动位。 */
   var followState = {};
   function captureFollow(scroller, key) {
     if (!scroller) return null;
@@ -755,8 +747,7 @@
     var near = scroller.clientHeight > 0 &&
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
         <= BOTTOM_FOLLOW_THRESHOLD;
-    /* pending：上次贴底时流尚隐藏/无布局没落成，下次重渲重试，
-       不能误判读者在翻历史而永久停在顶部。 */
+    /* pending：贴底未落成下次重试。 */
     return { following: !prev || prev.sel !== key || near || prev.pending,
       scrollTop: scroller.scrollTop };
   }
