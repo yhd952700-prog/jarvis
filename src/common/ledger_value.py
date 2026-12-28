@@ -84,7 +84,7 @@ def _secret_shaped(text: str) -> bool:
     if secret_shaped_text(text) or _split_secret(text):
         return True
     compact = "".join(
-        ch for ch in text if ch not in ".|:_/ \t")
+        ch for ch in text if ch not in "./|:_@#+=~% \t")
     return compact != text and (
         secret_shaped_text(compact) or _split_secret(compact))
 
@@ -268,6 +268,11 @@ def ledger_id_or_none(value: Any) -> Optional[str]:
     label = _clean_text(value, MAX_LEDGER_ID_CHARS)
     if label is None:
         return None
+    # Percent-encoded spelling is a second identity
+    # (expense check F): alice%3aads / %61lice rode beside
+    # the bare id, unreachable by get/delete/account filter.
+    if re.search(r"%[0-9a-fA-F]{2}", label):
+        return None
     from .path_value import alias_component_or_none
     return label if alias_component_or_none(label) is not None else None
 
@@ -344,6 +349,26 @@ def expense_ocr_or_none(value: Any) -> Optional[str]:
             or _secret_shaped(value):
         return None
     return value
+
+
+def expense_note_or_none(value: Any) -> Optional[str]:
+    """Expense note: bounded trimmed text, no secret/shadow.
+
+    The shared note authority only caps length; a split
+    secret or PUA/leading-mark note landed whole in the
+    expense row (expense check F).  Exact str only.
+    """
+    from .note_value import MAX_EXPENSE_NOTE_CHARS, note_or_none
+    if type(value) is not str:
+        return None
+    note = note_or_none(value, MAX_EXPENSE_NOTE_CHARS)
+    if note is None:
+        return None
+    if note and (_unsafe_text(note, multiline=True)
+                 or _secret_shaped(note)
+                 or unicodedata.category(note[0]).startswith("M")):
+        return None
+    return note
 
 
 def ledger_account_ids_or_none(value: Any) -> Optional[list]:

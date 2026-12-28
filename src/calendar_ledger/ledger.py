@@ -35,12 +35,13 @@ from src.common.ledger_value import (
     expense_account_or_none, expense_amount_or_none,
     expense_date_or_none,
     expense_category_or_none, expense_merchant_or_none,
+    expense_note_or_none,
     expense_ocr_or_none, expense_source_or_none,
     ledger_account_ids_or_none,
     ledger_id_or_none, ledger_period_or_none,
     stored_text_or_empty)
 from src.common.note_value import (
-    MAX_EXPENSE_NOTE_CHARS, note_or_none)
+    MAX_EXPENSE_NOTE_CHARS)
 from src.common.engines import data_dir
 from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
@@ -90,9 +91,11 @@ _BARE_AMOUNT_RE = re.compile(r"([\d,，]+[.．]\d{2})")
 #: Foreign-currency markers: this ledger is CNY cents, a
 #: dollar/euro amount must not draft as yuan (expense E).
 _FOREIGN_CURRENCY = (
-    "$", "€", "£", "₽", "USD", "EUR", "GBP", "HKD", "JPY",
-    "AUD", "CAD", "美元", "欧元", "英镑", "港币", "港元",
-    "日元")
+    "$", "€", "£", "₽", "฿", "₫", "USD", "EUR", "GBP",
+    "HKD", "JPY", "AUD", "CAD", "KRW", "VND", "CHF",
+    "THB", "RUB", "美元", "欧元", "英镑", "港币", "港元",
+    "日元", "円", "韩元", "泰铢", "卢布", "瑞士法郎",
+    "越南盾")
 
 
 @dataclass(frozen=True)
@@ -137,7 +140,7 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             # expenses (expense check B): a minus or opening
             # paren before the digits must not flip sign.
             before = raw[max(0, m.start(1) - 3):m.start(1)]
-            if any(c in before for c in "-\u2212("):
+            if any(c in before for c in "-\u2212\uff0d("):
                 continue
             # Fullwidth separators are the same amount
             # (expense check E): 1，234.56 / 123．45 read
@@ -151,9 +154,15 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             # Foreign currency is not a yuan expense draft:
             # marker in the label gap, right before a bare
             # amount, or right after the digits.
-            gap = raw[m.start():m.start(1)]
-            before_long = raw[max(0, m.start(1) - 8):m.start(1)]
-            after_long = raw[m.end(1):m.end(1) + 8]
+            # Fullwidth/lowercase markers are the same
+            # currency (expense check F): ＄ / usd drafted
+            # as yuan beside the judged $ / USD.
+            gap = unicodedata.normalize(
+                "NFKC", raw[m.start():m.start(1)]).upper()
+            before_long = unicodedata.normalize(
+                "NFKC", raw[max(0, m.start(1) - 8):m.start(1)]).upper()
+            after_long = unicodedata.normalize(
+                "NFKC", raw[m.end(1):m.end(1) + 8]).upper()
             if any(mark in gap for mark in _FOREIGN_CURRENCY) \
                     or any(mark in before_long[-4:]
                            for mark in _FOREIGN_CURRENCY) \
@@ -182,9 +191,18 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             if re.match(r" \d{3}([.．]\d{1,2})?(?!\d)",
                         raw[m.end(1):m.end(1) + 8]):
                 continue
+            # NBSP/narrow-space/apostrophe thousands are
+            # the same truncation (expense check F):
+            # 1<NBSP>234.56 drafted as 1 yuan.
+            if re.match(r"[\u00a0\u202f']\d{3}([.．]\d{1,2})?(?!\d)",
+                        raw[m.end(1):m.end(1) + 8]):
+                continue
             if pattern is _BARE_AMOUNT_RE and re.search(
                     r"\d\s$", before_long) \
                     and len(int_part.replace(",", "")) == 3:
+                continue
+            if re.search(r"\d[\u00a0\u202f']$",
+                         raw[max(0, m.start(1) - 8):m.start(1)]):
                 continue
             yuan, _, frac = normalized.partition(".")
             cents = int(yuan.replace(",", "")) * 100 + int(
@@ -301,7 +319,7 @@ class LedgerStore(SqlitePathConnectMixin):
         if None in (clean_id, category, merchant, source,
                     ocr_text, account_id):
             raise ValueError("记账字段无效。")
-        clean_note = note_or_none(expense.note, MAX_EXPENSE_NOTE_CHARS)
+        clean_note = expense_note_or_none(expense.note)
         if clean_note is None:
             raise ValueError(
                 f"记账备注无效（上限 {MAX_EXPENSE_NOTE_CHARS} 字符）。")
