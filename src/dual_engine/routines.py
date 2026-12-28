@@ -49,9 +49,13 @@ from typing import Any
 from src.common.cron_value import (
     cron_error_parts,
     cron_verdict_text,
+    judged_classify_schedule,
     judged_cron_method,
     judged_cron_params,
     judged_cron_space,
+    judged_execution_window,
+    judged_missed_decision,
+    judged_preset_cron,
     judged_epoch_ms,
 )
 
@@ -243,8 +247,10 @@ class RoutinesScheduleClient:
         result = self.call(
             "cron_from_preset", space_id, {"preset": preset}
         )
-        text = cron_verdict_text(result, "cron")
-        if not text:
+        # cron-check-h: garbage/non-canonical cron verdicts
+        # refuse here, not ride to a later store/fire face.
+        text = judged_preset_cron(result)
+        if text is None:
             raise ComputerContractError(
                 "routines schedule core refused: malformed verdict")
         return text
@@ -270,10 +276,11 @@ class RoutinesScheduleClient:
                 "routines schedule crons must be a list of text")
         result = self.call(
             "classify_schedule", space_id, {"crons": list(crons)})
-        if not isinstance(result, Mapping):
+        judged = judged_classify_schedule(result, len(crons))
+        if judged is None:
             raise ComputerContractError(
                 "routines schedule core refused: malformed verdict")
-        return dict(result)
+        return judged
 
     def next_uneven_run_ms(
         self,
@@ -306,15 +313,25 @@ class RoutinesScheduleClient:
         if routine_space_id_value is not None:
             params["routine_space_id"] = routine_space_id_value
         result = self.call("next_uneven_run", space_id, params)
-        if not isinstance(result, Mapping):
+        if type(result) is not dict \
+                or set(result) != {"next_ms", "uneven"} \
+                or type(result.get("uneven")) is not bool:
             raise SidecarUnavailableError(
                 "routines schedule sidecar unavailable: "
                 "malformed verdict")
         next_ms = result.get("next_ms")
         if next_ms is None:
+            if result["uneven"]:
+                raise SidecarUnavailableError(
+                    "routines schedule sidecar unavailable: "
+                    "malformed verdict")
             return None
         judged = judged_epoch_ms(next_ms)
-        if judged is None:
+        # cron-check-h: next must be after anchor and now (TS
+        # contract); a past/equal verdict would advance the
+        # routine backwards and refire, uneven flag must agree.
+        if judged is None or not result["uneven"] \
+                or judged <= max(anchor, now):
             raise SidecarUnavailableError(
                 "routines schedule sidecar unavailable: "
                 "malformed verdict")
@@ -329,8 +346,8 @@ class RoutinesScheduleClient:
         result = self.call("missed_run", space_id, {
             "next_run_ms": next_run_ms, "now_ms": now,
             "interval_ms": interval_ms})
-        decision = cron_verdict_text(result, "decision")
-        if not decision:
+        decision = judged_missed_decision(result)
+        if decision is None:
             raise ComputerContractError(
                 "routines schedule core refused: malformed verdict")
         return decision
@@ -345,10 +362,11 @@ class RoutinesScheduleClient:
         result = self.call("execution_window", space_id, {
             "window_start": window_start, "window_end": window_end,
             "timezone": timezone_name, "moment_ms": moment})
-        if not isinstance(result, Mapping):
+        judged = judged_execution_window(result)
+        if judged is None:
             raise ComputerContractError(
                 "routines schedule core refused: malformed verdict")
-        return dict(result)
+        return judged
 
     def condition_allows(self, space_id: str, *, condition: str,
                          timezone_name: str, moment_ms: int) -> bool:

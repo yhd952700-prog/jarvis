@@ -133,7 +133,9 @@ function intervalOp(
   if (value === null) {
     return fail("bad_params", "interval numeric fact missing");
   }
-  if (!Number.isFinite(value) || value <= 0) {
+  // cron-check-h: below timedelta resolution (1us) the
+  // interval rounds to zero and the trigger busy-loops.
+  if (!Number.isFinite(value) || value < 0.000001) {
     return { action: "raise_value" };
   }
   return { action: "accept", interval: value };

@@ -89,7 +89,7 @@ def test_dual_client_exact_containers():
 
     def transport(req):
         seen.append(req)
-        return {"ok": True, "result": {"x": 1}}
+        return {"ok": True, "result": {"one_shot": False, "mixed_one_shot": False, "uneven": None}}
 
     client = RoutinesScheduleClient(transport)
 
@@ -102,7 +102,7 @@ def test_dual_client_exact_containers():
     with pytest.raises(ComputerContractError):
         client.classify_schedule("s1", ["0 8 * * *"] * 1001)
     assert seen == []
-    assert client.classify_schedule("s1", ["0 8 * * *"]) == {"x": 1}
+    assert client.classify_schedule("s1", ["0 8 * * *"]) == {"one_shot": False, "mixed_one_shot": False, "uneven": None}
 
 
 def test_dual_evil_mapping_never_crashes():

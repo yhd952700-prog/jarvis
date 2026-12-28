@@ -156,14 +156,14 @@ def test_facade_next_and_condition_fail_closed():
     for bad in (True, float("inf"), "123", {"x": 1}, -5):
         with pytest.raises((ComputerContractError,
                             SidecarUnavailableError)):
-            _client({"next_ms": bad}).next_uneven_run_ms(
+            _client({"next_ms": bad, "uneven": True}).next_uneven_run_ms(
                 "space-a", "*/45 * * * *", 0, 0, "UTC")
-    assert _client({"next_ms": None}).next_uneven_run_ms(
+    assert _client({"next_ms": None, "uneven": False}).next_uneven_run_ms(
         "space-a", "*/15 * * * *", 0, 0, "UTC") is None
-    assert _client({"next_ms": 2700000}).next_uneven_run_ms(
+    assert _client({"next_ms": 2700000, "uneven": True}).next_uneven_run_ms(
         "space-a", "*/45 * * * *", 0, 0, "UTC") == 2700000
     with pytest.raises(ComputerContractError):
-        _client({"next_ms": None}).next_uneven_run_ms(
+        _client({"next_ms": None, "uneven": False}).next_uneven_run_ms(
             "space-a", "*/45 * * * *", "garbage", 0, "UTC")
     assert _client({"allowed": "false"}).condition_allows(
         "space-a", condition="weekday", timezone_name="UTC",

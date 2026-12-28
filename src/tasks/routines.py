@@ -101,6 +101,7 @@ from src.common.routine_value import (
     routine_label_or_none,
     space_id_or_none,
     tokens_or_none,
+    window_or_none,
     window_shape_ok,
 )
 
@@ -758,6 +759,16 @@ def _routine_row_view(row: Any) -> Dict[str, Any]:
             item.get(field), field) or ""
     item["plan_title"] = routine_label_or_none(
         item.get("plan_title"), "plan_title") or ""
+    # cron-check-h: stock schedule/timezone/window never ride
+    # raw (secret/giant/path/garbage, shadow-whitespace second
+    # spellings); canonical judged form or empty, rows not
+    # rewritten or deleted.
+    item["schedule"] = cron_expr_or_none(item.get("schedule")) or ""
+    item["timezone"] = timezone_name_or_none(
+        item.get("timezone")) or ""
+    item["window_start"] = window_or_none(
+        item.get("window_start")) or ""
+    item["window_end"] = window_or_none(item.get("window_end")) or ""
     item["space_id"] = space_id_or_none(item.get("space_id"))
     if item.get("trigger_type") not in ALLOWED_TRIGGERS:
         item["trigger_type"] = ""

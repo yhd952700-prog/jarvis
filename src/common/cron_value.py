@@ -53,6 +53,11 @@ def _clean_text(value: Any) -> Optional[str]:
            # spellings too, never a stored identity.
            or "\ufdd0" <= char <= "\ufdef"
            or ord(char) & 0xFFFE == 0xFFFE
+           # cron-check-h: private-use / unassigned codepoints and
+           # invisible fillers are shadow spellings too.
+           or unicodedata.category(char) in ("Co", "Cn")
+           or char in ("\u115f", "\u1160", "\u2800",
+                       "\u3164", "\uffa0")
            for char in value):
         return None
     # cron-check-f: combining marks are never part of a cron
@@ -61,14 +66,17 @@ def _clean_text(value: Any) -> Optional[str]:
     if any(unicodedata.category(char) in ("Mn", "Me")
            for char in value):
         return None
-    from .redaction import contains_secret
-    if contains_secret(value):
+    # cron-check-h: encoded / punctuation-split secret shapes
+    # delegate the distill sole authority; the local redaction
+    # check missed them.
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(value):
         return None
     # cron-check-f: whitespace-split secret ("sk- <token>")
     # reassembles verbatim in stored/error text; judge the
     # compact spelling too.
     compact = "".join(value.split())
-    if compact != value and contains_secret(compact):
+    if compact != value and secret_shaped(compact):
         return None
     return value
 
@@ -174,7 +182,11 @@ __all__ = [
     "judged_cron_method",
     "judged_cron_params",
     "judged_cron_space",
+    "judged_classify_schedule",
     "judged_epoch_ms",
+    "judged_execution_window",
+    "judged_missed_decision",
+    "judged_preset_cron",
     "judged_tick_verdict",
     "epoch_or_none",
     "flag_or_none",
@@ -270,7 +282,9 @@ def _tick_interval_or_none(value: Any) -> Optional[float]:
     if type(value) is not float:
         return None
     import math
-    if not math.isfinite(value) or value <= 0 \
+    # cron-check-h: below timedelta resolution (1us) the
+    # interval rounds to zero and the trigger busy-loops.
+    if not math.isfinite(value) or value < 1e-6 \
             or value > MAX_TICK_INTERVAL_SECONDS:
         return None
     return value
@@ -344,6 +358,23 @@ def judged_tick_verdict(method: Any, verdict: Any,
     """Exact TS verdict for staged facts, else None (fail closed)."""
     if type(method) is not str or type(facts) is not dict \
             or any(type(key) is not str for key in facts):
+        return None
+    # cron-check-h: shadow/extra staged facts beside the exact
+    # ones are a tampered staging, never silently ignored.
+    known_facts = {
+        "interval": {"float_error", "value"},
+        "start_plan": {"scheduler_present"},
+        "version_source": {"version_error", "truthy"},
+        "job_error": {"exception_error", "truthy", "is_cancelled"},
+        "shutdown_plan": {"scheduler_present"},
+        "running": {"running_error", "scheduler_present",
+                    "running_truthy"},
+        "status": {"jobs_error", "job_probe_error", "running_error",
+                   "scheduler_present", "running_truthy",
+                   "version_truthy", "interval", "jobs"},
+    }
+    if method not in known_facts \
+            or not set(facts) <= known_facts[method]:
         return None
     if method == "interval":
         error = _tick_error_fact(facts, "float_error")
@@ -438,7 +469,9 @@ def judged_tick_verdict(method: Any, verdict: Any,
         next_index = None
         for index, job in enumerate(jobs):
             if type(job) is not dict \
-                    or any(type(key) is not str for key in job):
+                    or any(type(key) is not str for key in job) \
+                    or not set(job) <= {"id_is_tick",
+                                        "next_run_present"}:
                 return None
             is_tick = _tick_bool_fact(job, "id_is_tick")
             has_next = _tick_bool_fact(job, "next_run_present")
@@ -455,3 +488,122 @@ def judged_tick_verdict(method: Any, verdict: Any,
             "next_run_index": next_index,
         })
     return None
+
+
+# --- cron-check-h 2026-12-28: schedule facade verdict shapes ---
+# TS core stays judgement authority; these only reconcile its
+# verdicts so a tampered/garbage verdict cannot read as due /
+# in-window / classified, or ride secret shapes to callers.
+
+def _exact_verdict(verdict: Any, keys: set) -> Optional[dict]:
+    if type(verdict) is not dict \
+            or any(type(key) is not str for key in verdict) \
+            or set(verdict) != keys:
+        return None
+    return verdict
+
+
+def judged_missed_decision(verdict: Any) -> Optional[str]:
+    """Exact missed-run decision, else None (fail closed).
+
+    A garbage/shadow decision previously rode through and the
+    caller treated anything but "skip" as due to execute.
+    """
+    if _exact_verdict(verdict, {"decision"}) is None:
+        return None
+    decision = verdict["decision"]
+    if decision in ("due", "catch_up_once", "skip"):
+        return decision
+    return None
+
+
+def judged_execution_window(verdict: Any) -> Optional[dict]:
+    """Exact execution-window verdict copy, else None.
+
+    ``in_window="false"`` previously read True through bool();
+    invalid/all-day reasons are in-window by TS contract, so a
+    False beside them is an inconsistent verdict.
+    """
+    if _exact_verdict(verdict, {"in_window", "reason"}) is None:
+        return None
+    in_window = verdict["in_window"]
+    reason = verdict["reason"]
+    if type(in_window) is not bool or reason not in (
+            "ok", "all_day", "invalid_timezone", "invalid_window"):
+        return None
+    if reason != "ok" and in_window is not True:
+        return None
+    return {"in_window": in_window, "reason": reason}
+
+
+def judged_preset_cron(verdict: Any) -> Optional[str]:
+    """Canonical preset cron (or @once), else None."""
+    if _exact_verdict(verdict, {"cron"}) is None:
+        return None
+    text = verdict["cron"]
+    if text == "@once":
+        return text
+    judged = cron_expr_or_none(text)
+    if judged is None or judged != text \
+            or len(text.split()) != 5:
+        return None
+    # Field charset / name shape (same product contract as
+    # CronSchedule; croniter validity stays with croniter).
+    names = {"jan", "feb", "mar", "apr", "may", "jun", "jul",
+             "aug", "sep", "oct", "nov", "dec", "sun", "mon",
+             "tue", "wed", "thu", "fri", "sat"}
+    for field in text.split():
+        if any(char not in
+               "0123456789abcdefghijklmnopqrstuvwxyz"
+               "ABCDEFGHIJKLMNOPQRSTUVWXYZ*,/-"
+               for char in field):
+            return None
+        letters = ""
+        for char in field + " ":
+            if char.isalpha():
+                letters += char.lower()
+                continue
+            if letters and letters not in names:
+                return None
+            letters = ""
+    return text
+
+
+def judged_classify_schedule(verdict: Any,
+                             cron_count: Any) -> Optional[dict]:
+    """Exact classify verdict copy reconciled with cron count."""
+    if type(cron_count) is not int or cron_count < 0:
+        return None
+    if _exact_verdict(
+            verdict, {"one_shot", "mixed_one_shot", "uneven"}) is None:
+        return None
+    one_shot = verdict["one_shot"]
+    mixed = verdict["mixed_one_shot"]
+    uneven = verdict["uneven"]
+    if type(one_shot) is not bool or type(mixed) is not bool:
+        return None
+    if one_shot and mixed:
+        return None
+    if one_shot and cron_count != 1:
+        return None
+    if mixed and cron_count <= 1:
+        return None
+    if uneven is not None:
+        if cron_count != 1 or _exact_verdict(
+                uneven, {"freq", "n", "unit", "time", "cron"}) is None:
+            return None
+        limits = {"minutes": 59, "hours": 23, "days": 31}
+        if uneven["freq"] != "Interval" \
+                or uneven["unit"] not in limits \
+                or type(uneven["n"]) is not int \
+                or not 1 <= uneven["n"] <= limits[uneven["unit"]] \
+                or _clean_text(uneven["time"]) is None \
+                or not uneven["time"] \
+                or len(uneven["time"]) > 32 \
+                or (uneven["cron"] != ""
+                    and judged_preset_cron(
+                        {"cron": uneven["cron"]}) is None):
+            return None
+        uneven = dict(uneven)
+    return {"one_shot": one_shot, "mixed_one_shot": mixed,
+            "uneven": uneven}

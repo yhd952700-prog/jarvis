@@ -539,6 +539,22 @@ def window_shape_ok(value: Any) -> bool:
         and _WINDOW_RE.fullmatch(value.strip()) is not None
 
 
+def window_or_none(value: Any) -> Optional[str]:
+    """Canonical HH:MM window (range judged), else None.
+
+    cron-check-h: stock garbage/out-of-range windows rode the
+    routine read face verbatim beside the canonical form every
+    write face stores.
+    """
+    if not window_shape_ok(value):
+        return None
+    hour, minute = value.strip().split(":")
+    hour, minute = int(hour), int(minute)
+    if hour > 23 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
 def cost_shape_ok(value: Any) -> bool:
     """Canonical cost spelling (bounds stay TS core).
 
