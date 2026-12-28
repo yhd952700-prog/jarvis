@@ -60,19 +60,42 @@ def _secret_shaped(text: str) -> bool:
     return secret_shaped_text(text)
 
 
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "__unassigned__",
+    "global_legacy",
+})
+
+
+def _mixed_lookalike_script(text: str) -> bool:
+    # Cyrillic/Greek lookalikes mixed into a Latin identity are a
+    # shadow spelling (i); single-script names (café, Chinese,
+    # pure Cyrillic) stay legitimate.
+    scripts = set()
+    for ch in text:
+        if not ch.isalpha():
+            continue
+        name = unicodedata.name(ch, "")
+        for script in ("LATIN", "CYRILLIC", "GREEK"):
+            if name.startswith(script):
+                scripts.add(script)
+    return "LATIN" in scripts and len(scripts) > 1
+
+
 def _single_line(value: Any, max_len: int,
-                 *, allow_secret: bool = False) -> str:
+                 *, allow_secret: bool = False,
+                 identity: bool = False) -> str:
     if type(value) is not str or len(value) > max_len + 1024:
         # Raw length first: giant padding was strip-scanned
         # unbounded before the cap applied (g).
         return ""
-    # Canonical identity (h): NFC + Zs folding so NFD/NBSP
-    # spellings are one provider/model, not shadow identities;
-    # pure combining marks/ZWJ have no visible substance, and a
-    # secret split by a space still reads secret compacted.
+    # Canonical identity (h/i): NFKC + Zs folding so NFD/NBSP/
+    # fullwidth spellings are one provider/model, not shadow
+    # identities; pure combining marks/ZWJ have no visible
+    # substance, and a secret split by a space still reads
+    # secret compacted.
     if any(unicodedata.category(ch) == "Cc" for ch in value):
         return ""
-    text = unicodedata.normalize("NFC", value)
+    text = unicodedata.normalize("NFKC", value)
     text = " ".join(
         "".join(" " if unicodedata.category(ch) == "Zs" else ch
                 for ch in text).split())
@@ -83,6 +106,18 @@ def _single_line(value: Any, max_len: int,
     if all(unicodedata.category(ch).startswith("M")
            or ch in ("\u200c", "\u200d", " ") for ch in text):
         return ""
+    if identity:
+        # Reserved spellings impersonate absence/attribution and
+        # pure punctuation has no identity substance (i); free
+        # text keeps ordinary words.
+        if text.casefold() in _RESERVED_IDENTITIES \
+                or text.casefold().startswith(
+                    ("role:", "principal:", "human:")) \
+                or _mixed_lookalike_script(text) \
+                or (len(text) > 1 and all(
+                    unicodedata.category(ch).startswith("P")
+                    or ch == " " for ch in text)):
+            return ""
     if not allow_secret and (_secret_shaped(text)
                              or _secret_shaped(text.replace(" ", ""))):
         return ""
@@ -91,21 +126,21 @@ def _single_line(value: Any, max_len: int,
 
 def name_or_default(value: Any, default: str = "provider") -> str:
     # Garbage/secret defaults never ride either (h).
-    return _single_line(value, MAX_NAME) \
-        or _single_line(default, MAX_NAME) or "provider"
+    return _single_line(value, MAX_NAME, identity=True) \
+        or _single_line(default, MAX_NAME, identity=True) or "provider"
 
 
 def model_or_default(value: Any, default: str = "default") -> str:
-    return _single_line(value, MAX_MODEL) \
-        or _single_line(default, MAX_MODEL) or "default"
+    return _single_line(value, MAX_MODEL, identity=True) \
+        or _single_line(default, MAX_MODEL, identity=True) or "default"
 
 
 def model_or_none(value: Any) -> Optional[str]:
-    return _single_line(value, MAX_MODEL) or None
+    return _single_line(value, MAX_MODEL, identity=True) or None
 
 
 def credential_ref_or_none(value: Any) -> Optional[str]:
-    text = _single_line(value, MAX_CREDENTIAL_REF)
+    text = _single_line(value, MAX_CREDENTIAL_REF, identity=True)
     if not text or "\\" in text or text.startswith("/"):
         return None
     # Traversal segments escape the vault prefix (h); nested
@@ -115,6 +150,14 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
     body = text[len("vault://"):] if text.startswith("vault://") else text
     if not body or any(segment in ("", ".", "..")
                        for segment in body.split("/")):
+        return None
+    # Windows alias segments (CON/ADS/trailing dot) read a
+    # different vault entry on Windows (i); judgement delegates
+    # path_value, nested refs stay legitimate.
+    from src.common.path_value import alias_component_or_none
+
+    if any(alias_component_or_none(segment) is None
+           for segment in body.split("/")):
         return None
     return text
 
@@ -127,7 +170,10 @@ def api_key_or_empty(value: Any) -> str:
     key = value.strip()
     if not key or len(key) > MAX_API_KEY:
         return ""
-    if any(ch.isspace() for ch in key) or _unsafe_identity(key):
+    if any(ch.isspace() for ch in key) or _unsafe_identity(key) \
+            or not key.isascii():
+        # Fullwidth/non-ASCII keys are a shadow credential, never
+        # a header value (i).
         return ""
     return key
 
@@ -136,7 +182,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
     """http(s) URL with a host only; ``javascript:``/repr/list read
     as no base URL, never as an endpoint."""
     text = _single_line(value, MAX_BASE_URL)
-    if not text or any(ch.isspace() for ch in text):
+    if not text or any(ch.isspace() for ch in text) or "\\" in text:
         return None
     try:
         parsed = urllib.parse.urlparse(text)
@@ -163,18 +209,35 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # names. Numeric judgement delegates discovery_value;
     # localhost/IP/single-label LAN/trailing dot stay legitimate.
     host = parsed.hostname
-    if "%" in host and ":" not in host:
+    if not _host_ok(host):
         return None
-    if ":" not in host:  # not an IPv6 literal
-        from src.common.discovery_value import numeric_host_ok
+    # Traversal segments escape the configured base path (i),
+    # encoded or plain.
+    if any(urllib.parse.unquote(segment) in (".", "..")
+           for segment in parsed.path.split("/")):
+        return None
+    # Canonical endpoint (i): scheme/host case and the default
+    # port are one identity, path case is preserved.
+    scheme = parsed.scheme.lower()
+    netloc = f"[{host}]" if ":" in host else host
+    if port and port != (443 if scheme == "https" else 80):
+        netloc = f"{netloc}:{port}"
+    return urllib.parse.urlunparse(
+        (scheme, netloc, parsed.path, "", "", ""))
 
-        if not numeric_host_ok(host):
-            return None
-        labels = host.rstrip(".").split(".")
-        if any(not label or label.startswith("-")
-               or label.endswith("-") for label in labels):
-            return None
-    return text
+
+def _host_ok(host: str) -> bool:
+    if "%" in host and ":" not in host:
+        return False
+    if ":" in host:  # IPv6 literal
+        return True
+    from src.common.discovery_value import numeric_host_ok
+
+    if not numeric_host_ok(host):
+        return False
+    labels = host.rstrip(".").split(".")
+    return not any(not label or label.startswith("-")
+                   or label.endswith("-") for label in labels)
 
 
 def proxy_or_none(value: Any) -> Optional[str]:
@@ -236,7 +299,7 @@ def threshold_or_none(value: Any) -> Optional[int]:
 
 
 def health_key_or_empty(value: Any) -> str:
-    return _single_line(value, MAX_HEALTH_KEY)
+    return _single_line(value, MAX_HEALTH_KEY, identity=True)
 
 
 def reason_or_unknown(value: Any) -> str:
@@ -262,7 +325,8 @@ def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
     per character); garbage/mismatch falls back to derived labels."""
     # Derived labels are judged too (h): a secret/container
     # derived entry rode verbatim on the fallback path.
-    clean_derived = [_single_line(item, MAX_MODEL) for item in derived] \
+    clean_derived = [_single_line(item, MAX_MODEL, identity=True)
+                     for item in derived] \
         if type(derived) in (list, tuple) and len(derived) <= MAX_CHAIN \
         else []
     clean_derived = [item for item in clean_derived if item]
@@ -271,7 +335,8 @@ def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
         return clean_derived
     if len(value) > MAX_CHAIN or len(derived) > MAX_CHAIN:
         return clean_derived
-    labels = [_single_line(item, MAX_MODEL) for item in value]
+    labels = [_single_line(item, MAX_MODEL, identity=True)
+              for item in value]
     if len(labels) != len(derived) or not all(labels):
         return clean_derived
     return labels
@@ -288,7 +353,7 @@ def provider_or_none(value: Any) -> Optional[str]:
     provider (that would fabricate attribution) and never repr-ridden
     into storage/logs.
     """
-    return _single_line(value, MAX_NAME) or None
+    return _single_line(value, MAX_NAME, identity=True) or None
 
 
 def timestamp_or_none(value: Any) -> Optional[str]:
@@ -317,7 +382,7 @@ def latency_ms_or_none(value: Any) -> Optional[float]:
     number = _finite_float(value)
     if number is None or number < 0 or number > MAX_LATENCY_MS:
         return None
-    return number
+    return number + 0.0  # -0.0 is one zero (i)
 
 
 def database_url_for_display(value: Any) -> str:
@@ -338,6 +403,8 @@ def database_url_for_display(value: Any) -> str:
             "redis", "rediss", "mongodb", "mongodb+srv"):
         return ""
     host = parsed.hostname or ""
+    if host and not _host_ok(host):
+        return ""
     try:
         port = parsed.port
     except ValueError:
@@ -369,13 +436,34 @@ def price_or_none(value: Any) -> Optional[float]:
     number = _finite_float(value)
     if number is None or number < 0 or number > 1_000_000.0:
         return None
-    return number
+    return number + 0.0  # -0.0 is one zero (i)
 
 
 def generation_or_zero(value: Any) -> int:
     if type(value) is not int or value < 0 or value > 10**15:
         return 0
     return value
+
+
+_SECRET_KEY_COMPOUNDS = frozenset({
+    "apikey", "accesstoken", "refreshtoken", "clientsecret",
+    "privatekey", "sessiontoken", "authtoken", "bearertoken",
+    "masterkey", "encryptionkey", "signingkey", "webhooksecret",
+    "appsecret", "sharedsecret", "consumerkey", "consumersecret",
+})
+
+
+def _secret_key(name: str) -> bool:
+    """Secret-keyed field name (i): camelCase, dotted and
+    compound spellings (apikey/accesstoken) are the same key;
+    ordinary words (author) stay legitimate."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    segments = [seg for seg in re.split(
+        r"[^a-z0-9]+", spaced.lower()) if seg]
+    if any(part in segments for part in _SECRET_KEY_PARTS) \
+            or "passwd" in segments or "pwd" in segments:
+        return True
+    return "".join(segments) in _SECRET_KEY_COMPOUNDS
 
 
 def judged_kwargs(value: Any) -> Dict[str, Any]:
@@ -398,11 +486,7 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             # Canonical duplicate keys: first wins, shadow
             # spelling never overwrites (h).
             continue
-        # CamelCase splits too: apiKey/accessToken/passwd rode (g).
-        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
-        segments = spaced.lower().replace("-", "_").split("_")
-        if any(part in segments for part in _SECRET_KEY_PARTS) \
-                or "passwd" in segments or "pwd" in segments:
+        if _secret_key(name):
             continue
         if item is None or type(item) is bool:
             out[name] = item
@@ -410,7 +494,7 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             out[name] = max(-10**12, min(10**12, item))
         elif type(item) is float and math.isfinite(item) \
                 and abs(item) <= 10**12:
-            out[name] = item
+            out[name] = item + 0.0
         elif type(item) is str:
             text = _single_line(item, MAX_TEXT)
             if text:
@@ -434,7 +518,7 @@ def provider_type_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 128:
         return None
-    token = value.strip().lower()
+    token = unicodedata.normalize("NFKC", value).strip().lower()
     return token if _TYPE_RE.match(token) else None
 
 
@@ -443,7 +527,7 @@ def model_id_or_none(value: Any) -> Optional[str]:
     single-line text or None (container ids never reach the store)."""
     if type(value) is not str:
         return None
-    return _single_line(value, MAX_CREDENTIAL_REF) or None
+    return _single_line(value, MAX_CREDENTIAL_REF, identity=True) or None
 
 
 MAX_MESSAGES = 10000
@@ -461,11 +545,11 @@ def request_model_or_default(value: Any, fallback: Any = None) -> str:
     ``"default"`` -- never a repr.
     """
     if type(value) is str:
-        judged = _single_line(value, MAX_MODEL)
+        judged = _single_line(value, MAX_MODEL, identity=True)
         if judged:
             return judged
     if type(fallback) is str:
-        judged = _single_line(fallback, MAX_MODEL)
+        judged = _single_line(fallback, MAX_MODEL, identity=True)
         if judged:
             return judged
     return "default"
@@ -527,9 +611,11 @@ def judged_chat_messages(
     """
     if type(value) not in (list, tuple):
         return []
+    # Exact containers only: an evil set subclass iteration hook
+    # ran inside the role judgement (i).
     roles = {role for role in allowed_roles if type(role) is str} \
-        if isinstance(allowed_roles, (list, tuple, set, frozenset)) \
-        else set()
+        if type(allowed_roles) in (list, tuple, set, frozenset) \
+        and len(allowed_roles) <= 64 else set()
     out: List[Dict[str, Any]] = []
     for row in value[:MAX_MESSAGES]:
         if type(row) is not dict:
@@ -560,16 +646,14 @@ def _judged_block(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         name = _single_line(key, MAX_NAME)
         if not name:
             return None
-        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
-        segments = spaced.lower().replace("-", "_").split("_")
-        if any(part in segments for part in _SECRET_KEY_PARTS):
+        if _secret_key(name):
             continue
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int and abs(item) <= 10**15:
             out[name] = item
         elif type(item) is float and math.isfinite(item):
-            out[name] = item
+            out[name] = item + 0.0
         elif type(item) is str:
             if len(item) > 1_000_000 or _unsafe_text(item) \
                     or _secret_shaped(item):
@@ -593,7 +677,7 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, item in value.items():
         name = _single_line(key, MAX_NAME)
-        if not name or name in out:
+        if not name or name in out or _secret_key(name):
             continue
         if item is None or type(item) is bool:
             out[name] = item
@@ -601,7 +685,7 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
             out[name] = max(-10**12, min(10**12, item))
         elif type(item) is float and math.isfinite(item) \
                 and abs(item) <= 10**12:
-            out[name] = item
+            out[name] = item + 0.0
         elif type(item) is str:
             text = _single_line(item, MAX_TEXT)
             if text:
