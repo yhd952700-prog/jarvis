@@ -638,3 +638,86 @@ def clean_ps_rows(rows: Any, limit: int = 1000) -> list:
                 clean[key] = value
         out.append(clean)
     return out
+
+
+# --- firewall-check: residual listener/category/allow shapes ---
+
+_CATEGORY_CANON = {
+    "public": "Public",
+    "private": "Private",
+    "domainauthenticated": "DomainAuthenticated",
+}
+
+
+def judged_network_category_text(value: Any) -> Optional[str]:
+    """Exact known network category; garbage/unknown reads None.
+
+    Surrounding whitespace and case never hide a public
+    network, and an arbitrary/secret-shaped string never
+    rides back as a category."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    return _CATEGORY_CANON.get(value.strip().lower())
+
+
+def judged_allow_answer(value: Any) -> Optional[bool]:
+    """Exact PowerShell true/false answer; garbage reads None
+    (unknown), never False (no allow rule)."""
+    if type(value) is not str or len(value) > 16:
+        return None
+    text = value.strip().lower()
+    if text == "true":
+        return True
+    if text == "false":
+        return False
+    return None
+
+
+def judged_listener_rows(
+        rows: Any, port: Any) -> tuple[list, bool]:
+    """Listener rows for exactly ``port`` with valid IP
+    addresses (stdlib ipaddress authority). Returns
+    ``(kept, dropped_any)``; wrong-port, garbage-address,
+    bool-port and container rows never count as listening."""
+    import ipaddress
+
+    if type(rows) is not list or judged_port(port) is None:
+        return [], bool(rows)
+    kept: list = []
+    dropped = False
+    for row in rows[:1000]:
+        if type(row) is not dict \
+                or type(row.get("LocalPort")) is not int \
+                or row.get("LocalPort") != port:
+            dropped = True
+            continue
+        addr = row.get("LocalAddress")
+        if type(addr) is not str or len(addr) > 64:
+            dropped = True
+            continue
+        try:
+            ip = ipaddress.ip_address(addr.strip())
+        except ValueError:
+            dropped = True
+            continue
+        clean = dict(row)
+        clean["LocalAddress"] = str(ip)
+        kept.append(clean)
+    return kept, dropped
+
+
+def listener_is_loopback(address: Any) -> bool:
+    """True only for a valid loopback IP (127.0.0.0/8, ::1,
+    IPv4-mapped loopback); garbage/unspecified read False."""
+    import ipaddress
+
+    if type(address) is not str or len(address) > 64:
+        return False
+    try:
+        ip = ipaddress.ip_address(address.strip())
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return bool(ip.is_loopback)

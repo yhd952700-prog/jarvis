@@ -2795,13 +2795,20 @@ def create_bundle(
     }
     if service.get("base_url"):
         try:
+            from ..common.desktop_value import judged_port
             from .firewall import inspect_firewall
 
-            payloads["firewall.json"] = inspect_firewall(
-                int(str(service["base_url"]).rstrip("/").rsplit(":", 1)[-1])
-            )
-        except (ImportError, OSError, ValueError) as exc:
-            payloads["firewall.json"] = {"error": f"{type(exc).__name__}: {exc}"}
+            raw_port = str(service["base_url"]).rstrip("/").rsplit(
+                ":", 1)[-1]
+            port = judged_port(
+                int(raw_port) if raw_port.isdigit()
+                and len(raw_port) <= 5 else None)
+            if port is None:
+                raise ValueError("invalid firewall port")
+            payloads["firewall.json"] = inspect_firewall(port)
+        except Exception as exc:  # bundle must survive a bad probe
+            payloads["firewall.json"] = {
+                "error": f"防火墙检测失败（{type(exc).__name__}）"}
 
     texts: dict[str, str] = {}
     for name, payload in payloads.items():

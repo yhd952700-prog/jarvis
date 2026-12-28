@@ -30,8 +30,9 @@ from typing import Any
 
 from ..common.atomic_value import strict_json_loads
 from ..common.desktop_value import (
-    clean_ps_rows, firewall_verdict_or_none, judged_desktop_text,
-    judged_port)
+    clean_ps_rows, firewall_verdict_or_none, judged_allow_answer,
+    judged_desktop_text, judged_listener_rows,
+    judged_network_category_text, judged_port, listener_is_loopback)
 from ._platform import no_window_flags as _no_window_flags
 
 #: 明确写死的策略：本工具永不自动修改防火墙。
@@ -143,7 +144,10 @@ def _query_list(script: str) -> tuple[list[dict[str, Any]], str | None]:
     """PowerShell 列表查询唯一判定（backend-five23）：profiles/
     networks/listeners 此前逐字复制 run+parse_list 取首元。"""
     out, err = _run_powershell(script)
-    return _parse_list(out)[0], err
+    rows, parse_err = _parse_list(out)
+    # A parse failure is a query failure: never swallow it
+    # into an empty, error-free (falsely reassuring) result.
+    return rows, err or parse_err
 
 
 def _query_profiles() -> tuple[list[dict[str, Any]], str | None]:
@@ -186,13 +190,15 @@ def _query_allow_rule(port: int) -> tuple[bool | None, str | None]:
         "$found"
     )
     out, err = _run_powershell(script, timeout=30.0)
-    out_is_none = out is None
+    answer = judged_allow_answer(out)
+    if answer is None and out is not None and err is None:
+        # Garbage/multiline answer is unknown, never
+        # "no allow rule"; the raw text never echoes.
+        err = "入站规则查询结果无效"
+    out_is_none = answer is None
     verdict = _judge("allow_rule", {
         "out_is_none": out_is_none,
-        "normalized_eq_true": (
-            None if out_is_none
-            else bool(out.strip().lower() == "true")
-        ),
+        "normalized_eq_true": None if out_is_none else answer,
     })
     return verdict["found"], err
 
@@ -240,14 +246,14 @@ def _network_category(value: Any) -> str:
 
     只认 exact 文本 / exact int 0|1|2；bool、浮点、容器、evil
     一律读 Unknown，绝不 hash/str 垃圾形状。"""
-    clean = judged_desktop_text(value)
+    clean = judged_network_category_text(value)
     is_str = type(value) is str
-    str_truthy = bool(clean) if is_str else None
+    str_truthy = bool(value.strip()) if is_str else None
     if is_str and str_truthy:
         _judge("network_category", {
             "value_is_str": True, "str_truthy": True,
         })
-        return clean  # type: ignore[return-value]
+        return clean or "Unknown"
     eq = [type(value) is int and value == i for i in range(3)]
     verdict = _judge("network_category", {
         "value_is_str": is_str,
@@ -293,7 +299,10 @@ def inspect_firewall(port: int | None = None) -> dict[str, Any]:
     allow_err: str | None = None
     port_truthy = bool(port)
     if port_truthy:
-        listeners, listeners_err = _query_listeners(port)  # type: ignore[arg-type]
+        raw_listeners, listeners_err = _query_listeners(port)  # type: ignore[arg-type]
+        listeners, dropped = judged_listener_rows(raw_listeners, port)
+        if dropped and listeners_err is None:
+            listeners_err = "端口监听结果无效"
         allow_rule, allow_err = _query_allow_rule(port)  # type: ignore[arg-type]
 
     listeners_any: bool | None = None
@@ -304,11 +313,10 @@ def inspect_firewall(port: int | None = None) -> dict[str, Any]:
         listeners_any = bool(listeners)
         if listeners_any:
             addresses = {
-                judged_desktop_text(item.get("LocalAddress")) or "?"
-                for item in listeners
+                item["LocalAddress"] for item in listeners
             }
-            subset_loopback = bool(
-                addresses <= {"127.0.0.1", "::1"})
+            subset_loopback = bool(addresses) and all(
+                listener_is_loopback(addr) for addr in addresses)
         allow_state = (
             "true" if allow_rule is True
             else "false" if allow_rule is False

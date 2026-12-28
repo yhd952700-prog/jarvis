@@ -158,9 +158,15 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
 
 
 def _cmd_firewall(args: argparse.Namespace) -> int:
+    from ..common.desktop_value import judged_port
     from .firewall import inspect_firewall
 
-    _emit(inspect_firewall(args.port))
+    port = getattr(args, "port", None)
+    if port is not None and judged_port(port) is None:
+        _emit({"supported": False,
+               "error": "防火墙检测端口无效，已拒绝检测"})
+        return 2
+    _emit(inspect_firewall(port))
     return 0
 
 

@@ -89,15 +89,60 @@ class DesktopFirewallRefusalError(DesktopFirewallContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
-        super().__init__(message or reason)
+        self.reason = reason if type(reason) is str and re.fullmatch(
+            r"[a-z][a-z0-9_]{0,63}", reason) else "refused"
+        self.params = {}
+        super().__init__("desktop firewall core refused")
+
+
+def _clean_space(space_id: Any) -> str | None:
+    if type(space_id) is not str:
+        return None
+    space = space_id.strip()
+    if not space or len(space) > 128 or any(
+            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in space):
+        return None
+    return space
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Garbage/container shapes read the global bucket, never
+    their repr."""
+    return _clean_space(space_id) or GLOBAL_SPACE
+
+
+def _clean_params(params: Any) -> dict[str, Any]:
+    """Typed facts only: exact keys, bool/None/bounded enum
+    text/bool-list values. Secret-shaped keys and container
+    values never cross IPC."""
+    if params is None:
+        return {}
+    if type(params) is not dict or len(params) > 32:
+        raise DesktopFirewallContractError(
+            "desktop firewall params invalid")
+    clean: dict[str, Any] = {}
+    for key, value in params.items():
+        if type(key) is not str or not re.fullmatch(
+                r"[a-z][a-z0-9_]{0,63}", key) or any(
+                part in key for part in (
+                    "secret", "token", "password", "api_key",
+                    "credential")):
+            raise DesktopFirewallContractError(
+                "desktop firewall params invalid")
+        if value is None or type(value) is bool:
+            clean[key] = value
+        elif type(value) is str and len(value) <= 64 and all(
+                0x20 <= ord(ch) != 0x7F for ch in value):
+            clean[key] = value
+        elif type(value) is list and len(value) <= 1000 and all(
+                type(item) is bool for item in value):
+            clean[key] = list(value)
+        else:
+            raise DesktopFirewallContractError(
+                "desktop firewall params invalid")
+    return clean
 
 
 def build_request(
@@ -106,27 +151,42 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if type(method) is not str or method not in METHODS:
         raise DesktopFirewallContractError(
-            f"unknown desktop firewall method: {method}")
+            "unknown desktop firewall method")
+    space = _clean_space(space_id)
+    if space is None:
+        raise DesktopFirewallContractError(
+            "desktop firewall space invalid")
     return {
         "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "space_id": require_space_id(space),
+        "params": _clean_params(params),
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if type(response) is not dict:
+        raise DesktopFirewallContractError(
+            "desktop firewall response invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "desktop firewall core refused")
+    if response.get("ok") is not False:
+        raise DesktopFirewallContractError(
+            "desktop firewall response invalid")
+    error = response.get("error")
+    if type(error) is not dict:
+        error = {}
+    name = error.get("name")
     reason = error.get("reason")
     if name == "DesktopFirewallCoreError" \
-            and isinstance(reason, str) and reason:
-        raise DesktopFirewallRefusalError(reason, message, error.get("params"))
-    raise DesktopFirewallContractError(f"{name}: {message}")
+            and type(reason) is str and re.fullmatch(
+                r"[a-z][a-z0-9_]{0,63}", reason):
+        # Message/params from the wire never echo.
+        raise DesktopFirewallRefusalError(
+            reason, "desktop firewall core refused", {})
+    raise DesktopFirewallContractError(
+        "desktop firewall core refused")
 
 
 class DesktopFirewallClient:
@@ -147,7 +207,8 @@ class DesktopFirewallClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"desktop firewall sidecar unavailable: {exc}"
+                "desktop firewall sidecar unavailable "
+                f"({type(exc).__name__})"
             ) from exc
         return unwrap_response(response)
 
@@ -160,35 +221,51 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if type(request) is not dict:
+            raise SidecarUnavailableError(
+                "desktop firewall request invalid")
+        space_id = _clean_space(request.get("space_id"))
+        method = request.get("method")
+        if space_id is None or type(method) is not str \
+                or method not in METHODS:
             raise SidecarUnavailableError(
                 "desktop firewall op has no IPC envelope "
                 "without a Space"
             )
         try:
+            params = _clean_params(request.get("params"))
+        except DesktopFirewallContractError as exc:
+            raise SidecarUnavailableError(
+                "desktop firewall request invalid") from exc
+        try:
             outcome = sidecar.call(
                 "desktop.firewall",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
-                             message, re.S)
-            if match and match.group(1) == \
-                    "DesktopFirewallCoreError":
+            raw = getattr(exc, "message", None)
+            message = raw if type(raw) is str else ""
+            match = re.match(
+                r"^(DesktopFirewallCoreError)"
+                r"(?:\[([a-z][a-z0-9_]{0,63})\])?: ",
+                message)
+            if match:
                 return {"ok": False, "error": {
                     "name": "DesktopFirewallCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": "desktop firewall core refused"}}
             raise SidecarUnavailableError(
-                "desktop firewall sidecar unavailable: "
-                f"{message}") from exc
+                "desktop firewall sidecar unavailable "
+                f"({type(exc).__name__})") from exc
+        if type(outcome) is not dict \
+                or type(outcome.get("outcome")) is not dict:
+            raise SidecarUnavailableError(
+                "desktop firewall sidecar response invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -301,5 +378,4 @@ def judge(
     """One judgement call to the TS core under the
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)
