@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from ..common import dashboard_value as _dv
 from .policy import require_bearer_payload
 
 router = APIRouter(prefix="/v1", tags=["dashboard"])
@@ -39,7 +40,9 @@ _ACTIVITY_WINDOW = 5000
 
 
 def _uptime_seconds() -> float:
-    return round(time.time() - _START_TIME, 1)
+    # dashboard-check 20261227: a tampered start epoch reads 0,
+    # never crashes the summary.
+    return _dv.uptime_or_zero(_START_TIME, time.time())
 
 
 def _provider_info() -> Dict[str, Any]:
@@ -48,32 +51,35 @@ def _provider_info() -> Dict[str, Any]:
     这里**不能**直接读 ``AI_PROVIDER_TYPE`` 环境变量：模型配置中心里的默认
     模型优先于环境变量，真实 Ollama/OpenAI 部署会因此被错报成 ``mock``。
     ``ai_provider_status()`` 是唯一裁决处（环境变量与配置库都已合并进去）。
+
+    dashboard-check 20261227: only the allowlisted judged
+    presentation rides into HTTP (dashboard_value); container /
+    secret status shapes and provider model/name never echo,
+    ``simulated="false"`` never reads simulated.
     """
     from ..ai.providers import ai_provider_status, get_provider
 
+    status: Any = None
+    error = None
     try:
-        info: Dict[str, Any] = dict(ai_provider_status())
+        status = ai_provider_status()
     except Exception as exc:  # provider 不可用时不编造，记录真实原因
-        logger.warning("dashboard provider status failed: %s", exc, exc_info=True)
-        info = {
-            "type": "unknown",
-            "mode": "unknown",
-            "simulated": False,
-            "error": "模型服务状态暂时读不到，请稍后重试。",
-        }
-    info.setdefault("type", "unknown")
-    info.setdefault("mode", "unknown")
-    info["real"] = info.get("mode") == "real"
-    info.setdefault("model", None)
-    info.setdefault("name", None)
+        logger.warning("dashboard provider status failed: %s",
+                       type(exc).__name__)
+        error = "模型服务状态暂时读不到，请稍后重试。"
+    model = name = None
     try:
         provider = get_provider()
-        info["model"] = getattr(provider, "model", None)
-        info["name"] = getattr(provider, "name", None)
-    except Exception as exc:  # provider 不可用时不编造，记录真实原因
-        logger.warning("dashboard provider instance failed: %s", exc, exc_info=True)
-        info.setdefault("error", "模型服务状态暂时读不到，请稍后重试。")
-    return info
+        model = getattr(provider, "model", None)
+        name = getattr(provider, "name", None)
+    except Exception as exc:
+        logger.warning("dashboard provider instance failed: %s",
+                       type(exc).__name__)
+        error = error or "模型服务状态暂时读不到，请稍后重试。"
+    if error and not (type(status) is dict and status.get("error")):
+        status = dict(status) if type(status) is dict else {}
+        status.setdefault("error", error)
+    return _dv.provider_presentation(status, model, name)
 
 
 def _caller_scope(payload) -> tuple[Any, Optional[List[str]], str]:
@@ -86,24 +92,31 @@ def _caller_scope(payload) -> tuple[Any, Optional[List[str]], str]:
     ``payload`` 不是经核验令牌（进程内直接调用 / 单元测试）时同样返回不设限：
     这条分支在 HTTP 上不可达，路由永远先经过 ``require_bearer_payload``。
     """
-    if payload is None or not hasattr(payload, "sub"):
+    try:
+        sub = getattr(payload, "sub", None) if payload is not None else None
+    except Exception:
+        sub = None
+    if _dv.token_or_none(sub) is None:
         return None, None, "all"
     from .audit import _account_scope, _scope_filter
 
     context, sovereign = _account_scope(payload)
     principals, mode = _scope_filter(context, sovereign, None)
-    return context, principals, mode
+    # dashboard-check: garbage scope fails closed, never "all"
+    # by accident and never character-split.
+    judged = _dv.principals_or_none(principals)
+    if judged is None and mode != "all":
+        judged = []
+    return context, judged, mode if type(mode) is str else "self"
 
 
 def _read_scope(context, principals, mode) -> Dict[str, Any]:
     """读取范围必须显式标记：根的整树视图不能与"只看自己"长得一样。"""
-    return {
-        "mode": mode,
-        "principals": principals if principals is not None else "all",
-        "root_view": bool(
-            context is not None and context.is_root and mode == "subtree"
-        ),
-    }
+    try:
+        is_root = context.is_root if context is not None else False
+    except Exception:
+        is_root = False
+    return _dv.scope_presentation(is_root, principals, mode)
 
 
 def recent_activity(
@@ -117,13 +130,19 @@ def recent_activity(
     ``principals`` 非空时只取这些主体的事件（成员=自己，根=子树），过滤在 SQL
     层完成，避免"窗口里恰好只有别人的事件"把成员的动态挤成空白。
     """
-    # 先取一个大窗口，过滤噪声后再截断
+    # dashboard-check: judged limit/principals/rows -- a bare
+    # string is ONE principal (never its characters), garbage
+    # scope reads empty, garbage rows never crash or ride raw.
+    limit = _dv.activity_limit(limit)
+    principals = _dv.principals_or_none(principals)
     window = max(limit * 50, _ACTIVITY_WINDOW)
     try:
         if principals is None:
             from ..kernels.audit import audit_query
 
             events = audit_query(reverse=True, limit=window)
+        elif not principals:
+            events = []
         else:
             from .audit import _read_events
 
@@ -131,25 +150,10 @@ def recent_activity(
                 principals=list(principals), limit=window, reverse=True
             )
     except Exception as exc:
-        logger.warning("recent_activity query failed: %s", exc, exc_info=True)
+        logger.warning("recent_activity query failed: %s",
+                       type(exc).__name__)
         return []
-
-    activity: List[Dict[str, Any]] = []
-    for e in events:
-        if e.get("event_type") in _NOISE_EVENT_TYPES:
-            continue
-        activity.append(
-            {
-                "type": e.get("event_type"),
-                "outcome": e.get("outcome"),
-                "principal": e.get("principal_id"),
-                "timestamp": e.get("timestamp"),
-                "correlation_id": e.get("correlation_id"),
-            }
-        )
-        if len(activity) >= limit:
-            break
-    return activity
+    return _dv.activity_rows(events, limit)
 
 
 def _session_details(
@@ -173,17 +177,26 @@ def _session_details(
     except Exception:  # pragma: no cover - chat 模块异常时退回单键口径
         _history_principal_candidates = lambda principal, sid: [f"jarvis-{sid}"]  # noqa: E731
 
-    owners = owners or {}
+    # dashboard-check: a bare string is ONE session id (never
+    # its characters); container ids/owners/turns never ride.
+    owners = _dv.owners_or_empty(owners)
     details: List[Dict[str, Any]] = []
-    for sid in session_ids:
+    for sid in _dv.session_ids(session_ids):
         owner = owners.get(sid)
         turns = 0
         try:
-            for key in _history_principal_candidates(owner, sid):
-                turns = max(turns, int(store.get_last_turn(key) or 0))
+            keys = _history_principal_candidates(owner, sid)
+            if type(keys) is str:
+                keys = [keys]
+            keys = [k for k in keys[:8]
+                    if type(k) is str and len(k) <= 1024] \
+                if type(keys) in (list, tuple) else []
+            for key in keys:
+                turns = max(
+                    turns, _dv.turns_or_zero(store.get_last_turn(key)))
         except Exception:
             turns = 0
-        details.append({"id": sid, "turns": int(turns or 0)})
+        details.append({"id": sid, "turns": turns})
     return details
 
 
@@ -196,17 +209,25 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
     """
     from .chat import list_sessions
 
+    principals = _dv.principals_or_none(principals)
     if principals is None:
-        ids = list_sessions()
+        ids = _dv.session_ids(list_sessions())
         return {"count": len(ids), "ids": ids, "detail": _session_details(ids)}
 
     owners: Dict[str, str] = {}
     for principal in principals:
         # known_principals 必须传全子树：否则根会把"lh1-s-member"这类新键
         # 误当成旧键（旧键无主体段），同一条会话在列表里出现第二次。
-        for sid in list_sessions(principal=principal, known_principals=principals):
+        found = list_sessions(principal=principal,
+                              known_principals=principals)
+        for sid in _dv.session_ids(found):
             owners.setdefault(sid, principal)
-    if context is not None and not context.is_root:
+    try:
+        _is_root = context.is_root if context is not None else False
+        _principal = context.principal if context is not None else None
+    except Exception:
+        _is_root, _principal = False, None
+    if context is not None and _is_root is not True:
         # 十六批实体成员门：space-bound 会话非 root 调用者须本人是
         # 成员——owner 本人被移出不绕门（与 chat 读面同口径，
         # space_guard.entity_space_member_ok 单权威）；无 Space
@@ -217,7 +238,7 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
         owners = {
             sid: owner for sid, owner in owners.items()
             if entity_space_member_ok(
-                context.principal,
+                _principal,
                 _session_space_id(sid, owner, backfill=False))
         }
     ids = sorted(owners)
@@ -227,7 +248,7 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
         if owner is not None:
             item["owner"] = owner
             item["is_self"] = bool(
-                context is not None and owner == context.principal
+                _principal is not None and owner == _principal
             )
     return {"count": len(ids), "ids": ids, "detail": detail}
 
@@ -323,7 +344,7 @@ def dashboard_summary(payload=Depends(require_bearer_payload)) -> Dict[str, Any]
     try:
         summary["sessions"] = _sessions_payload(context, principals)
     except Exception as exc:
-        logger.warning("dashboard sessions failed: %s", exc, exc_info=True)
+        logger.warning("dashboard sessions failed: %s", type(exc).__name__)
         summary["sessions"] = {
             "count": 0,
             "ids": [],
@@ -337,7 +358,7 @@ def dashboard_summary(payload=Depends(require_bearer_payload)) -> Dict[str, Any]
 
         summary["audit"] = _scoped_audit_stats(principals)
     except Exception as exc:
-        logger.warning("dashboard_summary audit_stats failed: %s", exc, exc_info=True)
+        logger.warning("dashboard_summary audit_stats failed: %s", type(exc).__name__)
         summary["audit"] = {
             "available": False,
             "error": "审计记录暂时读不到，请稍后重试。",
@@ -356,8 +377,13 @@ def dashboard_activity(
     context, principals, mode = _caller_scope(payload)
     items = recent_activity(limit=limit, principals=principals)
     if context is not None:
+        try:
+            _principal = context.principal
+        except Exception:
+            _principal = None
         for item in items:
-            item["is_self"] = str(item.get("principal") or "") == context.principal
+            item["is_self"] = item.get("principal") is not None \
+                and item.get("principal") == _principal
     return {
         "activity": items,
         "count": len(items),
@@ -413,9 +439,12 @@ def event_timeseries(
     axis = [first + timedelta(days=offset) for offset in range(days)]
     start = time.mktime(datetime.combine(first, datetime.min.time()).timetuple())
 
+    principals = _dv.principals_or_none(principals)
     try:
         if principals is None:
             events = audit_query(start_time=start, limit=_QUERY_EVENTS_MAX_ROWS)
+        elif not principals:
+            events = []
         else:
             from .audit import _read_events
 
@@ -425,7 +454,8 @@ def event_timeseries(
                 limit=_QUERY_EVENTS_MAX_ROWS,
             )
     except Exception as exc:
-        logger.warning("event_timeseries query failed: %s", exc, exc_info=True)
+        logger.warning("event_timeseries query failed: %s",
+                       type(exc).__name__)
         return {
             "available": False,
             "error": "这段时间的审计趋势暂时读不到，请稍后重试。",
@@ -438,29 +468,29 @@ def event_timeseries(
     # 预置全部日期：没有事件的日子显示 0 而不是从轴上消失（那会歪曲趋势）。
     axis_keys = [day.isoformat() for day in axis]
     bucket_index = {key: index for index, key in enumerate(axis_keys)}
-    event_facts = []
-    for event in events:
-        key = _day_key(float(event.get("timestamp") or 0))
-        event_type = event.get("event_type")
-        event_facts.append({
-            "bucket": bucket_index.get(key, -1),
-            "event_type": event_type if isinstance(event_type, str) else None,
-            "outcome": str(event.get("outcome") or ""),
-        })
+    # dashboard-check: garbage/NaN/inf timestamps read bucket
+    # -1, container outcomes never str()-ify toward IPC.
+    event_facts = _dv.event_facts(events, bucket_index, _day_key)
 
-    sampled = len(events)
+    sampled = len(event_facts)
     # 真实条数用 COUNT(*) 取，而不是拿"返回条数"当总数：查询被内核截断在
     # 1 万条，超出的部分必须能被 ``truncated`` 如实标出，否则图表会静默偏低。
     try:
         if principals is None:
             actual = audit_count(start_time=start)
+        elif not principals:
+            actual = 0
         else:
             actual = sum(
                 audit_count(principal_id=principal, start_time=start)
                 for principal in principals
             )
     except Exception as exc:
-        logger.warning("event_timeseries count failed: %s", exc, exc_info=True)
+        logger.warning("event_timeseries count failed: %s",
+                       type(exc).__name__)
+        actual = sampled
+    actual = _dv.count_or_none(actual)
+    if actual is None:
         actual = sampled
 
     from ..dual_engine.dashboard_analytics import judge_timeseries
@@ -480,6 +510,7 @@ def event_timeseries(
 
 def event_breakdown(principals: Optional[List[str]] = None) -> Dict[str, Any]:
     """真实事件分布（event_type × outcome），供环形图使用（账号作用域内）。"""
+    principals = _dv.principals_or_none(principals)
     try:
         if principals is None:
             from ..kernels.audit import audit_stats
@@ -490,7 +521,7 @@ def event_breakdown(principals: Optional[List[str]] = None) -> Dict[str, Any]:
         else:
             stats = _scoped_audit_stats(principals)
     except Exception as exc:
-        logger.warning("event_breakdown failed: %s", exc, exc_info=True)
+        logger.warning("event_breakdown failed: %s", type(exc).__name__)
         return {
             "available": False,
             "error": "事件分布暂时读不到，请稍后重试。",
@@ -502,9 +533,11 @@ def event_breakdown(principals: Optional[List[str]] = None) -> Dict[str, Any]:
     # fail-closed 上抛，绝不本地猜分布。
     from ..dual_engine.dashboard_analytics import judge_breakdown
 
+    breakdown = stats.get("breakdown") if type(stats) is dict else None
+    rows = list(breakdown.items()) if type(breakdown) is dict else []
     verdict = judge_breakdown(
-        list((stats.get("breakdown") or {}).items()),
-        stats.get("total_events"),
+        rows,
+        stats.get("total_events") if type(stats) is dict else None,
     )
     return {
         "available": True,

@@ -50,6 +50,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common import dashboard_value as _dv
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -85,9 +87,13 @@ class DashboardAnalyticsRefusalError(DashboardAnalyticsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    dashboard-check 20261227: only an exact judged token is a
+    Space; container/evil shapes read the global bucket, never
+    a repr.
+    """
+    return _dv.token_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -96,24 +102,31 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if type(method) is not str or method not in METHODS:
         raise DashboardAnalyticsContractError(
-            f"unknown dashboard analytics method: {method}")
+            "unknown dashboard analytics method")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": dict(params) if type(params) is dict else {},
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # dashboard-check: exact judged shapes only; container /
+    # secret error shapes never echo.
+    if type(response) is not dict:
+        raise DashboardAnalyticsContractError(
+            "dashboard analytics core refused")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "dashboard analytics core refused")
-    reason = error.get("reason")
-    if name == "DashboardAnalyticsCoreError" and isinstance(reason, str) and reason:
+    error = response.get("error")
+    error = error if type(error) is dict else {}
+    name = _dv.token_or_none(error.get("name"), 64) or "Error"
+    message = _dv.text_or_none(error.get("message")) \
+        or "dashboard analytics core refused"
+    reason = _dv.token_or_none(error.get("reason"), 64)
+    if name == "DashboardAnalyticsCoreError" and reason:
         raise DashboardAnalyticsRefusalError(reason, message)
     raise DashboardAnalyticsContractError(f"{name}: {message}")
 
@@ -135,7 +148,8 @@ class DashboardAnalyticsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"dashboard analytics sidecar unavailable: {exc}") from exc
+                "dashboard analytics sidecar unavailable: "
+                + type(exc).__name__) from exc
         return unwrap_response(response)
 
 
@@ -147,7 +161,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if type(request) is not dict:
+            raise SidecarUnavailableError(
+                "dashboard analytics op has no IPC envelope without a Space"
+            )
+        space_id = _dv.token_or_none(request.get("space_id")) or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "dashboard analytics op has no IPC envelope without a Space"
@@ -158,12 +176,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": dict(request["params"])
+                    if type(request.get("params")) is dict else {},
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw = getattr(exc, "message", None)
+            message = raw if type(raw) is str and len(raw) <= 4096 \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "DashboardAnalyticsCoreError":
                 return {"ok": False, "error": {
@@ -171,7 +192,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"dashboard analytics sidecar unavailable: {message}") from exc
+                "dashboard analytics sidecar unavailable: "
+                + type(exc).__name__) from exc
+        if type(outcome) is not dict or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "dashboard analytics sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -201,11 +227,13 @@ def default_client() -> DashboardAnalyticsClient:
 
 
 def default_ts_core_path() -> Path:
-    override = (
-        os.environ.get("JARVIS_DUAL_ENGINE_DASHBOARD_ANALYTICS_TS_CORE") or ""
-    ).strip()
-    if override:
-        return Path(override)
+    override = os.environ.get(
+        "JARVIS_DUAL_ENGINE_DASHBOARD_ANALYTICS_TS_CORE") or ""
+    if type(override) is str:
+        override = override.strip()
+        if override and len(override) <= 4096 \
+                and "\x00" not in override:
+            return Path(override)
     return CORE_PATH
 
 
@@ -233,15 +261,23 @@ def _decimal_of_int(value: int) -> str:
 
 
 def _fact(value: Any) -> dict[str, Any]:
-    """Shape conversion: Python value -> typed fact, no judgement."""
+    """Shape conversion: Python value -> typed fact, no judgement.
+
+    dashboard-check: exact types only (evil subclass hooks
+    never run), string/bytes/int payloads bounded -- an
+    overlong payload reads "other" and the TS core refuses
+    conversion fail-closed instead of echoing it.
+    """
     if value is None:
         return {"kind": "null", "value": None, "truthy": False}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "value": value, "truthy": value}
-    if isinstance(value, int):
+    if type(value) is int:
+        if abs(value) > 10 ** 40:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "int", "value": _decimal_of_int(value),
                 "truthy": value != 0}
-    if isinstance(value, float):
+    if type(value) is float:
         if math.isfinite(value):
             payload: Any = value
         else:
@@ -249,13 +285,20 @@ def _fact(value: Any) -> dict[str, Any]:
                 "inf" if value > 0 else "-inf")
         return {"kind": "float", "value": payload,
                 "truthy": value != 0.0}
-    if isinstance(value, str):
+    if type(value) is str:
+        if len(value) > 256:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "string", "value": value, "truthy": bool(value)}
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
+        if len(value) > 256:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "bytes",
                 "value": bytes(value).decode("latin-1"),
                 "truthy": bool(value)}
-    return {"kind": "other", "value": None, "truthy": bool(value)}
+    if type(value) in (list, tuple, dict, set, frozenset):
+        return {"kind": "other", "value": None,
+                "truthy": len(value) > 0}
+    return {"kind": "other", "value": None, "truthy": True}
 
 
 _ERROR_CLASSES = {
@@ -268,16 +311,24 @@ _ERROR_CLASSES = {
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     verdict = default_client().call(method, envelope_space_id(None), params)
+    # dashboard-check: a garbage verdict refuses neutrally;
+    # error/message shapes never echo container/secret reprs.
+    if type(verdict) is not dict:
+        raise ValueError("dashboard analytics verdict refused")
     error = verdict.get("error")
-    if error:
-        raise _ERROR_CLASSES.get(error, ValueError)(
-            verdict.get("message") or f"dashboard analytics failed: {error}")
+    if error is not None:
+        error_name = error if type(error) is str \
+            and error in _ERROR_CLASSES else "ValueError"
+        message = _dv.text_or_none(verdict.get("message")) \
+            or "dashboard analytics failed"
+        raise _ERROR_CLASSES[error_name](message)
     return verdict
 
 
 def judge_clamp_days(days: Any) -> int:
     """Window clamp verdict from the TS core. Fail closed."""
-    return int(_judge("clamp_days", {"days": _fact(days)})["days"])
+    return _dv.clamp_days_verdict(
+        _judge("clamp_days", {"days": _fact(days)}))
 
 
 def judge_timeseries(
@@ -291,14 +342,17 @@ def judge_timeseries(
     ``events`` are typed facts: bucket index (-1 outside the
     axis), system event_type string or None, outcome string.
     """
+    if type(events) not in (list, tuple) \
+            or len(events) > _dv.MAX_FACT_EVENTS:
+        raise ValueError("dashboard analytics verdict refused")
     verdict = _judge("timeseries", {
         "bucket_count": bucket_count,
-        "events": events,
+        "events": list(events),
         "sampled": sampled,
         "actual": actual,
     })
-    verdict["truncated"] = verdict.pop("sampled_lt_actual")
-    return verdict
+    return _dv.timeseries_verdict(verdict, bucket_count,
+                                  sampled, actual)
 
 
 def judge_breakdown(
@@ -309,17 +363,17 @@ def judge_breakdown(
     ``rows`` are (key, count) pairs in stats order; keys are
     system "type:outcome" strings, counts typed facts.
     """
+    if type(rows) not in (list, tuple) or len(rows) > 100_000:
+        raise ValueError("dashboard analytics verdict refused")
+    judged_rows = []
+    for row in rows:
+        if type(row) not in (list, tuple) or len(row) != 2 \
+                or type(row[0]) is not str or len(row[0]) > 512:
+            raise ValueError("dashboard analytics verdict refused")
+        judged_rows.append({"key": row[0],
+                            "count": _fact(row[1])})
     verdict = _judge("breakdown", {
-        "rows": [{"key": str(key), "count": _fact(count)}
-                 for key, count in rows],
+        "rows": judged_rows,
         "total_events": _fact(total_events),
     })
-    return {
-        "items": [
-            {"type": item["type"], "outcome": item["outcome"],
-             "count": int(item["count"])}
-            for item in verdict["items"]
-        ],
-        "excluded_noise_events": int(verdict["excluded_noise_events"]),
-        "total_events": int(verdict["total_events"]),
-    }
+    return _dv.breakdown_verdict(verdict, len(judged_rows))
