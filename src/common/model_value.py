@@ -50,12 +50,45 @@ def _label(v: Any, cap: int) -> Optional[str]:
     return x
 
 
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "__unassigned__",
+    "global_legacy"})
+
+
+def _identity(v: Any) -> Optional[str]:
+    """Identity label (model-check-g): reserved sentinel /
+    role spellings posed as a model or owner identity beside
+    the real one; free text and tags keep ordinary words."""
+    x = _label(v, 500)
+    if x is None:
+        return None
+    squashed = x.casefold().replace(" ", "")
+    if squashed in _RESERVED_IDENTITIES or squashed.startswith(
+            ("role:", "principal:")):
+        return None
+    return x
+
+
 def model_id_or_none(v: Any) -> Optional[str]:
-    return _label(v, 500)
+    return _identity(v)
 
 
 def model_label_or_none(v: Any) -> Optional[str]:
     return _label(v, 500)
+
+
+def _folded_status(v: Any) -> Optional[str]:
+    x = _label(v, 50)
+    if x in REGISTRY_STATUSES:
+        return x
+    if type(v) is str and len(v) <= 200:
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFKC", v)
+            if unicodedata.category(ch) not in ("Cf", "Zs")
+        ).strip().casefold()
+        if folded in REGISTRY_STATUSES:
+            return folded
+    return None
 
 
 def model_status_or_active(v: Any) -> str:
@@ -63,26 +96,18 @@ def model_status_or_active(v: Any) -> str:
     # recognizable shadow spelling ("disabled" + ZWSP,
     # "DISABLED", NBSP-padded) must never resurrect a disabled
     # model into routing (model-check-f).
-    x = _label(v, 50)
-    if x in REGISTRY_STATUSES:
-        return x
-    if type(v) is str and len(v) <= 200:
-        folded = "".join(
-            ch for ch in v
-            if unicodedata.category(ch) not in ("Cf", "Zs")
-        ).strip().casefold()
-        if folded in REGISTRY_STATUSES:
-            return folded
-    return "active"
+    return _folded_status(v) or "active"
 
 
 def model_status_or_none(v: Any) -> Optional[str]:
-    x = _label(v, 50)
-    return x if x in REGISTRY_STATUSES else None
+    # Same folding as or_active (model-check-g): a shadow
+    # "disabled" read None here while routing read disabled,
+    # so get_by_status/update_status disagreed with routing.
+    return _folded_status(v)
 
 
 def model_owner_or_none(v: Any) -> Optional[str]:
-    return _label(v, 500)
+    return _identity(v)
 
 
 def model_version_or_default(v: Any) -> str:
@@ -94,7 +119,9 @@ def model_datetime_or_none(v: Any) -> Optional[datetime]:
     (never relabelled), future created/last-seen reads None."""
     if type(v) is not str or len(v) > 100:
         return None
-    text = v.strip()
+    # Fullwidth digits fold like every other model field
+    # (model-check-g); a shadow stamp read None beside it.
+    text = unicodedata.normalize("NFKC", v).strip()
     if "T" not in text and " " not in text:
         return None  # a bare date is not a registry timestamp
     try:
@@ -147,9 +174,11 @@ def model_benchmarks_or_empty(v: Any) -> dict:
         if type(i) is int and i.bit_length() > 1024:
             continue
         # First normalized key wins (shadow spelling must not
-        # overwrite a score); benchmark scores are nonnegative.
-        if math.isfinite(i) and i >= 0 and x not in out:
-            out[x] = float(i)
+        # overwrite a score); benchmark scores are nonnegative
+        # and bounded (model-check-g: -0.0 normalized, an
+        # astronomical score must not win best-model forever).
+        if math.isfinite(i) and 0 <= i <= 10 ** 12 and x not in out:
+            out[x] = float(i) + 0.0
     return out
 
 
@@ -198,7 +227,18 @@ def judged_model_params(value: Any) -> Optional[dict]:
             stack.extend(node.values())
         elif type(node) is list:
             stack.extend(node)
-    return cleaned
+
+    def _norm(node: Any) -> Any:
+        # -0.0 is a second zero on the wire (model-check-g).
+        if type(node) is float:
+            return node + 0.0
+        if type(node) is dict:
+            return {k: _norm(val) for k, val in node.items()}
+        if type(node) is list:
+            return [_norm(val) for val in node]
+        return node
+
+    return _norm(cleaned)
 
 
 def model_error_parts(error: Any, label: str) -> dict:
