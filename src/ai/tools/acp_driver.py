@@ -23,6 +23,7 @@ __all__ = ["MAX_FRAME_BYTES"]  # re-exported protocol cap (test surface)
 import os
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Mapping, Optional
 
@@ -50,13 +51,23 @@ SESSION_STATES = frozenset(
 MAX_SESSIONS = 1000
 
 
+def _fold(value: Any) -> Optional[str]:
+    # Exact str only: evil subclass hooks must not run in
+    # identity/state/switch judgement (acp-check 2026-12-28).
+    if type(value) is not str or len(value) > 256:
+        return None
+    return unicodedata.normalize("NFKC", value).strip()
+
+
 def acp_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     # An explicitly passed env (even empty) is authoritative;
     # only None reads os.environ.  Garbage reads disabled.
+    # Only a plain dict (or os.environ itself) is read: an evil
+    # Mapping get hook crashed the switch judgement.
     source = os.environ if env is None else env
-    if not isinstance(source, Mapping):
+    if type(source) is not dict and source is not os.environ:
         return False
-    return source.get("JARVIS_ACP_ENABLED") == "1"
+    return _fold(source.get("JARVIS_ACP_ENABLED")) == "1"
 
 
 @dataclass(frozen=True)
@@ -67,9 +78,10 @@ class DriverDescriptor:
     approval_actions: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) \
-                or not _NAME_RE.match(self.name):
+        name = _fold(self.name)
+        if name is None or not _NAME_RE.match(name.lower()):
             raise ValueError("bad driver name")
+        object.__setattr__(self, "name", name.lower())
         command = session_command_or_none(self.command)
         if command is None:
             raise ValueError("bad driver command")
@@ -103,8 +115,10 @@ class AcpSession:
         space_id = session_id_or_none(self.space_id)
         if session_id is None or driver is None or space_id is None:
             raise ValueError("invalid session identity")
-        if self.state not in SESSION_STATES:
+        state = _fold(self.state)
+        if state is None or state.lower() not in SESSION_STATES:
             raise ValueError("invalid session state")
+        self.state = state.lower()
         created = session_epoch_or_none(self.created_at)
         activity = session_epoch_or_none(self.last_activity)
         spent = finite_nonnegative(self.spent_usd)
@@ -115,7 +129,7 @@ class AcpSession:
         self.space_id = space_id
         self.created_at = created
         self.last_activity = activity
-        self.spent_usd = spent
+        self.spent_usd = spent + 0.0  # -0.0 canonical
 
 
 class AcpRegistry:
@@ -133,9 +147,10 @@ class AcpRegistry:
         self._drivers[d.name] = d
 
     def _driver(self, name: Any) -> Optional[DriverDescriptor]:
-        if not isinstance(name, str):
+        folded = _fold(name)
+        if folded is None:
             return None
-        return self._drivers.get(name)
+        return self._drivers.get(folded.lower())
 
     def driver_status(self, name: str) -> str:
         return "registered" if self._driver(name) else "unavailable"
@@ -163,7 +178,8 @@ class AcpRegistry:
                      ) -> Optional[AcpSession]:
         sid = session_id_or_none(session_id)
         space = session_id_or_none(space_id)
-        if not acp_enabled(env) or self._driver(name) is None \
+        driver = self._driver(name)
+        if not acp_enabled(env) or driver is None \
                 or sid is None or space is None \
                 or sid in self._sessions:
             return None
@@ -174,7 +190,7 @@ class AcpRegistry:
                 del self._sessions[key]
             if len(self._sessions) >= MAX_SESSIONS:
                 return None
-        s = AcpSession(sid, name, space)
+        s = AcpSession(sid, driver.name, space)
         self._sessions[sid] = s
         return s
 
@@ -199,7 +215,8 @@ class AcpRegistry:
         dead = []
         for sid, s in self._sessions.items():
             activity = session_epoch_or_none(s.last_activity)
-            if s.state == "idle" and activity is not None \
+            if type(s.state) is str and s.state == "idle" \
+                    and activity is not None \
                     and moment - activity > idle:
                 dead.append(sid)
         for sid in dead:
@@ -211,7 +228,10 @@ class AcpRegistry:
                cap_usd: float) -> bool:
         """预算超限自动停（关 session），返回是否放行。"""
         s = self.get_session(session_id, space_id)
-        if s is None:
+        if s is None or type(s.state) is not str \
+                or s.state not in ("idle", "running", "background"):
+            # Closed/error/garbage sessions must not keep
+            # accruing spend (acp-check 2026-12-28).
             return False
         amt = finite_nonnegative(amount)
         cap = finite_nonnegative(cap_usd)
@@ -227,7 +247,7 @@ class AcpRegistry:
         if spent + amt > cap:
             s.state = "closed"
             return False
-        s.spent_usd = spent + amt
+        s.spent_usd = spent + amt + 0.0
         return True
 
 
