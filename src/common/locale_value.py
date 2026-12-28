@@ -40,20 +40,19 @@ def ui_language_or_default(value: Any) -> str:
     rejected " EN " that the read side would have accepted
     verbatim. One judgement for both sides.
     """
-    if isinstance(value, str):
-        code = value.strip().lower()
-        if code in UI_LANGUAGES:
-            return code
-    return DEFAULT_UI_LANGUAGE
+    code = ui_language_or_none(value)
+    return code if code is not None else DEFAULT_UI_LANGUAGE
 
 
 def ui_language_or_none(value: Any) -> Optional[str]:
     """Known UI language normalized, else None (write gate)."""
-    if isinstance(value, str):
-        code = value.strip().lower()
-        if code in UI_LANGUAGES:
-            return code
-    return None
+    if type(value) is not str or len(value) > 64:
+        return None
+    # Fullwidth spelling is the same code (locale-check
+    # 2026-12-28), as currency already canonicalized.
+    code = unicodedata.normalize(
+        "NFKC", value).strip().lower()
+    return code if code in UI_LANGUAGES else None
 
 
 def currency_code_or_none(value: Any) -> Optional[str]:
@@ -87,9 +86,9 @@ def language_tag_or_none(value: Any) -> Optional[str]:
     are not language codes and must not reach a model prompt
     or an external API as one.
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
-    tag = value.strip()
+    tag = unicodedata.normalize("NFKC", value).strip()
     if not tag or len(tag) > MAX_LANGUAGE_TAG_CHARS:
         return None
     if not _TAG_RE.fullmatch(tag):
