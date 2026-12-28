@@ -24,7 +24,6 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import logging
-import math
 import os
 import re
 import threading
@@ -53,7 +52,13 @@ from .durable import (
 from src.common.deadline_value import wait_seconds_or_default, wall_deadline
 from src.common.render_value import render_scalar, render_template
 from src.common.workflow_value import (
+    workflow_attribution,
     workflow_bool_or_none,
+    workflow_goal_outcome,
+    workflow_goal_result,
+    workflow_receipt,
+    workflow_retry_policy,
+    workflow_space_or_none,
     workflow_id_or_none,
     workflow_label_or_none,
     workflow_max_steps_or_none,
@@ -75,44 +80,21 @@ logger = logging.getLogger(__name__)
 
 
 def _retry_policy(retry: Any) -> Tuple[int, int]:
-    """Node retry config -> (max_attempts 1..5, backoff 0..120).
-
-    Malformed config (retry sweep 2026-12-26) used to crash the run
-    with ValueError/OverflowError from int(); invalid values fall
-    back to no-retry defaults, inf clamps to the cap.
-    """
-    if not isinstance(retry, dict):
-        return 1, 0
-
-    def _bounded(value: Any, default: int, lo: int, hi: int) -> int:
-        if isinstance(value, bool) or value is None:
-            return default
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            return default
-        if math.isnan(number):
-            return default
-        if math.isinf(number):
-            return hi if number > 0 else lo
-        return max(lo, min(hi, int(number)))
-
-    return (_bounded(retry.get("max_attempts"), 1, 1, 5),
-            _bounded(retry.get("backoff_seconds"), 0, 0, 120))
+    return workflow_retry_policy(retry)
 
 
 def _node_config(node: Dict[str, Any]) -> Dict[str, Any]:
-    config = node.get("config") if isinstance(node, dict) else None
-    return config if isinstance(config, dict) else {}
+    config = node.get("config") if type(node) is dict else None
+    return config if type(config) is dict else {}
 
 
 def _config_text(config: Dict[str, Any], key: str) -> str:
-    value = config.get(key)
-    return value if isinstance(value, str) else ""
+    value = config.get(key) if type(config) is dict else None
+    return value if type(value) is str else ""
 
 
 def _bridge_result(result: Any) -> Dict[str, Any]:
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         raise NodeFailure(
             "执行层返回了无效结果", code="bridge_invalid_result",
             retryable=False)
@@ -220,10 +202,10 @@ class GatewayExecutionBridge(ExecutionBridge):
             pinned_agent=employee_name or None,
             owner_account_id=owner_account_id or "",
         )
-        goal_id = str(result.get("id") or result.get("goal_id") or "")
-        if not goal_id:
+        judged = workflow_goal_result(result)
+        if judged is None:
             raise NodeFailure("执行层没有返回目标 id", code="execution_contract")
-        return {"goal_id": goal_id, "state": str(result.get("state") or "running")}
+        return judged
 
     def run_agent(
         self,
@@ -245,16 +227,18 @@ class GatewayExecutionBridge(ExecutionBridge):
             pinned_agent=employee_name or None,
             owner_account_id=owner_account_id or "",
         )
-        goal_id = str(result.get("id") or result.get("goal_id") or "")
-        if not goal_id:
+        judged = workflow_goal_result(result)
+        if judged is None:
             raise NodeFailure("执行层没有返回目标 id", code="execution_contract")
+        goal_id = judged["goal_id"]
         judged_timeout = wait_seconds_or_default(timeout_seconds, 60.0, low=1.0)
         deadline = wall_deadline(judged_timeout, 60.0, low=1.0)
-        last: Dict[str, Any] = dict(result)
+        last: Dict[str, Any] = result if type(result) is dict else {}
         while True:
             if should_stop is not None and should_stop():
                 raise RunCancelled("运行已取消")
-            state = str(last.get("state") or "").lower()
+            outcome = workflow_goal_outcome(last, goal_id)
+            state = outcome["state"] if outcome else ""
             if state in TERMINAL_GOAL_STATES:
                 break
             if time.time() >= deadline:
@@ -265,23 +249,22 @@ class GatewayExecutionBridge(ExecutionBridge):
             time.sleep(0.5)
             try:
                 last = manager.get_goal(goal_id)
-            except Exception as exc:  # noqa: BLE001 - 读不到就按失败处理，不猜
-                raise NodeFailure(f"读取目标状态失败：{exc}", code="execution_read_failed")
-        state = str(last.get("state") or "").lower()
+            except NodeFailure:
+                raise
+            except Exception:  # noqa: BLE001 - 读不到就按失败处理，不猜
+                raise NodeFailure(
+                    "读取目标状态失败", code="execution_read_failed")
+            if type(last) is not dict:
+                raise NodeFailure(
+                    "执行层返回了无效结果", code="execution_contract")
+        outcome = workflow_goal_outcome(last, goal_id)
+        state = outcome["state"] if outcome else ""
         if state != "completed":
-            message = str(last.get("error") or f"目标最终状态为 {state or 'unknown'}")
             raise NodeFailure(
-                message,
+                f"目标最终状态为 {state or 'unknown'}",
                 code="execution_failed" if state in FAILED_GOAL_STATES else "execution_not_completed",
             )
-        artifacts = last.get("artifacts") if isinstance(last.get("artifacts"), list) else []
-        return {
-            "goal_id": goal_id,
-            "state": state,
-            "summary": str(last.get("summary") or last.get("result") or "")[:2000],
-            "artifacts": [a for a in artifacts if isinstance(a, (str, dict))][:20],
-            "task_count": len(last.get("tasks") or []) if isinstance(last.get("tasks"), list) else 0,
-        }
+        return outcome
 
     def notify(
         self,
@@ -342,31 +325,7 @@ def _is_transient_audit_error(exc: BaseException) -> bool:
 
 
 def _audit_receipt(event: Any) -> Dict[str, Any]:
-    """Durable receipt for a landed audit event: id + hash.
-
-    The caller verifies it with ``audit_get_event(event_id)`` (hash match)
-    plus ``verify_audit_integrity`` (chain). Accepts an AuditEvent object
-    (fresh write) or a query dict (reused crash-residue row).
-    """
-    if isinstance(event, dict):
-        return {
-            "event_id": event.get("event_id"),
-            "event_hash": event.get("event_hash"),
-            "link_hash": event.get("link_hash"),
-            "hash_alg": event.get("hash_alg"),
-            "seq": event.get("seq"),
-            "timestamp": event.get("timestamp"),
-            "correlation_id": event.get("correlation_id"),
-        }
-    return {
-        "event_id": getattr(event, "event_id", None),
-        "event_hash": getattr(event, "event_hash", None),
-        "link_hash": getattr(event, "link_hash", None),
-        "hash_alg": getattr(event, "hash_alg", None),
-        "seq": None,
-        "timestamp": getattr(event, "timestamp", None),
-        "correlation_id": getattr(event, "correlation_id", None),
-    }
+    return workflow_receipt(event)
 
 
 def _find_decided_audit_event(
@@ -505,26 +464,7 @@ def _audit(
 
 
 def _approval_avatar_attribution(run: Any) -> Dict[str, Any]:
-    """审批事件的员工归属（吉祥物 awaiting_approval 解除生产者）。
-
-    只认 run inputs 里派活方写明的 from_bot/bot_id/agent_id（delegate
-    子任务、human decision 写入）；submitted_by 是账号/提交人，
-    不是员工，不猜。task_id 同理只认 inputs 写明的。
-    """
-    inputs = run.get("inputs") if isinstance(run, dict) else None
-    if not isinstance(inputs, dict):
-        return {}
-    out: Dict[str, Any] = {}
-    for key in ("from_bot", "bot_id", "agent_id", "employee_id"):
-        value = inputs.get(key)
-        if isinstance(value, str) and value.strip():
-            out["agent_id"] = value.strip()
-            out["employee_id"] = value.strip()
-            break
-    task_id = inputs.get("task_id")
-    if isinstance(task_id, str) and task_id.strip():
-        out["task_id"] = task_id.strip()
-    return out
+    return workflow_attribution(run)
 
 
 def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str) -> None:
@@ -546,23 +486,37 @@ def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str
 
 class _RunContext:
     def __init__(self, run: Dict[str, Any]) -> None:
-        self.run = run
-        self.run_id = str(run["run_id"])
+        self.run = run if type(run) is dict else {}
+        self.run_id = workflow_id_or_none(self.run.get("run_id")) or ""
         # durable 身份只认 store 里服务端盖章的 space_id，不认 inputs。
-        self.space_id = str(run.get("space_id") or "")
+        self.space_id = workflow_space_or_none(
+            self.run.get("space_id")) or ""
         self.durable = False
         self.checkpoint: Optional[Callable[..., Dict[str, Any]]] = None
         self.durable_sleep: Optional[Callable[[float], None]] = None
         self.visits: Dict[str, int] = {}
         self.visits_lock = threading.Lock()
-        self.definition = run["definition"]
-        self.by_id = {node["id"]: node for node in self.definition.get("nodes", [])}
-        self.variables = run.get("variables") or {}
-        if not isinstance(self.variables.get("steps"), dict):
+        definition = self.run.get("definition")
+        self.definition = definition if type(definition) is dict else {}
+        nodes = self.definition.get("nodes")
+        self.by_id: Dict[str, Dict[str, Any]] = {}
+        if type(nodes) is list:
+            for node in nodes[:200]:
+                if type(node) is not dict:
+                    continue
+                node_id = workflow_id_or_none(node.get("id"))
+                if node_id and node_id not in self.by_id:
+                    self.by_id[node_id] = node
+        variables = self.run.get("variables")
+        self.variables = dict(variables) if type(variables) is dict else {}
+        if type(self.variables.get("steps")) is not dict:
             self.variables["steps"] = {}
-        if not isinstance(self.variables.get("input"), dict):
-            self.variables["input"] = run.get("inputs") or {}
-        self.variables["definition"] = {"name": self.definition.get("name", "")}
+        if type(self.variables.get("input")) is not dict:
+            inputs = self.run.get("inputs")
+            self.variables["input"] = inputs if type(inputs) is dict else {}
+        name = self.definition.get("name")
+        self.variables["definition"] = {
+            "name": name if type(name) is str else ""}
         self.variables["run"] = {"id": self.run_id}
         self.seq = 0
         self.seq_lock = threading.Lock()
@@ -591,16 +545,26 @@ def _render(template: str, context: Dict[str, Any]) -> str:
 def _next_node_id(
     definition: Dict[str, Any], node: Dict[str, Any], context: Dict[str, Any]
 ) -> Optional[str]:
-    edges = outgoing_edges(definition, node["id"])
-    if not edges:
+    node_id = workflow_id_or_none(
+        node.get("id")) if type(node) is dict else None
+    if not node_id:
         return None
+    edges = outgoing_edges(definition, node_id)
     for edge in edges:
+        if type(edge) is not dict:
+            continue
+        target = workflow_id_or_none(edge.get("to"))
+        if not target:
+            continue
         condition = edge.get("condition")
         if condition and evaluate_condition(condition, context):
-            return str(edge["to"])
+            return target
     for edge in edges:
-        if not edge.get("condition"):
-            return str(edge["to"])
+        if type(edge) is not dict or edge.get("condition"):
+            continue
+        target = workflow_id_or_none(edge.get("to"))
+        if target:
+            return target
     return None
 
 

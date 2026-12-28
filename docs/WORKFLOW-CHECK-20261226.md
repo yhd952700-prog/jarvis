@@ -177,3 +177,41 @@ truthy/eq、start id、lazy store 注入。首批/b/c 已判定面未重做，
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号、
 Windows 真机未验。
+
+## 续批 e（2026-12-27）exact 形状 / 桥接回包 / 运行上下文残留面
+
+范围：`workflow_value` exact 判定、Gateway 桥接 goal 回包、
+retry、审计回执、员工归属、`_RunContext`/`_next_node_id`。
+首批/b/c/d、export 已判定面未重做，探针只临时目录实证。
+判定扩唯一权威 `src/common/workflow_value.py`
+（retry/goal/receipt/attribution），secret 形委托 redaction、
+图行清洗委托 export_value。
+
+真缺陷与修复：
+
+1. **evil 子类钩子照跑**：evil int `__eq__` 让 bool 判定读真、
+   evil str `strip()` 返回 secret 作标签、evil list 迭代造
+   5000 owners、evil dict/graph 行骑行。现全 exact 类型，
+   owners 封顶 1000、secret 形身份拒绝，图行 export 清洗。
+2. **payload 假严格 JSON**：NaN/Infinity 照收、代理字符、
+   深嵌套递归。现 exact 深走（深度/节点封顶、有限数、
+   代理拒绝）+ `allow_nan=False`。
+3. **条件/属性钩子**：evil container truthy、evil `__eq__`
+   冒充 approved、status_code/create_approval property 崩
+   回吐 secret。现 exact 条件、安全属性读 fail-closed。
+4. **桥接回包垃圾**：非 dict goal 崩、容器 id/state str()
+   成 secret 身份、容器 error/summary 进 NodeFailure/结果、
+   artifacts secret dict 骑行、retry 字符串/evil dict 照认。
+   现 goal/outcome/retry 判定，中性失败、secret 剥离。
+5. **回执/归属/上下文崩骑行**：evil dict/property 回执、
+   secret/超长 bot/task 归属、节点缺 id/重复/垃圾行崩
+   `_RunContext`、边缺 to/容器 to 崩或 repr 身份。现判定
+   回执/归属，上下文只认首个有效节点，下一节点只认 id。
+
+验证：守卫 `tests/test_workflow_check_e_20261227.py` 先红 5
+后绿 5；窄回归首批/b/c/d/e+engine+api 42 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号/
+真执行层、Windows 真机未验。
