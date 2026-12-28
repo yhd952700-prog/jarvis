@@ -17,7 +17,7 @@ def test_b137_mobile_fill_more():
 def test_b137_tagchip_unified():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.tagchip{display:inline-flex;align-items:center;justify-content:center;min-height:var(--sp-5);line-height:1;box-sizing:border-box;vertical-align:middle}' in g, rel
+        assert '.tagchip{display:inline-flex;align-items:center;justify-content:center;min-height:var(--sp-5);line-height:var(--lh-flat);box-sizing:border-box;vertical-align:middle}' in g, rel
 def test_b137_dual_doc_186():
     import hashlib
     a=(ROOT/'ui2-clean/index.html').read_bytes(); b=(ROOT/'ui2-workbench/index.html').read_bytes()

@@ -14,7 +14,7 @@ def test_b141_mobile_fill_more():
         g=seg(rel)
         assert '.roster-empty-brand{width:calc(var(--sp-10)*7 + var(--sp-8) + var(--sp-2) + var(--sp-2) + var(--sp-2));height:calc(var(--sp-10)*7 + var(--sp-8) + var(--sp-2) + var(--sp-2) + var(--sp-2))}' in g, rel
         assert '.roster-empty-create.roster-empty-create{min-height:calc(var(--sp-10)*2 + var(--sp-5) + var(--sp-1) + var(--sp-1) + var(--sp-1));height:calc(var(--sp-10)*2 + var(--sp-5) + var(--sp-1) + var(--sp-1) + var(--sp-1))}' in g, rel
-        assert '.roster-empty-note.roster-empty-note{gap:calc(var(--sp-2) + 2px)}' in g, rel
+        assert '.roster-empty-note.roster-empty-note{gap:calc(var(--sp-2) + var(--spx-2))}' in g, rel
 def test_b141_search_clear():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8'); g=seg(rel)

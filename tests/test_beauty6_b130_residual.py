@@ -7,7 +7,7 @@ def seg(rel):
 def test_b130_left_fill_more():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '::after{line-height:3.6;padding:calc(var(--sp-10) + var(--sp-3)) var(--sp-6)}' in g, rel
+        assert '::after{line-height:calc(var(--lh-tight)*3);padding:calc(var(--sp-10) + var(--sp-3)) var(--sp-6)}' in g, rel
         assert '!important' not in g, rel
 def test_b130_welcome_tighter():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:

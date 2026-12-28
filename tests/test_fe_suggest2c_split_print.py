@@ -111,7 +111,20 @@ def test_split_print_wiring_single_authority():
     # any growth still fails.
     assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
+    # ci36 exact-locked 7, each named: DOMContentLoaded +
+    # JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02)
+    # + beauty6-b140 textarea autogrow input + beauty6-b141
+    # search-clear input/mousedown/click. Any new listener fails.
+    assert author.count("addEventListener") == 7
+    for listener in ('document.addEventListener("DOMContentLoaded"',
+                     "target.addEventListener(type,",
+                     'fold.addEventListener("toggle"',
+                     "beauty6-b140 autogrow",
+                     "beauty6-b141 search-clear",
+                     'b.addEventListener("mousedown"',
+                     'b.addEventListener("click"'):
+        assert author.count(listener) == 1, listener
+    assert author.count('document.addEventListener("input"') == 2
     assert author.count("!important") == 10
     # Single print authority + single browser-print call site.
     assert author.count("@media print") == 1

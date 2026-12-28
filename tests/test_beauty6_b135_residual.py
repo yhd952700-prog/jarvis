@@ -17,7 +17,7 @@ def test_b135_mobile_fill_more():
 def test_b135_progress_bar():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.bar-fill{transition:width .3s ease}' in g, rel
+        assert '.bar-fill{transition:width .3s var(--ease-out)}' in g, rel
         assert 'progress{appearance:none' in g, rel
         assert 'progress::-webkit-progress-value{background:var(--amber)' in g, rel
         assert '@media(prefers-reduced-motion:reduce){.bar-fill{transition:none}}' in g, rel
