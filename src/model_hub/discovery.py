@@ -147,11 +147,14 @@ def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
         raw_methods = item.get("supportedGenerationMethods")
         methods = string_set_or_empty(raw_methods)
         if type(raw_methods) in (list, tuple):
+            # Method names judge case-insensitively, same as
+            # ollama families: a case variant is not "no text".
+            lowered = {m.lower() for m in methods}
             caps = {
-                "text": "generateContent" in methods,
-                "tools": "generateContent" in methods,
-                "vision": "generateContent" in methods,
-                "streaming": "streamGenerateContent" in methods,
+                "text": "generatecontent" in lowered,
+                "tools": "generatecontent" in lowered,
+                "vision": "generatecontent" in lowered,
+                "streaming": "streamgeneratecontent" in lowered,
             }
             models.append(
                 _model(

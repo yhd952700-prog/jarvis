@@ -9,6 +9,12 @@ catalog, and host classification understands alternate IP literal
 spellings (decimal/octal/hex inet_aton forms, trailing-dot and
 *.localhost names) so a private/metadata address cannot slip the
 deterministic SSRF gate by respelling itself.
+Discovery-check e: embedded-IPv4 IPv6 forms (NAT64, mapped,
+compatible) classify by the embedded address, invisible shadow
+spellings (Zl/Zp/CGJ, NFD/NBSP variants) fold or fail closed,
+bare hex-letter host labels are names not inet_aton garbage, and
+upstream error text drops invisible insertions so an echoed key
+cannot be reassembled past redaction.
 Model discovery reads caller config and upstream payloads at the
 exact point where a wrong reading sends a credential to a
 userinfo/query base URL, smuggles CRLF into an Authorization
@@ -38,8 +44,32 @@ MAX_METHOD_LEN = 128
 MAX_UPSTREAM_TEXT = 4096
 
 
-def _unsafe(text: str) -> bool:
-    return any(unicodedata.category(ch).startswith("C") for ch in text)
+def _unsafe(text: str, *, identity: bool = False) -> bool:
+    # Cc/Cf/Cs/Cn plus Zl/Zp line/paragraph separators and CGJ
+    # split one visual label into shadow spellings (e); ZWNJ/ZWJ
+    # stay legal in names. Variation selectors are identity
+    # shadow suffixes, but legal after a non-ASCII display base
+    # (emoji presentation), so display text keeps those.
+    for index, ch in enumerate(text):
+        if ch in ("\u200c", "\u200d"):
+            continue
+        if unicodedata.category(ch).startswith("C") \
+                or unicodedata.category(ch) in ("Zl", "Zp") \
+                or ch == "\u034f":
+            return True
+        if "\ufe00" <= ch <= "\ufe0f" \
+                or "\U000e0100" <= ch <= "\U000e01ef":
+            if identity or index == 0 or text[index - 1].isascii():
+                return True
+    return False
+
+
+def _canonical(text: str) -> str:
+    """NFC + Zs-space folding: NFD/NBSP spellings are the same
+    identity as their NFC/ASCII-space form, never a shadow (e)."""
+    return "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
 
 
 def protocol_or_empty(value: Any) -> str:
@@ -47,8 +77,9 @@ def protocol_or_empty(value: Any) -> str:
     empty (unsupported), never a repr in the error message."""
     if type(value) is not str or len(value) > 256:
         return ""
-    text = value.strip().lower()
-    if not text or len(text) > 64 or _unsafe(text) \
+    text = _canonical(value).strip().lower()
+    if not text or len(text) > 64 or _unsafe(text, identity=True) \
+            or any(ch.isspace() for ch in text) \
             or secret_shaped_text(text):
         return ""
     return text
@@ -61,9 +92,13 @@ def display_name_or_none(value: Any) -> Optional[str]:
     NFC-normalized and strip-scanned before the cap applied (d)."""
     if type(value) is not str or len(value) > MAX_DISPLAY_NAME + 1024:
         return None
-    text = unicodedata.normalize("NFC", value).strip()
+    text = _canonical(value).strip()
     if not text or len(text) > MAX_DISPLAY_NAME or _unsafe(text) \
             or secret_shaped_text(text):
+        return None
+    # A name of pure combining marks is an invisible identity.
+    if all(unicodedata.category(ch) in ("Mn", "Me")
+           for ch in text if not ch.isspace()):
         return None
     return text
 
@@ -73,7 +108,12 @@ def model_id_or_none(value: Any) -> Optional[str]:
     an upstream echoing the credential as a model id must not ride
     the catalog/UI as a selectable model (d)."""
     text = model_or_none(value)
-    if text is None or secret_shaped_text(text):
+    if text is None:
+        return None
+    text = unicodedata.normalize("NFC", text)
+    if _unsafe(text, identity=True) \
+            or any(unicodedata.category(ch) == "Zs" for ch in text) \
+            or secret_shaped_text(text):
         return None
     return text
 
@@ -89,8 +129,9 @@ def string_set_or_empty(value: Any) -> set:
     for item in value[:MAX_METHODS]:
         if type(item) is not str or len(item) > MAX_METHOD_LEN + 64:
             continue
-        text = item.strip()
-        if text and len(text) <= MAX_METHOD_LEN and not _unsafe(text) \
+        text = _canonical(item).strip()
+        if text and len(text) <= MAX_METHOD_LEN \
+                and not _unsafe(text, identity=True) \
                 and not secret_shaped_text(text):
             out.add(text)
     return out
@@ -105,8 +146,20 @@ def status_or_none(value: Any) -> Optional[int]:
 
 def upstream_text_or_empty(value: Any) -> str:
     """Upstream error text: real string only, never container repr
-    (which can carry a token field back into the UI)."""
-    return value[:MAX_UPSTREAM_TEXT] if type(value) is str else ""
+    (which can carry a token field back into the UI). Invisible
+    insertions drop here (e): a key echoed with a zero-width or
+    Zl/Zp character inside was reassembled into plain text by the
+    caller's whitespace join, past exact-match redaction."""
+    if type(value) is not str:
+        return ""
+    return "".join(
+        ch for ch in value[:MAX_UPSTREAM_TEXT]
+        if ch in ("\n", "\t", "\r")
+        or not (unicodedata.category(ch).startswith("C")
+                or unicodedata.category(ch) in ("Zl", "Zp")
+                or ch == "\u034f"
+                or "\ufe00" <= ch <= "\ufe0f"
+                or "\U000e0100" <= ch <= "\U000e01ef"))
 
 
 def _aton_part(text: str) -> Optional[int]:
@@ -130,6 +183,15 @@ def _aton_part(text: str) -> Optional[int]:
         return None
 
 
+def _numeric_attempt(part: str) -> bool:
+    """A host part a resolver could read as an inet_aton number:
+    all decimal digits, or a 0x-prefixed hex attempt. Bare
+    hex-letter words are names, never numbers (e)."""
+    return bool(part) and (
+        all(ch in "0123456789" for ch in part)
+        or part[:2].lower() == "0x")
+
+
 def _aton_address(host: str) -> Optional[ipaddress.IPv4Address]:
     """inet_aton spelling (1-4 numeric parts) as an IPv4 address.
 
@@ -141,15 +203,19 @@ def _aton_address(host: str) -> Optional[ipaddress.IPv4Address]:
     closed instead of treating it as a public name.
     """
     parts = host.split(".")
-    if not 1 <= len(parts) <= 4:
+    if not parts or any(not part for part in parts):
         return None
+    if not all(_numeric_attempt(part) for part in parts):
+        # Bare hex-letter labels (cafe, deadbeef) are DNS names,
+        # not inet_aton numbers -- resolvers never read them as
+        # addresses, so they are not numeric garbage either (e).
+        return None
+    if len(parts) > 4:
+        return ipaddress.IPv4Address(0)
     values = [_aton_part(part) for part in parts]
     if any(value is None for value in values):
-        # All-numeric/hex-looking but unparseable: fail closed.
-        if all(part and all(ch in "0123456789abcdefABCDEFxX"
-                            for ch in part) for part in parts):
-            return ipaddress.IPv4Address(0)
-        return None
+        # Numeric-attempt spelling but unparseable: fail closed.
+        return ipaddress.IPv4Address(0)
     if any(value > 255 for value in values[:-1]):
         return ipaddress.IPv4Address(0)
     last_cap = 256 ** (5 - len(values))
@@ -171,8 +237,7 @@ def numeric_host_ok(host: Any) -> bool:
     if type(host) is not str or not host or len(host) > 253:
         return False
     parts = host.rstrip(".").split(".")
-    if not all(part and all(ch in "0123456789abcdefABCDEFxX"
-                            for ch in part) for part in parts):
+    if not all(_numeric_attempt(part) for part in parts):
         return True
     addr = _aton_address(host.rstrip("."))
     if addr is None:
@@ -213,6 +278,21 @@ def host_class_or_none(base_url: Any) -> Optional[str]:
         addr = _aton_address(host)
     if addr is None:
         return "public"
+    if isinstance(addr, ipaddress.IPv6Address):
+        # Embedded-IPv4 forms classify by the embedded address
+        # (e): NAT64 64:ff9b::/96 read "public" even embedding
+        # the metadata address, and ::127.0.0.1 / mapped loopback
+        # never read as the owner's loopback.
+        embedded = addr.ipv4_mapped or addr.sixtofour
+        if embedded is None and (
+                addr in ipaddress.ip_network("64:ff9b::/96")
+                or addr in ipaddress.ip_network("64:ff9b:1::/48")):
+            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        if embedded is None and int(addr) >> 32 == 0 \
+                and int(addr) > 1:
+            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        if embedded is not None:
+            addr = embedded
     if addr.is_loopback:
         return "loopback"
     if not addr.is_global:

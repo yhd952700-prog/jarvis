@@ -28,11 +28,14 @@ def test_http_only_loopback_any_spelling():
     assert caldav_url_or_none("http://192.168.1.10/cal") is None
     assert caldav_url_or_none("http://10.0.0.5/cal") is None
     assert caldav_url_or_none("http://3232235521/cal") is None
-    assert caldav_url_or_none("http://[::ffff:127.0.0.1]/cal") is None
     for url in ("http://localhost:5232/cal", "http://127.0.0.1/cal",
                 "http://127.1/cal", "http://2130706433/cal",
                 "http://0x7f000001/cal", "http://sub.localhost/cal",
-                "http://[::1]/cal"):
+                "http://[::1]/cal",
+                # discovery-check-e: embedded-IPv4 loopback
+                # spellings classify as loopback, same authority.
+                "http://[::ffff:127.0.0.1]/cal",
+                "http://[64:ff9b::7f00:1]/cal"):
         assert caldav_url_or_none(url) == url
     assert caldav_url_or_none("https://example.com/cal") \
         == "https://example.com/cal"
