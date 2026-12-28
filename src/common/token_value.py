@@ -79,10 +79,30 @@ def _invisible(ch: str, *, display: bool = False) -> bool:
 
 
 def _canonical_text(value: str) -> str:
-    # NFC + Zs folding: NFD/NFC and NBSP spellings are one identity.
-    return unicodedata.normalize("NFC", "".join(
+    # NFKC + Zs folding: NFD/NFC, NBSP and compatibility
+    # (fullwidth/math-bold) spellings are one identity, never a
+    # second subject/claim/key beside the judged one
+    # (jwt-check-e; principal-check-j rule).
+    return unicodedata.normalize("NFKC", "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in value)).strip()
+
+
+def _shadow_key(text: str) -> str:
+    """Judgement spelling of a key/label (principal authority)."""
+    from src.common.principal_names import shadow_fold_text
+    return shadow_fold_text(text).strip()
+
+
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__"})
+
+
+def _reserved_identity(text: str) -> bool:
+    squashed = "".join(_shadow_key(text).split())
+    return squashed in _RESERVED_IDENTITIES or squashed.startswith(
+        ("role:", "principal:"))
 
 
 def _single_line(value: Any, cap: int,
@@ -97,6 +117,13 @@ def _single_line(value: Any, cap: int,
         return None
     if any(_invisible(ch, display=display) for ch in text):
         return None
+    # Homoglyph inside an ASCII word ("аdmin") is a shadow
+    # identity beside the judged label (jwt-check-e; judgement
+    # delegates the path/principal authority, pure-script and
+    # café names keep).
+    from src.common.path_value import mixed_homoglyph
+    if mixed_homoglyph(text):
+        return None
     # Pure combining marks / joiners are an invisible identity.
     if not any(unicodedata.category(ch)[0] in "LNP" for ch in text):
         return None
@@ -104,12 +131,18 @@ def _single_line(value: Any, cap: int,
 
 
 def subject_or_none(value: Any) -> Optional[str]:
-    """Token subject: bounded single line, never str()-ified."""
-    return _single_line(value, MAX_SUBJECT_CHARS)
+    """Token subject: bounded single line, never str()-ified.
+
+    Reserved placeholders (null/none/role:/principal: in any
+    spelling) are never a subject beside the missing-owner
+    sentinel (jwt-check-e; principal-check-j rule)."""
+    text = _single_line(value, MAX_SUBJECT_CHARS)
+    return None if text is None or _reserved_identity(text) else text
 
 
 def jti_or_none(value: Any) -> Optional[str]:
-    return _single_line(value, MAX_JTI_CHARS)
+    text = _single_line(value, MAX_JTI_CHARS)
+    return None if text is None or _reserved_identity(text) else text
 
 
 def optional_label_or_none(value: Any, cap: int,
@@ -319,6 +352,10 @@ _SENSITIVE_METADATA_SEGMENTS = frozenset({
 
 
 def _sensitive_metadata_key(key: str) -> bool:
+    # Shadow spellings are the same sensitive name: fullwidth /
+    # homoglyph "ｐａｓｓｗｏｒｄ" leaked verbatim (jwt-check-e;
+    # credential-check-e rule, fold delegates principal_names).
+    key = _shadow_key(key)
     lowered = key.lower().replace("-", "_")
     # Separator shadow spellings ("api key", "signing key") are
     # the same sensitive name (token-check-i).
@@ -390,11 +427,11 @@ def _json_native(value: Any, depth: int = 0,
         seen = set()
         for key, item in value.items():
             canonical = _canonical_metadata_key(key)
-            if canonical is None or canonical in seen \
+            if canonical is None or _shadow_key(canonical) in seen \
                     or _sensitive_metadata_key(canonical) \
                     or not _json_native(item, depth + 1, budget):
                 return False
-            seen.add(canonical)
+            seen.add(_shadow_key(canonical))
         return True
     return False
 
@@ -425,7 +462,9 @@ def _metadata_clean_obj(value: Any, depth: int = 0,
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        # -0.0 is a second zero spelling (jwt-check-e).
+        return (0.0 if value == 0 else value) \
+            if math.isfinite(value) else None
     if type(value) in (list, tuple):
         if len(value) > 256:
             return None
@@ -435,11 +474,13 @@ def _metadata_clean_obj(value: Any, depth: int = 0,
         if len(value) > 256:
             return None
         out: Dict[str, Any] = {}
+        seen_shadow = set()
         for key, item in value.items():
             canonical = _canonical_metadata_key(key)
-            if canonical is None or canonical in out \
+            if canonical is None or _shadow_key(canonical) in seen_shadow \
                     or _sensitive_metadata_key(canonical):
                 continue
+            seen_shadow.add(_shadow_key(canonical))
             cleaned_item = _metadata_clean_obj(
                 item, depth + 1, budget)
             if cleaned_item is None and item is not None:
@@ -1090,8 +1131,10 @@ def judged_jwt_payload(token: Any,
     if not set(header) <= _JWT_HEADER_ALLOWED:
         return None
     kid = header.get("kid")
-    if kid is not None and _single_line(kid, MAX_CLAIM_CHARS) is None:
-        return None
+    if kid is not None:
+        judged_kid = _single_line(kid, MAX_CLAIM_CHARS)
+        if judged_kid is None or _reserved_identity(judged_kid):
+            return None
     # Shadow reserved spellings ("sub ", NBSP/NFD variants) and
     # normalised duplicate keys must not ride beside the judged
     # claims for another consumer to read differently
@@ -1104,17 +1147,21 @@ def judged_jwt_payload(token: Any,
     seen = set()
     for key, item in payload.items():
         canonical = _canonical_text(key)
-        folded = canonical.lower()
+        # Shadow judgement spelling: fullwidth/homoglyph reserved
+        # keys ("ｓｕｂ"/"ѕub") and shadow duplicate extra keys
+        # ("kind"+"kіnd") rode beside the judged claims for
+        # another consumer to read differently (jwt-check-e).
+        folded = _shadow_key(canonical)
         # Invisible/secret extra keys and secret-shaped top-level
         # values never ride a judged payload (token-check-i).
-        if not canonical or canonical in seen \
+        if not canonical or folded in seen \
                 or any(_invisible(ch) for ch in key) \
                 or _secret_shaped(key) \
                 or (type(item) is str and _secret_shaped(item)
                     and not _sensitive_metadata_key(canonical)) \
                 or (folded in reserved and key not in reserved):
             return None
-        seen.add(canonical)
+        seen.add(folded)
     return payload
 
 
