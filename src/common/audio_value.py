@@ -89,16 +89,20 @@ def audio_text_or_raise(
 
 
 def audio_id_or_raise(value: Any, field: str) -> str:
-    """Non-empty bounded identity text (direct construction)."""
-    text = audio_text_or_raise(value, field, MAX_AUDIO_ID_CHARS)
-    if not text.strip() or any(
-            c.isspace() for c in text.strip()):
-        # library-check: an id carrying inner newline/tab/space
-        # split identity from every token-shaped consumer.
+    """Non-empty bounded identity text (direct construction).
+
+    Identity judgement delegates to the session authority
+    (audio-check-c): fullwidth spellings were a second
+    playlist/track/space identity beside the canonical one,
+    and homoglyph/reserved/pure-punctuation spellings rode
+    as identities; cafe/Chinese ids keep.
+    """
+    from src.common.session_value import session_id_or_none
+
+    judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
+    if judged is None or _bad_text(judged):
         raise ValueError(f"{field} must be text")
-    # playlist-check: padded ids split identity from the
-    # stripped Space gate; identities store stripped.
-    return text.strip()
+    return judged
 
 
 def audio_text_read_clean(
@@ -119,14 +123,12 @@ def audio_text_read_clean(
 
 def audio_id_read_clean(value: Any) -> str | None:
     """存量身份读面清洗：垃圾身份读 None（调用方跳过该行）。"""
-    if type(value) is not str or not value.strip() \
-            or len(value) > MAX_AUDIO_ID_CHARS \
-            or any(c.isspace() for c in value.strip()) \
-            or _bad_text(value):
+    from src.common.session_value import session_id_or_none
+
+    judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
+    if judged is None or _bad_text(judged):
         return None
-    # track-check: padded stock identity presented unstripped
-    # beside its plain twin as a duplicate id; canonicalise.
-    return value.strip()
+    return judged
 
 
 def audio_duration_or_none(
@@ -156,7 +158,8 @@ def audio_duration_or_none(
     seconds = float(value)
     if not math.isfinite(seconds) or seconds < 0 or seconds > cap:
         raise ValueError("duration_seconds out of range")
-    return seconds
+    # -0.0 was a second zero beside 0.0 (audio-check-c).
+    return seconds + 0.0
 
 
 def audio_duration_read_clean(value: Any) -> float | None:
@@ -212,7 +215,8 @@ def wav_samples_or_raise(samples: Any) -> Any:
         if len(samples) > MAX_WAV_SAMPLES:
             raise ValueError(
                 "samples must be a one-dimensional number list")
-        out = list(samples)
+        out = [item + 0.0 if type(item) is float else item
+               for item in samples]
         for item in out:
             if type(item) not in (int, float) \
                     or (type(item) is int
@@ -259,10 +263,15 @@ def audio_duration_text_or_none(value: Any) -> float | None:
         return None
     if type(value) is not str or not value or len(value) > 64:
         raise ValueError("audio duration verdict refused")
-    try:
-        seconds = float(value)
-    except ValueError:
-        raise ValueError("audio duration verdict refused") from None
+    # Numeric-string spelling delegates to the timestamp
+    # authority (audio-check-c): underscore shadow spellings
+    # rode, fullwidth digits read the true value.
+    from src.common.timestamp_value import _numeric_text
+
+    parsed = _numeric_text(value)
+    if parsed is None:
+        raise ValueError("audio duration verdict refused")
+    seconds = parsed + 0.0
     if not math.isfinite(seconds) or seconds < 0 \
             or seconds > MAX_AUDIO_DURATION_SECONDS:
         raise ValueError("audio duration verdict refused")
@@ -321,6 +330,11 @@ def playlist_space_or_none(value: Any) -> str | None:
 
     space = failure_space_or_none(value)
     if space is None or _bad_text(space):
+        return None
+    # Reserved placeholders rode as a real Space (c).
+    from src.common.session_value import session_id_or_none
+
+    if session_id_or_none(space, MAX_AUDIO_ID_CHARS) is None:
         return None
     return space
 
