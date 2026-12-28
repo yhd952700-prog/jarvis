@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
@@ -31,13 +32,32 @@ TIMEOUT_LOW = 0.1
 TIMEOUT_HIGH = 3600.0
 
 
-def _single_line(value: Any, max_len: int) -> str:
-    if type(value) is not str:
+def _unsafe_text(text: str) -> bool:
+    # Cc/Cf/Cs/Zl/Zp (bidi/zero-width/surrogate) never ride a
+    # provider identity/display field (provider-check-g); ZWNJ/ZWJ
+    # stay legal in names.
+    return any(
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and ch not in ("\u200c", "\u200d")
+        for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _single_line(value: Any, max_len: int,
+                 *, allow_secret: bool = False) -> str:
+    if type(value) is not str or len(value) > max_len + 1024:
+        # Raw length first: giant padding was strip-scanned
+        # unbounded before the cap applied (g).
         return ""
     text = value.strip()
     if not text or len(text) > max_len:
         return ""
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    if _unsafe_text(text) or (not allow_secret and _secret_shaped(text)):
         return ""
     return text
 
@@ -61,13 +81,12 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
 def api_key_or_empty(value: Any) -> str:
     """Only a real string key counts; whitespace/control inside a
     key makes it garbage (it would break or smuggle headers)."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_API_KEY + 1024:
         return ""
     key = value.strip()
     if not key or len(key) > MAX_API_KEY:
         return ""
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
-           for ch in key):
+    if any(ch.isspace() for ch in key) or _unsafe_text(key):
         return ""
     return key
 
@@ -130,7 +149,7 @@ def timeout_or_none(value: Any) -> Optional[float]:
 
 
 def retries_or_default(value: Any, default: int = 3) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(0, min(10, value))
 
@@ -141,13 +160,17 @@ def capability_flag(value: Any) -> bool:
 
 def capability_count(value: Any, default: int, low: int,
                      high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < low:
-        return default
+    # Exact ints only: evil subclass comparison hooks ran inside
+    # the bound check, garbage bounds widened it (g).
+    if type(value) is not int or type(low) is not int \
+            or type(high) is not int or type(default) is not int \
+            or low > high or value < low:
+        return default if type(default) is int else 0
     return min(high, value)
 
 
 def threshold_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 1:
         return None
@@ -165,13 +188,13 @@ def reason_or_unknown(value: Any) -> str:
 def hints_or_empty(value: Any) -> Dict[str, bool]:
     keys = ("retryable", "should_compress",
             "should_rotate_credential", "should_fallback")
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {k: False for k in keys}
-    return {k: value.get(k) is True for k in keys}
+    return {k: dict.get(value, k) is True for k in keys}
 
 
 def token_count_or_raise(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0 or value > 10**15:
         raise ValueError(f"{name} must be a non-negative integer")
     return value
 
@@ -179,7 +202,9 @@ def token_count_or_raise(value: Any, name: str) -> int:
 def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
     """Chain labels: a bare string is not a label list (never split
     per character); garbage/mismatch falls back to derived labels."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or type(derived) not in (list, tuple):
+        return list(derived) if type(derived) in (list, tuple) else []
+    if len(value) > MAX_CHAIN or len(derived) > MAX_CHAIN:
         return list(derived)
     labels = [_single_line(item, MAX_MODEL) for item in value]
     if len(labels) != len(derived) or not all(labels):
@@ -219,14 +244,18 @@ def database_url_for_display(value: Any) -> str:
     """Database URL safe to echo in health/status: scheme + host/path
     only, never userinfo, query or fragment (they can carry secrets).
     Garbage reads as empty, never repr."""
-    text = _single_line(value, MAX_BASE_URL)
+    # Userinfo password is legitimate here and stripped below;
+    # the secret-shape gate applies to the echoed path instead.
+    text = _single_line(value, MAX_BASE_URL, allow_secret=True)
     if not text:
         return ""
     try:
         parsed = urllib.parse.urlparse(text)
     except ValueError:
         return ""
-    if not parsed.scheme:
+    if parsed.scheme not in ("postgres", "postgresql", "mysql",
+                              "mariadb", "sqlite", "redis", "rediss",
+                              "mongodb", "mongodb+srv"):
         return ""
     host = parsed.hostname or ""
     try:
@@ -235,8 +264,11 @@ def database_url_for_display(value: Any) -> str:
         return ""
     if port:
         host = f"{host}:{port}"
+    path = parsed.path
+    if _unsafe_text(path) or _secret_shaped(path):
+        path = ""
     return urllib.parse.urlunparse(
-        (parsed.scheme, host, parsed.path, "", "", ""))
+        (parsed.scheme, host, path, "", "", ""))
 
 
 MAX_TEXT = 512
@@ -254,13 +286,13 @@ def price_or_none(value: Any) -> Optional[float]:
     """Finite non-negative per-1k price; tampered NaN/negative/
     container/bool reads as unpriced (None), never a fake cost."""
     number = _finite_float(value)
-    if number is None or number < 0:
+    if number is None or number < 0 or number > 1_000_000.0:
         return None
     return number
 
 
 def generation_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0 or value > 10**15:
         return 0
     return value
 
@@ -271,25 +303,31 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
     Secret-keyed entries and containers/unbounded text are dropped,
     never stored to ride into logs or headers downstream.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     out: Dict[str, Any] = {}
+    scanned = 0
     for key, item in value.items():
-        if len(out) >= MAX_KWARGS:
+        scanned += 1
+        if scanned > 1000 or len(out) >= MAX_KWARGS:
+            # Dropped-entry floods were scanned unbounded (g).
             break
         name = _single_line(key, MAX_NAME)
         if not name:
             continue
-        segments = name.lower().replace("-", "_").split("_")
-        if any(part in segments for part in _SECRET_KEY_PARTS):
+        # CamelCase splits too: apiKey/accessToken/passwd rode (g).
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+        segments = spaced.lower().replace("-", "_").split("_")
+        if any(part in segments for part in _SECRET_KEY_PARTS) \
+                or "passwd" in segments or "pwd" in segments:
             continue
-        if item is None or isinstance(item, bool):
+        if item is None or type(item) is bool:
             out[name] = item
-        elif isinstance(item, int):
+        elif type(item) is int:
             out[name] = max(-10**12, min(10**12, item))
-        elif isinstance(item, float) and math.isfinite(item):
+        elif type(item) is float and math.isfinite(item):
             out[name] = item
-        elif isinstance(item, str):
+        elif type(item) is str:
             text = _single_line(item, MAX_TEXT)
             if text:
                 out[name] = text
@@ -310,7 +348,7 @@ def provider_type_or_none(value: Any) -> Optional[str]:
     unknown-type error is safe; garbage reads None and the caller
     raises a neutral error without the raw value.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 128:
         return None
     token = value.strip().lower()
     return token if _TYPE_RE.match(token) else None
@@ -419,8 +457,40 @@ def judged_chat_messages(
         elif allow_block_content and type(content) in (list, tuple) \
                 and 0 < len(content) <= MAX_CONTENT_BLOCKS \
                 and all(type(block) is dict for block in content):
-            out.append({"role": role,
-                        "content": [dict(block) for block in content]})
+            blocks = [_judged_block(block) for block in content]
+            if all(block is not None for block in blocks):
+                out.append({"role": role, "content": blocks})
+    return out
+
+
+def _judged_block(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Content block plain copy (provider-check-g): secret-keyed
+    fields and secret/unsafe/unbounded values never ride upstream;
+    nested containers drop the block fail-closed."""
+    if len(block) > 32:
+        return None
+    out: Dict[str, Any] = {}
+    for key, item in block.items():
+        name = _single_line(key, MAX_NAME)
+        if not name:
+            return None
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+        segments = spaced.lower().replace("-", "_").split("_")
+        if any(part in segments for part in _SECRET_KEY_PARTS):
+            continue
+        if item is None or type(item) is bool:
+            out[name] = item
+        elif type(item) is int and abs(item) <= 10**15:
+            out[name] = item
+        elif type(item) is float and math.isfinite(item):
+            out[name] = item
+        elif type(item) is str:
+            if len(item) > 1_000_000 or _unsafe_text(item) \
+                    or _secret_shaped(item):
+                return None
+            out[name] = item
+        else:
+            return None
     return out
 
 
@@ -430,4 +500,27 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
     A tampered ``_CAPABILITIES`` list crashed ``**`` unpacking at
     construction; values inside are judged by
     ``ProviderCapabilities`` itself."""
-    return dict(value) if type(value) is dict else {}
+    if type(value) is not dict or len(value) > 256:
+        return {}
+    # Bounded plain copy: shallow alias let callers mutate the
+    # class-level nested mapping back (g).
+    out: Dict[str, Any] = {}
+    for key, item in value.items():
+        name = _single_line(key, MAX_NAME)
+        if not name:
+            continue
+        if item is None or type(item) is bool:
+            out[name] = item
+        elif type(item) is int:
+            out[name] = max(-10**12, min(10**12, item))
+        elif type(item) is float and math.isfinite(item):
+            out[name] = item
+        elif type(item) is str:
+            text = _single_line(item, MAX_TEXT)
+            if text:
+                out[name] = text
+        elif type(item) in (list, tuple) and len(item) <= 256:
+            entries = [_single_line(entry, MAX_TEXT) for entry in item]
+            if all(entries):
+                out[name] = entries
+    return out
