@@ -41,15 +41,34 @@ class TerminalScope:
 _current: ContextVar = ContextVar("jarvis_terminal_scope", default=None)
 
 
+def _shape_ok(scope: object) -> bool:
+    # scope-check-b: evil subclass property / tampered fields
+    # fail-closed instead of crashing the gate.
+    if not isinstance(scope, TerminalScope):
+        return False
+    try:
+        from src.common.terminal_value import (
+            optional_terminal_id, terminal_id_or_none)
+
+        return (
+            terminal_id_or_none(scope.space_id) == scope.space_id
+            and optional_terminal_id(scope.bot_key) == scope.bot_key
+            and optional_terminal_id(scope.session_id) == scope.session_id
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def current_scope() -> Optional[TerminalScope]:
-    return _current.get()
+    scope = _current.get()
+    return scope if _shape_ok(scope) else None
 
 
 @contextmanager
 def bind_scope(scope: TerminalScope) -> Iterator[TerminalScope]:
-    if not isinstance(scope, TerminalScope):
+    if not _shape_ok(scope):
         raise ScopeError("terminal scope invalid")
-    existing = _current.get()
+    existing = current_scope()
     if existing is not None and existing.space_id != scope.space_id:
         raise ScopeError(
             f"cross_space: bound to {existing.space_id}, "
@@ -63,7 +82,7 @@ def bind_scope(scope: TerminalScope) -> Iterator[TerminalScope]:
 
 def require_scope(space_id: str) -> TerminalScope:
     """校验当前绑定与动作 space 一致；未绑定/不一致 fail-closed。"""
-    scope = _current.get()
+    scope = current_scope()
     if scope is None:
         raise ScopeError("space_required: no terminal scope bound")
     from src.common.terminal_value import terminal_id_or_none

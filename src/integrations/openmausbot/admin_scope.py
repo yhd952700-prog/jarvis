@@ -63,8 +63,14 @@ class OpenMausBotAdminScopeDisabled(RuntimeError):
 
 
 def admin_scope_enabled() -> bool:
-    value = (os.environ.get(ENABLED_ENV) or "").strip().lower()
-    return value in {"", "1", "true", "yes", "on"}
+    # scope-check-b: shadow enable words read as themselves via the
+    # env/bool authority; unset defaults ON, garbage disables.
+    value = os.environ.get(ENABLED_ENV)
+    if value is None or not value.strip():
+        return True
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(value, {"1", "true", "yes", "on"})
 
 
 def _require_enabled() -> None:
@@ -114,8 +120,8 @@ async def unless_refused(
     if not callable(request):
         raise TypeError("request must be callable")
     global _refused
-    _refused = clean_latch_table(_refused)
     now = _monotonic()
+    _refused = clean_latch_table(_refused, now=now)
     expiry = _refused.get(judged_route)
     if expiry is not None and expiry > now:
         return refused_answer

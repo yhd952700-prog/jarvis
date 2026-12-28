@@ -235,6 +235,13 @@ def _scope_shape_ok(scope: object) -> bool:
     """
     if not isinstance(scope, Scope):
         return False
+    try:
+        return _scope_shape_judged(scope)
+    except Exception:  # noqa: BLE001 - evil property fail-closed
+        return False
+
+
+def _scope_shape_judged(scope: Scope) -> bool:
     if scope_id_or_none(scope.space) != scope.space:
         return False
     if scope_id_or_none(scope.agent) != scope.agent:
@@ -301,7 +308,10 @@ def current_state() -> ScopeState:
     node = _STATE.get()
     if node is None:
         return _EMPTY
-    state = node.state
+    try:
+        state = node.state
+    except Exception:  # noqa: BLE001 - tampered node fail-closed
+        return _EMPTY
     # scope-check: tampered state/scope reads unscoped fail-closed.
     if not isinstance(state, ScopeState):
         return _EMPTY
@@ -446,7 +456,7 @@ def bind_space_scope(
     agent_id: str = "jarvis",
     actor_id: Optional[str] = None,
     owner_id: Optional[str] = None,
-    can_administer: bool = False,
+    can_administer: bool | None = None,
     system_reason: str = "runtime activity",
 ) -> Iterator[Scope]:
     """Bind the runtime scope for one activity; refuse cross-Space rebinds.
@@ -459,7 +469,7 @@ def bind_space_scope(
     # 主人判定（owner-check 2026-12-26）：can_administer 只认真
     # bool（"false" 字符串此前 bool() 化授予管理权）；actor/owner
     # 走 owner_value 规范化，空白/保留名拒绝，不造影子主人。
-    if type(can_administer) is not bool:
+    if can_administer is not None and type(can_administer) is not bool:
         raise ValueError("can_administer must be a bool")
     from src.common.owner_value import owner_principal_or_none
     actor_canonical = (owner_principal_or_none(actor_id)
@@ -500,14 +510,24 @@ def bind_space_scope(
     actor: Actor = (Principal(actor_canonical) if actor_canonical
                     else System(system_reason))
     if space == GLOBAL_SPACE:
-        scope = Scope(space, agent, actor)
+        # scope-check-b: explicit can_administer=False / owner_id are
+        # honoured in the global bucket too (previously forced True /
+        # ignored); omitted keeps the local-admin default.
+        scope = Scope(
+            space, agent, actor,
+            owner=(Principal(owner_canonical)
+                   if owner_canonical else _UNSET_OWNER),
+            can_administer=(can_administer
+                            if can_administer is not None
+                            else _UNSET_ADMIN),
+        )
     else:
         scope = Scope(
             space,
             agent,
             actor,
             owner=Principal(owner_canonical or actor_canonical or "owner"),
-            can_administer=can_administer,
+            can_administer=bool(can_administer),
         )
     with push_state(scope=scope):
         _audit_bind(space, agent, "success", "")
@@ -526,7 +546,10 @@ def resolve_space_id(explicit: object = None) -> Optional[str]:
     gate) fail closed; there is no default/fabricated Space here.
     """
     node = _STATE.get()
-    raw_scope = node.state.scope if node is not None else None
+    try:
+        raw_scope = node.state.scope if node is not None else None
+    except Exception:  # noqa: BLE001 - tampered node: no attribution
+        return None
     if raw_scope is not None:
         # Bound (even tampered) scope wins; invalid reads None,
         # never explicit attribution to another Space.
