@@ -73,7 +73,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import secrets
 import time
 from typing import Any, Dict, List, Optional
@@ -311,7 +310,7 @@ def create_pairing_code(
         data["pairing_codes"] = [
             c for c in data["pairing_codes"]
             if isinstance(c, dict)
-            and c.get("principal") != ctx.principal
+            and subject_or_none(c.get("principal")) != ctx.principal
             and code_alive(c, now=now)
         ]
         data["pairing_codes"].append({
@@ -352,9 +351,13 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     code_hash = device_registry.hash_value(body.code.strip())
     relay_device_id = ""
     if relay_authorized(request):
-        candidate = (request.headers.get(DEVICE_HEADER) or "").strip()
-        if re.fullmatch(r"[A-Za-z0-9_-]{4,64}", candidate):
-            relay_device_id = candidate
+        # Header id judgement delegates to pairing_value:
+        # a bare regex let reserved/Windows/punctuation ids
+        # through to bind, which raised uncaught (500)
+        # instead of the judged no-bind path
+        # (pairing-check-d).
+        relay_device_id = device_id_or_none(
+            request.headers.get(DEVICE_HEADER)) or ""
     outcome: Dict[str, Any] = {}
 
     def _claim(data):
@@ -367,8 +370,13 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
                  code_hash.encode("utf-8"))),
             None,
         )
-        if entry is not None and subject_or_none(
-                entry.get("principal")) is None:
+        # Judged principal spelling is the device owner: a
+        # fullwidth stored principal must not become a
+        # second identity beside the canonical one
+        # (pairing-check-d).
+        entry_principal = subject_or_none(
+            entry.get("principal")) if entry is not None else None
+        if entry is not None and entry_principal is None:
             entry = None
         if entry is None:
             # 猜错也计入所有未过期码的尝试数，达上限整批作废（防枚举）。
@@ -398,7 +406,7 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
             device, error = device_registry.bind_pairing_claim(
                 data,
                 relay_device_id=relay_device_id,
-                principal=entry["principal"],
+                principal=entry_principal,
                 name=name,
                 secret_hash=secret_hash,
                 device_principal_value=device_principal(),
@@ -407,13 +415,13 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
             if error:
                 # 已撤销/主体不一致：不烧码、不建第二条记录。
                 outcome["error"] = error
-                outcome["principal"] = entry["principal"]
+                outcome["principal"] = entry_principal
                 return
         else:
             device = {
                 "device_id": "dev-" + secrets.token_hex(8),
                 "name": name,
-                "principal": entry["principal"],
+                "principal": entry_principal,
                 "source": "pairing-code",
                 "relay_device_id": None,
                 "secret_hash": secret_hash,
@@ -537,7 +545,7 @@ def list_devices(
     visible = [
         d for d in data["devices"]
         if isinstance(d, dict) and device_id_or_none(d.get("device_id"))
-        and (owner or d.get("principal") == ctx.principal)
+        and (owner or subject_or_none(d.get("principal")) == ctx.principal)
     ]
     visible.sort(key=lambda d: epoch_or_none(d.get("created_at")) or 0)
     devices = []
@@ -617,11 +625,11 @@ def revoke_device(
     )
     legacy_entry = None
     if target is not None:
-        target_principal = str(target.get("principal") or "")
+        target_principal = subject_or_none(target.get("principal")) or ""
     else:
         legacy_entry = next(
             (e for e in device_registry.relay_store_devices()
-             if e["relay_device_id"] == device_id),
+             if e["relay_device_id"] == device_id_or_none(device_id)),
             None,
         )
         target_principal = device_principal()
@@ -652,7 +660,7 @@ def revoke_device(
         if device is None:
             relay_entry = next(
                 (e for e in device_registry.relay_store_devices()
-                 if e["relay_device_id"] == device_id),
+                 if e["relay_device_id"] == device_id_or_none(device_id)),
                 None,
             )
             if relay_entry is None:
@@ -728,7 +736,7 @@ def _binding_target_device(device_id: str, ctx: AccountContext):
     )
     if target is None or (
         not _is_owner(ctx)
-        and str(target.get("principal") or "") != ctx.principal
+        and subject_or_none(target.get("principal")) != ctx.principal
     ):
         raise HTTPException(404, detail={
             "code": "device_not_found", "message": "找不到这台设备。"})

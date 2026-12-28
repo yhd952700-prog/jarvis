@@ -66,3 +66,42 @@ sync_status 存量行。探针先实证，守卫先红 7 后绿。
    回吐。现标签/主体判定清洗；对端地址容器不再 str()。
 
 残留：存量坏行读面清洗不回写（删数据待 Hughes 批）。
+
+## 续批 d（2026-12-28）
+首批/b 已判定不重做；查填充身份、远未来码、evil 容器、
+peer 地址/名字/令牌、公开行第二判定、sync 影子名。探针
+先实证，守卫先红 5 后绿。判定仍归 `pairing_value` 唯一
+权威，地址委托 url_parse、弱令牌委托 token、连接状态
+委托 device_value，不另立副本。
+
+1. **填充身份绕 tombstone 复活**：存量 `relay_device_id`
+   带空格时判定为有效行却永不匹配裸 id，register/bind
+   在已撤销行旁新建活行。现注册表按判定后身份匹配
+   （find/register/bind/revoke 同口径）；全角存量主体
+   认回本人不误报 mismatch；claim 的 relay 头委托
+   `device_id_or_none`（保留/Windows/纯标点头此前裸
+   正则放行后 bind 未捕获抛错 500）；claim 主体用判定
+   后拼写落盘，列表/撤销/绑定主体判定后比较。
+2. **远未来配对码永久 + evil 崩 claim**：`expires_at`
+   1e308/年 5138 照活，evil dict/`__bool__` 崩判定，
+   attempts 4.9 截断放行。现过期封顶 7 天地平线
+   （签发 TTL 300 秒）、exact dict、used_at 安全判定、
+   attempts 只认整数形。
+3. **peer 地址/名字/令牌垃圾照收**：`javascript:`/
+   `file:`/无 scheme/影子字形/split-secret 地址，PUA/
+   split-secret/行首组合标记名字，一字/弱词/重复令牌
+   照登记。现地址只认 http/https 无 userinfo/fragment
+   （url_parse 权威）、名字走展示判定、令牌至少 16 字
+   且弱/占位判定（token 权威）；既有守卫弱令牌样本
+   配套改强令牌。
+4. **公开行第二判定**：connection_state 标签形判定让
+   PUA 状态骑行，绑定 alice/ALICE/全角三份并存，
+   行首组合标记名字骑行。现状态委托
+   `device_value.connection_state_or_unknown`、绑定按
+   影子折叠去重、展示文本拒行首组合标记。
+5. **sync 对端影子名双份**：存量全角名与裸名并存，
+   get/update 命中旧行。现 add/get/update 按判定后
+   名字匹配，一对端一行。
+
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须
+备份+清单+CI 绿轮）；弱存量 peer 令牌读空须重新登记。

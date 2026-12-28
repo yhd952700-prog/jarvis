@@ -119,9 +119,9 @@ def test_sync_peer_shapes(monkeypatch):
         ss.add_peer(["evil"], "http://x", "tok")
     with pytest.raises(ValueError):
         ss.add_peer("p", ["http://x"], "tok")
-    ss.add_peer("p1", "http://x/", "  tok-1  ")
+    ss.add_peer("p1", "http://x/", "  kX9$mQ2!vR7#zL4&wP8  ")
     assert mem["s"]["peers"][0]["base_url"] == "http://x"
-    assert ss.peer_token(mem["s"]["peers"][0]) == "tok-1"
+    assert ss.peer_token(mem["s"]["peers"][0]) == "kX9$mQ2!vR7#zL4&wP8"
     mem["s"]["peers"] = ["garbage", {"name": "p1"}]
     assert ss.get_peer("p1") == {"name": "p1"}
     ss.update_peer("p1", token="plain-secret", watermark=["x"],

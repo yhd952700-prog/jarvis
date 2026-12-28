@@ -193,12 +193,25 @@ def _device_rows(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             if type(d) is dict and device_id_or_none(d.get("device_id"))]
 
 
+def _row_matches_id(row: Dict[str, Any], judged: str) -> bool:
+    """Stored row identity matches on the judged spelling.
+
+    A padded stored id (``" relay-1 "``) judged as a valid
+    row yet never matched the bare id, so register/bind
+    created a live second row beside a revoked tombstone
+    (pairing-check-d).
+    """
+    return device_id_or_none(row.get("relay_device_id")) == judged \
+        or device_id_or_none(row.get("device_id")) == judged
+
+
 def find_device(data: Dict[str, Any], device_id: str) -> Optional[Dict[str, Any]]:
     judged = device_id_or_none(device_id)
     if judged is None:
         return None
     return next(
-        (d for d in _device_rows(data) if d.get("device_id") == judged), None
+        (d for d in _device_rows(data)
+         if device_id_or_none(d.get("device_id")) == judged), None
     )
 
 
@@ -207,12 +220,7 @@ def find_by_relay_id(data: Dict[str, Any], relay_device_id: str) -> Optional[Dic
     if judged is None:
         return None
     return next(
-        (
-            d
-            for d in _device_rows(data)
-            if d.get("relay_device_id") == judged
-            or d.get("device_id") == judged
-        ),
+        (d for d in _device_rows(data) if _row_matches_id(d, judged)),
         None,
     )
 
@@ -242,8 +250,7 @@ def register_relay_device(
         data["devices"] = []
     matches = [
         d for d in _device_rows(data)
-        if d.get("relay_device_id") == relay_device_id
-        or d.get("device_id") == relay_device_id
+        if _row_matches_id(d, relay_device_id)
     ]
     # A duplicate revoked tombstone anywhere wins: register /
     # token issue must never revive via the first live row.
@@ -329,15 +336,18 @@ def bind_pairing_claim(
     secret_hash = secret_hash_or_raise(secret_hash)
     matches = [
         d for d in _device_rows(data)
-        if d.get("relay_device_id") == relay_device_id
-        or d.get("device_id") == relay_device_id
+        if _row_matches_id(d, relay_device_id)
     ]
     if any(d.get("revoked_at") for d in matches):
         return None, "device_revoked"
-    if any(d.get("principal") != principal for d in matches):
+    # Judged principal spelling: a fullwidth stored principal
+    # is the same person, not a mismatch (pairing-check-d).
+    if any(subject_or_none(d.get("principal")) != principal
+           for d in matches):
         return None, "pairing_principal_mismatch"
     if not matches:
-        if device_principal_value and device_principal_value != principal:
+        if device_principal_value and subject_or_none(
+                device_principal_value) != principal:
             return None, "pairing_principal_mismatch"
         device = {
             "device_id": "dev-" + secrets.token_hex(8),

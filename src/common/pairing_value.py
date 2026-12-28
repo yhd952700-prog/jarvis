@@ -67,6 +67,10 @@ def epoch_or_none(value: Any) -> Optional[float]:
 
 
 MAX_PAIR_CODE_ATTEMPTS = 5
+# Minted codes live 300s; a stored expiry far beyond any
+# mint horizon is a permanent code wearing an expiry field
+# (pairing-check-d), never a live one-time code.
+MAX_PAIR_CODE_HORIZON_SECONDS = 7 * 86400
 
 
 def code_alive(entry: Any, *, now: float,
@@ -77,14 +81,27 @@ def code_alive(entry: Any, *, now: float,
     any truthy ``used_at`` (incl. the string ``"false"``)
     means burned; attempts at/over the cap (or garbage,
     which reads exhausted) is dead even for the right code.
+    Exact dict only: an evil mapping/``__bool__`` hook must
+    not crash the claim path (pairing-check-d).
     """
-    if not isinstance(entry, dict) or entry.get("used_at"):
+    if type(entry) is not dict:
         return False
-    if attempts_or_max(entry.get("attempts", 0),
-                       max_attempts) >= max_attempts:
+    used = dict.get(entry, "used_at")
+    if used is not None and not (
+            type(used) in (bool, int, float, str) and not used):
         return False
-    expires = epoch_or_none(entry.get("expires_at"))
-    return expires is not None and expires > now
+    attempts = dict.get(entry, "attempts", 0)
+    if type(attempts) is bool or type(attempts) not in (int, float) \
+            or (type(attempts) is float
+                and not attempts.is_integer()):
+        return False
+    if attempts_or_max(attempts, max_attempts) >= max_attempts:
+        return False
+    moment = epoch_or_none(now)
+    expires = epoch_or_none(dict.get(entry, "expires_at"))
+    return moment is not None and expires is not None \
+        and moment < expires \
+        <= moment + MAX_PAIR_CODE_HORIZON_SECONDS
 
 
 def revoked_flag(value: Any) -> bool:
@@ -112,6 +129,11 @@ def _display_text(value: Any, cap: int) -> Optional[str]:
             or "\u20d0" <= ch <= "\u20f0"
             or "\ufe20" <= ch <= "\ufe2f" for ch in text):
         return None
+    # A leading combining mark has no base glyph: the label
+    # renders as a shadow spelling of the bare name
+    # (pairing-check-d).
+    if unicodedata.category(text[0]).startswith("M"):
+        return None
     return text
 
 
@@ -125,14 +147,22 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
     bindings = []
     raw_bindings = row.get("employee_bindings")
     if type(raw_bindings) is list:
+        seen_agents = set()
         for b in raw_bindings[:256]:
             if type(b) is not dict:
                 continue
-            from .principal_names import principal_or_none
+            from .principal_names import (
+                principal_or_none, shadow_fold_text)
 
-            agent_id = principal_or_none(b.get("agent_id"))
-            if not agent_id:
+            agent_id = principal_or_none(dict.get(b, "agent_id"))
+            # Case/fullwidth spellings are one bound agent,
+            # not three bindings (pairing-check-d; same
+            # dedupe as device_value.judged_bindings).
+            key = shadow_fold_text(agent_id).strip() \
+                if agent_id else ""
+            if not agent_id or key in seen_agents:
                 continue
+            seen_agents.add(key)
             bindings.append({
                 "agent_id": agent_id,
                 "space_id": principal_or_none(
@@ -140,7 +170,13 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
                 "bound_at": epoch_or_none(b.get("bound_at")),
             })
     source = _display_text(row.get("source"), 64)
-    state = optional_label_or_none(row.get("connection_state"), 32)
+    # Connection state judgement is device_value's sole
+    # authority (exact known label); a label-shaped second
+    # judgement here let PUA/split-secret states ride the
+    # public row (pairing-check-d).
+    from .device_value import connection_state_or_unknown
+
+    state = connection_state_or_unknown(row.get("connection_state"))
     reason = _display_text(row.get("disconnect_reason"), 128)
     return {
         "device_id": device_id_or_none(row.get("device_id")) or "",
@@ -155,30 +191,72 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
         "revoked": revoked_flag(row.get("revoked_at")),
         "revoked_at": epoch_or_none(row.get("revoked_at")),
         "employee_bindings": bindings,
-        "connection_state": state or "unknown",
+        "connection_state": state,
         "disconnect_reason": reason,
     }
 
 
 def peer_name_or_raise(value: Any) -> str:
-    name = optional_label_or_none(value, MAX_PEER_NAME_CHARS)
+    # Peer name is an identity key (get/update/add replace):
+    # shadow glyphs / split secrets / leading combining
+    # marks are a second peer beside the judged name
+    # (pairing-check-d).
+    name = _display_text(value, MAX_PEER_NAME_CHARS)
     if name is None:
         raise ValueError("peer name must be a bounded label")
     return name
 
 
 def peer_url_or_raise(value: Any) -> str:
-    url = optional_label_or_none(value, MAX_PEER_URL_CHARS)
+    """Peer base_url: http/https authority only.
+
+    ``javascript:``/``file:``/scheme-relative/shadow-glyph
+    addresses rode registration and only failed (or worse,
+    were displayed) at sync time; scheme/host judgement
+    delegates to the url_parse authority, same rule as
+    sync service validation (pairing-check-d).
+    """
+    url = _display_text(value, MAX_PEER_URL_CHARS)
     if url is None or any(ch.isspace() for ch in url):
+        raise ValueError("peer base_url must be a bounded label")
+    from .url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(
+            url, allowed_schemes=("http", "https"))
+    except UrlParseError:
+        raise ValueError(
+            "peer base_url must be a bounded label") from None
+    if parsed.has_userinfo or parsed.has_fragment:
         raise ValueError("peer base_url must be a bounded label")
     return url.rstrip("/")
 
 
+MIN_PEER_TOKEN_CHARS = 16
+
+
 def peer_token_or_raise(value: Any) -> str:
-    if not isinstance(value, str):
+    """Peer pairing token: strong credential shape only.
+
+    Minted pairing tokens are long random text; a one-char
+    or weak-word token registered beside them is a guessable
+    sync credential (pairing-check-d).  Weak/placeholder
+    judgement delegates to the token authority.
+    """
+    if type(value) is not str:
         raise ValueError("peer token must be a bounded label")
     token = value.strip()
-    if (not token or len(token) > MAX_PEER_TOKEN_CHARS
-            or any(ch.isspace() for ch in token)):
+    import unicodedata
+
+    if (not MIN_PEER_TOKEN_CHARS <= len(token)
+            <= MAX_PEER_TOKEN_CHARS
+            or any(ch.isspace()
+                   or unicodedata.category(ch)
+                   in ("Cc", "Cf", "Cs", "Me", "Co", "Cn")
+                   for ch in token)):
+        raise ValueError("peer token must be a bounded label")
+    from .token_value import _placeholder_secret
+
+    if _placeholder_secret(token):
         raise ValueError("peer token must be a bounded label")
     return token

@@ -237,13 +237,27 @@ def set_enabled(enabled: bool) -> Dict[str, Any]:
     save_state(state)
     return state
 
+def _judged_peer_name(value: Any) -> Optional[str]:
+    try:
+        return peer_name_or_raise(value)
+    except ValueError:
+        return None
+
+
+def _peer_name_matches(peer: Dict[str, Any], judged: str) -> bool:
+    # Stored shadow spelling (fullwidth) is the same peer:
+    # raw equality left two rows and get/update hit the
+    # stale one (pairing-check-d).
+    return _judged_peer_name(peer.get("name")) == judged
+
 
 def add_peer(name: str, base_url: str, token: str) -> Dict[str, Any]:
     judged_name = peer_name_or_raise(name)
     judged_url = peer_url_or_raise(base_url)
     judged_token = peer_token_or_raise(token)
     state = load_state()
-    peers = [p for p in _peer_rows(state) if p.get("name") != judged_name]
+    peers = [p for p in _peer_rows(state)
+             if not _peer_name_matches(p, judged_name)]
     peers.append(
         {
             "name": judged_name,
@@ -263,7 +277,7 @@ def get_peer(name: str) -> Optional[Dict[str, Any]]:
     if judged is None:
         return None
     for peer in _peer_rows(load_state()):
-        if peer.get("name") == judged:
+        if _peer_name_matches(peer, judged):
             return peer
     return None
 
@@ -289,7 +303,7 @@ def update_peer(name: str, **fields: Any) -> None:
             updates[key] = value
     state = load_state()
     for peer in _peer_rows(state):
-        if peer.get("name") == judged:
+        if _peer_name_matches(peer, judged):
             peer.update(updates)
     save_state(state)
 

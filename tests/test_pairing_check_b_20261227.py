@@ -57,7 +57,7 @@ def test_claim_and_verify_model_shapes():
 
 
 def test_peer_token_plain_garbage_fail_closed():
-    assert ss.peer_token({"token": "tok-123"}) == "tok-123"
+    assert ss.peer_token({"token": "kX9$mQ2!vR7#zL4&wP8"}) == "kX9$mQ2!vR7#zL4&wP8"
     for bad in ("  tok en  ", "x" * 5000, ["tok"], 123, ""):
         assert ss.peer_token({"token": bad}) == "", bad
     with pytest.raises(ValueError):
