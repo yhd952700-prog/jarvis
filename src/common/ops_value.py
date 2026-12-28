@@ -34,6 +34,12 @@ MAX_HOST_CHARS = 253
 MAX_JSON_PATH_CHARS = 512
 MAX_BODY_CONTAINS_CHARS = 4096
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_HOST_RE = re.compile(
+    r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+    r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+MAX_BODY_CHARS = 256 * 1024
+MAX_BODY_DEPTH = 32
+MAX_BODY_NODES = 10000
 
 
 def exact_text(value: Any, max_chars: int) -> Optional[str]:
@@ -126,9 +132,76 @@ def judged_allowlist(value: Any) -> frozenset:
     out = set()
     for item in items:
         text = exact_text(item, MAX_HOST_CHARS)
-        if text is not None and text.strip():
-            out.add(text.strip().lower())
+        if text is None:
+            continue
+        # debug-check: only bare hostnames can ever match the
+        # parsed URL host; scheme/port/userinfo/wildcard entries
+        # silently never matched (operator believed them allowed).
+        host = text.strip().lower().rstrip(".")
+        if host and _HOST_RE.match(host):
+            out.add(host)
     return frozenset(out)
+
+
+def _body_shape_ok(value, depth, budget) -> bool:
+    """Exact JSON shape, bounded; secret keys preserved (caller
+    payload), cycles/deep/huge/NaN/evil types rejected."""
+    budget[0] -= 1
+    if budget[0] < 0 or depth > MAX_BODY_DEPTH:
+        return False
+    if value is None or type(value) is bool:
+        return True
+    if type(value) is int:
+        return abs(value) <= 10 ** 18
+    if type(value) is float:
+        return math.isfinite(value)
+    if type(value) is str:
+        budget[1] -= len(value)
+        return budget[1] >= 0
+    if type(value) is list:
+        return all(_body_shape_ok(v, depth + 1, budget)
+                   for v in value)
+    if type(value) is dict:
+        for key, item in value.items():
+            if exact_text(key, 256) is None:
+                return False
+            budget[1] -= len(key)
+            if budget[1] < 0 or not _body_shape_ok(
+                    item, depth + 1, budget):
+                return False
+        return True
+    return False
+
+
+def judged_request_body_or_none(json_body, data):
+    """(json, data) judged pair or None. Both set is ambiguous
+    (httpx sends both); garbage/deep/huge never reaches transport."""
+    if json_body is not None and data is not None:
+        return None
+    if json_body is not None:
+        if not _body_shape_ok(
+                json_body, 0, [MAX_BODY_NODES, MAX_BODY_CHARS]):
+            return None
+        return (json_body, None)
+    if data is None:
+        return (None, None)
+    if type(data) in (str, bytes):
+        return (None, data) if len(data) <= MAX_BODY_CHARS else None
+    if type(data) is dict and len(data) <= 100:
+        for key, item in data.items():
+            if exact_text(key, 256) is None:
+                return None
+            items = item if type(item) in (list, tuple) else [item]
+            if len(items) > 100 or any(
+                    type(v) not in (str, int, float, bool)
+                    or (type(v) is str
+                        and exact_text(v, 4096) is None)
+                    or (type(v) is float
+                        and not math.isfinite(v))
+                    for v in items):
+                return None
+        return (None, data)
+    return None
 
 
 def judged_timeout_or_none(value: Any) -> Optional[float]:

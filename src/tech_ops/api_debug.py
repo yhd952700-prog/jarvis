@@ -48,6 +48,7 @@ from src.common.ops_value import (
     exact_text, judged_allowlist, judged_count, judged_expect_or_none,
     judged_finite, judged_flag, judged_headers_or_none, judged_index,
     judged_method_or_none, judged_params_or_none,
+    judged_request_body_or_none,
     judged_space_or_none, judged_timeout_or_none, judged_url_or_none)
 
 # 公开名保留给既有调用方/测试；判定上限的唯一
@@ -223,16 +224,25 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         raise ApiDebugError("判定结果无效")
     headers = judged_headers_or_none(spec.get("headers"))
     params = judged_params_or_none(spec.get("params"))
-    if headers is None or (spec.get("params") is not None
-                           and params is None):
+    # debug-check: request body shapes judged (deep/huge/NaN/
+    # both json+data reached transport unjudged).
+    body_pair = judged_request_body_or_none(
+        spec.get("json"), spec.get("data"))
+    if headers is None or body_pair is None or (
+            spec.get("params") is not None and params is None):
         raise ApiDebugError("请求参数无效")
 
     resp = http_request(
         method, url, headers=headers or None,
-        params=params, json=spec.get("json"),
-        data=spec.get("data"), timeout=timeout, transport=transport,
+        params=params, json=body_pair[0],
+        data=body_pair[1], timeout=timeout, transport=transport,
         follow_redirects=False, trust_env=False,
     )
+    # debug-check: garbage transport response neutral, no crash.
+    if resp is None or type(getattr(resp, "status_code", None)) \
+            is not int or not hasattr(resp, "headers") \
+            or type(getattr(resp, "content", None)) is not bytes:
+        raise ApiDebugError("响应无效")
     # --- 探针：响应头类别事实；截断/保留判定归 TS ---
     header_items = list(resp.headers.items())
     result = judge("result_gate", envelope, {
@@ -253,10 +263,15 @@ def execute(space_id: str, spec: Dict[str, Any], *,
             or len(set(keep)) != len(keep):
         raise ApiDebugError("判定结果无效")
     body = resp.content[:body_take]
-    try:
-        json_body = resp.json()
-    except ValueError:
-        json_body = None
+    # debug-check: truncated body must not leak the full parsed
+    # json (secret keys / unbounded blob rode verbatim); kept
+    # json is cleaned like assertion actuals.
+    json_body = None
+    if not result["body_truncated"]:
+        try:
+            json_body = judged_jsonable(resp.json())
+        except Exception:
+            json_body = None
 
     # --- 探针：断言相等/遍历/包含事实（旧序求值） ---
     expect = judged_expect

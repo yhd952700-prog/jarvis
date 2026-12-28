@@ -229,11 +229,19 @@ def judged_log_lines(value: Any) -> Optional[list]:
         return []
     if isinstance(value, (str, bytes, dict)):
         return None
+    # debug-check: bounded materialisation (an unbounded
+    # iterable/list was fully copied before the TS take cap);
+    # overlong lines truncate to the parse cap.
+    items = []
     try:
-        items = list(value)
+        for item in value:
+            if len(items) > 5000:
+                break
+            items.append(item[:20000]
+                         if type(item) is str else None)
     except TypeError:
         return None
-    return [item if isinstance(item, str) else None for item in items]
+    return items
 
 
 def judged_ts_or_none(value: Any) -> Any:

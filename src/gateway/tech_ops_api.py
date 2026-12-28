@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StrictInt
 
 from ..company_space import SPACE_WRITE_ROLES
 from ..tech_ops import api_debug, db_guard, log_analysis
@@ -28,26 +30,30 @@ from .space_guard import require_space_context
 router = APIRouter(prefix="/v1/tech-ops", tags=["tech-ops"])
 
 
+# debug-check: bounded request shapes (unbounded space/lines/
+# url/headers/db/sql and bool max_rows reached the modules).
 class LogAnalyzeIn(BaseModel):
-    space_id: str
-    lines: List[str] = Field(default_factory=list)
+    space_id: str = Field(max_length=256)
+    lines: List[Annotated[str, Field(max_length=20000)]] = Field(
+        default_factory=list, max_length=5000)
 
 
 class ApiDebugIn(BaseModel):
-    space_id: str
-    method: str = "GET"
-    url: str
-    headers: Dict[str, str] = Field(default_factory=dict)
+    space_id: str = Field(max_length=256)
+    method: str = Field(default="GET", max_length=16)
+    url: str = Field(max_length=8192)
+    headers: Dict[str, str] = Field(
+        default_factory=dict, max_length=100)
     params: Optional[Dict[str, Any]] = None
     json_body: Optional[Any] = None
     expect: Optional[Dict[str, Any]] = None
 
 
 class DbQueryIn(BaseModel):
-    space_id: str
-    db: str
-    sql: str
-    max_rows: int = db_guard.DEFAULT_MAX_ROWS
+    space_id: str = Field(max_length=256)
+    db: str = Field(max_length=256)
+    sql: str = Field(max_length=20000)
+    max_rows: StrictInt = db_guard.DEFAULT_MAX_ROWS
 
 
 def _db_base() -> Path:
