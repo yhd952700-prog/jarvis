@@ -12,6 +12,8 @@ from __future__ import annotations
 from .enum_value import enum_raw_or_none
 
 import math
+import time
+import unicodedata
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
@@ -38,15 +40,70 @@ _SENSITIVE_KEYS = frozenset({
 })
 
 
+def _exact_text(value: Any, limit: int = 4096) -> Optional[str]:
+    if type(value) is not str or len(value) > limit:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def _shadow_text(text: str) -> bool:
+    if text and unicodedata.category(text[0]).startswith("M"):
+        return True
+    for ch in text:
+        if ch in ("\u200c", "\u200d", "\n", "\t"):
+            continue
+        if unicodedata.category(ch) in (
+                "Co", "Cn", "Cf", "Cc", "Cs", "Zl", "Zp"):
+            return True
+        if 0xFDD0 <= ord(ch) <= 0xFDEF or (ord(ch) & 0xFFFE) == 0xFFFE:
+            return True
+    return False
+
+
+def _secret_text(text: str) -> bool:
+    from src.common.audit_value import _split_secret
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text) or _split_secret(text):
+        return True
+    compact = "".join(
+        ch for ch in text
+        if ch not in "./|:_@#+=~ \t"
+        and not unicodedata.category(ch).startswith("M"))
+    return secret_shaped_text(compact)
+
+
+def _clean_text(value: Any, limit: int = 4096) -> Optional[str]:
+    text = _exact_text(value, limit)
+    if text is None or _shadow_text(text) or _secret_text(text):
+        return None
+    return text
+
+
 def judged_backup_id(value: Any) -> Optional[str]:
-    text = judged_required_text(value)
+    # backup-check-f: namespace/reserved/Windows/ADS/encoded/
+    # shadow spellings were a second backup identity beside
+    # the bare id; component judgement delegates path_value,
+    # reserved/namespace delegates principal_names.
+    from src.common.path_value import component_or_none
+    from src.common.principal_names import reserved_principal_identity
+    text = _exact_text(value, 1024)
     if text is None:
         return None
     text = text.strip()
-    # backup_id 进 sidecar 文件名：路径分隔/穿越一律拒绝
-    if not text or "/" in text or "\\" in text or text in (".", ".."):
+    if not text or "%" in text and any(
+            c in "0123456789abcdefABCDEF"
+            for c in text.split("%", 1)[1][:2]):
         return None
-    return text
+    if _shadow_text(text):
+        return None
+    judged = component_or_none(text)
+    if judged is None or reserved_principal_identity(judged):
+        return None
+    return judged
 
 
 def judged_optional_id(value: Any) -> Any:
@@ -58,26 +115,33 @@ def judged_optional_id(value: Any) -> Any:
 
 
 def judged_timestamp(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # Exact types: evil int/float hooks and giant ints crashed
+    # float(); far-future read fresh forever (retention/DR
+    # never stale), -0.0 kept non-canonical.  Duration callers
+    # share this: 7-day horizon still covers real durations.
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 0 <= value <= _TIMESTAMP_CAP:
         return None
     out = float(value)
-    if not math.isfinite(out) or out < 0 or out > _TIMESTAMP_CAP:
+    if not math.isfinite(out) or out < 0 \
+            or out > time.time() + 7 * 86400:
         return None
-    return out
+    return out + 0.0
 
 
 def judged_size(value: Any) -> Optional[int]:
     """字节/文件计数：非 bool 整数 0..2^63-1（大备份不封 1e9）。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 2**63 - 1 else None
 
 
 def judged_checksum(value: Any) -> Optional[str]:
     """空串=未校验；无空白短文本原样（算法不限）；容器/长垃圾 None。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
-    text = judged_text(value)
+    text = _clean_text(value, 256)
     if text is None:
         return None
     text = text.strip()
@@ -87,11 +151,13 @@ def judged_checksum(value: Any) -> Optional[str]:
 
 
 def judged_bool(value: Any) -> Optional[bool]:
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def judged_text_or_empty(value: Any) -> str:
-    text = judged_text(value)
+    if value is None:
+        return ""
+    text = _clean_text(value, 8192)
     return text if text is not None else ""
 
 
@@ -134,20 +200,27 @@ def judged_sources(value: Any, enum_cls: type) -> Optional[list]:
 
 def judged_exclude_names(value: Any) -> Optional[frozenset]:
     """单个名字按单名读（绝不逐字拆）；表须全为顶层名。"""
-    if isinstance(value, str):
+    if type(value) is str:
         items: Any = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)
     else:
         return None
+    if len(items) > 256:
+        return None
     out = set()
+    seen = set()
     for item in items:
-        text = judged_required_text(item)
-        if text is None:
+        # Same identity judgement as backup_id: CON/agent:/secret
+        # exclude names never matched a real directory, and
+        # alice/ALICE/fullwidth were three excludes for one dir.
+        name = judged_backup_id(item)
+        if name is None:
             return None
-        name = text.strip()
-        if not name or "/" in name or "\\" in name or name in (".", ".."):
-            return None
+        folded = name.casefold()
+        if folded in seen:
+            continue
+        seen.add(folded)
         out.add(name)
     return frozenset(out)
 
@@ -155,38 +228,61 @@ def judged_exclude_names(value: Any) -> Optional[frozenset]:
 def _clean_value(value: Any, depth: int = 0) -> Any:
     if depth > 6:
         return None
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, str):
-        return value
-    if isinstance(value, (list, tuple)):
+    if type(value) is int:
+        return value if abs(value) <= 2**63 - 1 else None
+    if type(value) is float:
+        return value + 0.0 if math.isfinite(value) else None
+    if type(value) is str:
+        return _clean_text(value, 4096)
+    if type(value) in (list, tuple):
+        if len(value) > 256:
+            return None
         return [_clean_value(v, depth + 1) for v in value]
-    if isinstance(value, dict):
+    if type(value) is dict:
         return clean_backup_metadata(value, _depth=depth + 1)
     return None
 
 
 def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
     """metadata 清洗：非 dict 读 {}；敏感键递归剥离；非 JSON 值丢弃；
-    encryption_format 只认已知格式文本，其余丢弃不骑行。"""
-    if not isinstance(value, dict):
+    encryption_format 只认已知格式文本，其余丢弃不骑行。
+
+    backup-check-f: camel/glued/shadow sensitive keys
+    (apiKey/accessToken/pwd/fullwidth) and secret/split-secret/
+    shadow values rode verbatim; shadow duplicate keys coexisted;
+    unbounded keys/values.  Sensitive judgement delegates
+    auth_value, first shadow spelling wins, caps fail-closed.
+    """
+    from src.common.auth_value import _sensitive_key
+    if type(value) is not dict:
         return {}
     out: dict = {}
-    for key, item in value.items():
-        if not isinstance(key, str) or key.strip().lower() in _SENSITIVE_KEYS:
+    seen: set = set()
+    for key, item in list(value.items())[:256]:
+        if type(key) is not str or len(key) > 256 \
+                or _shadow_text(key) or _secret_text(key):
             continue
-        if key == "encryption_format":
-            text = judged_text(item)
-            if text is not None and text.strip() in _ENCRYPTION_FORMATS:
-                out[key] = text.strip()
+        canonical = unicodedata.normalize("NFKC", key).strip()
+        folded = canonical.casefold()
+        if not canonical or folded in seen:
+            continue
+        if canonical.strip().lower() in _SENSITIVE_KEYS \
+                or _sensitive_key(canonical):
+            continue
+        seen.add(folded)
+        if folded == "encryption_format":
+            text = _clean_text(item, 64)
+            if text is not None:
+                fmt = unicodedata.normalize(
+                    "NFKC", text).strip().lower()
+                if fmt in _ENCRYPTION_FORMATS:
+                    out["encryption_format"] = fmt
             continue
         cleaned = _clean_value(item, _depth)
         if cleaned is not None or item is None:
-            out[key] = cleaned
+            out[canonical] = cleaned
     return out
 
 
@@ -194,8 +290,9 @@ def _clean_path_text(value: Any) -> Optional[str]:
     """真文本路径：容器/bytes/空/控制/代理字符一律 None，不 repr。"""
     if isinstance(value, Path):
         value = str(value)
-    text = judged_required_text(value)
-    if text is None or "\x00" in text:
+    text = _exact_text(value, 4096)
+    if text is None or not text.strip() or "\x00" in text \
+            or _shadow_text(text):
         return None
     try:
         text.encode("utf-8")
@@ -213,9 +310,9 @@ def judged_backup_path(value: Any) -> Optional[Path]:
 def judged_backup_sources(value: Any) -> Optional[list]:
     """restic 来源：裸串/Path 是一个来源（绝不逐字拆）；表须全为
     真路径且非空，去重保序。"""
-    if isinstance(value, (str, Path)):
+    if type(value) is str or isinstance(value, Path):
         items: Any = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple) and len(value) <= 256:
         items = list(value)
     else:
         return None
@@ -232,9 +329,10 @@ def judged_backup_sources(value: Any) -> Optional[list]:
 def judged_backup_manifest(value: Any) -> Optional[dict]:
     """恢复对账清单：非空 dict，键为相对路径（绝不绝对/穿越/盘符），
     值为真 sha256 十六进制（归一小写）。空清单对账必假过，拒绝。"""
-    if not isinstance(value, dict) or not value:
+    if type(value) is not dict or not value or len(value) > 10000:
         return None
     out: dict = {}
+    seen: set = set()
     for rel, digest in value.items():
         text = _clean_path_text(rel)
         if text is None:
@@ -244,7 +342,12 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
         if (normalized.startswith("/") or ":" in parts[0]
                 or any(part in ("", ".", "..") for part in parts)):
             return None
-        hashed = judged_required_text(digest)
+        folded = unicodedata.normalize(
+            "NFKC", normalized).casefold()
+        if folded in seen or _shadow_text(normalized):
+            return None
+        seen.add(folded)
+        hashed = _exact_text(digest, 128)
         if (hashed is None or len(hashed) != 64
                 or any(c not in "0123456789abcdefABCDEF"
                        for c in hashed)):
@@ -255,7 +358,9 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
 
 def judged_passphrase(value: Any) -> Optional[str]:
     """口令只认真 str（容器绝不 repr 成口令）；沿既有 strip 口径。"""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 8192:
+        return None
+    if _shadow_text(value):
         return None
     text = value.strip()
     try:
@@ -271,10 +376,11 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     非 dict payload 恢复时读成 {} 是假成功；object()/NaN 经
     default=str 骑行成 repr 文本是静默损坏，一律拒绝。
     """
-    if not isinstance(value, dict) or _depth > 100:
+    if type(value) is not dict or _depth > 100 or len(value) > 10000:
         return None
     for key, item in value.items():
-        if not isinstance(key, str) or not _is_json_value(item, _depth + 1):
+        if type(key) is not str or len(key) > 4096 \
+                or not _is_json_value(item, _depth + 1):
             return None
     return value
 
@@ -282,20 +388,21 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
 def _is_json_value(value: Any, depth: int) -> bool:
     if depth > 100:
         return False
-    if value is None or isinstance(value, (bool, str)):
-        if isinstance(value, str):
+    if value is None or type(value) in (bool, str):
+        if type(value) is str:
             try:
                 value.encode("utf-8")
             except UnicodeEncodeError:
                 return False
         return True
-    if isinstance(value, int):
-        return True
-    if isinstance(value, float):
+    if type(value) is int:
+        return abs(value) <= 2**63 - 1
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, (list, tuple)):
-        return all(_is_json_value(item, depth + 1) for item in value)
-    if isinstance(value, dict):
+    if type(value) in (list, tuple):
+        return len(value) <= 10000 and all(
+            _is_json_value(item, depth + 1) for item in value)
+    if type(value) is dict:
         return judged_json_object(value, depth) is not None
     return False
 
@@ -303,7 +410,7 @@ def _is_json_value(value: Any, depth: int) -> bool:
 def judged_kdf_iterations(value: Any) -> Optional[int]:
     """KDF 迭代只认真 int（bool/float/字符串不截断冒充），
     100k..1M 有界防篡改降强与 DoS。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 100_000 <= value <= 1_000_000 else None
 
