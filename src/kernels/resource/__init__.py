@@ -50,10 +50,13 @@ def default_system_cost_quota() -> float:
     from src.common.limit_value import judged_quota_cost
     value = judged_quota_cost(value) if value is not None else None
     if value is None:
+        # quota-check-d: the raw env value echoed verbatim
+        # into the log (secret-shaped / 100k-char values
+        # included); name the variable, never its content.
         _log.warning(
-            "%s=%r is not a finite non-negative number; "
+            "%s is not a finite non-negative number; "
             "falling back to the default COST quota %.1f",
-            COST_QUOTA_ENV, raw, DEFAULT_SYSTEM_COST_QUOTA,
+            COST_QUOTA_ENV, DEFAULT_SYSTEM_COST_QUOTA,
         )
         return DEFAULT_SYSTEM_COST_QUOTA
     return value
@@ -133,6 +136,12 @@ class Quota:
             raise ValueError("quota owner is invalid")
         self.owner = owner
         self.metadata = _judged_metadata(self.metadata)
+        # quota-check-d: garbage timestamps (secret-shaped
+        # strings included) rode a directly built quota and
+        # echoed in repr/snapshots; exact datetime only.
+        for name in ("created_at", "updated_at"):
+            if type(getattr(self, name)) is not datetime:
+                raise ValueError(f"quota {name} is invalid")
         # A NaN/Inf/negative/bool limit is not an unlimited quota and
         # a negative used/reserved must not grant capacity.
         for name in ("limit", "used", "reserved"):
@@ -141,10 +150,21 @@ class Quota:
                 raise ValueError(
                     f"quota {name} must be finite and >= 0")
             setattr(self, name, value)
+        # quota-check-d: a 1e308 limit is unlimited wearing a
+        # number for every resource type; per-type ceiling
+        # judgement delegates to the limit authority.
+        from src.common.limit_value import judged_quota_limit
+        if judged_quota_limit(
+                self.limit, self.resource_type.value) is None:
+            raise ValueError("quota limit exceeds its ceiling")
 
     @property
     def available(self) -> float:
-        limit = _quota_number(self.limit)
+        from src.common.limit_value import judged_quota_limit
+        limit = judged_quota_limit(
+            _quota_number(self.limit),
+            self.resource_type.value
+            if _type_or_none(self.resource_type) else None)
         used = _quota_number(self.used)
         reserved = _quota_number(self.reserved)
         if limit is None or used is None or reserved is None:
@@ -153,7 +173,11 @@ class Quota:
 
     @property
     def utilization(self) -> float:
-        limit = _quota_number(self.limit)
+        from src.common.limit_value import judged_quota_limit
+        limit = judged_quota_limit(
+            _quota_number(self.limit),
+            self.resource_type.value
+            if _type_or_none(self.resource_type) else None)
         used = _quota_number(self.used)
         reserved = _quota_number(self.reserved)
         if limit is None or used is None or reserved is None:
@@ -261,6 +285,9 @@ class ResourceQuotaManager(Kernel):
         if judged_owner is None:
             raise ValueError("quota owner is invalid")
         owner = judged_owner
+        from src.common.limit_value import judged_quota_limit
+        if judged_quota_limit(limit, resource_type.value) is None:
+            raise ValueError("quota limit exceeds its ceiling")
         clean_metadata = _judged_metadata(metadata)
         key = self._quota_key(scope, owner, resource_type)
 
@@ -685,28 +712,42 @@ class ResourceQuotaManager(Kernel):
                 # only, judged: a mutated stored allocation echoed
                 # its shadow owner and secret purpose verbatim
                 # (resource-check); live objects never leave here.
-                from src.common.limit_value import judged_quota_purpose
+                from src.common.limit_value import (
+                    judged_allocation_id, judged_quota_limit,
+                    judged_quota_purpose)
+                _key = self._quota_key(
+                    quota.scope, quota.owner, quota.resource_type)
                 quota_allocations = [
                     Allocation(
-                        id=a.id if type(a.id) is str else "",
-                        quota_id=a.quota_id if type(a.quota_id) is str else "",
+                        # quota-check-d: snapshot id/timestamps
+                        # echoed mutated secret values verbatim;
+                        # judge id, reconstruct quota_id from
+                        # the matched key, exact datetimes only.
+                        id=judged_allocation_id(a.id) or "",
+                        quota_id=_key,
                         amount=_quota_number(a.amount) or 0.0,
                         owner=_judged_owner(a.owner) or "",
                         purpose=judged_quota_purpose(a.purpose),
-                        created_at=a.created_at,
-                        expires_at=a.expires_at,
+                        created_at=(a.created_at
+                                    if type(a.created_at) is datetime
+                                    else utc_now()),
+                        expires_at=(a.expires_at
+                                    if type(a.expires_at) is datetime
+                                    else None),
                         metadata=_judged_metadata(a.metadata),
                         committed=a.committed is True,
                     )
                     for a in self._allocations.values()
-                    if a.quota_id == self._quota_key(quota.scope, quota.owner, quota.resource_type)
+                    if a.quota_id == _key
                 ]
 
                 usage = ResourceUsage(
                     resource_type=quota.resource_type,
                     scope=quota.scope,
                     owner=_judged_owner(quota.owner) or "",
-                    limit=_quota_number(quota.limit) or 0.0,
+                    limit=judged_quota_limit(
+                        _quota_number(quota.limit),
+                        quota.resource_type.value) or 0.0,
                     used=_quota_number(quota.used) or 0.0,
                     reserved=_quota_number(quota.reserved) or 0.0,
                     available=quota.available,
