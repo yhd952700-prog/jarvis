@@ -17,6 +17,12 @@ caps and the package version are judged there, extraction re-judges
 every relpath, refuses symlinked parent directories, and bounds the
 copy stream by the declared member size. Errors never echo raw
 archive-controlled text.
+
+archive-check-b: file-ancestor member conflicts passed
+validation and failed mid-extract, ``is_under`` ran evil/garbage
+root hooks, extraction wrote a member under a relpath its
+ZipInfo never declared and overwrote duplicate relpaths, and an
+invalid marker version silently fell back to pyproject.
 """
 
 from __future__ import annotations
@@ -57,8 +63,15 @@ def safe_relpath(name: str) -> str:
 
 
 def is_under(relpath: str, roots: Iterable[str]) -> bool:
-    for root in roots:
-        if relpath == root or relpath.startswith(root.rstrip("/") + "/"):
+    judged_rel = archive_relpath_or_none(relpath)
+    judged_roots = judged_archive_roots_or_none(roots, allow_empty=True)
+    if judged_rel is None or judged_roots is None:
+        return False
+    folded = judged_rel.casefold()
+    for root in judged_roots:
+        folded_root = root.casefold()
+        if folded == folded_root \
+                or folded.startswith(folded_root + "/"):
             return True
     return False
 
@@ -90,12 +103,16 @@ def validate_release_zip(
     if roots is None or patterns is None or byte_cap is None \
             or entry_cap is None:
         raise PackageValidationError("发布包校验参数无效")
+    if type(archive) is not zipfile.ZipFile:
+        raise PackageValidationError("发布包校验参数无效")
     infos = archive.infolist()
     if len(infos) > entry_cap:
         raise PackageValidationError(f"发布包文件数量过多（{len(infos)}）")
     total = 0
     result: List[Tuple[str, zipfile.ZipInfo]] = []
     seen: set[str] = set()
+    file_paths: set[str] = set()
+    ancestor_paths: set[str] = set()
     for info in infos:
         rel = safe_relpath(info.filename)
         # Windows filesystems fold case: A.txt and a.txt are one file.
@@ -103,6 +120,14 @@ def validate_release_zip(
         if folded in seen:
             raise PackageValidationError("发布包包含重复路径")
         seen.add(folded)
+        # A file cannot also be a directory: src/a.txt plus
+        # src/a.txt/b.txt passes per-member checks and only
+        # fails mid-extract, leaving a partial install.
+        parts = folded.split("/")
+        ancestors = {"/".join(parts[:i]) for i in range(1, len(parts))}
+        if ancestors & file_paths:
+            raise PackageValidationError("发布包包含路径冲突")
+        ancestor_paths |= ancestors
         mode = (info.external_attr >> 16) & 0o170000
         if mode == _SYMLINK_MODE:
             raise PackageValidationError("发布包含有符号链接，拒绝应用")
@@ -118,6 +143,9 @@ def validate_release_zip(
             raise PackageValidationError("发布包试图写入受保护路径")
         if type(info.file_size) is not int or info.file_size < 0:
             raise PackageValidationError("发布包成员大小无效")
+        if folded in ancestor_paths:
+            raise PackageValidationError("发布包包含路径冲突")
+        file_paths.add(folded)
         total += info.file_size
         if total > byte_cap:
             raise PackageValidationError(
@@ -132,6 +160,9 @@ def validate_release_zip(
 def _atomic_stream_copy(
     src, target: Path, max_bytes: Optional[int] = None
 ) -> None:
+    if max_bytes is not None and (type(max_bytes) is not int
+                                  or not 0 <= max_bytes <= 2 ** 63 - 1):
+        raise PackageValidationError("发布包成员大小无效")
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=target.name + ".", suffix=".tmp", dir=str(target.parent)
@@ -141,6 +172,8 @@ def _atomic_stream_copy(
         written = 0
         with os.fdopen(fd, "wb") as dst:
             for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                if type(chunk) is not bytes:
+                    raise PackageValidationError("发布包成员损坏")
                 written += len(chunk)
                 if max_bytes is not None and written > max_bytes:
                     raise PackageValidationError(
@@ -190,10 +223,27 @@ def extract_zip_members(
     root = Path(root_text)
     if root.is_symlink():
         raise PackageValidationError("安装目录包含符号链接，拒绝写入")
+    if type(archive) is not zipfile.ZipFile \
+            or type(members) not in (list, tuple):
+        raise PackageValidationError("发布包校验参数无效")
     # Judge the whole list before writing the first file.
     judged: List[Tuple[str, zipfile.ZipInfo, Path]] = []
-    for rel, info in members:
+    seen: set[str] = set()
+    for entry in members:
+        if type(entry) not in (list, tuple) or len(entry) != 2:
+            raise PackageValidationError("发布包校验参数无效")
+        rel, info = entry
+        if type(info) is not zipfile.ZipInfo:
+            raise PackageValidationError("发布包校验参数无效")
         target = _judged_target(root, rel)
+        # The relpath must be the member's own declared name:
+        # a caller list must not rename content past validation.
+        if archive_relpath_or_none(info.filename) != rel:
+            raise PackageValidationError("发布包包含无效路径")
+        folded = rel.casefold()
+        if folded in seen:
+            raise PackageValidationError("发布包包含重复路径")
+        seen.add(folded)
         if type(info.file_size) is not int or info.file_size < 0:
             raise PackageValidationError("发布包成员大小无效")
         judged.append((rel, info, target))
@@ -237,8 +287,11 @@ def read_package_version(directory: str | Path) -> str:
         if parsed is None:
             raise PackageValidationError("发布包版本标记无效")
         version = package_version_or_none(parsed.get("version"))
-        if version is not None:
-            return version
+        if version is None:
+            # A present marker with an invalid version is a
+            # tampered package, not a reason to trust pyproject.
+            raise PackageValidationError("发布包版本标记无效")
+        return version
     pyproject_data = _read_bounded(root / "pyproject.toml")
     if pyproject_data is not None:
         try:

@@ -8,15 +8,21 @@ victim, same-second backups overwrote each other, garbage labels
 echoed member names/exceptions; wake-model extraction had no member
 count, declared-size or duplicate judgement and echoed member names.
 Member-path judgement delegates ``archive_value``; nothing echoes.
+
+archive-check-b: garbage/huge caps crashed or widened the exact
+text and declared-size judgement, and backup labels carried
+invisible/secret-shaped/NFD names into filenames.
 """
 from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, BinaryIO, Optional
 
 from src.common.archive_value import archive_relpath_or_none
+from src.common.path_value import component_or_none
 
 __all__ = [
     "MAX_EXTRACT_MEMBERS",
@@ -50,6 +56,8 @@ _RESERVED = frozenset(
 
 def exact_text_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Exact bounded ``str`` only; subclass hooks never run."""
+    if type(max_chars) is not int or not 0 <= max_chars <= 1_000_000:
+        return None
     if type(value) is not str or len(value) > max_chars:
         return None
     return value
@@ -60,16 +68,21 @@ def backup_label_or_none(value: Any) -> Optional[str]:
     text = exact_text_or_none(value, 60)
     if text is None:
         return None
-    label = text.strip()
+    label = unicodedata.normalize("NFC", text.strip())
     if (not label or label.startswith(".") or label.endswith((".", " "))
             or _CONTROL.search(label) or _LABEL_BAD.search(label)
-            or label.split(".")[0].upper() in _RESERVED):
+            or label.split(".")[0].rstrip(". ").upper() in _RESERVED
+            or any(ch != " " and unicodedata.category(ch) == "Zs"
+                   for ch in label)
+            or component_or_none(label) is None):
         return None
     return label
 
 
 def declared_size_or_none(value: Any, cap: int) -> Optional[int]:
     """Exact non-negative declared size within ``cap``; garbage None."""
+    if type(cap) is not int or not 0 <= cap <= 2 ** 63 - 1:
+        return None
     if type(value) is not int or value < 0 or value > cap:
         return None
     return value
