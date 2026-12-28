@@ -502,7 +502,11 @@ def amount_or_none(value: Any) -> Optional[float]:
     if type(value) is int and value.bit_length() > 63:
         return None
     number = float(value)
-    return number + 0.0 if math.isfinite(number) else None
+    # A negative or astronomical reserve is not real money:
+    # it judged, rode the reserved dict and could credit the
+    # bucket on consume (redteam-check-o).
+    return (number + 0.0 if math.isfinite(number)
+            and 0 <= number <= MAX_BUDGET_COST else None)
 
 
 def reservation_id_or_none(value: Any) -> Optional[str]:
@@ -701,12 +705,27 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
     granted, granted_at = _stamp(fields.get("granted_at"))
     if granted_at is not None and granted_at > expires_at:
         granted = ""
+    elif granted_at is not None:
+        # A future-granted row is not yet effective; it
+        # presented and counted active on its expiry window
+        # alone (redteam-check-o).  No scheduled-release
+        # feature writes one, so refuse the row.
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if granted_at > now + timedelta(seconds=300):
+            return None
 
     def _extra(key: str, cap: float) -> float:
         value = fields.get(key)
         if type(value) is int:
             return float(min(max(value, 0), int(cap)))
         if type(value) is not float or not math.isfinite(value):
+            return 0.0
+        # Fractional calls/tokens truncated into a smaller
+        # grant the writer never made (release_grant is
+        # strict); non-integral counts read zero.
+        if key != "extra_cost" and not value.is_integer():
             return 0.0
         return min(max(value, 0.0), cap) + 0.0
 

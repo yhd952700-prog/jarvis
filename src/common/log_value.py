@@ -34,12 +34,19 @@ _LEVEL_NAMES = frozenset(
 _SECRET_SEGMENTS = frozenset({
     "secret", "secrets", "password", "passwd", "credential",
     "credentials", "apikey", "privatekey", "secretkey",
+    # credential-check-f synonyms: the memory stripping table
+    # learned these, this table did not, so pwd/passphrase/totp
+    # keys rode decision extra_inputs into run inputs
+    # (redteam-check-o).
+    "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
 })
 _SECRET_PAIRS = frozenset({
     ("api", "key"), ("private", "key"), ("secret", "key"),
     ("access", "token"), ("refresh", "token"), ("auth", "token"),
     ("bearer", "token"), ("session", "token"), ("id", "token"),
     ("client", "secret"), ("auth", "header"), ("auth", "key"),
+    ("seed", "phrase"), ("recovery", "code"), ("mfa", "code"),
+    ("encryption", "key"), ("signing", "key"),
 })
 
 

@@ -186,16 +186,25 @@ def _shadow_conflict(value: dict, known) -> bool:
     """
     from .principal_names import shadow_fold_text
 
-    folds = {shadow_fold_text(k): k for k in known}
+    def _fold(text: str) -> str:
+        # Separator/camel spellings are the same field
+        # (amount-cap/amountCap/amount cap beside amount_cap
+        # was a second unjudged claim, redteam-check-o;
+        # space-check-d canonical folding precedent).
+        return "".join(ch for ch in shadow_fold_text(text)
+                       if ch.isalnum())
+
+    folds = {_fold(k): k for k in known}
     seen = set()
     for key in dict.keys(value):
         if type(key) is not str or len(key) > 4096:
             continue
-        name = key if key in known else folds.get(
-            shadow_fold_text(key))
+        name = key if key in known else folds.get(_fold(key))
         if name is None:
             continue
-        if name in seen:
+        # A lone shadow spelling is still a second claim no
+        # reader judges; refuse, never silently ignore it.
+        if key != name or name in seen:
             return True
         seen.add(name)
     return False
@@ -388,7 +397,8 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
         if text and (_reserved_identity(text)
                      or _mixed_homoglyph(text)
                      or (name in ("session_id", "space_id",
-                                  "bot_key")
+                                  "bot_key", "kind",
+                                  "fingerprint")
                          and not _component_identity(text))
                      or not _has_substance(text)):
             return None
@@ -543,6 +553,10 @@ def scope_is_valid(approval: Any) -> bool:
     """Standing-rule scope shapes all judged (fail-closed matching)."""
     if type(approval) is not dict:
         return False
+    if _shadow_conflict(approval, {
+            "space_id", "agent_id", "proposer", "submitted_by",
+            "targets", "kind", "operation", "action_text"}):
+        return False
     if identity_or_invalid(dict.get(approval, "space_id")) \
             == INVALID_IDENTITY:
         return False
@@ -616,9 +630,8 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
             if out[name] and (_reserved_identity(out[name])
                               or _mixed_homoglyph(out[name])
                               or _secret(out[name])
-                              or (name == "rule_id"
-                                  and not _component_identity(
-                                      out[name]))
+                              or not _component_identity(
+                                  out[name])
                               or not _has_substance(out[name])):
                 return None
         else:
@@ -691,7 +704,7 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         return {}
     if type(value) is not dict or len(value) > MAX_DECISION_EXTRA_KEYS:
         return None
-    from .log_value import judged_jsonable
+    from .log_value import _secret_key, judged_jsonable
 
     budget = [10000]
 
@@ -706,7 +719,11 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         if type(node) is str:
             return _secret(node)
         if type(node) is dict:
+            # A nested secret-named key was silently dropped
+            # by judged_jsonable, executing a smaller payload
+            # than built; refuse the whole建单 (redteam-o).
             return any(k == "<redacted>"
+                       or (type(k) is str and _secret_key(k, v))
                        or _has_secret(k, depth + 1)
                        or _has_secret(v, depth + 1)
                        for k, v in node.items())
@@ -719,7 +736,9 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
     for key, item in dict.items(value):
         if type(key) is not str or not key or len(key) > 64:
             return None
-        canonical_key = _canonical_token(key).casefold()
+        canonical_key = "".join(
+            ch for ch in _canonical_token(key).casefold()
+            if ch.isalnum())
         if canonical_key in DECISION_RESERVED_INPUT_KEYS \
                 or canonical_key in seen_keys \
                 or _secret(key) or _invisible(key) \
@@ -734,6 +753,10 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         judged = judged_jsonable(item)
         if judged is None and item is not None:
             return None
+        budget[0] = 10000
+        if _has_secret(item):
+            return None
+        budget[0] = 10000
         if _has_secret(judged):
             return None
         out[key] = judged
