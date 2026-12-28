@@ -45,14 +45,16 @@ test transport only.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from src.common.verdict_value import (
+    judged_verdict_envelope,
     judged_verdict_method,
+    judged_verdict_outcome,
     judged_verdict_params,
+    judged_verdict_refusal,
     judged_verdict_space,
     verdict_error_parts,
 )
@@ -129,12 +131,15 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # verdict-check-b: shadow ok/error fields hid the true
+    # value; ok beside error read success. Judged envelope.
+    fields = judged_verdict_envelope(response)
+    if fields is None:
         raise VerificationVerdictContractError(
             "verification verdict core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = verdict_error_parts(response.get("error"))
+    if fields.get("ok") is True:
+        return fields.get("result")
+    parts = verdict_error_parts(fields.get("error"))
     if parts["name"] == "VerificationVerdictCoreError" and parts["reason"]:
         raise VerificationVerdictRefusalError(
             parts["reason"], parts["message"])
@@ -199,22 +204,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
-            if match and match.group(1) == "VerificationVerdictCoreError":
+            message = getattr(exc, "message", None)
+            if type(message) is not str:
+                message = str(exc)
+            refusal = judged_verdict_refusal(message)
+            if refusal is not None:
                 return {"ok": False, "error": {
                     "name": "VerificationVerdictCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": refusal[0],
+                    "message": refusal[1]}}
             raise SidecarUnavailableError(
                 "verification verdict sidecar unavailable: "
                 f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+        ok, result = judged_verdict_outcome(outcome)
+        if not ok:
             raise SidecarUnavailableError(
                 "verification verdict sidecar unavailable: "
                 "malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": result}
 
     return transport
 

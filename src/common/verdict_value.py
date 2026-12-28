@@ -1,57 +1,174 @@
 """Verdict shape judgement sole authority (verdict-check 2026-12-27).
 
-The dual-engine verification verdict adapter took tampered
-shapes straight through: a container space stringified
-(secret fields included) into the IPC envelope, a huge space
-rode, an unhashable method crashed ``build_request``, an
-unknown method echoed, bare-string params crashed,
-secret-named params rode into the request, non-mapping
-responses/errors crashed ``unwrap_response`` while container
-error name/message rode repr into the raised error,
-transport/sidecar exceptions echoed their raw text, garbage
-envelope fields touched the sidecar, and a non-mapping
-sidecar outcome crashed. Garbage now fails closed; judgement
-delegates to ``failure_value`` (no second copy). The TS
-verdict core itself and the verification adapter's
-result/criteria handling are not redone.
+First batch: container/huge space, unhashable/unknown method,
+bare/secret params, non-mapping response/error, raw exception
+echo, garbage envelope touching sidecar, non-mapping outcome.
+Continuation b (shadow/invisible/consistency): a fullwidth
+space/method was a second identity beside the canonical one,
+homoglyph/filler/noncharacter/pure-punctuation/reserved spaces
+rode, separator-split secrets rode params (nested/list too)
+and error text, -0.0 rode params, shadow ok/error/name/reason/
+message/outcome fields hid the true value, ok beside error
+read success, and a shadow-spelled typed refusal was lost.
+Garbage fails closed; judgement delegates to failure_value,
+audit_value (token/shadow-fields/split-secret) and
+principal_names (shadow fold) -- no second copy. The TS
+verdict core and result/criteria handling are not redone.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
 __all__ = [
+    "judged_verdict_envelope",
     "judged_verdict_method",
+    "judged_verdict_outcome",
     "judged_verdict_params",
+    "judged_verdict_refusal",
     "judged_verdict_space",
     "verdict_error_parts",
 ]
 
+_RESERVED = ("__unassigned__",)
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+
 
 def judged_verdict_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
+    """Canonical bounded Space token; shadow/reserved garbage None.
 
-    return failure_space_or_none(value)
+    Fullwidth/NFD spellings are the canonical Space (one
+    identity); homoglyph/filler/noncharacter/pure-punctuation/
+    reserved spellings refuse. ``global_legacy`` itself is the
+    legitimate envelope bucket and stays."""
+    from src.common.audit_value import token_or_none
+    from src.common.principal_names import shadow_fold_text
+
+    text = token_or_none(value, 128)
+    if text is None:
+        return None
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in _RESERVED or squashed.startswith(_RESERVED_PREFIXES):
+        return None
+    return text
 
 
 def judged_verdict_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
+    """Exact or shadow spelling reads the true method."""
+    if type(value) is not str or len(value) > 128:
+        return None
+    try:
+        known = [m for m in methods if type(m) is str]
+    except TypeError:
+        return None
+    if value in known:
+        return value
+    from src.common.principal_names import shadow_fold_text
 
-    return failure_method_or_none(value, methods)
+    folded = shadow_fold_text(value)
+    hits = [m for m in known if shadow_fold_text(m) == folded]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _clean(value: Any) -> Any:
+    """Drop split-secret/invisible strings; -0.0 normalizes."""
+    from src.common.audit_value import _split_secret, _unsafe
+
+    if type(value) is str:
+        if _split_secret(value) or any(_unsafe(c) for c in value):
+            return None
+        return value
+    if type(value) is float:
+        return 0.0 if value == 0.0 else value
+    if type(value) is dict:
+        out = {}
+        for key, item in value.items():
+            cleaned = _clean(item)
+            if cleaned is not None or item is None:
+                out[key] = cleaned
+        return out
+    if type(value) is list:
+        return [c for c in (_clean(v) for v in value) if c is not None]
+    return value
 
 
 def judged_verdict_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Split-secret/invisible string values (nested/list too)
+    drop, -0.0 normalizes (continuation b)."""
     from src.common.failure_value import failure_params_or_none
 
-    return failure_params_or_none(value)
+    params = failure_params_or_none(value)
+    if params is None:
+        return None
+    cleaned = _clean(params)
+    return cleaned if type(cleaned) is dict else None
 
 
 def verdict_error_parts(error: Any) -> dict:
-    """Judged error parts; neutral verdict label, nothing echoes."""
+    """Judged error parts; shadow fields read true, secrets drop."""
+    from src.common.audit_value import _shadow_fields, _split_secret
     from src.common.failure_value import failure_error_parts
 
-    parts = failure_error_parts(error)
+    fields = _shadow_fields(
+        error, ("name", "message", "reason", "params"))
+    parts = failure_error_parts(fields if fields is not None else error)
+    for key in ("name", "message", "reason"):
+        text = parts.get(key)
+        if type(text) is str and _split_secret(text):
+            parts[key] = None if key == "reason" else (
+                "Error" if key == "name"
+                else "verification verdict core refused")
     if parts["message"] == "model failure core refused":
         parts["message"] = "verification verdict core refused"
     return parts
+
+
+def judged_verdict_envelope(response: Any) -> Optional[dict]:
+    """Envelope fields by exact/shadow spelling; conflict garbage.
+
+    ok beside a present error is malformed, never success."""
+    from src.common.audit_value import _shadow_fields
+
+    fields = _shadow_fields(response, ("ok", "result", "error"))
+    if fields is None:
+        return None
+    if fields.get("ok") is True and fields.get("error") is not None:
+        return None
+    return fields
+
+
+def judged_verdict_outcome(outcome: Any) -> tuple:
+    """(ok, result) from sidecar outcome; shadow field reads true."""
+    from src.common.audit_value import _shadow_fields
+
+    fields = _shadow_fields(outcome, ("outcome",))
+    if fields is None or "outcome" not in fields:
+        return False, None
+    return True, fields["outcome"]
+
+
+def judged_verdict_refusal(message: Any) -> Optional[tuple]:
+    """(reason, message) from a typed refusal spelling, else None.
+
+    A shadow-spelled core name is that refusal; split-secret
+    reason/message never ride."""
+    import re
+
+    from src.common.audit_value import _split_secret
+    from src.common.principal_names import shadow_fold_text
+
+    if type(message) is not str or len(message) > 4096:
+        return None
+    match = re.match(r"^(\S+?)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
+    if not match:
+        return None
+    if shadow_fold_text(match.group(1)) != shadow_fold_text(
+            "VerificationVerdictCoreError"):
+        return None
+    reason, text = match.group(2), match.group(3)
+    if reason is not None and _split_secret(reason):
+        return None
+    if _split_secret(text):
+        text = "verification verdict core refused"
+    return reason, text

@@ -32,3 +32,25 @@ dual verdict 套件 3 红为稀疏树缺 `src.ai` 既有环境
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
 CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar 判定、Windows 真机。
+
+## 续批 b（影子/隐形/一致性）
+
+探针只临时目录先实证。判定仍归唯一权威
+`src/common/verdict_value.py`（委托 failure/audit/principal
+影子判定，不另立副本）。
+
+1. 全角 Space/method 是第二身份，同形/填充/非字符/纯标点/
+   保留 Space 照骑。现全角规范一身份，上述拒绝；
+   `global_legacy` 本桶保留，café Space 保留。
+2. 分隔拆分 secret 照进 params（嵌套/list）与 error 文本，
+   -0.0 照骑。现拆分 secret/隐形字符串丢弃、-0.0 归一。
+3. 影子 ok/error/name/reason/message/outcome 藏真值，
+   ok 旁 error 读成功，影子拼写 typed refusal 丢失。
+   现影子字段读真值、冲突/ok+error 拒绝畸形。
+
+验证：守卫 `tests/test_verdict_check_b_20261227.py` 先红 5
+后绿 5 passed；窄回归 +aggregate-c 12 passed
+（`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净；
+premerge 脚本不在树未跑如实；tests 零删除。
+残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
+常驻旧树、真 sidecar、Windows 真机。
