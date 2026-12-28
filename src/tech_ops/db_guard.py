@@ -33,6 +33,8 @@ from typing import Any, Dict, Union
 from urllib.parse import quote
 
 from src.common.database_value import db_path_or_none
+from src.common.ops_value import (
+    judged_count, judged_finite, judged_index)
 
 MAX_ROWS_CAP = 1000
 DEFAULT_MAX_ROWS = 200
@@ -124,8 +126,16 @@ def query(space_id: str, db_name: str, sql: str, *,
         raise conv_error
     stmt = body
     path = target
-    cap = int(verdict["cap"])
-    deadline = time.monotonic() + float(verdict["timeout_s"])
+    # ops-check: verdict 回填全判定（垃圾 cap/超时曾照信）。
+    cap = judged_count(
+        verdict.get("cap") if isinstance(verdict, dict) else None,
+        MAX_ROWS_CAP)
+    timeout = judged_finite(
+        verdict.get("timeout_s")
+        if isinstance(verdict, dict) else None, 0.0, 60.0)
+    if cap is None or timeout is None or timeout <= 0:
+        raise DbGuardError("判定结果无效")
+    deadline = time.monotonic() + timeout
 
     # database-check: 路径 URI 转义，文件名含 ?/# 不再被解析
     # 成 URI 参数（如 ?mode=rw 冒充读写）。
@@ -162,11 +172,17 @@ def query(space_id: str, db_name: str, sql: str, *,
         con.close()
     result = judge("result_gate", _envelope(space_id),
                    {"fetched": len(rows), "cap": cap})
+    row_count = judged_count(
+        result.get("row_count")
+        if isinstance(result, dict) else None, cap)
+    if row_count is None or not isinstance(result, dict) \
+            or type(result.get("truncated")) is not bool:
+        raise DbGuardError("判定结果无效")
     return {
         "space_id": space_id, "db": db_name, "columns": columns,
         "rows": [list(r) for r in rows[:cap]],
-        "row_count": int(result["row_count"]),
-        "truncated": bool(result["truncated"]),
+        "row_count": row_count,
+        "truncated": result["truncated"],
     }
 
 
@@ -175,15 +191,14 @@ def _refusal_text(exc: Any, words: list, db_name: str) -> str:
     reason = exc.reason
     params = exc.params or {}
     if reason == "read_only":
-        idx = params.get("index")
-        head = words[idx] if isinstance(idx, int) \
-            and 0 <= idx < len(words) else ""
+        idx = judged_index(params.get("index"), len(words))
+        head = words[idx] if idx is not None else ""
         return f"只许只读查询（SELECT），拒绝: {head}"
     if reason == "forbidden_keyword":
-        idx = params.get("index")
-        bad = words[idx] if isinstance(idx, int) \
-            and 0 <= idx < len(words) else ""
+        idx = judged_index(params.get("index"), len(words))
+        bad = words[idx] if idx is not None else ""
         return f"只读守卫拒绝关键字: {bad}"
     if reason == "db_missing":
         return f"数据库文件不存在: {db_name}"
-    return str(exc)
+    text = str(exc)
+    return text[:300] if text else "查询被拒绝"

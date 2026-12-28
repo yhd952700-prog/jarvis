@@ -42,7 +42,13 @@ from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlparse
 
 from src.common.http_client import http_request
+from src.common.log_value import judged_jsonable
 from src.common.loopback import is_loopback_host
+from src.common.ops_value import (
+    exact_text, judged_allowlist, judged_count, judged_expect_or_none,
+    judged_finite, judged_flag, judged_headers_or_none, judged_index,
+    judged_method_or_none, judged_params_or_none,
+    judged_space_or_none, judged_timeout_or_none, judged_url_or_none)
 
 # 公开名保留给既有调用方/测试；判定上限的唯一
 # 权威在 TS 核心，本模块不以这两个值做判定
@@ -76,7 +82,9 @@ def _json_path(data: Any, path: str) -> Any:
             continue
         if isinstance(cur, dict) and part in cur:
             cur = cur[part]
-        elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+        elif isinstance(cur, list) and part.isascii() \
+                and part.isdigit() and len(part) <= 9 \
+                and int(part) < len(cur):
             cur = cur[int(part)]
         else:
             raise KeyError(path)
@@ -114,13 +122,24 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         judge,
     )
 
+    # ops-check: 垃圾形状中性拒绝，不裸崩、不回吐垃圾；
+    # approved 只认真 True（"false" 曾真值读真外发执行）。
+    if judged_space_or_none(space_id) is None \
+            or type(spec) is not dict:
+        raise ApiDebugError("请求参数无效")
+    judged_expect = judged_expect_or_none(expect)
+    if judged_expect is None:
+        raise ApiDebugError("断言参数无效")
     envelope = _envelope(space_id)
     # --- 探针：space/方法事实（旧序先于 URL 探针） ---
-    space_blank = not (space_id or "").strip()
+    space_blank = not space_id.strip()
     method = ""
     method_code = 0
     if not space_blank:
-        method = str(spec.get("method") or "GET").upper()
+        judged_method = judged_method_or_none(spec.get("method"))
+        if judged_method is None:
+            raise ApiDebugError("请求参数无效")
+        method = judged_method
         method_code = (_METHODS.index(method)
                        if method in _METHODS else -1)
     try:
@@ -132,7 +151,10 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         raise _refusal(exc, method, "") from exc
 
     # --- 探针：URL/回环/白名单成员事实 ---
-    url = str(spec.get("url") or "")
+    judged_url = judged_url_or_none(spec.get("url"))
+    if judged_url is None:
+        raise ApiDebugError("请求参数无效")
+    url = judged_url
     parsed = urlparse(url)
     host = (parsed.hostname or "").strip().lower()
     loopback = is_loopback_host(host) if host else False
@@ -140,9 +162,7 @@ def execute(space_id: str, spec: Dict[str, Any], *,
     if host and not loopback \
             and parsed.scheme in ("http", "https") \
             and not (parsed.username or parsed.password):
-        allowed = {h.strip().lower()
-                   for h in (allowlist or ()) if h.strip()}
-        in_allowlist = host in allowed
+        in_allowlist = host in judged_allowlist(allowlist)
     try:
         target = judge("target_gate", envelope, {
             "scheme_code": (0 if parsed.scheme == "http"
@@ -153,12 +173,15 @@ def execute(space_id: str, spec: Dict[str, Any], *,
             "host_blank": not host,
             "is_loopback": loopback,
             "in_allowlist": in_allowlist,
-            "approved": bool(approved),
+            "approved": judged_flag(approved),
         })
     except ApiDebugRefusalError as exc:
         raise _refusal(exc, method, host) from exc
 
     # --- 探针：DNS 解析/地址分类（仅 verdict 要求时） ---
+    if type(target) is not dict \
+            or type(target.get("needs_dns")) is not bool:
+        raise ApiDebugError("判定结果无效")
     addr_global: List[bool] = []
     if target["needs_dns"]:
         try:
@@ -166,16 +189,24 @@ def execute(space_id: str, spec: Dict[str, Any], *,
             addrs = [host]
         except ValueError:
             addrs = _resolve(host)
-        addr_global = [bool(ipaddress.ip_address(addr).is_global)
-                       for addr in addrs]
+        if type(addrs) not in (list, tuple) or len(addrs) > 64:
+            raise ApiDebugError("主机解析失败")
+        try:
+            addr_global = [
+                bool(ipaddress.ip_address(
+                    exact_text(addr, 64) or "").is_global)
+                for addr in addrs]
+        except ValueError:
+            raise ApiDebugError("主机解析失败") from None
     # 转换探针：错误延后到地址门之后重抛，保旧序
     # （DNS/公网门先于 timeout 转换）。
     conv_error = None
-    try:
-        timeout_value = float(spec.get("timeout") or 10.0)
-    except (TypeError, ValueError, OverflowError) as exc:
-        conv_error = exc
+    judged_timeout = judged_timeout_or_none(spec.get("timeout"))
+    if judged_timeout is None:
+        conv_error = ApiDebugError("超时参数无效")
         timeout_value = 0.0
+    else:
+        timeout_value = judged_timeout
     try:
         address = judge("address_gate", envelope, {
             "addr_global": addr_global,
@@ -185,12 +216,20 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         raise _refusal(exc, method, host) from exc
     if conv_error is not None:
         raise conv_error
-    timeout = float(address["timeout_s"])
-    headers = {str(k): str(v) for k, v in (spec.get("headers") or {}).items()}
+    timeout = judged_finite(
+        address.get("timeout_s") if type(address) is dict else None,
+        0.0, MAX_TIMEOUT)
+    if timeout is None or timeout <= 0:
+        raise ApiDebugError("判定结果无效")
+    headers = judged_headers_or_none(spec.get("headers"))
+    params = judged_params_or_none(spec.get("params"))
+    if headers is None or (spec.get("params") is not None
+                           and params is None):
+        raise ApiDebugError("请求参数无效")
 
     resp = http_request(
         method, url, headers=headers or None,
-        params=spec.get("params"), json=spec.get("json"),
+        params=params, json=spec.get("json"),
         data=spec.get("data"), timeout=timeout, transport=transport,
         follow_redirects=False, trust_env=False,
     )
@@ -201,14 +240,26 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         "header_is_set_cookie": [
             k.lower() == "set-cookie" for k, _v in header_items],
     })
-    body = resp.content[:int(result["body_take"])]
+    if type(result) is not dict:
+        raise ApiDebugError("判定结果无效")
+    body_take = judged_count(
+        result.get("body_take"), len(resp.content))
+    keep = result.get("keep_header_indices")
+    if body_take is None or type(keep) is not list \
+            or len(keep) > len(header_items) \
+            or type(result.get("body_truncated")) is not bool \
+            or any(judged_index(i, len(header_items)) is None
+                   for i in keep) \
+            or len(set(keep)) != len(keep):
+        raise ApiDebugError("判定结果无效")
+    body = resp.content[:body_take]
     try:
         json_body = resp.json()
     except ValueError:
         json_body = None
 
     # --- 探针：断言相等/遍历/包含事实（旧序求值） ---
-    expect = expect or {}
+    expect = judged_expect
     has_status = "status" in expect
     status_equal = bool(resp.status_code == expect["status"]) \
         if has_status else False
@@ -219,7 +270,7 @@ def execute(space_id: str, spec: Dict[str, Any], *,
     if has_json_path:
         try:
             json_actual = _json_path(json_body,
-                                     str(expect["json_path"]))
+                                     expect["json_path"])
             json_found = True
             json_equal = bool(json_actual
                               == expect.get("json_equals"))
@@ -229,7 +280,7 @@ def execute(space_id: str, spec: Dict[str, Any], *,
     body_contains = False
     if has_body_contains:
         text = body.decode("utf-8", "replace")
-        body_contains = str(expect["body_contains"]) in text
+        body_contains = expect["body_contains"] in text
     verdict = judge("assertion_gate", envelope, {
         "has_status": has_status,
         "status_equal": status_equal,
@@ -239,9 +290,24 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         "has_body_contains": has_body_contains,
         "body_contains": body_contains,
     })
+    if type(verdict) is not dict \
+            or type(verdict.get("assertions")) is not list \
+            or type(verdict.get("assertions_passed")) is not bool:
+        raise ApiDebugError("判定结果无效")
+    expected_kinds = ([0] if has_status else []) \
+        + ([1] if has_json_path else []) \
+        + ([2] if has_body_contains else [])
+    if len(verdict["assertions"]) != len(expected_kinds):
+        raise ApiDebugError("判定结果无效")
     assertions: List[Dict[str, Any]] = []
-    for item in verdict["assertions"]:
-        kind = int(item["kind_code"])
+    for item, expected_kind in zip(
+            verdict["assertions"], expected_kinds):
+        if type(item) is not dict \
+                or item.get("kind_code") != expected_kind \
+                or type(item.get("kind_code")) is not int \
+                or type(item.get("passed")) is not bool:
+            raise ApiDebugError("判定结果无效")
+        kind = item["kind_code"]
         if kind == 0:
             assertions.append({
                 "name": "status", "expected": expect["status"],
@@ -250,8 +316,9 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         elif kind == 1:
             assertions.append({
                 "name": f"json:{expect['json_path']}",
-                "expected": expect.get("json_equals"),
-                "actual": json_actual,
+                "expected": judged_jsonable(
+                    expect.get("json_equals")),
+                "actual": judged_jsonable(json_actual),
                 "passed": bool(item["passed"])})
         else:
             assertions.append({
@@ -264,12 +331,12 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         "space_id": space_id, "method": method, "host": host,
         "status": resp.status_code,
         "headers": {header_items[i][0]: header_items[i][1]
-                    for i in result["keep_header_indices"]},
+                    for i in keep},
         "body": body.decode("utf-8", "replace"),
-        "body_truncated": bool(result["body_truncated"]),
+        "body_truncated": result["body_truncated"],
         "json": json_body,
         "assertions": assertions,
-        "assertions_passed": bool(verdict["assertions_passed"]),
+        "assertions_passed": verdict["assertions_passed"],
     }
 
 

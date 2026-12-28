@@ -19,13 +19,15 @@ fail-closed，不编造聚类报告、无 Python 回退判定。
 """
 from __future__ import annotations
 
-import json
 import re
 from typing import Any, Dict, Iterable, Optional
 
+from src.common.atomic_value import strict_json_loads
 from src.common.log_value import (
     judged_level_name, judged_log_lines, judged_space_id_or_none,
     judged_ts_or_none)
+from src.common.ops_value import (
+    judged_count, judged_finite, judged_index)
 from src.common.redaction import redact_log_text
 
 # 公开上限名保留给既有调用方/测试；判定上限的唯一权威在 TS 核心，
@@ -60,16 +62,20 @@ def _parse(line: str) -> Optional[Dict[str, Any]]:
     if not text:
         return None
     if text.startswith("{"):
-        try:
-            obj = json.loads(text)
-        except ValueError:
-            obj = None
+        # ops-check: 严格 JSON（重复键/NaN 拒绝）——重复
+        # space_id 后键胜出曾绕过隔离；结构化行解析失败
+        # 整行丢弃，不回落纯文本泄漏跨 Space 内容。
+        ok, obj = strict_json_loads(text)
+        if not ok or not isinstance(obj, dict):
+            return {"level": "INFO", "message": "",
+                    "space_id": object(), "ts": None}
         if isinstance(obj, dict):
             raw_level = obj.get("level") or obj.get("severity")
             raw_msg = obj.get("message") or obj.get("msg")
             raw_space = obj.get("space_id")
             return {"level": judged_level_name(raw_level),
-                    "message": raw_msg if isinstance(raw_msg, str) else "",
+                    "message": (raw_msg[:20000]
+                                if type(raw_msg) is str else ""),
                     "space_id": (raw_space if raw_space is None
                                  or judged_space_id_or_none(raw_space)
                                  else object()),
@@ -83,6 +89,22 @@ def _parse(line: str) -> Optional[Dict[str, Any]]:
     level = lvl_match.group(1) if lvl_match else "INFO"
     message = rest[lvl_match.end():].strip(" :-") if lvl_match else rest
     return {"level": level, "message": message, "space_id": None, "ts": ts}
+
+
+def _judged_levels(value: Any, take: int) -> Optional[Dict[str, int]]:
+    """TS levels pairs [[name, count], ...]; garbage None."""
+    if not isinstance(value, list) or len(value) > len(_LEVELS):
+        return None
+    out: Dict[str, int] = {}
+    for pair in value:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            return None
+        key, val = pair
+        count = judged_count(val, take)
+        if key not in _LEVELS or count is None or key in out:
+            return None
+        out[key] = count
+    return out
 
 
 def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
@@ -100,7 +122,11 @@ def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
     from src.dual_engine import log_cluster as contract
 
     plan = contract.judge_plan(space_id, len(raw))
-    take = int(plan["take"])
+    take = judged_count(
+        plan.get("take") if isinstance(plan, dict) else None,
+        len(raw))
+    if take is None:
+        raise LogAnalysisError("判定结果无效")
 
     records: list[dict[str, Any]] = []
     timestamps: list[Any] = []
@@ -154,25 +180,58 @@ def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
             record["signature_rank"] = rank[record["signature_index"]]
 
     verdict = contract.judge_analyze(space_id, len(raw), records)
+    # ops-check: verdict 回填全判定（-1 索引回绕/999 计数/
+    # "false" 旗标曾照信），垃圾中性拒绝。
+    if not isinstance(verdict, dict) \
+            or not isinstance(verdict.get("clusters"), list) \
+            or len(verdict["clusters"]) > MAX_CLUSTERS \
+            or type(verdict.get("capped")) is not bool:
+        raise LogAnalysisError("判定结果无效")
+    total = judged_count(verdict.get("total"), take)
+    error_count = judged_count(verdict.get("error_count"), take)
+    cluster_total = judged_count(
+        verdict.get("cluster_total"), take)
+    dropped = judged_count(
+        verdict.get("dropped_cross_space"), take)
+    error_rate = judged_finite(verdict.get("error_rate"), 0.0, 1.0)
+    levels = _judged_levels(verdict.get("levels"), take)
+    if total is None or error_count is None \
+            or cluster_total is None or dropped is None \
+            or error_rate is None or levels is None:
+        raise LogAnalysisError("判定结果无效")
     out_clusters: list[dict[str, Any]] = []
     for cluster in verdict["clusters"]:
-        local = signatures[int(cluster["signature_index"])]
+        if not isinstance(cluster, dict):
+            raise LogAnalysisError("判定结果无效")
+        sig_index = judged_index(
+            cluster.get("signature_index"), len(signatures))
+        first_index = judged_index(
+            cluster.get("first_ts_index"), len(timestamps))
+        last_index = judged_index(
+            cluster.get("last_ts_index"), len(timestamps))
+        count = judged_count(cluster.get("count"), take)
+        c_levels = _judged_levels(cluster.get("levels"), take)
+        if sig_index is None or first_index is None \
+                or last_index is None or count is None or count == 0 \
+                or c_levels is None:
+            raise LogAnalysisError("判定结果无效")
+        local = signatures[sig_index]
         out_clusters.append({
             "signature": local["signature"],
-            "count": cluster["count"],
-            "levels": dict(cluster["levels"]),
-            "first_ts": timestamps[int(cluster["first_ts_index"])],
-            "last_ts": timestamps[int(cluster["last_ts_index"])],
+            "count": count,
+            "levels": c_levels,
+            "first_ts": timestamps[first_index],
+            "last_ts": timestamps[last_index],
             "sample": local["sample"],
         })
     return {
         "space_id": space_id,
-        "total": verdict["total"],
-        "levels": dict(verdict["levels"]),
-        "error_count": verdict["error_count"],
-        "error_rate": float(verdict["error_rate"]),
+        "total": total,
+        "levels": levels,
+        "error_count": error_count,
+        "error_rate": error_rate,
         "clusters": out_clusters,
-        "cluster_total": verdict["cluster_total"],
-        "dropped_cross_space": verdict["dropped_cross_space"],
+        "cluster_total": cluster_total,
+        "dropped_cross_space": dropped,
         "truncated": verdict["capped"],
     }
