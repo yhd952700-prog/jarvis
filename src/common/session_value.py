@@ -25,7 +25,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from .draft_value import draft_body_or_none, draft_label_or_none
-from .principal_names import principal_or_none
+from .principal_names import principal_or_none, shadow_fold_text
 
 SESSION_ID_MAX_CHARS = 128
 DEVICE_ID_MIN_CHARS = 4
@@ -204,6 +204,27 @@ def _judged_max_chars(max_chars: Any) -> Optional[int]:
     return max_chars
 
 
+_RESERVED_IDS = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__"})
+
+
+def _reserved_or_homoglyph(token: str) -> bool:
+    # Reserved placeholders / role-principal prefixes and mixed
+    # homoglyph spellings posed as session/bot/space identities
+    # beside the real ones (j); judgement delegates to the
+    # principal shadow-fold authority, no second table.
+    folded = "".join(shadow_fold_text(token).split())
+    if folded in _RESERVED_IDS or folded.startswith(
+            ("role:", "principal:")):
+        return True
+    plain = "".join(
+        ch for ch in unicodedata.normalize("NFKD", token).casefold()
+        if not unicodedata.category(ch).startswith("M")
+        and not ch.isspace())
+    return folded != plain
+
+
 def session_id_or_none(value: Any,
                        max_chars: int = SESSION_ID_MAX_CHARS
                        ) -> Optional[str]:
@@ -220,6 +241,7 @@ def session_id_or_none(value: Any,
     # (NFD was refused outright while NFC passed).
     token = unicodedata.normalize("NFKC", value.strip())
     if not token or len(token) > max_chars or _secret_shaped(token) \
+            or _reserved_or_homoglyph(token) \
             or any(_noncharacter(ch) for ch in token):
         return None
     return token if _TOKEN_RE.match(token) else None
@@ -241,6 +263,7 @@ def principal_kind_or_unknown(value: Any) -> str:
             "NFKC", value.strip()).lower()
         if unicodedata.category(ch) != "Cf")
     if not kind or len(kind) > 64 or _secret_shaped(kind) \
+            or _reserved_or_homoglyph(kind) \
             or not _TOKEN_RE.match(kind):
         return "unknown"
     return kind
@@ -274,6 +297,7 @@ def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
                 unicodedata.category(ch).startswith("M")
                 or ch in ("\u200c", "\u200d", " ")
                 for ch in label)) \
+            or (label and not any(ch.isalnum() for ch in label)) \
             or (label and _secret_shaped(label)):
         return None
     return label
@@ -662,6 +686,7 @@ def session_lookup_key_or_none(value: Any,
     # Shadow spelling looks up the same minted id (i).
     value = unicodedata.normalize("NFKC", value)
     if len(value) > cap or _secret_shaped(value) \
+            or _reserved_or_homoglyph(value) \
             or not _LOOKUP_RE.match(value):
         return None
     return value
@@ -760,6 +785,9 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     action = verdict.get("action")
     if type(action) is not str:
         return None
+    # Shadow spelling reads the true phase/action (j).
+    phase = unicodedata.normalize("NFKC", phase)
+    action = unicodedata.normalize("NFKC", action)
     if action == "raise":
         source = verdict.get("source")
         if type(source) is str:

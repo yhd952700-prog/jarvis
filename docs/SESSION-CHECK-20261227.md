@@ -273,3 +273,8 @@ auth 相关 24 passed / 1 红为 params 重复键契约，批内改首行
 CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
 不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。CI
 终态、全量 conftest、常驻旧树、Windows 真机、真账号未验。
+
+## 续批 j（2026-12-28）
+- 保留占位（null/none/undefined/global_legacy）、role:/principal: 前缀与混排同形拼写不再作 session/bot/space/token/lookup 身份，判定委托 principal shadow-fold 权威；café/中文名保留。
+- principal kind 保留拼写读 unknown；纯标点 label 拒绝；lifecycle phase/action 全角影子拼写读真值。
+- 守卫 tests/test_session_check_j_20261228.py 先红 4 后绿 4；i+j 窄回归 8 passed（--noconftest 高载标注，全批回归高载超时未完成如实）；ruff F,E9 净。存量坏行不回写不删。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
