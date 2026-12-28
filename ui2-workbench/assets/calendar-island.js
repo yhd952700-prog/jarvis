@@ -12898,7 +12898,7 @@ function pS({ snap: t, bridge: e }) {
       inputMode: d === "datetime-local" ? "numeric" : void 0,
       lang: document.documentElement.lang || "zh-CN",
       "aria-label": f,
-      placeholder: d === "datetime-local" ? "2026-12-27 09:00" : f,
+      placeholder: d === "datetime-local" ? new Date().toLocaleDateString("en-CA") + (u === "end" ? " 10:00" : " 09:00") : f,
       value: s(u),
       onChange: (h) => o(u, h.target.value)
     }

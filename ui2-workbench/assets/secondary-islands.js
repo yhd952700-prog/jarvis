@@ -25423,12 +25423,7 @@ function xA({ snap: e, bridge: t }) {
     ),
     e.sections.map((a) => /* @__PURE__ */ i.jsxs(ee.Fragment, { children: [
       /* @__PURE__ */ i.jsxs("div", { className: "jc-sec-row jc-sec-fold", children: [
-        /* @__PURE__ */ i.jsxs("h3", { className: "jc-sec-h", children: [
-          a.title,
-          "（",
-          a.total,
-          "）"
-        ] }),
+        /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: a.title }),
         /* @__PURE__ */ i.jsx(
           "button",
           {

@@ -65,7 +65,7 @@ function CalendarControls({ snap, bridge }:
     <input className="set-sel jc-mw220 jc-ctl-h"
       type="text" inputMode={type === "datetime-local" ? "numeric" : undefined}
       lang={document.documentElement.lang || "zh-CN"} aria-label={ph}
-      placeholder={type === "datetime-local" ? "2026-12-27 09:00" : ph} value={v(k)}
+      placeholder={type === "datetime-local" ? new Date().toLocaleDateString("en-CA") + (k === "end" ? " 10:00" : " 09:00") : ph} value={v(k)}
       onChange={(e) => set(k, e.target.value)} />
   );
   const normDt = (x: string) => x.trim().replace(" ", "T");
