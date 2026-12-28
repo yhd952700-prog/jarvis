@@ -33,7 +33,10 @@ def test_chaos_scenario_garbage_evidence_never_passes(tmp_path):
     out = cd._scenario("process_kill", "x", boom, tmp_path)
     assert out["status"] == "failed"
     assert "SECRET3" not in json.dumps(out)
-    assert len(out["evidence"]["error"]) == 300
+    # drill-check-d: simulation-d strengthened chaos error
+    # redaction to whole-text; the stale 300-char truncation
+    # expectation is replaced by the exact redacted shape.
+    assert out["evidence"]["error"] == "Error: [redacted]"
 
     def nondict(_work):
         return ["SECRET4"]

@@ -89,7 +89,9 @@ def judged_backup_id(value: Any) -> Optional[str]:
     # the bare id; component judgement delegates path_value,
     # reserved/namespace delegates principal_names.
     from src.common.path_value import component_or_none
-    from src.common.principal_names import reserved_principal_identity
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        reserved_principal_identity)
     text = _exact_text(value, 1024)
     if text is None:
         return None
@@ -99,6 +101,15 @@ def judged_backup_id(value: Any) -> Optional[str]:
             for c in text.split("%", 1)[1][:2]):
         return None
     if _shadow_text(text):
+        return None
+    # drill-check-d: edge/wrapped/entity/device/injection
+    # spellings (``(b1)`` / ``.b1`` / ``&#98;1`` / ``conin$``
+    # / ``b1;rm``) posed as a second backup identity beside
+    # the bare id and a drill on it read passed; identity
+    # shape/edge delegates principal_names.
+    if identity_shape_refused(text) \
+            or identity_edge_refused(text) \
+            or any(ch in text for ch in ";|<>?#,"):
         return None
     judged = component_or_none(text)
     if judged is None or reserved_principal_identity(judged):

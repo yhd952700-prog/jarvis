@@ -48,31 +48,14 @@ _COLLECTIONS = frozenset({"auto", "pre-restore"})
 # path_value, sha256 delegates download_value: no second copies.
 
 def _secret_shaped(text: str) -> bool:
+    from src.common.distill_value import secret_shaped
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(text):
-        return True
-    # restore-check-f: a secret split by a separator/space/dot
-    # (``sk-|<token>``, ``s.k.-<token>``) rode ids, paths and
-    # drill messages past the exact scan; compacted judgement
-    # delegates to the same secret authority.
-    compact = "".join(
-        ch for ch in text if ch not in " \t|._/")
-    if compact != text and secret_shaped_text(compact):
-        return True
-    # Adjacent-token windows: ``/tmp/sk-|<token>`` compacts to a
-    # prefixed spelling the exact scan misses; joining neighbouring
-    # separator-split tokens restores the secret shape.
-    import re
-    tokens = [t for t in re.split(r"[\s|/.:_]+", text) if t][:64]
-    for start in range(len(tokens)):
-        joined = ""
-        for token in tokens[start:start + 4]:
-            joined += token
-            if len(joined) > 512:
-                break
-            if secret_shaped_text(joined):
-                return True
-    return False
+    # drill-check-d: punctuation/entity/percent-split secret
+    # (``s,k-...`` / ``&#115;k-...`` / ``%73k-...``) rode drill
+    # messages and evidence past the local separator table;
+    # split/encoded judgement delegates to the distill sole
+    # authority, the local compact/token copy is deleted.
+    return secret_shaped_text(text) or secret_shaped(text)
 
 
 _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
@@ -310,10 +293,31 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     # The producer disk walk caps scanned entries at 1M.
     restored_files = _count("restored_files", 1_000_000)
     restored_bytes = _count("restored_bytes", 2**63 - 1)
+    # drill-check-d: a shadow known key (fullwidth ``ok`` =
+    # False beside exact ok) and a secret extra field were
+    # silently dropped while the record read passed, and the
+    # producer disk counts were never reconciled -- ok=True
+    # with disk_files=0 beside restored_files=2 read passed.
+    known = {"ok", "backup_id", "encryption_format",
+             "restored_files", "restored_bytes", "disk_files",
+             "disk_bytes", "message", "at"}
+    from src.common.catalog_value import shadow_known_key
+    shadow = any(shadow_known_key(key, known) for key in row)
+    secret_extra = any(
+        type(key) is str and key not in known and (
+            _secret_shaped(key)
+            or type(value) is str and _secret_shaped(value))
+        for key, value in row.items())
+    disk_ok = True
+    if "disk_files" in row or "disk_bytes" in row:
+        disk_ok = _count("disk_files", 1_000_000) == restored_files \
+            and _count("disk_bytes", 2**63 - 1) == restored_bytes \
+            and restored_files is not None
     ok = judged_flag(dict.get(row, "ok")) and bool(stamp) \
         and backup_id is not None \
         and restored_files is not None and restored_files > 0 \
-        and restored_bytes is not None
+        and restored_bytes is not None \
+        and not shadow and not secret_extra and disk_ok
     return {
         "at": stamp,
         "ok": ok,
@@ -394,7 +398,15 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         label = _label(name)
         # Canonical duplicates (NFD/NFC, padding) are one check
         # wearing two spellings, never two passing checks.
-        if label is None or label in seen:
+        # drill-check-d: edge/encoded/injection check names
+        # (``.a`` / ``%61`` / ``a;rm``) posed beside the bare
+        # check; identity shape/edge delegates principal_names.
+        from src.common.principal_names import (
+            identity_edge_refused, identity_shape_refused)
+        if label is None or label in seen \
+                or identity_shape_refused(label) \
+                or identity_edge_refused(label) \
+                or any(ch in label for ch in ";|<>?#,"):
             return False
         seen.add(label)
         if type(check) is not dict or check.get("ok") is not True:
@@ -411,6 +423,7 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
                 {k: v for k, v in check.items() if k != "ok"}):
             return False
     top_keys = set()
+    stamps = {}
     for key, value in payload.items():
         key_label = _label(key)
         if key_label is None or key_label in top_keys:
@@ -419,18 +432,36 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # A shadow spelling of a known field (fullwidth ``at``)
         # hid a fake stamp from the stamp judgement.
         if key_label in ("checks", "at", "checked_at",
-                         "finished_at", "started_at") \
+                         "finished_at", "started_at", "ok",
+                         "status", "verdict", "result") \
                 and key != key_label:
             return False
         if key == "checks":
+            continue
+        # drill-check-d: top-level ok=False / status=failed
+        # beside passing checks read as a passed drill; the
+        # verdict fields must agree with the checks.
+        if key == "ok":
+            if value is not True:
+                return False
+            continue
+        if key in ("status", "verdict", "result"):
+            if type(value) is not str or _identity(value).casefold() \
+                    not in ("passed", "pass", "ok", "success",
+                            "succeeded", "ready", "healthy"):
+                return False
             continue
         if key in ("at", "checked_at", "finished_at", "started_at"):
             stamp = _parse_stamp(value)
             now = datetime.now(timezone.utc).replace(tzinfo=None)
             if stamp is None or stamp > now + timedelta(seconds=300):
                 return False
+            stamps[key] = stamp
         elif not _evidence_plain(value):
             return False
+    if "started_at" in stamps and "finished_at" in stamps \
+            and stamps["finished_at"] < stamps["started_at"]:
+        return False
     return True
 
 

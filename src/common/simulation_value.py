@@ -609,6 +609,18 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         canon = _compact_text(
             _ud.normalize("NFKC", clean_key)).casefold() \
             if clean_key is not None else None
+        # drill-check-d: edge/encoded/injection evidence keys
+        # (``.a`` / ``%61`` / ``%65rror``) posed beside the
+        # bare key, and an encoded error key read as passed
+        # evidence; identity shape/edge delegates
+        # principal_names.
+        from .principal_names import (
+            identity_edge_refused, identity_shape_refused)
+        if clean_key is not None and (
+                identity_shape_refused(clean_key)
+                or identity_edge_refused(clean_key)
+                or any(ch in clean_key for ch in ";|<>?#,")):
+            return None
         if clean_key is None or clean_key in out or canon in seen \
                 or secret_key(clean_key) or secret_key(
                     _compact_text(clean_key).replace(
