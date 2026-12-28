@@ -46,18 +46,24 @@ CODE_ALLOWLIST_NOT_FOUND = "ALLOWLIST_NOT_FOUND"
 class NetGuardAllowlistEntryIn(BaseModel):
     """一条 Owner 白名单条目（写接口输入）。"""
 
-    host: str = Field(..., description="单个主机名，如 api.example-vendor.com")
-    label: str = Field(..., description="这是什么端点")
-    reason: str = Field(..., description="为什么要加")
+    # admin-check-b: unbounded fields materialized megabytes before
+    # validate_allowlist_entry ever judged them; generous caps keep
+    # the handler's own error codes for merely-over-limit input.
+    host: str = Field(..., max_length=1536,
+                      description="单个主机名，如 api.example-vendor.com")
+    label: str = Field(..., max_length=1224, description="这是什么端点")
+    reason: str = Field(..., max_length=1524, description="为什么要加")
     expires_at: Optional[str] = Field(
-        default=None, description="到期时间（YYYY-MM-DD 或 ISO 时间），空为永不过期"
+        default=None, max_length=1088,
+        description="到期时间（YYYY-MM-DD 或 ISO 时间），空为永不过期"
     )
 
 
 class NetGuardAllowlistReplaceIn(BaseModel):
     """整表替换（写接口输入）。"""
 
-    entries: List[NetGuardAllowlistEntryIn] = Field(default_factory=list)
+    entries: List[NetGuardAllowlistEntryIn] = Field(
+        default_factory=list, max_length=1000)
 
 
 def _save(entries: List[Dict[str, Optional[str]]], principal: str) -> None:

@@ -81,13 +81,19 @@ def host_text_or_none(value: Any) -> Optional[str]:
 
 def hostname_shape_ok(host: str) -> bool:
     """规范化后主机名形状：总长/标签长/TLD 非纯数字（RFC 1035）。"""
-    if not host or len(host) > MAX_HOSTNAME:
+    if type(host) is not str or not host or len(host) > MAX_HOSTNAME:
         return False
     labels = host.split(".")
     if len(labels) < 2:
         return False
-    if any(not label or len(label) > MAX_HOST_LABEL for label in labels):
-        return False
+    for label in labels:
+        # admin-check-b: underscore/unicode labels passed the shape
+        # authority alone; normalized hosts are ASCII LDH labels.
+        if not label or len(label) > MAX_HOST_LABEL \
+                or label.startswith("-") or label.endswith("-") \
+                or not all(ch.isascii() and (ch.isalnum() or ch == "-")
+                           for ch in label):
+            return False
     if labels[-1].isdigit():
         return False
     return True
@@ -131,9 +137,12 @@ def internal_hostname_shape(host: Any) -> bool:
     """
     if type(host) is not str or not host:
         return False
-    if "." not in host:
+    # admin-check-b: case/trailing-dot spellings read non-internal
+    # at the authority itself, whatever the caller normalized.
+    value = host.lower().rstrip(".")
+    if not value or "." not in value:
         return True
-    return host.endswith(_INTERNAL_SUFFIXES)
+    return value.endswith(_INTERNAL_SUFFIXES)
 
 
 def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
@@ -152,18 +161,43 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
     if _has_bidi_format(text) or _has_invisible_shadow(
             text, allow_emoji_vs=True):
         return None
+    # admin-check-b: NFD/NBSP spellings were shadow label identities;
+    # canonical NFC + Zs folding, one presentation per label. Runs
+    # after the control/invisible checks so folding cannot launder
+    # a newline or line-separator into a single-line label.
+    text = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in unicodedata.normalize("NFC", text)).split(" "))
+    text = " ".join(part for part in text.split(" ") if part)
+    if not text or len(text) > limit:
+        return None
     # egress-check-b: secret-shaped label/reason/context rode the
     # allowlist file and audit log verbatim. egress-check-c: a
     # space/NBSP-split secret reassembles past the exact scan.
     from src.common.redaction import contains_secret
 
     # egress-check-d: combining-mark-split secret reassembles too.
+    # admin-check-b: separator-split (sk-/ token, sk-. token) too.
     compact = "".join(
         ch for ch in unicodedata.normalize("NFKC", text)
-        if not ch.isspace() and ch not in ("\u200c", "\u200d")
+        if not ch.isspace() and ch not in ("\u200c", "\u200d", "/", ".", "_")
         and not unicodedata.category(ch).startswith("M"))
     if contains_secret(text) or contains_secret(compact):
         return None
+    # admin-check-b: whole-text compaction destroys the word
+    # boundary contains_secret needs (MITsk-... reads benign);
+    # adjacent-token windows reassemble the split secret alone.
+    tokens = "".join(
+        " " if ch in ("/", ".", "_") else ch
+        for ch in unicodedata.normalize("NFKC", text)
+        if ch not in ("\u200c", "\u200d")
+        and not unicodedata.category(ch).startswith("M")).split()
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            if contains_secret(" " + joined):
+                return None
     return text
 
 
@@ -261,7 +295,9 @@ def pin_record_entries_or_none(
         if type(family) not in (int, socket.AddressFamily) \
                 or family not in (socket.AF_INET, socket.AF_INET6):
             return None
-        if type(text) is not str or len(text) > 64:
+        # admin-check-b: zone-id text rode the pin sockaddr verbatim
+        # while the pinned scope stayed 0; percent forms refused.
+        if type(text) is not str or len(text) > 64 or "%" in text:
             return None
         try:
             address = ipaddress.ip_address(text)
@@ -283,7 +319,13 @@ def info_address_text_or_none(info: Any) -> Optional[str]:
     if type(sockaddr) not in (list, tuple) or not sockaddr:
         return None
     text = sockaddr[0]
-    if type(text) is not str or not text or len(text) > 64:
+    # admin-check-b: only IP-literal text is an address; secret or
+    # zone-id sockaddr text read as an address downstream.
+    if type(text) is not str or not text or len(text) > 64 or "%" in text:
+        return None
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
         return None
     return text
 
@@ -299,10 +341,8 @@ def judged_address_or_none(value: Any):
     return None
 
 
-_NAT64_NETWORKS = (
-    ipaddress.ip_network("64:ff9b::/96"),
-    ipaddress.ip_network("64:ff9b:1::/48"),
-)
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
 
 
 def embedded_ipv4_addresses(value: Any) -> Tuple[Any, ...]:
@@ -345,8 +385,13 @@ def embedded_ipv4_or_none(value: Any):
     if embedded is None and number >> 96 == 0x20010000:
         # Teredo external endpoint (low 32 bits XOR all-ones).
         embedded = ipaddress.IPv4Address((~number) & 0xFFFFFFFF)
-    if embedded is None and any(judged in net for net in _NAT64_NETWORKS):
-        embedded = ipaddress.IPv4Address(int(judged) & 0xFFFFFFFF)
+    if embedded is None and judged in _NAT64_LOCAL_USE:
+        # admin-check-b: RFC 6052 /48 embedding puts the IPv4 at
+        # bits 48..79, not the low 32; low-32 extraction read a
+        # metadata/loopback embed as the global suffix (class C).
+        embedded = ipaddress.IPv4Address((number >> 48) & 0xFFFFFFFF)
+    if embedded is None and judged in _NAT64_WELL_KNOWN:
+        embedded = ipaddress.IPv4Address(number & 0xFFFFFFFF)
     if embedded is None and int(judged) >> 32 == 0 and int(judged) > 1:
         embedded = ipaddress.IPv4Address(int(judged) & 0xFFFFFFFF)
     return embedded

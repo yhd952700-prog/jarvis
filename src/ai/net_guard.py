@@ -137,6 +137,8 @@ _CLASS_A_NETWORKS = (
     ipaddress.ip_network("fe80::/10"),  # IPv6 链路本地
     ipaddress.ip_network("fc00::/7"),  # IPv6 唯一本地
     ipaddress.ip_network("ff00::/8"),  # IPv6 组播
+    # admin-check-b: deprecated site-local read class C (is_global).
+    ipaddress.ip_network("fec0::/10"),  # IPv6 站点本地（已废弃）
 )
 
 #: B 类网络：非 RFC1918 但非公网的段。显式列出是必要的：
@@ -151,6 +153,10 @@ _CLASS_B_NETWORKS = (
     (ipaddress.ip_network("203.0.113.0/24"), "test-net-3-203.0.113/24"),
     (ipaddress.ip_network("192.88.99.0/24"), "6to4-relay-192.88.99/24"),
     (ipaddress.ip_network("2001:db8::/32"), "documentation-2001:db8/32"),
+    # admin-check-b: ORCHIDv2/documentation read class C (is_global
+    # in this Python) though neither is a global unicast destination.
+    (ipaddress.ip_network("2001:20::/28"), "orchidv2-2001:20/28"),
+    (ipaddress.ip_network("3fff::/20"), "documentation-3fff/20"),
 )
 
 #: A 类里运营者已配置的 LAN Ollama 例外只豁免 RFC1918 段（见模块注释）。
@@ -363,8 +369,14 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
     """
     if type(entry) is not dict:
         return None, "条目必须是对象"
+    # admin-check-b: evil str-subclass keys ran eq hooks on .get()
+    # and crashed the admin endpoint; exact-str-key view only.
+    entry = {key: value for key, value in entry.items()
+             if type(key) is str}
     raw_host = entry.get("host")
-    if type(raw_host) is not str or not raw_host.strip():
+    # admin-check-b: megabyte padding was strip-copied/scanned first.
+    if type(raw_host) is not str or len(raw_host) > 1536 \
+            or not raw_host.strip():
         return None, "host 必填"
     host = _normalize_host(raw_host)
     if (
@@ -399,7 +411,8 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
         return None, "reason 必填（写清为什么要加）"
     expires_at = entry.get("expires_at")
     if expires_at is not None:
-        if type(expires_at) is not str or not expires_at.strip():
+        if type(expires_at) is not str or len(expires_at) > 1088 \
+                or not expires_at.strip():
             return None, "expires_at 须为空或日期"
         # admin-check: sidecar/parse failure is invalid, never a 500;
         # an already-expired entry must not add as fake success.
@@ -420,7 +433,7 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
 
 def _expiry_moment(raw: object) -> Optional[datetime]:
     """过期时刻判定：垃圾/解析失败读 None，绝不崩管理面。"""
-    if not isinstance(raw, str) or not raw.strip():
+    if type(raw) is not str or len(raw) > 1088 or not raw.strip():
         return None
     text = raw.strip()
     if len(text) > 64:
@@ -452,7 +465,9 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
     # and never resurrect an entry.
     if type(entry) is not dict:
         return True
-    raw = entry.get("expires_at")
+    # admin-check-b: evil key eq hooks crashed the expiry read.
+    raw = next((value for key, value in entry.items()
+                if type(key) is str and key == "expires_at"), None)
     if raw is None or raw == "":
         return False
     moment = _expiry_moment(raw)
@@ -517,7 +532,12 @@ def _load_owner_allowlist_uncached(path: str) -> Tuple[Set[str], List[Dict[str, 
         return set(), []
     hosts: Set[str] = set()
     valid: List[Dict[str, Optional[str]]] = []
-    for item in entries[:ALLOWLIST_MAX_ENTRIES]:
+    # admin-check-b: slicing the first 50 let expired/invalid stock
+    # rows block every valid entry after them; scan bounded rows
+    # until the valid cap is actually reached.
+    for item in entries[:1000]:
+        if len(valid) >= ALLOWLIST_MAX_ENTRIES:
+            break
         normalized, error = validate_allowlist_entry(item)
         if error is not None or normalized is None:
             _logger.warning("net_guard allowlist entry skipped error=%s", error)
