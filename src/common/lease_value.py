@@ -395,3 +395,178 @@ def redis_holder_or_none(value: Any) -> Optional[str]:
     if judged is None or "|" in judged:
         return None
     return judged
+
+
+# --- etcd-check: EtcdLease reply/stored/adapter shapes ---------------------
+# The etcd row/counter/caps shapes are the same backend-controlled
+# text redis-check judged; delegate to those judgements above, no
+# second counter/caps/holder authority. What is etcd-specific is
+# the pipe row, the bool CAS reply, endpoint/base-url, and the
+# gateway kvs envelope.
+
+MAX_ETCD_SCAN_KEYS = 100000
+MAX_ETCD_KEY_CHARS = 8192
+MAX_ETCD_VALUE_BYTES = 1048576
+
+
+def etcd_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
+    """Exact etcd counter (token/epoch/era): redis judgement."""
+    return redis_counter_or_none(value, low=low)
+
+
+def etcd_flag_or_none(value: Any) -> Optional[bool]:
+    """CAS/ping reply: only a real bool; ``"false"`` is garbage.
+
+    A truthy ``"false"`` CAS reply read as acquired/consumed --
+    the replay fail-open direction.
+    """
+    return value if type(value) is bool else None
+
+
+def etcd_row_or_none(value: Any):
+    """Stored lease row ``holder|token|era|caps_json`` judged.
+
+    Returns ``(holder, token, era, caps)`` or None: garbage token/
+    era crashed int() in validate/current, a bare-string caps
+    split per character, dict caps yielded keys, and secret/bidi
+    holder/caps rode into LeaseView.
+    """
+    text = redis_text_or_none(value, 73728)
+    if not text:
+        return None
+    parts = text.split("|", 3)
+    if len(parts) < 3:
+        return None
+    holder = redis_holder_or_none(parts[0])
+    token = etcd_counter_or_none(parts[1], low=1)
+    era = None if parts[2] == "" else etcd_counter_or_none(parts[2])
+    caps_s = parts[3] if len(parts) > 3 else ""
+    caps = (() if caps_s == ""
+            else redis_capabilities_or_none(caps_s))
+    if holder is None or token is None or caps is None or (
+            parts[2] != "" and era is None):
+        return None
+    return holder, token, era, caps
+
+
+def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
+    """One etcd endpoint ``host[:port]`` / ``[ipv6][:port]``.
+
+    Returns ``(host_for_url, port)``; a garbage port crashed
+    connect() with a bare ValueError and scheme/userinfo/path
+    remnants rode into the gateway URL.
+    """
+    judged = id_or_none(value)
+    if judged is None or any(ch in judged for ch in "/?#@ \t"):
+        return None
+    host, port = judged, 2379
+    if judged.startswith("["):
+        end = judged.find("]")
+        if end < 0:
+            return None
+        host, rest = judged[:end + 1], judged[end + 1:]
+        inner = host[1:-1]
+        if not inner or any(ch not in "0123456789abcdefABCDEF:."
+                            for ch in inner):
+            return None
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port = etcd_counter_or_none(rest[1:], low=1)
+            if port is None or port > 65535:
+                return None
+    elif ":" in judged:
+        host, _, port_s = judged.rpartition(":")
+        port = etcd_counter_or_none(port_s, low=1)
+        if port is None or port > 65535 or ":" in host:
+            return None
+    if not host or host.startswith((".", "-")) or ".." in host:
+        return None
+    if not host.startswith("[") and any(
+            not (ch.isalnum() or ch in ".-_") for ch in host):
+        return None
+    return host, port
+
+
+def etcd_base_url_or_none(value: Any) -> Optional[str]:
+    """Gateway base URL: exact http(s), host, no credentials.
+
+    Delegates the base shape to ``catalog_value``; query/fragment
+    and a garbage port are refused here. A ``file:`` URL or a
+    userinfo secret must never reach the httpx client.
+    """
+    if type(value) is not str or not value or len(value) > 2048:
+        return None
+    from src.common.catalog_value import base_url_or_none
+    from urllib.parse import urlsplit
+
+    judged = base_url_or_none(value)
+    if not judged or judged != value.strip():
+        return None
+    try:
+        parts = urlsplit(judged)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.query or parts.fragment or (
+            port is not None and not 1 <= port <= 65535):
+        return None
+    return judged.rstrip("/")
+
+
+def etcd_key_or_none(value: Any) -> Optional[str]:
+    """Exact bounded etcd key; containers never repr-ride."""
+    if type(value) is not str or not value \
+            or len(value) > MAX_ETCD_KEY_CHARS or _unsafe_text(value):
+        return None
+    return value
+
+
+def etcd_value_or_none(value: Any) -> Optional[bytes]:
+    """Exact bounded etcd value bytes (exact str encodes)."""
+    if type(value) is str:
+        if len(value) > MAX_ETCD_VALUE_BYTES or _unsafe_text(value):
+            return None
+        return value.encode("utf-8")
+    if type(value) is not bytes or len(value) > MAX_ETCD_VALUE_BYTES:
+        return None
+    return value
+
+
+def etcd_kvs_or_none(value: Any):
+    """Gateway ``kvs`` envelope judged: ``[(key, value), ...]``.
+
+    Garbage kvs/item/value shapes crashed get/get_prefix with
+    bare AttributeError/binaries errors; an unbounded prefix
+    scan materialised the whole store. Strict base64 via the
+    codec authority; keys must be bounded UTF-8 text.
+    """
+    if type(value) is not dict:
+        return None
+    kvs = value.get("kvs")
+    if kvs is None:
+        return []
+    if type(kvs) is not list or len(kvs) > MAX_ETCD_SCAN_KEYS:
+        return None
+    from src.common.base64_codec import b64_decode
+
+    out = []
+    for item in kvs:
+        if type(item) is not dict:
+            return None
+        raw_key, raw_value = item.get("key"), item.get("value", "")
+        if type(raw_key) is not str or type(raw_value) is not str \
+                or len(raw_key) > 16384 \
+                or len(raw_value) > 2 * MAX_ETCD_VALUE_BYTES:
+            return None
+        try:
+            key = b64_decode(raw_key) if raw_key else b""
+            val = b64_decode(raw_value) if raw_value else b""
+            key_text = key.decode("utf-8")
+        except Exception:  # noqa: BLE001 - garbage gateway shape
+            return None
+        if etcd_key_or_none(key_text) is None \
+                or len(val) > MAX_ETCD_VALUE_BYTES:
+            return None
+        out.append((key_text, val))
+    return out

@@ -73,7 +73,10 @@ from src.common.lease_value import (
     fence_or_none, id_or_none, optional_text_or_none,
     redis_acquire_result_or_none, redis_capabilities_or_none,
     redis_counter_or_none, redis_flag_or_none, redis_holder_or_none,
-    redis_text_or_none, ttl_seconds_or_none)
+    redis_text_or_none, ttl_seconds_or_none,
+    MAX_ETCD_SCAN_KEYS, etcd_base_url_or_none, etcd_counter_or_none,
+    etcd_endpoint_or_none, etcd_flag_or_none, etcd_key_or_none,
+    etcd_kvs_or_none, etcd_row_or_none, etcd_value_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -87,7 +90,6 @@ from src.kernels.execution.fence import (
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
-from src.common.base64_codec import b64_decode
 from src.common.query_text import like_escape
 
 # --------------------------------------------------------------------------- #
@@ -1511,8 +1513,14 @@ class _EtcdHttpAdapter:
     """
 
     def __init__(self, base_url: str, connect_timeout: float = 2.0) -> None:
-        self._base_url = base_url.rstrip("/") + "/v3"
-        self._connect_timeout = max(0.1, float(connect_timeout))
+        # etcd-check: file:/userinfo/garbage base URLs and NaN
+        # timeouts never reach the httpx client.
+        judged_url = etcd_base_url_or_none(base_url)
+        judged_timeout = connect_timeout_or_none(connect_timeout)
+        if judged_url is None or judged_timeout is None:
+            raise ValueError("malformed etcd gateway config")
+        self._base_url = judged_url + "/v3"
+        self._connect_timeout = max(0.1, judged_timeout)
         # httpx 单出口长连接池（旧 requests.Session 等价：跟随重定向、
         # 连接复用）；httpx 已声明在 pyproject dependencies。
         self._client = None
@@ -1528,16 +1536,22 @@ class _EtcdHttpAdapter:
 
     # -- 编码 / 请求 helpers ------------------------------------------------
     @staticmethod
-    def _as_bytes(key: Any) -> bytes:
-        return key if isinstance(key, bytes) else str(key).encode()
+    def _key_bytes(key: Any) -> bytes:
+        judged = etcd_key_or_none(key)
+        if judged is None:
+            raise CoordinationUnavailableError("etcd key malformed")
+        return judged.encode("utf-8")
+
+    @staticmethod
+    def _value_bytes(value: Any) -> bytes:
+        judged = etcd_value_or_none(value)
+        if judged is None:
+            raise CoordinationUnavailableError("etcd value malformed")
+        return judged
 
     @staticmethod
     def _enc(data: bytes) -> str:
         return base64.b64encode(data).decode("ascii")
-
-    @classmethod
-    def _dec(cls, text: str) -> bytes:
-        return b64_decode(text.encode("ascii")) if text else b""
 
     @staticmethod
     def _prefix_end(prefix: bytes) -> bytes:
@@ -1556,16 +1570,19 @@ class _EtcdHttpAdapter:
                 self._base_url + path, json=payload, timeout=self._connect_timeout
             )
             status = resp.status_code
-            if status >= 400:
-                raise ConnectionError(f"HTTP {status}: {resp.text[:200]}")
+            if type(status) is not int or status >= 400:
+                # etcd-check: response text/exception text never
+                # echoes (secret can ride); type/status only.
+                raise ConnectionError(
+                    f"HTTP {status if type(status) is int else 'garbage'}")
             data = resp.json()
         except CoordinationUnavailableError:
             raise
         except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"etcd {path} failed: {type(exc).__name__}: {exc}"
+                f"etcd {path} failed: {type(exc).__name__}"
             ) from exc
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             raise CoordinationUnavailableError(
                 f"etcd {path} returned a non-object JSON body"
             )
@@ -1579,14 +1596,21 @@ class _EtcdHttpAdapter:
         return True
 
     def get(self, key: str) -> Optional[bytes]:
-        data = self._post("/kv/range", {"key": self._enc(self._as_bytes(key))})
-        kvs = data.get("kvs") or []
-        if not kvs:
-            return None
-        return self._dec(kvs[0].get("value", ""))
+        judged_key = etcd_key_or_none(key)
+        if judged_key is None:
+            raise CoordinationUnavailableError("etcd key malformed")
+        data = self._post("/kv/range",
+                          {"key": self._enc(judged_key.encode())})
+        kvs = etcd_kvs_or_none(data)
+        if kvs is None or len(kvs) > 1 or (
+                kvs and kvs[0][0] != judged_key):
+            raise CoordinationUnavailableError(
+                "etcd range returned invalid kvs")
+        return kvs[0][1] if kvs else None
 
     def version(self, key: str) -> int:
-        data = self._post("/kv/range", {"key": self._enc(self._as_bytes(key))})
+        data = self._post("/kv/range",
+                          {"key": self._enc(self._key_bytes(key))})
         # version-check-c: 垃圾响应形状/version 绝不 int() 强转
         # 崩或回吐原文；判定唯一权威 version_value，fail-closed。
         kvs = data.get("kvs") if isinstance(data, dict) else None
@@ -1625,8 +1649,8 @@ class _EtcdHttpAdapter:
 
     def put(self, key: str, value: bytes, lease_id: Optional[int] = None) -> None:
         payload: Dict[str, Any] = {
-            "key": self._enc(self._as_bytes(key)),
-            "value": self._enc(self._as_bytes(value)),
+            "key": self._enc(self._key_bytes(key)),
+            "value": self._enc(self._value_bytes(value)),
         }
         if lease_id is not None:
             judged_lease = lease_grant_id_or_none(lease_id)
@@ -1637,7 +1661,8 @@ class _EtcdHttpAdapter:
         self._post("/kv/put", payload)
 
     def delete(self, key: str) -> None:
-        self._post("/kv/deleterange", {"key": self._enc(self._as_bytes(key))})
+        self._post("/kv/deleterange",
+                   {"key": self._enc(self._key_bytes(key))})
 
     def _cas(
         self, key: str, expected_version: int, value: bytes,
@@ -1650,8 +1675,9 @@ class _EtcdHttpAdapter:
         if judged_expected is None:
             raise CoordinationUnavailableError(
                 "etcd cas expected version invalid")
-        k = self._enc(self._as_bytes(key))
-        put_req: Dict[str, Any] = {"key": k, "value": self._enc(self._as_bytes(value))}
+        k = self._enc(self._key_bytes(key))
+        put_req: Dict[str, Any] = {
+            "key": k, "value": self._enc(self._value_bytes(value))}
         if lease_id is not None:
             judged_lease = lease_grant_id_or_none(lease_id)
             if judged_lease is None:
@@ -1687,21 +1713,29 @@ class _EtcdHttpAdapter:
         return self._cas(key, 0, value, lease_id)
 
     def get_prefix(self, prefix: str) -> Dict[str, bytes]:
-        key = self._as_bytes(prefix)
+        judged_prefix = etcd_key_or_none(prefix)
+        if judged_prefix is None:
+            raise CoordinationUnavailableError("etcd key malformed")
+        key = judged_prefix.encode("utf-8")
         data = self._post("/kv/range", {
             "key": self._enc(key),
             "range_end": self._enc(self._prefix_end(key)),
         })
-        out: Dict[str, bytes] = {}
-        for item in data.get("kvs") or []:
-            raw_key = self._dec(item.get("key", ""))
-            out[raw_key.decode()] = self._dec(item.get("value", ""))
-        return out
+        kvs = etcd_kvs_or_none(data)
+        if kvs is None:
+            raise CoordinationUnavailableError(
+                "etcd range returned invalid kvs")
+        # Only exact prefixed keys count; a gateway returning
+        # out-of-prefix rows must not inflate count_live.
+        return {k: v for k, v in kvs if k.startswith(judged_prefix)}
 
     def close(self) -> None:
         for lease_id in list(self._leases):
+            judged_id = lease_grant_id_or_none(lease_id)
+            if judged_id is None:
+                continue
             try:
-                self._post("/lease/revoke", {"ID": str(int(lease_id))})
+                self._post("/lease/revoke", {"ID": str(judged_id)})
             except CoordinationUnavailableError:
                 pass  # 关停时的 best-effort：租约本来就会在 TTL 后自行过期
         self._leases.clear()
@@ -1756,7 +1790,9 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
             _judged_backend_config(name, prefix, connect_timeout)
         judged_endpoints = (endpoint_list_or_none(endpoints)
                             if endpoints else list(self.DEFAULT_ENDPOINTS))
-        if judged_endpoints is None:
+        if judged_endpoints is None or any(
+                etcd_endpoint_or_none(ep) is None
+                for ep in judged_endpoints):
             raise ValueError("malformed lease backend config")
         self.name = judged_name
         self._endpoints = judged_endpoints
@@ -1773,22 +1809,25 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     def connect(self) -> None:
         if self._client is None:
-            host, port = "localhost", 2379
-            if self._endpoints:
-                first = self._endpoints[0]
-                if ":" in first:
-                    host, port_s = first.rsplit(":", 1)
-                    port = int(port_s)
-                else:
-                    host = first
+            host, port = etcd_endpoint_or_none(
+                self._endpoints[0]) if self._endpoints else (
+                "localhost", 2379)
             # 直连同一端口上的 HTTP/JSON gateway：不需要 etcd3 / protobuf / grpcio。
             self._client = _EtcdHttpAdapter(
                 f"http://{host}:{port}", connect_timeout=self._connect_timeout
             )
         # 无论注入还是新建，都先 ping 确认后端可达（不可达 ⇒ fail-closed）。
-        if not self._client.ping():
+        # etcd-check: only a real True ping connects ("false" is
+        # garbage); exception text/endpoints never echo.
+        try:
+            pong = self._client.ping()
+        except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"etcd coordination backend is unreachable ({self._endpoints})"
+                "etcd coordination backend is unreachable: "
+                f"{type(exc).__name__}") from exc
+        if etcd_flag_or_none(pong) is not True:
+            raise CoordinationUnavailableError(
+                "etcd coordination backend is unreachable"
             )
         self._connected = True
 
@@ -1802,26 +1841,55 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         except (CoordinationUnavailableError, ValueError, ReplayDetectedError, _EtcdContention):
             raise
         except Exception as exc:  # noqa: BLE001
+            # etcd-check: exception text never echoes (secret ride).
             raise CoordinationUnavailableError(
-                f"etcd coordination {what} failed: {type(exc).__name__}: {exc}"
+                f"etcd coordination {what} failed: {type(exc).__name__}"
             ) from exc
 
     @staticmethod
     def _parse(raw: Any):
-        s = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
-        parts = s.split("|", 3)
-        if len(parts) < 3:
-            return None
-        holder, tok_s, era_s = parts[0], parts[1], parts[2]
-        caps_s = parts[3] if len(parts) > 3 else ""
-        return holder, tok_s, era_s, caps_s
+        # etcd-check: judged row (holder, token, era, caps) or
+        # None; garbage stock never crashes int()/json.loads and
+        # secret/bidi holder/caps never ride into LeaseView.
+        return etcd_row_or_none(raw)
+
+    def _cas_flag(self, result: Any) -> bool:
+        judged = etcd_flag_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "etcd coordination cas reply malformed")
+        return judged
+
+    def _grant(self, ttl: int) -> int:
+        judged = lease_grant_id_or_none(self._kv.grant_ttl(ttl))
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "etcd coordination grant reply malformed")
+        return judged
+
+    def _version(self, key: str) -> int:
+        judged = judged_counter_version(self._kv.version(key))
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "etcd coordination version reply malformed")
+        return judged
+
+    def _counter(self, raw: Any) -> int:
+        judged = 0 if raw is None else etcd_counter_or_none(raw)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "etcd coordination counter malformed")
+        return judged
 
     def _next_global_token(self) -> int:
         for attempt in range(_RETRY_ATTEMPTS):
-            ver = self._kv.version(self._token_key)
-            cur = self._kv.get(self._token_key)
-            expected = int(cur) if cur is not None else 0
-            if self._kv.cas_version(self._token_key, ver, str(expected + 1).encode()):
+            ver = self._version(self._token_key)
+            expected = self._counter(self._kv.get(self._token_key))
+            if expected >= 2 ** 63 - 1:
+                raise CoordinationUnavailableError(
+                    "etcd: global token exhausted")
+            if self._cas_flag(self._kv.cas_version(
+                    self._token_key, ver, str(expected + 1).encode())):
                 return expected + 1
             _backoff_sleep(attempt)
         raise CoordinationUnavailableError(
@@ -1843,23 +1911,27 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
         for attempt in range(_RETRY_ATTEMPTS):
             def _attempt() -> Optional[Tuple[bool, Optional[FencingToken]]]:
-                lease_id = self._kv.grant_ttl(ttl)
+                lease_id = self._grant(ttl)
                 cur = self._kv.get(self._lease_key)
-                ver = self._kv.version(self._lease_key)
+                ver = self._version(self._lease_key)
                 if cur is not None:
                     parsed = self._parse(cur)
                     if parsed is None:
                         return (False, None)
-                    holder, tok_s, cur_era_s, cur_caps_s = parsed
-                    if holder == owner and cur_era_s == era_s:
-                        newval = f"{owner}|{tok_s}|{era_s}|{cur_caps_s}"
-                        if self._kv.cas_version(self._lease_key, ver, newval.encode(), lease_id):
-                            return (True, FencingToken(int(tok_s)))
+                    holder, tok, cur_era, cur_caps = parsed
+                    if holder == owner and cur_era == era:
+                        newval = (f"{owner}|{tok}|{era_s}|"
+                                  f"{json.dumps(list(cur_caps))}")
+                        if self._cas_flag(self._kv.cas_version(
+                                self._lease_key, ver,
+                                newval.encode(), lease_id)):
+                            return (True, FencingToken(tok))
                         raise _EtcdContention()  # 竞争，外层重试
                     return (False, None)
                 token = self._next_global_token()
                 newval = f"{owner}|{token}|{era_s}|{caps}"
-                if self._kv.cas_version(self._lease_key, ver, newval.encode(), lease_id):
+                if self._cas_flag(self._kv.cas_version(
+                        self._lease_key, ver, newval.encode(), lease_id)):
                     return (True, FencingToken(token))
                 raise _EtcdContention()
 
@@ -1886,8 +1958,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         parsed = self._parse(cur)
         if parsed is None:
             return False
-        holder, tok_s, _era_s, _caps_s = parsed
-        return holder == owner and int(tok_s) == int(want)
+        holder, tok, _era, _caps = parsed
+        return holder == owner and tok == int(want)
 
     def renew(
         self, owner: str, token: FencingToken, ttl_sec: float
@@ -1902,17 +1974,20 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         for attempt in range(_RETRY_ATTEMPTS):
             def _attempt() -> Optional[FencingToken]:
                 cur = self._kv.get(self._lease_key)
-                ver = self._kv.version(self._lease_key)
+                ver = self._version(self._lease_key)
                 if cur is None:
                     return None  # 确定性拒绝：无租约
                 parsed = self._parse(cur)
                 if parsed is None:
                     return None
-                holder, tok_s, _era_s, _caps_s = parsed
-                if holder != owner or int(tok_s) != int(want):
+                holder, tok, _era, _caps = parsed
+                if holder != owner or tok != int(want):
                     return None  # 确定性拒绝：owner/token 不匹配
-                lease_id = self._kv.grant_ttl(ttl)
-                if self._kv.cas_version(self._lease_key, ver, cur, lease_id):
+                lease_id = self._grant(ttl)
+                if self._cas_flag(self._kv.cas_version(
+                        self._lease_key, ver,
+                        cur if type(cur) is bytes else cur.encode(),
+                        lease_id)):
                     return want
                 raise _EtcdContention()  # 竞争，外层重试
 
@@ -1937,8 +2012,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
             parsed = self._parse(cur)
             if parsed is None:
                 return False
-            holder, tok_s, _era_s, _caps_s = parsed
-            if holder != owner or int(tok_s) != int(want):
+            holder, tok, _era, _caps = parsed
+            if holder != owner or tok != int(want):
                 return False
             self._kv.delete(self._lease_key)
             return True
@@ -1962,8 +2037,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         key = f"{self._prefix}consumed:{self.name}:{int(want)}:{correlation_id}"
 
         def _attempt() -> None:
-            lease_id = self._kv.grant_ttl(self._CONSUME_TTL_SEC)
-            ok = self._kv.cas_absent(key, b"1", lease_id)
+            lease_id = self._grant(self._CONSUME_TTL_SEC)
+            ok = self._cas_flag(self._kv.cas_absent(key, b"1", lease_id))
             if not ok:
                 raise ValueError("already consumed")
 
@@ -1971,51 +2046,68 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     def current(self) -> LeaseView:
         raw = self._run(lambda: self._kv.get(self._lease_key), "current")
-        epoch = int(
-            self._run(lambda: self._kv.get(self._epoch_key) or b"0", "current_epoch") or 0
-        )
-        if raw is None:
-            return LeaseView(self.name, None, None, None, None, None, epoch, "free", (), None)
-        parsed = self._parse(raw)
+        try:
+            epoch = self.current_epoch()
+        except CoordinationUnavailableError:
+            # Garbage epoch stock: poison row reads free (redis
+            # parity), never held, never a bare crash.
+            return LeaseView(self.name, None, None, None, None, None,
+                             0, "free", (), None)
+        free = LeaseView(self.name, None, None, None, None, None,
+                         epoch, "free", (), None)
+        parsed = self._parse(raw) if raw is not None else None
         if parsed is None:
-            return LeaseView(self.name, None, None, None, None, None, epoch, "free", (), None)
-        holder, tok_s, era_s, caps_s = parsed
-        caps = tuple(json.loads(caps_s)) if caps_s else ()
+            return free
+        holder, tok, era, caps = parsed
         return LeaseView(
-            self.name,
-            holder,
-            FencingToken(int(tok_s)),
-            None,
-            None,
-            None,
-            epoch,
-            "held",
-            caps,
-            int(era_s) if era_s else None,
+            self.name, holder, FencingToken(tok), None, None, None,
+            epoch, "held", caps, era,
         )
 
     def current_epoch(self) -> int:
-        return int(self._run(lambda: self._kv.get(self._epoch_key) or b"0", "current_epoch") or 0)
+        raw = self._run(lambda: self._kv.get(self._epoch_key),
+                        "current_epoch")
+        return self._counter(raw)
 
     def force_new_era(self) -> int:
-        for attempt in range(_RETRY_ATTEMPTS):
-            ver = self._kv.version(self._epoch_key)
-            cur = self._kv.get(self._epoch_key)
-            expected = int(cur) if cur is not None else 0
-            if self._kv.cas_version(self._epoch_key, ver, str(expected + 1).encode()):
-                return expected + 1
-            _backoff_sleep(attempt)
-        raise CoordinationUnavailableError(
-            "etcd: force_new_era gave up after contention budget"
-        )
+        def _attempt_all() -> int:
+            for attempt in range(_RETRY_ATTEMPTS):
+                ver = self._version(self._epoch_key)
+                expected = self._counter(self._kv.get(self._epoch_key))
+                if expected >= 2 ** 63 - 1:
+                    raise CoordinationUnavailableError(
+                        "etcd: epoch exhausted")
+                if self._cas_flag(self._kv.cas_version(
+                        self._epoch_key, ver,
+                        str(expected + 1).encode())):
+                    return expected + 1
+                _backoff_sleep(attempt)
+            raise CoordinationUnavailableError(
+                "etcd: force_new_era gave up after contention budget"
+            )
+
+        return int(self._run(_attempt_all, "force_new_era"))
 
     def count_live(self, prefix: Optional[str] = None, now: Optional[float] = None) -> int:
+        # etcd-check: prefix is judged literal text, the scan is
+        # bounded, and only exact prefixed keys count.
+        if prefix is not None and (
+                etcd_key_or_none(prefix) is None):
+            raise CoordinationUnavailableError(
+                "etcd coordination scan prefix malformed")
         pattern = f"{self._prefix}{prefix or ''}"
 
         def _attempt() -> int:
             items = self._kv.get_prefix(pattern)
+            if type(items) is not dict \
+                    or len(items) > MAX_ETCD_SCAN_KEYS:
+                raise CoordinationUnavailableError(
+                    "etcd coordination scan malformed")
             live = 0
             for key in items:
+                if etcd_key_or_none(key) is None \
+                        or not key.startswith(pattern):
+                    continue
                 if key.endswith(":caps") or key.endswith(":epoch"):
                     continue
                 if key == self._token_key:
@@ -2026,7 +2118,6 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
             return live
 
         return int(self._run(_attempt, "count_live"))
-
 
 # =============================================================================
 # 工厂 —— 绝不静默降级
