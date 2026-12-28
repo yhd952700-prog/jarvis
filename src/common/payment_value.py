@@ -26,6 +26,7 @@ to the locale judgement at the call site.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 #: Minor-unit amounts beyond this are malformed by
@@ -40,14 +41,50 @@ MAX_TIMESTAMP = 4102444800
 
 
 def _integral(value: Any) -> Optional[int]:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    # Exact types only: an int/float subclass hook must
+    # never run inside judgement (payment-check-b).
+    if type(value) is int:
         return value
-    if isinstance(value, float) and math.isfinite(value) \
+    if type(value) is float and math.isfinite(value) \
             and value.is_integer():
         return int(value)
     return None
+
+
+_INVISIBLE_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
+def _canonical(value: Any) -> str:
+    """Exact-str bounded NFKC spelling or "" (payment-check-b).
+
+    Fullwidth is the same field, never a second identity;
+    Zs reads as plain spaces; invisible/bidi/filler/
+    noncharacter characters reject outright; a secret-shaped
+    or split-secret text never rides a payment field.
+    """
+    if type(value) is not str or len(value) > 8192:
+        return ""
+    text = unicodedata.normalize("NFKC", value)
+    out = []
+    for ch in text:
+        category = unicodedata.category(ch)
+        if category == "Zs":
+            out.append(" ")
+        elif ch in _INVISIBLE_FILLERS or category in ("Cf", "Zl", "Zp") \
+                or 0xFDD0 <= ord(ch) <= 0xFDEF \
+                or (ord(ch) & 0xFFFE) == 0xFFFE:
+            return ""
+        else:
+            out.append(ch)
+    text = "".join(out).strip()
+    if text:
+        from src.common.audit_value import _split_secret
+        from src.common.redaction import redact_text
+
+        if _split_secret(text) or redact_text(text) != text:
+            return ""
+    return text
 
 
 def minor_amount_or_zero(value: Any) -> int:
@@ -102,9 +139,7 @@ def optional_timestamp(value: Any) -> Optional[int]:
 
 def text_or_empty(value: Any, max_chars: int = MAX_TEXT_CHARS) -> str:
     """Bounded single-value text, or "" when absent/invalid."""
-    if not isinstance(value, str):
-        return ""
-    text = value.strip()
+    text = _canonical(value)
     if len(text) > max_chars:
         return ""
     if any(ord(ch) < 0x20 and ch not in "\n\t" for ch in text):
@@ -122,63 +157,78 @@ def id_or_empty(value: Any) -> str:
 
 def bool_or_default(value: Any, default: bool = False) -> bool:
     """Real JSON bool only; "false"/1 are junk, not truth."""
-    return value if isinstance(value, bool) else default
+    return value if type(value) is bool else default
 
 
 def optional_bool(value: Any) -> Optional[bool]:
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def dict_or_empty(value: Any) -> Dict[str, Any]:
-    return value if isinstance(value, dict) else {}
+    return dict(value) if type(value) is dict else {}
 
 
 def optional_dict(value: Any) -> Optional[Dict[str, Any]]:
-    return value if isinstance(value, dict) else None
+    return dict(value) if type(value) is dict else None
 
 
 def metadata_or_empty(value: Any) -> Dict[str, str]:
     """Stripe metadata is str->str, at most 50 keys."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     out: Dict[str, str] = {}
-    for key, val in value.items():
-        if len(out) >= MAX_METADATA_KEYS:
-            break
-        if isinstance(key, str) and isinstance(val, str) \
-                and len(val) <= MAX_METADATA_VALUE_CHARS:
-            out[key] = val
+    seen = set()
+    for key, val in list(value.items())[:MAX_METADATA_KEYS * 2]:
+        canon_key = _canonical(key)
+        canon_val = _canonical(val)
+        if not canon_key or len(canon_key) > MAX_ID_CHARS \
+                or len(canon_val) > MAX_METADATA_VALUE_CHARS \
+                or (type(val) is str and val.strip() and not canon_val):
+            continue
+        if canon_key in seen:
+            # Shadow duplicate keys conflict: drop the field,
+            # never let one spelling silently win.
+            out.pop(canon_key, None)
+            continue
+        seen.add(canon_key)
+        if len(out) < MAX_METADATA_KEYS:
+            out[canon_key] = canon_val
     return out
 
 
 def str_list_or_empty(value: Any) -> List[str]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
-    return [v for v in value if isinstance(v, str) and v.strip()]
+    out = []
+    for v in value[:1000]:
+        text = _canonical(v)
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def url_list_or_empty(value: Any) -> List[str]:
     from src.common.receipt_value import receipt_url_or_empty
 
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
-    return [u for u in (receipt_url_or_empty(v) for v in value) if u]
+    return [u for u in (receipt_url_or_empty(v) for v in value[:1000]) if u]
 
 
 def nested_data_list(value: Any) -> List[Dict[str, Any]]:
     """``{data: [...]}`` list fields (items/lines)."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return []
-    data = value.get("data")
-    if not isinstance(data, list):
+    data = dict.get(value, "data")
+    if type(data) is not list:
         return []
-    return [row for row in data if isinstance(row, dict)]
+    return [dict(row) for row in data[:1000] if type(row) is dict]
 
 
 def dict_list_or_empty(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
-    return [row for row in value if isinstance(row, dict)]
+    return [dict(row) for row in value[:1000] if type(row) is dict]
 
 
 def status_or_default(enum_cls: Any, value: Any, default: Any) -> Any:
@@ -188,9 +238,10 @@ def status_or_default(enum_cls: Any, value: Any, default: Any) -> Any:
     list read; it reads as the not-yet/unknown member,
     never as a success state.
     """
-    if isinstance(value, str):
+    text = _canonical(value)
+    if text:
         try:
-            return enum_cls(value.strip().lower())
+            return enum_cls(text.lower())
         except ValueError:
             return default
     return default
