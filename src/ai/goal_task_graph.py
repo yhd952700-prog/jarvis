@@ -22,6 +22,7 @@ from src.common.atomic_write import (
 )
 from src.common.data_paths import workspace_store_path
 from src.common.goal_value import (
+    MAX_DAG_TASKS, dag_canonical_id, dag_identity_key,
     depends_on_list, goal_epoch, goal_flag, goal_id_or_none,
     goal_error_text, goal_metadata, goal_priority, goal_result,
     goal_status_name,
@@ -163,17 +164,47 @@ class TaskNode:
         self.completed_at = goal_epoch(self.completed_at, default_now=False)
 
 
-def _merged_predecessors(tasks: List[TaskNode]) -> Dict[str, List[str]]:
-    """同 id 任务重复出现时依赖取并集（旧手写面逐条建边同义）。"""
-    merged: Dict[str, List[str]] = {}
-    for task in tasks if isinstance(tasks, (list, tuple)) else []:
-        task_id = goal_id_or_none(getattr(task, "id", None))
-        if task_id is None:
+def _exact_tasks(tasks: Any) -> List[TaskNode]:
+    """Exact containers/rows only, bounded (dag-check: evil
+    list/task subclass hooks forged iteration and re-judgement;
+    an unbounded task list materialised whole)."""
+    if type(tasks) not in (list, tuple):
+        return []
+    out: List[TaskNode] = []
+    seen: Set[str] = set()
+    for task in tasks[:MAX_DAG_TASKS]:
+        if type(task) is not TaskNode:
             continue
-        deps = merged.setdefault(task_id, [])
-        for dep in depends_on_list(getattr(task, "depends_on", None)):
-            if dep not in deps:
-                deps.append(dep)
+        key = dag_identity_key(task.id)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        out.append(task)
+    return out
+
+
+def _merged_predecessors(tasks: List[TaskNode]) -> Dict[str, List[str]]:
+    """同 id 任务重复出现时依赖取并集（旧手写面逐条建边同义）。
+
+    dag-check: shadow spellings are one node -- a dep on ALICE
+    resolves to the stored Alice node, never an external dep
+    the topo core ignores while readiness waits forever."""
+    rows = _exact_tasks(tasks)
+    canonical = {dag_identity_key(t.id): t.id for t in rows}
+    merged: Dict[str, List[str]] = {}
+    if type(tasks) in (list, tuple):
+        for task in tasks[:MAX_DAG_TASKS]:
+            if type(task) is not TaskNode:
+                continue
+            task_id = canonical.get(dag_identity_key(task.id) or "")
+            if task_id is None:
+                continue
+            deps = merged.setdefault(task_id, [])
+            for dep in depends_on_list(task.depends_on):
+                resolved = canonical.get(
+                    dag_identity_key(dep) or "", dep)
+                if resolved not in deps:
+                    deps.append(resolved)
     return merged
 
 
@@ -344,9 +375,10 @@ Example output format:
                     )
                 except ValueError:
                     continue
-                if not task.description.strip() or task.id in seen_ids:
+                if not task.description.strip() \
+                        or dag_identity_key(task.id) in seen_ids:
                     continue
-                seen_ids.add(task.id)
+                seen_ids.add(dag_identity_key(task.id))
                 task_nodes.append(task)
             if not task_nodes:
                 for task_data in self._fallback_decomposition():
@@ -438,34 +470,102 @@ Example output format:
             {"id": "task_4", "description": "Verify results", "type": "testing", "depends_on": ["task_3"], "priority": 7},
         ]
 
+    def _canonical_goal_key(self, goal_id: Any) -> Optional[str]:
+        judged = goal_id_or_none(goal_id)
+        if judged is None:
+            return None
+        if type(self.goal_tasks) in (dict, defaultdict):
+            existing = dag_canonical_id(judged, self.goal_tasks)
+            if existing is not None:
+                return existing
+        return judged
+
+    def _rebuild_dependencies(self) -> None:
+        self.task_dependencies = defaultdict(set)
+        canonical = {dag_identity_key(tid): tid
+                     for tid in list(self.tasks)[:MAX_DAG_TASKS]}
+        for task in list(self.tasks.values())[:MAX_DAG_TASKS]:
+            if type(task) is not TaskNode:
+                continue
+            for dep in depends_on_list(task.depends_on):
+                resolved = canonical.get(
+                    dag_identity_key(dep) or "", dep)
+                self.task_dependencies[resolved].add(task.id)
+
     def _store_tasks(self, goal_id: str, tasks: List[TaskNode]):
-        """Store tasks in the graph."""
-        judged_goal = goal_id_or_none(goal_id)
+        """Store tasks in the graph.
+
+        dag-check: shadow duplicates first-win (Alice/ALICE/
+        fullwidth were three nodes); re-storing a goal drops
+        its orphan tasks/edges and stale completion sets (a
+        pending re-store read its dependent ready off the old
+        completed set); dep spellings resolve to the canonical
+        stored node so order/readiness/execution agree."""
+        judged_goal = self._canonical_goal_key(goal_id)
         if judged_goal is None:
             return
-        task_ids = []
-        for task in tasks if isinstance(tasks, (list, tuple)) else []:
-            if not isinstance(task, TaskNode):
-                continue
+        rows = _exact_tasks(tasks)
+        for task in rows:
             task.__post_init__()
-            if task.id in task_ids:
-                continue
+        rows = _exact_tasks(rows)
+        known = {dag_identity_key(tid): tid for tid in
+                 list(self.tasks)[:MAX_DAG_TASKS]
+                 + [t.id for t in rows]}
+        task_ids = []
+        for task in rows:
+            task.depends_on = [
+                known.get(dag_identity_key(dep) or "", dep)
+                for dep in depends_on_list(task.depends_on)]
+            # A shadow spelling already stored under another
+            # goal is that node, never a second copy.
+            existing = known.get(dag_identity_key(task.id) or "")
+            if existing is not None and existing != task.id \
+                    and existing in self.tasks:
+                task.id = existing
             self.tasks[task.id] = task
             task_ids.append(task.id)
-            for dep in task.depends_on:
-                self.task_dependencies[dep].add(task.id)
+            self.completed_tasks.discard(task.id)
+            self.failed_tasks.discard(task.id)
+            if task.status == GraphTaskStatus.COMPLETED:
+                self.completed_tasks.add(task.id)
+            elif task.status == GraphTaskStatus.FAILED:
+                self.failed_tasks.add(task.id)
+        old_ids = self.goal_tasks.get(judged_goal, [])
         self.goal_tasks[judged_goal] = task_ids
+        referenced = {
+            tid for gid, ids in self.goal_tasks.items()
+            if gid != judged_goal and type(ids) in (list, tuple)
+            for tid in ids[:MAX_DAG_TASKS]}
+        if type(old_ids) in (list, tuple):
+            for tid in old_ids[:MAX_DAG_TASKS]:
+                if tid not in task_ids and tid not in referenced:
+                    self.tasks.pop(tid, None)
+                    self.completed_tasks.discard(tid)
+                    self.failed_tasks.discard(tid)
+        self._rebuild_dependencies()
 
     def get_tasks_for_goal(self, goal_id: str) -> List[TaskNode]:
         """Get all tasks for a specific goal."""
-        judged = goal_id_or_none(goal_id)
-        if judged is None:
+        judged = self._canonical_goal_key(goal_id)
+        if judged is None or type(self.goal_tasks) not in (dict, defaultdict):
             return []
         task_ids = self.goal_tasks.get(judged, [])
-        if not isinstance(task_ids, (list, tuple)):
+        if type(task_ids) not in (list, tuple) \
+                or type(self.tasks) is not dict:
             return []
-        return [self.tasks[tid] for tid in task_ids
-                if isinstance(tid, str) and tid in self.tasks]
+        out, seen = [], set()
+        canonical_map = {dag_identity_key(tid): tid
+                         for tid in list(self.tasks)[:MAX_DAG_TASKS]}
+        for tid in task_ids[:MAX_DAG_TASKS]:
+            canonical = canonical_map.get(
+                dag_identity_key(tid) or "")
+            if canonical is None or canonical in seen:
+                continue
+            seen.add(canonical)
+            task = self.tasks[canonical]
+            if type(task) is TaskNode:
+                out.append(task)
+        return out
 
     def get_execution_order(self, tasks: Optional[List[TaskNode]] = None) -> List[TaskNode]:
         """
@@ -483,13 +583,14 @@ Example output format:
         # 拓扑排序唯一权威 src.common.topo_sort（graphlib）；
         # 环时 best-effort：无环前缀真拓扑序，环及依赖环者按
         # 输入序殿后（旧手写 Kahn + set remaining 非确定序已删）。
-        tasks = [t for t in tasks if isinstance(t, TaskNode)
-                 and goal_id_or_none(t.id) is not None] \
-            if isinstance(tasks, (list, tuple)) else []
-        task_ids = [t.id for t in tasks]
+        # dag-check: order the rows given, never look them up
+        # in self.tasks (external rows vanished to []).
+        rows = _exact_tasks(tasks)
         predecessors = _merged_predecessors(tasks)
-        order = topological_order_best_effort(task_ids, predecessors)
-        return [self.tasks[tid] for tid in order if tid in self.tasks]
+        order = topological_order_best_effort(
+            [t.id for t in rows], predecessors)
+        by_id = {t.id: t for t in rows}
+        return [by_id[tid] for tid in order if tid in by_id]
 
     def has_cycle(self, tasks: Optional[List[TaskNode]] = None) -> bool:
         """
@@ -505,11 +606,9 @@ Example output format:
             tasks = list(self.tasks.values())
         # 环判定唯一权威 src.common.topo_sort（graphlib，迭代式）；
         # 旧递归 DFS 深链 RecursionError 已删。
-        tasks = [t for t in tasks if isinstance(t, TaskNode)
-                 and goal_id_or_none(t.id) is not None] \
-            if isinstance(tasks, (list, tuple)) else []
+        rows = _exact_tasks(tasks)
         return _topo_has_cycle(
-            [t.id for t in tasks], _merged_predecessors(tasks)
+            [t.id for t in rows], _merged_predecessors(tasks)
         )
 
     def get_ready_tasks(self, tasks: Optional[List[TaskNode]] = None) -> List[TaskNode]:
@@ -518,13 +617,11 @@ Example output format:
             tasks = list(self.tasks.values())
 
         ready = []
-        for task in tasks if isinstance(tasks, (list, tuple)) else []:
-            if not isinstance(task, TaskNode):
-                continue
+        for task in _exact_tasks(tasks):
             if task_status_name(task.status) != "pending":
                 continue
             deps_met = all(
-                dep_id in self.completed_tasks
+                self._dep_completed(dep_id)
                 for dep_id in depends_on_list(task.depends_on)
             )
 
@@ -934,31 +1031,57 @@ Example output format:
             self.failed_tasks.add(tid)
             results[tid] = {"task_id": tid, "status": "failed", "error": error}
 
+    def _dep_completed(self, dep_id: Any) -> bool:
+        """dag-check: a shadow dep spelling reaches the stored
+        node, and a completed-status dep counts even when the
+        completion set was cleared for another goal's run."""
+        canonical = dag_canonical_id(dep_id, self.tasks) \
+            if type(self.tasks) is dict else None
+        if canonical is not None:
+            if canonical in self.completed_tasks:
+                return True
+            dep_task = self.tasks.get(canonical)
+            return type(dep_task) is TaskNode and \
+                task_status_name(dep_task.status) == "completed"
+        judged = goal_id_or_none(dep_id)
+        return judged is not None and judged in self.completed_tasks
+
     def _describe_block(self, task_id: str) -> str:
         """Explain why ``task_id`` can never run, naming the offending dep."""
-        task = self.tasks.get(task_id)
-        if task is None:  # pragma: no cover - defensive
+        canonical = dag_canonical_id(task_id, self.tasks) \
+            if type(self.tasks) is dict else None
+        task = self.tasks.get(canonical) if canonical else None
+        if type(task) is not TaskNode:
             return "Task not found"
-        for dep in task.depends_on:
-            if dep in self.failed_tasks:
+        for dep in depends_on_list(task.depends_on):
+            dep_canonical = dag_canonical_id(dep, self.tasks)
+            if dep_canonical is not None \
+                    and dep_canonical in self.failed_tasks:
                 return f"Blocked: dependency '{dep}' failed"
-            dep_task = self.tasks.get(dep)
-            if dep_task is None:
-                return f"Blocked: dependency '{dep}' does not exist"
-            if dep_task.status not in (GraphTaskStatus.COMPLETED,):
+            dep_task = self.tasks.get(dep_canonical) \
+                if dep_canonical else None
+            if type(dep_task) is not TaskNode:
+                if not self._dep_completed(dep):
+                    return f"Blocked: dependency '{dep}' does not exist"
+                continue
+            if task_status_name(dep_task.status) != "completed" \
+                    and dep_canonical not in self.completed_tasks:
                 return (
                     f"Blocked: dependency '{dep}' is "
-                    f"{dep_task.status.value}, never completed"
+                    f"{task_status_name(dep_task.status)}, "
+                    "never completed"
                 )
         return "Blocked: dependencies can never be satisfied"
 
     def _is_ready(self, task_id: str) -> bool:
         """Check if task is ready to execute."""
-        judged = goal_id_or_none(task_id)
-        task = self.tasks.get(judged) if judged else None
-        if not task or task_status_name(task.status) != "pending":
+        canonical = dag_canonical_id(task_id, self.tasks) \
+            if type(self.tasks) is dict else None
+        task = self.tasks.get(canonical) if canonical else None
+        if type(task) is not TaskNode \
+                or task_status_name(task.status) != "pending":
             return False
-        return all(dep_id in self.completed_tasks
+        return all(self._dep_completed(dep_id)
                    for dep_id in depends_on_list(task.depends_on))
 
     def get_graph_summary(self, goal_id: str) -> Dict[str, Any]:
@@ -1098,10 +1221,18 @@ Example output format:
             return memory
         disk_goal = disk.get("goals")
         memory_goal = memory.get("goals")
+        # dag-check: a shadow goal spelling is the same goal --
+        # G1 on disk vs g1 in memory read as a different goal
+        # and the terminal disk state was discarded whole.
+        same_goal = (
+            type(disk_goal) is dict and type(memory_goal) is dict
+            and dag_identity_key(disk_goal.get("id")) is not None
+            and dag_identity_key(disk_goal.get("id"))
+            == dag_identity_key(memory_goal.get("id")))
         if (
-            isinstance(disk_goal, dict)
-            and isinstance(memory_goal, dict)
-            and disk_goal.get("id") != memory_goal.get("id")
+            type(disk_goal) is dict
+            and type(memory_goal) is dict
+            and not same_goal
         ):
             return memory
 
@@ -1111,22 +1242,32 @@ Example output format:
             GraphTaskStatus.SKIPPED.value,
         }
         tasks: Dict[str, Dict[str, Any]] = {}
-        for item in disk.get("tasks") or []:
-            if isinstance(item, dict) and goal_id_or_none(item.get("id")):
-                tasks[goal_id_or_none(item["id"])] = item
-        for item in memory.get("tasks") or []:
-            if not (isinstance(item, dict)
-                    and goal_id_or_none(item.get("id"))):
+        disk_rows = disk.get("tasks")
+        for item in disk_rows[:MAX_DAG_TASKS] \
+                if type(disk_rows) is list else []:
+            key = dag_identity_key(item.get("id")) \
+                if type(item) is dict else None
+            if key is not None and key not in tasks:
+                tasks[key] = item
+        memory_rows = memory.get("tasks")
+        for item in memory_rows[:MAX_DAG_TASKS] \
+                if type(memory_rows) is list else []:
+            key = dag_identity_key(item.get("id")) \
+                if type(item) is dict else None
+            if key is None:
                 continue
-            existing = tasks.get(goal_id_or_none(item["id"]))
+            existing = tasks.get(key)
             # 磁盘已是终态，而内存持有的是非终态旧快照：保留磁盘，不回退。
+            # dag-check: shadow task spelling cannot roll it back.
             if (
-                isinstance(existing, dict)
-                and existing.get("status") in terminal_task
-                and item.get("status") not in terminal_task
+                type(existing) is dict
+                and task_status_name(existing.get("status"))
+                in terminal_task
+                and task_status_name(item.get("status"))
+                not in terminal_task
             ):
                 continue
-            tasks[goal_id_or_none(item["id"])] = item
+            tasks[key] = item
 
         terminal_goal = {
             GoalStatus.COMPLETED.value,
@@ -1134,11 +1275,11 @@ Example output format:
             GoalStatus.PARTIAL.value,
         }
         if (
-            isinstance(disk_goal, dict)
-            and isinstance(memory_goal, dict)
-            and disk_goal.get("id") == memory_goal.get("id")
-            and disk_goal.get("status") in terminal_goal
-            and memory_goal.get("status") not in terminal_goal
+            same_goal
+            and goal_status_name(disk_goal.get("status"))
+            in terminal_goal
+            and goal_status_name(memory_goal.get("status"))
+            not in terminal_goal
         ):
             merged_goal = disk_goal
         else:
@@ -1218,8 +1359,17 @@ Example output format:
             except ValueError:
                 graph.goal = None  # stock bad goal row: skip, no rewrite
         raw_tasks = data.get("tasks")
-        for td in raw_tasks if isinstance(raw_tasks, list) else []:
-            if not isinstance(td, dict):
+        seen_keys: Set[str] = set()
+        for td in raw_tasks[:MAX_DAG_TASKS] \
+                if type(raw_tasks) is list else []:
+            if type(td) is not dict:
+                continue
+            # dag-check: shadow/duplicate stock rows first-win;
+            # a later pending Alice overwrote the completed
+            # Alice while the completion set kept her, and
+            # goal_tasks listed her twice.
+            row_key = dag_identity_key(td.get("id"))
+            if row_key is None or row_key in seen_keys:
                 continue
             try:
                 task = TaskNode(
@@ -1239,15 +1389,21 @@ Example output format:
                 )
             except ValueError:
                 continue  # stock bad task row: skip, no rewrite
+            seen_keys.add(row_key)
             graph.tasks[task.id] = task
             if graph.goal is not None:
                 graph.goal_tasks[graph.goal.id].append(task.id)
-                for dep in task.depends_on:
-                    graph.task_dependencies[dep].add(task.id)
             if task.status == GraphTaskStatus.COMPLETED:
                 graph.completed_tasks.add(task.id)
             elif task.status == GraphTaskStatus.FAILED:
                 graph.failed_tasks.add(task.id)
+        canonical_map = {dag_identity_key(tid): tid
+                         for tid in graph.tasks}
+        for task in graph.tasks.values():
+            task.depends_on = [
+                canonical_map.get(dag_identity_key(dep) or "", dep)
+                for dep in depends_on_list(task.depends_on)]
+        graph._rebuild_dependencies()
         return graph
 
 

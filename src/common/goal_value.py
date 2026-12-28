@@ -72,6 +72,39 @@ def goal_id_or_none(value: Any) -> Optional[str]:
     return _judged_label(value, MAX_ID_CHARS)
 
 
+MAX_DAG_TASKS = 10000
+
+
+def dag_identity_key(value: Any) -> Optional[str]:
+    """DAG identity key (dag-check): Alice/ALICE/fullwidth are
+    ONE node, never three beside each other.  Judgement only;
+    the first stored spelling stays canonical for display."""
+    judged = goal_id_or_none(value)
+    if judged is None:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    key = shadow_fold_text(judged)
+    return key or None
+
+
+def dag_canonical_id(value: Any, candidates: Any) -> Optional[str]:
+    """Canonical stored spelling for a shadow dep/goal spelling,
+    or None when no candidate is that identity.  Bounded scan."""
+    key = dag_identity_key(value)
+    from collections import defaultdict
+    if key is None or type(candidates) not in (
+            list, tuple, dict, defaultdict):
+        return None
+    judged = goal_id_or_none(value)
+    if type(candidates) in (dict, defaultdict) \
+            and judged in candidates:
+        return judged
+    for candidate in itertools.islice(iter(candidates), MAX_DAG_TASKS):
+        if dag_identity_key(candidate) == key:
+            return goal_id_or_none(candidate)
+    return None
+
+
 MAX_TEXT_CHARS = 100000
 
 
