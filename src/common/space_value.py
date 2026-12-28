@@ -72,6 +72,13 @@ rode ids/names, leading combining marks rode names, and
 header/bare ownership synonyms (``x-tenant-id``/``scope``/
 ``customer_id``) read as no-Space global.
 
+isolation-check residuals: remaining-punctuation split
+secrets (``s;k-``/``sk·-``) rode ids/names, isolation
+synonym ownership keys (``partition_id``/``realm_id``/
+``space_key``) read as no-Space global, percent-encoded
+canonical keys (``space%5fid``) shadowed ``space_id``, and
+unbounded keys rode meta/row/layout scans.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -148,7 +155,14 @@ def _secret_variant(text: str) -> bool:
         "".join(ch for ch in text if ch not in "./|:_@#+=~% \t"
                 and not unicodedata.category(ch).startswith("M")),
     }
-    return any(secret_shaped_text(variant) for variant in variants)
+    if any(secret_shaped_text(variant) for variant in variants):
+        return True
+    # isolation-check: every punctuation separator is the same
+    # split (``s;k-``/``s,k-``/``sk·-``/en-dash rode ids/names
+    # past the separator table); judgement delegates to the
+    # grant all-punctuation authority, no second table here.
+    from .grant_value import _split_secret
+    return _split_secret(text)
 
 
 def _reserved_or_homoglyph(text: str) -> bool:
@@ -268,7 +282,19 @@ _OWNERSHIP_SYNONYMS = frozenset({
     "account", "owner", "userid", "customerid", "clientid",
     "organization", "organisation", "customer", "client",
     "xtenantid", "xspaceid", "xcompanyid", "xworkspaceid",
-    "xorgid", "xaccountid"})
+    "xorgid", "xaccountid",
+    # isolation-check: partition/shard/realm/domain/zone/cell/
+    # environment/segment/slice/boundary/dataspace ids and
+    # key/header spellings are the same isolation declaration.
+    "partitionid", "shardid", "realmid", "domainid", "zoneid",
+    "cellid", "environmentid", "envid", "segmentid", "sliceid",
+    "boundaryid", "isolationid", "dataspaceid",
+    "partition", "shard", "realm", "domain", "zone", "cell",
+    "environment", "env", "segment", "slice", "boundary",
+    "isolation", "dataspace",
+    "tenantkey", "spacekey", "companykey", "workspacekey",
+    "xpartitionid", "xtenant", "xspace", "xcompany",
+    "xworkspace", "xorg", "xaccount"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -285,7 +311,8 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {}
     seen = set()
     for key, value in dict.items(meta):
-        if type(key) is not str or len(out) >= 1000:
+        if type(key) is not str or len(key) > 256 \
+                or len(out) >= 1000:
             return None
         squashed = shadow_key_or_none(key)
         if squashed in _OWNERSHIP_SQUASHED \
@@ -353,7 +380,18 @@ def _canonical_key(key: str) -> str:
     # principal shadow-fold authority, then squashes to
     # letters/digits only.
     from .principal_names import shadow_fold_text
-    folded = unicodedata.normalize("NFKC", key)
+    # isolation-check: percent-encoded spellings are the same
+    # key (``space%5fid``/``%73pace_id``/double-encoded beside
+    # ``space_id``); bounded decode before judgement, invalid
+    # percent text (``discount%``) stays literal.
+    from urllib.parse import unquote
+    folded = key
+    for _ in range(3):
+        decoded = unquote(folded)
+        if decoded == folded:
+            break
+        folded = decoded
+    folded = unicodedata.normalize("NFKC", folded)
     folded = "".join(
         ch for ch in folded if not _invisible_char(ch))
     folded = shadow_fold_text(folded).casefold()
@@ -375,7 +413,8 @@ def _row_view(row: Any) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {}
     seen = set()
     for key, value in dict.items(row):
-        if type(key) is not str or len(out) >= 1000:
+        if type(key) is not str or len(key) > 256 \
+                or len(out) >= 1000:
             return None
         canonical = _canonical_key(key)
         if canonical in seen:
@@ -661,7 +700,8 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         out = {}
         seen = set()
         for key, item in value.items():
-            if type(key) is not str or _has_invisible(key) \
+            if type(key) is not str or len(key) > 256 \
+                    or _has_invisible(key) \
                     or _secret_variant(key):
                 return None
             canonical = _canonical_key(key)
@@ -691,7 +731,7 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
     seen = set()
     budget = [1000, 65536]
     for key, item in dict.items(parsed):
-        if type(key) is not str:
+        if type(key) is not str or len(key) > 256:
             return {}
         canonical = _canonical_key(key)
         if canonical in seen:
