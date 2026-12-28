@@ -180,6 +180,10 @@ def _backup_drill_status_uncached(data_dir: Path) -> Dict[str, Any]:
         DRILL_BACKUP_FILES_CAP, DRILL_DATABASES_CAP, parse_drill_evidence)
 
     backups = 0
+    # drill-check-c: the file cap stopped counting, not walking;
+    # a tree of empty dirs (or a huge data dir glob) was walked
+    # and materialised without bound on every health poll.
+    scanned = 0
     for sub in ("backups", "backup"):
         root = data_dir / sub
         # A symlinked backup root counts files outside the data dir;
@@ -188,7 +192,9 @@ def _backup_drill_status_uncached(data_dir: Path) -> Dict[str, Any]:
             continue
         try:
             for path in root.rglob("*"):
-                if backups >= DRILL_BACKUP_FILES_CAP:
+                scanned += 1
+                if scanned > 100_000 \
+                        or backups >= DRILL_BACKUP_FILES_CAP:
                     break
                 try:
                     if path.is_file() and not path.is_symlink():
@@ -198,10 +204,18 @@ def _backup_drill_status_uncached(data_dir: Path) -> Dict[str, Any]:
         except OSError:
             continue
     dbs = ok = 0
+    candidates = []
     try:
-        candidates = sorted(data_dir.glob("*.db"))
+        import os
+        with os.scandir(data_dir) as entries:
+            for index, entry in enumerate(entries):
+                if index >= 100_000:
+                    break
+                if entry.name.endswith(".db"):
+                    candidates.append(data_dir / entry.name)
     except OSError:
         candidates = []
+    candidates.sort(key=lambda path: path.name)
     for db in candidates:
         if dbs >= DRILL_DATABASES_CAP:
             break

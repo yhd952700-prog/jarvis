@@ -328,18 +328,45 @@ _CHAOS_SCENARIO_KEYS = frozenset({
     "id", "label", "status", "detail", "evidence", "duration_ms"})
 
 
-def _chaos_text(value: Any, limit: int) -> Optional[str]:
-    if type(value) is not str or not value or len(value) > limit:
+def _chaos_text(value: Any, limit: int,
+                *, identity: bool = False) -> Optional[str]:
+    # drill-check-c: a garbage limit crashed the comparison and
+    # an astronomical limit widened the bound whole; invisible
+    # (bidi/CGJ/ZWSP/noncharacter/Zl) text rode detail/evidence
+    # and NFD/NBSP spellings split one visual name in two.
+    if type(limit) is not int or not 1 <= limit <= 100_000:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if type(value) is not str or not value or len(value) > limit + 1024:
+        return None
+    import unicodedata
+    text = unicodedata.normalize("NFC", "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in value.strip()))
+    if not text or len(text) > limit:
+        return None
+    for ch in text:
+        if ch in ("‌", "‍"):
+            continue
+        code = ord(ch)
+        if code == 0x034F or 0xE0000 <= code <= 0xE007F \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            return None
+        if identity and (0xFE00 <= code <= 0xFE0F
+                         or 0xE0100 <= code <= 0xE01EF):
+            return None
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return None
+    if not any(unicodedata.category(ch) not in ("Mn", "Me")
+               and ch not in ("‌", "‍") for ch in text):
         return None
     # chaos-check-b: secret-shaped text content (not just secret
     # key names) never rides detail/evidence into the ledger;
     # contains_secret is the redaction sole authority.
     from .redaction import contains_secret
-    if contains_secret(value):
+    if contains_secret(text):
         return None
-    return value
+    return text
 
 
 def _chaos_evidence(value: Any) -> Optional[dict]:
@@ -348,18 +375,25 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
     from .payload_value import secret_key
     out = {}
     for key, item in value.items():
-        if _chaos_text(key, 64) is None or secret_key(key):
+        clean_key = _chaos_text(key, 64, identity=True)
+        # drill-check-c: canonical duplicate keys ("a"/"a ",
+        # NFD/NFC) silently overwrote; a 1e308 float rode while
+        # ints were capped at 1e9.
+        if clean_key is None or clean_key in out \
+                or secret_key(clean_key):
             return None
         if type(item) is bool or item is None:
-            out[key] = item
+            out[clean_key] = item
         elif type(item) is int and abs(item) <= 10 ** 9:
-            out[key] = item
-        elif type(item) is float and math.isfinite(item):
-            out[key] = item
-        elif _chaos_text(item, 512) is not None:
-            out[key] = item
+            out[clean_key] = item
+        elif type(item) is float and math.isfinite(item) \
+                and abs(item) <= 10 ** 9:
+            out[clean_key] = item
         else:
-            return None
+            clean_item = _chaos_text(item, 512)
+            if clean_item is None:
+                return None
+            out[clean_key] = clean_item
     return out
 
 
@@ -398,9 +432,18 @@ def chaos_error_text(value: Any) -> str:
     """
     if type(value) is not str:
         return "Error: [redacted]"
-    return "".join(
-        ch if ord(ch) >= 32 and ord(ch) != 127 else " "
-        for ch in value)
+    # drill-check-c: unbounded secret error text rode whole;
+    # scan a bounded window, secret-shaped reads redacted, and
+    # the result fits the evidence text bound (512).
+    import unicodedata
+    text = "".join(
+        ch if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and ord(ch) != 0x034F else " "
+        for ch in value[:4096]).strip()
+    from .redaction import contains_secret
+    if not text or contains_secret(text):
+        return "Error: [redacted]"
+    return text[:512]
 
 
 def chaos_report_or_none(value: Any) -> Optional[dict]:
@@ -440,6 +483,11 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
             or not timedelta(0) <= finished_dt - started_dt \
             <= timedelta(days=1):
         return None
+    # drill-check-c: future-dated reports pinned a fake ready
+    # tier; stamps must be past (300s clock-skew tolerance).
+    from datetime import timezone
+    if finished_dt > datetime.now(timezone.utc) + timedelta(seconds=300):
+        return None
     raw_scenarios = value.get("scenarios")
     if type(raw_scenarios) is not list \
             or len(raw_scenarios) != len(CHAOS_SCENARIOS):
@@ -474,6 +522,12 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
             "id": sid, "label": label, "status": raw["status"],
             "detail": detail, "evidence": evidence,
             "duration_ms": duration})
+    # drill-check-c: scenarios run sequentially, so their
+    # durations cannot exceed the report window (5s rounding
+    # slack); inflated durations fabricated a long drill.
+    elapsed_ms = (finished_dt - started_dt).total_seconds() * 1000
+    if sum(row["duration_ms"] for row in scenarios) > elapsed_ms + 5000:
+        return None
     counts = {"total": len(scenarios), "passed": passed,
               "failed": len(scenarios) - passed}
     tier = "ready" if passed == len(scenarios) else "degraded"

@@ -230,22 +230,32 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     stamp = at.strip() if parsed is not None \
         and parsed <= now + timedelta(seconds=300) else ""
 
-    def _count(key: str) -> Optional[int]:
+    def _count(key: str, cap: int) -> Optional[int]:
         value = dict.get(row, key)
         if type(value) is not int:
             return None
-        return value if 0 <= value <= 2**63 - 1 else None
+        return value if 0 <= value <= cap else None
 
     backup_id = judged_backup_id(dict.get(row, "backup_id"))
     if backup_id is not None and _label(backup_id) is None:
         backup_id = None
+    # drill-check-c: an ok record must agree with the producer
+    # shape (stamped, named backup, >0 files reconciled on disk);
+    # ok=True with no/zero/huge counts was a fake drill pass.
+    # The producer disk walk caps scanned entries at 1M.
+    restored_files = _count("restored_files", 1_000_000)
+    restored_bytes = _count("restored_bytes", 2**63 - 1)
+    ok = judged_flag(dict.get(row, "ok")) and bool(stamp) \
+        and backup_id is not None \
+        and restored_files is not None and restored_files > 0 \
+        and restored_bytes is not None
     return {
         "at": stamp,
-        "ok": judged_flag(dict.get(row, "ok")),
+        "ok": ok,
         "backup_id": backup_id,
         "encryption_format": _label(dict.get(row, "encryption_format"), 64),
-        "restored_files": _count("restored_files"),
-        "restored_bytes": _count("restored_bytes"),
+        "restored_files": restored_files,
+        "restored_bytes": restored_bytes,
         "message": _display(dict.get(row, "message")) or "",
     }
 
@@ -260,18 +270,73 @@ DRILL_BACKUP_FILES_CAP = 10000
 DRILL_DATABASES_CAP = 32
 
 
+def _evidence_plain(value: Any, depth: int = 0) -> bool:
+    """Bounded plain evidence extra: no secret/invisible riding.
+
+    drill-check-c: extra fields beside checks/ok were ignored
+    whole, so a secret detail/token rode a passing evidence
+    file; unknown fields stay legal only as judged plain data.
+    """
+    if value is None or type(value) is bool:
+        return True
+    if type(value) is int:
+        return abs(value) <= 2**63 - 1
+    if type(value) is float:
+        return math.isfinite(value) and abs(value) <= 1e15
+    if type(value) is str:
+        return _display(value) is not None
+    if depth >= 4:
+        return False
+    if type(value) is list:
+        return len(value) <= 100 and all(
+            _evidence_plain(item, depth + 1) for item in value)
+    if type(value) is dict:
+        if len(value) > 100:
+            return False
+        seen = set()
+        for key, item in value.items():
+            label = _label(key)
+            if label is None or label in seen:
+                return False
+            seen.add(label)
+            if not _evidence_plain(item, depth + 1):
+                return False
+        return True
+    return False
+
+
 def judged_drill_evidence_ok(payload: Any) -> bool:
     """证据只认 exact dict + 非空 checks，每项 exact dict 且
     ok 恰为 True；任一垃圾/假值整份读 False，绝不忽略坏项。"""
-    if type(payload) is not dict:
+    if type(payload) is not dict or len(payload) > 100:
         return False
     checks = payload.get("checks")
     if type(checks) is not dict or not checks or len(checks) > 1000:
         return False
+    seen = set()
     for name, check in checks.items():
-        if _label(name) is None:
+        label = _label(name)
+        # Canonical duplicates (NFD/NFC, padding) are one check
+        # wearing two spellings, never two passing checks.
+        if label is None or label in seen:
             return False
+        seen.add(label)
         if type(check) is not dict or check.get("ok") is not True:
+            return False
+        if not _evidence_plain(
+                {k: v for k, v in check.items() if k != "ok"}):
+            return False
+    for key, value in payload.items():
+        if key == "checks":
+            continue
+        if _label(key) is None:
+            return False
+        if key in ("at", "checked_at", "finished_at", "started_at"):
+            stamp = _parse_stamp(value)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            if stamp is None or stamp > now + timedelta(seconds=300):
+                return False
+        elif not _evidence_plain(value):
             return False
     return True
 
@@ -327,10 +392,17 @@ def judged_drill_cache_hit(hit: Any, now: Any) -> Optional[dict]:
     if type(hit) not in (tuple, list) or len(hit) != 2:
         return None
     stamp, result = hit
-    if type(stamp) not in (int, float) or type(now) not in (int, float):
-        return None
-    if not math.isfinite(stamp) or not math.isfinite(now):
-        return None
+    # drill-check-c: a huge-int stamp crashed math.isfinite
+    # (OverflowError) instead of reading a cache miss.
+    for value in (stamp, now):
+        if type(value) is int:
+            if abs(value) > 2**53:
+                return None
+        elif type(value) is float:
+            if not math.isfinite(value) or abs(value) > 2**53:
+                return None
+        else:
+            return None
     if not 0 <= now - stamp < 60.0:
         return None
     return judged_drill_status(result)
@@ -341,18 +413,28 @@ def judged_drill_history(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
+    seen = set()
     start = max(0, len(value) - 1000)
     for index in range(start, len(value)):
         row = value[index]
         if type(row) is not dict:
             continue
         at = dict.get(row, "at")
-        if _parse_stamp(at) is None:
+        stamp = _parse_stamp(at)
+        if stamp is None:
             continue
         cleaned = clean_drill_record(row, at=at.strip())
-        if cleaned["at"]:
-            out.append(cleaned)
-    return out[-DRILL_HISTORY_CAP:]
+        if not cleaned["at"]:
+            continue
+        # drill-check-c: replaying one record must not inflate
+        # the ledger; rows read in stamp order, newest last.
+        identity = tuple(sorted(cleaned.items()))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        out.append((stamp, index, cleaned))
+    out.sort(key=lambda item: (item[0], item[1]))
+    return [row for _stamp, _index, row in out[-DRILL_HISTORY_CAP:]]
 
 
 # --- restore-check-b: CLI 计划/回收站记录/项目恢复形状 ---
