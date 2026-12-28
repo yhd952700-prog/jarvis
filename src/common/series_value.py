@@ -45,14 +45,44 @@ _FACT_KINDS = frozenset({
 _FACT_KEYS = frozenset({"t", "v", "text", "repr", "type"})
 
 
+def _invisible(c: str) -> bool:
+    import unicodedata
+    o = ord(c)
+    return unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp") \
+        or o == 0x034F \
+        or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF \
+        or 0xFDD0 <= o <= 0xFDEF \
+        or o & 0xFFFE == 0xFFFE
+
+
 def _secret_or_bidi(text: str) -> bool:
     import unicodedata
 
     from src.common.redaction import contains_secret
-    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
-           for c in text):
+    # series-check-c: variation-selector / noncharacter / CGJ /
+    # NBSP insertion split a secret past the exact screen and
+    # rode params/error/space verbatim.
+    if any(_invisible(c) for c in text):
         return True
-    return contains_secret(text)
+    if contains_secret(text):
+        return True
+    compact = "".join(
+        c for c in text if unicodedata.category(c) != "Zs")
+    return compact != text and contains_secret(compact)
+
+
+def _exact_keys(value: dict, expected: frozenset) -> bool:
+    # series-check-c: set(value) ran evil str-subclass
+    # hash/eq hooks; exact str keys first, hooks never run.
+    keys = list(dict.keys(value))
+    return all(type(k) is str for k in keys) \
+        and set(keys) == expected
+
+
+def _subset_keys(value: dict, allowed: frozenset) -> bool:
+    keys = list(dict.keys(value))
+    return all(type(k) is str for k in keys) \
+        and set(keys) <= allowed
 
 
 def _type_name_or_other(name: Any) -> str:
@@ -69,7 +99,14 @@ def judged_series_space(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
     space = failure_space_or_none(value)
     # series-check-b: secret/bidi space rode the envelope.
+    # series-check-c: NFD/NFC spellings were two shadow Spaces;
+    # one NFC identity, pure-mark names read absent.
     if space is None or _secret_or_bidi(space):
+        return None
+    import unicodedata
+    space = unicodedata.normalize("NFC", space)
+    if not any(not unicodedata.category(c).startswith("M")
+               for c in space):
         return None
     return space
 
@@ -80,56 +117,105 @@ def judged_series_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def _judged_fact(value: Any) -> Optional[dict]:
-    if type(value) is not dict or not set(value) <= _FACT_KEYS:
+    # series-check-c: fact shapes the producer never emits rode
+    # (number without v, bigint "--123"/unicode digits/"0001"/
+    # small text, repr disagreeing with v, type on a number);
+    # only the emitted shape per kind passes, reconciled.
+    if type(value) is not dict or not _subset_keys(value, _FACT_KEYS):
         return None
     kind = dict.get(value, "t")
     if type(kind) is not str or kind not in _FACT_KINDS:
         return None
+    keys = set(dict.keys(value))
     out: Dict[str, Any] = {"t": kind}
-    if "v" in value:
+    if kind == "number":
+        if not {"t", "v"} <= keys <= {"t", "v", "repr"}:
+            return None
         v = dict.get(value, "v")
-        if kind != "number" or type(v) not in (int, float) \
+        if type(v) not in (int, float) \
                 or (type(v) is int and abs(v) > _SAFE_INT) \
                 or (type(v) is float and not math.isfinite(v)):
             return None
+        if type(v) is float and v == 0:
+            v = 0.0  # -0.0 is a shadow zero, never emitted judged
         out["v"] = v
-    if "text" in value:
+        if "repr" in keys:
+            if dict.get(value, "repr") != repr(v) \
+                    and not (v == 0 and dict.get(value, "repr")
+                             == "-0.0"):
+                return None
+            out["repr"] = repr(v)
+        return out
+    if kind == "bigint":
+        if not {"t", "text"} <= keys <= {"t", "text", "repr"}:
+            return None
         text = dict.get(value, "text")
-        if kind != "bigint" or type(text) is not str \
-                or not 0 < len(text) <= 400 \
-                or not text.lstrip("-").isdigit():
+        if type(text) is not str or not 0 < len(text) <= 400:
+            return None
+        digits = text[1:] if text.startswith("-") else text
+        if not digits or not digits.isascii() \
+                or not digits.isdigit() \
+                or (len(digits) > 1 and digits[0] == "0") \
+                or abs(int(text)) <= _SAFE_INT:
             return None
         out["text"] = text
-    if "repr" in value:
-        rep = dict.get(value, "repr")
-        if type(rep) is not str or len(rep) > 64 \
-                or _secret_or_bidi(rep):
+        if "repr" in keys:
+            if dict.get(value, "repr") != text:
+                return None
+            out["repr"] = text
+        return out
+    if kind == "nonfinite":
+        if keys != {"t", "repr"} \
+                or dict.get(value, "repr") not in ("inf", "-inf", "nan"):
             return None
-        out["repr"] = rep
-    if "type" in value:
+        out["repr"] = dict.get(value, "repr")
+        return out
+    if kind == "other":
+        if keys != {"t", "type"}:
+            return None
         out["type"] = _type_name_or_other(dict.get(value, "type"))
+        return out
+    # overflow / bool / str / none / list / dict: bare kind only.
+    if keys != {"t"}:
+        return None
     return out
 
 
 def _scan_params(value: Any) -> bool:
     """Secret/bidi strings and over-cap containers refuse
     (series-check-b: benign-key secret values rode IPC and a
-    2000-item container was silently truncated to 1000)."""
-    stack, seen = [value], 0
+    2000-item container was silently truncated to 1000).
+    series-check-c: a 5M-char string was secret-scanned whole
+    (~26s) before any cap, nonfinite/giant numbers rode, and
+    the stack itself was unbounded; length/node budgets first.
+    """
+    stack, seen, chars = [value], 0, 0
     while stack:
+        if len(stack) > 10000:
+            return False
         seen += 1
         if seen > 10000:
             return False
         item = stack.pop()
         if type(item) is str:
-            if _secret_or_bidi(item):
+            if len(item) > 10000:
+                return False
+            chars += len(item)
+            if chars > 100000 or _secret_or_bidi(item):
+                return False
+        elif type(item) is float:
+            if not math.isfinite(item):
+                return False
+        elif type(item) is int:
+            if item.bit_length() > 1024:
                 return False
         elif type(item) is dict:
             if len(item) > 1000:
                 return False
             for key, sub in dict.items(item):
-                if type(key) is str and _secret_or_bidi(key):
-                    return False
+                if type(key) is str:
+                    if len(key) > 10000 or _secret_or_bidi(key):
+                        return False
                 stack.append(sub)
         elif type(item) is list:
             if len(item) > 1000:
@@ -174,7 +260,9 @@ def series_error_parts(error: Any) -> dict:
     from src.common.failure_value import failure_error_parts
     # series-check-b: evil mapping hooks forged error fields and
     # secret/bidi text rode verbatim into the raised refusal.
-    if type(error) is not dict:
+    if type(error) is not dict or not all(
+            type(k) is str for k in dict.keys(error)):
+        # series-check-c: field lookups ran evil key eq hooks.
         error = None
     parts = failure_error_parts(error)
     if _secret_or_bidi(parts["name"]):
@@ -190,19 +278,68 @@ def series_error_parts(error: Any) -> dict:
     return parts
 
 
+def _plain_copy(value: Any) -> Any:
+    """Bounded plain copy or None; alias refill after judgement
+    never changes the accepted envelope and secret/invisible
+    strings never ride a result (series-check-c). Legit
+    results are numeric summary/indices shapes."""
+    budget = [1_000_010]
+
+    def copy(item: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 32:
+            raise ValueError
+        if type(item) is dict:
+            if not all(type(k) is str for k in dict.keys(item)):
+                raise ValueError
+            return {k: copy(v, depth + 1)
+                    for k, v in dict.items(item)}
+        if type(item) is list:
+            return [copy(v, depth + 1) for v in item]
+        if type(item) is str:
+            if len(item) > 10000 or _secret_or_bidi(item):
+                raise ValueError
+            return item
+        if type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError
+            return item + 0.0
+        if type(item) is int:
+            if item.bit_length() > 1024:
+                raise ValueError
+            return item
+        if item is None or type(item) is bool:
+            return item
+        raise ValueError
+
+    try:
+        return copy(value, 0)
+    except (ValueError, RecursionError):
+        return None
+
+
 def judged_series_envelope_or_none(value: Any) -> Optional[dict]:
     """Exact response envelope (series-check-b): evil mapping
-    hooks forged ok/result; only the emitted shape passes."""
-    if type(value) is not dict:
+    hooks forged ok/result; only the emitted shape passes.
+    series-check-c: evil keys ran hooks and the result was a
+    live alias the caller could refill after judgement."""
+    if type(value) is not dict or not _subset_keys(
+            value, frozenset({"ok", "result", "error"})):
         return None
     if dict.get(value, "ok") is True:
-        if set(value) != {"ok", "result"}:
+        if not _exact_keys(value, frozenset({"ok", "result"})):
             return None
-        return {"ok": True, "result": dict.get(value, "result")}
+        result = _plain_copy(dict.get(value, "result"))
+        if result is None and dict.get(value, "result") is not None:
+            return None
+        return {"ok": True, "result": result}
     if dict.get(value, "ok") is False:
-        if not set(value) <= {"ok", "error"}:
+        if not _subset_keys(value, frozenset({"ok", "error"})):
             return None
-        return {"ok": False, "error": dict.get(value, "error")}
+        error = _plain_copy(dict.get(value, "error"))
+        if error is None and dict.get(value, "error") is not None:
+            return None
+        return {"ok": False, "error": error}
     return None
 
 
@@ -211,6 +348,9 @@ def series_element_fact(
     """Exact-type sample fact; subclass hooks never run and
     content never crosses. A beyond-float-range int reads
     overflow (TS refusal text), never a str() crash."""
+    # series-check-c: garbage include_repr read truthy/falsy by
+    # accident; only exact True includes, -0.0 normalizes.
+    include_repr = include_repr is True
     kind = type(value)
     if kind is bool:
         return {"t": "bool"}
@@ -226,11 +366,12 @@ def series_element_fact(
         return fact
     if kind is float:
         if math.isfinite(value):
-            fact = {"t": "number", "v": value}
+            fact = {"t": "number", "v": value + 0.0}
         else:
             fact = {"t": "nonfinite"}
         if include_repr or not math.isfinite(value):
-            fact["repr"] = repr(value)
+            fact["repr"] = repr(value + 0.0) \
+                if math.isfinite(value) else repr(value)
         return fact
     if value is None:
         return {"t": "none"}
@@ -297,25 +438,37 @@ def _finite(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
-def _expected(expected: Any) -> Optional[int]:
+_GARBAGE = object()
+
+
+def _expected(expected: Any) -> Any:
+    # series-check-c: garbage expected_count was silently
+    # ignored and the verdict rode unreconciled; None means
+    # unknown, anything else garbage refuses.
+    if expected is None:
+        return None
     if type(expected) is int and 0 <= expected <= _MAX_SAMPLES:
         return expected
-    return None
+    return _GARBAGE
 
 
 def series_summary_verdict_or_none(
         value: Any, expected_count: Any = None) -> Optional[dict]:
     """Only the TS-emitted summary shape, reconciled with the
     staged sample count; tampered shapes read None."""
-    if type(value) is not dict or set(value) != _SUMMARY_KEYS:
+    if type(value) is not dict \
+            or not _exact_keys(value, _SUMMARY_KEYS):
         return None
     count = value["count"]
     if type(count) is not int or not 0 <= count <= _MAX_SAMPLES:
         return None
     expected = _expected(expected_count)
-    if expected is not None and count != expected:
+    if expected is _GARBAGE \
+            or (expected is not None and count != expected):
         return None
-    nums = {k: _finite(value[k]) for k in _SUMMARY_KEYS - {"count"}}
+    nums = {k: (_finite(value[k]) + 0.0
+                if _finite(value[k]) is not None else None)
+            for k in _SUMMARY_KEYS - {"count"}}
     if any(v is None for v in nums.values()) or nums["std"] < 0:
         return None
     if count == 0:
@@ -338,6 +491,28 @@ def series_summary_verdict_or_none(
             bound = span / 2 * math.sqrt(count / (count - 1))
             if nums["std"] > bound * (1 + 1e-9) + 1e-12:
                 return None
+        # series-check-c: std 0/tiny over a wide span and a
+        # mean needing samples beyond max rode fabricated.
+        # Both extremes are samples, so sample variance covers
+        # their squared deviations; the mean keeps at least
+        # one sample at each extreme.
+        if nums["min"] < nums["max"]:
+            d1 = abs(nums["min"] - nums["mean"])
+            d2 = abs(nums["max"] - nums["mean"])
+            dmax = max(d1, d2)
+            if not math.isfinite(dmax):
+                return None
+            required = dmax * math.sqrt(
+                ((d1 / dmax) ** 2 + (d2 / dmax) ** 2)
+                / (count - 1))
+            if nums["std"] < required * (1 - 1e-9) - 1e-12:
+                return None
+            if math.isfinite(span):
+                edge = span / count
+                tol = 1e-9 * max(1.0, span)
+                if nums["mean"] - nums["min"] < edge - tol \
+                        or nums["max"] - nums["mean"] < edge - tol:
+                    return None
         for centre in (nums["median"], nums["mean"]):
             if centre < nums["min"] - 1e-12 * max(
                     1.0, abs(nums["min"])) \
@@ -360,12 +535,16 @@ def series_summary_verdict_or_none(
 
 def series_mean_std_verdict_or_none(
         value: Any, expected_count: Any = None) -> Optional[tuple]:
-    if type(value) is not dict or set(value) != {"mean", "std"}:
+    if type(value) is not dict \
+            or not _exact_keys(value, frozenset({"mean", "std"})):
         return None
     mean, std = _finite(value["mean"]), _finite(value["std"])
     if mean is None or std is None or std < 0:
         return None
+    mean, std = mean + 0.0, std + 0.0
     expected = _expected(expected_count)
+    if expected is _GARBAGE:
+        return None
     if expected == 0 and (mean != 0 or std != 0):
         return None
     if expected == 1 and std != 0:
@@ -375,15 +554,19 @@ def series_mean_std_verdict_or_none(
 
 def series_indices_verdict_or_none(
         value: Any, expected_count: Any = None) -> Optional[list]:
-    if type(value) is not dict or set(value) != {"indices"}:
+    if type(value) is not dict \
+            or not _exact_keys(value, frozenset({"indices"})):
         return None
     raw = value["indices"]
     if type(raw) is not list or len(raw) > _MAX_SAMPLES:
         return None
     expected = _expected(expected_count)
+    if expected is _GARBAGE:
+        return None
     out, prev = [], -1
     for item in raw:
-        if type(item) is not int or item <= prev:
+        if type(item) is not int or item <= prev \
+                or item >= _MAX_SAMPLES:
             return None
         if expected is not None and item >= expected:
             return None

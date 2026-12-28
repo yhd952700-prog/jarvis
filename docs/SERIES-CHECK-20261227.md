@@ -23,3 +23,17 @@
 5. **evil 容器迭代钩子**：list 子类 `__iter__` 产出不同样本。现 list/tuple/set/frozenset 子类只读存储内容。
 
 验证见 journal。存量坏行不删；CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号未验。
+
+## 续批 c（20261227）
+
+范围：序列残留 exact/secret/无界/影子/一致性形状；首批+b 已判定面未重做，探针只临时目录先实证全中。判定仍归唯一权威 `src/common/series_value.py`。
+
+真缺陷与修复：
+1. **隐形插入 secret 骑行**：变体选择符/非字符/CGJ/NBSP 插入的 secret 绕 exact 脱敏进 params/error/space，NFD/NFC space 双影子。现隐形类全拒 + 去 Zs compact 后 secret 判定，space NFC 单一身份、纯标记名读缺席。
+2. **evil 键钩子**：fact/summary/envelope/error 的 evil str 子类键在 set/lookup 跑 hash/eq 钩子。现 exact str 键先判，钩子永不跑。
+3. **fact 不对账**：number 无 v、bigint `--123`/unicode 数字/`0001`/小文本、repr 与 v 不一致、number 带 type 照过。现只认生产者逐 kind 发射形状并对账，-0.0 归一。
+4. **verdict 编造 + 垃圾 expected**：std 0/极小配宽 span、mean 需样本超 max 照收，垃圾 expected_count 静默忽略未对账，indices 巨下标照收。现 std 下界（两极值样本）+ mean 极值界，垃圾 expected 拒绝，下标封样本上限。
+5. **信封别名回填**：判定后改调用方 result 即改已接受信封，secret result 照骑。现有界 plain 拷贝 + secret/invisible 字符串拒绝。
+6. **params 扫描无界**：5M 字符串整段 secret 扫描约 26s、nonfinite/巨 int 骑行、栈无界。现长度/节点/字符预算先判，nonfinite/巨 int 拒绝。
+
+验证见 journal。存量坏行不删；CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号未验。
