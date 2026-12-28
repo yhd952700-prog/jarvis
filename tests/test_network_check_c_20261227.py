@@ -120,8 +120,13 @@ def test_projection_strips_secret_and_nonfinite():
         type="t", content={"api_key": SECRET, "v": float("nan"),
                            "ok": "hi"},
         source="a", destination="b",
-        headers={"Authorization": SECRET, "x-ok": "1"},
-        metadata={"api_key": SECRET, "scope": "L1"})
+        headers={"x-ok": "1"},
+        metadata={"scope": "L1"})
+    # network-check-d fixture sync: secret header/metadata values
+    # now refuse at construction (catalog label judgement), so
+    # the projection strip is exercised on tampered fields.
+    msg.__dict__["headers"] = {"Authorization": SECRET, "x-ok": "1"}
+    msg.__dict__["metadata"] = {"api_key": SECRET, "scope": "L1"}
     projected = msg.to_dict()
     assert SECRET not in repr(projected)
     assert projected["content"] == {"v": None, "ok": "hi"}

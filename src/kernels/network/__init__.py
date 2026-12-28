@@ -208,7 +208,13 @@ class Message:
                 except ValueError:
                     raise ValueError(
                         f"{field_name} must be an ISO timestamp") from None
-                if not 1970 <= parsed.year <= 2100:
+                # network-check-d: future created/sent/delivered
+                # stamps are fabricated; expiry may lie ahead.
+                from src.common.network_value import judged_timestamp
+
+                if judged_timestamp(
+                        parsed,
+                        allow_future=field_name == "expires_at") is None:
                     raise ValueError(
                         f"{field_name} must be an ISO timestamp")
                 setattr(msg, field_name, parsed)

@@ -13,10 +13,20 @@ non-finite numbers before it reaches the wire, the history file
 or the gateway history view. Payload cleaning delegates to
 export_value.clean_export_value; strict JSON parsing delegates to
 atomic_value.strict_json_loads.
+
+network-check-d residual: canonical shadow identity (NFC/Zs
+one identity, CGJ/VS/tag/noncharacter/pure-mark refused,
+whitespace-split secret refused), canonical-duplicate
+handlers/routes, astronomical limit caps, secret/shadow error
+text and history-path alias segments, payload total-text
+budget with split-secret stripping, and fabricated future /
+inconsistent stamps with retry clamping.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import unicodedata
+from functools import lru_cache
+from datetime import datetime, timedelta, timezone
 
 MAX_HISTORY = 10_000
 MAX_PAYLOAD = 1_048_576
@@ -37,9 +47,10 @@ def _exact_int(value):
 
 
 def judged_limit(value, cap=MAX_HISTORY):
-    if not _exact_int(value) or not _exact_int(cap):
+    # network-check-d: an astronomical cap never widens the bound.
+    if not _exact_int(value) or not _exact_int(cap) or cap < 0:
         return 0
-    return max(0, min(value, cap))
+    return max(0, min(value, min(cap, MAX_HISTORY)))
 
 
 def judged_max_history(value):
@@ -48,29 +59,108 @@ def judged_max_history(value):
     return value
 
 
-def _clean_text(value, cap):
+def _invisible(ch, *, body=False):
+    # CGJ / tag / noncharacters / Zl / Zp split one visual text
+    # into shadow spellings; variation selectors do the same in
+    # identities and paths but stay legitimate in body text
+    # (emoji presentation). ZWNJ/ZWJ keep legitimate name use.
+    if ch in ("\u200c", "\u200d"):
+        return False
+    code = ord(ch)
+    if code == 0x034F or 0xE0000 <= code <= 0xE007F \
+            or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
+        return True
+    if not body and (0xFE00 <= code <= 0xFE0F
+                     or 0xE0100 <= code <= 0xE01EF):
+        return True
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+
+
+def _clean_text(value, cap, *, body=False):
     if type(value) is not str or not value or len(value) > cap:
         return None
     for ch in value:
-        code = ord(ch)
-        if code < 0x20 or code == 0x7F or code in _BIDI \
-                or 0xD800 <= code <= 0xDFFF:
+        if _invisible(ch, body=body):
             return None
     return value
 
 
+@lru_cache(maxsize=1024)
+def _contains_secret_short(text):
+    return _contains_secret_scan(text)
+
+
+def _contains_secret(text):
+    """Exact or whitespace-split secret, chunked (never quadratic).
+
+    Short texts are cached: clean_errors re-judges the capped
+    error list on every recorded history error, and an uncached
+    secret scan per error per line is quadratic on bad history.
+    """
+    if len(text) <= 512:
+        return _contains_secret_short(text)
+    return _contains_secret_scan(text)
+
+
+def _contains_secret_scan(text):
+    from src.common.redaction import contains_secret
+
+    compact = "".join(
+        ch for ch in text if unicodedata.category(ch) != "Zs")
+    for candidate in (text, compact):
+        if len(candidate) < 8:
+            continue
+        step = 872
+        for start in range(0, len(candidate), step):
+            if contains_secret(candidate[start:start + 1000]):
+                return True
+            if start + 1000 >= len(candidate):
+                break
+    return False
+
+
 def judged_history_path(value):
-    return _clean_text(value, 4096)
+    """History file path; shadow/Windows-alias segments refuse.
+
+    Segment alias judgement delegates to path_value (sole
+    authority): CON.json / ADS colon / trailing dot-space never
+    name the history file, and invisible/Zs-edge segments never
+    split it into a shadow file. Navigation segments and a
+    drive prefix stay legitimate caller-chosen paths.
+    """
+    cleaned = _clean_text(value, 4096)
+    if cleaned is None or not cleaned.strip():
+        return None
+    from src.common.path_value import alias_component_or_none
+
+    parts = cleaned.replace("\\", "/").split("/")
+    for index, part in enumerate(parts):
+        if part in ("", ".", ".."):
+            continue
+        if index == 0 and len(part) == 2 and part[1] == ":" \
+                and part[0].isalpha():
+            continue
+        if part != part.strip() or unicodedata.category(
+                part[0]) == "Zs" or unicodedata.category(
+                part[-1]) == "Zs" \
+                or alias_component_or_none(part) is None:
+            return None
+    return cleaned
 
 
 def judged_identity(value):
-    """Bounded single-line identity; secret-shaped reads None."""
-    cleaned = _clean_text(value, MAX_IDENTITY)
-    if cleaned is None or not cleaned.strip():
-        return None
-    from src.common.redaction import contains_secret
+    """Canonical single-line identity; secret-shaped reads None.
 
-    if contains_secret(cleaned):
+    Delegates to catalog_value.label_or_none (sole label
+    authority, same judgement router_value already applies at
+    construction): NFC/Zs spellings are one identity, CGJ /
+    variation-selector / tag / noncharacter / pure-mark shadows
+    refuse, and a whitespace-split secret still reads secret.
+    """
+    from src.common.catalog_value import label_or_none
+
+    cleaned = label_or_none(value, MAX_IDENTITY)
+    if cleaned is None or _contains_secret(cleaned):
         return None
     return cleaned
 
@@ -91,8 +181,12 @@ def clean_errors(value):
     if type(value) is not list:
         return []
     rows = value[-MAX_SCAN:]
+    # network-check-d: secret / split-secret / invisible-shadow
+    # error text never rides stats; emoji variation selectors in
+    # body text stay legitimate.
     return [e[:200] for e in rows[-MAX_ERRORS:] if type(e) is str
-            and _clean_text(e, 100000) is not None]
+            and _clean_text(e, 100000, body=True) is not None
+            and not _contains_secret(e)]
 
 
 def _field(obj, name):
@@ -121,8 +215,19 @@ def _valid_route(route, route_cls, protocol_cls):
 def clean_routes(value, route_cls, protocol_cls):
     if type(value) is not list:
         return []
-    return [r for r in value[:MAX_ROUTES]
-            if _valid_route(r, route_cls, protocol_cls)]
+    # network-check-d: shadow-duplicate route ids are one route;
+    # the first (highest-priority after the bus sort) wins.
+    out = []
+    seen = set()
+    for route in value[:MAX_ROUTES]:
+        if not _valid_route(route, route_cls, protocol_cls):
+            continue
+        route_id = judged_identity(_field(route, "id"))
+        if route_id in seen:
+            continue
+        seen.add(route_id)
+        out.append(route)
+    return out
 
 
 def adapter_send_or_none(adapter):
@@ -185,8 +290,12 @@ def clean_handlers(value):
         return {}
     out = {}
     for key, handler in list(dict.items(value))[:MAX_ADAPTERS]:
-        if judged_identity(key) is not None and callable(handler):
-            out[key] = handler
+        # network-check-d: canonical key, first registration wins;
+        # NBSP/NFD shadow spellings never split one destination.
+        judged = judged_identity(key)
+        if judged is not None and judged not in out \
+                and callable(handler):
+            out[judged] = handler
     return out
 
 
@@ -198,7 +307,7 @@ def judged_filter(value):
     return judged if judged is not None else ""
 
 
-def _payload_ok(value, depth, budget):
+def _payload_ok(value, depth, budget, chars):
     budget[0] -= 1
     if budget[0] < 0 or depth > MAX_PAYLOAD_DEPTH:
         return False
@@ -210,15 +319,18 @@ def _payload_ok(value, depth, budget):
     if kind is float:
         return True  # non-finite reads None in the cleaner
     if kind is str:
-        return len(value) <= MAX_PAYLOAD and all(
+        # network-check-d: total text across the payload is
+        # bounded too, not only each string (5 x 900k refused).
+        chars[0] -= len(value)
+        return chars[0] >= 0 and all(
             not 0xD800 <= ord(ch) <= 0xDFFF for ch in value)
     if kind is list or kind is tuple:
-        return all(_payload_ok(item, depth + 1, budget)
+        return all(_payload_ok(item, depth + 1, budget, chars)
                    for item in value)
     if kind is dict:
         return all(
             type(key) is str and len(key) <= 256
-            and _payload_ok(item, depth + 1, budget)
+            and _payload_ok(item, depth + 1, budget, chars)
             for key, item in dict.items(value))
     # Unknown / evil-subclass shapes read None in the cleaner;
     # only budget, depth, giant ints and overlong/surrogate text
@@ -235,11 +347,44 @@ def judged_payload(value):
     """
     if value is None:
         return True, None
-    if not _payload_ok(value, 0, [MAX_PAYLOAD_NODES]):
+    if not _payload_ok(value, 0, [MAX_PAYLOAD_NODES], [MAX_PAYLOAD]):
         return False, None
     from src.common.export_value import clean_export_value
 
-    return True, clean_export_value(value)
+    return True, _strip_shadow(clean_export_value(value))
+
+
+def _strip_shadow(value):
+    """Strip split-secret / invisible-shadow text post-cleaning.
+
+    export_value strips exact secret-shaped values; a secret
+    split by a space/NBSP, CGJ/tag/noncharacter shadow text and
+    canonical-duplicate keys (NFC/Zs, first wins) are judged
+    here so they never ride the wire or the history file.
+    Emoji variation selectors in body text stay legitimate.
+    """
+    kind = type(value)
+    if kind is str:
+        if any(_invisible(ch, body=True) for ch in value) \
+                or _contains_secret(value):
+            return None
+        return value
+    if kind is list:
+        return [_strip_shadow(item) for item in value]
+    if kind is dict:
+        out = {}
+        for key, item in dict.items(value):
+            canonical = unicodedata.normalize("NFC", key)
+            canonical = " ".join(
+                "".join(" " if unicodedata.category(ch) == "Zs"
+                        else ch for ch in canonical).split())
+            if not canonical or canonical in out \
+                    or any(_invisible(ch) for ch in key) \
+                    or _contains_secret(key):
+                continue
+            out[canonical] = _strip_shadow(item)
+        return out
+    return value
 
 
 def _projection_identity(value):
@@ -247,10 +392,30 @@ def _projection_identity(value):
     return judged if judged is not None else ""
 
 
-def _projection_ts(value):
+def _aware(value):
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def judged_timestamp(value, *, allow_future=False):
+    """Bounded real timestamp or None (network-check-d).
+
+    Created/sent/delivered stamps in the future (beyond a 300s
+    clock-skew tolerance) are fabricated and read None; an
+    expiry may legitimately lie ahead. Years stay 1970-2100.
+    """
     if type(value) is not datetime or not 1970 <= value.year <= 2100:
         return None
-    return value.isoformat()
+    if not allow_future and _aware(value) > datetime.now(
+            timezone.utc) + timedelta(seconds=300):
+        return None
+    return value
+
+
+def _projection_ts(value, *, allow_future=False):
+    judged = judged_timestamp(value, allow_future=allow_future)
+    return judged.isoformat() if judged is not None else None
 
 
 def _projection_count(value):
@@ -281,6 +446,19 @@ def message_projection(message, protocol_cls, priority_cls, status_cls):
         if name != "content" and type(cleaned[name]) is not dict:
             cleaned[name] = {}
     causation = _projection_identity(_field(message, "causation_id"))
+    # network-check-d: stamp consistency -- sent before created
+    # or delivered before sent/created is fabricated, reads None.
+    created = judged_timestamp(_field(message, "created_at"))
+    sent = judged_timestamp(_field(message, "sent_at"))
+    delivered = judged_timestamp(_field(message, "delivered_at"))
+    if sent is not None and created is not None \
+            and _aware(sent) < _aware(created):
+        sent = None
+    if delivered is not None and (
+            (created is not None and _aware(delivered) < _aware(created))
+            or (sent is not None and _aware(delivered) < _aware(sent))):
+        delivered = None
+    max_retries = _projection_count(_field(message, "max_retries"))
     return ok, {
         "id": _projection_identity(_field(message, "id")),
         "type": _projection_identity(_field(message, "type")),
@@ -296,10 +474,14 @@ def message_projection(message, protocol_cls, priority_cls, status_cls):
         "status": _enum("status", status_cls),
         "headers": cleaned["headers"],
         "metadata": cleaned["metadata"],
-        "created_at": _projection_ts(_field(message, "created_at")),
-        "sent_at": _projection_ts(_field(message, "sent_at")),
-        "delivered_at": _projection_ts(_field(message, "delivered_at")),
-        "expires_at": _projection_ts(_field(message, "expires_at")),
-        "retry_count": _projection_count(_field(message, "retry_count")),
-        "max_retries": _projection_count(_field(message, "max_retries")),
+        "created_at": created.isoformat() if created else None,
+        "sent_at": sent.isoformat() if sent else None,
+        "delivered_at": delivered.isoformat() if delivered else None,
+        "expires_at": _projection_ts(
+            _field(message, "expires_at"), allow_future=True),
+        # retry_count beyond max_retries clamps, never fabricates.
+        "retry_count": min(
+            _projection_count(_field(message, "retry_count")),
+            max_retries),
+        "max_retries": max_retries,
     }
