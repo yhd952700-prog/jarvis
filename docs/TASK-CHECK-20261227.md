@@ -85,3 +85,36 @@ judge_* 提取；tasks_api（首批）、草稿、台账核心未重做，
 CI 绿轮，本线未删；任务表六件破坏性改动未执行）。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 真 sidecar 判定。
+
+## 续批 c：task_value 本体残留 exact/secret/无界
+
+范围：唯一权威 `src/common/task_value.py` 本体 + dimensions
+distribution/groups index 面；首批/b 已判定面未重做，探针只
+临时目录先实证全中。文本判定改委托
+`catalog_value.label_or_none`（exact/NFC/secret/隐形/cap），
+删 open_value 弱判定委托，不双权威。
+
+1. evil str 子类 strip() 把垃圾造 "admin"，secret/bidi 文本
+   骑行 title/error/id，CGJ 拆影子 id、NFD/NFC 分裂。现全拒/
+   NFC 折叠；垃圾 cap 崩、天文 cap 扩宽现判定拒绝。
+2. evil Mapping get() 造 "admin" 行，判定 mapping 别名调用方
+   dict 可判定后回填。现只认 exact dict 有界拷贝、exact str 键。
+3. evil int/float 钩子、巨 int 崩 count/number，阿拉伯数字/
+   下划线数字串静默解析。现 exact 数值、bit_length 守卫、
+   ASCII 数字串。
+4. secret/容器 fallback 骑行 grouping key 与契约 error parts；
+   owners extra evil 子类照授权。现 fallback 同判定、extra
+   只认 exact str。
+5. goal 异常 property 钩子崩且 secret 进错误，secret code/
+   detail 骑行。现只读存储字段/普通类属性不跑描述符，code/
+   message 同判定。
+6. distribution/groups 垃圾 index 钳 0 编造首行、重复 index
+   覆盖计数、行无界扫描。现 exact index/count、首行胜、
+   封 10000 行。
+
+验证：守卫先红 6 后绿 6（`tests/test_task_check_c_guards.py`）；
+窄回归首批+b+c+dimensions 18 passed / 2 红为稀疏树缺
+sidecar 入口（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。存量坏行只清洗不回写不删；任务表六件破坏性
+改动未执行。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真 sidecar/账号。

@@ -471,18 +471,23 @@ def judge_cycle(tasks: Any, cycle_hours: Any,
 
 
 def _distribution(verdict: Any, names: list[str]):
-    from src.common.task_value import task_count
-    rows = verdict.get("status_distribution") \
-        if isinstance(verdict, Mapping) else None
-    if not isinstance(rows, list):
+    from src.common.task_value import task_index_or_none, task_mapping
+    rows = task_mapping(verdict).get("status_distribution")
+    if type(rows) is not list or len(rows) > 10000:
         return []
     out = []
+    seen = set()
     for row in rows:
-        if not isinstance(row, (list, tuple)) or len(row) != 2:
+        if type(row) not in (list, tuple) or len(row) != 2:
             continue
-        index = task_count(row[0])
-        if index < len(names):
-            out.append((index, task_count(row[1])))
+        # Garbage index/count clamped to 0 fabricated the first
+        # status row; duplicates overwrote counts (task-check-c).
+        index = task_index_or_none(row[0], len(names))
+        if index is None or index in seen \
+                or type(row[1]) is not int or row[1] < 0:
+            continue
+        seen.add(index)
+        out.append((index, min(1000000000, row[1])))
     return out
 
 
@@ -596,15 +601,17 @@ def judge_dimensions(tasks: Any, assignee_id: Any,
 
     def groups(verdict_rows: Any, key: str,
                names: list[str]) -> list[dict[str, Any]]:
-        from src.common.task_value import task_count, task_mapping
+        from src.common.task_value import task_index_or_none, task_mapping
         out = []
-        if not isinstance(verdict_rows, list):
+        if type(verdict_rows) is not list or len(verdict_rows) > 10000:
             return out
+        seen = set()
         for raw in verdict_rows:
             row = task_mapping(raw)
-            index = task_count(row.get("index"))
-            if index >= len(names):
+            index = task_index_or_none(row.get("index"), len(names))
+            if index is None or index in seen:
                 continue
+            seen.add(index)
             out.append({key: names[index],
                         **_decode_completion(row),
                         "cycle": _decode_cycle(row.get("cycle"))})

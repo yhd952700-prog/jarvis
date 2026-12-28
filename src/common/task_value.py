@@ -8,15 +8,24 @@ settlement, a bare-string owner subtree split into single letters
 (widening visibility), a container principal crashed owners, and a
 container task_id echoed by repr in the 404 body. Garbage now fails
 closed and never echoes. Text judgement delegates to
-``open_value.judged_text``, HTTP status/code to ``registry_value``,
-principal sets to ``catalog_value.principals_or_empty``.
+``catalog_value.label_or_none`` (exact/NFC/secret/invisible/cap),
+HTTP status/code to ``registry_value``, principal sets to
+``catalog_value.principals_or_empty``.
+
+task-check-c: evil str subclasses fabricated "admin" via strip(),
+secret/bidi text rode title/error/id, garbage caps crashed and
+astronomical caps widened, evil Mapping get() fabricated rows and
+the judged mapping aliased the caller's dict, evil int/float
+hooks and giant ints crashed count/number, Arabic/underscore
+number text silently parsed, secret/container fallbacks rode
+key/error parts, and goal-exception property hooks crashed with
+the secret in the error.
 """
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional
 
-from .catalog_value import principals_or_empty
-from .open_value import judged_text
+from .catalog_value import label_or_none, principals_or_empty
 from .registry_value import error_code_or_none, http_status_or_none
 
 __all__ = [
@@ -27,6 +36,7 @@ __all__ = [
     "task_contract_params",
     "task_contract_space",
     "task_count",
+    "task_index_or_none",
     "task_id_text",
     "task_key_text",
     "task_mapping",
@@ -39,30 +49,66 @@ _MAX_TITLE = 500
 
 
 def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
-    """Bounded real text, else empty (containers never repr-ride)."""
-    return judged_text(value, max_chars)
+    """Bounded exact single-line text, else empty.
+
+    Delegates to the catalog label authority: evil subclasses,
+    secret-shaped/bidi/invisible text and garbage/astronomical
+    caps refuse instead of fabricating, riding or widening (c).
+    """
+    return label_or_none(value, max_chars) or ""
 
 
 def task_id_text(value: Any) -> str:
-    """Bounded single-token id text, else empty."""
-    text = judged_text(value, _MAX_ID)
+    """Bounded single-token id text, else empty (NFC-folded)."""
+    text = task_text(value, _MAX_ID)
     if not text or any(ch.isspace() for ch in text):
         return ""
     return text
 
 
 def task_mapping(value: Any) -> Mapping[str, Any]:
-    """Real mapping or empty; garbage rows read as no task fields."""
-    return value if isinstance(value, Mapping) else {}
+    """Exact bounded dict copy or empty; garbage reads no fields.
+
+    An evil Mapping get() fabricated "admin" rows and the old
+    return aliased the caller's dict (judged rows could be
+    refilled after judgement) (c). Only exact-str keys survive.
+    """
+    if type(value) is not dict or len(value) > 10000:
+        return {}
+    return {key: item for key, item in dict.items(value)
+            if type(key) is str and len(key) <= 256}
+
+
+def _exc_field(exc: Any, name: str) -> Any:
+    """Plain instance/class field without running descriptors.
+
+    A property hook on a tampered exception crashed goal HTTP
+    translation with the secret in the error (c); only stored
+    instance fields and plain class attributes are read.
+    """
+    try:
+        stored = vars(exc)
+    except Exception:
+        stored = None
+    if type(stored) is dict and name in stored:
+        return dict.get(stored, name)
+    for cls in type(exc).__mro__:
+        fields = vars(cls)
+        if name in fields:
+            value = fields[name]
+            if hasattr(value, "__get__"):
+                return None
+            return value
+    return None
 
 
 def goal_http_parts(exc: BaseException) -> tuple[int, str, str]:
     """(status, code, message) judged; garbage reads neutral 500."""
-    status = http_status_or_none(getattr(exc, "status_code", None)) or 500
-    code = error_code_or_none(getattr(exc, "code", None)) \
+    status = http_status_or_none(_exc_field(exc, "status_code")) or 500
+    code = error_code_or_none(task_text(_exc_field(exc, "code"), 128)) \
         or "goal_action_failed"
-    message = task_text(getattr(exc, "detail", None), 2000) \
-        or task_text(getattr(exc, "message", None), 2000)
+    message = task_text(_exc_field(exc, "detail"), 2000) \
+        or task_text(_exc_field(exc, "message"), 2000)
     return status, code, message
 
 
@@ -71,7 +117,7 @@ def owners_list(principal: Any, subtree: Any,
     """Visible owners: bare string is ONE principal, garbage nobody."""
     owners = principals_or_empty(principal)
     owners |= principals_or_empty(subtree)
-    if extra:
+    if type(extra) is str and extra:
         owners |= principals_or_empty(extra)
     return sorted(owners)
 
@@ -102,37 +148,54 @@ def task_contract_error_parts(error: Any, fallback: str) -> dict:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
+        # Secret/container fallback rode the error parts (c).
+        parts["message"] = task_text(fallback, 500) \
+            or "task core refused"
     return parts
 
 
 def task_count(value: Any) -> int:
-    """Tampered verdict count: real int only, clamped, else 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    """Tampered verdict count: exact int only, clamped, else 0."""
+    if type(value) is not int:
         return 0
     return min(1000000000, max(0, value))
 
 
+def task_index_or_none(value: Any, bound: Any) -> Optional[int]:
+    """Exact in-range verdict index, else None.
+
+    A garbage index clamped to 0 fabricated the first
+    distribution/group row (c).
+    """
+    if type(value) is not int or type(bound) is not int:
+        return None
+    return value if 0 <= value < bound else None
+
+
 def task_number_or_none(value: Any) -> Optional[float]:
-    """Finite real number only; bool/string/container/NaN -> None."""
+    """Finite exact number only; garbage/NaN/giant -> None."""
     import math
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, str):
-        # TS roundDecimal verdict encoding: bounded numeric text.
+    import re
+    if type(value) is str:
+        # TS roundDecimal verdict encoding: bounded ASCII numeric
+        # text only (Arabic digits / underscores parsed silently).
+        if len(value) > 64:
+            return None
         text = value.strip()
-        if not text or len(text) > 64:
+        if not re.fullmatch(
+                r"-?(?:[0-9]+)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?",
+                text):
             return None
-        try:
-            value = float(text)
-        except ValueError:
+        value = float(text)
+    elif type(value) is int:
+        if value.bit_length() > 1024:
             return None
-    if not isinstance(value, (int, float)):
+        value = float(value)
+    elif type(value) is not float:
         return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return value if math.isfinite(value) else None
 
 
 def task_key_text(value: Any, fallback: str) -> str:
-    """Bounded grouping key; container/garbage reads fallback."""
-    return task_text(value, 128) or fallback
+    """Bounded grouping key; garbage reads the judged fallback."""
+    return task_text(value, 128) or task_text(fallback, 128)
