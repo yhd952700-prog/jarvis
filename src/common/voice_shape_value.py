@@ -41,8 +41,12 @@ def _bad_text(text: str) -> bool:
 
     if secret_shaped_text(text):
         return True
+    # Enclosing marks / private-use / unassigned are shadow
+    # suffixes splitting one visual identity (voice-check-g;
+    # label-check-d same judgement for catalog labels).
     return any(
-        unicodedata.category(c) in ("Cf", "Cs")
+        unicodedata.category(c) in ("Cf", "Cs", "Me", "Co", "Cn")
+        or 0x20D0 <= ord(c) <= 0x20F0
         or (ord(c) < 0x20 and c not in "\n\t")
         or ord(c) == 0x7F
         for c in text)
@@ -59,7 +63,13 @@ def _label_or_empty(value: Any, cap: int) -> str:
         return ""
     from src.common.usage_value import usage_label_or_none
 
-    return usage_label_or_none(value, cap) or ""
+    label = usage_label_or_none(value, cap) or ""
+    # usage_label keeps enclosing/private-use shadow suffixes
+    # (voice-check-g): alice + U+20D0 was a second label.
+    if any(unicodedata.category(c) in ("Me", "Co", "Cn")
+           or 0x20D0 <= ord(c) <= 0x20F0 for c in label):
+        return ""
+    return label
 
 
 _RESERVED_PRINCIPALS = frozenset(
@@ -73,7 +83,20 @@ def principal_or_empty(value: Any) -> str:
     as a second principal, Cyrillic homoglyph and reserved
     placeholders (null/global_legacy/role:admin) rode."""
     text = _label_or_empty(value, 256)
-    return "" if text.casefold() in _RESERVED_PRINCIPALS else text
+    if not text or text.casefold() in _RESERVED_PRINCIPALS:
+        return ""
+    # Namespace prefixes (agent:/bot:/space:/...) and Windows
+    # alias/path spellings (CON/alice./alice:ads/a/b) enrolled
+    # as second principals beside the bare identity
+    # (voice-check-g; approval/budget redteam-h/m same rule).
+    # Judgement delegates approval/path sole authorities;
+    # café/Chinese/space/email names keep.
+    from src.common.approval_value import _reserved_identity
+    from src.common.path_value import component_or_none
+
+    if _reserved_identity(text) or component_or_none(text) is None:
+        return ""
+    return text
 
 
 def similarities_or_empty(value: Any) -> list:
@@ -130,10 +153,16 @@ def recording_filename_or_default(value: Any) -> str:
         raw = os.fspath(value)
     else:
         raw = ""
+    # One component only (voice-check-g): ../x.wav, absolute
+    # paths, CON.wav and x.wav:ads rode to decoders and the
+    # cloud multipart filename, leaking local paths / naming
+    # a second file under Windows.  Alias judgement delegates
+    # path_value; real Chinese/space names keep spelling.
+    from src.common.path_value import alias_component_or_none
+
     if type(raw) is str and raw and len(raw) <= 1024 \
-            and not _bad_text(raw) and not any(
-                unicodedata.category(c) in ("Cc", "Zl", "Zp")
-                for c in raw):
+            and not _bad_text(raw) \
+            and alias_component_or_none(raw) is not None:
         return raw
     raise ValueError("录音文件名不对，请重新录一段再发。")
 
@@ -153,7 +182,7 @@ def turn_bounds_or_raise(start: Any, end: Any) -> tuple:
         if type(value) not in (int, float) \
                 or not math.isfinite(float(value)):
             raise ValueError("说话人轮次时间不对。")
-    start_f, end_f = float(start), float(end)
+    start_f, end_f = float(start) + 0.0, float(end) + 0.0
     if not 0 <= start_f < end_f:
         raise ValueError("说话人轮次时间不对。")
     return start_f, end_f
@@ -173,11 +202,16 @@ def segment_shape_or_raise(seg: Any) -> None:
     文本在位时调用。时间合法性（0 <= start < end）仍归 TS 核。
     """
     text = _safe_attr(seg, "text")
-    if type(text) is not str:
+    # Secret/bidi/shadow segment text rode into subtitles
+    # verbatim (voice-check-g); multiline road kept.
+    if type(text) is not str or _bad_text(text) or any(
+            unicodedata.category(c) in ("Cc", "Zl", "Zp")
+            and c not in "\n\t\r" for c in text):
         raise ValueError("字幕段文本不对。")
     for field in ("start", "end"):
         value = _safe_attr(seg, field)
-        if type(value) not in (int, float):
+        if type(value) not in (int, float) \
+                or not math.isfinite(float(value)):
             raise ValueError("字幕段时间不对。")
     speaker = _safe_attr(seg, "speaker")
     if speaker is not None and speaker_index_or_none(speaker) is None:
@@ -213,7 +247,11 @@ def listening_flag(value: Any) -> bool:
 
 def source_label_or_default(value: Any) -> str:
     """唤醒事件来源须有界真文本；垃圾读 mic 不骑行进面板。"""
-    return _label_or_empty(value, 64) or "mic"
+    label = _label_or_empty(value, 64)
+    # Reserved placeholders rode as a real source
+    # (voice-check-g).
+    return label if label and label.casefold() \
+        not in _RESERVED_PRINCIPALS else "mic"
 
 
 def samples_or_none(value: Any) -> Any:
@@ -289,7 +327,20 @@ def gateway_space_or_none(value: Any) -> str | None:
     space = failure_space_or_none(value)
     # speech-check-d: fullwidth global canonicalised to
     # "global" but was a second (bound) bucket, not unbound.
-    return "" if space == "global" else space
+    if space == "global":
+        return ""
+    if space is None:
+        return None
+    # Namespace/alias/path spellings were second spend and
+    # membership buckets beside the bare Space
+    # (voice-check-g); delegate approval/path authorities.
+    from src.common.approval_value import _reserved_identity
+    from src.common.path_value import component_or_none
+
+    if _bad_text(space) or _reserved_identity(space) \
+            or component_or_none(space) is None:
+        return None
+    return space
 
 
 def result_text_or_empty(value: Any) -> str:
@@ -305,7 +356,9 @@ def label_or_empty(value: Any) -> str:
 
 def header_label_or_unknown(value: Any) -> str:
     """响应头标签须有界单行（防 CRLF 注入）；垃圾读 unknown。"""
-    return _label_or_empty(value, 128) or "unknown"
+    label = _label_or_empty(value, 128)
+    return label if label and label.casefold() \
+        not in _RESERVED_PRINCIPALS else "unknown"
 
 
 def chars_or_zero(value: Any) -> int:
@@ -412,7 +465,7 @@ def speech_text_or_raise(value: Any) -> str:
     Bidi/control rode to engines (voice-check-f); multiline
     road kept."""
     if type(value) is str and len(value) <= 200_000 \
-            and not any(
+            and not _bad_text(value) and not any(
                 unicodedata.category(c) in ("Cf", "Cs", "Cc", "Zl", "Zp")
                 and c not in "\n\t\r" for c in value):
         return value
@@ -427,7 +480,9 @@ def voice_name_input_or_raise(value: Any) -> str:
     if type(value) is str and value == "":
         return ""
     label = _label_or_empty(value, 128)
-    if label:
+    # Reserved placeholders rode as a real voice name
+    # (voice-check-g).
+    if label and label.casefold() not in _RESERVED_PRINCIPALS:
         return label
     raise ValueError("音色不对，请换一个音色再试。")
 
