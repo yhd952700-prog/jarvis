@@ -40,19 +40,87 @@ _MAX_RAW = 8192
 def _unsafe(text: str) -> bool:
     # report-check-f: noncharacters/invisible fillers too
     # (audit authority per char); ZWNJ/ZWJ keep for real text.
+    # report-check-g: private-use/unassigned/enclosing marks
+    # are invisible shadow padding on a visible name, and a
+    # leading combining mark has no base to belong to.
     from src.common.audit_value import _unsafe as _audit_unsafe
+    if text and unicodedata.category(text[0]).startswith("M"):
+        return True
     return any(_audit_unsafe(ch) or unicodedata.category(ch) in
-               ("Zl", "Zp") for ch in text)
+               ("Zl", "Zp", "Co", "Cn", "Me")
+               or "\u20d0" <= ch <= "\u20f0"
+               or "\ufe20" <= ch <= "\ufe2f" for ch in text)
 
 
 def _secret(text: str) -> bool:
     # report-check-f: separator-split spellings
     # (``sk-|<token>`` / ``s.k.-<token>``) judge as the secret.
+    # report-check-g: every separator spelling judges the
+    # same (``sk@-``/``sk#-``/``sk+-``/``ghp@_`` rode past
+    # the ``.|:_/`` compact scan; owner-check-l shape).
+    import re
     from src.common.audit_value import _split_secret
     if _split_secret(text):
         return True
-    compact = "".join(ch for ch in text if ch not in ".|:_/")
-    return compact != text and _split_secret(compact)
+    compact = re.sub(r"[^A-Za-z0-9_-]", "", text)
+    variants = (compact, compact.replace("_", "-"),
+                compact.replace("-", "_"),
+                re.sub(r"[^A-Za-z0-9]+", "_", text),
+                re.sub(r"[^A-Za-z0-9]+", "-", text),
+                re.sub(r"[^A-Za-z0-9-]", "", text),
+                re.sub(r"[^A-Za-z0-9_]", "", text))
+    return any(variant != text and _split_secret(variant)
+               for variant in variants)
+
+
+def _encoded_shadow(text: str) -> bool:
+    """Percent-encoded structural spelling of an identity.
+
+    ``alice%3aads`` / ``%2e%2e%2falice`` / double-encoded
+    forms are the colon/slash identity they decode to, never
+    a second row beside it (consent-check-i shape).  A bare
+    percent (``100% coverage``) is not an encoding.
+    """
+    import re
+    current = text
+    for _ in range(3):
+        decoded = re.sub(
+            r"%([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), current)
+        if decoded == current:
+            return False
+        introduced = [chr(int(m.group(1), 16)) for m in
+                      re.finditer(r"%([0-9a-fA-F]{2})", current)]
+        if any(ch in ":/\\.\x00" for ch in introduced):
+            return True
+        current = decoded
+    return current != text
+
+
+def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
+    """Identity-bearing report text; second identities blank.
+
+    Namespace/reserved/Windows-alias/trailing-dot/encoded
+    spellings (``agent:alice`` beside ``alice``, ``CON``,
+    ``alice.``, ``alice%3aads``) rode as employee/agent/seo
+    identities while approval/principal already refused
+    them (report-check-g).  Judgement delegates to the
+    principal/path authorities; generic report text (model
+    ``llama3:8b``, scope ``read:docs``) is not judged here.
+    """
+    text = report_text(value)
+    if not text:
+        return ""
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    if reserved_principal_identity(text) \
+            or _windows_alias_stem(text) \
+            or text.endswith(".") or _encoded_shadow(text):
+        return ""
+    if strict_colon and ":" in text:
+        return ""
+    return text
 
 
 def _shadow_spelling(text: str) -> bool:
@@ -164,7 +232,7 @@ def report_text_list(value: Any) -> list:
         return []
     out, seen = [], set()
     for item in value[:10000]:
-        text = report_text(item)
+        text = _identity_text(item)
         if text and text not in seen:
             seen.add(text)
             out.append(text)
@@ -203,7 +271,7 @@ def report_mapping(value: Any) -> dict:
         return {}
     out = {}
     for key, item in islice(value.items(), 100000):
-        text = report_text(key)
+        text = _identity_text(key)
         if text and text not in out:
             out[text] = item
             if len(out) >= 10000:
@@ -256,9 +324,9 @@ def clean_seo_report_row(row: Any, space: str) -> Optional[dict]:
             != canonical_space:
         return None
     return {
-        "id": report_text(fields.get("id")),
+        "id": _identity_text(fields.get("id")),
         "space_id": canonical_space,
-        "engine": report_text(fields.get("engine")),
+        "engine": _identity_text(fields.get("engine")),
         "title": report_text(fields.get("title")),
         "word_count": report_count(fields.get("word_count")),
         "score": _score(fields.get("score")),
@@ -288,6 +356,8 @@ def _agent_stats(value: Any) -> dict:
     rate derived from judged counts, latency bounded."""
     out = {}
     for agent_id, stat in report_mapping(value).items():
+        if ":" in agent_id:
+            continue
         fields = _fields(stat, ("agent_type", "completed",
                                 "failed", "success_rate",
                                 "avg_latency_ms"))
@@ -297,7 +367,8 @@ def _agent_stats(value: Any) -> dict:
         failed = report_count(fields.get("failed"))
         latency = _bounded_float(fields.get("avg_latency_ms"))
         out[agent_id] = {
-            "agent_type": report_text(fields.get("agent_type")),
+            "agent_type": _identity_text(
+                fields.get("agent_type")),
             "completed": completed,
             "failed": failed,
             "success_rate": report_rate(completed, failed),
@@ -334,7 +405,8 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         fields.get("total_tasks_submitted")), completed + failed)
     stats = _agent_stats(fields.get("agent_stats"))
     return {
-        "employee_name": report_text(fields.get("employee_name")),
+        "employee_name": _identity_text(
+            fields.get("employee_name"), strict_colon=True),
         "agent_count": (len(stats) if "agent_stats" in fields
                         else report_count(fields.get("agent_count"))),
         "agent_types": report_text_list(fields.get("agent_types")),
@@ -461,9 +533,24 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
         if fmt is None:
             return None
         out["fmt_class"] = fmt
-    if "prefixes" in out and type(out["prefixes"]) is not list:
+    # report-check-g: verdict content never rides unjudged --
+    # non-bool prefixes and secret summary keys/source rode
+    # through beside the judged action.
+    if "source" in out:
+        source = _canonical_text(out.get("source"), 128)
+        if not source:
+            return None
+        out["source"] = source
+    if "prefixes" in out and (
+            type(out["prefixes"]) is not list
+            or any(type(item) is not bool
+                   for item in out["prefixes"])):
         return None
-    if "summary" in out and type(out["summary"]) is not dict:
+    if "summary" in out and (
+            type(out["summary"]) is not dict
+            or _exact_keys(out["summary"]) is None
+            or not set(out["summary"]) <= {
+                "count", "sum", "avg", "min", "max"}):
         return None
     if type(out.get("prefixes")) is list:
         out["prefixes"] = list(out["prefixes"])
@@ -527,6 +614,21 @@ def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
         if fact is None:
             return None
         out[key] = fact
+    # report-check-g: specials must agree -- a NaN avg beside
+    # a finite sum/min/max (or inf sum, finite avg) is a
+    # tampered verdict presenting two truths at once.
+    facts = [out[k] for k in ("sum", "avg", "min", "max")]
+    if any(math.isnan(fact) for fact in facts) \
+            and not all(math.isnan(fact) for fact in facts):
+        return None
+    if math.isinf(out["sum"]) != math.isinf(out["avg"]) \
+            or (math.isinf(out["sum"])
+                and (out["sum"] > 0) != (out["avg"] > 0)):
+        return None
+    if not math.isnan(out["min"]) \
+            and not math.isnan(out["max"]) \
+            and out["min"] > out["max"]:
+        return None
     if all(math.isfinite(out[k]) for k in
            ("sum", "avg", "min", "max")):
         if not out["min"] <= out["avg"] <= out["max"]:
