@@ -10,7 +10,7 @@ call sites share one bound.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable, List
+from typing import Any, List
 
 from .pagination import MAX_OFFSET, clamp_offset
 
@@ -18,6 +18,8 @@ from .pagination import MAX_OFFSET, clamp_offset
 MAX_QUERY_TERMS = 32
 #: A single query term longer than this is not a term.
 MAX_TERM_LENGTH = 256
+#: Scan bound: a huge materialised list never scans forever.
+MAX_TERM_SCAN = 10000
 
 
 def query_offset(value: Any) -> int:
@@ -38,16 +40,18 @@ def capped_query_terms(terms: Any, *, cap: int = MAX_QUERY_TERMS
 
     A bare string is not a term list (never split into
     characters); non-string and overlong items drop.
+    Exact list/tuple/set only (query-check-c): dict keys are
+    not terms and an unbounded iterable never hangs the scan.
     """
-    if isinstance(terms, (str, bytes)) or not isinstance(terms, Iterable):
+    if type(terms) not in (list, tuple, set, frozenset):
         return []
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+    if type(cap) is not int or cap < 1:
         cap = MAX_QUERY_TERMS
     cap = min(cap, 500)
     out: List[str] = []
     seen = set()
-    for item in terms:
-        if not isinstance(item, str):
+    for item in list(terms)[:MAX_TERM_SCAN]:
+        if type(item) is not str:
             continue
         text = item.strip()
         if not text or len(text) > MAX_TERM_LENGTH or text in seen:

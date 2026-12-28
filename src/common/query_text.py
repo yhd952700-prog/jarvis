@@ -18,28 +18,35 @@ from typing import Optional, Tuple
 
 #: Default cap for a user search query at API boundaries.
 MAX_QUERY_LENGTH = 2000
+#: A LIKE literal longer than this is not a literal.
+MAX_LIKE_LENGTH = 10000
 
 
 def fold_text(text: object) -> str:
     """NFC + casefold a haystack (no stripping).
 
     Non-strings read empty, never str()-coerced into a repr
-    that could match literal text.
+    that could match literal text.  Exact str only
+    (query-check-c): a str subclass hook never runs.
     """
-    if not isinstance(text, str):
+    if type(text) is not str:
         return ""
     return unicodedata.normalize("NFC", text).casefold()
 
 
 def fold_query(query: object) -> str:
     """Normalize a user query: strip, NFC, casefold."""
-    if not isinstance(query, str):
+    if type(query) is not str:
         return ""
     return fold_text(query.strip())
 
 
 def contains_folded(haystack: object, folded_needle: str) -> bool:
     """True when the already-folded needle occurs in the haystack."""
+    # Garbage needle never crashes and never matches
+    # everything (query-check-c); empty needle still does.
+    if type(folded_needle) is not str:
+        return False
     if not folded_needle:
         return True
     return folded_needle in fold_text(haystack)
@@ -49,11 +56,13 @@ def find_folded(
     text: str, folded_needle: str
 ) -> Optional[Tuple[int, int]]:
     """Original (start, end) span of the folded needle, or None."""
+    if type(folded_needle) is not str:
+        return None
     if not folded_needle:
         return (0, 0)
     folded_chars = []
     origins = []
-    for index, char in enumerate(text if isinstance(text, str) else ""):
+    for index, char in enumerate(text if type(text) is str else ""):
         folded = unicodedata.normalize("NFC", char).casefold()
         # NFC per character misses cross-character composition
         # (e + combining acute); compose with the previous char
@@ -82,8 +91,10 @@ def like_escape(value: object) -> str:
     text the caller never asked for, and an empty pattern
     in a contains search would match every row.
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise TypeError("like_escape requires str")
+    if len(value) > MAX_LIKE_LENGTH:
+        raise ValueError("like_escape literal too long")
     return (
         value
         .replace("\\", "\\\\")
