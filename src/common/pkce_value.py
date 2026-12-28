@@ -20,16 +20,18 @@ _VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]$")
 
 
-def _plain(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+def _plain(value: Any, high: int) -> Optional[str]:
+    # pkce-check-b: exact type only -- a subclass encode()/
+    # startswith() lie must never ride; length judged before
+    # any copy/regex so a giant string is refused O(1).
+    if type(value) is not str or len(value) > high:
         return None
-    # Underlying storage, subclass __len__/__iter__ lies do not ride.
-    return str.__getitem__(value, slice(None))
+    return value
 
 
 def verifier_or_none(value: Any) -> Optional[str]:
     """code_verifier wire shape or None (containers never ride)."""
-    text = _plain(value)
+    text = _plain(value, 128)
     if text is None or not _VERIFIER_RE.fullmatch(text):
         return None
     return text
@@ -42,7 +44,7 @@ def challenge_or_none(value: Any) -> Optional[str]:
     is refused: only a real base64url SHA-256 digest shape may
     enter an authorization URL labelled S256.
     """
-    text = _plain(value)
+    text = _plain(value, 43)
     if text is None or not _CHALLENGE_RE.fullmatch(text):
         return None
     return text
@@ -50,4 +52,20 @@ def challenge_or_none(value: Any) -> Optional[str]:
 
 def method_or_none(value: Any) -> Optional[str]:
     """code_challenge_method: S256 only, never plain downgrade."""
-    return "S256" if _plain(value) == "S256" else None
+    return "S256" if _plain(value, 4) == "S256" else None
+
+
+def authorize_redirect_or_none(value: Any) -> Optional[str]:
+    """Authorize-flow redirect_uri: exact http(s) URL text.
+
+    Delegates endpoint judgement (bounded, no control/space,
+    no secret-shaped query/fragment) to oauth_value; only
+    http/https schemes may ride an authorization URL -- a
+    javascript:/container/secret redirect never does.
+    """
+    from src.common.oauth_value import endpoint_text_or_none
+
+    text = endpoint_text_or_none(value)
+    if text is None or not text.startswith(("http://", "https://")):
+        return None
+    return text

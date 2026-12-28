@@ -47,11 +47,19 @@ def code_challenge_s256(code_verifier: str) -> str:
     """
     from src.dual_engine.pkce_verifier_judgement import judge
 
-    if isinstance(code_verifier, str):
-        plain = str.__getitem__(code_verifier, slice(None))
+    # pkce-check-b: exact str only -- a subclass encode() lie
+    # made Authlib hash different bytes than the verifier the
+    # exchange later presents; subclasses judge as "other".
+    # Counting is bounded: overlong input reports its true
+    # length with all-other counts (sum == length) without
+    # iterating/copying a giant string; the TS core still
+    # decides accept/reject from the facts.
+    plain = ""
+    if type(code_verifier) is str:
+        length = len(code_verifier)
         facts: dict[str, Any] = {
             "value_kind": "str",
-            "length": len(plain),
+            "length": length,
             "alpha": 0,
             "digit": 0,
             "dash": 0,
@@ -59,29 +67,37 @@ def code_challenge_s256(code_verifier: str) -> str:
             "underscore": 0,
             "tilde": 0,
             "other": 0,
-            "trailing_newline": plain.endswith("\n"),
+            "trailing_newline": False,
         }
-        for char in plain:
-            if "A" <= char <= "Z" or "a" <= char <= "z":
-                facts["alpha"] += 1
-            elif "0" <= char <= "9":
-                facts["digit"] += 1
-            elif char == "-":
-                facts["dash"] += 1
-            elif char == ".":
-                facts["dot"] += 1
-            elif char == "_":
-                facts["underscore"] += 1
-            elif char == "~":
-                facts["tilde"] += 1
-            else:
-                facts["other"] += 1
+        if length > 129:
+            facts["other"] = length
+        else:
+            plain = code_verifier
+            facts["trailing_newline"] = plain.endswith("\n")
+            for char in plain:
+                if "A" <= char <= "Z" or "a" <= char <= "z":
+                    facts["alpha"] += 1
+                elif "0" <= char <= "9":
+                    facts["digit"] += 1
+                elif char == "-":
+                    facts["dash"] += 1
+                elif char == ".":
+                    facts["dot"] += 1
+                elif char == "_":
+                    facts["underscore"] += 1
+                elif char == "~":
+                    facts["tilde"] += 1
+                else:
+                    facts["other"] += 1
     else:
         facts = {"value_kind": "other"}
     verdict = judge("pkce_verifier_judgement", facts)
-    if verdict.get("action") != "accept":
+    # Verdict garbage (non-dict, evil-eq action) fails closed
+    # as ValueError, never AttributeError, never accept.
+    action = verdict.get("action") if type(verdict) is dict else None
+    if type(action) is not str or action != "accept":
         raise ValueError(
             "code_verifier 不符合 RFC 7636（43-128 字符 unreserved 集），"
             "拒绝生成 code_challenge。"
         )
-    return create_s256_code_challenge(code_verifier)
+    return create_s256_code_challenge(plain)

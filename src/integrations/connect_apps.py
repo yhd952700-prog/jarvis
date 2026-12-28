@@ -37,7 +37,8 @@
 from __future__ import annotations
 
 from src.common.pkce import code_challenge_s256, generate_code_verifier
-from src.common.pkce_value import verifier_or_none
+from src.common.pkce_value import (
+    authorize_redirect_or_none, verifier_or_none)
 from src.common.redirect_guard import credential_safe_urlopen
 
 import hashlib
@@ -62,7 +63,8 @@ from src.common.integration_value import (
     credential_ref_or_none, detail_text, display_text_or,
     incident_id_or_none, permission_verdict_or_none,
     probe_result_or_none, service_id_or_none, status_count,
-    status_moment_or_none, stored_string_list, string_list_or_none)
+    status_moment_or_none, stored_string_list, string_list,
+    string_list_or_none, token_text_or_none)
 from src.common.sqlite_store import SqlitePathConnectMixin
 
 #: 九种连接状态（顺序即 UI 三区归类参考）
@@ -999,7 +1001,23 @@ class ConnectAppsService(SqlitePathConnectMixin):
         meta = PROVIDERS.get(account["service_id"])
         if not meta or meta.get("auth_method") != "oauth_authorization_code":
             raise ValueError(f"{account['service_id']} 不是 OAuth 连接")
-        cid = client_id or os.environ.get(meta["client_id_env"], "")
+        # pkce-check-b: judge like the connection-center face --
+        # bare-string/secret scopes, container/secret redirect
+        # or client_id rode the authorize URL unjudged here.
+        from src.common.oauth_value import client_id_or_none
+        judged_redirect = authorize_redirect_or_none(redirect_uri)
+        if judged_redirect is None:
+            raise ValueError("invalid redirect_uri")
+        redirect_uri = judged_redirect
+        if scopes is not None:
+            scopes = string_list(scopes, "scopes")
+        if client_id and client_id_or_none(client_id) is None:
+            raise ValueError("invalid client_id")
+        if actor and actor_or_none(actor) is None:
+            raise ValueError("invalid actor")
+        actor = actor_or_none(actor) or ""
+        cid = client_id_or_none(client_id) or client_id_or_none(
+            os.environ.get(meta["client_id_env"], ""))
         if not cid:
             raise ValueError(
                 f"未配置 {meta['client_id_env']}，无法发起 OAuth"
@@ -1011,7 +1029,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
         # crashed begin_oauth after the verifier was stored.
         from src.common.integration_value import state_ttl_seconds
         judged_state_ttl = state_ttl_seconds(state_ttl)
-        use_scopes = list(scopes or meta["default_scopes"])
+        use_scopes = list(scopes or string_list(
+            list(meta["default_scopes"]), "scopes"))
         # pkce-check: PKCE S256; verifier in vault keyed by the
         # state hash, DB keeps only the hash (never plaintext).
         verifier = generate_code_verifier()
@@ -1049,8 +1068,16 @@ class ConnectAppsService(SqlitePathConnectMixin):
                               state: str,
                               token_exchange: Optional[Callable] = None,
                               actor: str = "") -> Dict[str, Any]:
-        state_hash = hashlib.sha256(
-            str(state or "").encode()).hexdigest()
+        # pkce-check-b: exact code/state/service before hashing;
+        # evil encode/container never rides the exchange.
+        if service_id_or_none(service_id) is None \
+                or token_text_or_none(code) is None \
+                or token_text_or_none(state) is None:
+            raise OAuthStateError("state 校验失败或已过期（fail-closed）")
+        code = token_text_or_none(code)
+        state = token_text_or_none(state)
+        actor = actor_or_none(actor) or ""
+        state_hash = hashlib.sha256(state.encode()).hexdigest()
         with self._conn() as c:
             pending = c.execute(
                 "SELECT * FROM connection_oauth_pending"
@@ -1065,6 +1092,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         account = self._require(pending["account_id"])
         meta = PROVIDERS[service_id]
+        judged_redirect = authorize_redirect_or_none(
+            pending["redirect_uri"])
+        if judged_redirect is None:
+            raise OAuthStateError(
+                "授权记录不合法，已拒绝兑换，请重新发起。")
         # One-time verifier: consumed before exchange; a pending
         # row minted before PKCE (no verifier) is refused, never
         # downgraded to a verifier-less exchange.
@@ -1074,7 +1106,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         if verifier is None:
             raise OAuthStateError(
                 "授权缺少 PKCE verifier，已拒绝降级兑换，请重新发起。")
-        payload = {"code": code, "redirect_uri": pending["redirect_uri"],
+        payload = {"code": code, "redirect_uri": judged_redirect,
                    "grant_type": "authorization_code",
                    "client_id": os.environ.get(meta["client_id_env"], ""),
                    "client_secret": os.environ.get(
@@ -1099,8 +1131,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
         token = dict(token)
         from src.common.expiry_value import apply_expires_in
         apply_expires_in(token, time.time())
-        scopes = (str(token.get("scope") or "").replace(",", " ").split()
-                  or json.loads(pending["scopes"] or "[]"))
+        raw_scope = token.get("scope")
+        scopes = (string_list_or_none(
+            raw_scope.replace(",", " ").split())
+            if type(raw_scope) is str else None) \
+            or stored_string_list(pending["scopes"])
         stored = json.dumps(token)
         # 与上游 token 端点真实兑换成功，即验证证据。
         return self._store_credential(

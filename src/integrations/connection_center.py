@@ -32,7 +32,8 @@ from src.common.integration_value import (
     token_text_or_none,
 )
 from src.common.pkce import code_challenge_s256, generate_code_verifier
-from src.common.pkce_value import verifier_or_none
+from src.common.pkce_value import (
+    authorize_redirect_or_none, verifier_or_none)
 from src.common.redirect_guard import credential_safe_urlopen
 
 import base64
@@ -903,10 +904,12 @@ class ConnectionCenter:
     # ---- OAuth 授权码流（GitHub / Google，不收密码） ----
     def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         service_id = _judged_service_id(service_id)
-        if not isinstance(redirect_uri, str) or len(redirect_uri) > 2048 \
-                or not redirect_uri.startswith(("http://", "https://")) \
-                or any(ch.isspace() for ch in redirect_uri):
+        # pkce-check-b: exact judged redirect -- a subclass
+        # startswith() lie rode javascript: into the URL.
+        judged_redirect = authorize_redirect_or_none(redirect_uri)
+        if judged_redirect is None:
             raise ValueError("invalid redirect_uri")
+        redirect_uri = judged_redirect
         if scopes is not None:
             scopes = string_list(scopes, "scopes")
         meta = PROVIDERS.get(service_id)
@@ -916,9 +919,10 @@ class ConnectionCenter:
         # 配置不完整如实拒绝(未接入),不得 KeyError 漏成 500 冒充可连接。
         if not meta.get("authorize_url") or not meta.get("client_id_env"):
             raise ValueError(f"{service_id} 的 OAuth 尚未接入（配置不完整），无法发起授权")
-        if client_id and token_text_or_none(client_id) is None:
+        from src.common.oauth_value import client_id_or_none
+        if client_id and client_id_or_none(client_id) is None:
             raise ValueError("invalid client_id")
-        cid = token_text_or_none(client_id) or token_text_or_none(
+        cid = client_id_or_none(client_id) or client_id_or_none(
             os.environ.get(meta["client_id_env"], ""))
         if not cid:
             raise ValueError(f"未配置 {meta['client_id_env']}，无法发起 OAuth（不收密码、无后门）")
@@ -947,11 +951,14 @@ class ConnectionCenter:
         if visible_bots is not None:
             visible_bots = string_list(visible_bots, "visible_bots")
         pending = self._states.pop(state, None)
-        if not isinstance(pending, dict):
+        if type(pending) is not dict:
             pending = None
         from src.common.expiry import epoch_expired
 
-        if pending is None or pending["service_id"] != service_id or epoch_expired(pending["expires"]):
+        # pkce-check-b: tampered pending (missing keys) fails
+        # closed, never KeyError crash.
+        if pending is None or pending.get("service_id") != service_id \
+                or epoch_expired(pending.get("expires")):
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         # 回调携带归属仅作一致性核对，与发起不一致即拒绝
         claimed = _ownership_from_kwargs(space_id, company_id, agent_id, check_exists=False)
@@ -979,7 +986,7 @@ class ConnectionCenter:
         verifier = verifier_or_none(pending.get("code_verifier"))
         if verifier is None:
             raise OAuthStateError("授权缺少 PKCE verifier，已拒绝降级兑换，请重新发起。")
-        payload = {"code": code, "redirect_uri": pending.get("redirect_uri") if isinstance(pending.get("redirect_uri"), str) else "", "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], ""), "code_verifier": verifier}
+        payload = {"code": code, "redirect_uri": authorize_redirect_or_none(pending.get("redirect_uri")) or "", "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], ""), "code_verifier": verifier}
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
         if not isinstance(token, dict) or token_text_or_none(
                 token.get("access_token")) is None:
@@ -993,7 +1000,7 @@ class ConnectionCenter:
         apply_expires_in(token, time.time())
         raw_scope = token.get("scope")
         scopes = (raw_scope.replace(",", " ").split()
-                  if isinstance(raw_scope, str) else [])
+                  if type(raw_scope) is str else [])
         scopes = string_list_or_none(scopes) or string_list_or_none(
             pending.get("scopes")) or []
         vault_id = vault_id_for(service_id)
