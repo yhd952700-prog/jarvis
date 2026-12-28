@@ -58,6 +58,13 @@ principals rode legacy-member/file-map rows as a second
 principal beside the owner face that refused them, and
 homoglyph manifest twins presented two identical files.
 
+space-check-d residuals: separator/camel spellings
+(``space-id``/``space id``/NBSP/``spaceId``) were shadow
+ownership/row/layout keys beside the canonical
+``space_id``/``theme_color`` -- ownership meta read as
+"no Space given" and landed global, rows/layouts
+presented two identities.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -201,13 +208,21 @@ def company_name_key(value: Any) -> str:
 
 
 def shadow_key_or_none(value: Any) -> Optional[str]:
-    """Squashed judgement spelling of a key/word, else None."""
+    """Squashed judgement spelling of a key/word, else None.
+
+    Separator/camel spellings are the same key
+    (space-check-d: ``space-id``/``spaceId`` shadowed
+    ``space_id``); judgement delegates to the canonical-key
+    authority below.
+    """
     if type(value) is not str or len(value) > 256:
         return None
-    return "".join(mcp_classify_text(value, 256).split())
+    return _canonical_key(value)
 
 
 _OWNERSHIP_KEYS = frozenset({"space_id", "company_id", "agent_id"})
+_OWNERSHIP_SQUASHED = frozenset(
+    {"spaceid", "companyid", "agentid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -227,7 +242,8 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
         if type(key) is not str or len(out) >= 1000:
             return None
         squashed = shadow_key_or_none(key)
-        if squashed in _OWNERSHIP_KEYS and key not in _OWNERSHIP_KEYS:
+        if squashed in _OWNERSHIP_SQUASHED \
+                and key not in _OWNERSHIP_KEYS:
             return None
         canonical = _canonical_key(key)
         if canonical in seen:
@@ -280,14 +296,19 @@ def _exact_copy(value: Any) -> Optional[str]:
 
 def _canonical_key(key: str) -> str:
     # Homoglyph/filler spellings are the same key
-    # (space-check-c); judgement spelling delegates to the
-    # principal shadow-fold authority.
+    # (space-check-c); separator/camel spellings too
+    # (space-check-d: ``space-id``/NBSP/``spaceId`` beside
+    # ``space_id``).  Judgement spelling delegates to the
+    # principal shadow-fold authority, then squashes to
+    # letters/digits only.
     from .principal_names import shadow_fold_text
     folded = unicodedata.normalize("NFKC", key)
     folded = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in folded if not _invisible_char(ch))
-    return " ".join(shadow_fold_text(folded).split()).casefold()
+        ch for ch in folded if not _invisible_char(ch))
+    folded = shadow_fold_text(folded).casefold()
+    return "".join(
+        ch for ch in folded
+        if unicodedata.category(ch)[0] in "LN")
 
 
 def _row_view(row: Any) -> Optional[Dict[str, Any]]:
