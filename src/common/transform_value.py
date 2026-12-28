@@ -21,9 +21,11 @@ copy). Pipeline base/builder (pipeline-check) and CSV shapes
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.common.failure_value import failure_text_or_empty
+from src.common.principal_names import shadow_fold_text
 
 __all__ = [
     "transform_aggregations_or_none",
@@ -46,9 +48,30 @@ _MAX_FIELDS = 256
 _MAX_RECORDS = 10 ** 6
 
 
+def _shadow_spelling(value: str) -> bool:
+    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
+    if not any(ch.isascii() and ch.isalpha() for ch in value):
+        return False
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", value)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(value) != demarked
+
+
 def transform_field_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line field name only; garbage reads None."""
-    return failure_text_or_empty(value, _MAX_FIELD_CHARS) or None
+    """Bounded single-line field name only; garbage reads None.
+
+    Fullwidth/NFD spellings canonicalize to the one identity;
+    mixed-script homoglyph and pure-punctuation names reject
+    (transform-check-b); cafe/star names keep.
+    """
+    text = failure_text_or_empty(value, _MAX_FIELD_CHARS)
+    if not text or _shadow_spelling(text):
+        return None
+    if not any(ch.isalnum() or ch == "\u2605" for ch in text):
+        return None
+    return text
 
 
 def transform_field_names_or_none(value: Any) -> Optional[List[str]]:
@@ -56,7 +79,7 @@ def transform_field_names_or_none(value: Any) -> Optional[List[str]]:
 
     A bare string is garbage, never char-split.
     """
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_FIELDS:
+    if type(value) not in (list, tuple) or len(value) > _MAX_FIELDS:
         return None
     names: List[str] = []
     for item in value:
@@ -78,9 +101,9 @@ def transform_records_or_none(value: Any) -> Optional[List[Dict[str, Any]]]:
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_RECORDS:
+    if type(value) not in (list, tuple) or len(value) > _MAX_RECORDS:
         return None
-    return [row for row in value if isinstance(row, dict)]
+    return [row for row in value if type(row) is dict]
 
 
 def transform_flag(value: Any) -> bool:
@@ -93,38 +116,44 @@ def transform_callable_or_none(value: Any) -> Optional[Callable[..., Any]]:
 
 
 def transform_enum_or_none(value: Any, allowed: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > _MAX_FIELD_CHARS:
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if _shadow_spelling(text):
         return None
     try:
-        return value if value in allowed else None
+        return text if text in allowed else None
     except TypeError:
         return None
 
 
 def transform_number_or_none(value: Any) -> Optional[float]:
     """Finite real number (or bounded numeric text); bool/NaN/inf None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-    elif isinstance(value, str) and len(value) <= 64:
+    if type(value) in (int, float):
         try:
-            number = float(value.strip())
+            number = float(value)
+        except OverflowError:
+            return None
+    elif type(value) is str and len(value) <= 64:
+        try:
+            number = float(unicodedata.normalize("NFKC", value).strip())
         except ValueError:
             return None
     else:
         return None
-    return number if math.isfinite(number) else None
+    if not math.isfinite(number):
+        return None
+    return number + 0.0 if number == 0 else number
 
 
 def transform_bool_or_none(value: Any) -> Optional[bool]:
     """Real bool, 0/1, or true/false text only; else None."""
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, int) and value in (0, 1):
+    if type(value) is int and value in (0, 1):
         return bool(value)
-    if isinstance(value, str):
-        text = value.strip().lower()
+    if type(value) is str and len(value) <= 64:
+        text = unicodedata.normalize("NFKC", value).strip().lower()
         if text in ("true", "1", "yes"):
             return True
         if text in ("false", "0", "no", ""):
@@ -134,14 +163,14 @@ def transform_bool_or_none(value: Any) -> Optional[bool]:
 
 def transform_scalar_text_or_none(value: Any) -> Optional[str]:
     """Text form of a scalar only; containers never repr'd."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, bool):
+    if type(value) is str:
+        return value if len(value) <= 8192 else None
+    if type(value) is bool:
         return str(value)
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float) and math.isfinite(value):
-        return str(value)
+    if type(value) is int:
+        return str(value) if abs(value) < 10 ** 18 else None
+    if type(value) is float and math.isfinite(value):
+        return str(value + 0.0 if value == 0 else value)
     return None
 
 
@@ -151,11 +180,13 @@ def transform_key_or_none(value: Any) -> Optional[Tuple[Any, ...]]:
     Wrapping keeps a legitimate ``None`` group key distinct from
     the garbage signal.
     """
-    if value is None or isinstance(value, (str, bool, int)):
+    if value is None or type(value) in (str, bool, int):
+        if type(value) is str and _shadow_spelling(value):
+            return None
         return (value,)
-    if isinstance(value, float) and math.isfinite(value):
-        return (value,)
-    if isinstance(value, tuple):
+    if type(value) is float and math.isfinite(value):
+        return (value + 0.0 if value == 0 else value,)
+    if type(value) is tuple:
         parts = []
         for item in value:
             judged = transform_key_or_none(item)
@@ -168,13 +199,14 @@ def transform_key_or_none(value: Any) -> Optional[Tuple[Any, ...]]:
 
 def transform_mapping_or_none(value: Any) -> Optional[Dict[str, str]]:
     """Dict of judged field -> judged field only; else None."""
-    if not isinstance(value, dict) or len(value) > _MAX_FIELDS:
+    if type(value) is not dict or len(value) > _MAX_FIELDS:
         return None
     mapping: Dict[str, str] = {}
     for key, target in value.items():
         judged_key = transform_field_or_none(key)
         judged_target = transform_field_or_none(target)
-        if judged_key is None or judged_target is None:
+        if judged_key is None or judged_target is None \
+                or judged_key in mapping:
             return None
         mapping[judged_key] = judged_target
     return mapping
@@ -186,17 +218,18 @@ def transform_aggregations_or_none(
     """Dict out-field -> (src-field, callable) only; else None."""
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > _MAX_FIELDS:
+    if type(value) is not dict or len(value) > _MAX_FIELDS:
         return None
     aggregations: Dict[str, Tuple[str, Callable[..., Any]]] = {}
     for out_field, spec in value.items():
         judged_out = transform_field_or_none(out_field)
-        if judged_out is None or not isinstance(spec, (list, tuple)) \
+        if judged_out is None or type(spec) not in (list, tuple) \
                 or len(spec) != 2:
             return None
         src_field = transform_field_or_none(spec[0])
         agg_func = transform_callable_or_none(spec[1])
-        if src_field is None or agg_func is None:
+        if src_field is None or agg_func is None \
+                or judged_out in aggregations:
             return None
         aggregations[judged_out] = (src_field, agg_func)
     return aggregations
@@ -204,7 +237,7 @@ def transform_aggregations_or_none(
 
 def transform_range_or_none(value: Any) -> Optional[Tuple[float, float]]:
     """(min, max) finite numbers with min <= max only; else None."""
-    if not isinstance(value, (list, tuple)) or len(value) != 2:
+    if type(value) not in (list, tuple) or len(value) != 2:
         return None
     low = transform_number_or_none(value[0])
     high = transform_number_or_none(value[1])
