@@ -128,15 +128,18 @@ def _strict_enabled(source: "object") -> bool:
     protection) and warned, so a typo'd opt-in cannot silently weaken posture.
     """
     raw = ((source.get(STRICT_ENV) or source.get(LEGACY_STRICT_ENV)) if hasattr(source, "get") else None) or ""  # type: ignore[union-attr]
-    value = raw.strip().lower()
+    # flag-check-c: shadow "false" read unrecognized -> strict
+    # ON despite explicit disable; canonical word sole authority.
+    from src.common.bool_value import judged_bool_word
+    value = judged_bool_word(raw) or ""
     if value in _FALSY:
         return False
     if value in _TRUTHY:
         return True
     if value:
         logger.warning(
-            "%s=%r is unrecognized; treating as enabled (fail-closed).",
-            STRICT_ENV, raw,
+            "%s is unrecognized; treating as enabled (fail-closed).",
+            STRICT_ENV,
         )
         return True
     return False
@@ -159,7 +162,9 @@ def deployment_posture(env: Optional["object"] = None) -> Posture:
             continue
         value = raw.strip()
         if value:
-            present[name] = value.lower() in PRODUCTION_VALUES
+            # flag-check-c: shadow "production" read non-prod.
+            from src.common.bool_value import judged_bool_word
+            present[name] = judged_bool_word(value) in PRODUCTION_VALUES
 
     if not present:
         return Posture(

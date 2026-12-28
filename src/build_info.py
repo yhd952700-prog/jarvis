@@ -70,6 +70,18 @@ _FIELDS = (
 )
 
 
+
+def _no_git_requested() -> bool:
+    """Explicit NO_GIT=1; shadow spelling reads as itself.
+
+    flag-check-c: "1"+ZWSP/fullwidth ignored the explicit
+    git-fallback opt-out.  Exact "1" table unchanged (true
+    does not opt out); canonical word sole authority.
+    """
+    from src.common.env_parse import truthy_in
+    return truthy_in(os.environ.get("JARVIS_BUILD_INFO_NO_GIT", ""),
+                     ("1",))
+
 def _judge(params, errors):
     from src.dual_engine.build_info_judgement import (
         GLOBAL_SPACE,
@@ -392,9 +404,7 @@ def _from_git() -> Optional[Dict[str, Any]]:
         "error_source": None,
     }
     try:
-        params["no_git_equals"] = bool(
-            os.environ.get("JARVIS_BUILD_INFO_NO_GIT", "").strip()
-            == "1")
+        params["no_git_equals"] = _no_git_requested()
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["no_git_probe"] = exc
         params["error_source"] = "no_git_probe"

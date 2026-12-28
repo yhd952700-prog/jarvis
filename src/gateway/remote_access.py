@@ -67,6 +67,18 @@ REMOTE_MODE_ENV = "JARVIS_REMOTE_MODE"
 REMOTE_MODE_FILENAME = "remote_access.json"
 #: 合法取值。其它值一律按 ``off`` 处理并给出原因，不静默当成 tailscale。
 REMOTE_MODES = ("off", "tailscale")
+
+
+def _startup_mode() -> Optional[str]:
+    """Startup remote mode; shadow spelling reads as itself.
+
+    flag-check-c: "tailscale"+ZWSP read unknown, so active /
+    restart_required misreported the bound mode.
+    """
+    from src.common.bool_value import judged_bool_word
+    word = judged_bool_word(
+        os.environ.get("JARVIS_REMOTE_MODE_ACTIVE") or "")
+    return word if word in REMOTE_MODES else None
 #: Tailscale 虚拟地址所在的 CGNAT 段。
 TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
@@ -284,7 +296,7 @@ def remote_access_status() -> Dict[str, Any]:
       本进程的绑定还没变；界面必须如实显示，不能假装已生效。
     """
     mode, source, note = resolve_remote_mode()
-    raw_startup = (os.environ.get("JARVIS_REMOTE_MODE_ACTIVE") or "").strip().lower()
+    raw_startup = _startup_mode()
     startup_known = raw_startup in REMOTE_MODES
     # 启动模式已知（经 __main__ / _runner 启动）时以它为准；未知时（如测试
     # 客户端、旧启动器）以当前实际绑定推断，不假装知道。

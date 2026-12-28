@@ -118,23 +118,24 @@ def hosting_enabled() -> bool:
     worker 都托管一份，会变成 5 个运行者抢同一个 SQLite 库。显式设置该变量
     可覆盖默认。
     """
-    raw = (os.environ.get(SCHEDULER_HOST_ENV) or "").strip().lower()
+    # flag-check-c: shadow spellings crashed; raw not echoed.
+    from src.common.bool_value import judged_bool_word
+    raw = judged_bool_word(os.environ.get(SCHEDULER_HOST_ENV) or "")
     if raw:
         if raw in _TRUTHY:
             return True
         if raw in _FALSY:
             return False
         raise ValueError(
-            f"{SCHEDULER_HOST_ENV} must be one of {sorted(_TRUTHY | _FALSY)}, "
-            f"got {raw!r}"
+            f"{SCHEDULER_HOST_ENV} must be one of {sorted(_TRUTHY | _FALSY)}"
         )
     # 测试进程里默认不托管：网关会在大量用例中被反复构建，若每个都起排程器，
     # 会向仓库根目录写锁和队列库，污染其它用例。需要验证托管的用例显式设 1。
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return False
-    env = (
-        os.environ.get("JARVIS_ENV") or os.environ.get("APP_ENV") or ""
-    ).strip().lower()
+    from src.common.bool_value import judged_bool_word
+    env = judged_bool_word(
+        os.environ.get("JARVIS_ENV") or os.environ.get("APP_ENV") or "")
     return env not in {"production", "prod"}
 
 

@@ -46,8 +46,12 @@ _OPT_OUT_VALUES = frozenset({"0", "off", "false", "no", "disabled"})
 
 
 def _opted_out() -> bool:
-    return os.environ.get("JARVIS_OS_KEYRING", "").strip().lower() \
-        in _OPT_OUT_VALUES
+    # flag-check-c: shadow spellings of an explicit opt-out
+    # ("false"+ZWSP, fullwidth) read as no opt-out; sole
+    # canonical word authority env_parse.truthy_in.
+    from src.common.env_parse import truthy_in
+    return truthy_in(os.environ.get("JARVIS_OS_KEYRING", ""),
+                     _OPT_OUT_VALUES)
 
 
 def _backend() -> Any:

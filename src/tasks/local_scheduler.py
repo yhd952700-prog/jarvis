@@ -388,13 +388,16 @@ _FALSY = {"0", "false", "no", "off", "disabled"}
 
 def local_scheduler_enabled() -> bool:
     """``JARVIS_LOCAL_SCHEDULER`` (default on). Unknown values fail loudly."""
-    raw = (os.environ.get("JARVIS_LOCAL_SCHEDULER") or "1").strip().lower()
+    # flag-check-c: shadow spellings crashed instead of
+    # reading as themselves; error no longer echoes raw env.
+    from src.common.bool_value import judged_bool_word
+    raw = judged_bool_word(os.environ.get("JARVIS_LOCAL_SCHEDULER") or "1")
     if raw in _TRUTHY:
         return True
     if raw in _FALSY:
         return False
     raise ValueError(
-        f"JARVIS_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | _FALSY)}, got {raw!r}"
+        f"JARVIS_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | _FALSY)}"
     )
 
 

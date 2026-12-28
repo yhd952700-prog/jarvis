@@ -99,7 +99,10 @@ class ResearchToggle(BaseModel):
 
 def _research_state() -> Dict[str, Any]:
     providers = web_research.provider_names()
-    env_raw = (os.environ.get(web_research.ENABLE_ENV) or "").strip().lower()
+    # flag-check-c: shadow spelling overrode enabled() while
+    # env_override read False (UI switch looked effective).
+    from src.common.bool_value import judged_bool_word
+    env_raw = judged_bool_word(os.environ.get(web_research.ENABLE_ENV) or "")
     return {
         # 真实生效值（环境变量优先，其次界面选择，默认开启）。
         "enabled": web_research.enabled(),

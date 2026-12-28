@@ -985,8 +985,11 @@ def _is_irreversible_action(action: str) -> bool:
 
 
 def _fence_enabled_for(action: str) -> bool:
-    env = os.environ.get("JARVIS_EXECUTOR_FENCE", "").strip().lower()
-    if env in ("on", "1", "true", "yes"):
+    # flag-check-c: shadow arm spelling ("on"+ZWSP) did not
+    # arm the fence for non-listed actions; truthy_in sole word.
+    from src.common.env_parse import truthy_in
+    if truthy_in(os.environ.get("JARVIS_EXECUTOR_FENCE", ""),
+                 ("on", "1", "true", "yes")):
         return True
     return action in _FENCE_ACTIONS
 

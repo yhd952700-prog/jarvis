@@ -465,8 +465,10 @@ def build_default_notifier(
 
 
 def _os_notify_enabled() -> bool:
-    raw = (os.environ.get("JARVIS_REMINDER_OS_NOTIFY") or "1").strip().lower()
-    return raw in _TRUTHY
+    # flag-check-c: shadow true read disabled (default-on switch).
+    from src.common.env_parse import truthy_in
+    return truthy_in(os.environ.get("JARVIS_REMINDER_OS_NOTIFY") or "1",
+                     _TRUTHY)
 
 
 __all__ = [
