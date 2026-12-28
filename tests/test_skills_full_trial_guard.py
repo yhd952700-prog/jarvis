@@ -36,7 +36,14 @@ def test_all_skills_load_and_refs_resolve():
     zh = json.loads(
         (ROOT / "scripts/skill-catalog-zh.json").read_text(encoding="utf-8"))
     dirs = sorted(p for p in (ROOT / "skills").iterdir() if p.is_dir())
-    assert len(dirs) >= 602
+    # Public snapshot deliberately excludes the trade skill trio
+    # (see tests/test_trade_skills.py snapshot skip): 602 in-tree,
+    # 599 in snapshot shape. Partial presence still fails honestly.
+    snapshot_excluded = {"trade-social", "trade-sourcing", "trade-website"}
+    if snapshot_excluded.isdisjoint(d.name for d in dirs):
+        assert len(dirs) >= 602 - len(snapshot_excluded)
+    else:
+        assert len(dirs) >= 602
     problems = []
     for d in dirs:
         text = (d / "SKILL.md").read_text(encoding="utf-8", errors="replace")
