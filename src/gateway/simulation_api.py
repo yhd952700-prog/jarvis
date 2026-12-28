@@ -77,7 +77,10 @@ class OptionBody(BaseModel):
 class SimulateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    options: List[OptionBody] = Field(max_length=64)
+    # simulation-check-c: empty options read as a
+    # successful simulation with no cheapest option.
+    options: List[OptionBody] = Field(
+        min_length=1, max_length=64)
     trials: StrictInt = 10_000
     seed: StrictInt = 42
     deadline_days: Optional[float] = Field(

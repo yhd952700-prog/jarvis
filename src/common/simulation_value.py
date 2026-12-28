@@ -18,13 +18,24 @@ from typing import Any, List, Optional
 MAX_MESSAGES = 256
 MAX_TEXTS = 256
 MAX_TEXT = 100_000
+MAX_TOTAL_TEXT = 1_000_000
 MAX_DIMENSION = 8192
+MAX_EMBEDDING_CELLS = 1_000_000
 CAPABILITIES = frozenset({"chat", "generate", "embeddings", "streaming"})
 
 
 def text_or_none(value: Any) -> Optional[str]:
+    # simulation-check-c: lone surrogates / NUL and other Cc
+    # controls crashed utf-8/JSON downstream of the echo;
+    # ordinary multiline prompt whitespace stays legal.
     if type(value) is not str or len(value) > MAX_TEXT:
         return None
+    import unicodedata
+    for ch in value:
+        if ch in ("\n", "\r", "\t"):
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cs"):
+            return None
     return value
 
 
@@ -34,10 +45,17 @@ def last_content_or_none(messages: Any) -> Optional[str]:
         return None
     if len(messages) > MAX_MESSAGES:
         return None
-    last = messages[-1]
-    if type(last) is not dict:
-        return None
-    return text_or_none(last.get("content", ""))
+    # simulation-check-c: garbage earlier messages were ignored
+    # and a missing content read as an empty successful echo;
+    # every message is judged, content must be present text.
+    content = None
+    for message in messages:
+        if type(message) is not dict or "content" not in message:
+            return None
+        content = text_or_none(message["content"])
+        if content is None:
+            return None
+    return content
 
 
 def prompt_or_none(value: Any) -> Optional[str]:
@@ -50,9 +68,14 @@ def texts_or_none(value: Any) -> Optional[List[str]]:
     if len(value) > MAX_TEXTS:
         return None
     out = []
+    total = 0
     for item in value:
         clean = text_or_none(item)
         if clean is None:
+            return None
+        # simulation-check-c: 256 x 100k texts rode unbounded.
+        total += len(clean)
+        if total > MAX_TOTAL_TEXT:
             return None
         out.append(clean)
     return out
@@ -67,8 +90,20 @@ def dimension_or_none(value: Any) -> Optional[int]:
 
 
 def temperature_ok(value: Any) -> bool:
-    return (type(value) in (int, float)
-            and math.isfinite(value) and 0 <= value <= 2)
+    # simulation-check-c: math.isfinite(10**400) crashed.
+    if type(value) is int:
+        return 0 <= value <= 2
+    return (type(value) is float and math.isfinite(value)
+            and 0 <= value <= 2)
+
+
+def embeddings_bounded(count: Any, dimension: Any) -> bool:
+    """Output cells bound (simulation-check-c): 256 texts at
+    dimension 8192 fabricated a 2M-float payload."""
+    return (type(count) is int and type(dimension) is int
+            and 1 <= count <= MAX_TEXTS
+            and 1 <= dimension <= MAX_DIMENSION
+            and count * dimension <= MAX_EMBEDDING_CELLS)
 
 
 def max_tokens_ok(value: Any) -> bool:
@@ -223,6 +258,12 @@ def chaos_verdict_or_none(value: Any, method: Any,
     if type(value) is not dict or type(method) is not str \
             or type(params) is not dict:
         return None
+    # simulation-check-c: evil str-subclass keys ran eq/hash
+    # hooks in set comparison; keys are exact str only, and
+    # the judged verdict is a copy (caller refill after
+    # judgement mutated the accepted verdict before).
+    if any(type(key) is not str for key in value):
+        return None
     if value.get("error") is not None or value.get("code") is not None:
         return None
     if method in _CHAOS_FAILURES:
@@ -240,7 +281,7 @@ def chaos_verdict_or_none(value: Any, method: Any,
         if error_kind is not None \
                 and value.get("error_before_kind") != before_kind:
             return None
-        return value
+        return dict(value)
     if method == "scenario":
         if set(value) != {"error", "code", "status",
                           "detail_source", "error_keep",
@@ -261,8 +302,20 @@ def chaos_verdict_or_none(value: Any, method: Any,
         if type(error_len) is not int or not 0 <= error_len <= 1_000_000:
             return None
         keep = min(error_len, 300)
+        # simulation-check-c: a bool elapsed fact parsed as
+        # 1.0; the producer stages repr(float) text, so exact
+        # numerics and canonical numeric text only (no spaces,
+        # underscores, nan/inf spellings).
+        raw_elapsed = params.get("elapsed_ms")
+        if type(raw_elapsed) is str:
+            if not raw_elapsed or len(raw_elapsed) > 32 or any(
+                    ch not in "0123456789.eE+-"
+                    for ch in raw_elapsed):
+                return None
+        elif type(raw_elapsed) not in (int, float):
+            return None
         try:
-            elapsed = float(params.get("elapsed_ms"))
+            elapsed = float(raw_elapsed)
         except (TypeError, ValueError, OverflowError):
             return None
         if not math.isfinite(elapsed) \
@@ -277,7 +330,7 @@ def chaos_verdict_or_none(value: Any, method: Any,
                 or value.get("duration_ms") != duration \
                 or duration < 0:
             return None
-        return value
+        return dict(value)
     if method == "report":
         if set(value) != {"error", "code", "counts", "tier"}:
             return None
@@ -288,7 +341,8 @@ def chaos_verdict_or_none(value: Any, method: Any,
         # requires exactly the four emitted scenarios.)
         if type(statuses) is not list or not statuses \
                 or len(statuses) > 1000 \
-                or any(s not in ("passed", "failed")
+                or any(type(s) is not str
+                       or s not in ("passed", "failed")
                        for s in statuses):
             return None
         passed = sum(1 for s in statuses if s == "passed")
@@ -301,7 +355,7 @@ def chaos_verdict_or_none(value: Any, method: Any,
                 or any(type(v) is not int for v in got.values()) \
                 or value.get("tier") != tier:
             return None
-        return value
+        return {**value, "counts": dict(got)}
     return None
 
 
@@ -436,12 +490,19 @@ def chaos_error_text(value: Any) -> str:
     # scan a bounded window, secret-shaped reads redacted, and
     # the result fits the evidence text bound (512).
     import unicodedata
+    # simulation-check-c: noncharacters and combining-mark-only
+    # text survived here then the evidence judge rejected the
+    # whole report; strip them, no visible substance redacts.
     text = "".join(
         ch if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
-        and ord(ch) != 0x034F else " "
+        and ord(ch) != 0x034F
+        and not (0xFDD0 <= ord(ch) <= 0xFDEF
+                 or ord(ch) & 0xFFFE == 0xFFFE) else " "
         for ch in value[:4096]).strip()
     from .redaction import contains_secret
-    if not text or contains_secret(text):
+    if not text or contains_secret(text) or not any(
+            unicodedata.category(ch) not in ("Mn", "Me")
+            and ch not in ("\u200c", "\u200d") for ch in text):
         return "Error: [redacted]"
     return text[:512]
 
@@ -562,4 +623,10 @@ def judged_chaos_history(value: Any) -> list:
             if len(out) >= CHAOS_HISTORY_CAP:
                 break
     out.reverse()
+    # simulation-check-c: stored rows out of order presented
+    # an older report as the last drill; judged history is
+    # chronological, newest last.
+    from datetime import datetime
+    out.sort(key=lambda row: datetime.fromisoformat(
+        row["finished_at"]))
     return out

@@ -255,10 +255,12 @@ class SimulatedStubProvider(LLMProvider):
         if not simulation_opted_in():
             raise self._not_configured("embeddings")
         from src.common.simulation_value import (
-            dimension_or_none, texts_or_none)
+            dimension_or_none, embeddings_bounded,
+            texts_or_none)
         clean_texts = texts_or_none(texts)
         dim = dimension_or_none(kwargs.get("dimension", 1536))
-        if clean_texts is None or dim is None:
+        if clean_texts is None or dim is None \
+                or not embeddings_bounded(len(clean_texts), dim):
             raise ValueError("simulated embeddings request shape invalid")
         return {
             "data": [{"embedding": [0.0] * dim, "index": i,

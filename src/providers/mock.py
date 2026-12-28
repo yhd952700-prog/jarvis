@@ -11,7 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from src.common.simulation_value import (
-    capability_ok, dimension_or_none, last_content_or_none,
+    capability_ok, dimension_or_none, embeddings_bounded,
+    last_content_or_none,
     max_tokens_ok, prompt_or_none, temperature_ok, texts_or_none)
 from src.providers.llm_base import LLMProvider
 
@@ -63,7 +64,8 @@ class MockRiskAssessmentProvider(LLMProvider):
         """Mock embeddings returning zero vectors, one per text."""
         clean = texts_or_none(texts)
         dim = dimension_or_none(kwargs.get("dimension", 1536))
-        if clean is None or dim is None:
+        if clean is None or dim is None \
+                or not embeddings_bounded(len(clean), dim):
             raise ValueError("simulated embeddings request shape invalid")
         return {
             "data": [{"embedding": [0.0] * dim, "index": i,
