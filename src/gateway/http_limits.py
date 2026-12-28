@@ -20,6 +20,7 @@ from src.common.gateway_value import (
     body_count,
     field_name_label,
     guard_method,
+    limit_or_default,
     message_type,
     path_label,
     prefixes_or_default,
@@ -118,6 +119,16 @@ class BodyLimitMiddleware:
             for p in prefixes_or_default(prefixes, ())
         )
 
+    def _limits(self):
+        # Re-judged at use: a tampered limit never crashes/widens.
+        return (
+            limit_or_default(self.max_body_bytes, DEFAULT_MAX_BODY_BYTES),
+            limit_or_default(self.max_upload_bytes, DEFAULT_MAX_UPLOAD_BYTES),
+            limit_or_default(self.max_backup_bytes, DEFAULT_MAX_BACKUP_BYTES),
+            limit_or_default(self.max_message_bytes, DEFAULT_MESSAGE_BYTES),
+            limit_or_default(self.message_max_chars, MESSAGE_MAX_CHARS),
+        )
+
     def _limit_for(self, scope) -> int:
         clean_scope = scope_or_none(scope) or {}
         path = path_label(clean_scope.get("path"))
@@ -129,11 +140,12 @@ class BodyLimitMiddleware:
         # 把普通路径升到 upload 上限档（子串匹配旧缺陷）。
         multipart = content_type_main(
             headers.get("content-type", "")) == "multipart/form-data"
+        body, upload, backup, _msg, _chars = self._limits()
         if self._matches(path, self.backup_prefixes):
-            return self.max_backup_bytes or self.max_upload_bytes or self.max_body_bytes
+            return backup or upload or body
         if multipart or self._matches(path, self.upload_prefixes):
-            return self.max_upload_bytes or self.max_body_bytes
-        return self.max_body_bytes
+            return upload or body
+        return body
 
     async def __call__(self, scope, receive, send):
         clean_scope = scope_or_none(scope)
@@ -142,7 +154,7 @@ class BodyLimitMiddleware:
             return
         limit = self._limit_for(clean_scope)
         message_cap = (
-            self.max_message_bytes
+            self._limits()[3]
             if self._matches(clean_scope.get("path", ""), self.message_prefixes)
             else 0
         )
@@ -228,11 +240,11 @@ class BodyLimitMiddleware:
             # 与 422 长度校验同一套中文说法：说清上限，不说原文、不回显 input。
             content = {
                 "detail": (
-                    f"单条消息上限 {self.message_max_chars} 字，"
+                    f"单条消息上限 {self._limits()[4]} 字，"
                     "请求内容过长，未读取完整请求体。"
                 ),
                 "error": "message_too_long",
-                "limit_chars": self.message_max_chars,
+                "limit_chars": self._limits()[4],
             }
         else:
             content = {
@@ -245,6 +257,31 @@ class BodyLimitMiddleware:
 
 
 _GUARD_METHODS = frozenset({"POST", "PUT", "PATCH"})
+#: Unforgeable done-token: a preset ``True`` in scope must not skip
+#: the guard (only this module can mint the marker object).
+_GUARD_DONE = object()
+
+
+def _strict_json_loads(text: str):
+    """JSON with duplicate keys / NaN / Infinity refused.
+
+    Python's default parser last-wins duplicates and accepts the
+    non-standard constants; downstream then sees a different body
+    than the guard/preflight judged.
+    """
+    def _pairs(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    def _constant(_name):
+        raise ValueError("non-standard constant")
+
+    return json.loads(
+        text, object_pairs_hook=_pairs, parse_constant=_constant)
 #: 结构化扫描只在 2 MiB 以内做；更大的 JSON 包（备份导入）交给
 #: ``json.loads`` 的 ``RecursionError`` 兜底，避免每次请求都做一遍全量词法扫描。
 STRUCTURE_SCAN_MAX_CHARS = 2 * 1024 * 1024
@@ -293,9 +330,9 @@ async def _read_body(receive, max_bytes: Optional[int] = None) -> tuple[bytes, l
             break
         buffered.append(message)
         raw_chunk = message.get("body", b"")
-        if isinstance(raw_chunk, (bytes, bytearray, memoryview)):
+        if type(raw_chunk) in (bytes, bytearray, memoryview):
             chunk = bytes(raw_chunk)
-        elif isinstance(raw_chunk, str):
+        elif type(raw_chunk) is str:
             chunk = raw_chunk.encode("utf-8", errors="ignore")
         else:
             # Container body: uncountable, read as truncated garbage.
@@ -334,13 +371,13 @@ def _contains_lone_surrogate(value: Any) -> bool:
     stack = [value]
     while stack:
         item = stack.pop()
-        if isinstance(item, str):
+        if type(item) is str:
             if any(0xD800 <= ord(ch) <= 0xDFFF for ch in item):
                 return True
-        elif isinstance(item, dict):
+        elif type(item) is dict:
             stack.extend(item.keys())
             stack.extend(item.values())
-        elif isinstance(item, (list, tuple)):
+        elif type(item) in (list, tuple):
             stack.extend(item)
     return False
 
@@ -363,7 +400,7 @@ class JsonBodyGuardMiddleware:
             clean_scope is None
             or clean_scope.get("type") != "http"
             or not guard_method(clean_scope.get("method"))
-            or clean_scope.get("jarvis_json_guard_done") is True
+            or clean_scope.get("jarvis_json_guard_done") is _GUARD_DONE
         ):
             await self.app(scope, receive, send)
             return
@@ -395,7 +432,7 @@ class JsonBodyGuardMiddleware:
                     await response(scope, _replay(buffered, receive), send)
                     return
             try:
-                parsed = json.loads(text)
+                parsed = _strict_json_loads(text)
             except RecursionError:
                 response = JSONResponse(
                     _validation_body(
@@ -407,7 +444,7 @@ class JsonBodyGuardMiddleware:
                 )
                 await response(scope, _replay(buffered, receive), send)
                 return
-            except json.JSONDecodeError:
+            except ValueError:
                 response = JSONResponse(
                     {"detail": "请求体不是合法的 JSON，请检查格式后重试。"},
                     status_code=400,
@@ -424,7 +461,7 @@ class JsonBodyGuardMiddleware:
                 await response(scope, _replay(buffered, receive), send)
                 return
 
-        scope["jarvis_json_guard_done"] = True
+        scope["jarvis_json_guard_done"] = _GUARD_DONE
         await self.app(scope, _replay(buffered, receive), send)
 
 
@@ -502,7 +539,7 @@ class BodyPreflightMiddleware:
             clean_scope is None
             or clean_scope.get("type") != "http"
             or not guard_method(clean_scope.get("method"))
-            or clean_scope.get("jarvis_json_guard_done") is True
+            or clean_scope.get("jarvis_json_guard_done") is _GUARD_DONE
         ):
             await self.app(scope, receive, send)
             return
@@ -556,7 +593,7 @@ class BodyPreflightMiddleware:
                     await response(scope, replay, send)
                     return
             try:
-                parsed = json.loads(text)
+                parsed = _strict_json_loads(text)
             except RecursionError:
                 response = JSONResponse(
                     _validation_body(
@@ -568,14 +605,14 @@ class BodyPreflightMiddleware:
                 )
                 await response(scope, replay, send)
                 return
-            except json.JSONDecodeError:
+            except ValueError:
                 response = JSONResponse(
                     {"detail": "请求体不是合法的 JSON，请检查格式后重试。"},
                     status_code=400,
                 )
                 await response(scope, replay, send)
                 return
-            scope["jarvis_json_guard_done"] = True
+            scope["jarvis_json_guard_done"] = _GUARD_DONE
 
         if not isinstance(parsed, dict):
             message = translate_validation_error("model_attributes_type", "请求体")

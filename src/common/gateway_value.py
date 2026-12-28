@@ -24,7 +24,8 @@ DEFAULT_SLOW_THRESHOLD_S = 2.0
 
 
 def _clean_text(value: Any, *, limit: int) -> Optional[str]:
-    if not isinstance(value, str) or not value or len(value) > limit:
+    # Exact str only: an evil subclass hook must never run here.
+    if type(value) is not str or not value or len(value) > limit:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
@@ -34,11 +35,11 @@ def _clean_text(value: Any, *, limit: int) -> Optional[str]:
 
 def scope_or_none(value: Any) -> Optional[dict]:
     """ASGI scope only when it is a real dict; garbage passes through."""
-    return value if isinstance(value, dict) else None
+    return value if type(value) is dict else None
 
 
 def method_label(value: Any, default: str = "") -> str:
-    text = _clean_text(value.strip() if isinstance(value, str) else value,
+    text = _clean_text(value.strip() if type(value) is str else value,
                        limit=32)
     if text is None:
         return default
@@ -66,7 +67,7 @@ def threshold_or_default(value: Any,
     threshold logs every request. Numeric strings keep the old
     ``float()`` contract; bool is never a threshold.
     """
-    if isinstance(value, bool):
+    if type(value) not in (int, float, str):
         return default
     try:
         number = float(value)
@@ -78,13 +79,13 @@ def threshold_or_default(value: Any,
 
 
 def status_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 100 <= value <= 999 else 0
 
 
 def message_type(value: Any) -> str:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return ""
     text = _clean_text(value.get("type"), limit=64)
     return text or ""
@@ -96,9 +97,9 @@ def body_count(value: Any) -> Optional[int]:
     A str body is counted (never waved past the cap); a container
     body is uncountable and the caller fails closed.
     """
-    if isinstance(value, (bytes, bytearray, memoryview)):
+    if type(value) in (bytes, bytearray, memoryview):
         return len(value)
-    if isinstance(value, str):
+    if type(value) is str:
         return len(value.encode("utf-8", errors="ignore"))
     if value is None:
         return 0
@@ -113,9 +114,9 @@ def prefixes_or_default(value: Any,
     default (the old ``value or default`` contract), never as an
     empty set that would silently change which cap applies.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         entries: Iterable[Any] = [value]
-    elif value is None or isinstance(value, (bytes, dict)):
+    elif value is None or type(value) in (bytes, dict):
         entries = []
     else:
         try:
@@ -132,13 +133,13 @@ def prefixes_or_default(value: Any,
 
 def int_or_default(value: Any, default: int, *, low: int,
                    high: int = 2**63 - 1) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(low, min(value, high))
 
 
 def factor_or_default(value: Any, default: float = 0.8) -> float:
-    if isinstance(value, bool):
+    if type(value) not in (int, float):
         return default
     try:
         number = float(value)
@@ -151,15 +152,28 @@ def factor_or_default(value: Any, default: float = 0.8) -> float:
 
 def signal_count(value: Any) -> Optional[int]:
     """Load signal reading; garbage/NaN/inf reads as no signal."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    if isinstance(value, float) and not math.isfinite(value):
+    if type(value) is float and not math.isfinite(value):
         return None
     return max(0, int(value))
 
 
 def shed_reason(value: Any) -> str:
-    return value if value in SHED_REASONS else "unknown"
+    return value if type(value) is str and value in SHED_REASONS else "unknown"
+
+
+def limit_or_default(value: Any, default: int) -> int:
+    """Body-size limit re-judged at use: exact non-negative int only.
+
+    A tampered ``"false"``/container/negative limit used to crash
+    the comparison in front of every request (or read unlimited).
+    Garbage reads the shipped default; explicit 0 stays the
+    documented unlimited opt-out.
+    """
+    if type(value) is not int or value < 0:
+        return default
+    return min(value, 2**63 - 1)
 
 
 def retry_after_seconds(value: Any, default: int = 1) -> int:
@@ -173,7 +187,7 @@ def retry_after_seconds(value: Any, default: int = 1) -> int:
 
 def shed_verdict(value: Any) -> Tuple[bool, str]:
     """Load-shed verdict: only a true True sheds, reason whitelisted."""
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
+    if type(value) not in (tuple, list) or len(value) != 2:
         return (False, "unknown")
     shed, reason = value
     return (shed is True, shed_reason(reason))
@@ -187,10 +201,10 @@ def license_verdict_parts(value: Any) -> Tuple[bool, str, str]:
     into the 403 body as repr. Garbage fails closed with neutral
     labels, never a repr.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return (False, "invalid", "许可证无效")
     status = value.get("status")
-    if not isinstance(status, dict):
+    if type(status) is not dict:
         status = {}
     label = _clean_text(status.get("status"), limit=64) or "invalid"
     reason = _clean_text(status.get("reason"), limit=200) or "许可证无效"
@@ -241,22 +255,22 @@ def rate_verdict(value: Any) -> Tuple[bool, dict]:
     ``int(info.get(...))``. Garbage fails closed as limited with
     empty info, never a repr.
     """
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
+    if type(value) not in (tuple, list) or len(value) != 2:
         return (False, {})
     allowed, info = value
-    return (allowed is True, info if isinstance(info, dict) else {})
+    return (allowed is True, info if type(info) is dict else {})
 
 
 def info_count(info: Any, key: str) -> int:
     """Bounded count from limiter info for logs; garbage reads 0."""
-    if not isinstance(info, dict):
+    if type(info) is not dict:
         return 0
     return int_or_default(info.get(key), 0, low=0, high=10**9)
 
 
 def transport_configured(value: Any) -> bool:
     """Real-transport opt-in: dict with true True + bounded endpoint."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return False
     endpoint = _clean_text(value.get("endpoint"), limit=2048)
     return value.get("enabled") is True and bool(endpoint)
@@ -264,7 +278,7 @@ def transport_configured(value: Any) -> bool:
 
 def trust_unit(value: Any) -> Optional[float]:
     """Trust score only as a finite unit-interval number."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     out = float(value)
     return out if math.isfinite(out) and 0.0 <= out <= 1.0 else None

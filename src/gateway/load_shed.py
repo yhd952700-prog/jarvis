@@ -31,10 +31,12 @@ import threading
 from typing import Callable, Dict, Optional, Tuple
 
 from ..common.gateway_value import (
+    SHED_REASONS,
     factor_or_default,
     int_or_default,
     method_label,
     path_label,
+    retry_after_seconds,
     scope_or_none,
     shed_reason,
     signal_count,
@@ -131,7 +133,11 @@ def classify(path: str, method: str = "GET") -> str:
         or path.startswith(CRITICAL_WRITE_PREFIXES)
     ):
         return "critical"
-    if path in SHEDDABLE_EXACT or path.startswith(SHEDDABLE_PREFIXES):
+    if path in SHEDDABLE_EXACT or any(
+        path == prefix.rstrip("/")
+        or path.startswith(prefix.rstrip("/") + "/")
+        for prefix in SHEDDABLE_PREFIXES
+    ):
         return "sheddable"
     return "passthrough"
 
@@ -228,7 +234,8 @@ class LoadShedder:
                 SHED_RECOVER_FACTOR_ENV, DEFAULT_RECOVER_FACTOR
             ),
         }
-        kwargs.update(overrides)
+        # Unknown/garbage override keys never crash construction.
+        kwargs.update({k: v for k, v in overrides.items() if k in kwargs})
         return cls(**kwargs)
 
     # -- 信号 ---------------------------------------------------------- #
@@ -263,26 +270,49 @@ class LoadShedder:
             logger.warning("load shed rss signal failed")
             return 0
 
-    def _tripped_reason(self) -> Optional[str]:
-        if self._in_flight >= self.max_in_flight:
+    def _config(self) -> dict:
+        """Config re-judged at use: tampered attrs never crash/widen.
+
+        ``enabled="false"`` must not read on, a container cap must
+        not crash the comparison, and a 0 queue/rss cap disables
+        that signal (0 queue depth used to shed forever).
+        """
+        return {
+            "enabled": self.enabled is True,
+            "max_in_flight": int_or_default(
+                self.max_in_flight, DEFAULT_MAX_INFLIGHT, low=1),
+            "max_queue_depth": int_or_default(
+                self.max_queue_depth, DEFAULT_MAX_QUEUE_DEPTH, low=0),
+            "max_rss_bytes": int_or_default(
+                self.max_rss_bytes, DEFAULT_MAX_RSS_MB * 1024 * 1024, low=0),
+            "retry_after": retry_after_seconds(
+                self.retry_after, DEFAULT_RETRY_AFTER_S),
+            "recover_factor": factor_or_default(
+                self.recover_factor, DEFAULT_RECOVER_FACTOR),
+        }
+
+    def _signals(self, cfg: dict):
+        """Signal fns run OUTSIDE the lock (re-entry cannot deadlock)."""
+        depth = self.queue_depth() if cfg["max_queue_depth"] > 0 else None
+        rss = self.rss_bytes() if cfg["max_rss_bytes"] > 0 else 0
+        return depth, rss
+
+    def _tripped_reason(self, cfg, depth, rss) -> Optional[str]:
+        if self._in_flight >= cfg["max_in_flight"]:
             return REASON_IN_FLIGHT
-        depth = self.queue_depth()
-        if depth is not None and depth >= self.max_queue_depth:
+        if depth is not None and depth >= cfg["max_queue_depth"]:
             return REASON_QUEUE_DEPTH
-        if self.max_rss_bytes > 0 and self.rss_bytes() >= self.max_rss_bytes:
+        if cfg["max_rss_bytes"] > 0 and rss >= cfg["max_rss_bytes"]:
             return REASON_RSS
         return None
 
-    def _all_below_recover(self) -> bool:
-        if self._in_flight >= self.max_in_flight * self.recover_factor:
+    def _all_below_recover(self, cfg, depth, rss) -> bool:
+        factor = cfg["recover_factor"]
+        if self._in_flight >= cfg["max_in_flight"] * factor:
             return False
-        depth = self.queue_depth()
-        if depth is not None and depth >= self.max_queue_depth * self.recover_factor:
+        if depth is not None and depth >= cfg["max_queue_depth"] * factor:
             return False
-        if (
-            self.max_rss_bytes > 0
-            and self.rss_bytes() >= self.max_rss_bytes * self.recover_factor
-        ):
+        if cfg["max_rss_bytes"] > 0 and rss >= cfg["max_rss_bytes"] * factor:
             return False
         return True
 
@@ -292,13 +322,21 @@ class LoadShedder:
         """刷新 shedding 状态；返回当前原因（未 shed 时返回 None）。
 
         中间件对每个请求都调一次（信号读取是 /proc 与队列 qsize，便宜），
-        这样恢复也能在只有关键流量时被观测到。
+        这样恢复也能在只有关键流量时被观测到。配置/状态每次使用时
+        判定，信号函数在锁外读（重入不死锁）。
         """
         import time
 
+        cfg = self._config()
+        depth, rss = self._signals(cfg) if cfg["enabled"] else (None, 0)
         with self._lock:
-            if not self.enabled:
-                if self.shedding:
+            if type(self._in_flight) is not int or self._in_flight < 0:
+                self._in_flight = 0
+            if type(self.shed_transitions) is not int \
+                    or self.shed_transitions < 0:
+                self.shed_transitions = 0
+            if not cfg["enabled"]:
+                if self.shedding is True:
                     self.shedding = False
                     self.last_reason = None
                     self.last_transition_at = time.time()
@@ -307,9 +345,10 @@ class LoadShedder:
                         "LOAD SHED OFF (disabled): shedding cleared"
                     )
                 return None
-            if not self.shedding:
-                reason = self._tripped_reason()
+            if self.shedding is not True:
+                reason = self._tripped_reason(cfg, depth, rss)
                 if reason is None:
+                    self.shedding = False
                     return None
                 self.shedding = True
                 self.last_reason = reason
@@ -320,14 +359,14 @@ class LoadShedder:
                     "queue_depth=%s max_queue=%d rss_mb=%.1f max_rss_mb=%.1f",
                     reason,
                     self._in_flight,
-                    self.max_in_flight,
-                    self.queue_depth(),
-                    self.max_queue_depth,
-                    self.rss_bytes() / 1024 / 1024,
-                    self.max_rss_bytes / 1024 / 1024,
+                    cfg["max_in_flight"],
+                    depth,
+                    cfg["max_queue_depth"],
+                    rss / 1024 / 1024,
+                    cfg["max_rss_bytes"] / 1024 / 1024,
                 )
                 return reason
-            if self._all_below_recover():
+            if self._all_below_recover(cfg, depth, rss):
                 self.shedding = False
                 self.last_reason = None
                 self.last_transition_at = time.time()
@@ -336,11 +375,13 @@ class LoadShedder:
                     "LOAD SHED OFF (recovered): in_flight=%d queue_depth=%s "
                     "rss_mb=%.1f",
                     self._in_flight,
-                    self.queue_depth(),
-                    self.rss_bytes() / 1024 / 1024,
+                    depth,
+                    rss / 1024 / 1024,
                 )
                 return None
-            return self._tripped_reason() or self.last_reason
+            last = shed_reason(self.last_reason)
+            return self._tripped_reason(cfg, depth, rss) or (
+                last if last != "unknown" else REASON_IN_FLIGHT)
 
     def should_shed(self, path: str, method: str = "GET") -> Tuple[bool, Optional[str]]:
         """该请求是否应被 shed；是则计数（显性，不静默丢）。"""
@@ -349,36 +390,58 @@ class LoadShedder:
         reason = self.evaluate()
         if reason is None:
             return False, None
+        reason = shed_reason(reason)
         with self._lock:
-            self.shed_total += 1
-            self.shed_by_reason[reason] = self.shed_by_reason.get(reason, 0) + 1
+            total = int_or_default(self.shed_total, 0, low=0, high=10**12)
+            self.shed_total = total + 1
+            counts = self.shed_by_reason
+            if type(counts) is not dict:
+                counts = {}
+            clean = {
+                k: int_or_default(counts.get(k), 0, low=0, high=10**12)
+                for k in SHED_REASONS if k in counts
+            }
+            clean[reason] = clean.get(reason, 0) + 1
+            self.shed_by_reason = clean
         logger.debug(
             "load shed: %s %s reason=%s shed_total=%d",
-            method,
-            path,
+            method_label(method, default="GET"),
+            path_label(path, default="/"),
             reason,
             self.shed_total,
         )
         return True, reason
 
     def status(self) -> dict:
-        """当前状态（诊断用；不含任何敏感信息）。"""
+        """当前状态（诊断用；判定后回吐，不含任何敏感信息）。"""
+        cfg = self._config()
+        depth, rss = self._signals(cfg)
         with self._lock:
+            counts = self.shed_by_reason
+            if type(counts) is not dict:
+                counts = {}
+            last = shed_reason(self.last_reason)
             return {
-                "enabled": self.enabled,
-                "shedding": self.shedding,
-                "last_reason": self.last_reason,
-                "max_in_flight": self.max_in_flight,
-                "max_queue_depth": self.max_queue_depth,
-                "max_rss_mb": round(self.max_rss_bytes / 1024 / 1024, 1),
-                "retry_after": self.retry_after,
-                "recover_factor": self.recover_factor,
-                "in_flight": self._in_flight,
-                "queue_depth": self.queue_depth(),
-                "rss_mb": round(self.rss_bytes() / 1024 / 1024, 1),
-                "shed_total": self.shed_total,
-                "shed_by_reason": dict(self.shed_by_reason),
-                "shed_transitions": self.shed_transitions,
+                "enabled": cfg["enabled"],
+                "shedding": self.shedding is True,
+                "last_reason": last if last != "unknown" else None,
+                "max_in_flight": cfg["max_in_flight"],
+                "max_queue_depth": cfg["max_queue_depth"],
+                "max_rss_mb": round(cfg["max_rss_bytes"] / 1024 / 1024, 1),
+                "retry_after": cfg["retry_after"],
+                "recover_factor": cfg["recover_factor"],
+                "in_flight": int_or_default(
+                    self._in_flight, 0, low=0, high=10**9),
+                "queue_depth": depth,
+                "rss_mb": round(rss / 1024 / 1024, 1),
+                "shed_total": int_or_default(
+                    self.shed_total, 0, low=0, high=10**12),
+                "shed_by_reason": {
+                    k: int_or_default(counts.get(k), 0, low=0, high=10**12)
+                    for k in SHED_REASONS if k in counts
+                },
+                "shed_transitions": int_or_default(
+                    self.shed_transitions, 0, low=0, high=10**12),
             }
 
 
@@ -392,7 +455,8 @@ class LoadShedMiddleware:
 
     def __init__(self, app, shedder: Optional[LoadShedder] = None):
         self.app = app
-        self.shedder = shedder or get_load_shedder()
+        self.shedder = shedder if isinstance(shedder, LoadShedder) \
+            else get_load_shedder()
         self._in_flight = 0
         self._lock = threading.Lock()
 
@@ -412,18 +476,23 @@ class LoadShedMiddleware:
             await self._send_shed(scope, receive, send, reason or REASON_IN_FLIGHT)
             return
         with self._lock:
+            if type(self._in_flight) is not int or self._in_flight < 0:
+                self._in_flight = 0
             self._in_flight += 1
             self.shedder.set_in_flight(self._in_flight)
         try:
             await self.app(scope, receive, send)
         finally:
             with self._lock:
+                if type(self._in_flight) is not int or self._in_flight < 1:
+                    self._in_flight = 1
                 self._in_flight -= 1
                 self.shedder.set_in_flight(self._in_flight)
 
     async def _send_shed(self, scope, receive, send, reason: str) -> None:
+        cfg = self.shedder._config()
         body = json.dumps(
-            shed_response_body(reason, self.shedder.retry_after, self.shedder.max_in_flight),
+            shed_response_body(reason, cfg["retry_after"], cfg["max_in_flight"]),
             ensure_ascii=False,
         ).encode("utf-8")
         await send(
@@ -432,7 +501,7 @@ class LoadShedMiddleware:
                 "status": 503,
                 "headers": [
                     (b"content-type", b"application/json; charset=utf-8"),
-                    (b"retry-after", str(self.shedder.retry_after).encode("ascii")),
+                    (b"retry-after", str(cfg["retry_after"]).encode("ascii")),
                     (b"x-jarvis-load-shed", b"1"),
                 ],
             }
@@ -449,7 +518,7 @@ def get_load_shedder(**overrides) -> LoadShedder:
     """进程内单例 shedder（懒建；首次调用的 overrides 生效）。"""
     global _shedder
     with _shedder_lock:
-        if _shedder is None:
+        if not isinstance(_shedder, LoadShedder):
             _shedder = LoadShedder.from_env(**overrides)
         return _shedder
 
