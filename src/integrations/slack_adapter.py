@@ -33,7 +33,8 @@ from src.common.slack_value import (
     slk_channel_or_raise, slk_dict_value,
     slk_enum_or_raise, slk_extra_or_raise,
     slk_id_or_raise, slk_id_value, slk_items_or_raise,
-    slk_list_or_raise, slk_page, slk_text_or_raise,
+    slk_json_loads, slk_list_or_raise, slk_page,
+    slk_response_url_value, slk_text_or_raise,
     slk_text_value, slk_ts_or_raise, slk_ts_value,
     slk_url_or_raise, slk_url_value, slk_user_row,
 )
@@ -148,8 +149,17 @@ class SlackInteractiveComponent:
         self.team_id = slk_id_value(self.team_id)
         self.trigger_id = slk_text_value(
             self.trigger_id, 512)
-        self.response_url = slk_url_value(self.response_url)
+        self.response_url = slk_response_url_value(
+            self.response_url)
         self.raw = slk_dict_value(self.raw)
+
+
+def _slack_filename(value):
+    text = slk_text_or_raise(
+        value, "filename", 512, multiline=False)
+    if "/" in text or "\\" in text or text in (".", ".."):
+        raise ValueError("invalid slack filename")
+    return text
 
 
 class SlackAdapter(BaseIntegrationAdapter):
@@ -265,6 +275,14 @@ class SlackAdapter(BaseIntegrationAdapter):
         Raises:
             IntegrationError: If message send fails.
         """
+        # 篡改后重判定（构造后改字段照发此前成立）。
+        message = SlackMessage(
+            channel=message.channel, text=message.text,
+            blocks=message.blocks,
+            attachments=message.attachments,
+            thread_ts=message.thread_ts, user=message.user,
+            ts=message.ts, message_type=message.message_type,
+            extra=message.extra)
         payload: Dict[str, Any] = {
             "channel": message.channel,
             "text": message.text,
@@ -398,8 +416,11 @@ class SlackAdapter(BaseIntegrationAdapter):
             return False
 
         # Prevent replay attacks - reject if older than 5 minutes
-        if not isinstance(timestamp, str) \
-                or not timestamp.isdigit():
+        if type(timestamp) is not str \
+                or not timestamp.isascii() \
+                or not timestamp.isdigit() \
+                or (len(timestamp) > 1
+                    and timestamp.startswith("0")):
             return False
         try:
             ts_int = int(timestamp)
@@ -409,7 +430,8 @@ class SlackAdapter(BaseIntegrationAdapter):
         except (ValueError, TypeError):
             return False
 
-        if not isinstance(body, str) or not isinstance(signature, str):
+        if type(body) is not str or type(signature) is not str \
+                or type(self.config.webhook_secret) is not str:
             return False
         sig_basestring = f"v0:{timestamp}:{body}"
         computed = "v0=" + hmac.new(
@@ -477,7 +499,7 @@ class SlackAdapter(BaseIntegrationAdapter):
             return value if isinstance(value, dict) else {}
 
         components: List[SlackInteractiveComponent] = []
-        for action in actions[:100]:
+        for action in actions[:100000]:
             if not isinstance(action, dict):
                 continue
             comp = SlackInteractiveComponent(
@@ -495,6 +517,8 @@ class SlackAdapter(BaseIntegrationAdapter):
             )
             if comp.action_id:
                 components.append(comp)
+                if len(components) >= 100:
+                    break
         return components
 
     # ------------------------------------------------------------------
@@ -527,8 +551,7 @@ class SlackAdapter(BaseIntegrationAdapter):
         payload: Dict[str, Any] = {
             "channels": ",".join(
                 slk_items_or_raise(channels, "channels")),
-            "filename": slk_text_or_raise(
-                filename, "filename", 512, multiline=False),
+            "filename": _slack_filename(filename),
             "title": slk_text_or_raise(
                 title, "title", 512, allow_empty=True),
             "initial_comment": slk_text_or_raise(
@@ -685,8 +708,6 @@ class SlackAdapter(BaseIntegrationAdapter):
     def register_webhook(self, name: str, url: str) -> None:
         """Register a named incoming webhook URL."""
         hook = slk_url_or_raise(url, "webhook url")
-        if not hook.startswith("https://"):
-            raise ValueError("slack webhook url must be https")
         self._webhook_urls[
             slk_id_or_raise(name, "webhook name")] = hook
 
@@ -715,7 +736,8 @@ class SlackAdapter(BaseIntegrationAdapter):
                 f"Available: {list(self._webhook_urls.keys())}"
             )
 
-        url = self._webhook_urls[webhook_name]
+        url = slk_url_or_raise(
+            self._webhook_urls[webhook_name], "webhook url")
         payload: Dict[str, Any] = {"text": slk_text_or_raise(
             text, "text", allow_empty=True)}
         if blocks is not None:
@@ -766,6 +788,10 @@ class SlackAdapter(BaseIntegrationAdapter):
             IntegrationError: On API errors.
             RateLimitError: On rate limit exceeded.
         """
+        if type(method) is not str or not method \
+                or not all(ch.islower() or ch == "."
+                           for ch in method):
+            raise ValueError("invalid slack method")
         self._check_rate_limit()
         self._mark_request()
 
@@ -790,13 +816,15 @@ class SlackAdapter(BaseIntegrationAdapter):
                 url, data=data, headers=headers, method=http_method,
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
-                self._log_response(http_method, url, resp.status, resp_body)
-                result = json.loads(resp_body)
-                if not isinstance(result, dict):
+                raw = resp.read(16 * 1024 * 1024 + 1)
+                self._log_response(
+                    http_method, url, resp.status, "")
+                try:
+                    result = slk_json_loads(raw)
+                except ValueError:
                     raise self._handle_error(
-                        "Slack API returned non-object",
-                        status_code=resp.status)
+                        "Slack API returned invalid object",
+                        status_code=resp.status) from None
                 if result.get("ok") is not True:
                     error = slk_text_value(
                         result.get("error"), 256) \
@@ -813,7 +841,6 @@ class SlackAdapter(BaseIntegrationAdapter):
                     raise self._handle_error(
                         f"Slack API error ({method}): {error}",
                         status_code=resp.status,
-                        response_body=resp_body,
                     )
 
                 return result
@@ -823,7 +850,7 @@ class SlackAdapter(BaseIntegrationAdapter):
         except IntegrationError:
             raise
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            e.read(1024 * 1024)
             if e.code == 429:
                 retry_after = crm_retry_after(
                     e.headers.get("Retry-After", 1))
@@ -834,9 +861,8 @@ class SlackAdapter(BaseIntegrationAdapter):
                     adapter_name=self.config.name,
                 )
             raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
+                f"HTTP error {e.code}",
                 status_code=e.code,
-                response_body=resp_body,
             )
         except Exception as e:
             raise self._handle_error(f"Request failed: {e}")

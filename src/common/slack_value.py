@@ -1,16 +1,25 @@
-"""Slack 面判定唯一权威（slack-check 20261226）。
+"""Slack 面判定唯一权威（slack-check 20261226，续批 b 20261228）。
 
 message/user/channel/history/webhook/interactive 的写面
 形状与读面解析同走本模块。通用布尔/计数/游标/邮箱/
-深拷贝判定委托 crm_value 既有权威，不重判；配置形状
-归 integration_value。垃圾写形状抛 ValueError，零调用
-拒绝；读面垃圾清洗读空/跳过坏行，绝不崩整表、绝不
-repr 身份骑行、假值字符串绝不读真、javascript: 链接
-绝不骑行、extra 绝不覆盖具名字段或漏入审批单。
+深拷贝判定委托 crm_value，身份形状委托 principal_names，
+secret 形委托 distill_value.secret_shaped，公网 URL 委托
+callback_value，不另立副本；配置形状归 integration_value。
+
+续批 b 残留：id/channel 第二拼写（编码/包裹/边缘/全角/
+human: 命名空间/注入字符）照作第二身份、ts 影子数字照读、
+secret/拆分 secret 正文照发照骑、extra 影子键绕保留字段与
+secret 键值照骑、blocks secret 照发、webhook 任意 https
+主机照收（正文发任意主机）、response_url 任意主机骑行、
+垃圾前缀藏真行、user extra 原样含 token、evil 子类钩子。
+垃圾写形状抛 ValueError 零调用；读面垃圾清洗读空/跳过，
+绝不崩整表、绝不 secret 骑行。
 """
 from __future__ import annotations
 
 import json
+import math
+import re
 import unicodedata
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -18,6 +27,11 @@ from urllib.parse import urlsplit
 from src.common.crm_value import (
     crm_cursor_or_none, crm_deep_copy, crm_email_or_raise,
     crm_limit_or_raise, crm_retry_after,
+)
+from src.common.distill_value import secret_shaped
+from src.common.principal_names import (
+    identity_edge_refused, identity_shape_refused,
+    reserved_principal_identity,
 )
 
 __all__ = [
@@ -28,29 +42,73 @@ __all__ = [
     "slk_dict_value", "slk_enum_or_raise",
     "slk_extra_or_raise", "slk_id_or_raise",
     "slk_id_value", "slk_items_or_raise",
-    "slk_json_or_raise", "slk_list_or_raise",
-    "slk_page", "slk_text_or_raise", "slk_text_value",
-    "slk_ts_or_raise", "slk_ts_value",
-    "slk_url_or_raise", "slk_url_value",
-    "slk_user_row",
+    "slk_json_loads", "slk_json_or_raise",
+    "slk_list_or_raise", "slk_page",
+    "slk_response_url_value", "slk_text_or_raise",
+    "slk_text_value", "slk_ts_or_raise", "slk_ts_value",
+    "slk_url_or_raise", "slk_url_value", "slk_user_row",
 ]
 
 _RESERVED = {
     "channel", "text", "blocks", "attachments",
     "thread_ts", "user", "approval_id", "ts",
 }
+_SECRET_KEYS = frozenset({
+    "accesstoken", "apikey", "authorization", "cookie",
+    "csrf", "csrftoken", "password", "secret", "token",
+    "webhooksecret", "signingsecret",
+})
+_BOOL_EXTRA = frozenset({
+    "mrkdwn", "unfurl_links", "unfurl_media", "as_user",
+    "link_names", "reply_broadcast",
+})
+_FILLERS = frozenset(
+    "⠀ㅤﾠᅟᅠ￼៴៵")
+_MAX_SCAN = 100_000
+_MAX_ROWS = 1000
+_MAX_TS = 4102444800  # 2100-01-01
+
+
+def _unsafe(text: str, multiline: bool = False) -> bool:
+    allowed = "\n\t\r" if multiline else "\t"
+    for ch in text:
+        if ch in allowed:
+            continue
+        code = ord(ch)
+        if ch in _FILLERS or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0000 <= code <= 0xE01EF \
+                or 0x20D0 <= code <= 0x20F0:
+            return True
+        if unicodedata.category(ch) in (
+                "Cc", "Cs", "Cf", "Co", "Cn", "Zl", "Zp"):
+            return True
+    return False
+
+
+def _shadow_blank(text: str) -> bool:
+    return any(
+        (unicodedata.category(ch) == "Zs" and ch != " ")
+        or ch in "\v\f\u0085" for ch in text)
+
+
+def _fold_key(key: str) -> str:
+    return unicodedata.normalize("NFKC", key).casefold()
+
+
+def _secret_key(key: Any) -> bool:
+    return type(key) is str and re.sub(
+        r"[^a-z0-9]", "", _fold_key(key)) in _SECRET_KEYS
 
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > limit:
         return None
-    text = value if multiline else value.strip()
+    if _shadow_blank(value) or _unsafe(value, multiline):
+        return None
+    text = value if multiline else value.strip(" \t")
     if not text.strip() or len(text) > limit:
-        return None
-    allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
-           and ch not in allowed for ch in text):
         return None
     return text
 
@@ -59,33 +117,46 @@ def slk_text_or_raise(value: Any, what: str,
                       limit: int = 40000,
                       multiline: bool = True,
                       allow_empty: bool = False) -> str:
-    if allow_empty and value == "":
+    if allow_empty and type(value) is str and value == "":
         return ""
     text = _clean(value, limit, multiline)
-    if text is None:
+    if text is None or secret_shaped(text):
         raise ValueError(f"invalid slack {what}")
     return text
 
 
 def slk_text_value(value: Any, limit: int = 40000) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > limit * 4:
         return ""
     text = value[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
-           and ch not in "\n\t\r" for ch in text):
+    if _unsafe(text, multiline=True) or _shadow_blank(text) \
+            or secret_shaped(text):
         return ""
+    return text
+
+
+def _identity_or_raise(value: Any, what: str,
+                       channel: bool = False) -> str:
+    if type(value) is not str or len(value) > 256 \
+            or value != value.strip(" \t") \
+            or _shadow_blank(value) or _unsafe(value):
+        raise ValueError(f"invalid slack {what}")
+    text = value
+    body = text[1:] if channel and text.startswith("#") else text
+    if not body or any(ch.isspace() or ch in "/\\;|<>?#,"
+                       for ch in body) \
+            or unicodedata.normalize("NFKC", body) != body \
+            or identity_shape_refused(body) \
+            or identity_edge_refused(body) \
+            or reserved_principal_identity(body) \
+            or secret_shaped(body):
+        raise ValueError(f"invalid slack {what}")
     return text
 
 
 def slk_id_or_raise(value: Any, what: str = "id") -> str:
-    """user/team/file id 与 webhook 名：单行无空白无斜杠
-    （此前 list id repr 照发、list webhook 名 unhashable
-    崩）。"""
-    text = _clean(value, 256)
-    if text is None or any(
-            ch.isspace() or ch in "/\\" for ch in text):
-        raise ValueError(f"invalid slack {what}")
-    return text
+    """user/team/file id 与 webhook 名：一身份，无第二拼写。"""
+    return _identity_or_raise(value, what)
 
 
 def slk_id_value(value: Any) -> str:
@@ -96,25 +167,19 @@ def slk_id_value(value: Any) -> str:
 
 
 def slk_channel_or_raise(value: Any) -> str:
-    """channel id 或 #频道名：单行无空白（此前 list
-    channel 照发）。"""
-    text = _clean(value, 256)
-    if text is None or any(ch.isspace() for ch in text):
-        raise ValueError("invalid slack channel")
-    return text
+    """channel id 或 #频道名：一身份，无第二拼写。"""
+    return _identity_or_raise(value, "channel", channel=True)
 
 
 def slk_ts_or_raise(value: Any, what: str = "ts") -> str:
-    """消息 ts/thread_ts/oldest/latest：数字点分形
-    （此前 dict ts 照发）。"""
-    text = _clean(value, 64)
-    if text is None:
+    """消息 ts：规范 ASCII 十进制，无影子数字/前导零/远期。"""
+    if type(value) is not str or len(value) > 64 \
+            or not re.fullmatch(r"(0|[1-9][0-9]*)(\.[0-9]{1,6})?",
+                                value):
         raise ValueError(f"invalid slack {what}")
-    parts = text.split(".")
-    if len(parts) > 2 or not all(
-            p.isdigit() for p in parts):
+    if int(value.split(".")[0]) > _MAX_TS:
         raise ValueError(f"invalid slack {what}")
-    return text
+    return value
 
 
 def slk_ts_value(value: Any) -> str:
@@ -125,132 +190,239 @@ def slk_ts_value(value: Any) -> str:
 
 
 def slk_enum_or_raise(value: Any, enum_cls, what: str):
-    # 写面只认枚举本体（channel_type="public_channel"
-    # 此前 AttributeError 崩）。
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
     raise ValueError(f"invalid slack {what}")
 
 
 def slk_url_or_raise(value: Any, what: str = "url") -> str:
-    text = _clean(value, 2048)
-    if text is None or any(ch.isspace() for ch in text):
+    """Incoming webhook：只认官方 hooks.slack.com/services。"""
+    if type(value) is not str or len(value) > 2048 \
+            or any(ch.isspace() for ch in value) \
+            or _unsafe(value):
         raise ValueError(f"invalid slack {what}")
-    parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") \
-            or not parts.hostname or parts.username \
-            or parts.password:
-        raise ValueError(f"invalid slack {what}")
-    return text
-
-
-def slk_url_value(value: Any) -> str:
     try:
-        return slk_url_or_raise(value)
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        raise ValueError(f"invalid slack {what}") from None
+    if parts.scheme != "https" \
+            or parts.hostname != "hooks.slack.com" \
+            or parts.username or parts.password \
+            or port not in (None, 443) \
+            or not parts.path.startswith("/services/") \
+            or parts.query or parts.fragment:
+        raise ValueError(f"invalid slack {what}")
+    return value
+
+
+def slk_response_url_value(value: Any) -> str:
+    try:
+        return slk_url_or_raise(value, "response_url")
     except ValueError:
         return ""
 
 
+def slk_url_value(value: Any) -> str:
+    """读面 URL（avatar）：公网 https，内网/metadata 不骑行。"""
+    if type(value) is not str:
+        return ""
+    from src.common.callback_value import webhook_url_or_none
+    judged = webhook_url_or_none(value)
+    if judged is None or not judged.startswith("https://") \
+            or secret_shaped(judged):
+        return ""
+    return judged
+
+
+def _judged_json(value: Any, what: str, depth: int = 0) -> Any:
+    """写面 JSON：exact 类型、影子重复键、secret 键值拒绝。"""
+    if depth > 20:
+        raise ValueError(f"invalid slack {what}")
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        if abs(value) > 10 ** 15:
+            raise ValueError(f"invalid slack {what}")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError(f"invalid slack {what}")
+        return value + 0.0
+    if type(value) is str:
+        if len(value) > 40000 or _unsafe(value, multiline=True) \
+                or secret_shaped(value):
+            raise ValueError(f"invalid slack {what}")
+        return value
+    if type(value) in (list, tuple):
+        if len(value) > 1000:
+            raise ValueError(f"invalid slack {what}")
+        return [_judged_json(v, what, depth + 1) for v in value]
+    if type(value) is dict:
+        if len(value) > 1000:
+            raise ValueError(f"invalid slack {what}")
+        out, seen = {}, set()
+        for key, item in value.items():
+            if type(key) is not str or _unsafe(key) \
+                    or _secret_key(key):
+                raise ValueError(f"invalid slack {what}")
+            folded = _fold_key(key)
+            if folded in seen:
+                raise ValueError(f"invalid slack {what}")
+            seen.add(folded)
+            out[key] = _judged_json(item, what, depth + 1)
+        return out
+    raise ValueError(f"invalid slack {what}")
+
+
 def slk_json_or_raise(value: Any, what: str) -> Any:
-    try:
-        encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"slack {what} not JSON serializable") from exc
-    if len(encoded) > 1_000_000:
+    judged = _judged_json(value, what)
+    if len(json.dumps(judged, allow_nan=False)) > 1_000_000:
         raise ValueError(f"slack {what} exceeds size limit")
-    return json.loads(encoded)
+    return judged
 
 
 def slk_list_or_raise(value: Any, what: str) -> list:
-    """blocks/attachments：list of dict 有界 JSON（此前
-    任意形状照发）。"""
-    if not isinstance(value, (list, tuple)) \
+    """blocks/attachments：list of dict 有界，secret 不照发。"""
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 100 \
-            or not all(isinstance(v, dict) for v in value):
+            or not all(type(v) is dict for v in value):
         raise ValueError(f"invalid slack {what}")
     return slk_json_or_raise(list(value), what)
 
 
 def slk_extra_or_raise(value: Any) -> dict:
-    """message extra：不得覆盖具名字段、approval_id
-    不进载荷、未知键须标识形（此前 extra 覆盖 channel/
-    text 且 approval_id 漏入载荷）。"""
-    if value is None or value == {}:
+    """message extra：影子键不绕保留字段，secret 键值不骑，
+    已知布尔键只认真 bool。"""
+    if value is None or (type(value) is dict and not value):
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict or len(value) > 100:
         raise ValueError("invalid slack extra")
-    for key in value:
-        if not isinstance(key, str) or key in _RESERVED \
-                or not key.replace("_", "").isalnum():
+    for key, item in value.items():
+        if type(key) is not str \
+                or not key.replace("_", "").isalnum() \
+                or unicodedata.normalize("NFKC", key) != key \
+                or _fold_key(key) in _RESERVED \
+                or _secret_key(key):
+            raise ValueError("invalid slack extra")
+        if _fold_key(key) in _BOOL_EXTRA \
+                and type(item) is not bool:
             raise ValueError("invalid slack extra")
     return slk_json_or_raise(value, "extra")
 
 
 def slk_items_or_raise(value: Any, what: str) -> list:
-    """channels 列表：裸字符串是一个条目（此前字符串
-    join 逐字拆成单字符频道）。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 100:
         raise ValueError(f"invalid slack {what}")
-    return [slk_channel_or_raise(v) for v in value]
+    out, seen = [], set()
+    for item in value:
+        judged = slk_channel_or_raise(item)
+        if _fold_key(judged) not in seen:
+            seen.add(_fold_key(judged))
+            out.append(judged)
+    return out
 
 
 def slk_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（is_bot/is_admin/ok=
-    "false" 此前原样骑行读真）。"""
     if value is None:
         return default
     return value is True
 
 
+def _clean_json(value: Any, depth: int = 0) -> Any:
+    """读面清洗：secret 键丢、secret 值读空、影子键首个胜。"""
+    if depth > 20:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 15 else 0
+    if type(value) is float:
+        return value + 0.0 if math.isfinite(value) else None
+    if type(value) is str:
+        return slk_text_value(value)
+    if type(value) in (list, tuple):
+        return [_clean_json(v, depth + 1)
+                for v in list(value)[:1000]]
+    if type(value) is dict:
+        out, seen = {}, set()
+        for key, item in list(value.items())[:1000]:
+            if type(key) is not str or _unsafe(key) \
+                    or _secret_key(key):
+                continue
+            folded = _fold_key(key)
+            if folded in seen:
+                continue
+            seen.add(folded)
+            out[key] = _clean_json(item, depth + 1)
+        return out
+    return None
+
+
 def slk_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+    cleaned = _clean_json(value)
+    return cleaned if type(cleaned) is dict else {}
 
 
 def slk_page(data: Any, key: str) -> tuple:
-    """列表页读面：坏行跳过不崩整表，cursor 容器读
-    None（此前 members 坏行崩、cursor 123 骑行）。"""
-    if not isinstance(data, dict):
+    """列表页：垃圾前缀不藏真行，id 去重，secret 不骑行。"""
+    if type(data) is not dict:
         return [], None
     rows = data.get(key)
-    out = []
-    if isinstance(rows, list):
-        out = [r for r in rows[:1000]
-               if isinstance(r, dict)]
+    out, seen = [], set()
+    if type(rows) is list:
+        for row in rows[:_MAX_SCAN]:
+            if type(row) is not dict:
+                continue
+            cleaned = slk_dict_value(row)
+            if not any(cleaned.get(k) for k in
+                       ("id", "text", "ts", "channel", "name")):
+                continue
+            rid = slk_id_value(cleaned.get("id")) \
+                if "id" in cleaned else ""
+            if rid:
+                if _fold_key(rid) in seen:
+                    continue
+                seen.add(_fold_key(rid))
+            elif "id" in cleaned and cleaned.get("id"):
+                continue
+            out.append(cleaned)
+            if len(out) >= _MAX_ROWS:
+                break
     meta = data.get("response_metadata")
     cursor = None
-    if isinstance(meta, dict):
+    if type(meta) is dict:
         from src.common.cursor_value import cursor_or_none
         cursor = cursor_or_none(meta.get("next_cursor"), 1024)
     return out, cursor
 
 
 def slk_user_row(member: Any) -> Optional[dict]:
-    """users 行清洗：无合法 id 行跳过，profile 垃圾读
-    空，旗标只有真 True，avatar javascript: 不骑行，
-    extra 深拷贝。"""
-    if not isinstance(member, dict):
+    if type(member) is not dict:
         return None
     uid = slk_id_value(member.get("id"))
     if not uid:
         return None
     profile = member.get("profile")
-    if not isinstance(profile, dict):
+    if type(profile) is not dict:
         profile = {}
-    email = profile.get("email")
+    try:
+        email = crm_email_or_raise(profile.get("email"))
+        if secret_shaped(email):
+            email = ""
+    except ValueError:
+        email = ""
     return {
         "id": uid,
         "name": slk_text_value(member.get("name"), 256),
         "real_name": slk_text_value(
             profile.get("real_name"), 256),
-        "email": email if isinstance(email, str)
-        and "@" in email else "",
+        "email": email,
         "is_bot": member.get("is_bot") is True,
         "is_admin": member.get("is_admin") is True,
         "avatar_url": slk_url_value(
@@ -258,3 +430,29 @@ def slk_user_row(member: Any) -> Optional[dict]:
         "team_id": slk_id_value(member.get("team_id")),
         "extra": slk_dict_value(member),
     }
+
+
+def slk_json_loads(body: bytes) -> dict:
+    """应答 JSON：有界、重复键/NaN 拒绝、只认 object。"""
+    if type(body) is not bytes or len(body) > 16 * 1024 * 1024:
+        raise ValueError("invalid slack response")
+
+    def _no_dup(pairs):
+        out, seen = {}, set()
+        for key, item in pairs:
+            folded = _fold_key(key)
+            if folded in seen:
+                raise ValueError("invalid slack response")
+            seen.add(folded)
+            out[key] = item
+        return out
+
+    def _no_const(_value):
+        raise ValueError("invalid slack response")
+
+    result = json.loads(
+        body.decode("utf-8"), object_pairs_hook=_no_dup,
+        parse_constant=_no_const)
+    if type(result) is not dict:
+        raise ValueError("invalid slack response")
+    return result
