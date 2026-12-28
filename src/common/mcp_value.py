@@ -25,7 +25,8 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from .catalog_value import base_url_or_none, label_or_none
-from .principal_names import shadow_fold_text
+from .principal_names import (
+    reserved_principal_identity, shadow_fold_text)
 
 MAX_NAME = 64
 MAX_TOOL_NAME = 200
@@ -46,7 +47,16 @@ def _noncharacter(ch: str) -> bool:
 
 def _unsafe_text(text: str, *, multiline: bool = False,
                  allow_variation: bool = False) -> bool:
-    """Invisible-format / surrogate text (ZWJ/ZWNJ keep name use)."""
+    """Invisible-format / surrogate text (ZWJ/ZWNJ keep name use).
+
+    Private-use / unassigned / enclosing-mark glyphs render as
+    nothing portable and split one visual text into a shadow
+    spelling (mcp-check-e, same judgement as catalog labels);
+    a leading combining mark has no base character.
+    """
+    stripped = text.lstrip(" \t")
+    if stripped and unicodedata.category(stripped[0]).startswith("M"):
+        return True
     for ch in text:
         if ch in ("\u200c", "\u200d"):
             continue
@@ -55,7 +65,10 @@ def _unsafe_text(text: str, *, multiline: bool = False,
         if allow_variation and ("\ufe00" <= ch <= "\ufe0f"
                                 or "\U000e0100" <= ch <= "\U000e01ef"):
             continue
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn", "Me") \
+                or "\u20d0" <= ch <= "\u20f0" \
+                or "\ufe20" <= ch <= "\ufe2f" \
                 or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
                 or "\U000e0100" <= ch <= "\U000e01ef" \
                 or _noncharacter(ch):
@@ -89,8 +102,29 @@ def _secret(text: str) -> bool:
             and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
             and ch != "\u034f")
 
-    compact = _compact(text)
-    if compact != text and secret_shaped_text(compact):
+    # Separator-split spellings are the same secret
+    # (mcp-check-e): ``s.k-<token>`` / ``sk@-`` / ``sk_-`` /
+    # ``ghp/.`` rode argv/description/result past the
+    # space/mark compaction.  Deleting the separators or
+    # folding them to ``-``/``_`` all judge the same.
+    def _variants(chunk: str):
+        base = _compact(chunk)
+        seps = "./|:_@#+=~%"
+        yield base
+        yield "".join(ch for ch in base if ch not in seps)
+        for fold in ("-", "_"):
+            out, prev_sep = [], False
+            for ch in base:
+                if ch in seps:
+                    if not prev_sep:
+                        out.append(fold)
+                    prev_sep = True
+                else:
+                    out.append(ch)
+                    prev_sep = False
+            yield "".join(out)
+
+    if any(secret_shaped_text(v) for v in _variants(text)):
         return True
     # Adjacent-token windows (bridge-check-c): whole-text
     # compaction glued the preceding word onto the token
@@ -103,7 +137,7 @@ def _secret(text: str) -> bool:
             joined += _compact(token)
             if len(joined) > 512:
                 break
-            if secret_shaped_text(joined):
+            if any(secret_shaped_text(v) for v in _variants(joined)):
                 return True
     return False
 
@@ -169,11 +203,25 @@ def mcp_canonical_key(value: Any) -> Optional[str]:
 
 
 def mcp_name_or_none(value: Any) -> Optional[str]:
-    """Server name shape: bounded identifier or None (never repr)."""
+    """Server name shape: bounded identifier or None (never repr).
+
+    Reserved placeholders (``null`` / ``global_legacy``) and
+    Windows device/alias stems (``CON`` / ``con.txt`` /
+    ``progra~1`` / trailing dot) are second identities beside
+    a real server name on Windows and in registries that key
+    by name (mcp-check-e); judgement delegates to the
+    principal/path authorities, no second table.
+    """
     if type(value) is not str or len(value) > MAX_NAME + 1024:
         return None
     text = value.strip()
-    return text if _NAME_RE.match(text) else None
+    if not _NAME_RE.match(text) or text.endswith("."):
+        return None
+    from .path_value import _windows_alias_stem
+
+    if reserved_principal_identity(text) or _windows_alias_stem(text):
+        return None
+    return text
 
 
 def mcp_tool_name_or_none(value: Any) -> Optional[str]:
@@ -237,8 +285,17 @@ def mcp_mapping_or_none(value: Any) -> Optional[Dict[str, str]]:
     if type(value) is not dict or len(value) > MAX_MAPPING_ENTRIES:
         return None
     out: Dict[str, str] = {}
+    seen_folded: set = set()
     for key, item in dict.items(value):
         clean_key = label_or_none(key, MAX_MAPPING_KEY)
+        # Case-shadow duplicate keys (``PATH``/``path``) are one
+        # env/header name spelled twice; Windows env and HTTP
+        # headers are case-insensitive, so one silently won
+        # (mcp-check-e, preset-check-d env judgement).
+        if clean_key is not None:
+            if clean_key.casefold() in seen_folded:
+                return None
+            seen_folded.add(clean_key.casefold())
         # Values may be credentials (vault migration / headers);
         # only shape is judged, never secret content.
         if clean_key is None or clean_key in out \
@@ -292,7 +349,27 @@ def mcp_identity_or_none(value: Any) -> Optional[str]:
     """
     from .catalog_value import label_or_none as _label
 
-    return _label(value, MAX_IDENTITY)
+    judged = _label(value, MAX_IDENTITY)
+    if judged is None:
+        return None
+    # Namespace/reserved/Windows/ADS/percent-encoded spellings
+    # are second identities beside the bare id (mcp-check-e):
+    # ``agent:alice`` / ``human/alice`` / ``agent.alice`` /
+    # ``CON`` / ``alice:ads`` / ``alice%3aads`` rode
+    # space/visible-bot/approval identity while sibling faces
+    # already refused them.  ``llama3:8b`` model-shaped and
+    # bare-% prose keep.
+    from .path_value import _windows_alias_stem
+
+    if reserved_principal_identity(judged) \
+            or _windows_alias_stem(judged.split(":", 1)[0]) \
+            or judged.endswith(".") or "/" in judged \
+            or "\\" in judged or ".." in judged \
+            or re.search(r"%[0-9A-Fa-f]{2}", judged) \
+            or re.search(r":(ads|\$DATA)$", judged, re.IGNORECASE) \
+            or judged.count(":") > 1:
+        return None
+    return judged
 
 
 def mcp_identity_or_empty(value: Any) -> str:

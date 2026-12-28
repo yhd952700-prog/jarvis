@@ -22,8 +22,8 @@ from src._time import utc_now_iso_aware as _now
 from src.common.mcp_value import (
     mcp_args_or_none, mcp_canonical_key, mcp_description_or_empty,
     mcp_identity_or_none, mcp_mapping_or_none, mcp_name_or_none,
-    mcp_secret_key, mcp_timeout_or_none, mcp_transport_or_none,
-    mcp_url_or_none,
+    mcp_secret_key, mcp_secret_text, mcp_timeout_or_none,
+    mcp_tool_name_or_none, mcp_transport_or_none, mcp_url_or_none,
 )
 
 CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
@@ -77,7 +77,12 @@ def _migrate_secrets(name: str, space_id: str, field: str,
     out: Dict[str, Any] = {}
     for key, value in mapping.items():
         text = "" if value is None else str(value)
-        if _vault_ref(text) is not None or not _is_secret_key(key) or not text:
+        # A secret-shaped value under an innocuous key
+        # (``X-Custom: Bearer sk-...`` / ``FOO=sk-...``) is
+        # still plaintext credential in servers.json
+        # (mcp-check-e); key vocabulary alone missed it.
+        if _vault_ref(text) is not None or not text or not (
+                _is_secret_key(key) or mcp_secret_text(text)):
             out[key] = value
             continue
         if previous is not None and previous.get(key) == value:
@@ -149,6 +154,44 @@ def redact_server(entry: Dict[str, Any]) -> Dict[str, Any]:
         if mcp_canonical_key(field) in ("env", "headers"):
             out[field] = {k: REDACTED for k in mapping} \
                 if type(mapping) is dict else REDACTED
+    # Url/args echo surface (mcp-check-e): a stock/hand-edited
+    # config's secret query value or ``--api-key <secret>``
+    # arg echoed verbatim while env/headers redacted.
+    url = out.get("url")
+    if type(url) is str and mcp_secret_text(url):
+        from urllib.parse import urlsplit, urlunsplit
+
+        try:
+            parts = urlsplit(url)
+            out["url"] = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, "", ""))
+        except ValueError:
+            out["url"] = REDACTED
+    args = out.get("args")
+    if type(args) is list:
+        cleaned = []
+        redact_next = False
+        for arg in args:
+            if redact_next and type(arg) is str and arg:
+                cleaned.append(REDACTED)
+                redact_next = False
+                continue
+            redact_next = False
+            if type(arg) is str and mcp_secret_text(arg):
+                cleaned.append(REDACTED)
+                continue
+            cleaned.append(arg)
+            if type(arg) is str:
+                stripped = arg.lstrip("-")
+                key, sep, _ = stripped.partition("=")
+                if not sep:
+                    key, sep, _ = stripped.partition(":")
+                if sep and _is_secret_key(key):
+                    cleaned[-1] = arg[:len(arg) - len(arg.split(sep, 1)[1])] \
+                        + REDACTED
+                elif not sep and _is_secret_key(stripped):
+                    redact_next = True
+        out["args"] = cleaned
     return out
 
 
@@ -177,22 +220,39 @@ def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
     raw_space = cfg.get("space_id")
     if raw_space is not None and not isinstance(raw_space, str):
         return False
-    bound_space = str(raw_space or "").strip()
+    # Canonical identity judgement (mcp-check-e): a fullwidth
+    # spelling is the same visual identity the write face
+    # stored judged (``ａｌｉｃｅ`` -> ``alice``), while a
+    # namespace/reserved stock binding authorizes nobody.
+    # Case stays exact -- ``ALICE`` is not ``alice``.
+    bound_space = ""
+    if raw_space:
+        judged_space = mcp_identity_or_none(raw_space)
+        if judged_space is None:
+            return False
+        bound_space = judged_space
     if agent_id is not None and not isinstance(agent_id, str):
         return False
-    agent = str(agent_id or "").strip()
-    if not agent or agent == "jarvis":
+    raw_agent = str(agent_id or "").strip()
+    if not raw_agent or raw_agent == "jarvis":
         return not bound_space
+    agent = mcp_identity_or_none(raw_agent)
+    if agent is None:
+        return False
     visible = cfg.get("visible_bots")
     # 畸形名单（字符串/非字符串元素）一律不授权：字符串逐字迭代
     # 会让员工 "b" 匹配 "bot1"，是 fail-open。
     if not isinstance(visible, (list, tuple)):
         return False
-    if agent not in [v.strip() for v in visible if isinstance(v, str)]:
+    judged_visible = [mcp_identity_or_none(v) for v in visible
+                      if isinstance(v, str)]
+    if agent not in judged_visible:
         return False
-    if bound_space and (not isinstance(space_id, str)
-                        or space_id.strip() != bound_space):
-        return False
+    if bound_space:
+        judged_caller_space = mcp_identity_or_none(space_id) \
+            if isinstance(space_id, str) else None
+        if judged_caller_space != bound_space:
+            return False
     return True
 
 
@@ -218,14 +278,27 @@ def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
     atomic_write_json(path, payload, trailing_newline=True)
 
 
+def _no_duplicate_keys(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"duplicate key {key!r}")
+        out[key] = value
+    return out
+
+
 def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """读 server 列表；文件缺失=空配置（冷启不报错），坏 JSON 给人话错误。"""
     target = path or config_path()
     if not target.exists():
         return []
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        # Duplicate keys last-write-won (mcp-check-e):
+        # ``"enabled":false,"enabled":true`` silently enabled
+        # a disabled server; refuse the file readably.
+        data = json.loads(target.read_text(encoding="utf-8"),
+                          object_pairs_hook=_no_duplicate_keys)
+    except (OSError, ValueError) as exc:
         raise MCPConfigError(
             f"MCP 配置文件读不懂（{target}）：{exc}。请把文件改回合法 JSON 后重试，"
             "或删掉该文件回到空配置。"
@@ -244,9 +317,11 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
         if type(entry) is not dict:
             continue
         name = mcp_name_or_none(entry.get("name"))
-        if name is None or name in seen:
+        # Case-shadow duplicates (``Alpha``/``ALPHA``) are one
+        # server spelled twice; first row wins (mcp-check-e).
+        if name is None or name.casefold() in seen:
             continue
-        seen.add(name)
+        seen.add(name.casefold())
         clean = dict(entry)
         clean["name"] = name
         out.append(clean)
@@ -288,7 +363,8 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         raise MCPConfigError(
             "server 名字不合法：只允许字母、数字、-、_、.，且不超过 64 个字符。"
         )
-    if existing_names and name in existing_names:
+    if existing_names and name.casefold() in {
+            str(n).casefold() for n in existing_names}:
         raise MCPConfigError(f"已经有一个叫「{name}」的 MCP server 了，请换个名字或先删掉旧的。")
     transport = mcp_transport_or_none(raw.get("transport") or "stdio")
     if transport is None:
@@ -335,7 +411,15 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         raise MCPConfigError(
             f"server「{name}」的 visible_bots 必须是员工 id 字符串数组。")
     out["space_id"] = space_id
-    out["visible_bots"] = list(dict.fromkeys(judged_bots))
+    # Case-shadow duplicates are one bot spelled twice
+    # (mcp-check-e); first spelling keeps.
+    seen_bots: set = set()
+    deduped_bots = []
+    for bot in judged_bots:
+        if bot.casefold() not in seen_bots:
+            seen_bots.add(bot.casefold())
+            deduped_bots.append(bot)
+    out["visible_bots"] = deduped_bots
     if transport == "stdio":
         if raw.get("command") is not None \
                 and not isinstance(raw.get("command"), str):
@@ -532,8 +616,9 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
     if not target.exists():
         return {}
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(target.read_text(encoding="utf-8"),
+                          object_pairs_hook=_no_duplicate_keys)
+    except (OSError, ValueError):
         return {}
     if not isinstance(data, dict):
         return {}
@@ -546,16 +631,29 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
         # unbounded tools/descriptions/manifests rode into the
         # chat/authorization surface whole (bridge-check-c).
         name = mcp_name_or_none(server)
-        if name is None or name in out or type(entry) is not dict:
+        if name is None or type(entry) is not dict or any(
+                name.casefold() == kept.casefold() for kept in out):
             continue
         clean = dict(entry)
         tools = entry.get("tools")
         cleaned_tools = []
+        seen_tools: set = set()
         if type(tools) is list:
             for tool in tools[:512]:
                 if type(tool) is not dict:
                     continue
+                # Tool name judgement (mcp-check-e): secret /
+                # giant / shadow-glyph names rode the cache
+                # into the chat/authorization surface whole
+                # while only the description was judged;
+                # case-shadow duplicates keep the first.
+                tool_name = mcp_tool_name_or_none(tool.get("name"))
+                if tool_name is None or \
+                        tool_name.casefold() in seen_tools:
+                    continue
+                seen_tools.add(tool_name.casefold())
                 clean_tool = dict(tool)
+                clean_tool["name"] = tool_name
                 if "description" in clean_tool:
                     clean_tool["description"] = \
                         mcp_description_or_empty(
