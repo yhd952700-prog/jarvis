@@ -88,8 +88,11 @@ def display_host(host: str) -> str:
     真正监听的仍是 ``host``；这里既不打印打不开的 URL，也不在打印处写死
     字面量（否则将来默认地址一改，控制台就和实际绑定不一致）。
     """
-    value = (host or "").strip()
-    return "127.0.0.1" if value in _WILDCARD_HOSTS else value
+    # Shape judged in gateway_value: evil/container/secret/CRLF hosts
+    # read loopback, never crash printing or echo into the URL.
+    from ..common.gateway_value import display_host_or_default
+
+    return display_host_or_default(host)
 
 
 def resolve_log_dir(config: dict | None = None) -> Path:
@@ -100,11 +103,19 @@ def resolve_log_dir(config: dict | None = None) -> Path:
     ``logs``。旧写法无条件 ``mkdir(LOG_DIR)`` 会在程序目录留下一个用户可写的
     空 ``logs/``，这是首启残留，必须按配置推导。
     """
-    handlers = (config or {}).get("handlers", {})
-    for handler in handlers.values():
-        filename = handler.get("filename") if isinstance(handler, dict) else None
+    # Exact-dict shapes only: a list ``handlers`` crashed startup and
+    # a container filename was str()-ified into a nonsense log dir.
+    from ..common.gateway_value import log_filename_or_none
+
+    handlers = config.get("handlers") if type(config) is dict else None
+    if type(handlers) is not dict:
+        return LOG_DIR
+    for handler in list(handlers.values())[:64]:
+        if type(handler) is not dict:
+            continue
+        filename = log_filename_or_none(handler.get("filename"))
         if filename:
-            return Path(str(filename)).expanduser().parent
+            return Path(filename).expanduser().parent
     return LOG_DIR
 
 
@@ -150,19 +161,25 @@ def resolve_bind() -> tuple:
     service that quietly listens somewhere other than where the platform told
     it to is far harder to diagnose than one that refuses to start.
     """
-    host = (os.environ.get("HOST") or "").strip() or DEFAULT_HOST
+    from ..common.gateway_value import bind_host_or_none, bind_port_or_none
+
+    raw_host = (os.environ.get("HOST") or "").strip()
+    host = bind_host_or_none(raw_host) if raw_host else DEFAULT_HOST
+    if host is None:
+        # Same hard-error contract as PORT: garbage HOST must not ride
+        # into uvicorn/logs, nor silently fall back to loopback and
+        # hide that the operator asked for something else.
+        raise SystemExit(
+            "监听地址设置无法识别，网关无法启动。请把 HOST 改成 127.0.0.1、"
+            "0.0.0.0 或本机网卡地址后重试。"
+        )
     raw_port = (os.environ.get("PORT") or "").strip()
     if not raw_port:
         return host, DEFAULT_PORT
-    try:
-        port = int(raw_port)
-    except ValueError:
+    port = bind_port_or_none(raw_port)
+    if port is None:
         raise SystemExit(
-            "端口设置不是数字，网关无法启动。请把 PORT 改成 1-65535 之间的数字后重试。"
-        )
-    if not 1 <= port <= 65535:
-        raise SystemExit(
-            "端口设置超出可用范围（1-65535），网关无法启动。请把 PORT 改成该范围内的数字后重试。"
+            "端口设置不是 1-65535 之间的数字，网关无法启动。请把 PORT 改成该范围内的数字后重试。"
         )
     return host, port
 
@@ -177,10 +194,28 @@ def _can_bind(host: str, port: int) -> bool:
     """True when ``host:port`` can be bound right now (probe, then release)."""
     import socket
 
-    probe_host = host if host not in _WILDCARD_HOSTS else "127.0.0.1"
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    from ..common.gateway_value import bind_host_or_none, bind_port_or_none
+
+    judged_host = bind_host_or_none(host)
+    judged_port = bind_port_or_none(port)
+    if judged_host is None or judged_port is None:
+        return False
+    inner = judged_host[1:-1] if judged_host.startswith("[") else judged_host
+    if inner in ("::", "::0"):
+        probe_host, family = "::1", socket.AF_INET6
+    elif ":" in inner:
+        probe_host, family = inner, socket.AF_INET6
+    elif inner == "0.0.0.0":
+        probe_host, family = "127.0.0.1", socket.AF_INET
+    else:
+        probe_host, family = inner, socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
     try:
-        sock.bind((probe_host, port))
+        if family == socket.AF_INET6:
+            addr = probe_host.split("%", 1)[0]
+            sock.bind((addr, judged_port, 0, 0))
+        else:
+            sock.bind((probe_host, judged_port))
         return True
     except OSError:
         return False
@@ -198,9 +233,14 @@ def find_available_port(
     and raises :class:`OSError` -- the caller turns that into a readable
     failure instead of silently binding somewhere surprising.
     """
+    from ..common.gateway_value import bind_port_or_none, port_attempts
+
+    judged = bind_port_or_none(requested) if type(requested) is int else None
+    if judged is None:
+        raise OSError("请求端口不是 1-65535 之间的数字，网关无法自动换端口启动")
     occupied: List[int] = []
-    port = requested
-    for _ in range(max(1, max_attempts)):
+    port = judged
+    for _ in range(port_attempts(max_attempts)):
         if port > 65535:
             break
         if _can_bind(host, port):
@@ -208,7 +248,7 @@ def find_available_port(
         occupied.append(port)
         port += 1
     raise OSError(
-        f"从端口 {requested} 起连续 {len(occupied)} 个端口都被占用，"
+        f"从端口 {judged} 起连续 {len(occupied)} 个端口都被占用，"
         "网关无法自动换端口启动"
     )
 
@@ -224,6 +264,14 @@ def write_gateway_port_file(
     """
     import json
 
+    from ..common.gateway_value import bind_host_or_none, bind_port_or_none
+
+    judged_host = bind_host_or_none(host)
+    judged_port = bind_port_or_none(port)
+    judged_requested = bind_port_or_none(requested_port)
+    if judged_host is None or judged_port is None or judged_requested is None:
+        return None  # never write a secret/garbage host into gateway.port
+    host, port, requested_port = judged_host, judged_port, judged_requested
     try:
         from ..logging_config import resolve_data_dir
 

@@ -306,3 +306,106 @@ def path_echo(value: Any) -> str:
     if text is None:
         return ""
     return text[:200]
+
+
+# --- gateway-check f: entry bind/display/log-dir/port-probe shapes ---
+_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "[::]", "::0"})
+_SECRET_PREFIXES = ("sk-", "sk_", "ghp_", "gho_", "github_pat_", "xoxb-",
+                    "xoxp-", "akia", "-----begin")
+_NUMERIC_HOST_RE = re.compile(r"[0-9.]+|0[xX][0-9a-fA-F]+")
+
+
+def _secret_shaped(text: str) -> bool:
+    low = text.lower()
+    return any(low.startswith(p) for p in _SECRET_PREFIXES)
+
+
+def bind_host_or_none(value: Any) -> Optional[str]:
+    """Listen host only as a judged hostname/IP literal.
+
+    ``HOST`` garbage (CRLF, ``host:port``, namespace, fullwidth,
+    wildcard ``*``, non-canonical numeric ``127.1``/``999.1.1.1``,
+    secret-shaped) used to ride straight into uvicorn, the startup
+    log and ``gateway.port``. Host shape delegates to
+    ``remote_value.listen_host_or_none``; bind-only extras here.
+    """
+    if type(value) is not str:
+        return None
+    from .remote_value import listen_host_or_none
+
+    host = listen_host_or_none(value)
+    if host is None or "*" in host or _secret_shaped(host):
+        return None
+    inner = host[1:-1] if host.startswith("[") else host
+    if ":" in inner:
+        return host  # IPv6 literal already ipaddress-judged upstream
+    if _NUMERIC_HOST_RE.fullmatch(inner):
+        import ipaddress
+
+        try:
+            parsed = ipaddress.IPv4Address(inner)
+        except ValueError:
+            return None
+        return host if str(parsed) == inner else None
+    labels = inner.rstrip(".").split(".")
+    if any(not label or label.startswith("-") or label.endswith("-")
+           for label in labels):
+        return None
+    return host
+
+
+def bind_port_or_none(value: Any) -> Optional[int]:
+    """Listen port only as true int / canonical ASCII digit string.
+
+    ``int()`` accepted fullwidth/Arabic digits, ``8_080``, ``+8080``
+    and ``08080`` -- shadow spellings of the same port the remote
+    judge rejects. One spelling only: 1..65535, no leading zero.
+    """
+    if type(value) is int:
+        return value if 1 <= value <= 65535 else None
+    if type(value) is not str or not value or len(value) > 5:
+        return None
+    if not value.isascii() or not value.isdigit():
+        return None
+    if len(value) > 1 and value.startswith("0"):
+        return None
+    port = int(value)
+    return port if 1 <= port <= 65535 else None
+
+
+def display_host_or_default(value: Any) -> str:
+    """Console/URL host: wildcard/garbage read loopback, never echo.
+
+    An evil-str/container host crashed startup printing; a
+    secret/CRLF host rode into the printed URL and ``gateway.port``.
+    Bare IPv6 is bracketed so the URL is actually openable.
+    """
+    host = bind_host_or_none(value)
+    if host is None or host in _WILDCARD_HOSTS:
+        return "127.0.0.1"
+    inner = host[1:-1] if host.startswith("[") else host
+    return f"[{inner}]" if ":" in inner else host
+
+
+def log_filename_or_none(value: Any) -> Optional[str]:
+    """Handler filename only as bounded single-line exact text.
+
+    A container filename was ``str()``-ified into a nonsense log
+    dir; CRLF/secret segments rode into the path that startup
+    ``mkdir``s. Garbage reads None and the caller falls back.
+    """
+    text = _clean_text(value, limit=4096)
+    if text is None or any(ch.isspace() for ch in text):
+        return None
+    segments = re.split(r"[/\\]", text)
+    if any(_secret_shaped(seg) for seg in segments if seg):
+        return None
+    return text
+
+
+def port_attempts(value: Any, default: int = 100) -> int:
+    """Auto-switch probe budget: exact int clamped 1..1000."""
+    judged_default = default if type(default) is int else 100
+    if type(value) is not int:
+        return max(1, min(judged_default, 1000))
+    return max(1, min(value, 1000))
