@@ -38,6 +38,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import packaging_value  # noqa: E402
 BUILD_INFO_NAME = "build-info.json"
 BUILD_MANIFEST_NAME = "build-manifest.json"
 
@@ -93,14 +96,18 @@ def _git(repo: Path, *args: str) -> str:
 
 def repo_version(repo: Path) -> str:
     source = repo / "src" / "version.py"
-    match = re.search(
+    if source.is_symlink() or not source.is_file() \
+            or source.stat().st_size > 1_000_000:
+        raise BuildInfoError("src/version.py 不可读或过大（版本真源缺失）")
+    matches = re.findall(
         r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']',
         source.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
-    if not match:
-        raise BuildInfoError("src/version.py 中找不到 APP_VERSION（版本真源缺失）")
-    return match.group(1)
+    if len(matches) != 1 or packaging_value.exact_text(matches[0], 128) is None \
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*", matches[0]):
+        raise BuildInfoError("src/version.py APP_VERSION 缺失/重复/形状不合法")
+    return matches[0]
 
 
 def _pyproject_version(repo: Path) -> Optional[str]:
@@ -150,16 +157,21 @@ def ui2_asset_report(repo: Path) -> Dict[str, Any]:
     # 装完就是破图，构建期就该停）。
     manifest_path = repo / "ui2-workbench" / "manifest.webmanifest"
     if manifest_path.is_file():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except ValueError:
-            missing.append("ui2-workbench/manifest.webmanifest（JSON 损坏）")
-            manifest = {}
-        for icon in manifest.get("icons", []) or []:
-            src = str(icon.get("src", "")).lstrip("/")
+        ok, manifest = packaging_value.read_strict_json_file(
+            manifest_path, 1_000_000)
+        icons = manifest.get("icons", []) if ok and type(manifest) is dict else None
+        if type(icons) is not list or len(icons) > 1000:
+            missing.append("ui2-workbench/manifest.webmanifest（JSON/图标形状损坏）")
+            icons = []
+        for icon in icons:
+            raw = icon.get("src") if type(icon) is dict else None
+            src = raw.lstrip("/") if type(raw) is str else ""
             if src.startswith("ui2/"):
                 src = src[len("ui2/"):]
-            if src and not (repo / "ui2-workbench" / src).is_file():
+            if packaging_value.judged_relpath(src) is None:
+                missing.append("ui2-workbench/manifest 图标引用形状不合法")
+            elif not (repo / "ui2-workbench" / src).is_file() \
+                    or (repo / "ui2-workbench" / src).is_symlink():
                 missing.append(f"ui2-workbench/{src}（manifest 图标引用）")
     rig_assets = sorted(
         (repo / "ui2-workbench" / "rig" / "assets").glob("rig-*/rig.json")
@@ -225,6 +237,10 @@ def preflight(
     single_file: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """构建前一致性闸。任一失败抛 BuildInfoError（汇总全部问题再停）。"""
+    if type(allow_dirty) is not bool:
+        raise BuildInfoError("allow_dirty 必须是真 bool")
+    if expect_head and not re.fullmatch(r"[0-9a-f]{7,40}", expect_head):
+        raise BuildInfoError("expect_head 必须是 7-40 位小写 hex")
     problems: List[str] = []
     version = repo_version(repo)
     pyproject_version = _pyproject_version(repo)
@@ -347,26 +363,42 @@ def stamp(
         "single_file_md5": report["single_file_md5"],
         "single_file_sha256": report["single_file_sha256"],
     }
+    if build_time and packaging_value.exact_text(build_time) is None:
+        raise BuildInfoError("build_time 形状不合法")
     app_dir.mkdir(parents=True, exist_ok=True)
-    (app_dir / BUILD_INFO_NAME).write_text(
-        json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    packaging_value.atomic_replace_text(
+        app_dir / BUILD_INFO_NAME,
+        json.dumps(info, ensure_ascii=False, indent=2) + "\n")
     return info
 
 
 def _manifest_entries(app_dir: Path, exclude: Path) -> List[Dict[str, Any]]:
+    if app_dir.is_symlink() or not app_dir.is_dir():
+        raise BuildInfoError("payload 目录不存在或为符号链接")
+    exclude_abs = os.path.abspath(exclude)
     entries: List[Dict[str, Any]] = []
-    for path in sorted(app_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(app_dir).as_posix()
-        if "__pycache__" in path.parts or path.suffix == ".pyc":
-            continue
-        if path.resolve() == exclude.resolve():
-            continue
-        entries.append(
-            {"path": rel, "bytes": path.stat().st_size, "sha256": _sha256_file(path)}
-        )
+    for root, dirs, files in os.walk(app_dir, followlinks=False):
+        dirs.sort()
+        for name in sorted(dirs):
+            if Path(root, name).is_symlink():
+                raise BuildInfoError("payload 内含符号链接目录，拒绝打包")
+        for name in sorted(files):
+            path = Path(root, name)
+            if os.path.abspath(path) == exclude_abs:
+                continue
+            if path.is_symlink() or not path.is_file():
+                raise BuildInfoError("payload 内含符号链接/特殊文件，拒绝打包")
+            rel = path.relative_to(app_dir).as_posix()
+            if "__pycache__" in path.parts or path.suffix == ".pyc":
+                continue
+            if packaging_value.judged_relpath(rel) is None:
+                raise BuildInfoError("payload 内含不合法相对路径，拒绝打包")
+            entries.append(
+                {"path": rel, "bytes": path.stat().st_size,
+                 "sha256": _sha256_file(path)})
+            if len(entries) > packaging_value.MAX_FILES:
+                raise BuildInfoError("payload 文件数超限，拒绝打包")
+    entries.sort(key=lambda entry: entry["path"])
     return entries
 
 
@@ -379,26 +411,32 @@ def write_manifest(
     app_dir: Path, out_path: Path, info: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """全文件 SHA256 构建清单。清单自身不计入（自引用无解），其余全计。"""
+    judged_info = packaging_value.judged_build_info(info) if info else {}
+    if judged_info is None:
+        raise BuildInfoError("build info 形状不合法或含 secret 形字段，拒绝写清单")
     entries = _manifest_entries(app_dir, out_path)
+    if not entries:
+        raise BuildInfoError("payload 为空，拒绝写空清单")
     manifest = {
         "schema": 1,
-        "build": info or {},
+        "build": judged_info,
         "file_count": len(entries),
         "total_bytes": sum(entry["bytes"] for entry in entries),
         "digest": _entries_digest(entries),
         "files": entries,
     }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    packaging_value.atomic_replace_text(
+        out_path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     return manifest
 
 
 def verify_manifest(app_dir: Path, manifest_path: Path) -> Dict[str, Any]:
     """按清单复算：缺失/改动/多出任一即失败（防装后文件被旧版覆盖）。"""
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    expected = {entry["path"]: entry for entry in manifest.get("files", [])}
+    ok, raw = packaging_value.read_strict_json_file(manifest_path)
+    judged = packaging_value.judged_manifest_doc(raw, _entries_digest) if ok else None
+    if judged is None:
+        raise BuildInfoError("构建清单形状/对账不合法（schema/重复/计数/摘要）")
+    expected = {entry["path"]: entry for entry in judged["entries"]}
     actual = {
         entry["path"]: entry
         for entry in _manifest_entries(app_dir, manifest_path)
@@ -407,19 +445,19 @@ def verify_manifest(app_dir: Path, manifest_path: Path) -> Dict[str, Any]:
     for rel, entry in expected.items():
         if rel not in actual:
             problems.append(f"缺失：{rel}")
-        elif actual[rel]["sha256"] != entry["sha256"]:
+        elif actual[rel]["sha256"] != entry["sha256"] \
+                or actual[rel]["bytes"] != entry["bytes"]:
             problems.append(f"内容不一致（疑似旧文件覆盖）：{rel}")
     for rel in actual:
         if rel not in expected:
             problems.append(f"清单外多出文件：{rel}")
     if problems:
         raise BuildInfoError(
-            "构建清单校验未通过：\n- " + "\n- ".join(problems[:20])
-        )
+            "构建清单校验未通过：\n- " + "\n- ".join(problems[:20]))
     return {
         "file_count": len(expected),
-        "digest": manifest.get("digest"),
-        "build": manifest.get("build", {}),
+        "digest": judged["digest"],
+        "build": judged["build"],
     }
 
 
@@ -494,7 +532,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             info = {}
             info_path = app_dir / BUILD_INFO_NAME
             if info_path.is_file():
-                info = json.loads(info_path.read_text(encoding="utf-8"))
+                ok, info = packaging_value.read_strict_json_file(info_path)
+                if not ok or type(info) is not dict:
+                    raise BuildInfoError("build-info.json 形状不合法")
             result = write_manifest(app_dir, out, info)
             result = {
                 "file_count": result["file_count"],
@@ -503,7 +543,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "build": result["build"],
             }
         elif args.command == "release-manifest":
-            build = json.loads(Path(args.build_info).read_text(encoding="utf-8"))
+            ok, build = packaging_value.read_strict_json_file(Path(args.build_info))
+            if not ok or type(build) is not dict:
+                raise BuildInfoError("build-info.json 形状不合法")
             result = release_manifest(
                 build,
                 Path(args.artifacts_dir),
@@ -512,10 +554,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 acceptance_by=args.acceptance_by,
                 acceptance_date=args.acceptance_date,
             )
-            Path(args.out).write_text(
-                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            packaging_value.atomic_replace_text(
+                Path(args.out),
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         elif args.command == "verify-release":
             result = verify_release_dir(
                 Path(args.dir), require_accepted=not args.allow_pending
@@ -557,49 +598,62 @@ def release_manifest(
     previous: str = "",
 ) -> Dict[str, Any]:
     """按设计 schema 生成发布 manifest；artifacts 哈希现算，不手填。"""
-    artifacts = []
+    judged = packaging_value.judged_release_build(build)
+    status = packaging_value.judged_acceptance_status(acceptance_status)
+    if judged is None or status is None:
+        raise BuildInfoError("build/acceptance 形状不合法，拒绝生成发布 manifest")
+    for text in (acceptance_by, acceptance_date, previous):
+        if text != "" and packaging_value.exact_text(text) is None:
+            raise BuildInfoError("acceptance/rollback 形状不合法")
+    judged_test = packaging_value.judged_text_map(
+        test_status or {}, ("ci_run", "full_regression", "smoke",
+                            "windows_install_e2e"))
+    judged_builder = packaging_value.judged_text_map(
+        builder or {"kind": "local", "workflow": "", "run_id": "", "host": ""},
+        ("kind", "workflow", "run_id", "host"))
+    if judged_test is None or judged_builder is None:
+        raise BuildInfoError("test_status/builder 形状不合法")
+    if type(artifact_names) is not list or not artifact_names \
+            or len(artifact_names) > 1000:
+        raise BuildInfoError("artifacts 必须是非空列表")
+    artifacts, seen = [], set()
     for name in artifact_names:
-        path = artifacts_dir / name
-        if not path.is_file():
-            raise BuildInfoError(f"发布产物缺失：{path}")
+        rel = packaging_value.judged_relpath(name)
+        if rel is None or rel in seen:
+            raise BuildInfoError("artifact 名不合法或重复")
+        seen.add(rel)
+        path = artifacts_dir / rel
+        if path.is_symlink() or not path.is_file():
+            raise BuildInfoError(f"发布产物缺失或为符号链接：{rel}")
         artifacts.append(
-            {
-                "file": name,
-                "bytes": path.stat().st_size,
-                "sha256": _sha256_file(path),
-                "signed": False,
-            }
-        )
-    frontend = dict(build.get("frontend") or {})
+            {"file": rel, "bytes": path.stat().st_size,
+             "sha256": _sha256_file(path), "signed": False})
+    frontend = judged["frontend"]
     return {
         "schema": RELEASE_MANIFEST_SCHEMA,
         "product": "JARVIS",
-        "version": build.get("version"),
-        "commit": build.get("commit"),
-        "branch": build.get("branch"),
-        "build_time_utc": build.get("build_time_utc") or build.get("build_time"),
-        "builder": builder or {"kind": "local", "workflow": "", "run_id": "", "host": ""},
+        "version": judged["version"],
+        "commit": judged["commit"],
+        "branch": judged["branch"],
+        "build_time_utc": judged["build_time_utc"] or judged["build_time"],
+        "builder": judged_builder,
         "frontend": {
-            "entry": frontend.get("entry", "ui2-workbench/index.html"),
+            "entry": frontend.get("entry") or "ui2-workbench/index.html",
             "bytes": frontend.get("bytes"),
             "sha256": frontend.get("sha256"),
             "single_file": "JARVIS-工作台-真后端版.html",
             "single_file_sha256": frontend.get("single_file_sha256"),
         },
         "backend": {
-            "version": build.get("backend_version") or build.get("version"),
+            "version": judged["backend_version"] or judged["version"],
             "version_source": "src/version.py APP_VERSION",
         },
-        "migration_revision": build.get("migration_revision"),
-        "runtime": build.get("runtime") or {},
+        "migration_revision": judged["migration_revision"],
+        "runtime": judged["runtime"],
         "artifacts": artifacts,
-        "test_status": test_status
-        or {"ci_run": "", "full_regression": "", "smoke": "", "windows_install_e2e": ""},
-        "acceptance": {
-            "status": acceptance_status,
-            "by": acceptance_by,
-            "date": acceptance_date,
-        },
+        "test_status": judged_test,
+        "acceptance": {"status": status, "by": acceptance_by,
+                       "date": acceptance_date},
         "opensource": {
             "repo": "yhd952700-prog/jarvis",
             "public_commit": "",
@@ -615,39 +669,69 @@ def verify_release_dir(release_dir: Path, *, require_accepted: bool = True) -> D
     acceptance 非 accepted（或 by/date 空）且 require_accepted 时拒绝——
     未验收包只许 staging/quarantine 登记，不许进 latest。
     """
+    if type(require_accepted) is not bool:
+        raise BuildInfoError("require_accepted 必须是真 bool")
     manifest_path = release_dir / "manifest.json"
     if not manifest_path.is_file():
         raise BuildInfoError(f"发布目录缺 manifest.json：{release_dir}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    ok, manifest = packaging_value.read_strict_json_file(manifest_path)
+    if not ok or type(manifest) is not dict:
+        raise BuildInfoError("发布 manifest 形状不合法（严格 JSON/重复键）")
     problems: List[str] = []
     if manifest.get("schema") != RELEASE_MANIFEST_SCHEMA:
-        problems.append(f"schema 不符：{manifest.get('schema')!r}")
-    for field in ("version", "commit", "branch", "build_time_utc", "migration_revision"):
-        if not manifest.get(field):
-            problems.append(f"manifest 必填字段缺失：{field}")
-    commit = str(manifest.get("commit") or "")
-    if commit and not re.fullmatch(r"[0-9a-f]{40}", commit):
+        problems.append("schema 不符")
+    for field in ("version", "commit", "branch", "build_time_utc",
+                  "migration_revision"):
+        if packaging_value.exact_text(manifest.get(field)) is None:
+            problems.append(f"manifest 必填字段缺失/形状不合法：{field}")
+    commit = manifest.get("commit")
+    if type(commit) is str and commit and not re.fullmatch(r"[0-9a-f]{40}", commit):
         problems.append("commit 必须是完整 40 位")
     if manifest.get("branch") != "integration/jarvis-2.0":
-        problems.append(f"branch 必须是 integration/jarvis-2.0，实际 {manifest.get('branch')!r}")
-    frontend = manifest.get("frontend") or {}
-    for field in ("sha256", "single_file_sha256"):
-        if not frontend.get(field):
-            problems.append(f"frontend.{field} 缺失")
-    for artifact in manifest.get("artifacts") or []:
-        path = release_dir / str(artifact.get("file", ""))
-        if not path.is_file():
-            problems.append(f"产物缺失：{artifact.get('file')}")
-        elif _sha256_file(path) != artifact.get("sha256"):
-            problems.append(f"产物 SHA256 不一致：{artifact.get('file')}")
-    acceptance = manifest.get("acceptance") or {}
+        problems.append("branch 必须是 integration/jarvis-2.0")
+    frontend = manifest.get("frontend")
+    if type(frontend) is not dict or any(
+            packaging_value.judged_sha256(frontend.get(field)) is None
+            for field in ("sha256", "single_file_sha256")):
+        problems.append("frontend 哈希缺失/形状不合法")
+    raw_artifacts = manifest.get("artifacts")
+    artifacts, seen = [], set()
+    if type(raw_artifacts) is not list or not raw_artifacts \
+            or len(raw_artifacts) > 1000:
+        problems.append("artifacts 必须是非空列表")
+    else:
+        for raw in raw_artifacts:
+            artifact = packaging_value.judged_artifact(raw)
+            if artifact is None or artifact["file"] in seen:
+                problems.append("artifact 形状不合法或重复")
+                continue
+            seen.add(artifact["file"])
+            artifacts.append(artifact)
+    for artifact in artifacts:
+        path = release_dir / artifact["file"]
+        if path.is_symlink() or not path.is_file():
+            problems.append(f"产物缺失或为符号链接：{artifact['file']}")
+        elif _sha256_file(path) != artifact["sha256"] or (
+                "bytes" in artifact
+                and path.stat().st_size != artifact["bytes"]):
+            problems.append(f"产物 SHA256/字节数不一致：{artifact['file']}")
+    acceptance = packaging_value.judged_text_map(
+        manifest.get("acceptance") or {}, ("status", "by", "date"))
+    if acceptance is None or packaging_value.judged_acceptance_status(
+            acceptance["status"]) is None:
+        problems.append("acceptance 形状不合法")
+        acceptance = {"status": "", "by": "", "date": ""}
     if require_accepted and (
-        acceptance.get("status") != "accepted"
-        or not acceptance.get("by")
-        or not acceptance.get("date")
+        acceptance["status"] != "accepted"
+        or not acceptance["by"] or not acceptance["date"]
     ):
         problems.append("acceptance 未 accepted（或 by/date 空），禁止进入 latest")
-    test_status = manifest.get("test_status") or {}
+    test_status = packaging_value.judged_text_map(
+        manifest.get("test_status") or {},
+        ("ci_run", "full_regression", "smoke", "windows_install_e2e"))
+    if test_status is None:
+        problems.append("test_status 形状不合法")
+        test_status = {}
     if require_accepted and any(
         not test_status.get(key)
         for key in ("ci_run", "full_regression", "smoke", "windows_install_e2e")
@@ -658,6 +742,6 @@ def verify_release_dir(release_dir: Path, *, require_accepted: bool = True) -> D
     return {
         "version": manifest.get("version"),
         "commit": commit,
-        "artifacts": len(manifest.get("artifacts") or []),
-        "acceptance": acceptance.get("status"),
+        "artifacts": len(artifacts),
+        "acceptance": acceptance["status"],
     }
