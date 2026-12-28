@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import os
 import pathlib
+import re
 import unicodedata
 from typing import Any
 
@@ -35,21 +36,46 @@ MAX_SPEAKER_INDEX = 10_000
 MAX_RECORDING_BYTES = 25 * 1024 * 1024
 
 
+_ENCODED_IDENTITY = re.compile(r"%[0-9a-fA-F]{2}")
+
+
 def _bad_text(text: str) -> bool:
     """Secret-shaped / bidi / surrogate / control text never rides."""
     from src.common.session_value import secret_shaped_text
 
     if secret_shaped_text(text):
         return True
-    # Enclosing marks / private-use / unassigned are shadow
-    # suffixes splitting one visual identity (voice-check-g;
-    # label-check-d same judgement for catalog labels).
-    return any(
-        unicodedata.category(c) in ("Cf", "Cs", "Me", "Co", "Cn")
-        or 0x20D0 <= ord(c) <= 0x20F0
-        or (ord(c) < 0x20 and c not in "\n\t")
-        or ord(c) == 0x7F
-        for c in text)
+    # Separator-split secret (s.k-…/ghp/…) is the same secret
+    # and rode wake/transcript/speech text verbatim
+    # (voice-check-h); judgement delegates grant authority.
+    from src.common.grant_value import _split_secret
+
+    if _split_secret(text):
+        return True
+    # Invisible fillers / CGJ / tag chars / leading combining
+    # mark split one visual text into shadow spellings
+    # (voice-check-h); judgement delegates approval authority
+    # (body road keeps emoji ZWJ/VS and multiline).
+    from src.common.approval_value import _invisible
+
+    stripped = text.strip()
+    if stripped and unicodedata.category(stripped[0]).startswith("M"):
+        return True
+    return _invisible(text.replace("\r", ""), body=True)
+
+
+def _bounded_number(value: Any, low: float, high: float):
+    """Exact finite number in range; giant int never crashes.
+
+    float(10**400) raised OverflowError out of similarities/
+    cost/budget/turn judgement (voice-check-h): int range
+    compares before any float conversion."""
+    if type(value) is int:
+        return float(value) + 0.0 if low <= value <= high else None
+    if type(value) is float and math.isfinite(value) \
+            and low <= value <= high:
+        return value + 0.0
+    return None
 
 
 def _label_or_empty(value: Any, cap: int) -> str:
@@ -83,7 +109,10 @@ def _identity_label_or_empty(value: Any, cap: int) -> str:
     approval/path sole authorities; café/Chinese/space
     names keep."""
     label = _label_or_empty(value, cap)
-    if not label or label.casefold() in _RESERVED_PRINCIPALS:
+    if not label or label.casefold() in _RESERVED_PRINCIPALS \
+            or _ENCODED_IDENTITY.search(label):
+        # Percent-encoded spelling (alice%2fbob) was a second
+        # voice/engine beside the bare identity (voice-check-h).
         return ""
     from src.common.approval_value import _reserved_identity
     from src.common.path_value import component_or_none
@@ -100,7 +129,8 @@ def principal_or_empty(value: Any) -> str:
     as a second principal, Cyrillic homoglyph and reserved
     placeholders (null/global_legacy/role:admin) rode."""
     text = _label_or_empty(value, 256)
-    if not text or text.casefold() in _RESERVED_PRINCIPALS:
+    if not text or text.casefold() in _RESERVED_PRINCIPALS \
+            or _ENCODED_IDENTITY.search(text):
         return ""
     # Namespace prefixes (agent:/bot:/space:/...) and Windows
     # alias/path spellings (CON/alice./alice:ads/a/b) enrolled
@@ -120,9 +150,12 @@ def similarities_or_empty(value: Any) -> list:
     """标定相似度只认 exact list/tuple 的有限真数字（-1..1）。"""
     if type(value) not in (list, tuple):
         return []
-    return [float(item) + 0.0 for item in value[:10000]
-            if type(item) in (int, float)
-            and math.isfinite(float(item)) and -1.0 <= float(item) <= 1.0]
+    out = []
+    for item in value[:10000]:
+        number = _bounded_number(item, -1.0, 1.0)
+        if number is not None:
+            out.append(number)
+    return out
 
 
 def enroll_clips_or_raise(clips: Any) -> list:
@@ -193,13 +226,13 @@ def speaker_index_or_none(value: Any) -> int | None:
 
 def turn_bounds_or_raise(start: Any, end: Any) -> tuple:
     """轮次时间：有限真数字且 0 <= start < end。"""
-    for value in (start, end):
-        # Exact numeric (subtitle-check-b): evil float __float__
-        # fabricated turn bounds past this judgement.
-        if type(value) not in (int, float) \
-                or not math.isfinite(float(value)):
-            raise ValueError("说话人轮次时间不对。")
-    start_f, end_f = float(start) + 0.0, float(end) + 0.0
+    # Exact numeric (subtitle-check-b): evil float __float__
+    # fabricated turn bounds past this judgement; giant int
+    # crashed float() (voice-check-h).
+    start_f = _bounded_number(start, 0, 10 ** 15)
+    end_f = _bounded_number(end, 0, 10 ** 15)
+    if start_f is None or end_f is None:
+        raise ValueError("说话人轮次时间不对。")
     if not 0 <= start_f < end_f:
         raise ValueError("说话人轮次时间不对。")
     return start_f, end_f
@@ -220,8 +253,11 @@ def segment_shape_or_raise(seg: Any, *, allow_nonfinite: bool = False) -> None:
     """
     text = _safe_attr(seg, "text")
     # Secret/bidi/shadow segment text rode into subtitles
-    # verbatim (voice-check-g); multiline road kept.
-    if type(text) is not str or _bad_text(text) or any(
+    # verbatim (voice-check-g); multiline road kept.  Cap
+    # before the secret scan: unbounded segment text burned
+    # the scan whole (voice-check-h, 500k chars hung).
+    if type(text) is not str or len(text) > 20000 \
+            or _bad_text(text) or any(
             unicodedata.category(c) in ("Cc", "Zl", "Zp")
             and c not in "\n\t\r" for c in text):
         raise ValueError("字幕段文本不对。")
@@ -233,8 +269,10 @@ def segment_shape_or_raise(seg: Any, *, allow_nonfinite: bool = False) -> None:
         # shapes there. Direct callers keep the strict finite
         # gate (voice-check-g).
         if type(value) not in (int, float) or (
+                type(value) is int and abs(value) > 10 ** 15) or (
                 not allow_nonfinite
-                and not math.isfinite(float(value))):
+                and _bounded_number(value, -10 ** 15, 10 ** 15)
+                is None):
             raise ValueError("字幕段时间不对。")
     speaker = _safe_attr(seg, "speaker")
     if speaker is not None and speaker_index_or_none(speaker) is None:
@@ -326,12 +364,8 @@ def cost_or_zero(value: Any) -> float:
 
     -0.0 second zero and 1e308 astronomical cost rode
     (voice-check-f); cap aligns voice_value spend."""
-    if type(value) not in (int, float):
-        return 0.0
-    number = float(value)
-    if math.isfinite(number) and 0 <= number <= 10 ** 15:
-        return number + 0.0
-    return 0.0
+    number = _bounded_number(value, 0, 10 ** 15)
+    return 0.0 if number is None else number
 
 
 # --- gateway voice residual (voice-check-c 2026-12-27) ---
@@ -364,6 +398,7 @@ def gateway_space_or_none(value: Any) -> str | None:
     from src.common.path_value import component_or_none
 
     if _bad_text(space) or _reserved_identity(space) \
+            or _ENCODED_IDENTITY.search(space) \
             or component_or_none(space) is None:
         return None
     return space
@@ -404,19 +439,23 @@ def providers_or_empty(value: Any) -> dict:
 
     Shadow duplicate keys conflict-drop (voice-check-f):
     ``tts`` + fullwidth ``ｔｔｓ`` were two providers, and
-    padded spellings overwrote by order."""
+    padded spellings overwrote by order.  Case spellings
+    (``tts``/``TTS``) were likewise two providers
+    (voice-check-h)."""
     if type(value) is not dict:
         return {}
-    out, poisoned = {}, set()
+    out, poisoned, seen = {}, set(), {}
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
         provider = _identity_label_or_empty(item, 64)
-        if not label or not provider or label in poisoned:
+        identity = label.casefold()
+        if not label or not provider or identity in poisoned:
             continue
-        if label in out:
-            del out[label]
-            poisoned.add(label)
+        if identity in seen:
+            del out[seen.pop(identity)]
+            poisoned.add(identity)
             continue
+        seen[identity] = label
         out[label] = provider
     return out
 
@@ -429,23 +468,29 @@ def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
     padded spellings overwrote by order."""
     if type(value) is not dict or _depth > 6:
         return {}
-    out, poisoned = {}, set()
+    out, poisoned, seen = {}, set(), {}
+    from src.common.auth_value import _sensitive_key as _auth_sensitive
     from src.common.memory_value import _sensitive_key
 
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
         # Sensitive-named keys (api_key/password/token)
         # rode status sections verbatim when the value was
-        # not secret-shaped (speech-check-e); strip
-        # judgement delegates memory sole authority.
-        if not label or label in poisoned or _sensitive_key(label):
+        # not secret-shaped (speech-check-e); csrf/jwt/
+        # signature synonyms likewise (voice-check-h).
+        # Strip judgement delegates memory/auth authorities;
+        # "author" stays legitimate.
+        identity = label.casefold()
+        if not label or identity in poisoned \
+                or _sensitive_key(label) or _auth_sensitive(label):
             continue
         cleaned_item, keep = None, True
         if type(item) is bool or item is None:
             cleaned_item = item
         elif type(item) is int and abs(item) <= 10**15:
             cleaned_item = item
-        elif type(item) is float and math.isfinite(item):
+        elif type(item) is float and math.isfinite(item) \
+                and abs(item) <= 10 ** 15:
             cleaned_item = item + 0.0
         elif type(item) is str:
             cleaned_item = _label_or_empty(item, 256)
@@ -459,7 +504,8 @@ def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
                     cleaned.append(x)
                 elif type(x) is int and abs(x) <= 10**15:
                     cleaned.append(x)
-                elif type(x) is float and math.isfinite(x):
+                elif type(x) is float and math.isfinite(x) \
+                        and abs(x) <= 10 ** 15:
                     cleaned.append(x + 0.0)
                 elif type(x) is str and _label_or_empty(x, 256):
                     cleaned.append(_label_or_empty(x, 256))
@@ -471,10 +517,13 @@ def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
             keep = False
         if not keep:
             continue
-        if label in out:
-            del out[label]
-            poisoned.add(label)
+        # Case spellings (ready/Ready) were two status keys
+        # (voice-check-h): conflict-drop like fullwidth.
+        if identity in seen:
+            del out[seen.pop(identity)]
+            poisoned.add(identity)
             continue
+        seen[identity] = label
         out[label] = cleaned_item
     return out
 
@@ -560,12 +609,10 @@ MAX_SYNTH_WAV_BYTES = 64 * 1024 * 1024
 
 def budget_estimate_or_raise(value: Any) -> float:
     """预估成本须有限非负真数字；负数绝不抵已花绕上限。"""
-    if type(value) not in (int, float):
+    number = _bounded_number(value, 0, 10 ** 15)
+    if number is None:
         raise ValueError("语音合成预估成本不对，本次未调用。")
-    number = float(value)
-    if not math.isfinite(number) or not 0 <= number <= 10 ** 15:
-        raise ValueError("语音合成预估成本不对，本次未调用。")
-    return number + 0.0  # -0.0 second zero (voice-check-f)
+    return number  # -0.0 second zero normalised (voice-check-f)
 
 
 def moment_or_none(value: Any):
@@ -579,35 +626,41 @@ def evaluations_or_empty(value: Any) -> dict:
     """预算判定视图只认 exact dict 的标量叶子；容器/secret 行丢弃。"""
     if type(value) is not dict:
         return {}
-    out, poisoned = {}, set()
+    out, poisoned, seen = {}, set(), {}
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
-        if not label or type(item) is not dict or label in poisoned:
+        identity = label.casefold()
+        if not label or type(item) is not dict \
+                or identity in poisoned:
             continue
-        clean, sub_poisoned = {}, set()
+        clean, sub_poisoned, sub_seen = {}, set(), {}
         for sub_key, sub in list(item.items())[:512]:
             sub_label = _label_or_empty(sub_key, 64)
-            if not sub_label or sub_label in sub_poisoned:
+            sub_identity = sub_label.casefold()
+            if not sub_label or sub_identity in sub_poisoned:
                 continue
-            if sub_label in clean:
-                del clean[sub_label]
-                sub_poisoned.add(sub_label)
+            if sub_identity in sub_seen:
+                del clean[sub_seen.pop(sub_identity)]
+                sub_poisoned.add(sub_identity)
                 continue
+            sub_seen[sub_identity] = sub_label
             if type(sub) is bool or sub is None:
                 clean[sub_label] = sub
             elif type(sub) is int and abs(sub) <= 10**15:
                 clean[sub_label] = sub
-            elif type(sub) is float and math.isfinite(sub):
+            elif type(sub) is float and math.isfinite(sub) \
+                    and abs(sub) <= 10 ** 15:
                 clean[sub_label] = sub + 0.0
             elif sub_label in ("source", "status", "window_kind",
                                "scope_type", "severity", "action"):
                 text = _label_or_empty(sub, 64)
                 if text:
                     clean[sub_label] = text
-        if label in out:
-            del out[label]
-            poisoned.add(label)
+        if identity in seen:
+            del out[seen.pop(identity)]
+            poisoned.add(identity)
             continue
+        seen[identity] = label
         out[label] = clean
     return out
 
@@ -643,8 +696,10 @@ def voice_names_or_empty(value: Any) -> list:
     out, seen = [], set()
     for item in value[:512]:
         label = _identity_label_or_empty(item, 256)
-        if label and label not in seen:
-            seen.add(label)
+        # Case spellings were second voices beside the bare
+        # name (voice-check-h): first spelling wins.
+        if label and label.casefold() not in seen:
+            seen.add(label.casefold())
             out.append(label)
     return out
 
@@ -701,7 +756,10 @@ def provider_settings_or_empty(value: Any) -> dict:
         return {}
     out, poisoned = {}, set()
     for key, item in list(value.items())[:512]:
-        label = _label_or_empty(key, 64)
+        # Uppercase key was ignored, silently reading the
+        # local default beside the configured provider
+        # (voice-check-h): one canonical spelling.
+        label = _label_or_empty(key, 64).lower()
         if label not in ("stt_provider", "tts_provider") \
                 or label in poisoned:
             continue
