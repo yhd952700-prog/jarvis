@@ -22,6 +22,15 @@ fail mid-extract (partial install), roots/patterns kept
 normalised duplicates, garbage ``allow_empty``/cap ceilings
 crashed or widened, and the marker accepted deep/huge/secret/
 non-finite/normalised-duplicate shapes.
+
+zip-check-b: fullwidth spellings were second member/root/
+pattern/label identities beside the canonical one, mixed-script
+homoglyph, invisible-filler, noncharacter, pure-punctuation and
+joiner-edged segments rode, and the marker accepted shadow
+duplicate/sensitive keys, filler/noncharacter text and -0.0.
+Fullwidth now canonicalises (NFKC) to the one identity; the
+shadow shapes refuse.  Shadow folding delegates
+``principal_names.shadow_fold_text`` (sole shadow authority).
 """
 from __future__ import annotations
 
@@ -32,6 +41,7 @@ import unicodedata
 from typing import Any, Optional, Tuple
 
 from src.common.path_value import glob_pattern_or_none, glob_relpath_or_none
+from src.common.principal_names import _INVISIBLE_FILLERS, shadow_fold_text
 
 __all__ = [
     "archive_relpath_or_none",
@@ -58,6 +68,46 @@ _SENSITIVE_SEGMENTS = frozenset({
     "session", "token",
 })
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}\Z")
+_WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
+_MULTI_SPACE = re.compile(r" {2,}")
+
+
+def _filler_or_noncharacter(text: str) -> bool:
+    return any(
+        ch in _INVISIBLE_FILLERS
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+        for ch in text)
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    """Homoglyph inside an ASCII-letter word run (``аdmin``).
+
+    Pure non-Latin runs keep (``Москва.txt`` is a real name);
+    only a run mixing ASCII letters with lookalikes is a
+    shadow spelling of another identity.
+    """
+    for run in _WORD_RUN.findall(text):
+        if not any(ch.isascii() and ch.isalpha() for ch in run):
+            continue
+        demarked = "".join(
+            ch for ch in unicodedata.normalize("NFKD", run)
+            if not unicodedata.category(ch).startswith("M")
+            and ch not in ("\u200c", "\u200d")).casefold()
+        if shadow_fold_text(run) != demarked:
+            return True
+    return False
+
+
+def _has_substance(text: str) -> bool:
+    return any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in text)
+
+
+def _joiner_edge(text: str) -> bool:
+    return text[:1] in ("\u200c", "\u200d") \
+        or text[-1:] in ("\u200c", "\u200d")
 
 
 def archive_relpath_or_none(value: Any) -> Optional[str]:
@@ -72,14 +122,21 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
     text = glob_relpath_or_none(value)
     if text is None:
         return None
+    if any(ch != " " and unicodedata.category(ch) == "Zs"
+           for ch in text) or "\uff0f" in text or "\uff3c" in text:
+        return None
     raw = unicodedata.normalize(
-        "NFC", text.replace("\\", "/")).strip()
+        "NFKC", text).replace("\\", "/").strip()
     if not raw or raw.startswith(("/", "~")) or _CONTROL.search(raw):
         return None
     parts = []
     for part in raw.split("/"):
+        part = _MULTI_SPACE.sub(" ", part)
         if part in ("", "."):
             continue
+        if _filler_or_noncharacter(part) or _mixed_homoglyph(part) \
+                or _joiner_edge(part) or not _has_substance(part):
+            return None
         if part == ".." or len(part) > _MAX_SEGMENT_CHARS \
                 or len(part.encode("utf-8")) > _MAX_SEGMENT_CHARS \
                 or _ILLEGAL_SEGMENT.intersection(part):
@@ -152,7 +209,17 @@ def judged_archive_patterns_or_none(value: Any) -> Optional[Tuple[str, ...]]:
         pattern = glob_pattern_or_none(item)
         if pattern is None or not pattern.strip() or _CONTROL.search(pattern):
             return None
-        pattern = unicodedata.normalize("NFC", pattern.strip())
+        if any(ch != " " and unicodedata.category(ch) == "Zs"
+               for ch in pattern):
+            return None
+        pattern = _MULTI_SPACE.sub(
+            " ", unicodedata.normalize("NFKC", pattern.strip()))
+        if _filler_or_noncharacter(pattern) \
+                or _mixed_homoglyph(pattern) \
+                or _joiner_edge(pattern) \
+                or (pattern not in ("*", "**")
+                    and not _has_substance(pattern)):
+            return None
         folded = pattern.casefold()
         if folded not in seen:
             seen.add(folded)
@@ -189,8 +256,7 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
         out = {}
         seen = set()
         for key, value in pairs:
-            folded = unicodedata.normalize(
-                "NFC", key).strip().casefold()
+            folded = "".join(shadow_fold_text(key).split())
             if folded in seen:
                 raise ValueError("duplicate marker key")
             seen.add(folded)
@@ -219,10 +285,12 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
             return (value, True) if value.bit_length() <= 63 \
                 else (None, False)
         if type(value) is float:
-            return (value, True) if math.isfinite(value) \
-                and abs(value) <= 1e15 else (None, False)
+            if not math.isfinite(value) or abs(value) > 1e15:
+                return None, False
+            return (0.0 if value == 0 else value), True
         if type(value) is str:
             if len(value) > 4096 or _CONTROL.search(value) \
+                    or _filler_or_noncharacter(value) \
                     or secret_shaped_text(value):
                 return None, False
             return unicodedata.normalize("NFC", value), True
@@ -238,16 +306,24 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
             out = {}
             for key, item in value.items():
                 if len(key) > 128 or _CONTROL.search(key) \
+                        or _filler_or_noncharacter(key) \
+                        or _mixed_homoglyph(key) \
+                        or _joiner_edge(key) \
+                        or not _has_substance(key) \
                         or secret_shaped_text(key):
                     return None, False
+                folded_key = shadow_fold_text(key)
                 segments = {seg for seg in re.split(
-                    r"[^A-Za-z0-9]+", key.lower()) if seg}
-                if segments & _SENSITIVE_SEGMENTS:
+                    r"[^A-Za-z0-9]+", folded_key) if seg}
+                squashed = "".join(folded_key.split())
+                if segments & _SENSITIVE_SEGMENTS \
+                        or squashed in _SENSITIVE_SEGMENTS \
+                        or squashed == "apikey":
                     return None, False
                 judged, ok = _judged(item, depth + 1)
                 if not ok:
                     return None, False
-                out[unicodedata.normalize("NFC", key)] = judged
+                out[unicodedata.normalize("NFKC", key)] = judged
             return out, True
         return None, False
 
@@ -259,7 +335,7 @@ def package_version_or_none(value: Any) -> Optional[str]:
     """Bounded single-token package version text; garbage None."""
     if type(value) is not str:
         return None
-    text = value.strip()
+    text = unicodedata.normalize("NFKC", value).strip()
     if not _VERSION.match(text):
         return None
     return text
