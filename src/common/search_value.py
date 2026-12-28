@@ -16,6 +16,7 @@ garbage identity never widens scope.
 from __future__ import annotations
 
 import math
+import time
 import unicodedata
 from itertools import islice
 from typing import Any, List, Optional
@@ -33,11 +34,44 @@ MAX_SEARCH_SCAN = 10000
 MAX_SEARCH_COUNT = 10 ** 12
 
 
+def _canonical(text: str) -> str:
+    # One visual identity, one spelling: NFD/NFC and NBSP /
+    # ideographic-space spellings were shadow identities that
+    # split scope matching (search-check-g probe).
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    # Collapse space runs only: str.split() would also swallow
+    # Zl/Zp separators the unsafe judgement must reject.
+    while "  " in folded:
+        folded = folded.replace("  ", " ")
+    return folded.strip(" ")
+
+
+def _has_substance(text: str) -> bool:
+    # Pure combining marks / joiners are no identity at all.
+    return any(
+        not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zs")
+        for ch in text)
+
+
+def _split_secret(text: str) -> bool:
+    # "sk- <token>" split by whitespace dodged the exact
+    # secret-shape judgement; the compact spelling is judged.
+    compact = "".join(text.split())
+    return bool(compact) and secret_shaped_text(compact)
+
+
 def _unsafe(text: str, *, identity: bool) -> bool:
     for ch in text:
         code = ord(ch)
         # Surrogates/NUL crash sqlite binding; never real text.
-        if 0xD800 <= code <= 0xDFFF or code == 0:
+        # Noncharacters (U+FDD0-FDEF, U+FFFE/FFFF per plane)
+        # are shadow-identity filler, never real text either.
+        if 0xD800 <= code <= 0xDFFF or code == 0 \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
             return True
         if unicodedata.category(ch) in ("Zl", "Zp"):
             return True
@@ -62,14 +96,15 @@ def _clean_text(value: Any, max_len: int, *,
     # bound was judged (search-check-f probe).
     if type(value) is not str or len(value) > max_len + 1024:
         return None
-    text = str.strip(value)
+    text = _canonical(str.strip(value))
     if not text or len(text) > max_len:
         return None
-    if _unsafe(text, identity=identity):
+    if _unsafe(text, identity=identity) or not _has_substance(text):
         return None
-    # Secret-shaped identities/tags/session ids never ride;
-    # the owner's own query text stays searchable.
-    if identity and secret_shaped_text(text):
+    # Secret-shaped identities/tags/session ids never ride,
+    # whitespace-split spellings included; the owner's own
+    # query text stays searchable.
+    if identity and (secret_shaped_text(text) or _split_secret(text)):
         return None
     return text
 
@@ -90,7 +125,18 @@ def search_identity_or_none(value: Any) -> Optional[str]:
 
 
 def search_limit(value: Any, *, default: int, high: int) -> int:
-    """Search page size clamped [1, high]; garbage reads default."""
+    """Search page size clamped [1, high]; garbage reads default.
+
+    Garbage bounds never crash or widen: a garbage default
+    crashed int(), an astronomical default/high returned a
+    page size past the cap (search-check-g probe).
+    """
+    if type(high) is not int or high < 1:
+        high = 200
+    high = min(high, MAX_SEARCH_SCAN)
+    if type(default) is not int:
+        default = 20
+    default = max(1, min(default, high))
     if isinstance(value, bool):
         return clamped_limit(None, default=default, low=1, high=high)
     return clamped_limit(value, default=default, low=1, high=high)
@@ -199,21 +245,29 @@ def search_text_or_empty(value: Any, max_len: int = 512) -> str:
     max_len = min(max_len, 100000)
     if type(value) is not str or len(value) > max_len:
         return ""
-    if _unsafe(value, identity=True) or secret_shaped_text(value):
+    text = unicodedata.normalize("NFC", value)
+    if _unsafe(text, identity=True) or not _has_substance(text) \
+            or secret_shaped_text(text) or _split_secret(text):
         return ""
-    return value
+    return text
 
 
 def search_epoch(value: Any) -> float:
-    """Exact finite epoch seconds in [0, 2100] or 0."""
+    """Exact finite past epoch seconds or 0.
+
+    A future created_at pinned a tampered row forever-fresh
+    at the top of merged results (search-check-g probe);
+    300s of clock skew stays legitimate.
+    """
     if type(value) not in (int, float):
         return 0.0
     if type(value) is int and value.bit_length() > 64:
         return 0.0
     epoch = float(value)
-    if not math.isfinite(epoch) or epoch < 0 or epoch > 4102444800:
+    if not math.isfinite(epoch) or epoch < 0 \
+            or epoch > time.time() + 300:
         return 0.0
-    return epoch
+    return epoch + 0.0
 
 
 def search_hit_row(item: Any, account: Any) -> Optional[dict]:
@@ -226,6 +280,9 @@ def search_hit_row(item: Any, account: Any) -> Optional[dict]:
     """
     if type(item) is not dict:
         return None
+    # Exact str keys first: an evil str-subclass key ran its
+    # hash/eq hooks on lookup and crashed the merge.
+    item = {k: v for k, v in item.items() if type(k) is str}
     session_id = _clean_text(
         item.get("session_id"), MAX_SEARCH_IDENTITY, identity=True)
     if session_id is None:
