@@ -6,8 +6,10 @@ metrics / tracing / latency / sla checks: ``src.ai.opinion_monitor``
 and ``src.mlops.monitoring`` (drift statistics, baseline samples,
 drift/alert result shapes, anomaly/alert reads), plus (续批 b
 20261227) ``src.health.health_check`` (check/result/aggregate/
-registry/history shapes). Text/finite/count
-judgements delegate to ``latency_value``; detail/metadata maps
+registry/history shapes), plus (续批 d 20261228) shadow/evil/
+garbage-default residual in this authority itself. Identity
+delegates to ``usage_value``; secret text to audit/redaction;
+detail/metadata maps
 delegate to ``tracing_value.attributes`` (sensitive values redacted,
 containers never repr). TS opinion judgement (space gate, rule
 truncation counts, sentiment, surge verdict) is untouched: this
@@ -18,29 +20,62 @@ identity, a baseline, or an alert. Judgement only.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Optional
 
-from . import latency_value as _lv
 from .tracing_value import attributes as _attributes
 
 MAX_KEYWORD = 200
 MAX_SAMPLES = 100000
 
 
-def clean_text_or_none(value: Any, limit: int = 256) -> Optional[str]:
-    """Real bounded single-line text only; container/surrogate/
-    control garbage is None, never repr."""
-    if not isinstance(value, str):
+def _exact_finite_or_none(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
         return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return 0.0 if number == 0 else number
+
+
+def _judged_limit(limit: Any) -> int:
+    if type(limit) is not int or limit <= 0:
+        return 256
+    return min(limit, 8192)
+
+
+def clean_text_or_none(value: Any, limit: int = 256) -> Optional[str]:
+    """Real bounded single-line text only; exact str, one NFKC
+    spelling, invisible/bidi stripped, secret text refused,
+    container/surrogate garbage is None, never repr."""
+    if type(value) is not str:
+        return None
+    value = value[:8192]
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
+    folded = unicodedata.normalize("NFKC", value)
     cleaned = "".join(
-        ch if ch.isprintable() else " " for ch in value).strip()
-    return cleaned[:limit] or None
+        " " if unicodedata.category(ch) in (
+            "Cc", "Cf", "Cs", "Zl", "Zp", "Zs") else ch
+        for ch in folded)
+    cleaned = " ".join(cleaned.split())
+    if not cleaned:
+        return None
+    from .audit_value import _split_secret
+    from .redaction import contains_secret
+    if contains_secret(cleaned) or _split_secret(cleaned):
+        return None
+    return cleaned[:_judged_limit(limit)] or None
 
 
 def text(value: Any, default: str = "") -> str:
-    return clean_text_or_none(value) or default
+    judged = clean_text_or_none(value)
+    if judged is not None:
+        return judged
+    return clean_text_or_none(default) or ""
 
 
 def keyword(value: Any) -> Optional[str]:
@@ -48,25 +83,31 @@ def keyword(value: Any) -> Optional[str]:
 
 
 def finite_or_none(value: Any) -> Optional[float]:
-    return _lv.finite_or_none(value)
+    return _exact_finite_or_none(value)
 
 
 def finite_or(value: Any, default: float = 0.0) -> float:
-    return _lv.finite_or(value, default)
+    judged = _exact_finite_or_none(value)
+    if judged is not None:
+        return judged
+    fallback = _exact_finite_or_none(default)
+    return fallback if fallback is not None else 0.0
 
 
 def count(value: Any) -> int:
-    return _lv.count(value)
+    if type(value) is not int:
+        return 0
+    return min(max(value, 0), 10 ** 12)
 
 
 def samples(value: Any) -> list:
     """Finite real samples only; bare string/container/bool/NaN
     entries are no observation, never char-split or poison."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in list(value)[:MAX_SAMPLES]:
-        judged = _lv.finite_or_none(item)
+        judged = _exact_finite_or_none(item)
         if judged is not None:
             out.append(judged)
     return out
@@ -75,11 +116,11 @@ def samples(value: Any) -> list:
 def nonneg_samples(value: Any) -> Optional[list]:
     """Count samples: every entry must be a finite non-negative
     real number, else the whole input is garbage (None)."""
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
     out = []
     for item in list(value)[:MAX_SAMPLES]:
-        judged = _lv.finite_or_none(item)
+        judged = _exact_finite_or_none(item)
         if judged is None or judged < 0:
             return None
         out.append(judged)
@@ -87,13 +128,13 @@ def nonneg_samples(value: Any) -> Optional[list]:
 
 
 def surge_count_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 10 ** 12 else None
 
 
 def surge_factor_or_none(value: Any) -> Optional[float]:
-    judged = _lv.finite_or_none(value)
+    judged = _exact_finite_or_none(value)
     if judged is None or judged <= 0:
         return None
     return judged
@@ -106,27 +147,29 @@ def details(value: Any) -> dict:
 def enum_or(value: Any, enum_cls: Any, default: Any) -> Any:
     """Enum member or its exact value only; garbage reads default,
     a truthy string like "false" never poses as a severity."""
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
-    if isinstance(value, str):
+    judged = clean_text_or_none(value, 64)
+    if judged is not None:
         for member in enum_cls:
-            if member.value == value:
+            if type(member.value) is str and member.value == judged:
                 return member
-    return default
+    return default if type(default) is enum_cls else None
 
 
 def ratio_or_none(value: Any) -> Optional[float]:
-    judged = _lv.finite_or_none(value)
+    judged = _exact_finite_or_none(value)
     if judged is None:
         return None
     return min(max(judged, 0.0), 1.0)
 
 
 def threshold_or(value: Any, default: float) -> float:
-    judged = _lv.finite_or_none(value)
-    if judged is None or judged < 0 or not math.isfinite(judged):
-        return default
-    return judged
+    judged = _exact_finite_or_none(value)
+    if judged is not None and judged >= 0:
+        return judged
+    fallback = _exact_finite_or_none(default)
+    return fallback if fallback is not None and fallback >= 0 else 0.0
 
 
 # --- health monitoring shapes (monitor-check 续批 b 20261227) ---
@@ -147,37 +190,40 @@ def health_message(value: Any) -> str:
 
 def judged_bool(value: Any, default: bool) -> bool:
     """Real bool only; garbage (incl. "false") reads the default."""
-    return value if isinstance(value, bool) else default
+    return value if type(value) is bool else (default if type(default) is bool else False)
 
 
 def health_timeout(value: Any, default: float = 5.0) -> float:
-    judged = _lv.finite_or_none(value)
-    if judged is None or judged <= 0:
-        return default
-    return min(judged, 3600.0)
+    judged = _exact_finite_or_none(value)
+    if judged is not None and judged > 0:
+        return min(judged, 3600.0)
+    fallback = _exact_finite_or_none(default)
+    if fallback is None or fallback <= 0:
+        return 5.0
+    return min(fallback, 3600.0)
 
 
 def nonneg_finite(value: Any) -> float:
-    judged = _lv.finite_or_none(value)
+    judged = _exact_finite_or_none(value)
     if judged is None or judged < 0:
         return 0.0
     return judged
 
 
 def history_size(value: Any, default: int = 100) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    if value < 0:
-        return default
-    return min(value, MAX_HISTORY)
+    if type(value) is int and value >= 0:
+        return min(value, MAX_HISTORY)
+    if type(default) is int and default >= 0:
+        return min(default, MAX_HISTORY)
+    return 100
 
 
 def limit_or(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    if value < 0:
-        return default
-    return min(value, MAX_HISTORY)
+    if type(value) is int and value >= 0:
+        return min(value, MAX_HISTORY)
+    if type(default) is int and default >= 0:
+        return min(default, MAX_HISTORY)
+    return 100
 
 
 # --- bot-patrol monitoring shapes (monitor-check 续批 c 20261227) ---
@@ -194,12 +240,8 @@ GOAL_VERDICTS = ("terminal", "overdue", "stalled", "ok")
 def patrol_id(value: Any) -> str:
     """One identity: fullwidth/shadow spellings fold (NFKC) to the
     same bot/goal id, never a second patrol subject."""
-    import unicodedata
-
-    if type(value) is not str:
-        return ""
-    return clean_text_or_none(
-        unicodedata.normalize("NFKC", value), 256) or ""
+    from .usage_value import usage_label_or_none
+    return usage_label_or_none(value, 256) or ""
 
 
 MAX_TRIED_REPORTS = 100
@@ -258,7 +300,7 @@ def patrol_verdict(value: Any, allowed: tuple) -> str:
 def patrol_epoch_or_none(value: Any) -> Optional[float]:
     if isinstance(value, bool):
         return None
-    judged = _lv.finite_or_none(value)
+    judged = _exact_finite_or_none(value)
     if judged is None or judged < 0 or judged > MAX_EPOCH:
         return None
     return judged
@@ -274,7 +316,7 @@ def patrol_now_or_raise(value: Any) -> float:
 def patrol_stall_seconds(value: Any, default: float) -> float:
     if isinstance(value, bool):
         raise ValueError("stall_seconds must be a finite duration")
-    judged = _lv.finite_or_none(value)
+    judged = _exact_finite_or_none(value)
     if judged is None or judged < 0:
         raise ValueError("stall_seconds must be a finite duration")
     return min(judged, MAX_STALL_SECONDS)
@@ -287,13 +329,13 @@ def patrol_snapshot(value: Any) -> Optional[str]:
 def patrol_goals(value: Any) -> list:
     """Goal rows: list/tuple of dicts, or a dict ledger's dict
     values; a bare string is never char-split into goals."""
-    if isinstance(value, dict):
-        rows = list(value.values())
-    elif isinstance(value, (list, tuple)):
+    if type(value) is dict:
+        rows = list(dict.values(value))
+    elif type(value) in (list, tuple):
         rows = list(value)
     else:
         return []
-    return [row for row in rows[:MAX_SAMPLES] if isinstance(row, dict)]
+    return [row for row in rows[:MAX_SAMPLES] if type(row) is dict]
 
 
 def clean_patrol_state(value: Any) -> dict:
@@ -306,30 +348,30 @@ def clean_patrol_state(value: Any) -> dict:
         judged_restart_times,
     )
 
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {"bots": {}}
-    bots = value.get("bots")
-    if not isinstance(bots, dict):
+    bots = dict.get(value, "bots")
+    if type(bots) is not dict:
         return {"bots": {}}
     out = {}
-    for bot_id, row in list(bots.items())[:MAX_SAMPLES]:
+    for bot_id, row in list(dict.items(bots))[:MAX_SAMPLES]:
         judged_id = patrol_id(bot_id)
-        if not judged_id:
+        if not judged_id or judged_id in out:
             continue
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             out[judged_id] = {}
             continue
         clean = {}
-        snapshot = patrol_snapshot(row.get("snapshot"))
+        snapshot = patrol_snapshot(dict.get(row, "snapshot"))
         if snapshot is not None:
             clean["snapshot"] = snapshot
-        since = patrol_epoch_or_none(row.get("snapshot_since"))
+        since = patrol_epoch_or_none(dict.get(row, "snapshot_since"))
         if since is not None:
             clean["snapshot_since"] = since
-        restarts = judged_restart_times(row.get("restarts"))
+        restarts = judged_restart_times(dict.get(row, "restarts"))
         if restarts:
             clean["restarts"] = restarts
-        window = judged_escalated_window(row.get("escalated_window"))
+        window = judged_escalated_window(dict.get(row, "escalated_window"))
         if window is not None:
             clean["escalated_window"] = window
         out[judged_id] = clean
