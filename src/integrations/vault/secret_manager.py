@@ -13,8 +13,10 @@ import secrets as _secrets
 import logging
 
 from .client import VaultClient
+from src.common.atomic_value import strict_json_loads
 from src.common.vault_value import (
-    vault_count, vault_dict, vault_max_age, vault_segment, vault_text)
+    vault_count, vault_dict, vault_keys, vault_max_age, vault_segment,
+    vault_text)
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,7 @@ class SecretManager:
         kid, name, key = vault_segment(key_id), vault_text(key_name), vault_text(api_key, cap=8192)
         if not kid or not name or not key:
             return False
-        if metadata is not None and not isinstance(metadata, dict):
+        if metadata is not None and type(metadata) is not dict:
             return False
         secret_data = {
             "key_name": name,
@@ -56,16 +58,18 @@ class SecretManager:
         if not kid:
             return None
         secret = self._client.read_secret(f"api-keys/{kid}")
-        return vault_dict(secret) if isinstance(secret, dict) else None
+        return vault_dict(secret) if type(secret) is dict else None
 
     def verify_api_key(self, key_id: str, provided_key: str) -> bool:
         """Verify an API key against the stored hash."""
         provided = vault_text(provided_key, cap=8192)
         secret = self.retrieve_api_key(key_id)
-        stored = vault_text(secret.get("key_hash")) if secret else ""
-        if not provided or not stored:
+        stored = vault_text(secret.get("key_hash"), cap=64) if secret else ""
+        if not provided or len(stored) != 64 or any(
+                c not in "0123456789abcdef" for c in stored):
             return False
-        return hmac.compare_digest(self._hash_key(provided), stored)
+        return hmac.compare_digest(
+            self._hash_key(provided).encode(), stored.encode())
 
     def rotate_api_key(self, key_id: str, new_key: Optional[str] = None) -> str:
         """Rotate an API key. Generates new key if not provided.
@@ -103,17 +107,21 @@ class SecretManager:
     def store_provider_credential(self, provider: str, model: str, credentials: Dict[str, Any]) -> bool:
         """Store LLM provider credentials."""
         prov = vault_segment(provider)
-        model_parts = [vault_segment(x) for x in str(model).split("/")] \
-            if isinstance(model, str) else []
+        model_parts = [vault_segment(x) for x in model.split("/")] \
+            if type(model) is str and len(model) <= 512 else []
+        if len(model_parts) > 8:
+            model_parts = []
         if not prov or not model_parts or not all(model_parts) \
-                or not isinstance(credentials, dict) or not credentials:
+                or type(credentials) is not dict or not credentials:
             return False
         model_path = "/".join(model_parts)
         key_name = f"provider-{prov}-" + "-".join(model_parts)
         import json
         try:
-            payload = json.dumps(vault_dict(credentials))
+            payload = json.dumps(vault_dict(credentials), allow_nan=False)
         except (TypeError, ValueError):
+            return False
+        if len(payload) > 65536:
             return False
         encrypted = vault_text(self._client.encrypt(key_name, payload), cap=65536)
         if not encrypted:
@@ -127,27 +135,26 @@ class SecretManager:
     def retrieve_provider_credential(self, provider: str, model: str) -> Optional[Dict[str, Any]]:
         """Retrieve and decrypt LLM provider credentials."""
         prov = vault_segment(provider)
-        model_parts = [vault_segment(x) for x in str(model).split("/")] \
-            if isinstance(model, str) else []
+        model_parts = [vault_segment(x) for x in model.split("/")] \
+            if type(model) is str and len(model) <= 512 else []
+        if len(model_parts) > 8:
+            model_parts = []
         if not prov or not model_parts or not all(model_parts):
             return None
         secret = self._client.read_secret(
             f"providers/{prov}/" + "/".join(model_parts))
-        if not isinstance(secret, dict):
+        if type(secret) is not dict:
             return None
         encrypted_ref = vault_text(secret.get("encrypted_credentials_ref"), cap=65536)
-        key_name = vault_text(secret.get("key_name"))
+        key_name = vault_segment(secret.get("key_name"))
         if not encrypted_ref or not key_name:
             return None
         plaintext = self._client.decrypt(key_name, encrypted_ref)
-        if not isinstance(plaintext, str) or not plaintext:
+        if type(plaintext) is not str or not plaintext \
+                or len(plaintext) > 65536:
             return None
-        import json
-        try:
-            parsed = json.loads(plaintext)
-        except (TypeError, ValueError):
-            return None
-        return parsed if isinstance(parsed, dict) else None
+        ok, parsed = strict_json_loads(plaintext)
+        return parsed if ok and type(parsed) is dict else None
 
     # --- Key Rotation Policy ---
 
@@ -169,6 +176,8 @@ class SecretManager:
             # 下方 fail-closed 误判成「需轮换」。
             now = (datetime.now(timezone.utc) if created.tzinfo is not None
                    else datetime.now())
+            if created > now:
+                return True
             return now - created > timedelta(days=vault_max_age(max_age_days))
         except (ValueError, TypeError):
             return True
@@ -179,9 +188,7 @@ class SecretManager:
         Returns dict of key_id -> status.
         """
         results = {}
-        keys = self._client.list_secrets("api-keys/")
-        if not isinstance(keys, list):
-            return {}
+        keys = vault_keys(self._client.list_secrets("api-keys/"))
         for key_id in keys:
             if not vault_segment(key_id):
                 continue

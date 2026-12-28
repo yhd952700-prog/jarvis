@@ -49,13 +49,23 @@ class VaultTransitCrypto:
             self._vault = vault_client
             self._vault.connect()
         except Exception as e:
-            logger.debug(f"Vault client initialization failed: {e}")
+            logger.debug("Vault client initialization failed: %s",
+                         type(e).__name__)
             self._vault = None
-        self._offline = self._vault is None or not self._vault.connected
+        try:
+            connected = vault_flag(getattr(self._vault, "connected", False))
+        except Exception:
+            connected = False
+        self._offline = not connected
 
     @property
     def is_online(self) -> bool:
-        return not self._offline
+        if getattr(self, "_offline", True) is not False:
+            return False
+        try:
+            return vault_flag(getattr(self._vault, "connected", False))
+        except Exception:
+            return False
 
     # ── HMAC (API Key Peppered Hash) ───────────────────────────
 
@@ -70,7 +80,7 @@ class VaultTransitCrypto:
         """
         key_name = vault_transit_name(key_name)
         data = vault_transit_text(data, cap=1024 * 1024)
-        if self._offline or not key_name or not data:
+        if self._offline is not False or not key_name or not data:
             return None
         try:
             result = self._vault._client.secrets.transit.generate_hmac(
@@ -81,7 +91,7 @@ class VaultTransitCrypto:
             return vault_transit_text(
                 vault_transit_data(result).get("hmac")) or None
         except Exception as e:
-            logger.debug(f"Vault Transit HMAC failed for '{key_name}': {e}")
+            logger.debug("Vault Transit HMAC failed for '{key_name}': %s", type(e).__name__)
             return None
 
     def verify_hmac(self, key_name: str, hmac_value: str, data: str) -> bool:
@@ -89,7 +99,7 @@ class VaultTransitCrypto:
         key_name = vault_transit_name(key_name)
         hmac_value = vault_transit_text(hmac_value)
         data = vault_transit_text(data, cap=1024 * 1024)
-        if self._offline or not key_name or not hmac_value or not data:
+        if self._offline is not False or not key_name or not hmac_value or not data:
             return False
         try:
             result = self._vault._client.secrets.transit.verify_hmac(
@@ -114,8 +124,8 @@ class VaultTransitCrypto:
         The private key never leaves Vault. Returns hex-encoded signature.
         """
         key_name = vault_transit_name(key_name)
-        if self._offline or not key_name \
-                or not isinstance(data, (bytes, bytearray)) or not data \
+        if self._offline is not False or not key_name \
+                or type(data) not in (bytes, bytearray) or not data \
                 or len(data) > 1024 * 1024:
             return None
         try:
@@ -128,7 +138,7 @@ class VaultTransitCrypto:
             )
             return vault_transit_text(vault_transit_data(result).get("signature")) or None
         except Exception as e:
-            logger.debug(f"Vault Transit sign failed for '{key_name}': {e}")
+            logger.debug("Vault Transit sign failed for '{key_name}': %s", type(e).__name__)
             return None
 
     def verify_rsa_pkcs1v15_sha256(
@@ -137,8 +147,8 @@ class VaultTransitCrypto:
         """Verify RSA-PKCS1v15-SHA256 signature via Vault Transit."""
         key_name = vault_transit_name(key_name)
         signature = vault_transit_text(signature)
-        if self._offline or not key_name or not signature \
-                or not isinstance(data, (bytes, bytearray)) or not data \
+        if self._offline is not False or not key_name or not signature \
+                or type(data) not in (bytes, bytearray) or not data \
                 or len(data) > 1024 * 1024:
             return False
         try:
@@ -164,7 +174,7 @@ class VaultTransitCrypto:
         """
         key_name = vault_transit_name(key_name)
         plaintext = vault_transit_text(plaintext, cap=1024 * 1024)
-        if self._offline or not key_name or not plaintext:
+        if self._offline is not False or not key_name or not plaintext:
             return None
         try:
             result = self._vault._client.secrets.transit.encrypt(
@@ -183,14 +193,14 @@ class VaultTransitCrypto:
                 "version": vault_transit_version(data.get("version")),
             }
         except Exception as e:
-            logger.debug(f"Vault Transit encrypt failed for '{key_name}': {e}")
+            logger.debug("Vault Transit encrypt failed for '{key_name}': %s", type(e).__name__)
             return None
 
     def decrypt(self, key_name: str, ciphertext: str) -> Optional[str]:
         """Decrypt data via Vault Transit."""
         key_name = vault_transit_name(key_name)
         ciphertext = vault_transit_text(ciphertext, cap=2 * 1024 * 1024)
-        if self._offline or not key_name or not ciphertext:
+        if self._offline is not False or not key_name or not ciphertext:
             return None
         try:
             result = self._vault._client.secrets.transit.decrypt(
@@ -204,7 +214,7 @@ class VaultTransitCrypto:
                 return None
             return b64_decode(plain).decode("utf-8")
         except Exception as e:
-            logger.debug(f"Vault Transit decrypt failed for '{key_name}': {e}")
+            logger.debug("Vault Transit decrypt failed for '{key_name}': %s", type(e).__name__)
             return None
 
     # ── Transit Key Management ─────────────────────────────────
@@ -219,7 +229,7 @@ class VaultTransitCrypto:
         """
         key_name = vault_transit_name(key_name)
         key_type = vault_transit_key_type(key_type)
-        if self._offline or not key_name or not key_type:
+        if self._offline is not False or not key_name or not key_type:
             return False
         try:  # nosemgrep: jarvis-swallow-exception-return-success
             self._vault._client.secrets.transit.create_key(
@@ -248,7 +258,7 @@ class VaultTransitCrypto:
                 logger.error(
                     "Transit key %r was not created and is not readable: %s",
                     key_name,
-                    exc,
+                    type(exc).__name__,
                 )
                 return False
             logger.debug(f"Transit key already exists: {key_name}")
@@ -257,14 +267,14 @@ class VaultTransitCrypto:
     def rotate_transit_key(self, key_name: str) -> bool:
         """Rotate a Transit key (creates new version)."""
         key_name = vault_transit_name(key_name)
-        if self._offline or not key_name:
+        if self._offline is not False or not key_name:
             return False
         try:
             self._vault._client.secrets.transit.rotate_key(name=key_name)
             logger.info(f"Rotated Vault Transit key: {key_name}")
             return True
         except Exception as e:
-            logger.error(f"Failed to rotate Transit key '{key_name}': {e}")
+            logger.error("Failed to rotate Transit key '{key_name}': %s", type(e).__name__)
             return False
 
     # ── API Key Hashing (with pepper) ───────────────────────────
@@ -288,7 +298,7 @@ class VaultTransitCrypto:
         key_name = vault_transit_name(key_name)
         if not raw_key or not key_name:
             raise ValueError("api key shape invalid")
-        if self._offline:
+        if self._offline is not False:
             # Offline fallback: SHA256 + pepper derived from the (now persisted)
             # EncryptionManager master key. The pepper is stable across restarts
             # because the master key is persisted, so stored hashes remain
@@ -317,13 +327,15 @@ class VaultTransitCrypto:
 
         Uses constant-time comparison to prevent timing attacks.
         """
-        if not isinstance(raw_key, str) or not raw_key or not isinstance(
-            stored_hash, str
-        ) or not stored_hash:
+        raw_key = vault_transit_text(raw_key)
+        stored_hash = vault_transit_text(stored_hash)
+        if not raw_key or not stored_hash:
             return False
         try:
             computed = self.hash_api_key(raw_key, key_name)
         except Exception:
+            return False
+        if type(computed) is not str or not computed:
             return False
         return hmac.compare_digest(
             computed.encode("utf-8"), stored_hash.encode("utf-8"))
