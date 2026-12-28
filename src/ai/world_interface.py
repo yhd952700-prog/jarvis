@@ -38,6 +38,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from ..common.interface_value import (
+    MAX_LIST_ENTRIES, MAX_READ_BYTES, action_or_none,
+    adapter_name_or_none, content_or_none, params_or_none,
+    path_or_none, request_identity_or_none, verdict_is_true)
 from ..common.shell_value import (
     capabilities_or_none, command_or_none, max_seconds_or_none,
     metadata_or_none, optional_id_or_none, secret_names_judged,
@@ -104,11 +108,10 @@ class _ShellBrokerDelegatePolicy:
             correlation_id=req.correlation_id,
             metadata=dict(req.metadata or {}),
         )
-        allowed = (
-            self._wi._authorize_fn(wr) is True
-            if self._wi._authorize_fn is not None
-            else self._wi._actor != "autonomous"
-        )
+        # Judged actor only: a tampered/garbage raw ``_actor``
+        # used to read ALLOW for an autonomous interface
+        # (interface-check 2026-12-28).
+        allowed = self._wi._policy_allows(wr)
         if allowed:
             return HostCommandDecision(
                 DecisionOutcome.ALLOW, "world-interface shell policy allows", req
@@ -135,7 +138,8 @@ class WorldAdapter(ABC):
     SUPPORTED_ACTIONS: frozenset = frozenset()
 
     def supports(self, action: str) -> bool:
-        return action in self.SUPPORTED_ACTIONS
+        judged = action_or_none(action)
+        return judged is not None and judged in self.SUPPORTED_ACTIONS
 
     @abstractmethod
     def observe(self, request: WorldRequest) -> Any:
@@ -214,19 +218,46 @@ class FilesystemAdapter(WorldAdapter):
         return resolve_in_workspace(str(path), self.root)
 
     def observe(self, request: WorldRequest) -> Any:
-        action = request.action
-        path = self._resolve(request.params.get("path"))
+        action = action_or_none(request.action)
+        params = params_or_none(request)
+        raw_path = path_or_none(params.get("path")) \
+            if params is not None else None
+        if raw_path is None:
+            raise ValueError("filesystem path shape invalid")
+        path = self._resolve(raw_path)
         if action == "read":
             with open(path, "rb") as f:
-                return _decode_text_bytes(f.read(), path)
+                raw = f.read(MAX_READ_BYTES + 1)
+            if len(raw) > MAX_READ_BYTES:
+                raise ValueError(
+                    f"file too large to read as text "
+                    f"(limit {MAX_READ_BYTES} bytes)")
+            return _decode_text_bytes(raw, path)
         if action == "list":
-            return os.listdir(path)
+            entries = []
+            with os.scandir(path) as it:
+                for entry in it:
+                    entries.append(entry.name)
+                    if len(entries) > MAX_LIST_ENTRIES:
+                        raise ValueError(
+                            f"directory too large to list "
+                            f"(limit {MAX_LIST_ENTRIES} entries)")
+            return entries
         raise ValueError(f"filesystem has no observe action {action!r}")
 
     @_observe("filesystem_adapter.execute")
     def execute(self, request: WorldRequest) -> Any:
-        action = request.action
-        path = self._resolve(request.params.get("path"))
+        action = action_or_none(request.action)
+        params = params_or_none(request)
+        raw_path = path_or_none(params.get("path")) \
+            if params is not None else None
+        # Content judged before any side effect: bad content
+        # used to create directories, then crash (interface-check).
+        content = content_or_none(params.get("content", "")) \
+            if params is not None else None
+        if raw_path is None or content is None:
+            raise ValueError("filesystem write shape invalid")
+        path = self._resolve(raw_path)
         if action == "write":
             # 0.4.6 起：敏感路径（审计库/密钥/程序本体/模式配置）**拦截**。
             # 先写审计，再拒绝写入；用户本人的手动操作不走这条拦截。
@@ -242,13 +273,13 @@ class FilesystemAdapter(WorldAdapter):
                 blocked = check_write_blocked(
                     path,
                     actor=actor,
-                    correlation_id=request.correlation_id,
+                    correlation_id=request.correlation_id
+                    if type(request.correlation_id) is str else None,
                 )
                 if blocked:
                     raise ValueError(
                         f"sensitive_path_blocked ({blocked})：AI 不可写入该路径"
                     )
-            content = request.params.get("content", "")
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
             # A crashed process may leave ``<path>.<...>.tmp`` siblings behind.
             # A fresh write supersedes them: clean best-effort so a retry does
@@ -295,9 +326,9 @@ class WorldInterface:
         actor: str = "human",
         host_command_broker: Optional["HostCommandBroker"] = None,
     ) -> None:
-        self.adapters: Dict[str, WorldAdapter] = {
-            a.name: a for a in (adapters or [])
-        }
+        self.adapters: Dict[str, WorldAdapter] = {}
+        for adapter in (adapters or []):
+            self._register(adapter)
         # Optional explicit host-command broker used for shell actions. When
         # provided, shell dispatch is delegated to it verbatim (caller owns the
         # gate/policy/audit wiring). When None, a default broker is built lazily
@@ -324,10 +355,38 @@ class WorldInterface:
         self._authorize_fn = authorize
         self._verify_fn = verify
 
+    def _register(self, adapter: WorldAdapter) -> None:
+        # Duplicate/reserved/garbage names refuse: silent
+        # overwrite replaced the bounded filesystem adapter,
+        # and a fake "shell" adapter observed around the broker
+        # pipeline (interface-check 2026-12-28).
+        name = adapter_name_or_none(getattr(adapter, "name", None))
+        if name is None or not isinstance(adapter, WorldAdapter):
+            raise ValueError("adapter name shape invalid or reserved")
+        if name in self.adapters:
+            raise ValueError(f"adapter {name!r} already registered")
+        self.adapters[name] = adapter
+
     def register_adapter(self, adapter: WorldAdapter) -> None:
+        self._register(adapter)
         if isinstance(adapter, FilesystemAdapter):
             adapter._actor = self._judged_actor()
-        self.adapters[adapter.name] = adapter
+
+    def _policy_allows(self, request: WorldRequest) -> bool:
+        """Injected policy exact-True, else judged-actor default.
+
+        A tampered non-callable policy fails closed instead of
+        crashing the gate (interface-check 2026-12-28).
+        """
+        fn = self._authorize_fn
+        if fn is None:
+            return self._judged_actor() != "autonomous"
+        if not callable(fn):
+            return False
+        try:
+            return verdict_is_true(fn(request))
+        except Exception:  # noqa: BLE001 - policy crash denies
+            return False
 
     def _judged_actor(self) -> str:
         """Re-judged interface actor; tampered/garbage is autonomous.
@@ -347,12 +406,16 @@ class WorldInterface:
         Shell has no adapter object: it routes through the broker to the
         sole LocalEnvironment execution face (old shell adapter deleted).
         """
-        if request.adapter == "shell":
-            return request.action == "run"
-        adapter = self.adapters.get(request.adapter)
+        identity = request_identity_or_none(request)
+        if identity is None:
+            return False
+        adapter_name, action = identity
+        if adapter_name == "shell":
+            return action == "run"
+        adapter = self.adapters.get(adapter_name)
         if adapter is None:
             return False
-        return adapter.supports(request.action)
+        return adapter.supports(action)
 
     def authorize(self, request: WorldRequest) -> bool:
         """§37 policy gate — GENUINE, fail-closed where required.
@@ -386,26 +449,29 @@ class WorldInterface:
         shell), NOT by the executor fence. The fence only provides executor-identity
         fencing — do not treat it as a capability gate.
         """
+        identity = request_identity_or_none(request)
+        if identity is None:
+            return False
+        adapter_name, _action = identity
         # ---- Shell: global default-DENY host-command gate (same as broker) ----
-        if request.adapter == "shell":
+        if adapter_name == "shell":
             from .host_command.enablement import is_enabled
 
             if not is_enabled():
                 return False  # global default-DENY gate OFF => shell denied.
-            params = request.params if isinstance(
-                request.params, dict) else {}
+            params = params_or_none(request) or {}
             if self._judged_actor() == "autonomous" and shell_flag(
                     params.get("shell")):
                 # autonomous raw-shell requires explicit human arming (keep+extend).
                 if self._authorize_fn is None \
-                        or self._authorize_fn(request) is not True:
+                        or not self._policy_allows(request):
                     return False
                 return True
             # any other shell action falls through to the injected policy below.
 
         # ---- Filesystem scope (autonomous fail-closed) ----
-        if request.adapter == "filesystem":
-            adapter = self.adapters.get(request.adapter)
+        if adapter_name == "filesystem":
+            adapter = self.adapters.get(adapter_name)
             if isinstance(adapter, FilesystemAdapter):
                 if adapter.root is None:
                     if self._judged_actor() == "autonomous":
@@ -419,20 +485,22 @@ class WorldInterface:
                         return True
 
         # ---- General policy ----
-        if self._authorize_fn is None:
-            return self._judged_actor() != "autonomous"
-        return self._authorize_fn(request) is True
+        return self._policy_allows(request)
 
     @_observe("world_interface.observe")
     def observe(self, request: WorldRequest) -> Dict[str, Any]:
         """validate -> authorize -> adapter.observe."""
-        if not self.validate(request):
-            return {"status": "invalid",
-                    "error": f"unknown {request.adapter}.{request.action}"}
+        identity = request_identity_or_none(request)
+        if identity is None or not self.validate(request):
+            return {"status": "invalid", "error": "unknown adapter.action"}
+        adapter_name, _action = identity
+        if adapter_name == "shell":
+            # Shell has no observe face; broker is its sole route.
+            return {"status": "invalid", "error": "unknown shell.observe"}
         if not self.authorize(request):
             return {"status": "denied"}
         try:
-            data = self.adapters[request.adapter].observe(request)
+            data = self.adapters[adapter_name].observe(request)
             return {"status": "observed", "data": data}
         except Exception as exc:  # noqa: BLE001 - surface adapter error
             return {"status": "error", "error": str(exc)}
@@ -456,10 +524,13 @@ class WorldInterface:
         armed every action still acquires a valid executor identity (required by the
         central @kernel_action gate); it simply does not add capability authorization.
         """
-        if not self.validate(request):
-            return ActionResult(action_id=request.action, success=False,
-                                error=f"unknown {request.adapter}.{request.action}")
-        if request.adapter == "shell":
+        identity = request_identity_or_none(request)
+        if identity is None or not self.validate(request):
+            return ActionResult(
+                action_id=identity[1] if identity else "invalid",
+                success=False, error="unknown adapter.action")
+        adapter_name, action = identity
+        if adapter_name == "shell":
             return self._execute_via_host_command_broker(request)
         from src.kernels.execution.fence import (
             ExecutorFenceDenied,
@@ -468,13 +539,13 @@ class WorldInterface:
 
         try:
             with executor_session(
-                action=f"world.{request.adapter}.{request.action}",
+                action=f"world.{adapter_name}.{action}",
                 capabilities=(),
                 ttl_sec=30.0,
             ):
                 return self._execute_fenced(request)
         except ExecutorFenceDenied as exc:
-            return ActionResult(action_id=request.action, success=False,
+            return ActionResult(action_id=action, success=False,
                                 error=f"executor fence denied (fail-closed): {exc}")
 
     def _execute_fenced(self, request: WorldRequest) -> ActionResult:
@@ -483,6 +554,11 @@ class WorldInterface:
         # replay). NOTE: this is executor-identity fencing only -- the capability
         # argument is () so the lease's capability check is a no-op. World-action
         # authorization is enforced by authorize() (called below), not by this fence.
+        identity = request_identity_or_none(request)
+        if identity is None:
+            return ActionResult(action_id="invalid", success=False,
+                                error="unknown adapter.action")
+        adapter_name, action = identity
         _fctx = None
         try:
             from src.kernels.execution.fence import (
@@ -495,24 +571,24 @@ class WorldInterface:
             if _fctx is not None:
                 get_executor_fence().enforce(
                     _fctx,
-                    f"world.{request.adapter}.{request.action}",
+                    f"world.{adapter_name}.{action}",
                     (),
-                    correlation_id=request.correlation_id or _fctx.executor_id,
+                    correlation_id=(request.correlation_id if type(request.correlation_id) is str and request.correlation_id else _fctx.executor_id),
                 )
         except ExecutorFenceDenied as exc:
-            return ActionResult(action_id=request.action, success=False,
+            return ActionResult(action_id=action, success=False,
                                 error=f"executor fence denied: {exc}")
         if not self.authorize(request):
-            return ActionResult(action_id=request.action, success=False,
+            return ActionResult(action_id=action, success=False,
                                 error="denied by policy")
         try:
-            adapter = self.adapters[request.adapter]
+            adapter = self.adapters[adapter_name]
             if isinstance(adapter, FilesystemAdapter):
                 adapter._actor = self._judged_actor()
             output = adapter.execute(request)
-            return ActionResult(action_id=request.action, success=True, output=output)
+            return ActionResult(action_id=action, success=True, output=output)
         except Exception as exc:  # noqa: BLE001 - surface adapter error
-            return ActionResult(action_id=request.action, success=False, error=str(exc))
+            return ActionResult(action_id=action, success=False, error=str(exc))
 
     # --------------------------------------------------------------------- #
     # Shell routing through the genuine HostCommandBroker pipeline
@@ -535,16 +611,16 @@ class WorldInterface:
             hcr = self._world_to_host_cmd(request)
         except ValueError as exc:
             return ActionResult(
-                action_id=request.action, success=False, error=str(exc))
+                action_id="run", success=False, error=str(exc))
         decision = broker.submit(hcr)
         captured = getattr(broker, "_shell_captured", {})
         if decision.outcome is DecisionOutcome.ALLOW:
             return ActionResult(
-                action_id=request.action, success=True,
+                action_id="run", success=True,
                 output=captured.get("result"),
             )
         return ActionResult(
-            action_id=request.action, success=False, error=decision.reason
+            action_id="run", success=False, error=decision.reason
         )
 
     def _ensure_shell_broker(self):
@@ -634,6 +710,16 @@ class WorldInterface:
         )
 
     def verify(self, result: ActionResult) -> bool:
-        if self._verify_fn is not None:
-            return self._verify_fn(result)
-        return result.success
+        # Exact verdict only: garbage/tampered success and a
+        # tampered verifier fail closed (interface-check).
+        if result is None:
+            return False
+        fn = self._verify_fn
+        if fn is not None:
+            if not callable(fn):
+                return False
+            try:
+                return verdict_is_true(fn(result))
+            except Exception:  # noqa: BLE001 - verifier crash denies
+                return False
+        return verdict_is_true(getattr(result, "success", None))
