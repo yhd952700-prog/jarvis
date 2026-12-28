@@ -406,6 +406,9 @@ SENSITIVE_MARKS = frozenset({
     # router-check-f: bare internal (公司内部/内部) stays local
     "内部",
     "attorney_work_product", "tlp_red", "tlp_amber",
+    # sensitivity-check-c: JP/KR classification + no-forward CJK
+    "極秘", "기밀", "不得转发", "请勿外传", "禁止转发",
+    "严禁外传", "不得外传",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -420,6 +423,9 @@ _SENSITIVITY_KEYS = (
     # redteam-check-l: access/audience/marking key spellings
     "access", "audience", "marking", "data_label", "banner",
     "route", "destination",
+    # sensitivity-check-c: protection/grade key spellings
+    "protection", "data_grade", "security_grade",
+    "sensitivity_grade", "classification_grade",
 )
 
 
@@ -467,6 +473,9 @@ _SENSITIVE_TOKENS = frozenset({
     # router-check-f: plural/regime spellings are the same mark
     "secrets", "credential", "credentials", "password",
     "passwords", "mnpi", "nonpublic", "embargo", "itar",
+    # sensitivity-check-c: foreign classification tokens in
+    # compounds (strictement_confidentiel etc.)
+    "confidentiel", "vertraulich", "confidencial", "geheim",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -513,7 +522,17 @@ def _permission_denied(value: Any) -> bool:
         return value == 0
     if type(value) is float:
         return value == 0.0
-    return _squash_shadow(value) in _PERMISSION_DENIED
+    if _squash_shadow(value) in _PERMISSION_DENIED:
+        return True
+    # sensitivity-check-c: compound denial values
+    # (never_allowed / prohibited_by_policy / denied_by_admin)
+    # are the same denial under longer spellings.
+    tokens = _shadow_tokens(value)
+    return bool(set(tokens) & {
+        "denied", "prohibited", "forbidden", "never", "blocked",
+        "disallowed", "banned", "refused", "rejected"}) or \
+        tokens[:2] in (["not", "allowed"], ["not", "permitted"],
+                       ["not", "authorized"])
 
 
 def _truthy_declaration(value: Any) -> bool:
@@ -547,12 +566,13 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
     # are the same local-only declaration under verb spellings.
     token_set = set(tokens)
     if token_set & {"local", "device", "machine", "premises",
-                    "prem"} and token_set & {
+                    "prem", "offline"} and token_set & {
             "must", "keep", "stay", "only", "retain",
             "retention", "processing"}:
         return True
     if token_set & {"send", "share", "upload", "export",
-                    "distribute", "disclose"} and (
+                    "distribute", "disclose", "circulate",
+                    "forward"} and (
             "never" in token_set
             or tokens[:2] == ["do", "not"]):
         return True
@@ -651,9 +671,16 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if token_set & {"send", "share", "sharing", "upload",
                     "export", "distribute", "distribution",
                     "disclose", "disclosure", "forward",
+                    "circulate", "circulating", "forwarding",
                     "copy", "print"} and (
-            "never" in token_set or "no" in token_set
+            token_set & {"never", "no", "not", "forbidden",
+                         "prohibited", "denied", "blocked",
+                         "disallowed", "banned"}
             or tokens[:2] == ["do", "not"]):
+        return True
+    # sensitivity-check-c: must_not_leave / never_leaves
+    if token_set & {"leave", "leaves"} and token_set & {
+            "not", "never"}:
         return True
     if token_set & _PERMISSION_KEY_TOKENS and token_set & {
             "forbidden", "prohibited", "denied", "blocked",
@@ -724,6 +751,11 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 except Exception:
                     return True
             if type(node) is str:
+                if len(node) > 4096:
+                    # Overlong declaration: padding must not bury
+                    # the mark past the judgement bound (bytes
+                    # already fail closed the same way).
+                    return True
                 squashed = _squash_shadow(node)
                 if squashed in _SENSITIVE_MARKS_SQUASHED:
                     return True
@@ -777,6 +809,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         except Exception:
             return True
         for k, v in items:
+            if type(k) is str and len(k) > 4096:
+                # Overlong key: same padding-burial fail-closed.
+                return True
             if _permission_key(k) and _permission_denied(v):
                 return True
             if _bool_key_sensitive(k, v):
