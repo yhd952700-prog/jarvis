@@ -170,6 +170,14 @@ def _require_space(space_id: str) -> str:
     return cleaned
 
 
+# library-check: stock rows whose identity columns carry
+# padding presented stripped in list yet were unreachable by
+# get/delete/add/list_tracks (identity split). Match the
+# canonical stripped text, text-typed rows only, everywhere.
+def _id_match(column: str) -> str:
+    return f"typeof({column}) = 'text' AND TRIM({column}) = ?"
+
+
 class PlaylistStore:
     """一个 SQLite 文件存全部 Space 的歌单，靠 space_id 列隔离。"""
 
@@ -250,19 +258,36 @@ class PlaylistStore:
                                 "sqlite_autoindex_"):
                     raise ValueError(
                         "playlist store schema refused")
+            # library-check: column names alone stood while a
+            # tampered INTEGER space_id / TEXT position affinity
+            # converted judged values on insert, so create/add
+            # reported success yet rows stayed invisible. Column
+            # order (positional INSERT), type, NOT NULL, default
+            # and PK must match the emitted schema exactly.
             expected = {
-                "music_playlists": {
-                    "id", "space_id", "name", "created_at"},
-                "music_tracks": {
-                    "id", "playlist_id", "space_id", "title",
-                    "artist", "album", "duration_seconds",
-                    "source_path", "license_note", "position"},
+                "music_playlists": [
+                    ("id", "TEXT", 0, None, 1),
+                    ("space_id", "TEXT", 1, None, 0),
+                    ("name", "TEXT", 1, None, 0),
+                    ("created_at", "TEXT", 1, None, 0)],
+                "music_tracks": [
+                    ("id", "TEXT", 0, None, 1),
+                    ("playlist_id", "TEXT", 1, None, 0),
+                    ("space_id", "TEXT", 1, None, 0),
+                    ("title", "TEXT", 1, None, 0),
+                    ("artist", "TEXT", 1, "''", 0),
+                    ("album", "TEXT", 1, "''", 0),
+                    ("duration_seconds", "REAL", 0, None, 0),
+                    ("source_path", "TEXT", 1, "''", 0),
+                    ("license_note", "TEXT", 1, "''", 0),
+                    ("position", "INTEGER", 1, "0", 0)],
             }
             for table, columns in expected.items():
-                actual = {row[1] for row in conn.execute(
-                    f"PRAGMA table_info({table})")}
-                # track-check: an extra column made the
-                # positional INSERT leak raw sqlite errors.
+                actual = [
+                    (row[1], (row[2] or "").upper(), row[3],
+                     row[4], row[5])
+                    for row in conn.execute(
+                        f"PRAGMA table_info({table})")]
                 if columns != actual:
                     raise ValueError(
                         "playlist store schema refused")
@@ -298,7 +323,7 @@ class PlaylistStore:
                 conn.execute("BEGIN IMMEDIATE")
                 count = conn.execute(
                     "SELECT count(*) FROM music_playlists "
-                    "WHERE space_id = ?", (space_id,)).fetchone()[0]
+                    f"WHERE {_id_match('space_id')}", (space_id,)).fetchone()[0]
                 if type(count) is not int or \
                         count >= MAX_PLAYLISTS_PER_SPACE:
                     raise ValueError("playlist limit refused")
@@ -316,7 +341,7 @@ class PlaylistStore:
         try:
             with self._connect() as conn:
                 rows = conn.execute(
-                    "SELECT * FROM music_playlists WHERE space_id = ? "
+                    f"SELECT * FROM music_playlists WHERE {_id_match('space_id')} "
                     "ORDER BY created_at, id LIMIT ?",
                     (space_id, MAX_PLAYLISTS_PER_SPACE),
                 ).fetchall()
@@ -337,7 +362,7 @@ class PlaylistStore:
             with self._connect() as conn:
                 row = conn.execute(
                     "SELECT * FROM music_playlists "
-                    "WHERE id = ? AND space_id = ?",
+                    f"WHERE {_id_match('id')} AND {_id_match('space_id')}",
                     (playlist_id, space_id),
                 ).fetchone()
         except sqlite3.Error as exc:
@@ -355,7 +380,8 @@ class PlaylistStore:
     def _delete_playlist(self, space_id, playlist_id):
         with self._connect() as conn:
             cur = conn.execute(
-                "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
+                f"DELETE FROM music_playlists WHERE {_id_match('id')} "
+                f"AND {_id_match('space_id')}",
                 (playlist_id, space_id),
             )
             verdict = _judge(space_id, "delete", {
@@ -372,8 +398,8 @@ class PlaylistStore:
                 raise ValueError("playlist delete verdict refused")
             if deleted:
                 conn.execute(
-                    "DELETE FROM music_tracks WHERE playlist_id = ? "
-                    "AND space_id = ?", (playlist_id, space_id),
+                    f"DELETE FROM music_tracks WHERE {_id_match('playlist_id')} "
+                    f"AND {_id_match('space_id')}", (playlist_id, space_id),
                 )
             return deleted
 
@@ -400,7 +426,7 @@ class PlaylistStore:
                 with self._connect() as conn:
                     exists = conn.execute(
                         "SELECT 1 FROM music_playlists "
-                        "WHERE id = ? AND space_id = ?",
+                        f"WHERE {_id_match('id')} AND {_id_match('space_id')}",
                         (playlist_id, cleaned),
                     ).fetchone() is not None
                     if exists:
@@ -409,7 +435,7 @@ class PlaylistStore:
                         # Space's position.
                         max_position = conn.execute(
                             "SELECT MAX(position) FROM music_tracks "
-                            "WHERE playlist_id = ? AND space_id = ? "
+                            f"WHERE {_id_match('playlist_id')} AND {_id_match('space_id')} "
                             "AND typeof(position) = 'integer' "
                             "AND position BETWEEN 0 AND ? ",
                             (playlist_id, cleaned,
@@ -455,11 +481,11 @@ class PlaylistStore:
                 conn.execute("BEGIN IMMEDIATE")
                 still = conn.execute(
                     "SELECT 1 FROM music_playlists "
-                    "WHERE id = ? AND space_id = ?",
+                    f"WHERE {_id_match('id')} AND {_id_match('space_id')}",
                     (playlist_id, space_id)).fetchone()
                 current_max = conn.execute(
                     "SELECT MAX(position) FROM music_tracks "
-                    "WHERE playlist_id = ? AND space_id = ? "
+                    f"WHERE {_id_match('playlist_id')} AND {_id_match('space_id')} "
                     "AND typeof(position) = 'integer' "
                     "AND position BETWEEN 0 AND ?",
                     (playlist_id, space_id,
@@ -470,7 +496,7 @@ class PlaylistStore:
                 # succeeded yet stayed invisible; refuse.
                 count = conn.execute(
                     "SELECT count(*) FROM music_tracks "
-                    "WHERE playlist_id = ? AND space_id = ?",
+                    f"WHERE {_id_match('playlist_id')} AND {_id_match('space_id')}",
                     (playlist_id, space_id)).fetchone()[0]
                 if type(count) is not int or \
                         count >= MAX_TRACKS_PER_PLAYLIST:
@@ -498,8 +524,8 @@ class PlaylistStore:
                 rows = conn.execute(
                     "SELECT id, playlist_id, space_id, title, artist, "
                     "album, duration_seconds, source_path, license_note "
-                    "FROM music_tracks WHERE playlist_id = ? "
-                    "AND space_id = ? "
+                    f"FROM music_tracks WHERE {_id_match('playlist_id')} "
+                    f"AND {_id_match('space_id')} "
                     "AND typeof(position) = 'integer' "
                     "AND position BETWEEN 0 AND ? "
                     "ORDER BY position, id LIMIT ?",

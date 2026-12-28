@@ -91,7 +91,10 @@ def audio_text_or_raise(
 def audio_id_or_raise(value: Any, field: str) -> str:
     """Non-empty bounded identity text (direct construction)."""
     text = audio_text_or_raise(value, field, MAX_AUDIO_ID_CHARS)
-    if not text.strip():
+    if not text.strip() or any(
+            c.isspace() for c in text.strip()):
+        # library-check: an id carrying inner newline/tab/space
+        # split identity from every token-shaped consumer.
         raise ValueError(f"{field} must be text")
     # playlist-check: padded ids split identity from the
     # stripped Space gate; identities store stripped.
@@ -118,6 +121,7 @@ def audio_id_read_clean(value: Any) -> str | None:
     """存量身份读面清洗：垃圾身份读 None（调用方跳过该行）。"""
     if type(value) is not str or not value.strip() \
             or len(value) > MAX_AUDIO_ID_CHARS \
+            or any(c.isspace() for c in value.strip()) \
             or _bad_text(value):
         return None
     # track-check: padded stock identity presented unstripped

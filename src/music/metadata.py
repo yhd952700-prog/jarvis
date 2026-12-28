@@ -39,7 +39,7 @@ from src.common.audio_value import (
 )
 
 
-@dataclass
+@dataclass(frozen=True)
 class AudioMetadata:
     format: str
     title: str = ""
@@ -52,19 +52,29 @@ class AudioMetadata:
     def __post_init__(self) -> None:
         # Direct-construction garbage judged by audio_value
         # (audio-check 2026-12-26); parsed values already fit.
-        self.format = audio_text_or_raise(
-            self.format, "format", MAX_AUDIO_ID_CHARS)
-        if not self.format.strip():
+        # Frozen + canonical text (library-check): a judged
+        # metadata row mutated afterwards rode secret text /
+        # garbage channels into presentation unchecked, and
+        # format/title kept padding unlike Playlist/Track.
+        fmt = audio_text_or_raise(
+            self.format, "format", MAX_AUDIO_ID_CHARS).strip()
+        if not fmt:
             raise ValueError("format must be text")
-        self.title = audio_text_or_raise(self.title, "title")
-        self.artist = audio_text_or_raise(self.artist, "artist")
-        self.album = audio_text_or_raise(self.album, "album")
-        self.duration_seconds = audio_duration_or_none(
-            self.duration_seconds, max_seconds=None)
-        self.channels = audio_positive_int_or_none(
-            self.channels, "channels", 1024)
-        self.sample_rate = audio_positive_int_or_none(
-            self.sample_rate, "sample_rate", 768_000)
+        object.__setattr__(self, "format", fmt)
+        for field_name in ("title", "artist", "album"):
+            object.__setattr__(
+                self, field_name, audio_text_or_raise(
+                    getattr(self, field_name),
+                    field_name).strip())
+        object.__setattr__(
+            self, "duration_seconds", audio_duration_or_none(
+                self.duration_seconds, max_seconds=None))
+        object.__setattr__(
+            self, "channels", audio_positive_int_or_none(
+                self.channels, "channels", 1024))
+        object.__setattr__(
+            self, "sample_rate", audio_positive_int_or_none(
+                self.sample_rate, "sample_rate", 768_000))
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
