@@ -38,9 +38,10 @@ from src.common.iso_time import parse_iso_datetime
 from src.common.google_value import (
     gw_calendar_id_or_raise, gw_event_out, gw_id_or_raise, gw_keywords,
     gw_max_results_or_raise, gw_message_out, gw_message_rows,
-    gw_query_or_raise, gw_text_or_raise, gw_text_value, gw_time_or_raise,
+    gw_query_or_raise, gw_text_or_raise, gw_time_or_raise,
     gw_token_value)
 from src.common.http_client import httpx_client
+from src.common.mail_value import mail_exact_text, mail_id_text, mail_send_out
 
 GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1"
 CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
@@ -275,8 +276,8 @@ class GmailClient:
         addr = validate_send_fields(to, subject, body)
         msg = EmailMessage()
         msg["To"] = addr
-        msg["Subject"] = str(subject or "")
-        msg.set_content(str(body or ""))
+        msg["Subject"] = mail_exact_text(subject, 998)
+        msg.set_content(mail_exact_text(body, 200000, multiline=True))
         encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
         with _client(self._transport) as client:
             resp = client.post(
@@ -285,9 +286,11 @@ class GmailClient:
                 json={"raw": encoded},
             )
         resp.raise_for_status()
-        data = resp.json()
-        return {"id": str(data.get("id") or "")
-                if isinstance(data, dict) else "", "sent": True}
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        return mail_send_out(data)
 
 
 # ---------------------------------------------------------------- 邮件规则
@@ -323,35 +326,35 @@ def apply_mail_rules(
     以外的隐私）；不回信、不建任务、不动原邮件（不标已读、不归档——
     批量自动操作不在本轮做，见 docs/connections-routes.md）。
     """
-    if not isinstance(message, dict):
+    if type(message) is not dict:
         return None
-    subject = gw_text_value(message.get("subject"), 1000)
-    sender = gw_text_value(message.get("from"), 1000)
-    sender_name = parseaddr(sender)[0] or sender
-    rule_list = rules if isinstance(rules, list) else \
+    subject = mail_exact_text(dict.get(message, "subject"), 1000)
+    sender = mail_exact_text(dict.get(message, "from"), 1000)
+    sender_name = mail_exact_text(parseaddr(sender)[0], 500) or sender
+    rule_list = rules[:200] if type(rules) in (list, tuple) else \
         (DEFAULT_MAIL_RULES if rules is None else [])
     for rule in rule_list:
-        if not isinstance(rule, dict):
+        if type(rule) is not dict:
             continue
         hit_subject = any(
             kw in subject
-            for kw in gw_keywords(rule.get("match_subject_contains")))
+            for kw in gw_keywords(dict.get(rule, "match_subject_contains"))[:100])
         hit_from = any(
             kw in sender
-            for kw in gw_keywords(rule.get("match_from_contains")))
+            for kw in gw_keywords(dict.get(rule, "match_from_contains"))[:100])
         if hit_subject or hit_from:
             title = subject.strip() or "（无主题邮件）"
-            rule_label = gw_text_value(rule.get("name"), 200) or \
-                gw_text_value(rule.get("id"), 200)
+            rule_id = mail_id_text(dict.get(rule, "id"))
+            rule_label = mail_exact_text(dict.get(rule, "name"), 200) or rule_id
             return {
                 "title": title,
                 "detail": (
                     f"来自 {sender_name} 的邮件（规则：{rule_label}）。"
-                    f"摘要：{gw_text_value(message.get('snippet'), 200)}"
+                    f"摘要：{mail_exact_text(dict.get(message, 'snippet'), 200, multiline=True)}"
                 ),
-                "external_ref": f"gmail:{gw_text_value(message.get('id'), 320)}",
+                "external_ref": f"gmail:{mail_id_text(dict.get(message, 'id'), 320)}",
                 "from_label": sender_name,
-                "rule_id": gw_text_value(rule.get("id"), 200),
+                "rule_id": rule_id,
             }
     return None
 

@@ -46,6 +46,8 @@ from typing import Any, Callable, Dict, List, Optional
 from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
+from src.common.mail_value import (mail_connected_value, mail_exact_text,
+    mail_id_text, mail_plan_id, mail_strict_json)
 from src.common.rule_value import rule_text_or_none, stored_text_or_empty
 
 logger = logging.getLogger(__name__)
@@ -128,7 +130,8 @@ def mailbox_status() -> Dict[str, Any]:
         from src.integrations.google_workspace import google_status
 
         google = google_status()
-        connected = bool(google.get("configured"))
+        connected = mail_connected_value(
+            dict.get(google, "configured") if type(google) is dict else None)
     except Exception:  # noqa: BLE001 - 接入层导入失败按未接通报，不许假装接通
         google, connected = {}, False
     probes = _EmailRuleProbes()
@@ -146,7 +149,8 @@ def mailbox_status() -> Dict[str, Any]:
         if ref is None and ref2 is not None:
             params["ref"] = ref2
         if ref is None and ref2 is None:
-            status_value = google.get("status")
+            status_value = mail_exact_text(
+                dict.get(google, "status"), 200) or None
     verdict = _judge("mailbox", params)
     probes.raise_replay(verdict)
     if verdict["variant"] == "not_connected":
@@ -286,7 +290,9 @@ def load_rules(path: Optional[Path] = None) -> List[EmailRule]:
     """读规则文件：没有/损坏都当作“没有规则”，不抛错、不编规则。"""
     target = Path(path) if path else _rules_path()
     try:
-        payload = json.loads(read_text_with_retry(target))
+        ok, payload = mail_strict_json(read_text_with_retry(target))
+        if not ok:
+            raise ValueError("strict json refused")
     except (FileNotFoundError, OSError, ValueError):
         verdict = _judge("load_rules", {"shape": 0})
         return [EmailRule.from_dict(payload[index])  # type: ignore[index]
@@ -295,9 +301,10 @@ def load_rules(path: Optional[Path] = None) -> List[EmailRule]:
         verdict = _judge("load_rules", {"shape": 1})
         return [EmailRule.from_dict(payload[index])  # type: ignore[index]
                 for index in verdict["include"]]
+    payload = payload[:1000]
     verdict = _judge("load_rules", {
         "shape": 2,
-        "is_dict": [isinstance(item, dict) for item in payload],
+        "is_dict": [type(item) is dict for item in payload],
     })
     return [EmailRule.from_dict(payload[index])
             for index in verdict["include"]]
@@ -319,20 +326,30 @@ def _validate_rule(rule: EmailRule) -> None:
 
 def save_rules(rules: List[EmailRule], path: Optional[Path] = None) -> Path:
     """写规则文件（原子写）。返回实际落盘路径。"""
-    if len(rules) > 200:
-        raise ValueError("邮件规则过多（上限 200）")
+    if type(rules) not in (list, tuple) or len(rules) > 200:
+        raise ValueError("邮件规则须为列表（上限 200）")
     seen_ids = set()
+    rows = []
     for rule in rules:
+        if type(rule) is not EmailRule:
+            raise ValueError("邮件规则形状不合法")
         _validate_rule(rule)
         if rule.id:
             if rule.id in seen_ids:
-                raise ValueError(f"邮件规则 id 重复：{rule.id}")
+                raise ValueError("邮件规则 id 重复")
             seen_ids.add(rule.id)
+        rows.append({
+            "id": rule.id, "name": rule.name,
+            "sender_contains": rule.sender_contains,
+            "subject_contains": rule.subject_contains,
+            "subject_regex": rule.subject_regex,
+            "body_contains": rule.body_contains,
+            "action": rule.action, "enabled": rule.enabled})
     target = Path(path) if path else _rules_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         target,
-        json.dumps([r.to_dict() for r in rules], ensure_ascii=False, indent=2),
+        json.dumps(rows, ensure_ascii=False, indent=2),
     )
     return target
 
@@ -369,7 +386,7 @@ def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
     verdict = _judge("add_action", params)
     probes.raise_replay(verdict)
     if verdict["action"] == "raise_action":
-        raise ValueError(f"不认识的邮件动作：{rule.action!r}")
+        raise ValueError("不认识的邮件动作")
     regex_present, ref = probes.run(
         lambda: bool(rule.subject_regex), False)
     params = {"present": regex_present}
@@ -381,36 +398,40 @@ def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
         re.compile(rule.subject_regex)  # 正则写错了现在就报错，别等邮件来了
     _validate_rule(rule)
     if rule.id and any(r.id == rule.id for r in rules):
-        raise ValueError(f"邮件规则 id 重复：{rule.id}")
+        raise ValueError("邮件规则 id 重复")
     rules.append(rule)
     save_rules(rules, path)
     return rule
 
 
 def _body_contained(email: EmailMessage, rule: EmailRule) -> bool:
-    haystack = f"{email.snippet or ''}\n{email.body or ''}".lower()
-    return rule.body_contains.lower() in haystack
+    haystack = (mail_exact_text(email.snippet, 5000, multiline=True)
+                + "\n" + mail_exact_text(email.body, 20000, multiline=True))
+    needle = mail_exact_text(rule.body_contains, 500)
+    return bool(needle) and needle.lower() in haystack.lower()
 
 
 def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
     """一条规则是否命中：所有写了的条件都要满足（AND），没写条件不算命中。"""
+    if type(email) is not EmailMessage or type(rule) is not EmailRule:
+        return False
     probes = _EmailRuleProbes()
-    enabled, ref = probes.run(lambda: bool(rule.enabled), False)
+    enabled, ref = probes.run(lambda: rule.enabled is True, False)
     conditions: list[dict[str, Any]] = []
     if ref is None and enabled:
         checks = (
-            lambda: rule.sender_contains.lower()
-            in (email.sender or "").lower(),
-            lambda: rule.subject_contains.lower()
-            in (email.subject or "").lower(),
+            lambda: mail_exact_text(rule.sender_contains, 500).lower()
+            in mail_exact_text(email.sender, 500).lower(),
+            lambda: mail_exact_text(rule.subject_contains, 500).lower()
+            in mail_exact_text(email.subject, 2000).lower(),
             None,  # subject regex, special error shape below
             lambda: _body_contained(email, rule),
         )
         present_probes = (
-            lambda: bool(rule.sender_contains),
-            lambda: bool(rule.subject_contains),
-            lambda: bool(rule.subject_regex),
-            lambda: bool(rule.body_contains),
+            lambda: bool(mail_exact_text(rule.sender_contains, 500)),
+            lambda: bool(mail_exact_text(rule.subject_contains, 500)),
+            lambda: bool(mail_exact_text(rule.subject_regex, 500)),
+            lambda: bool(mail_exact_text(rule.body_contains, 500)),
         )
         for index in range(4):
             present, ref = probes.run(present_probes[index], False)
@@ -426,7 +447,8 @@ def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
                 def _regex() -> bool:
                     try:
                         return bool(re.search(
-                            rule.subject_regex[:500], (email.subject or "")[:2000]))
+                            mail_exact_text(rule.subject_regex, 500),
+                            mail_exact_text(email.subject, 2000)))
                     except re.error:
                         return False
 
@@ -451,7 +473,7 @@ def _plan_steps(email: EmailMessage, step_variant: str) -> List[Dict[str, Any]]:
     steps = [
         {
             "title": "读这封邮件",
-            "what": f"读发件人 {str(email.sender)[:200]} 的邮件「{str(email.subject)[:500]}」，确认要办什么。",
+            "what": f"读发件人 {mail_exact_text(email.sender, 200)} 的邮件「{mail_exact_text(email.subject, 500)}」，确认要办什么。",
             "assignee": "organizer",
             "risk": "low",
         },
@@ -491,8 +513,12 @@ def process_incoming_email(
     摘要需要模型：调用方把真模型包成 ``summarizer`` 传进来；没传就
     老实记 ``unavailable_no_model``，绝不编一段摘要充数。
     """
+    owner = mail_id_text(owner_account_id)
+    if not owner:
+        raise ValueError("邮件处理 owner 不合法")
     matched: Optional[EmailRule] = None
-    for rule in rules:
+    rule_list = rules[:200] if type(rules) in (list, tuple) else []
+    for rule in rule_list:
         if match_rule(email, rule):
             matched = rule
             break
@@ -514,11 +540,15 @@ def process_incoming_email(
     summary_state = 0
     if ref is None and needs_summary and summarizer is not None:
         try:
-            summary = (summarizer(email) or "").strip() or None
+            raw_summary = summarizer(email)
+            summary = mail_exact_text(
+                raw_summary, 10000, multiline=True).strip() or None
             summary_state = 1 if summary else 2
+            if raw_summary and summary is None:
+                summary_state = 3
         except Exception as exc:  # noqa: BLE001 - 摘要失败不能丢了任务
             summary_state = 3
-            logger.warning("email summary failed: %s", exc)
+            logger.warning("email summary failed: %s", type(exc).__name__)
     params: dict[str, Any] = {
         "needs_summary": bool(needs_summary),
         "summary_state": summary_state,
@@ -528,9 +558,12 @@ def process_incoming_email(
     verdict = _judge("process_summary", params)
     probes.raise_replay(verdict)
     summary_status = verdict["summary_status"]
+    sender_text = mail_exact_text(email.sender, 200)
+    subject_text = mail_exact_text(email.subject, 500)
+    rule_id = mail_id_text(matched.id)
     goal = (
-        f"处理新邮件：发件人 {str(email.sender)[:200]}，主题「{str(email.subject)[:500]}」。"
-        + (f"摘要：{str(summary)[:2000]}" if verdict["goal_suffix"] == "summary" else "")
+        f"处理新邮件：发件人 {sender_text}，主题「{subject_text}」。"
+        + (f"摘要：{mail_exact_text(summary, 2000, multiline=True)}" if verdict["goal_suffix"] == "summary" else "")
         + (
             "（摘要待生成：未配置模型，不要凭空编。）"
             if verdict["goal_suffix"] == "pending"
@@ -538,17 +571,18 @@ def process_incoming_email(
         )
     )
     plan = plan_store.create_plan(
-        title=f"处理邮件：{email.subject[:80] or '(无主题)'}",
+        title=f"处理邮件：{mail_exact_text(email.subject, 80) or '(无主题)'}",
         goal=goal,
-        created_by="email_rule:" + (matched.id or "manual"),
-        owner_account_id=owner_account_id,
+        created_by="email_rule:" + (rule_id or "manual"),
+        owner_account_id=owner,
         steps=_plan_steps(email, verdict["step_variant"]),
     )
-    _audit_email(email, matched, plan.get("plan_id", ""), summary_status)
+    plan_id = mail_plan_id(plan)
+    _audit_email(email, matched, plan_id or "", summary_status)
     return {
         "matched": True,
-        "plan_id": plan.get("plan_id"),
-        "rule_id": matched.id,
+        "plan_id": plan_id,
+        "rule_id": rule_id or None,
         "summary_status": summary_status,
         "summary": summary,
         "note": "已按规则建草稿计划，等你批了再执行。",
@@ -568,16 +602,17 @@ def _audit_email(
             "success",
             {
                 "action": "email.rule_matched",
-                "rule_id": rule.id,
-                "plan_id": plan_id,
-                "summary_status": summary_status,
-                "sender": email.sender,
-                "subject": email.subject,
+                "rule_id": mail_id_text(rule.id),
+                "plan_id": mail_id_text(plan_id),
+                "summary_status": mail_exact_text(summary_status, 64),
+                "sender": mail_exact_text(email.sender, 500),
+                "subject": mail_exact_text(email.subject, 998),
             },
-            correlation_id=plan_id or email.message_id,
+            correlation_id=mail_id_text(plan_id)
+            or mail_id_text(email.message_id),
         )
     except Exception:  # noqa: BLE001 - 审计写不进去不能丢了任务
-        logger.warning("email rule audit failed: %s", rule.id)
+        logger.warning("email rule audit failed")
 
 
 # ---------------------------------------------------------------------------
@@ -603,7 +638,9 @@ def _seen_path() -> Path:
 def _load_seen_ids() -> List[str]:
     try:
         raw = read_text_with_retry(_seen_path())
-        loaded = json.loads(raw) if raw else []
+        ok, loaded = mail_strict_json(raw) if raw else (True, [])
+        if not ok:
+            raise ValueError("strict json refused")
     except (OSError, ValueError):
         verdict = _judge("seen_load", {"shape": 0})
         return [str(item) for item in []][: verdict["count"]]
@@ -612,7 +649,8 @@ def _load_seen_ids() -> List[str]:
         return [str(item) for item in []][: verdict["count"]]
     verdict = _judge(
         "seen_load", {"shape": 2, "count": len(loaded)})
-    return [item for item in loaded[: verdict["count"]] if isinstance(item, str) and 0 < len(item) <= 200]
+    return [mail_id_text(item) for item in loaded[: verdict["count"]]
+            if mail_id_text(item)]
 
 
 def _save_seen_ids(ids: List[str]) -> None:

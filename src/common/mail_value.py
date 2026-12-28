@@ -568,3 +568,44 @@ def mail_gmail_fields(message: Any, space_id: Any = None,
         "source_account": sender,
         **stamp,
     }
+
+# ---- mail-check-c 20261227: rules process/store + gmail send/apply ----
+
+def mail_exact_text(value: Any, cap: int, *, multiline: bool = False) -> str:
+    """Exact str only, bounded; garbage/subclass hooks read empty."""
+    return _exact_text(value, cap, multiline=multiline)
+
+
+def mail_id_text(value: Any, cap: int = 200) -> str:
+    """Exact bounded single-token id or empty."""
+    text = _exact_text(value, cap).strip()
+    if not text or any(ch.isspace() for ch in text):
+        return ""
+    return text
+
+
+def mail_strict_json(text: Any, max_chars: int = 1_000_000):
+    """(ok, value): bounded strict JSON (duplicate keys/NaN refuse),
+    delegating to atomic_value, the strict-JSON authority."""
+    if type(text) is not str or len(text) > max_chars:
+        return (False, None)
+    from src.common.atomic_value import strict_json_loads
+    return strict_json_loads(text)
+
+
+def mail_connected_value(value: Any) -> bool:
+    """Only exact True reads connected; "false"/1 never fake it."""
+    return value is True
+
+
+def mail_send_out(data: Any) -> dict:
+    """Gmail send response: exact id or empty, sent stays honest."""
+    raw = dict.get(data, "id") if type(data) is dict else None
+    return {"id": mail_id_text(raw, 320), "sent": True}
+
+
+def mail_plan_id(value: Any) -> Optional[str]:
+    """Plan-store result id: exact dict + exact id, else None."""
+    if type(value) is not dict:
+        return None
+    return mail_id_text(dict.get(value, "plan_id")) or None
