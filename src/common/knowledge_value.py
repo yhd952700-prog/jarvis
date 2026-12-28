@@ -21,6 +21,16 @@ legitimate ZWNJ/ZWJ rejected, zero tag caps fabricated tags,
 unjudged roster defaults, shallow store copies aliasing the
 registry with secret values riding, unbounded/garbage version
 meta fields, garbage max-chars defaults. Fixed here only.
+
+knowledge-check-j: fullwidth/human:/namespace/ADS/encoded/
+Windows/traversal spellings were second scope identities beside
+the bare principal (a shadow owner never matched, a shadow
+Space addressed a second namespace), fullwidth/homoglyph
+sensitive metadata keys and shadow duplicate keys rode,
+split-secret text rode labels/metadata/hits, -0.0 rode scores
+and metadata. Identity delegates to the grant authority,
+Space to the space authority, sensitive/duplicate key
+judgement to the principal shadow fold; no local copies.
 """
 from __future__ import annotations
 
@@ -59,6 +69,8 @@ __all__ = [
     "judged_max_chars",
     "judged_visibility_or_private",
     "clean_version_meta",
+    "judged_knowledge_space_id",
+    "knowledge_space_text_or_raise",
 ]
 _SENSITIVE = {
     "token", "approvalid", "password", "passwd", "secret",
@@ -71,9 +83,19 @@ _TEXT_RAW_CAP = 210000
 
 
 def _secret(text: str) -> bool:
+    from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # Split-secret spellings (``s.k-<token>``) are the secret
+    # itself (knowledge-check-j; grant/memory shape). Long
+    # text is window-scanned so a split secret past the first
+    # window never rides a label/metadata/hit face.
+    if len(text) <= 20000:
+        return _split_secret(text)
+    return any(_split_secret(text[i:i + 20000])
+               for i in range(0, len(text), 10000))
 
 
 def _unsafe(text: str, *, multiline: bool = False) -> bool:
@@ -123,6 +145,13 @@ def _clean_label_text(value: Any, cap: int) -> Optional[str]:
     text = text.strip()
     if not text or len(text) > cap or _unsafe(text) or _secret(text):
         return None
+    # Private-use/unassigned/enclosing/noncharacter glyphs are
+    # invisible shadow padding on a label/identity.
+    if any(unicodedata.category(ch) in ("Co", "Cn", "Me")
+           or "\u20d0" <= ch <= "\u20f0"
+           or 0xFDD0 <= ord(ch) <= 0xFDEF
+           or (ord(ch) & 0xFFFE) == 0xFFFE for ch in text):
+        return None
     return text
 
 
@@ -130,10 +159,53 @@ def judged_scope_flag(value: Any) -> bool:
     return value is True
 
 
+def _identity_canonical(value: Any, cap: int = 256) -> Optional[str]:
+    """One identity: grant authority folds fullwidth/human:
+    spellings and refuses namespace/ADS/encoded/Windows/
+    traversal/reserved second identities (knowledge-check-j).
+    Edge/double dots and the ``*`` wildcard are not knowledge
+    identities either. Case is preserved (accounts are
+    case-sensitive); cafe/llama3:8b/emails keep."""
+    if type(value) is not str or len(value) > 4096:
+        return None
+    from src.common.grant_value import grant_id_or_none
+
+    canonical = grant_id_or_none(value)
+    if canonical is None or len(canonical) > cap \
+            or canonical == "*" or canonical.startswith(".") \
+            or canonical.endswith(".") or ".." in canonical:
+        return None
+    return canonical
+
+
 def judged_scope_text(value: Any) -> Optional[str]:
+    """Principal/owner identity, canonical or None."""
     if value is None:
         return None
-    return _clean_label_text(value, 4096)
+    return _identity_canonical(value)
+
+
+def judged_knowledge_space_id(value: Any) -> Optional[str]:
+    """Space identity: space authority folds fullwidth and
+    refuses namespace/ADS/encoded/Windows/reserved spellings;
+    ``global_legacy`` is the empty scope, never a Space id."""
+    if value is None:
+        return None
+    from src.common.space_value import space_id_or_none
+
+    return space_id_or_none(value)
+
+
+def knowledge_space_text_or_raise(value: Any, what: str) -> str:
+    if value is None:
+        return ""
+    if type(value) is str and len(value) <= _RAW_SLACK \
+            and not value.strip():
+        return ""
+    judged = judged_knowledge_space_id(value)
+    if judged is None:
+        raise ValueError(f"invalid knowledge {_field_name(what)}")
+    return judged
 
 
 def scope_text_or_raise(value: Any, what: str) -> str:
@@ -209,9 +281,18 @@ def judged_page(value: Any) -> Optional[int]:
     return value
 
 
+def _key_canonical(key: str) -> str:
+    """Shadow-fold judgement spelling of a metadata key:
+    fullwidth/homoglyph/case/separator spellings are one key
+    (knowledge-check-j; principal shadow-fold authority)."""
+    from src.common.principal_names import shadow_fold_text
+
+    folded = shadow_fold_text(key.strip())
+    return "".join(ch for ch in folded if ch.isalnum())
+
+
 def _sensitive_key(key: str) -> bool:
-    normalized = "".join(ch for ch in key.lower() if ch.isalnum())
-    return normalized in _SENSITIVE
+    return _key_canonical(key) in _SENSITIVE
 
 
 def _clean(value: Any, depth: int, budget: list) -> Any:
@@ -220,17 +301,21 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
     budget[0] -= 1
     if type(value) is dict:
         out = {}
+        seen_keys = set()
         for k, v in list(value.items())[:1000]:
             if budget[0] <= 0:
                 break
             if type(k) is not str or len(k) > 256 or not k.strip() \
                     or _unsafe(k) or _secret(k) or _sensitive_key(k):
                 continue
-            # "a" and " a " are one key; the later row never
-            # silently overwrites the earlier judgement.
+            # "a"/" a "/"GPU"/"gpu"/fullwidth are one key; the
+            # later shadow row never silently overwrites or
+            # duplicates the earlier judgement (first wins).
             key = k.strip()
-            if key in out:
+            canonical = _key_canonical(key)
+            if not canonical or canonical in seen_keys:
                 continue
+            seen_keys.add(canonical)
             out[key] = _clean(v, depth + 1, budget)
         return out
     if type(value) in (list, tuple):
@@ -246,7 +331,8 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
     if type(value) is int:
         return value if abs(value) <= 10 ** 15 else None
     if type(value) is float:
-        return value if math.isfinite(value) \
+        # -0.0 is a second spelling of zero; canonical +0.0.
+        return value + 0.0 if math.isfinite(value) \
             and abs(value) <= 10 ** 15 else None
     return None
 
@@ -282,11 +368,15 @@ def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
         return []
     from src.common.tag_value import tag_or_none
     out = []
+    seen_tags = set()
     for item in value[:1000]:
         text = tag_or_none(item, 4096)
         if text:
             tag = text[:judged_chars]
-            if tag and tag not in out:
+            # GPU/gpu/fullwidth are one tag (first spelling wins).
+            canonical = unicodedata.normalize("NFKC", tag).casefold()
+            if tag and canonical not in seen_tags:
+                seen_tags.add(canonical)
                 out.append(tag)
         if len(out) >= judged_cap:
             break
@@ -310,11 +400,11 @@ def judged_db_flag(value: Any) -> bool:
 
 
 def judged_identity_or_empty(value: Any, cap: int = 256) -> str:
-    """Identity/space only as exact bounded non-secret text."""
+    """Identity only as the canonical grant identity."""
     judged_cap = _judged_cap(cap, 256, 4096)
     if not judged_cap:
         return ""
-    return _clean_label_text(value, judged_cap) or ""
+    return _identity_canonical(value, judged_cap) or ""
 
 
 def judged_score_or_none(value: Any) -> Optional[float]:
@@ -324,7 +414,7 @@ def judged_score_or_none(value: Any) -> Optional[float]:
     if type(value) is not float or not math.isfinite(value) \
             or abs(value) > 10 ** 15:
         return None
-    return value
+    return value + 0.0
 
 
 def judged_count_or_zero(value: Any, cap: int = 1000000) -> int:
@@ -466,12 +556,12 @@ def judged_roster(value: Any, default: Any = ()) -> list:
         # default roster is judged exactly like a live one, so a
         # secret-shaped default entry never rides either.
         if type(raw) is str:
-            entry = _clean_label_text(raw, 4096)
+            entry = _identity_canonical(raw)
             return [entry] if entry else []
         if type(raw) in (list, tuple, set, frozenset):
             items = []
             for v in list(raw)[:10000]:
-                entry = _clean_label_text(v, 4096)
+                entry = _identity_canonical(v)
                 if entry and entry not in items:
                     items.append(entry)
                 if len(items) >= 1000:
@@ -533,10 +623,12 @@ def judged_visibility_or_private(value: Any, allowed: Any) -> str:
     # A rank dict's keys are the vocabulary; an evil mapping's
     # __contains__ never fabricates a wider visibility.
     allowed_texts = {
-        v for v in list(allowed)[:100]
+        unicodedata.normalize("NFKC", v.strip()).casefold()
+        for v in list(allowed)[:100]
         if type(v) is str and len(v) <= 128
     }
-    text = judged_text_or_empty(value).lower()
+    text = unicodedata.normalize(
+        "NFKC", judged_text_or_empty(value)).casefold()
     return text if text in allowed_texts else "private"
 
 
@@ -570,6 +662,16 @@ def _judged_created_at(value: Any) -> Optional[str]:
     ``banana``/future date never rides as a creation time."""
     text = _clean_label_text(value, 64)
     if text is None:
+        return None
+    # Only canonical extended ISO timestamps ride: basic/week/
+    # shadow-digit/ancient spellings are tampered rows, never a
+    # creation time (knowledge-check-j).
+    import re
+
+    if not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}"
+            r"(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?", text) \
+            or not text.isascii() or int(text[:4]) < 2000:
         return None
     from datetime import datetime, timedelta, timezone
 

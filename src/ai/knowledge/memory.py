@@ -52,9 +52,20 @@ def _clean_optional(value: Any, field: str, limit: int = _MAX_IDENTIFIER) -> str
 
 
 def _normalize_scope(value: Any, default: str = "personal") -> str:
-    if value is not None and not isinstance(value, str):
+    # Exact text, shadow spelling folds; stored default judged,
+    # garbage default reads personal (narrowest).
+    if value is not None and type(value) is not str:
         raise invalid(f"记忆范围只能是 {' / '.join(MEMORY_SCOPES)}")
-    scope = (value or "").strip().lower() or default
+    import unicodedata
+
+    scope = unicodedata.normalize(
+        "NFKC", (value or "").strip()).casefold()
+    if not scope:
+        judged_default = unicodedata.normalize(
+            "NFKC", default.strip()).casefold() \
+            if type(default) is str else ""
+        return judged_default if judged_default in MEMORY_SCOPES \
+            else "personal"
     if scope not in MEMORY_SCOPES:
         raise invalid(f"记忆范围只能是 {' / '.join(MEMORY_SCOPES)}")
     return scope
@@ -66,7 +77,10 @@ def _can_read(
     # Space 维度先行 fail-closed：enterprise scope 也不跨 Space。
     if not viewer.covers_space(space_id):
         return False
-    if owner == viewer.principal:
+    from src.common.knowledge_value import judged_scope_text
+
+    owner = judged_scope_text(owner) or ""
+    if owner and owner == viewer.principal:
         return True
     if scope == "personal":
         return False

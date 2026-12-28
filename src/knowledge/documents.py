@@ -41,7 +41,7 @@ from src.common.document_value import (
     judged_document_id, judged_document_status_count,
     judged_document_status_dims, judged_document_status_meta,
     judged_document_status_text)
-from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
+from src.common.knowledge_value import clean_metadata, judged_knowledge_space_id, judged_owners, judged_page, judged_scope_flag, judged_scope_text, knowledge_space_text_or_raise, scope_text_or_raise
 from src.common.search_value import search_abstain, search_limit, search_query_or_none
 from src.common.vector_value import threshold_or_raise
 from .vector_store import get_vector_store
@@ -170,7 +170,7 @@ def scoped_document_id(
     """
     base = _safe_document_id(raw)
     owner = scope_text_or_raise(owner, "owner")
-    space = scope_text_or_raise(space_id, "space_id")
+    space = knowledge_space_text_or_raise(space_id, "space_id")
     if not owner and not space:
         return base
     prefix = f"{_owner_token(owner)}--" if owner else ""
@@ -189,7 +189,7 @@ def scoped_content_hash(
     """账号（+Space）内去重哈希：不同账号/Space 的同文不会互相命中
     （也不泄露对方的 doc id）。无 Space 时与历史口径一致。"""
     owner = scope_text_or_raise(owner, "owner")
-    space = scope_text_or_raise(space_id, "space_id")
+    space = knowledge_space_text_or_raise(space_id, "space_id")
     if not owner and not space:
         return content_hash(text)
     normalized = unicodedata.normalize("NFKC", text or "")
@@ -233,7 +233,15 @@ class KnowledgeScope:
         object.__setattr__(self, "owns_legacy", judged_scope_flag(self.owns_legacy))
         object.__setattr__(self, "unowned_writes", judged_scope_flag(self.unowned_writes))
         if self.space_id is not None:
-            object.__setattr__(self, "space_id", (self.space_id.strip() if isinstance(self.space_id, str) else "\x00invalid-space"))
+            # Shadow Space folds to the one Space; garbage is an
+            # unreachable sentinel, never a second namespace
+            # (knowledge-check-j, space authority).
+            judged = ("" if type(self.space_id) is str
+                      and not self.space_id.strip()
+                      else judged_knowledge_space_id(self.space_id))
+            object.__setattr__(
+                self, "space_id",
+                judged if judged is not None else "\x00invalid-space")
 
     @classmethod
     def all(cls) -> "KnowledgeScope":
@@ -244,7 +252,9 @@ class KnowledgeScope:
     def covers_space(self, space_id: Optional[str]) -> bool:
         if self.space_id is None:
             return True
-        return judged_scope_text(space_id) == self.space_id or (space_id == "" and self.space_id == "")
+        if type(space_id) is str and not space_id.strip():
+            return self.space_id == ""
+        return judged_knowledge_space_id(space_id) == self.space_id
 
     def covers(
         self, owner: Optional[str], space_id: Optional[str] = None

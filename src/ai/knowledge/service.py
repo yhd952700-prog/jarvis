@@ -40,7 +40,8 @@ from src.common.note_value import (
 from src.common.query_text import like_escape
 from src.common.knowledge_value import (
     clean_version_meta, judged_count_or_zero, judged_db_flag,
-    judged_identity_or_empty, judged_max_chars, judged_owners,
+    judged_identity_or_empty, judged_knowledge_space_id,
+    judged_label, judged_max_chars, judged_owners,
     judged_scope_flag, judged_scope_text, judged_text_or_empty,
     judged_version_or_none, judged_visibility_or_private)
 from src.common.search_value import (
@@ -133,9 +134,12 @@ class Viewer:
                            judged_scope_flag(self.is_root))
         if self.space_id is not None:
             # "" is the explicit global_legacy scope, not garbage.
-            judged = ("" if isinstance(self.space_id, str)
+            # Shadow Space spellings fold to the one Space;
+            # namespace/ADS/encoded spellings are unreachable
+            # (knowledge-check-j, space authority).
+            judged = ("" if type(self.space_id) is str
                       and not self.space_id.strip()
-                      else judged_scope_text(self.space_id))
+                      else judged_knowledge_space_id(self.space_id))
             object.__setattr__(
                 self, "space_id",
                 judged if judged is not None else "\x00invalid-space")
@@ -147,12 +151,16 @@ class Viewer:
     @property
     def write_space_id(self) -> str:
         """新写入的 Space 归属：带上下文写该 Space，否则 global_legacy。"""
-        return judged_text_or_empty(self.space_id)
+        return judged_knowledge_space_id(self.space_id) or ""
 
     def covers_space(self, space_id: Optional[str]) -> bool:
         if self.space_id is None:
             return True
-        return judged_scope_text(space_id) == self.space_id if space_id is not None else self.space_id == ""
+        if space_id is None:
+            return self.space_id == ""
+        if type(space_id) is str and not space_id.strip():
+            return self.space_id == ""
+        return judged_knowledge_space_id(space_id) == self.space_id
 
     def can_see(
         self, owner: str, visibility: str, space_id: Optional[str] = None
@@ -188,18 +196,41 @@ def _now() -> str:
 
 
 def _clean_identifier(value: Any, field: str, limit: int) -> str:
-    if value is not None and not isinstance(value, str):
+    # Exact judged text only: an evil str subclass strip() must
+    # never fabricate the identifier, secret/bidi/split-secret
+    # text never lands as a project/source identity
+    # (knowledge-check-j; knowledge_value authority).
+    if value is None or (type(value) is str and not value.strip()):
+        return ""
+    if type(value) is not str:
         raise invalid(f"{field} 格式不对")
-    text = (value or "").strip()
-    if len(text) > limit:
+    if len(value.strip()) > limit:
         raise invalid(f"{field} 过长（上限 {limit} 字符）")
-    return text
+    try:
+        text = judged_label(value, field, limit)
+    except ValueError:
+        raise invalid(f"{field} 格式不对") from None
+    import unicodedata
+
+    return unicodedata.normalize("NFKC", text)
 
 
 def _clean_title(value: Any, fallback: str) -> str:
-    if value is not None and not isinstance(value, str):
+    # Exact judged text: evil strip()/secret/bidi titles refuse;
+    # fullwidth titles fold so a shadow spelling cannot pose as
+    # a second same-name category/document (knowledge-check-j).
+    if value is not None and type(value) is not str:
         raise invalid("标题格式不对")
-    title = (value or "").strip() or judged_text_or_empty(fallback)
+    if type(value) is str and value.strip():
+        try:
+            title = judged_label(value, "title", 200000)
+        except ValueError:
+            raise invalid("标题格式不对") from None
+    else:
+        title = judged_text_or_empty(fallback)
+    import unicodedata
+
+    title = unicodedata.normalize("NFKC", title)
     if not title:
         raise invalid("标题不能为空")
     if len(title) > _MAX_TITLE:
@@ -208,14 +239,27 @@ def _clean_title(value: Any, fallback: str) -> str:
 
 
 def _normalize_doc_key(value: Any, fallback: str) -> str:
-    if value is not None and not isinstance(value, str):
+    # Exact judged key, NFKC+casefold one identity; a long key
+    # truncates with a digest suffix so two keys differing only
+    # past the cap never collide into one document/version
+    # (knowledge-check-j).
+    if value is not None and type(value) is not str:
         raise invalid("文档标识格式不对")
-    raw = (value or "").strip() or judged_text_or_empty(fallback)
-    raw = raw.lower()
+    if type(value) is str and value.strip():
+        try:
+            raw = judged_label(value, "doc_key", 200000)
+        except ValueError:
+            raise invalid("文档标识格式不对") from None
+    else:
+        raw = judged_text_or_empty(fallback)
+    import unicodedata
+
+    raw = unicodedata.normalize("NFKC", raw).casefold()
     if not raw:
         raise invalid("文档标识不能为空")
     if len(raw) > _MAX_KEY:
-        raw = raw[:_MAX_KEY]
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+        raw = f"{raw[:_MAX_KEY - 17]}-{digest}"
     return raw
 
 
@@ -247,9 +291,17 @@ def _display_doc_key(stored: Any) -> str:
 
 
 def _normalize_visibility(value: Any, default: str) -> str:
-    if value is not None and not isinstance(value, str):
+    # Exact text, shadow spelling folds to the one level; the
+    # stored default is judged too and garbage reads private
+    # (never a KeyError crash, never a wider level).
+    if value is not None and type(value) is not str:
         raise invalid(f"可见性只能是 {' / '.join(VISIBILITIES)}")
-    text = (value or "").strip().lower() or default
+    import unicodedata
+
+    text = unicodedata.normalize(
+        "NFKC", (value or "").strip()).casefold()
+    if not text:
+        return judged_visibility_or_private(default, VISIBILITY_RANK)
     if text not in VISIBILITY_RANK:
         raise invalid(f"可见性只能是 {' / '.join(VISIBILITIES)}")
     return text
@@ -258,9 +310,12 @@ def _normalize_visibility(value: Any, default: str) -> str:
 def _normalize_expiry(value: Any) -> Optional[str]:
     if value is None:
         return None
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise invalid("过期时间格式不对；用 YYYY-MM-DD 或 ISO 时间")
-    text = value.strip()
+    import unicodedata
+
+    # Shadow-digit dates fold to the canonical date.
+    text = unicodedata.normalize("NFKC", value.strip())
     if not text:
         return None
     try:
@@ -274,6 +329,12 @@ def _normalize_expiry(value: Any) -> Optional[str]:
                 parsed = parsed.astimezone(tz=None).replace(tzinfo=None)
     except ValueError as exc:
         raise invalid("过期时间格式不对；用 YYYY-MM-DD 或 ISO 时间") from exc
+    # A year-9999 expiry is permanent retention in disguise;
+    # cap at ~100 years out (knowledge-check-j).
+    from datetime import timedelta
+
+    if parsed > utc_now() + timedelta(days=36525):
+        raise invalid("过期时间过远（上限约 100 年）")
     return parsed.replace(microsecond=0).isoformat()
 
 
@@ -438,9 +499,10 @@ def create_category(
     visibility: str = "team",
     description: str = "",
 ) -> Dict[str, Any]:
-    if parent_id is not None and not isinstance(parent_id, str):
+    if parent_id is not None and type(parent_id) is not str:
         raise invalid("父分类标识格式不对")
-    parent_id = (parent_id or "").strip()
+    parent_id = judged_identity_or_empty(parent_id) \
+        if type(parent_id) is str and parent_id.strip() else ""
     clean_name = _clean_title(name, "")
     if len(clean_name) > 80:
         raise invalid("分类名过长（上限 80 字符）")
@@ -522,9 +584,10 @@ def update_category(
             params.append(judged_text_or_empty(description))
         moved = False
         if parent_id is not None:
-            if not isinstance(parent_id, str):
+            if type(parent_id) is not str:
                 raise invalid("父分类标识格式不对")
-            target = parent_id.strip()
+            target = judged_identity_or_empty(parent_id) \
+                if parent_id.strip() else ""
             if target and target != category_id:
                 _require_visible_category(connection, viewer, target)
                 descendants = _descendant_ids(
