@@ -14,6 +14,7 @@ import threading
 from typing import Callable, Optional
 
 from src.common.interval_value import interval_seconds_or_default
+from src.common.watch_value import judged_alive
 from src.common.spawn_value import (
     judged_spawn_flag,
     judged_spawn_target,
@@ -36,7 +37,7 @@ class StoppableThreadMixin:
         if isinstance(self._stop, threading.Event):
             self._stop.set()
         thread = self._thread
-        if isinstance(thread, threading.Thread) and thread.is_alive():
+        if judged_alive(thread):
             thread.join(timeout=interval_seconds_or_default(
                 getattr(self, "interval_s", None), 1.0, low=0.001) + 1)
 
@@ -53,8 +54,7 @@ class StoppableThreadMixin:
         judged_target = judged_spawn_target(target)
         if judged_name is None or judged_target is None:
             return False
-        if isinstance(self._thread, threading.Thread) \
-                and self._thread.is_alive():
+        if judged_alive(self._thread):
             return False
         if not isinstance(self._stop, threading.Event):
             self._stop = threading.Event()

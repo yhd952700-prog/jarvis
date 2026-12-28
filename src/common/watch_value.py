@@ -21,6 +21,9 @@ from src.common.memory_value import judged_bytes
 
 __all__ = [
     "judged_action",
+    "judged_alive",
+    "judged_marker_path",
+    "judged_pid_text",
     "judged_confirm",
     "judged_count",
     "judged_error_text",
@@ -65,12 +68,11 @@ def judged_count(value: Any) -> int:
 
 
 def judged_min_free(value: Any) -> int:
-    if type(value) not in (int, float):
+    if type(value) is int:
+        return min(max(value, 0), 1 << 62)
+    if type(value) is not float or not math.isfinite(value) or value < 0:
         return 0
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return 0
-    return min(int(number), 1 << 62)
+    return min(int(value), 1 << 62)
 
 
 def judged_interval_s(value: Any, default: float) -> float:
@@ -88,9 +90,58 @@ def judged_watch_dir(value: Any, default: Path) -> Path:
         text = str(value).strip()
     else:
         return default
-    if not text or len(text) > 4096 or _unsafe_text(text):
+    if not text or len(text) > 4096 or _unsafe_text(text) \
+            or not _segments_ok(text):
         return default
     return Path(text)
+
+
+def _segments_ok(text: str) -> bool:
+    """Every path segment a real name (Windows alias refused).
+
+    Delegates path_value alias judgement; root/drive/./.. segments
+    are structure, not names. Fullwidth separators stay inside a
+    segment and are refused there.
+    """
+    from src.common.path_value import alias_component_or_none
+    parts = text.replace("\\", "/").split("/")
+    for index, part in enumerate(parts):
+        if part in ("", ".", ".."):
+            continue
+        if index == 0 and len(part) == 2 and part[1] == ":" \
+                and part[0].isalpha():
+            continue
+        if alias_component_or_none(part) is None:
+            return False
+    return True
+
+
+def judged_marker_path(value: Any) -> str:
+    """Restart marker path: exact text, alias/secret refused, else ''."""
+    if type(value) is str:
+        text = value.strip()
+    elif type(value) is Path:
+        text = str(value).strip()
+    else:
+        return ""
+    if not text or len(text) > 4096 or _unsafe_text(text) \
+            or not _segments_ok(text):
+        return ""
+    return text
+
+
+def judged_pid_text(value: Any) -> Optional[int]:
+    """Env pid text: ASCII digits only (fullwidth/underscore refused)."""
+    if type(value) is not str or not value or len(value) > 10 \
+            or not value.isascii() or not value.isdigit():
+        return None
+    return judged_parent_pid(int(value))
+
+
+def judged_alive(value: Any) -> bool:
+    """Thread alive: exact Thread only, subclass hooks never run."""
+    import threading
+    return type(value) is threading.Thread and value.is_alive()
 
 
 def _unsafe_text(text: str) -> bool:
@@ -113,9 +164,11 @@ def judged_error_text(value: Any) -> Optional[str]:
 
 
 def judged_ts_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
+    if type(value) is int:
+        return float(value) if 0 <= value <= 4102444800 else None
+    if type(value) is not float:
         return None
-    number = float(value)
+    number = value
     # 2100-01-01 cap: beyond is tampered, never a real probe ts.
     return number if math.isfinite(number) \
         and 0 <= number <= 4102444800.0 else None

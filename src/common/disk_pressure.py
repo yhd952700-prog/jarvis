@@ -60,10 +60,10 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
-from .watch_value import (judged_confirm, judged_count, judged_error_text,
-                          judged_flag_true, judged_interval_s,
-                          judged_min_free, judged_ts_or_none,
-                          judged_watch_dir)
+from .watch_value import (judged_alive, judged_confirm, judged_count,
+                          judged_error_text, judged_flag_true,
+                          judged_interval_s, judged_min_free,
+                          judged_ts_or_none, judged_watch_dir)
 from .env_parse import env_flag
 from .env_parse import env_float as _env_float
 from .env_parse import env_int as _env_int
@@ -210,9 +210,13 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
     ``shutil.disk_usage``，余量不足即抛 ``OSError(ENOSPC)``——但它看不到
     用户配额，永远只是附加项，写探针才是权威判定。
     """
-    if not isinstance(probe_dir, (str, Path)) or not str(probe_dir).strip():
+    if type(probe_dir) not in (str, Path) or not str(probe_dir).strip():
         raise ValueError("invalid probe dir")
-    probe_dir = judged_watch_dir(probe_dir, Path("data"))
+    judged = judged_watch_dir(probe_dir, Path("data"))
+    if judged == Path("data") and str(probe_dir).strip() not in (
+            "data", "./data"):
+        raise ValueError("invalid probe dir")
+    probe_dir = judged
     min_free_bytes = judged_min_free(min_free_bytes)
     if min_free_bytes > 0:
         try:
@@ -491,9 +495,7 @@ class DiskPressureMonitor(StoppableThreadMixin):
             "last_recovered_ts": judged_ts_or_none(self.last_recovered_ts),
             "degraded_transitions": judged_count(self.degraded_transitions),
             "recovered_transitions": judged_count(self.recovered_transitions),
-            "alive": (self._thread.is_alive()
-                      if isinstance(self._thread, threading.Thread)
-                      else False),
+            "alive": judged_alive(self._thread),
         }
 
 
@@ -563,5 +565,6 @@ def disk_status() -> dict:
             "degraded": False,
             "status": "degraded",
             "display_status": "磁盘压力状态未知",
-            "last_probe_error": f"{type(exc).__name__}: {exc}",
+            "last_probe_error": judged_error_text(
+                f"{type(exc).__name__}: {exc}"),
         }

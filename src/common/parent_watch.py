@@ -19,7 +19,7 @@ import threading
 from typing import Any, Callable
 
 from src.common.interval_value import interval_seconds_or_default
-from src.common.watch_value import judged_parent_pid
+from src.common.watch_value import judged_parent_pid, judged_pid_text
 
 PARENT_PID_ENV = "JARVIS_PARENT_PID"
 
@@ -38,11 +38,7 @@ def watch_parent(
     interval = interval_seconds_or_default(interval, 2.0, low=0.05)
     pid = judged_parent_pid(parent_pid)
     if pid is None and parent_pid is None:
-        raw = (os.environ.get(PARENT_PID_ENV) or "").strip()
-        try:
-            pid = judged_parent_pid(int(raw)) if raw else None
-        except ValueError:
-            pid = None
+        pid = judged_pid_text(os.environ.get(PARENT_PID_ENV) or "")
     if pid is None or pid == os.getpid():
         return None
 

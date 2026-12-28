@@ -38,9 +38,10 @@ from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_mb
 from ..common.memory_value import judged_bytes, judged_interval, judged_timestamp
 from ..common.thread_stop import StoppableThreadMixin
-from ..common.watch_value import (judged_action, judged_count,
-                                  judged_flag_true, judged_interval_s,
-                                  judged_threshold)
+from ..common.watch_value import (judged_action, judged_alive,
+                                  judged_count, judged_flag_true,
+                                  judged_interval_s, judged_marker_path,
+                                  judged_threshold, judged_ts_or_none)
 
 logger = logging.getLogger(__name__)
 
@@ -107,10 +108,8 @@ class MemoryWatchdog(StoppableThreadMixin):
         self._on_flush = on_flush if callable(on_flush) else self._default_flush
         self._on_restart = (on_restart if callable(on_restart)
                             else self._default_restart)
-        self._marker_path = (
-            str(marker_path) if isinstance(marker_path, (str, Path))
-            and str(marker_path).strip()
-            else (os.environ.get(MARKER_ENV) or ""))
+        self._marker_path = judged_marker_path(marker_path) or \
+            judged_marker_path(os.environ.get(MARKER_ENV) or "")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_flush_at = 0.0
@@ -205,7 +204,7 @@ class MemoryWatchdog(StoppableThreadMixin):
             raw_rss = self._rss_fn()
         except Exception:  # noqa: BLE001 - 读不到就不触发阈值动作
             raw_rss = 0
-        rss = judged_bytes(raw_rss, 0) if raw_rss else 0
+        rss = judged_bytes(raw_rss, 0)
         self.last_rss_bytes = rss
         if rss <= 0:
             self.last_action = "ok"
@@ -217,7 +216,12 @@ class MemoryWatchdog(StoppableThreadMixin):
                     self._restarted = True
                     self.last_action = "restart"
                     if callable(self._on_restart):
-                        self._on_restart(rss)
+                        try:
+                            self._on_restart(rss)
+                        except Exception:  # noqa: BLE001
+                            logger.warning(
+                                "memory watchdog on_restart failed",
+                                exc_info=True)
                     return "restart"
                 self.last_action = "restart-pending"
                 return "restart-pending"
@@ -225,11 +229,8 @@ class MemoryWatchdog(StoppableThreadMixin):
             return "restart-confirming"
         self._restart_samples = 0
         if rss > self.flush_bytes:
-            last_flush = self._last_flush_at
-            if not isinstance(last_flush, (int, float)) or \
-                    isinstance(last_flush, bool) or \
-                    last_flush != last_flush or last_flush in (
-                        float("inf"), float("-inf")):
+            last_flush = judged_ts_or_none(self._last_flush_at) or 0.0
+            if last_flush > now:
                 last_flush = 0.0
             if now - last_flush >= FLUSH_COOLDOWN_S:
                 self._last_flush_at = now
@@ -250,7 +251,12 @@ class MemoryWatchdog(StoppableThreadMixin):
                     threshold_mb=round(self.flush_bytes / 1024 / 1024, 1),
                 )
                 if callable(self._on_flush):
-                    self._on_flush(rss)
+                    try:
+                        self._on_flush(rss)
+                    except Exception:  # noqa: BLE001
+                        logger.warning(
+                            "memory watchdog on_flush failed",
+                            exc_info=True)
                 return "flush"
             self.last_action = "flush-cooldown"
             return "flush-cooldown"
@@ -314,10 +320,8 @@ class MemoryWatchdog(StoppableThreadMixin):
             "interval_s": judged_interval_s(
                 self.interval_s, DEFAULT_INTERVAL_S),
             "last_rss_mb": round(
-                judged_count(self.last_rss_bytes) / 1024 / 1024, 1),
+                judged_bytes(self.last_rss_bytes, 0) / 1024 / 1024, 1),
             "last_action": judged_action(self.last_action),
             "restarted": judged_flag_true(self._restarted),
-            "alive": (self._thread.is_alive()
-                      if isinstance(self._thread, threading.Thread)
-                      else False),
+            "alive": judged_alive(self._thread),
         }
