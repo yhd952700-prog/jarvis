@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any, Optional
 
 from src.common.capability_value import finite_epoch_or_none, single_line_or_none
@@ -27,6 +28,7 @@ __all__ = [
 ]
 
 _MAX_EPSILON = 1e6
+_MIN_EPSILON = 1e-6  # smaller: Laplace scale overflows to inf noise
 _MAX_COUNT = 10**12
 _MAX_TTL_DAYS = 36500.0
 _MAX_RECORD_CHARS = 1_000_000
@@ -52,6 +54,10 @@ _PLAINTEXT_SUFFIXES = (
 def _is_plaintext_field(key: Any) -> bool:
     if type(key) is not str:
         return False
+    if len(key) > 256:
+        # Bounded work: only a suffix match is possible at this size.
+        tail = re.sub(r"[^a-z0-9]", "", key[-64:].lower())
+        return tail.endswith(_PLAINTEXT_SUFFIXES)
     normalized = re.sub(r"[^a-z0-9]", "", key.lower())
     return normalized in PLAINTEXT_KEY_FIELDS or normalized.endswith(
         _PLAINTEXT_SUFFIXES)
@@ -77,7 +83,8 @@ def judged_key_id(value: Any) -> Optional[str]:
 
 def judged_epsilon(value: Any) -> Optional[float]:
     number = finite_epoch_or_none(value)
-    if number is None or number <= 0 or number > _MAX_EPSILON:
+    if number is None or number < _MIN_EPSILON \
+            or number > _MAX_EPSILON:
         return None
     return number
 
@@ -171,9 +178,12 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
     for raw_space, raw_amount in value.items():
         space = judged_space_id(raw_space)
         if space is None:
-            continue
+            # Unattributable spent row: dropping it refunds budget.
+            return None
         amount = judged_spent(raw_amount)
-        spent[space] = total if amount is None else min(amount, total)
+        value = total if amount is None else min(amount, total)
+        # Duplicate normalized space keeps the larger spent (no refund).
+        spent[space] = max(spent.get(space, 0.0), value)
     return spent
 
 
@@ -182,6 +192,11 @@ def judged_hmac_key(value: Any) -> Optional[bytes]:
     if type(value) not in (bytes, bytearray) or len(value) < 16:
         return None
     return bytes(value)
+
+
+def _unsafe_text(value: str) -> bool:
+    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+               for ch in value)
 
 
 def _exact_json_shape(value: Any, _depth: int = 0,
@@ -194,7 +209,7 @@ def _exact_json_shape(value: Any, _depth: int = 0,
     唯一权威）。
     """
     if _budget is None:
-        _budget = [_MAX_RECORD_NODES]
+        _budget = [_MAX_RECORD_NODES, _MAX_RECORD_CHARS]
     _budget[0] -= 1
     if _depth > 32 or _budget[0] < 0:
         return False
@@ -205,17 +220,24 @@ def _exact_json_shape(value: Any, _depth: int = 0,
     if type(value) is float:
         return value == value and abs(value) != float("inf")
     if type(value) is str:
-        return len(value) <= _MAX_RECORD_CHARS \
+        _budget[1] -= len(value)
+        return _budget[1] >= 0 and not _unsafe_text(value) \
             and not contains_secret(value)
     if type(value) is list:
         return len(value) <= 10000 and all(
             _exact_json_shape(v, _depth + 1, _budget) for v in value)
     if type(value) is dict:
-        return len(value) <= 10000 and all(
-            type(k) is str and len(k) <= _MAX_RECORD_CHARS
-            and not contains_secret(k)
-            and _exact_json_shape(v, _depth + 1, _budget)
-            for k, v in value.items())
+        if len(value) > 10000:
+            return False
+        for k, v in value.items():
+            if type(k) is not str:
+                return False
+            _budget[1] -= len(k)
+            if _budget[1] < 0 or _unsafe_text(k) or contains_secret(k):
+                return False
+            if not _exact_json_shape(v, _depth + 1, _budget):
+                return False
+        return True
     return False
 
 

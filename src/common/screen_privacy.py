@@ -112,13 +112,19 @@ class PrivacyReport:
         if type(self.phone_available) is not bool:
             raise ValueError("PrivacyReport.phone_available 须为真 bool")
 
+    def _validate(self) -> None:
+        # Frozen is not tamper-proof (object.__setattr__): re-judge.
+        self.__post_init__()
+
     @property
     def total(self) -> int:
+        self._validate()
         return (self.phone + self.card + self.iban
                 + self.password_field + self.id_card + self.passport
                 + self.address + self.email)
 
     def as_dict(self) -> Dict[str, object]:
+        self._validate()
         return {
             "phone": self.phone,
             "card": self.card,
@@ -180,8 +186,8 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
     PII/密钥/邮箱（redaction 唯一权威合流）。先遮长结构，
     避免卡号被电话判定切碎。
     """
-    if not isinstance(text, str) or not text:
-        # 非文本读空，绝不 str() 化成 repr 把原文带出去。
+    if type(text) is not str or not text or len(text) > 4_000_000:
+        # 非 exact 文本/超界读空，绝不 str() 化或无界扫描带原文出去。
         return "", PrivacyReport(phone_available=phone_detection_available())
     out = text
     counts = {"phone": 0, "card": 0, "iban": 0, "password_field": 0}
@@ -255,50 +261,59 @@ def mask_sensitive_lines(lines) -> Tuple[List[str], PrivacyReport]:
     占位符落首行、续行读空。非文本行读空不 repr；行本体
     形状垃圾（str/bytes/dict/None）读空表。
     """
-    if lines is None or isinstance(lines, (str, bytes, dict)):
+    if type(lines) not in (list, tuple):
         return [], PrivacyReport(
             phone_available=phone_detection_available())
-    try:
-        raw = [line if isinstance(line, str) else ""
-               for line in list(lines)]
-    except TypeError:
-        return [], PrivacyReport(
-            phone_available=phone_detection_available())
+    raw = [line if type(line) is str else "" for line in lines[:100_000]]
     if not raw:
         return [], PrivacyReport(
             phone_available=phone_detection_available())
-    joined = "\n".join(raw)
-    masked, report = mask_sensitive_text(joined)
-    if masked == joined:
-        return list(raw), report
-    masked_lines = masked.split("\n")
-    out: List[str] = [""] * len(raw)
-    matcher = difflib.SequenceMatcher(
-        None, raw, masked_lines, autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
-            out[i1:i2] = masked_lines[j1:j2]
-        elif tag in ("replace", "insert"):
-            slots = list(range(i1, i2))
-            for k, mline in enumerate(masked_lines[j1:j2]):
-                if k < len(slots):
-                    out[slots[k]] = mline
-                elif slots:
-                    out[slots[-1]] = (
-                        out[slots[-1]] + " " + mline).strip()
-                elif i1 > 0:
-                    out[i1 - 1] = (out[i1 - 1] + " " + mline).strip()
-                else:
-                    out[0] = mline
-        # delete：续行已被占位符吃掉，读空
-    return out, report
+    # Chunked joint masking: difflib alignment is quadratic on a
+    # whole page of repeated lines (8000 lines took ~16s); blocks of
+    # 500 keep cross-line masking inside a block and linear total
+    # work. Lines past the cap read blank, never unmasked.
+    out = [""] * len(lines)
+    totals = {"phone": 0, "card": 0, "iban": 0, "password_field": 0,
+              "id_card": 0, "passport": 0, "address": 0, "email": 0}
+    phone_available = True
+    for base in range(0, len(raw), 500):
+        block = raw[base:base + 500]
+        joined = "\n".join(block)
+        masked, report = mask_sensitive_text(joined)
+        phone_available = phone_available and report.phone_available
+        for key in totals:
+            totals[key] += getattr(report, key)
+        if masked == joined:
+            out[base:base + len(block)] = block
+            continue
+        masked_lines = masked.split("\n")
+        matcher = difflib.SequenceMatcher(
+            None, block, masked_lines, autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                out[base + i1:base + i2] = masked_lines[j1:j2]
+            elif tag in ("replace", "insert"):
+                slots = list(range(base + i1, base + i2))
+                for k, mline in enumerate(masked_lines[j1:j2]):
+                    if k < len(slots):
+                        out[slots[k]] = mline
+                    elif slots:
+                        out[slots[-1]] = (
+                            out[slots[-1]] + " " + mline).strip()
+                    elif base + i1 > 0:
+                        prev = base + i1 - 1
+                        out[prev] = (out[prev] + " " + mline).strip()
+                    else:
+                        out[0] = mline
+            # delete：续行已被占位符吃掉，读空
+    return out, PrivacyReport(phone_available=phone_available, **totals)
 
 
 def contains_sensitive(text: str) -> bool:
     """文本是否含屏幕敏感信息（遮蔽计数 > 0 或密钥自检命中）。"""
-    if text is None or text == "":
+    if text is None or (type(text) is str and text == ""):
         return False
-    if not isinstance(text, str):
+    if type(text) is not str:
         # 不可扫描读有（与 contains_secret 同口径），不静默放行。
         return True
     masked, report = mask_sensitive_text(text)
@@ -326,30 +341,24 @@ def mask_image_regions(
     （screen-check 2026-12-26 前坏区域静默跳过/崩 TypeError）。
     输出 PNG 重编码不带 EXIF/元数据。
     """
-    if not isinstance(image_bytes, (bytes, bytearray, memoryview)):
+    if type(image_bytes) not in (bytes, bytearray, memoryview):
         raise ValueError("图片须为字节，无法遮蔽，已拒绝回原图。")
     data = bytes(image_bytes)
     if not data or len(data) > _MAX_IMAGE_BYTES:
         raise ValueError("图片为空或超过大小上限，无法遮蔽，已拒绝回原图。")
-    if (not isinstance(fill, (tuple, list)) or len(fill) != 3
+    if (type(fill) not in (tuple, list) or len(fill) != 3
             or any(type(v) is not int or not 0 <= v <= 255 for v in fill)):
         raise ValueError("遮蔽填充色须为 0-255 三整数。")
-    if isinstance(regions, (str, bytes, dict)) or regions is None:
+    if type(regions) not in (list, tuple):
         raise ValueError("遮蔽区域须为坐标序列。")
-    try:
-        region_list = list(regions)
-    except TypeError as exc:
-        raise ValueError("遮蔽区域须为坐标序列。") from exc
+    region_list = list(regions)
     if len(region_list) > _MAX_REGIONS:
         raise ValueError("遮蔽区域过多，已拒绝。")
     boxes = []
     for region in region_list:
-        if isinstance(region, (str, bytes, dict)):
+        if type(region) not in (list, tuple):
             raise ValueError("遮蔽区域每项须为四实数坐标。")
-        try:
-            values = list(region)
-        except TypeError as exc:
-            raise ValueError("遮蔽区域每项须为四实数坐标。") from exc
+        values = list(region)
         if len(values) != 4 or any(
                 type(v) not in (int, float) or not math.isfinite(v)
                 for v in values):

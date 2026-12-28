@@ -42,13 +42,11 @@ def test_budget_restore_tampered_spent_fail_closed():
          "spent": {"sp-a": float("nan"), "sp-b": -5, "sp-c": 0.25,
                    5: 0.5, "sp-d": float("inf")}})
     snap = restored.snapshot()
-    assert snap["total_epsilon"] == 1.0
-    # Tampered spent for a real space reads fully spent, never refunded.
-    assert snap["spent"]["sp-a"] == 1.0
-    assert snap["spent"]["sp-b"] == 1.0
-    assert snap["spent"]["sp-d"] == 1.0
-    assert snap["spent"]["sp-c"] == 0.25
-    assert 5 not in snap["spent"] and "5" not in snap["spent"]
+    # privacy-check-e: an unattributable spent row (key 5) cannot be
+    # dropped without refunding some space, so the whole ledger
+    # reads exhausted instead of partially restored.
+    assert snap == {"total_epsilon": 0.0, "spent": {}, "exhausted": True}
+    assert restored.remaining("sp-c") == 0.0
 
 
 def test_dp_count_garbage_never_releases_or_crashes():

@@ -133,6 +133,9 @@ def dp_count(count: Any, *, epsilon: float, budget: PrivacyBudget,
     scale = 1.0 / amount
     noise = -scale * math.copysign(1.0, u) * math.log(1 - 2 * abs(u)) \
         if abs(u) < 0.5 else 0.0
+    if not math.isfinite(noise):
+        return {"released": False, "reason": "bad_input",
+                "noisy_count": None}
     return {"released": True, "reason": "ok",
             "noisy_count": max(0, round(judged_count + noise)),
             "epsilon_spent": amount}
@@ -151,6 +154,7 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
             or space is None or moment is None:
         raise ValueError("keys list and space_id required")
     due: list[dict[str, Any]] = []
+    seen_due: set = set()
     for k in keys:
         if type(k) is not dict:
             # 垃圾行静默跳过等于该密钥永不轮换（fail-open），拒绝。
@@ -166,13 +170,20 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
         created = _pv.judged_epoch(k.get("created_at"))
         ttl = _pv.judged_ttl_days(k.get("ttl_days"))
         key_id = _pv.judged_key_id(k.get("key_id"))
+        entry = None
         if created is None or ttl is None or created > moment:
-            due.append({"key_id": key_id, "reason": "metadata_missing",
-                        "steps": list(_ROTATION_STEPS)})
+            entry = {"key_id": key_id, "reason": "metadata_missing",
+                     "steps": list(_ROTATION_STEPS)}
         elif moment - created >= ttl * 86400:
-            due.append({"key_id": key_id, "reason": "ttl_expired",
-                        "age_days": round((moment - created) / 86400, 1),
-                        "steps": list(_ROTATION_STEPS)})
+            entry = {"key_id": key_id, "reason": "ttl_expired",
+                     "age_days": round((moment - created) / 86400, 1),
+                     "steps": list(_ROTATION_STEPS)}
+        if entry is not None and not (
+                key_id is not None and key_id in seen_due):
+            # Duplicate metadata rows: one due entry per key.
+            if key_id is not None:
+                seen_due.add(key_id)
+            due.append(entry)
     return {"space_id": space, "due": due, "values_read": False}
 
 
@@ -225,7 +236,7 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
              if k not in ("hash", "prev_hash")})
         if judged is None \
                 or _pv.judged_hex64(entry.get("hash")) \
-                != _record_hash(prev, entry):
+                != _record_hash(prev, judged):
             return {"ok": False, "reason": "tampered", "index": i}
         prev = entry["hash"].lower()
     return {"ok": True, "records": len(chain), "head": prev}
