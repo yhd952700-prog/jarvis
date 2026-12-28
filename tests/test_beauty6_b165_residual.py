@@ -16,8 +16,8 @@ def test_b165_offline_soft_both_index():
         assert '#liveBanner.bad[data-jc-state="offline"]{border:1px dashed var(--border-strong);background:var(--panel-glass);color:var(--ink2);box-shadow:none}' in seg, rel
         assert 'var(--red)' not in seg and 'kind-error' not in seg, rel
         # 琥珀呼吸点表等待同步,恢复核对中同语言
-        assert '#liveBanner.bad[data-jc-state="offline"] .dot2{background:var(--amber);animation:jc-offline-pulse 2s ease-in-out infinite}' in seg, rel
-        assert '#pwaBanner.on:not(.bad):not(.ok) .dot2{background:var(--amber);animation:jc-offline-pulse 2s ease-in-out infinite}' in seg, rel
+        assert '#liveBanner.bad[data-jc-state="offline"] .dot2{background:var(--amber);animation:jc-offline-pulse 2s var(--ease-in-out) infinite}' in seg, rel
+        assert '#pwaBanner.on:not(.bad):not(.ok) .dot2{background:var(--amber);animation:jc-offline-pulse 2s var(--ease-in-out) infinite}' in seg, rel
         assert '@keyframes jc-offline-pulse{0%,100%{opacity:1}50%{opacity:.35}}' in seg, rel
         # 减少动效不呼吸,高对比走系统色
         assert '@media (prefers-reduced-motion:reduce){#liveBanner.bad[data-jc-state="offline"] .dot2,#pwaBanner.on:not(.bad):not(.ok) .dot2{animation:none}}' in seg, rel
