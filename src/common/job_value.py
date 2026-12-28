@@ -1,0 +1,180 @@
+"""Job judgement (job-check).
+
+Finetune job surfaces took caller/stored shapes at face value:
+verification ``finetuning_offered="false"`` / ``available_to_us=
+"false"`` / ``configured="false"`` read available (paid-channel
+gate bypass), ``allow_stub="false"`` submitted the stub, a stored
+``is_stub="false"`` read True, container job fields crashed the
+store after a channel had already submitted (orphan job), and
+tampered rows rode secret reprs and garbage types into reads.
+This module is the single authority: flags are only true ``True``
+(stored 1 also reads True), text is exact bounded text, counts /
+costs / epochs / rates are true finite numbers in bounds, and
+garbage is a neutral refusal or a cleaned read -- never a
+fabricated success.
+"""
+from __future__ import annotations
+
+import math
+import time
+from typing import Any, Optional
+
+__all__ = [
+    "clean_job_row", "job_cost_or_none", "job_count_or_none",
+    "job_epoch_or_none", "job_flag", "job_rate_or_none",
+    "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
+]
+
+_MAX_TEXT = 256
+_MAX_COUNT = 10_000_000
+_MAX_COST = 1_000_000.0
+_MAX_EPOCH = 4_102_444_800.0  # 2100-01-01
+_JOB_STATUSES = frozenset({
+    "", "submitted", "running", "succeeded", "failed", "unknown",
+    "cancelled", "canceled", "pending", "queued",
+})
+
+
+def job_flag(value: Any) -> bool:
+    """Only true ``True`` (or stored integer 1) is a set flag."""
+    return value is True or (type(value) is int and value == 1)
+
+
+def job_text_or_none(value: Any, *, max_len: int = _MAX_TEXT,
+                     allow_empty: bool = False) -> Optional[str]:
+    if type(value) is not str or len(value) > max_len:
+        return None
+    if not allow_empty and not value:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    return value
+
+
+def job_count_or_none(value: Any) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= _MAX_COUNT:
+        return None
+    return value
+
+
+def _finite(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def job_cost_or_none(value: Any) -> Optional[float]:
+    number = _finite(value)
+    if number is None or not 0.0 <= number <= _MAX_COST:
+        return None
+    return number
+
+
+def job_epoch_or_none(value: Any) -> Optional[float]:
+    number = _finite(value)
+    if number is None or not 0.0 <= number <= _MAX_EPOCH:
+        return None
+    return number
+
+
+def job_rate_or_none(value: Any) -> Optional[float]:
+    number = _finite(value)
+    if number is None or not 0.0 <= number <= 1.0:
+        return None
+    return number
+
+
+def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
+    """Dataset snapshot identity judged before any channel submit,
+    so a garbage snapshot never orphans a submitted job."""
+    if type(snapshot) is not dict:
+        return None
+    version = job_text_or_none(snapshot.get("version"))
+    sha = job_text_or_none(snapshot.get("sha256"), max_len=128)
+    count = job_count_or_none(snapshot.get("count"))
+    if version is None or sha is None or count is None:
+        return None
+    return {"version": version, "sha256": sha, "count": count}
+
+
+def judged_job_record(job: Any) -> dict:
+    """Write-path job record: exact shapes or neutral ValueError
+    (zero writes, zero echo of the offending value)."""
+    if type(job) is not dict:
+        raise ValueError("invalid finetune job record")
+    from src.common.poll_value import poll_job_id
+
+    job_id = poll_job_id(job.get("job_id"))
+    channel = job_text_or_none(job.get("channel"), max_len=64)
+    base_model = job_text_or_none(job.get("base_model", ""),
+                                  allow_empty=True)
+    version = job_text_or_none(job.get("dataset_version", ""),
+                               allow_empty=True)
+    sha = job_text_or_none(job.get("dataset_sha256", ""),
+                           max_len=128, allow_empty=True)
+    count = job_count_or_none(job.get("dataset_count", 0))
+    raw_cost = job.get("estimated_cost_usd")
+    cost = None if raw_cost is None else job_cost_or_none(raw_cost)
+    status = job_text_or_none(job.get("status", ""), max_len=64,
+                              allow_empty=True)
+    output = job_text_or_none(job.get("output_model", ""),
+                              allow_empty=True)
+    raw_stub = job.get("is_stub", False)
+    raw_created = job.get("created_at")
+    created = time.time() if raw_created is None \
+        else job_epoch_or_none(raw_created)
+    if (job_id is None or channel is None or base_model is None
+            or version is None or sha is None or count is None
+            or (raw_cost is not None and cost is None)
+            or status is None or status not in _JOB_STATUSES
+            or output is None or type(raw_stub) is not bool
+            or created is None):
+        raise ValueError("invalid finetune job record")
+    return {
+        "job_id": job_id, "channel": channel, "base_model": base_model,
+        "dataset_version": version, "dataset_sha256": sha,
+        "dataset_count": count, "estimated_cost_usd": cost,
+        "status": status, "output_model": output,
+        "is_stub": raw_stub, "created_at": created,
+    }
+
+
+def clean_job_row(row: Any) -> Optional[dict]:
+    """Read-path cleaning for stored rows: garbage fields read
+    empty/zero/unknown, secret-shaped text never rides, a garbage
+    job id drops the row. Stored rows are never rewritten here."""
+    if type(row) is not dict:
+        return None
+    from src.common.poll_value import poll_job_id
+    from src.common.redaction import contains_secret
+
+    job_id = poll_job_id(row.get("job_id"))
+    if job_id is None:
+        return None
+
+    def text(value: Any, max_len: int = _MAX_TEXT) -> str:
+        judged = job_text_or_none(value, max_len=max_len,
+                                  allow_empty=True)
+        if judged is None or contains_secret(judged):
+            return ""
+        return judged
+
+    status = text(row.get("status"), 64)
+    return {
+        "job_id": job_id,
+        "channel": text(row.get("channel"), 64),
+        "base_model": text(row.get("base_model")),
+        "dataset_version": text(row.get("dataset_version")),
+        "dataset_sha256": text(row.get("dataset_sha256"), 128),
+        "dataset_count": job_count_or_none(row.get("dataset_count")) or 0,
+        "estimated_cost_usd": job_cost_or_none(
+            row.get("estimated_cost_usd")),
+        "status": status if status in _JOB_STATUSES else "unknown",
+        "output_model": text(row.get("output_model")),
+        "is_stub": job_flag(row.get("is_stub")),
+        "created_at": job_epoch_or_none(row.get("created_at")) or 0.0,
+    }
