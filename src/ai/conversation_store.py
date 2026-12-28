@@ -42,10 +42,11 @@ from ..common.chat_value import (
     chat_attachments_or_none, chat_content_or_none, chat_label_or_none,
     chat_limit_or_none, chat_principal_or_none, chat_role_or_none,
     chat_snippet_width, chat_status_or_none, chat_turn_or_none,
-    shared_include_unassigned, shared_participants_or_empty,
+    shared_include_unassigned, shared_owner_or_none,
+    shared_participants_or_empty,
     shared_thread_id_or_none, stored_attachments, stored_content,
     stored_epoch, stored_flag, stored_shared_active_bot,
-    stored_shared_message, stored_shared_title,
+    stored_shared_message, stored_shared_owner, stored_shared_title,
     stored_label, stored_role, stored_status, stored_turn)
 from ..common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none,
@@ -589,11 +590,16 @@ class ConversationStore:
                     ("chat_sessions", "owner_principal"),
                     ("shared_threads", "owner"),
                 ):
+                    # Thread check b: bounded distinct scan; garbage
+                    # overlong/non-text owners are read-judged, not
+                    # rewritten here.
                     values = [r[0] for r in self._conn.execute(
                         f"SELECT DISTINCT {column} FROM {table}"
-                        f" WHERE {column} != ''")]
+                        f" WHERE typeof({column}) = 'text'"
+                        f" AND {column} != ''"
+                        f" AND length({column}) <= 512 LIMIT 10000")]
                     for value in values:
-                        canonical = normalize_principal(value)
+                        canonical = shared_owner_or_none(value)
                         if canonical and canonical != value:
                             self._conn.execute(
                                 f"UPDATE {table} SET {column} = ?"
@@ -2839,7 +2845,7 @@ class ConversationStore:
             "title": stored_shared_title(title),
             "participants": participants,
             "active_bot": stored_shared_active_bot(active_bot, participants),
-            "owner": normalize_principal(owner),
+            "owner": stored_shared_owner(owner),
             "created_at": stored_epoch(created_at),
             "updated_at": stored_epoch(updated_at),
         }
@@ -2853,7 +2859,7 @@ class ConversationStore:
         """E11：话题归属可见性——owner 在调用方可见范围（本人 + 子树）
         内，或为仅根可见的 ``__unassigned__`` 隔离区行。``principals``
         为空即无人可见（fail-closed；路由层恒传调用方可见范围）。"""
-        owner = normalize_principal(owner)
+        owner = stored_shared_owner(owner)
         if owner and owner in principals_or_empty(principals):
             return True
         return bool(
@@ -2915,7 +2921,7 @@ class ConversationStore:
         clean_title = clean_title or "共享话题"
         participants = self._clean_participants(bot_names)
         clean_owner = (
-            normalize_principal(owner)
+            shared_owner_or_none(owner)
             or self.SHARED_THREAD_UNASSIGNED_OWNER
         )
         thread_id = f"shared-{uuid.uuid4().hex[:16]}"
@@ -2975,6 +2981,17 @@ class ConversationStore:
         时返回，成员列表里绝不出现他人话题。"""
         with self._lock:
             visible = sorted(principals_or_empty(principals))
+            # Thread check b: judged-epoch order -- text/blob/
+            # far-future created_at sorted ahead of every real row
+            # (SQLite type order) and crowded the LIMIT.
+            order = (
+                "ORDER BY CASE WHEN typeof(created_at) IN "
+                "('integer','real') AND created_at >= 0 AND "
+                "created_at <= 4102444800 THEN created_at ELSE 0 "
+                "END DESC, thread_id DESC")
+            cols = ("SELECT thread_id, title, participants, "
+                    "active_bot, owner, created_at, updated_at "
+                    "FROM shared_threads WHERE ")
             params: List[Any] = []
             if visible:
                 placeholders = ",".join("?" * len(visible))
@@ -2985,23 +3002,42 @@ class ConversationStore:
             if shared_include_unassigned(include_unassigned):
                 where = f"({where} OR owner = ?)"
                 params.append(self.SHARED_THREAD_UNASSIGNED_OWNER)
-            rows = self._conn.execute(
-                "SELECT thread_id, title, participants, active_bot, owner, created_at, "
-                f"updated_at FROM shared_threads WHERE {where} ORDER BY created_at DESC, "
-                "thread_id DESC LIMIT 1000",
-                params,
-            ).fetchall()
+            rows = list(self._conn.execute(
+                f"{cols}{where} {order} LIMIT 1000", params).fetchall())
+            if visible:
+                # Stored owner variants (human:alice / padded) are
+                # get-visible via judgement but missed the IN list;
+                # bounded candidate scan, visibility re-judged.
+                rows += self._conn.execute(
+                    f"{cols}typeof(owner) = 'text' AND "
+                    "(owner LIKE 'human:%' OR trim(owner) <> owner) "
+                    f"{order} LIMIT 10000").fetchall()
             views = []
+            seen_ids = set()
             for row in rows:
                 view = self._shared_thread_view(row)
+                # Phantom rows: a garbage/spaced stored id lists
+                # under a cleaned id get can never reach.
+                if not view["thread_id"] \
+                        or view["thread_id"] != row[0] \
+                        or view["thread_id"] in seen_ids:
+                    continue
+                if not self._shared_thread_visible(
+                        view["owner"], principals, include_unassigned):
+                    continue
+                seen_ids.add(view["thread_id"])
                 count = self._conn.execute(
                     "SELECT COUNT(*) FROM shared_thread_messages "
                     "WHERE thread_id = ?",
                     (view["thread_id"],),
                 ).fetchone()[0]
-                view["message_count"] = int(count)
+                view["message_count"] = int(count) \
+                    if type(count) is int and count >= 0 else 0
                 views.append(view)
-        return views
+            views.sort(
+                key=lambda v: (v["created_at"], v["thread_id"]),
+                reverse=True)
+        return views[:1000]
 
     @observe("conversation.shared_thread.append_message")
     @audited("v10.shared_thread.message", module="src.ai.conversation_store")
@@ -3152,7 +3188,7 @@ class ConversationStore:
             total = self._conn.execute("SELECT COUNT(*) FROM conversation_turns").fetchone()[0]
             principals = self._conn.execute(
                 "SELECT principal_id, COUNT(DISTINCT turn) FROM conversation_turns "
-                "GROUP BY principal_id ORDER BY principal_id"
+                "GROUP BY principal_id ORDER BY principal_id LIMIT 10000"
             ).fetchall()
         judged: Dict[str, int] = {}
         for principal_id, turns in principals:

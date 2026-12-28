@@ -76,8 +76,16 @@ def chat_content_or_none(value: Any) -> Optional[str]:
 
 
 def chat_principal_or_none(value: Any) -> Optional[str]:
+    # Thread check b: secret-shaped / role: principal keys rode
+    # stats verbatim.  Composite session keys
+    # (jarvis-{principal}-{session}) stay legitimate.
     label = draft_label_or_none(value)
     if not label or len(label) > CHAT_PRINCIPAL_MAX_CHARS:
+        return None
+    if label.lower().startswith("role:"):
+        return None
+    from .redaction import contains_secret
+    if contains_secret(label):
         return None
     return label
 
@@ -117,11 +125,15 @@ def stored_status(value: Any) -> str:
     return status if status is not None else "completed"
 
 
+CHAT_EPOCH_MAX = 4102444800.0  # 2100-01-01; beyond is garbage
+
+
 def stored_epoch(value: Any) -> float:
     if type(value) not in (int, float):
         return 0.0
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else 0.0
+    return number if math.isfinite(number) \
+        and 0 <= number <= CHAT_EPOCH_MAX else 0.0
 
 
 def chat_limit_or_none(value: Any) -> Optional[int]:
@@ -363,6 +375,33 @@ def shared_include_unassigned(value: Any) -> bool:
 
 def shared_thread_id_or_none(value: Any) -> Optional[str]:
     return chat_label_or_none(value, SHARED_THREAD_ID_MAX_CHARS) or None
+
+
+SHARED_UNASSIGNED_OWNER = "__unassigned__"
+
+
+def shared_owner_or_none(value: Any) -> Optional[str]:
+    """Shared-thread owner judgement (thread check b).
+
+    Before this the owner was only normalize_principal()-folded:
+    role:admin, secret-shaped, newline, bidi and 5000-char owners
+    stored and rode back verbatim, and a secret-shaped owner was
+    listable by presenting that secret as a principal.  Only a
+    judged principal (principal_names authority, human: folded)
+    or the exact unassigned quarantine marker survives.
+    """
+    if type(value) is str and value == SHARED_UNASSIGNED_OWNER:
+        return SHARED_UNASSIGNED_OWNER
+    from .principal_names import principal_or_none
+    from .redaction import contains_secret
+    owner = principal_or_none(value)
+    if not owner or contains_secret(owner):
+        return None
+    return owner
+
+
+def stored_shared_owner(value: Any) -> str:
+    return shared_owner_or_none(value) or ""
 
 
 def shared_participants_or_empty(value: Any) -> List[str]:
