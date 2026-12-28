@@ -34,6 +34,15 @@ spellings split one owner into shadow profiles, ``role:``
 stored, CGJ/VS shadow ids passed, normalised-duplicate
 keys second-won, cookie/session/otp/bearer nested keys
 rode, and far-future timestamps rendered as real.
+
+Context-check-e 2026-12-27: fullwidth spellings split
+key/principal/space identities, homoglyph/filler/
+noncharacter/pure-punctuation and shadow reserved
+spellings stored, shadow channel vocabulary read the
+wrong channel, fullwidth-duplicate profile keys
+second-won, passphrase/pin/jwt/seed/mnemonic keys rode,
+evil keys ran eq hooks, -0.0/1e308 rode rendering, and
+giant/evil original timestamps crashed the TTL check.
 """
 from __future__ import annotations
 
@@ -57,21 +66,70 @@ MAX_DEVICE_CHARS = 64
 _CHANNELS = frozenset({"local", "lan"})
 
 
+_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
 def _invisible_identity(text: str) -> bool:
     # CGJ / variation selectors (Mn) split one visual identity
-    # into shadow spellings (context-check-d).
+    # into shadow spellings (context-check-d); filler and
+    # noncharacter suffixes did the same (e).
     return any(
-        ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
+        ch in _FILLERS or ch == "\u034f"
+        or "\ufe00" <= ch <= "\ufe0f"
         or "\U000e0100" <= ch <= "\U000e01ef"
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or (ord(ch) & 0xFFFE) == 0xFFFE
         or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
         and ch not in ("\u200c", "\u200d")
         for ch in text)
 
 
+def _squashed_shadow(text: str) -> str:
+    from .principal_names import shadow_fold_text
+    return "".join(shadow_fold_text(text).split())
+
+
 def _reserved_identity(text: str) -> bool:
-    folded = text.casefold()
-    return (folded.startswith(("role:", "principal:"))
-            or text == "__unassigned__")
+    # Shadow spellings are the reserved identity (e):
+    # fullwidth ``role:``/``global_legacy`` posed beside it.
+    squashed = _squashed_shadow(text)
+    return squashed in ("global_legacy", "__unassigned__") \
+        or squashed.startswith(("role:", "principal:", "human:"))
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    # Latin mixed with Cyrillic/Greek lookalikes is a shadow
+    # of the Latin identity; pure non-Latin names stay (e).
+    has_latin = any(ch.isascii() and ch.isalpha() for ch in text)
+    has_lookalike = any(
+        0x0370 <= ord(ch) <= 0x03FF or 0x0400 <= ord(ch) <= 0x04FF
+        for ch in text)
+    return has_latin and has_lookalike
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LNS"
+               and ch not in _FILLERS for ch in text)
+
+
+def _canonical_identity(text: str) -> str:
+    # NFKC + Zs folding + space collapse: fullwidth/NBSP
+    # spellings are one identity, not shadow rows (e).
+    folded = unicodedata.normalize("NFKC", text)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in folded)
+    return " ".join(folded.split())
+
+
+def _secret_shaped(text: str) -> bool:
+    if secret_shaped_text(text):
+        return True
+    # Separator-split spellings compact back to the plain
+    # secret (e); judgement delegates to the session
+    # authority on both spellings, no second pattern copy.
+    compact = re.sub(r"[.|_]+", "", text)
+    return compact != text and secret_shaped_text(compact)
 
 
 def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
@@ -91,11 +149,16 @@ def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
     if type(text) is not str or len(text) > limit + 1024:
         return None
     judged = judge_single_line(text, limit)
-    if not judged or secret_shaped_text(judged):
+    if not judged or _secret_shaped(judged) \
+            or _mixed_homoglyph(judged):
         return None
-    # NFC fold: NFD/NFC spellings of one key/name are one
-    # identity, not two shadow rows (context-check-d).
-    return unicodedata.normalize("NFC", judged)
+    # NFKC fold: NFD/NFC/fullwidth spellings of one key/name
+    # are one identity, not two shadow rows (d/e).
+    canonical = _canonical_identity(judged)
+    if not canonical or len(canonical) > limit \
+            or not _has_substance(canonical):
+        return None
+    return canonical
 
 
 def require_text(value: Any, limit: int, what: str) -> str:
@@ -121,12 +184,15 @@ def judged_principal_id(value: Any) -> str:
     if type(text) is not str or len(text) > 4096:
         return ""
     from .principal_names import normalize_principal
-    canonical = normalize_principal(text)
+    canonical = _canonical_identity(normalize_principal(text))
     if not canonical or len(canonical) > MAX_PRINCIPAL_CHARS:
         return ""
-    if _invisible_identity(canonical) or _reserved_identity(canonical):
+    if _invisible_identity(canonical) \
+            or _reserved_identity(canonical) \
+            or _mixed_homoglyph(canonical) \
+            or not _has_substance(canonical):
         return ""
-    if secret_shaped_text(canonical):
+    if _secret_shaped(canonical):
         return ""
     return canonical
 
@@ -140,11 +206,15 @@ def require_principal_id(value: Any) -> str:
 
 def judged_channel(value: Any) -> str:
     # Exact copy first: evil hash/eq hooks crashed the set
-    # membership test (c).
+    # membership test (c). Shadow spellings read the true
+    # channel, never silently the other one (e).
     if not isinstance(value, str):
         return "local"
     text = str.__str__(value)
-    return text if type(text) is str and text in _CHANNELS else "local"
+    if type(text) is not str or len(text) > 64:
+        return "local"
+    folded = _squashed_shadow(text)
+    return folded if folded in _CHANNELS else "local"
 
 
 def judged_device_id(value: Any) -> str:
@@ -183,14 +253,22 @@ def judged_limit(value: Any, default: int, cap: int = 100) -> int:
     return max(0, min(int.__int__(value), cap))
 
 
-_PROFILE_SENSITIVE_SEGMENTS = frozenset(
-    {"cookie", "session", "otp", "bearer", "passwd"})
+_PROFILE_SENSITIVE_SEGMENTS = frozenset({
+    "cookie", "session", "otp", "bearer", "passwd", "password",
+    "passphrase", "passcode", "pin", "jwt", "seed", "mnemonic",
+    "private", "secret", "token", "apikey"})
 
 
 def _profile_sensitive_key(key: str) -> bool:
+    # Shadow-fold first: fullwidth/homoglyph/separated
+    # spellings of a sensitive key are that key (e).
+    folded = _canonical_identity(key)
     segments = [seg.lower() for seg in re.split(
-        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key) if seg]
-    return any(seg in _PROFILE_SENSITIVE_SEGMENTS for seg in segments)
+        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", folded) if seg]
+    if any(seg in _PROFILE_SENSITIVE_SEGMENTS for seg in segments):
+        return True
+    squashed = "".join(segments)
+    return squashed in _PROFILE_SENSITIVE_SEGMENTS
 
 
 def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
@@ -204,20 +282,29 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
     if type(value) is dict:
         out = {}
         for key, item in list(dict.items(value))[:1000]:
-            if type(key) is str:
-                canonical = unicodedata.normalize(
-                    "NFC", str.__str__(key).strip())
-                if not canonical or canonical in out:
-                    continue
-                if _profile_sensitive_key(canonical):
-                    continue
-                out[canonical] = _profile_pre_clean(item, depth + 1)
-            else:
-                out[key] = _profile_pre_clean(item, depth + 1)
+            # Exact-str keys only: an evil subclass key ran
+            # its eq hook in the duplicate check (e).
+            if type(key) is not str:
+                continue
+            canonical = _canonical_identity(str.__str__(key))
+            if not canonical or canonical in out \
+                    or _invisible_identity(canonical) \
+                    or _mixed_homoglyph(canonical):
+                continue
+            if _profile_sensitive_key(canonical):
+                continue
+            out[canonical] = _profile_pre_clean(item, depth + 1)
         return out
     if type(value) in (list, tuple):
         return [_profile_pre_clean(item, depth + 1)
                 for item in value[:1000]]
+    if isinstance(value, float) and not isinstance(value, bool):
+        # -0.0 is not a second zero; unbounded floats rode
+        # rendering as real facts (e).
+        number = float.__float__(value)
+        if not math.isfinite(number) or abs(number) > 1e15:
+            return None
+        return number + 0.0
     return value
 
 
@@ -238,12 +325,12 @@ def judged_profile_value(value: Any) -> Any:
         if type(text) is not str:
             return ""
         text = text[:MAX_VALUE_CHARS * 4]
-        if secret_shaped_text(text):
+        if _secret_shaped(text):
             return ""
         return single_line_for_prompt(text, MAX_VALUE_CHARS)
     return judged_jsonable(
         _profile_pre_clean(value),
-        redact=lambda s: "" if secret_shaped_text(s)
+        redact=lambda s: "" if _secret_shaped(s)
         else single_line_for_prompt(s, MAX_VALUE_CHARS))
 
 
@@ -281,7 +368,9 @@ def judged_epoch(value: Any) -> float:
         number = int.__int__(value)
         return float(number) if 0 <= number <= ceiling else 0.0
     number = float.__float__(value)
-    return number if math.isfinite(number) and 0 <= number <= ceiling else 0.0
+    # +0.0: -0.0 is not a second epoch spelling (e).
+    return number + 0.0 if math.isfinite(number) \
+        and 0 <= number <= ceiling else 0.0
 
 
 MAX_STOCK_JSON_CHARS = 1_000_000
@@ -336,12 +425,14 @@ def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
     text = exact_text(value, limit + 64)
     if text is None:
         return ""
-    # Normalized identity: padded variants split one Space/
-    # principal into two; secret/unsafe ids rode audit (c).
-    text = unicodedata.normalize("NFC", text.strip())
-    if not text or len(text) > limit or secret_shaped_text(text):
+    # Canonical identity: padded/fullwidth variants split
+    # one Space/principal into two; secret/unsafe ids rode
+    # audit (c/e).
+    text = _canonical_identity(text)
+    if not text or len(text) > limit or _secret_shaped(text):
         return ""
-    if _invisible_identity(text) or _reserved_identity(text):
+    if _invisible_identity(text) or _reserved_identity(text) \
+            or _mixed_homoglyph(text) or not _has_substance(text):
         return ""
     return text
 
@@ -396,16 +487,34 @@ def original_entry_times_ok(data: Any, now: Optional[float] = None) -> bool:
     if type(data) is not dict:
         return False
     moment = time.time() if now is None else now
-    created = data.get("created_at")
-    expires = data.get("expires_at")
-    for value in (created, expires):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        if not math.isfinite(float(value)):
-            return False
-    return (0 <= float(created) <= moment + 300
-            and float(created) < float(expires)
-            <= float(created) + 30 * 24 * 3600)
+    if isinstance(moment, bool) \
+            or not isinstance(moment, (int, float)):
+        return False
+    moment = float.__float__(moment) \
+        if isinstance(moment, float) else int.__int__(moment)
+    if not math.isfinite(moment):
+        return False
+
+    def exact_epoch(value: Any) -> Optional[float]:
+        # Exact numeric value first: giant ints crashed
+        # float() and evil float hooks ran (e).
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)):
+            return None
+        if isinstance(value, int):
+            number = int.__int__(value)
+            return float(number) if abs(number) <= 4102444800 \
+                else None
+        number = float.__float__(value)
+        return number + 0.0 if math.isfinite(number) else None
+
+    created = exact_epoch(data.get("created_at"))
+    expires = exact_epoch(data.get("expires_at"))
+    if created is None or expires is None:
+        return False
+    return (0 <= created <= moment + 300
+            and created < expires
+            <= created + 30 * 24 * 3600)
 
 
 def strict_json_object(raw: Any) -> Optional[dict]:

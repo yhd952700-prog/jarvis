@@ -182,6 +182,7 @@ class UserProfile:
                     out.append(judged)
             return out
 
+        created = judged_epoch(self.created_at)
         return {
             "principal_id": judged_principal_id(self.principal_id),
             "display_name": judged_text_or_none(
@@ -192,8 +193,9 @@ class UserProfile:
             "expertise": items(self.expertise),
             "relationships": rels,
             "behavior_patterns": items(self.behavior_patterns),
-            "created_at": judged_epoch(self.created_at),
-            "updated_at": judged_epoch(self.updated_at),
+            "created_at": created,
+            # Updated never predates creation (context-check-e).
+            "updated_at": max(created, judged_epoch(self.updated_at)),
         }
 
 
