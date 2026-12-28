@@ -73,26 +73,26 @@ _EMAIL_RE = re.compile(
 # Mainland China mobile numbers, optionally prefixed by +86 / 0086 / 86;
 # bracket area-code shapes (138)… / (+86)… same judgement as log surface.
 _CN_MOBILE_RE = re.compile(
-    r"(?<!\d)(?:(?:(?:\+|00)?86[- .]?)?1[3-9]\d[- .]?\d{4}[- .]?\d{4}"
-    r"|\(\+?86\)[- .]?1[3-9]\d[- .]?\d{4}[- .]?\d{4}"
-    r"|\(1[3-9]\d\)[- .]?\d{4}[- .]?\d{4})(?!\d)"
+    r"(?<!\d)(?:(?:(?:\+|00)?86[- ._/]?)?1[3-9]\d[- ._/]?\d{4}[- ._/]?\d{4}"
+    r"|\(\+?86\)[- ._/]?1[3-9]\d[- ._/]?\d{4}[- ._/]?\d{4}"
+    r"|\(1[3-9]\d\)[- ._/]?\d{4}[- ._/]?\d{4})(?!\d)"
 )
 # Mainland landline numbers (area code 0xx + 7/8 digit local number).
-_CN_LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[- ]?\d{7,8}(?!\d)")
+_CN_LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[- _/]?\d{7,8}(?!\d)")
 # International format kept intentionally strict: leading + and separators.
-_INTL_PHONE_RE = re.compile(r"(?<!\d)\+[1-9]\d{0,2}[- ]?\d{2,4}[- ]?\d{3,4}[- ]?\d{3,4}(?!\d)")
+_INTL_PHONE_RE = re.compile(r"(?<!\d)\+[1-9]\d{0,2}[- _/]?\d{2,4}[- _/]?\d{3,4}[- _/]?\d{3,4}(?!\d)")
 
 # 18-digit mainland resident ID (the shape most commonly leaked).
 _CN_ID_RE = re.compile(
-    r"(?<!\d)[1-9]\d{5}[ .-]?(?:18|19|20)\d{2}[ .-]?"
-    r"(?:0[1-9]|1[0-2])[ .-]?(?:0[1-9]|[12]\d|3[01])[ .-]?\d{3}[\dXx](?!\d)"
+    r"(?<!\d)[1-9]\d{5}[ ._/ -]?(?:18|19|20)\d{2}[ ._/ -]?"
+    r"(?:0[1-9]|1[0-2])[ ._/ -]?(?:0[1-9]|[12]\d|3[01])[ ._/ -]?\d{3}[\dXx](?!\d)"
 )
 # Card numbers: 16 grouped by fours, Amex 4-6-5, 19-digit grouped.
 # Ingestion surface is shape-only (over-redact); the log surface in
 # src/common/redaction.py additionally requires Luhn/checksum.
 _CREDIT_CARD_RE = re.compile(
-    r"(?<!\d)(?:(?:\d{4}[- ]?){4}\d{3}|\d{4}[- ]\d{6}[- ]\d{5}"
-    r"|(?:\d{4}[- ]?){3}\d{4})(?!\d)")
+    r"(?<!\d)(?:(?:\d{4}[- _/]?){4}\d{3}|\d{4}[- _/]\d{6}[- _/]\d{5}"
+    r"|(?:\d{4}[- _/]?){3}\d{4})(?!\d)")
 
 # English-style mailing address: number + street + suffix + (city, state) + ZIP.
 _ADDRESS_RE = re.compile(
@@ -215,8 +215,14 @@ class KnowledgePiiPolicy:
         return result.redacted_text
 
     def detect_pii(self, text: str) -> PIIResult:
-        """Detect PII in the given text and return a PIIResult."""
-        text = _text_or_empty(text)
+        """Detect PII in the given text and return a PIIResult.
+
+        归一唯一权威 redaction.normalize_pii_text（零宽剥离、全角/异形
+        数字折半角）；spans/matches/redacted 均以归一文本为据。
+        """
+        from src.common.redaction import normalize_pii_text
+
+        text = normalize_pii_text(_text_or_empty(text))
         matches: Dict[PIIType, PIIMatch] = {}
         all_pii_types: List[PIIType] = []
 
