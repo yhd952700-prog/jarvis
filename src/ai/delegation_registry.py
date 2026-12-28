@@ -96,7 +96,7 @@ class DelegationRecord:
         self.created_at = created
         if self.finished_at is not None:
             finished = judged_timestamp(self.finished_at)
-            if finished is None:
+            if finished is None or finished < created:
                 raise ValueError("委派记录 finished_at 不合法")
             self.finished_at = finished
 
@@ -277,7 +277,8 @@ class DelegationRegistry:
             record = self._active.pop(judged_id(delegation_id), None)
             if record is None:
                 return self._recent.get(judged_id(delegation_id))
-            record.status = status if status in (
+            judged = judged_status(status)
+            record.status = judged if judged in (
                 "completed", "failed", "cancelled") else "failed"
             record.error = judged_text(error, 500)
             record.finished_at = time.time()

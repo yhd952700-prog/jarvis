@@ -7,11 +7,20 @@ Bot 分派子任务（a2b delegate_subtask）、队长派活工具
 str() repr 落盘/进审批，裸串链绝不逐字拆，``"false"`` 绝不
 真值读成需审批，无可见字标题绝不建审批，步数/超时垃圾绝不
 照收。通用 id/文本/旗标判定委托 chain_value/upgrade_value。
+续批 d（影子/隐形/一致性残留）：全角 principal/space 是规范
+身份旁的第二身份、保留/纯标点照作主体、影子状态/角色/危险
+种类读垃圾藏真值、巨 int/evil 数值崩判定、未来时间钉鲜、
+trust 越界照收、params secret 键与嵌套别名骑行、capabilities
+无界 O(n^2) 扫描。现 principal 委托 chain judged_id、词表
+影子折叠委托 principal_names、trust 委托 gateway trust_unit、
+params 委托 failure params，不另立副本。
 """
 from __future__ import annotations
 
 import math
+import time
 import unicodedata
+from itertools import islice
 from typing import Any, Optional, Tuple
 
 from src.common.chain_value import judged_chain_ids, judged_id, judged_text
@@ -22,6 +31,8 @@ from src.common.failure_value import (
     failure_space_or_none as _failure_space_or_none,
     failure_text_or_empty as _failure_text_or_empty,
 )
+from src.common.gateway_value import trust_unit
+from src.common.principal_names import shadow_fold_text
 from src.common.sanitize_value import judged_text as _raw_text
 from src.common.upgrade_value import judged_flag
 
@@ -50,8 +61,7 @@ def judged_delegate_text(value: Any, cap: int = 500) -> str:
 
 
 def _visible(text: str) -> bool:
-    return any(not unicodedata.category(ch).startswith(("C", "Z"))
-               for ch in text)
+    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
 
 
 def judged_title(value: Any) -> Optional[str]:
@@ -67,24 +77,31 @@ def judged_chain(value: Any) -> Tuple[str, ...]:
     return judged_chain_ids(value)
 
 
+def _vocab(value: Any, known: Any, cap: int) -> Optional[str]:
+    if type(value) is not str or len(value) > cap + 4096:
+        return None
+    folded = shadow_fold_text(value).strip()
+    for item in known:
+        if type(item) is str and shadow_fold_text(item).strip() == folded:
+            return item
+    return None
+
+
 def judged_status(value: Any) -> Optional[str]:
-    text = judged_text(value, 32).strip()
-    return text if text in DELEGATE_STATUSES else None
+    return _vocab(value, DELEGATE_STATUSES, 32)
 
 
 def judged_role(value: Any) -> Optional[str]:
-    text = judged_text(value, 64).strip().lower()
-    return text if text in DELEGATE_ROLES else None
+    return _vocab(value, DELEGATE_ROLES, 64)
 
 
 def judged_danger_kind(value: Any, known: Any) -> Optional[str]:
     raw = _raw_text(value)
     if raw is None:
         return None
-    text = raw.strip()[:64]
-    if not text:
+    if not raw.strip():
         return ""
-    return text if text in known else None
+    return _vocab(raw, known, 64)
 
 
 def judged_approval_required(value: Any) -> bool:
@@ -92,7 +109,7 @@ def judged_approval_required(value: Any) -> bool:
 
 
 def judged_step_total(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 1 or value > _STEP_CAP:
         return None
@@ -100,7 +117,9 @@ def judged_step_total(value: Any) -> Optional[int]:
 
 
 def judged_timeout(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 1 <= value <= 600:
         return None
     out = float(value)
     if not math.isfinite(out) or out <= 0 or out > 600:
@@ -109,56 +128,82 @@ def judged_timeout(value: Any) -> Optional[float]:
 
 
 def judged_timestamp(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 0 <= value <= 4102444800:
         return None
     out = float(value)
-    if not math.isfinite(out) or out < 0:
+    if not math.isfinite(out) or out < 0 \
+            or out > time.time() + 300:
         return None
-    return out
+    return 0.0 if out == 0 else out
 
 
 def judged_principal(value: Any) -> str:
-    """委派主体须为有界单 token 文本，容器/空白读空（fail-closed）。"""
-    text = judged_text(value, 200).strip()
-    if not text or any(ch.isspace() for ch in text):
-        return ""
-    return text
+    """委派主体单一规范身份：影子拼写同判，保留/无实质读空。"""
+    text = judged_id(value)
+    return "" if " " in text else text
 
 
 def judged_action(value: Any) -> str:
+    if type(value) is str and value.strip() == "*":
+        return "*"
     return judged_principal(value)
 
 
+_CAPS_SCAN = 10000
+_CAPS_CAP = 1000
+
+
 def judged_capabilities(value: Any) -> Tuple[str, ...]:
-    """能力名单判定：裸串是一个能力（绝不子串命中），容器逐项判定。"""
-    if isinstance(value, str):
-        one = judged_principal(value)
+    """能力名单判定：裸串是一个能力，容器有界扫描规范去重。"""
+    if type(value) is str:
+        one = judged_action(value)
         return (one,) if one else ()
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         out = []
-        for item in value:
-            one = judged_principal(item)
-            if one and one not in out:
+        seen = set()
+        for item in islice(iter(value), _CAPS_SCAN):
+            one = judged_action(item)
+            if one and one not in seen:
+                seen.add(one)
                 out.append(one)
+                if len(out) >= _CAPS_CAP:
+                    break
         return tuple(out)
     return ()
 
 
 def judged_trust(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    out = trust_unit(value)
+    if out is None:
         return None
-    out = float(value)
-    return out if math.isfinite(out) else None
+    return 0.0 if out == 0 else out
 
 
 def judged_params(value: Any) -> Optional[dict]:
-    if value is None:
-        return {}
-    return dict(value) if isinstance(value, dict) else None
+    """有界深拷贝 params，secret 命名键丢弃（委托 failure 权威）。
+
+    执行载荷绝不静默截断改写：超深/超量整份拒绝 fail-closed。
+    """
+    if value is not None:
+        stack = [(value, 0)]
+        nodes = 0
+        while stack:
+            item, depth = stack.pop()
+            nodes += 1
+            if nodes > 1000 or depth > 6:
+                return None
+            if type(item) is dict:
+                stack.extend((v, depth + 1)
+                             for v in dict.values(item))
+            elif type(item) in (list, tuple):
+                stack.extend((v, depth + 1) for v in item)
+    return _failure_params_or_none(value)
 
 
 def judged_space_id(value: Any) -> str:
-    """Space 归属判定：容器绝不 str() 化冒充同 Space，垃圾读空。"""
+    """Space 归属单一规范身份，影子拼写与规范同判。"""
     return judged_principal(value)
 
 
