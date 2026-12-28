@@ -202,3 +202,122 @@ def endpoint_list_or_none(value: Any) -> Optional[List[str]]:
 def connect_timeout_or_none(value: Any) -> Optional[float]:
     """Positive finite connect timeout seconds, or None."""
     return positive_ttl_or_none(value)
+
+
+# --- redis-check: RedisLease reply/stored shapes ---------------------------
+# Lua replies and stored rows are backend-controlled text: int()
+# coercion crashed on garbage, read True/"1" as a held lease, and
+# secret/bidi holders and capabilities rode into LeaseView.
+
+MAX_REDIS_COUNTER = 2 ** 63 - 1
+MAX_REDIS_SCAN_KEYS = 100000
+
+
+def redis_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
+    """Exact redis counter: int, or bounded decimal text/bytes.
+
+    Lua returns the fencing token as text and INCR/epoch rows are
+    stored decimal; bool/subclass/float/huge/negative never count.
+    """
+    if type(value) is int:
+        return value if low <= value <= MAX_REDIS_COUNTER else None
+    if type(value) is bytes:
+        try:
+            value = value.decode("ascii")
+        except UnicodeDecodeError:
+            return None
+    if type(value) is not str or not value or len(value) > 19:
+        return None
+    digits = value[1:] if value.startswith("-") else value
+    if not digits.isdigit() or (len(digits) > 1
+                                and digits.startswith("0")):
+        return None
+    parsed = int(value)
+    return parsed if low <= parsed <= MAX_REDIS_COUNTER else None
+
+
+def redis_flag_or_none(value: Any) -> Optional[bool]:
+    """Lua 0/1 reply as a real bool; garbage is None (fail closed)."""
+    judged = redis_counter_or_none(value)
+    if judged == 1 and type(value) is int:
+        return True
+    if judged == 0 and type(value) is int:
+        return False
+    return None
+
+
+def redis_text_or_none(value: Any, max_len: int = 4096) -> Optional[str]:
+    """Exact bounded redis text/bytes decoded, or None."""
+    if type(value) is bytes:
+        if len(value) > max_len:
+            return None
+        try:
+            value = value.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if type(value) is not str or len(value) > max_len:
+        return None
+    return value
+
+
+def redis_acquire_result_or_none(value: Any):
+    """Acquire Lua reply ``(flag, token, status)`` judged, or None.
+
+    Returns ``(True, token)`` / ``(False, None)`` only for the exact
+    shapes the script emits; a garbage status or token must never
+    read as a held lease.
+    """
+    if type(value) not in (list, tuple) or len(value) != 3:
+        return None
+    flag = redis_flag_or_none(value[0])
+    status = redis_text_or_none(value[2], 64)
+    if flag is None or status is None:
+        return None
+    if flag:
+        token = redis_counter_or_none(value[1], low=1)
+        if token is None or status not in ("acquired", "renewed"):
+            return None
+        return (True, token)
+    if status not in ("", "malformed", "era-changed"):
+        return None
+    return (False, None)
+
+
+def redis_capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
+    """Stored capabilities row: strict JSON list of judged names.
+
+    A bare JSON string split per character, a dict yielded its
+    keys, nested/secret entries rode verbatim, and 100k entries
+    were materialised whole.
+    """
+    text = redis_text_or_none(value, 65536)
+    if text is None:
+        return None
+    from src.common.atomic_value import strict_json_loads
+
+    ok, parsed = strict_json_loads(text)
+    if not ok or type(parsed) is not list:
+        return None
+    judged = capabilities_or_none(parsed)
+    if judged is None:
+        return None
+    if any(redis_holder_or_none(cap) is None for cap in judged):
+        return None
+    return judged
+
+
+def redis_holder_or_none(value: Any) -> Optional[str]:
+    """Stored lease holder: judged identity, never secret/bidi."""
+    import unicodedata
+
+    from src.common.redaction import contains_secret
+
+    judged = id_or_none(value)
+    if judged is None or "|" in judged:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in judged):
+        return None
+    if contains_secret(judged):
+        return None
+    return judged

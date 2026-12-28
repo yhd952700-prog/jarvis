@@ -37,7 +37,8 @@ from typing import Any, Dict, List, Optional
 from cachetools import Cache as _CachetoolsCache
 from cachetools import LRUCache as _CachetoolsLRUCache
 
-from src.common.atomic_value import strict_json_loads
+from src.common.atomic_value import (
+    json_payload_text_or_none, strict_json_loads)
 from src.common.cache_value import (
     MAX_CACHE_BLOB_BYTES,
     batch_keys_or_raise,
@@ -48,8 +49,12 @@ from src.common.cache_value import (
     cache_prefix_or_raise,
     cache_timestamp_or_none,
     cache_tier_or_none,
+    redacted_redis_url,
     redis_flag,
+    redis_glob_literal,
     redis_keys_or_empty,
+    redis_ping_ok,
+    redis_url_or_none,
 )
 from src.common.expiry import epoch_expired, finite_epoch
 from src.common.ttl_value import judged_ttl, ttl_or_raise
@@ -225,24 +230,12 @@ class LRUCache:
 
 
 def _redact_url(url: Optional[str]) -> str:
-    """Strip the password out of a DSN before it reaches a log/exception.
+    """Redis URL safe for logs/errors (cache_value sole authority).
 
-    Kept local (rather than importing the distribution helper) so that
-    ``src.performance`` does not depend on ``src.distribution``.
+    redis-check: the old local copy kept the username, so a
+    secret-shaped username rode verbatim into exceptions.
     """
-    if type(url) is not str or not url or len(url) > 4096:
-        return "<none>"
-    try:
-        scheme, rest = url.split("://", 1)
-        rest = rest.split("?", 1)[0].split("#", 1)[0]
-        if "@" not in rest:
-            return f"{scheme}://{rest}"
-        creds, host = rest.rsplit("@", 1)
-        user = creds.split(":", 1)[0]
-        return f"{scheme}://{user}:***@{host}"
-    except ValueError:
-        return "<unparseable url>"
-
+    return redacted_redis_url(url)
 
 class DiskCache:
     """A genuine file-backed cache tier.
@@ -467,8 +460,8 @@ class RedisCacheTier:
         connect_timeout: float = 1.0,
     ):
         self.prefix = cache_prefix_or_raise(prefix)
-        if url is not None and (type(url) is not str or len(url) > 4096):
-            raise ValueError("redis url must be bounded text")
+        if url is not None and redis_url_or_none(url) is None:
+            raise ValueError("redis url must be a redis url")
         if type(connect_timeout) not in (int, float) \
                 or not (0 < float(connect_timeout) <= 60):
             raise ValueError("connect_timeout must be finite seconds")
@@ -497,7 +490,14 @@ class RedisCacheTier:
                 socket_connect_timeout=self._connect_timeout,
                 socket_timeout=self._connect_timeout,
             )
-            client.ping()
+            if not redis_ping_ok(client.ping()):
+                try:
+                    client.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                raise CacheTierUnavailableError(
+                    "redis ping failed at "
+                    f"{_redact_url(self._url)}")
             return client
         except Exception as exc:  # noqa: BLE001 - any driver error means "unavailable"
             raise CacheTierUnavailableError(
@@ -527,13 +527,15 @@ class RedisCacheTier:
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
         key = cache_key_or_raise(key)
         ttl = _checked_ttl(ttl)
-        try:
-            blob = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError) as exc:
+        # redis-check: exact plain JSON only -- evil containers'
+        # hooks never run and deep shapes refuse instead of
+        # RecursionError (atomic_value sole authority).
+        blob = json_payload_text_or_none(value, indent=None)
+        if blob is None:
             raise ValueError(
                 "value is not JSON-serialisable, so the redis tier "
                 "cannot store it"
-            ) from exc
+            )
         if len(blob.encode("utf-8")) > MAX_CACHE_BLOB_BYTES:
             raise ValueError("value too large for the redis tier")
         if ttl is None:
@@ -600,7 +602,8 @@ class RedisCacheTier:
 
     def clear(self) -> None:
         keys = [k for k in redis_keys_or_empty(
-            self._require_client().keys(self.prefix + "*"))
+            self._require_client().keys(
+                redis_glob_literal(self.prefix) + "*"))
             if (type(k) is str and k.startswith(self.prefix))
             or (type(k) is bytes
                 and k.startswith(self.prefix.encode("utf-8")))]
@@ -609,8 +612,15 @@ class RedisCacheTier:
 
     def stats_snapshot(self) -> CacheStats:
         try:
-            self.stats.current_size = len(redis_keys_or_empty(
-                self._require_client().keys(self.prefix + "*")))
+            # Literal prefix only: glob widening counted other
+            # tenants' keys as this tier's size.
+            self.stats.current_size = sum(
+                1 for k in redis_keys_or_empty(
+                    self._require_client().keys(
+                        redis_glob_literal(self.prefix) + "*"))
+                if (type(k) is str and k.startswith(self.prefix))
+                or (type(k) is bytes
+                    and k.startswith(self.prefix.encode("utf-8"))))
         except Exception:  # noqa: BLE001
             self.stats.current_size = 0
         return dataclasses.replace(self.stats)
@@ -822,8 +832,7 @@ def cache_tiers_available(
             "reason": "redis-py is not installed",
         }
         return out
-    if type(redis_url) is not str or not redis_url \
-            or len(redis_url) > 4096:
+    if redis_url_or_none(redis_url) is None:
         out[CacheTier.REDIS] = {
             "available": False,
             "reason": "redis-py installed but no url configured",
@@ -833,7 +842,15 @@ def cache_tiers_available(
         client = redis.Redis.from_url(
             redis_url, socket_connect_timeout=1.0, socket_timeout=1.0
         )
-        client.ping()
+        try:
+            pong = client.ping()
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if not redis_ping_ok(pong):
+            raise ConnectionError("redis ping failed")
         out[CacheTier.REDIS] = {"available": True, "reason": None}
     except Exception as exc:  # noqa: BLE001
         out[CacheTier.REDIS] = {

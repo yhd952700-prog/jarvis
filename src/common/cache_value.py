@@ -189,3 +189,78 @@ def cache_tier_or_none(value: Any) -> Optional[str]:
         return value
     return None
 
+
+
+def redis_url_or_none(value: Any) -> Optional[str]:
+    """Exact bounded redis/rediss/unix URL, or None.
+
+    redis-check: garbage/file URLs rode to ``from_url`` and the
+    connect error echoed the full DSN (password included). Shape
+    only -- a password in userinfo is the caller's credential and
+    stays; it just never rides back out (see redacted_redis_url).
+    """
+    if type(value) is not str or not value or len(value) > 4096:
+        return None
+    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in value):
+        return None
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme in ("redis", "rediss"):
+        if not parts.hostname:
+            return None
+        if port is not None and not (0 < port <= 65535):
+            return None
+        return value
+    if parts.scheme == "unix":
+        return value if parts.path and parts.path != "/" else None
+    return None
+
+
+def redacted_redis_url(value: Any) -> str:
+    """Redis URL safe for logs/errors: all userinfo/query stripped.
+
+    The old local redactor kept the username, so a secret-shaped
+    username (or a bare secret with no scheme) rode verbatim.
+    """
+    url = redis_url_or_none(value)
+    if url is None:
+        return "<none>"
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme == "unix":
+        return "unix://***"
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    netloc = host + (f":{port}" if port else "")
+    if "@" in parts.netloc:
+        netloc = "***@" + netloc
+    path = parts.path if parts.path and len(parts.path) <= 64 else ""
+    return f"{parts.scheme}://{netloc}{path}"
+
+
+def redis_glob_literal(text: str) -> str:
+    """Escape redis glob metacharacters so a prefix matches literally.
+
+    A prefix containing ``*``/``?``/``[...]`` widened KEYS/SCAN to
+    other tenants' keys (stats counted them; clear was saved only
+    by its literal re-filter).
+    """
+    return "".join("\\" + ch if ch in "*?[]\\" else ch for ch in text)
+
+
+def redis_ping_ok(value: Any) -> bool:
+    """PING reply: True or PONG only; ``"false"`` never connects."""
+    return value is True or value == b"PONG" or value == "PONG" \
+        if type(value) in (bool, bytes, str) else False

@@ -64,10 +64,16 @@ from src.common.fence_value import (
 from src.common.version_value import judged_counter_version
 from src.common.grant_value import (
     lease_grant_id_or_none, lease_grant_ttl_or_none)
+from src.common.cache_value import (
+    redis_glob_literal, redis_ping_ok, redis_url_or_none,
+    redacted_redis_url)
 from src.common.lease_value import (
-    capabilities_or_none, connect_timeout_or_none, endpoint_list_or_none,
-    epoch_seconds_or_none, era_or_none, fence_or_none, id_or_none,
-    optional_text_or_none, ttl_seconds_or_none)
+    MAX_REDIS_SCAN_KEYS, capabilities_or_none, connect_timeout_or_none,
+    endpoint_list_or_none, epoch_seconds_or_none, era_or_none,
+    fence_or_none, id_or_none, optional_text_or_none,
+    redis_acquire_result_or_none, redis_capabilities_or_none,
+    redis_counter_or_none, redis_flag_or_none, redis_holder_or_none,
+    redis_text_or_none, ttl_seconds_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -1022,7 +1028,8 @@ class FileLockLease(DistributedLease):
         """
         want = parse_token(token)
         if want is None:
-            raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
+            raise ReplayDetectedError(
+                "cannot consume an invalid token")
         correlation_id = id_or_none(correlation_id)
         if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
@@ -1185,7 +1192,9 @@ if r then return 1 else return 0 end
     ) -> None:
         judged_name, judged_prefix, judged_timeout = \
             _judged_backend_config(name, prefix, connect_timeout)
-        judged_url = (optional_text_or_none(url)
+        # redis-check: only redis/rediss/unix URLs; garbage/file
+        # URLs never reach from_url, errors never echo the DSN.
+        judged_url = (redis_url_or_none(url)
                       if url not in (None, "") else self.DEFAULT_URL)
         if not judged_url:
             raise ValueError("malformed lease backend config")
@@ -1217,10 +1226,11 @@ if r then return 1 else return 0 end
             pong = self._client.ping()
         except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"cannot reach Redis coordination backend ({self._url}): "
-                f"{type(exc).__name__}: {exc}"
+                "cannot reach Redis coordination backend "
+                f"({redacted_redis_url(self._url)}): "
+                f"{type(exc).__name__}"
             ) from exc
-        if not pong:
+        if not redis_ping_ok(pong):
             raise CoordinationUnavailableError("Redis coordination backend ping failed")
         self._connected = True
 
@@ -1234,7 +1244,7 @@ if r then return 1 else return 0 end
             return client.eval(script, len(keys), *keys, *args)
         except Exception as exc:  # noqa: BLE001 - 后端不可达必须 fail-closed
             raise CoordinationUnavailableError(
-                f"Redis coordination command failed: {type(exc).__name__}: {exc}"
+                f"Redis coordination command failed: {type(exc).__name__}"
             ) from exc
 
     def _get(self, key: str):
@@ -1243,7 +1253,7 @@ if r then return 1 else return 0 end
             return client.get(key)
         except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"Redis coordination read failed: {type(exc).__name__}: {exc}"
+                f"Redis coordination read failed: {type(exc).__name__}"
             ) from exc
 
     @staticmethod
@@ -1270,9 +1280,12 @@ if r then return 1 else return 0 end
             [owner, ttl_ms, "" if era is None else str(era),
              json.dumps(list(caps))],
         )
-        if int(result[0]) != 1:
-            return False, None
-        return True, FencingToken(int(result[1]))
+        judged = redis_acquire_result_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination acquire reply malformed")
+        ok, token = judged
+        return (True, FencingToken(token)) if ok else (False, None)
 
     def validate(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
@@ -1280,7 +1293,11 @@ if r then return 1 else return 0 end
         if want is None or owner is None:
             return False
         result = self._run(self._VALIDATE_LUA, [self._lease_key], [owner, str(int(want))])
-        return int(result) == 1
+        judged = redis_flag_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination validate reply malformed")
+        return judged
 
     def renew(self, owner: str, token: FencingToken, ttl_sec: float) -> Optional[FencingToken]:
         want = parse_token(token)
@@ -1290,7 +1307,11 @@ if r then return 1 else return 0 end
             return None
         ttl_ms = max(1, int(ttl * 1000.0))
         result = self._run(self._RENEW_LUA, [self._lease_key], [owner, str(int(want)), ttl_ms])
-        return want if int(result) == 1 else None
+        judged = redis_flag_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination renew reply malformed")
+        return want if judged else None
 
     def release(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
@@ -1298,7 +1319,11 @@ if r then return 1 else return 0 end
         if want is None or owner is None:
             return False
         result = self._run(self._RELEASE_LUA, [self._lease_key], [owner, str(int(want))])
-        return int(result) == 1
+        judged = redis_flag_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination release reply malformed")
+        return judged
 
     def consume(self, executor_id: str, token: FencingToken, correlation_id: str) -> None:
         """跨节点 replay 去重：**持久化在 Redis**，两个节点共享同一份状态。
@@ -1319,7 +1344,8 @@ if r then return 1 else return 0 end
         """
         want = parse_token(token)
         if want is None:
-            raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
+            raise ReplayDetectedError(
+                "cannot consume an invalid token")
         correlation_id = id_or_none(correlation_id)
         if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
@@ -1329,55 +1355,79 @@ if r then return 1 else return 0 end
         except CoordinationUnavailableError:
             # 透传：桥接的 _guarded 会再包成 ExecutorFenceBackendError（deny）。
             raise
-        if int(result) != 1:
+        judged = redis_flag_or_none(result)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination consume reply malformed")
+        if not judged:
             raise ValueError("already consumed")
 
     def current(self) -> LeaseView:
+        # redis-check: stored rows are backend-controlled; garbage
+        # epoch/era/caps/holder/pttl never crash or ride, a poison
+        # row reads free (never held).
         raw = self._get(self._lease_key)
-        epoch = int(self._get(self._epoch_key) or 0)
+        epoch_raw = self._get(self._epoch_key)
+        epoch = (0 if epoch_raw is None
+                 else redis_counter_or_none(epoch_raw))
         caps_raw = self._get(self._caps_key)
-        caps: Tuple[str, ...] = ()
-        if caps_raw:
-            if isinstance(caps_raw, bytes):
-                caps_raw = caps_raw.decode("utf-8")
-            try:
-                caps = tuple(json.loads(caps_raw))
-            except ValueError:
-                caps = ()
-        if not raw:
-            return LeaseView(self.name, None, None, None, None, None, epoch, "free")
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8")
-        parts = raw.split("|", 2)
+        caps = (() if caps_raw is None
+                else redis_capabilities_or_none(caps_raw))
+        free = LeaseView(self.name, None, None, None, None, None,
+                         epoch or 0, "free")
+        if epoch is None or caps is None:
+            return free
+        text = redis_text_or_none(raw, 8192)
+        if not text:
+            return free
+        parts = text.split("|", 2)
         if len(parts) < 3:
-            return LeaseView(self.name, None, None, None, None, None, epoch, "free")
-        holder, tok_s, era_s = parts
-        try:
-            token = FencingToken(int(tok_s))
-        except ValueError:
-            return LeaseView(self.name, None, None, None, None, None, epoch, "free")
+            return free
+        holder = redis_holder_or_none(parts[0])
+        token = redis_counter_or_none(parts[1], low=1)
+        era = (None if parts[2] == ""
+               else redis_counter_or_none(parts[2]))
+        if holder is None or token is None or (
+                parts[2] != "" and era is None):
+            return free
         client = self._client_or_raise
         try:
-            pttl = client.pttl(self._lease_key)
+            pttl = redis_counter_or_none(client.pttl(self._lease_key),
+                                         low=-2)
         except Exception:  # noqa: BLE001
-            pttl = -1
-        expires_at = None if pttl is None or int(pttl) < 0 else time.time() + int(pttl) / 1000.0
+            pttl = None
+        # pttl beyond a year is garbage, not a lease expiry.
+        expires_at = (time.time() + pttl / 1000.0
+                      if pttl is not None and 0 <= pttl <= 366 * 86400_000
+                      else None)
         return LeaseView(
-            self.name, holder, token, None, expires_at, None, epoch, "held", caps,
-            int(era_s) if era_s else None,
+            self.name, holder, FencingToken(token), None, expires_at,
+            None, epoch, "held", caps, era,
         )
 
     def current_epoch(self) -> int:
-        return int(self._get(self._epoch_key) or 0)
+        raw = self._get(self._epoch_key)
+        if raw is None:
+            return 0
+        judged = redis_counter_or_none(raw)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination epoch malformed")
+        return judged
 
     def force_new_era(self) -> int:
         client = self._client_or_raise
         try:
-            return int(client.incr(self._epoch_key))
+            raw = client.incr(self._epoch_key)
         except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"Redis coordination epoch bump failed: {type(exc).__name__}: {exc}"
+                f"Redis coordination epoch bump failed: {type(exc).__name__}"
             ) from exc
+        judged = redis_counter_or_none(raw, low=1)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination epoch bump reply malformed")
+        return judged
 
     def count_live(self, prefix: Optional[str] = None, now: Optional[float] = None) -> int:
         """按前缀扫描仍存在的租约键。
@@ -1386,23 +1436,39 @@ if r then return 1 else return 0 end
         快照**。依赖它的 ``max_executors`` 上限请知悉这一点。
         """
         client = self._client_or_raise
-        pattern = f"{self._prefix}{prefix or ''}*"
+        # redis-check: prefix is literal text, never a glob; the
+        # scan is bounded and only exact prefixed keys count.
+        if prefix is not None and id_or_none(prefix) is None:
+            raise CoordinationUnavailableError(
+                "Redis coordination scan prefix malformed")
+        literal = f"{self._prefix}{prefix or ''}"
+        pattern = redis_glob_literal(literal) + "*"
         try:
             live = 0
+            scanned = 0
             for key in client.scan_iter(match=pattern, count=200):
-                raw_key = key.decode("utf-8") if isinstance(key, bytes) else str(key)
+                scanned += 1
+                if scanned > MAX_REDIS_SCAN_KEYS:
+                    raise CoordinationUnavailableError(
+                        "Redis coordination scan too large")
+                raw_key = redis_text_or_none(key, 8192)
+                if raw_key is None or not raw_key.startswith(literal):
+                    continue
                 if raw_key.endswith(":caps") or raw_key.endswith(":epoch"):
                     continue
                 if raw_key == self._token_key:
                     continue
+                if raw_key.startswith(f"{self._prefix}consumed:"):
+                    continue
                 if client.get(key):
                     live += 1
             return live
+        except CoordinationUnavailableError:
+            raise
         except Exception as exc:  # noqa: BLE001
             raise CoordinationUnavailableError(
-                f"Redis coordination scan failed: {type(exc).__name__}: {exc}"
+                f"Redis coordination scan failed: {type(exc).__name__}"
             ) from exc
-
 
 # =============================================================================
 # 可选后端：Etcd（与 RedisLease 并列的第三个真实跨节点后端）
@@ -1888,7 +1954,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         """
         want = parse_token(token)
         if want is None:
-            raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
+            raise ReplayDetectedError(
+                "cannot consume an invalid token")
         correlation_id = id_or_none(correlation_id)
         if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
@@ -2374,7 +2441,8 @@ class DistributedExecutorLease(ExecutorLease):
         correlation_id = correlation_or_none(correlation_id)
         want = parse_token(token) if token_or_none(token) is not None else None
         if executor_id is None or correlation_id is None or want is None:
-            raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
+            raise ReplayDetectedError(
+                "cannot consume an invalid token")
         lease = self._lease_for(executor_id)
         # 每个后端都必须自己实现跨节点/跨进程的 replay 去重（见
         # RedisLease.consume / FileLockLease.consume）。不再退回进程内
