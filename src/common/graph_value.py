@@ -39,6 +39,26 @@ _CODES = {
 }
 _SELECT = {"nodes_dedupe", "match_select", "link_select",
            "callers_filter"}
+# graph-check-b: bounded scans/indices/counts; a judged
+# verdict is a copy, never the caller's dict alias.
+_MAX_ROWS = 100000
+_MAX_INDEX = 1000000
+_MAX_COUNT = 1000000000
+_MAX_ERROR = 256
+
+
+def _keys_exact(mapping: Dict[str, Any]) -> bool:
+    return all(type(key) is str for key in mapping)
+
+
+def _copy(verdict: Dict[str, Any]) -> Dict[str, Any]:
+    out = {}
+    for key, value in verdict.items():
+        if type(value) is list:
+            value = [list(item) if type(item) is list else item
+                     for item in value]
+        out[key] = value
+    return out
 
 
 def judged_graph_space(value: Any) -> Optional[str]:
@@ -69,18 +89,22 @@ def graph_error_parts(error: Any) -> Dict[str, Any]:
 
 
 def _fact_errors(facts: Dict[str, Any]) -> set:
+    from src.common.session_value import secret_shaped_text
     found = set()
     for key, value in facts.items():
-        if key.endswith("_error") and type(value) is str and value:
+        if type(key) is str and key.endswith("_error") \
+                and type(value) is str and value \
+                and len(value) <= _MAX_ERROR:
             found.add(value)
     rows = facts.get("rows")
     if type(rows) is list:
-        for row in rows:
+        for row in rows[:_MAX_ROWS]:
             if type(row) is dict:
                 error = row.get("error")
-                if type(error) is str and error:
+                if type(error) is str and error \
+                        and len(error) <= _MAX_ERROR:
                     found.add(error)
-    return found
+    return {e for e in found if not secret_shaped_text(e)}
 
 
 def _indices_ok(indices: Any, bound: int, ordered: bool) -> bool:
@@ -106,7 +130,8 @@ def graph_verdict_or_none(method: Any, verdict: Any,
     probe facts sent. Garbage reads None (fail-closed)."""
     if type(method) is not str or method not in _CODES:
         return None
-    if type(verdict) is not dict or type(facts) is not dict:
+    if type(verdict) is not dict or type(facts) is not dict \
+            or not _keys_exact(verdict):
         return None
     error = verdict.get("error")
     code = verdict.get("code")
@@ -115,7 +140,7 @@ def graph_verdict_or_none(method: Any, verdict: Any,
             return None
         if code is not None or set(verdict) != {"error", "code"}:
             return None
-        return verdict
+        return _copy(verdict)
     if code is not None:
         if type(code) is not str or code not in _CODES[method]:
             return None
@@ -137,21 +162,21 @@ def graph_verdict_or_none(method: Any, verdict: Any,
         if code == "not_built" and method == "load_gate" \
                 and facts.get("is_file") is True:
             return None
-        return verdict
+        return _copy(verdict)
     if method in _SELECT:
         if set(verdict) != {"error", "code", "indices"}:
             return None
         rows = facts.get("rows")
-        bound = len(rows) if type(rows) is list else 0
+        bound = min(len(rows), _MAX_ROWS) if type(rows) is list else 0
         ordered = method != "nodes_dedupe"
-        return verdict if _indices_ok(
+        return _copy(verdict) if _indices_ok(
             verdict["indices"], bound, ordered) else None
     if method == "status_finalize":
         include = verdict.get("include_counts")
         if type(include) is not bool:
             return None
         if not include:
-            return verdict if set(verdict) == {
+            return _copy(verdict) if set(verdict) == {
                 "error", "code", "include_counts"} else None
         if set(verdict) != {"error", "code", "include_counts",
                             "nodes", "links"}:
@@ -159,16 +184,17 @@ def graph_verdict_or_none(method: Any, verdict: Any,
         for key, fact in (("nodes", "nodes_len"),
                           ("links", "links_len")):
             value = verdict[key]
-            if type(value) is not int or value < 0 \
+            if type(value) is not int or not 0 <= value <= _MAX_COUNT \
                     or value != facts.get(fact):
                 return None
-        return verdict
+        return _copy(verdict)
     if method == "build_outcome":
         if set(verdict) != {"error", "code", "outcome"}:
             return None
-        return verdict if verdict["outcome"] in (
-            "success", "fallback", "fail") else None
-    return verdict if set(verdict) == {"error", "code"} else None
+        return _copy(verdict) if type(verdict["outcome"]) is str \
+            and verdict["outcome"] in (
+                "success", "fallback", "fail") else None
+    return _copy(verdict) if set(verdict) == {"error", "code"} else None
 
 
 def summary_error_parts(error: Any) -> Dict[str, Any]:
@@ -198,17 +224,18 @@ _SUMMARY_ACTIONS = {
 
 
 def _int_list(value: Any) -> Optional[list]:
-    if type(value) is not list:
+    if type(value) is not list or len(value) > _MAX_ROWS:
         return None
-    if any(type(item) is not int for item in value):
+    if any(type(item) is not int
+           or not 0 <= item < _MAX_INDEX for item in value):
         return None
-    return value
+    return list(value)
 
 
 def _scan_facts(facts: Dict[str, Any]):
     """(kept entry indices, dropped) from probe rows, or None."""
     rows = facts.get("rows")
-    if type(rows) is not list:
+    if type(rows) is not list or len(rows) > _MAX_ROWS:
         return None
     kept, dropped = [], 0
     for row in rows:
@@ -217,7 +244,8 @@ def _scan_facts(facts: Dict[str, Any]):
         if row.get("is_dict") is not True:
             continue
         index = row.get("entry_index")
-        if type(index) is not int or index < 0:
+        if type(index) is not int \
+                or not 0 <= index < _MAX_INDEX:
             return None
         if row.get("tag_present") is True \
                 and row.get("tag_eq_space") is False:
@@ -236,7 +264,8 @@ def summary_verdict_or_none(verdict: Any,
     Garbage reads None (fail-closed): a negative field
     index never wraps, fake dropped counts and foreign
     indices never backfill."""
-    if type(verdict) is not dict or type(facts) is not dict:
+    if type(verdict) is not dict or type(facts) is not dict \
+            or not _keys_exact(verdict):
         return None
     phase = facts.get("phase")
     if type(phase) is not str or phase not in _SUMMARY_ACTIONS:
@@ -252,30 +281,30 @@ def summary_verdict_or_none(verdict: Any,
         if phase == "space":
             refuse = facts.get("space_is_str") is not True \
                 or facts.get("space_blank") is True
-            return verdict if (action == "refuse_space") == refuse \
+            return _copy(verdict) if (action == "refuse_space") == refuse \
                 else None
         if phase == "graph_gate":
-            return verdict if (action == "at_ok") == \
+            return _copy(verdict) if (action == "at_ok") == \
                 (facts.get("at_ok") is True) else None
         if phase == "plan_gate":
             if facts.get("now_present") is not True:
-                return verdict if action == "now_ok" else None
-            return verdict if (action == "now_ok") == \
+                return _copy(verdict) if action == "now_ok" else None
+            return _copy(verdict) if (action == "now_ok") == \
                 (facts.get("now_ok") is True) else None
         # summary_gate
         if facts.get("cap_is_bool") is True \
                 or facts.get("cap_is_int") is not True \
                 or facts.get("cap_lt_zero") is True:
-            return verdict if action == "refuse_cap" else None
+            return _copy(verdict) if action == "refuse_cap" else None
         if facts.get("cap_eq_zero") is True:
-            return verdict if action == "refuse_cap_positive" \
+            return _copy(verdict) if action == "refuse_cap_positive" \
                 else None
-        return verdict if action == "cap_ok" else None
+        return _copy(verdict) if action == "cap_ok" else None
     if action == "refuse_items_list":
         if set(verdict) != {"action"} \
                 or facts.get("items_is_list") is not False:
             return None
-        return verdict
+        return _copy(verdict)
     if action == "refuse_items_entry":
         rows = facts.get("rows")
         if set(verdict) != {"action"} or type(rows) is not list \
@@ -283,17 +312,23 @@ def summary_verdict_or_none(verdict: Any,
                            and r.get("is_dict") is False
                            for r in rows):
             return None
-        return verdict
+        return _copy(verdict)
     if action == "refuse_field":
         index = verdict.get("field_index")
+        rows = facts.get("rows")
         if set(verdict) != {"action", "field_index"} \
-                or type(index) is not int or not 0 <= index <= 3:
+                or type(index) is not int or not 0 <= index <= 3 \
+                or type(rows) is not list \
+                or not any(type(r) is dict
+                           and r.get("missing_field") == index
+                           and type(r.get("missing_field")) is int
+                           for r in rows[:_MAX_ROWS]):
             return None
-        return verdict
+        return _copy(verdict)
     if action in ("refuse_from", "refuse_to", "refuse_window",
                   "refuse_sentences_required", "refuse_sentence",
                   "refuse_entry", "refuse_expires"):
-        return verdict if set(verdict) == {"action"} else None
+        return _copy(verdict) if set(verdict) == {"action"} else None
     if action == "summary_slice":
         chosen = _int_list(verdict.get("chosen"))
         ranked = _int_list(facts.get("ranked"))
@@ -302,7 +337,7 @@ def summary_verdict_or_none(verdict: Any,
                 or chosen != sorted(set(chosen)) \
                 or not set(chosen) <= set(ranked):
             return None
-        return verdict
+        return _copy(verdict)
     scan = _scan_facts(facts)
     if scan is None or facts.get("items_is_list") is not True:
         return None
@@ -318,7 +353,7 @@ def summary_verdict_or_none(verdict: Any,
                 or active is None or expired is None \
                 or sorted(active + expired) != sorted(kept):
             return None
-        return verdict
+        return _copy(verdict)
     if action == "summary":
         ranked = _int_list(verdict.get("ranked"))
         if set(verdict) != {"action", "ranked",
@@ -326,7 +361,7 @@ def summary_verdict_or_none(verdict: Any,
                 or ranked is None \
                 or sorted(ranked) != list(range(len(kept))):
             return None
-        return verdict
+        return _copy(verdict)
     # plan
     groups = verdict.get("duplicate_groups")
     expired = _int_list(verdict.get("expired"))
@@ -345,4 +380,4 @@ def summary_verdict_or_none(verdict: Any,
                 or seen & set(members):
             return None
         seen |= set(members)
-    return verdict
+    return _copy(verdict)
