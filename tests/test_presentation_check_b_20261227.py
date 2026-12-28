@@ -13,7 +13,7 @@ BASE = {"error": None, "status": "ok", "sample": 5,
         "historical_avg": "1.5", "projected": ["2"],
         "interval": [{"step": 1, "projected": "2",
                       "low": "1", "high": "3"}],
-        "basis": "b"}
+        "basis": "5 个时间点最小二乘趋势投影（forecast 单出口）；区间=投影±1.96×残差σ 预测区间，下限钳 0"}
 
 
 def _fp():
@@ -43,7 +43,9 @@ def test_verdict_residual_shapes():
                     "note": "n"}) is None
     assert verdict({"error": None, "status": "insufficient_sample",
                     "sample": 2, "required_sample": 4,
-                    "note": "n"})["sample"] == 2
+                    "projected": None, "interval": None,
+                    "note": "样本 2 个，少于 4 个，不给假预测"}
+                   )["sample"] == 2
     assert gate({"error": None, "proceed": True,
                  "sample": 2}) is None
     assert gate({"error": None, "proceed": True,

@@ -23,27 +23,67 @@ MAX_ROWS = 100000
 MAX_TEXT = 1000000
 
 
+def _invisible(ch: str, *, variation: bool = True) -> bool:
+    """Invisible/shadow spelling characters: format/control/
+    surrogate/line-paragraph separators, combining grapheme
+    joiner, variation selectors (identity faces), tag and
+    noncharacters. ZWNJ/ZWJ legitimate name joiners stay."""
+    code = ord(ch)
+    if ch in ("\u200c", "\u200d"):
+        return False
+    if code == 0x034F or 0xFDD0 <= code <= 0xFDEF \
+            or (code & 0xFFFE) == 0xFFFE \
+            or 0xE0000 <= code <= 0xE007F:
+        return True
+    if variation and (0xFE00 <= code <= 0xFE0F
+                      or 0xE0100 <= code <= 0xE01EF):
+        return True
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp")
+
+
+def _canonical(text: str) -> str:
+    """NFC + space-separator fold: NFD/NBSP spellings are
+    the same identity, never shadow duplicates."""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    return unicodedata.normalize("NFC", folded)
+
+
+def _label_text(value: Any, max_len: int) -> Optional[str]:
+    if type(value) is not str or len(value) > max_len + 64:
+        return None
+    text = _canonical(value).strip()
+    if not text or len(text) > max_len:
+        return None
+    if any(_invisible(ch) for ch in text):
+        return None
+    if not any(unicodedata.category(ch) not in ("Mn", "Me")
+               for ch in text):
+        return None  # pure combining marks: invisible name
+    from src.common.redaction import contains_secret
+    if contains_secret(text):
+        return None
+    return text
+
+
 def label(value: Any, default: str = "unknown",
           max_len: int = MAX_LABEL) -> str:
     """Exact single-line text only; evil-subclass hooks never run,
     secret-shaped/bidi/format/container/overlong garbage folds
-    into one bounded ``default`` bucket (never exposition)."""
-    if type(default) is not str or len(default) > 256:
-        default = "unknown"
+    into one bounded ``default`` bucket (never exposition).
+    presentation-check-c: Zl/Zp/CGJ/variation-selector/tag/
+    noncharacter shadow spellings and pure-mark names fold
+    too, NFD/NBSP canonicalize, and a garbage/secret default
+    itself reads the neutral bucket."""
     if type(max_len) is not int or not 1 <= max_len <= 4096:
         max_len = MAX_LABEL
-    if type(value) is not str or len(value) > max_len + 64:
-        return default
-    text = value.strip()
-    if not text or len(text) > max_len:
-        return default
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in text):
-        return default
-    from src.common.redaction import contains_secret
-    if contains_secret(text):
-        return default
-    return text
+    judged_default = _label_text(default, 256)
+    if judged_default is None:
+        judged_default = "" if default == "" else "unknown"
+    judged = _label_text(value, max_len)
+    return judged if judged is not None else judged_default
 
 
 def flag(value: Any) -> bool:
@@ -120,10 +160,18 @@ def audit_health(value: Any) -> tuple[float, float]:
 
 def text_or_empty(value: Any) -> str:
     """Real text only; container/None/number garbage reads empty,
-    never str()-ified into a metric input."""
+    never str()-ified into a metric input.
+    presentation-check-c: secret-shaped/invisible text reads
+    empty too (emoji variation selectors stay legitimate)."""
     if type(value) is not str or len(value) > MAX_TEXT:
         return ""
-    return value
+    if any(_invisible(ch, variation=False)
+           and ch not in "\n\t" for ch in value):
+        return ""
+    from src.common.redaction import contains_secret
+    if contains_secret(value):
+        return ""
+    return unicodedata.normalize("NFC", value)
 
 
 def groups_or_empty(value: Any) -> list[str]:
@@ -135,8 +183,14 @@ def groups_or_empty(value: Any) -> list[str]:
         return [judged] if judged else []
     if type(value) not in (list, tuple):
         return []
-    return [judged for item in value[:MAX_GROUPS]
-            if (judged := label(item, default=""))]
+    seen: set[str] = set()
+    groups = []
+    for item in value[:MAX_GROUPS]:
+        judged = label(item, default="")
+        if judged and judged not in seen:
+            seen.add(judged)
+            groups.append(judged)
+    return groups
 
 
 def rows_or_raise(value: Any, name: str) -> list[dict]:
@@ -144,7 +198,9 @@ def rows_or_raise(value: Any, name: str) -> list[dict]:
     A bare string/dict/None container is a neutral ValueError (never
     char/keys iteration); non-dict rows drop, never crash a table."""
     if type(value) not in (list, tuple) or len(value) > MAX_ROWS:
-        raise ValueError(f"{name} must be a list of row dicts")
+        raise ValueError(
+            f"{label(name, default='rows', max_len=64)}"
+            " must be a list of row dicts")
     return [row for row in value if type(row) is dict]
 
 
@@ -280,15 +336,23 @@ def presentation_refill_text(value: Any, cap: int = 2000) -> str:
 def presentation_name_or(value: Any, default: str) -> str:
     """Dotted identifier name (type/module) for IPC facts:
     exact bounded identifier segments only, secret-shaped
-    class/module names read the neutral default."""
+    class/module names read the neutral default.
+    presentation-check-c: a garbage/secret default itself
+    reads the neutral "object", never rides the facts."""
     import re
-    if type(value) is not str or len(value) > 256:
-        return default
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*"
-                        r"(\.[A-Za-z_][A-Za-z0-9_]*)*", value):
-        return default
+    pattern = (r"[A-Za-z_][A-Za-z0-9_]*"
+               r"(\.[A-Za-z_][A-Za-z0-9_]*)*")
     from src.common.redaction import contains_secret
-    return default if contains_secret(value) else value
+
+    def _ok(candidate: Any) -> bool:
+        return type(candidate) is str \
+            and len(candidate) <= 256 \
+            and re.fullmatch(pattern, candidate) is not None \
+            and not contains_secret(candidate)
+
+    if _ok(value):
+        return value
+    return default if _ok(default) else "object"
 
 
 def _presentation_count(value: Any) -> Optional[int]:
@@ -297,16 +361,23 @@ def _presentation_count(value: Any) -> Optional[int]:
     return value if 0 <= value <= 10**15 else None
 
 
-def _presentation_decimal(value: Any) -> Optional[float]:
+def _presentation_decimal(value: Any,
+                          digits: int = 6) -> Optional[float]:
     """Canonical roundDecimal text (incl. nan/inf) or None
     marker handled by caller; garbage reads None here and
-    the caller distinguishes via _presentation_decimal_ok."""
+    the caller distinguishes via _presentation_decimal_ok.
+    presentation-check-c: canonical form only -- trailing
+    zeros stripped, no exponent/leading zeros, at most
+    ``digits`` fraction places (confidence 4, rest 6)."""
     import re
     if type(value) is not str or len(value) > 64:
         return None
     if value in ("nan", "inf", "-inf"):
         return float(value)
-    if not re.fullmatch(r"-?\d+(\.\d+)?([eE][+-]?\d+)?", value):
+    if not re.fullmatch(
+            r"-?(0|[1-9]\d*)(\.\d*[1-9])?", value):
+        return None
+    if "." in value and len(value.split(".", 1)[1]) > digits:
         return None
     try:
         decoded = float(value)
@@ -319,16 +390,20 @@ def _presentation_decimal(value: Any) -> Optional[float]:
 
 
 def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
+    # presentation-check-c: garbage cap crashed/widened;
+    # Zl/Zp/CGJ/noncharacter shadow text rode, NFD/NBSP
+    # spellings split. Cap judged, text canonicalized.
+    if type(cap) is not int or not 1 <= cap <= 100000:
+        cap = 2000
     if type(value) is not str or len(value) > cap:
         return None
-    if any(ord(ch) < 0x20 and ch not in "\n\t" or ord(ch) == 0x7F
-           or 0xD800 <= ord(ch) <= 0xDFFF
-           or unicodedata.category(ch) == "Cf" for ch in value):
+    if any(_invisible(ch, variation=False)
+           and ch not in "\n\t" for ch in value):
         return None
     from src.common.redaction import contains_secret
     if contains_secret(value):
         return None
-    return value
+    return _canonical(value)
 
 
 def presentation_verdict_or_none(value: Any) -> Optional[dict]:
@@ -339,6 +414,10 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
         return None
     error = dict.get(value, "error")
     if error is not None:
+        # presentation-check-c: exact emitted key sets;
+        # extra tampered keys fail closed.
+        if set(value) != {"error", "message"}:
+            return None
         if type(error) is not str \
                 or error not in _PRESENTATION_ERRORS:
             return None
@@ -358,18 +437,43 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
     if status == "ok" and sample < 4:
         return None
     if status in ("insufficient_sample", "unavailable"):
+        # presentation-check-c: exact keys and the core's
+        # exact sample-bound note; unavailable only after
+        # the gate's minimum sample. A fabricated note or
+        # a 0-sample unavailable is a fake presentation.
+        expected = {"error", "status", "sample", "projected",
+                    "interval", "note"}
+        if status == "insufficient_sample":
+            expected.add("required_sample")
+        if set(value) != expected \
+                or dict.get(value, "projected") is not None \
+                or dict.get(value, "interval") is not None:
+            return None
         note = _presentation_text(dict.get(value, "note"))
-        if note is None or not note.strip():
+        if note is None:
             return None
         cleaned = {"error": None, "status": status,
                    "sample": sample, "note": note}
         if status == "insufficient_sample":
             required = _presentation_count(
                 dict.get(value, "required_sample"))
-            if sample >= 4 or required != 4:
+            if sample >= 4 or required != 4 or note != (
+                    f"样本 {sample} 个，少于 4 个，"
+                    "不给假预测"):
                 return None
             cleaned["required_sample"] = required
+        else:
+            prefix = "预测核心不可用："
+            if sample < 4 or not note.startswith(prefix) \
+                    or presentation_name_or(
+                        note[len(prefix):], "") != \
+                    note[len(prefix):]:
+                return None
         return cleaned
+    if set(value) != {"error", "status", "sample", "trend",
+                      "confidence", "historical_avg",
+                      "projected", "interval", "basis"}:
+        return None
     trend = value.get("trend")
     if trend is not None:
         trend = _presentation_text(trend, cap=128)
@@ -377,7 +481,8 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
             return None
     confidence_raw = value.get("confidence")
     confidence = (None if confidence_raw is None
-                  else _presentation_decimal(confidence_raw))
+                  else _presentation_decimal(
+                      confidence_raw, digits=4))
     if confidence_raw is not None and confidence is None:
         return None
     historical = _presentation_decimal(value.get("historical_avg"))
@@ -401,7 +506,8 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
         projected.append(decoded)
     interval = []
     for index, point in enumerate(interval_raw):
-        if type(point) is not dict:
+        if type(point) is not dict or set(point) != {
+                "step", "projected", "low", "high"}:
             return None
         step = _presentation_count(point.get("step"))
         low = _presentation_decimal(point.get("low"))
@@ -414,11 +520,25 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
                 or (point_projected_raw is not None
                     and point_projected is None)):
             return None
+        # presentation-check-c: interval projected is the
+        # same rounded value as the projected list; a
+        # mismatch is a tampered/fabricated interval.
+        listed = projected[index]
+        if (listed is None) != (point_projected is None) or (
+                listed is not None
+                and listed != point_projected
+                and not (math.isnan(listed)
+                         and math.isnan(point_projected))):
+            return None
         interval.append({"step": step,
                          "projected": point_projected,
                          "low": low, "high": high})
     basis = _presentation_text(value.get("basis"))
-    if basis is None or not basis.strip():
+    # presentation-check-c: basis is the core's exact
+    # sample-bound text, never a fabricated explanation.
+    if basis != (f"{sample} 个时间点最小二乘趋势投影"
+                 "（forecast 单出口）；区间=投影±1.96×"
+                 "残差σ 预测区间，下限钳 0"):
         return None
     return {"error": None, "status": status, "sample": sample,
             "trend": trend, "confidence": confidence,
@@ -438,11 +558,18 @@ def presentation_gate_or_none(value: Any) -> Optional[dict]:
     sample = _presentation_count(value.get("sample"))
     if type(proceed) is not bool or sample is None:
         return None
+    if proceed and set(value) != {"error", "proceed", "sample"}:
+        return None
+    if not proceed and set(value) != {
+            "error", "status", "sample", "required_sample",
+            "projected", "interval", "note", "proceed"}:
+        return None
     if proceed and sample < 4:
         return None
     if proceed:
         return {"error": None, "proceed": True, "sample": sample}
-    verdict = presentation_verdict_or_none(value)
+    verdict = presentation_verdict_or_none(
+        {k: v for k, v in value.items() if k != "proceed"})
     if verdict is None or verdict.get("status") != \
             "insufficient_sample":
         return None

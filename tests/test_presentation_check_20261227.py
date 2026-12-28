@@ -144,19 +144,19 @@ def test_verdict_true_shapes_alive(monkeypatch):
     out = _judge(monkeypatch, {
         "error": None, "status": "insufficient_sample", "sample": 2,
         "required_sample": 4, "projected": None, "interval": None,
-        "note": "样本 2 个"}, label="日费用")
+        "note": "样本 2 个，少于 4 个，不给假预测"}, label="日费用")
     assert out["status"] == "insufficient_sample"
     assert out["label"] == "日费用" and out["sample"] == 2
     out = _judge(monkeypatch, {
         "error": None, "status": "ok", "sample": 5, "trend": "up",
-        "confidence": "0.8000", "historical_avg": "10.000000",
-        "projected": ["11.000000", None],
+        "confidence": "0.8", "historical_avg": "10",
+        "projected": ["11", None],
         "interval": [
-            {"step": 1, "projected": "11.000000",
-             "low": "9.000000", "high": "13.000000"},
+            {"step": 1, "projected": "11",
+             "low": "9", "high": "13"},
             {"step": 2, "projected": None,
-             "low": "0.000000", "high": "inf"}],
-        "basis": "basis"})
+             "low": "0", "high": "inf"}],
+        "basis": "5 个时间点最小二乘趋势投影（forecast 单出口）；区间=投影±1.96×残差σ 预测区间，下限钳 0"})
     assert out["projected"] == [11.0, None]
     assert out["interval"][1]["high"] == float("inf")
     # error verdict raises typed, message bounded
