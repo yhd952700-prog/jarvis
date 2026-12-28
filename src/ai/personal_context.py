@@ -121,13 +121,15 @@ class Preference:
         self.kernel_synced = self.kernel_synced is True
 
     def to_dict(self) -> Dict[str, Any]:
+        # Re-judge at render: post-construction mutation put
+        # secret/NaN fields straight back on the wire (c).
         return {
-            "key": self.key,
-            "value": self.value,
-            "confidence": self.confidence,
-            "source": self.source,
-            "updated_at": self.updated_at,
-            "kernel_synced": self.kernel_synced,
+            "key": judged_text_or_none(self.key, MAX_KEY_CHARS) or "",
+            "value": judged_profile_value(self.value),
+            "confidence": ratio_or_default(self.confidence, 0.5),
+            "source": judged_text_or_none(self.source, 64) or "explicit",
+            "updated_at": judged_epoch(self.updated_at),
+            "kernel_synced": self.kernel_synced is True,
         }
 
 
@@ -149,19 +151,19 @@ class UserProfile:
     def to_dict(self) -> Dict[str, Any]:
         prefs = {}
         if isinstance(self.preferences, dict):
-            for k, v in list(self.preferences.items())[:1000]:
+            for k, v in list(dict.items(self.preferences))[:1000]:
                 key = judged_text_or_none(k, MAX_KEY_CHARS)
                 if key and isinstance(v, Preference):
                     prefs[key] = v.to_dict()
         facts = {}
         if isinstance(self.facts, dict):
-            for k, v in list(self.facts.items())[:1000]:
+            for k, v in list(dict.items(self.facts))[:1000]:
                 key = judged_text_or_none(k, MAX_KEY_CHARS)
                 if key:
                     facts[key] = judged_profile_value(v)
         rels = {}
         if isinstance(self.relationships, dict):
-            for k, v in list(self.relationships.items())[:1000]:
+            for k, v in list(dict.items(self.relationships))[:1000]:
                 who = judged_text_or_none(k, MAX_ITEM_CHARS)
                 rel = judged_text_or_none(v, MAX_ITEM_CHARS)
                 if who and rel:
@@ -171,7 +173,9 @@ class UserProfile:
             if not isinstance(value, (list, tuple)):
                 return []
             out = []
-            for item in list(value)[:1000]:
+            base = list if isinstance(value, list) else tuple
+            for index in range(min(base.__len__(value), 1000)):
+                item = base.__getitem__(value, index)
                 judged = judged_text_or_none(item, MAX_ITEM_CHARS)
                 if judged:
                     out.append(judged)
@@ -388,7 +392,7 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json, confidence, source, updated_at "
-                "FROM profile_preferences WHERE principal_id = ? ORDER BY key",
+                "FROM profile_preferences WHERE principal_id = ? ORDER BY key LIMIT 1000",
                 (principal_id,),
             ).fetchall()
         out: Dict[str, Preference] = {}
@@ -439,7 +443,7 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json FROM profile_facts "
-                "WHERE principal_id = ? ORDER BY key",
+                "WHERE principal_id = ? ORDER BY key LIMIT 1000",
                 (principal_id,),
             ).fetchall()
         out: Dict[str, Any] = {}
@@ -625,7 +629,7 @@ class PersonalContextManager:
             rows = self._conn.execute(
                 "SELECT id, key, value_json, source, created_at, status "
                 "FROM profile_pending_facts "
-                "WHERE principal_id = ? AND status = ? ORDER BY created_at",
+                "WHERE principal_id = ? AND status = ? ORDER BY created_at LIMIT 1000",
                 (principal_id, status),
             ).fetchall()
         out = []
@@ -679,7 +683,21 @@ class PersonalContextManager:
         item = self._resolve_pending(principal_id, pending_id, "approved")
         if item is None:
             return None
-        self.record_fact(principal_id, item["key"], item["value"], source="confirmed")
+        try:
+            self.record_fact(principal_id, item["key"], item["value"],
+                             source="confirmed")
+        except Exception:
+            # Record failed after consuming the pending row:
+            # restore pending so the fact is not silently lost
+            # behind an approved status (c).
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE profile_pending_facts SET status = 'pending' "
+                    "WHERE id = ? AND status = 'approved'",
+                    (item["id"],),
+                )
+                self._conn.commit()
+            raise
         return {**item, "status": "approved"}
 
     def reject_pending_fact(self, principal_id: str, pending_id: str) -> Optional[Dict[str, Any]]:
@@ -704,7 +722,9 @@ class PersonalContextManager:
         principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
         kind = require_text(kind, 32, "kind")
         if isinstance(item, str):
-            item = item.strip()[:MAX_ITEM_CHARS]
+            # Exact copy first: evil strip hooks threw (c);
+            # truncation contract for long items is kept.
+            item = str.__str__(item).strip()[:MAX_ITEM_CHARS]
         item = require_text(item, MAX_ITEM_CHARS, "item")
         with self._lock:
             self._conn.execute(
@@ -721,7 +741,7 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT item FROM profile_lists WHERE principal_id = ? AND kind = ? "
-                "ORDER BY item",
+                "ORDER BY item LIMIT 1000",
                 (principal_id, kind),
             ).fetchall()
         out = []
@@ -751,7 +771,7 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT who, relation FROM profile_relationships "
-                "WHERE principal_id = ? ORDER BY who",
+                "WHERE principal_id = ? ORDER BY who LIMIT 1000",
                 (principal_id,),
             ).fetchall()
         out = {}

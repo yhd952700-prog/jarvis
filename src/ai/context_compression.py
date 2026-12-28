@@ -136,14 +136,16 @@ def classify(text: Any) -> str:
     if text is None or not text.strip():
         return KIND_OTHER
     stripped = text.lstrip()
-    if stripped[:1] in "[{":
-        try:
-            parsed = json.loads(text)
-        except ValueError:
-            parsed = None
-        if isinstance(parsed, (dict, list)) and parsed:
+    if stripped[:1] in "[{" and len(text) <= MAX_ORIGINAL_FILE_BYTES:
+        # Strict parse: duplicate-key JSON classified (and
+        # losslessly "compressed") a different document (c).
+        from src.common.atomic_value import strict_json_loads
+        ok, parsed = strict_json_loads(text)
+        if ok and isinstance(parsed, (dict, list)) and parsed:
             return KIND_JSON
-    lines = text.splitlines()
+    # Bounded sample: splitlines() materialized every line
+    # of a huge output before sampling 200 (c).
+    lines = text.split("\n", 200)
     if len(lines) >= 20:
         sample = lines[:200]
         hits = sum(
@@ -474,7 +476,13 @@ class SpaceOriginalStore:
         now = time.time()
         with self._lock:
             path = self._path(space_id, token)
+            # Symlinked space dir wrote originals outside the
+            # store (c); refuse before/after creating it.
+            if path.parent.is_symlink():
+                raise ValueError("invalid store directory")
             path.parent.mkdir(parents=True, exist_ok=True)
+            if path.parent.is_symlink():
+                raise ValueError("invalid store directory")
             # 原文+取回令牌明文落盘：atomic_write 经 mkstemp（0600）
             # 创建，不留默认 umask 可读窗口。
             from src.common.atomic_write import atomic_write_text
@@ -492,6 +500,8 @@ class SpaceOriginalStore:
 
     def _evict(self, space_id: str) -> None:
         directory = _space_dir(space_id, self._base)
+        if directory.is_symlink():
+            return
         entries = []
         total = 0
         now = time.time()
@@ -532,7 +542,8 @@ class SpaceOriginalStore:
         except ValueError:
             return None
         with self._lock:
-            if path.is_symlink() or not path.is_file():
+            if path.parent.is_symlink() or path.is_symlink() \
+                    or not path.is_file():
                 return None
             try:
                 if path.stat().st_size > MAX_ORIGINAL_FILE_BYTES:
@@ -541,12 +552,20 @@ class SpaceOriginalStore:
                     path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 - 坏条目中立失败
                 return None
-            if data is None or data.get("space_id") != bounded_id(space_id):
+            judged_space = bounded_id(space_id)
+            if data is None or data.get("space_id") != judged_space:
                 return None
             if epoch_expired(data.get("expires_at") or 0):
                 path.unlink(missing_ok=True)
                 return None
-            return exact_text(data.get("text"), MAX_ORIGINAL_CHARS)
+            text = exact_text(data.get("text"), MAX_ORIGINAL_CHARS)
+            # Tampered entry under a token returned other text:
+            # token/chars/content hash must all reconcile (c).
+            if text is None or data.get("token") != token \
+                    or data.get("chars") != len(text) \
+                    or retrieve_token(judged_space, text) != token:
+                return None
+            return text
 
 
 _default_store = SpaceOriginalStore()

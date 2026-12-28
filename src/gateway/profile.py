@@ -50,7 +50,9 @@ def _judged_item(value: Any) -> str:
     """List item at the store cap (store truncates, label matches)."""
     if not isinstance(value, str):
         raise _invalid()
-    return _judged(value.strip()[:MAX_ITEM_CHARS], MAX_ITEM_CHARS)
+    # Exact copy first: evil strip hooks threw (context-check-c).
+    return _judged(str.__str__(value).strip()[:MAX_ITEM_CHARS],
+                   MAX_ITEM_CHARS)
 
 
 class ProfileUpdate(BaseModel):

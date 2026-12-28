@@ -19,16 +19,27 @@ value could forge a fake system line), lone surrogates crashed
 sqlite encoding, and judged text accepted bidi/surrogates.
 Single-line judgement delegates to ``profile_value`` (sole
 authority); profile values are prompt-safe single lines.
+
+Context-check-c 2026-12-27: evil subclass hooks crashed the
+channel/IP/limit/epoch faces, secret-shaped device/principal/
+key/value text rode audit and the system prompt, giant ints
+crashed epoch conversion, stock JSON duplicate keys/NaN
+revived, superscript digits crashed verdict parsing, and
+huge padded text was strip-scanned unbounded. Exact copies,
+raw-length-first, secret-shape refusal (delegated to
+``session_value``) and strict stock JSON close the residue.
 """
 from __future__ import annotations
 
 import ipaddress
 import json
 import math
+import unicodedata
 from typing import Any, Optional
 
 from .log_value import judged_jsonable
 from .profile_value import judge_single_line, single_line_for_prompt
+from .session_value import secret_shaped_text
 
 MAX_PRINCIPAL_CHARS = 256
 MAX_KEY_CHARS = 256
@@ -45,8 +56,19 @@ def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
     bidi-format and lone-surrogate text is refused everywhere
     (surrogates crashed sqlite encoding; bidi reorders labels).
     """
-    judged = judge_single_line(value, limit)
-    return judged or None
+    if type(limit) is not int or not 1 <= limit <= 100_000:
+        return None
+    if not isinstance(value, str):
+        return None
+    # Raw length first: huge padding was strip-scanned
+    # unbounded before the cap applied (c).
+    text = str.__str__(value)
+    if type(text) is not str or len(text) > limit + 1024:
+        return None
+    judged = judge_single_line(text, limit)
+    if not judged or secret_shaped_text(judged):
+        return None
+    return judged
 
 
 def require_text(value: Any, limit: int, what: str) -> str:
@@ -57,7 +79,12 @@ def require_text(value: Any, limit: int, what: str) -> str:
 
 
 def judged_channel(value: Any) -> str:
-    return value if isinstance(value, str) and value in _CHANNELS else "local"
+    # Exact copy first: evil hash/eq hooks crashed the set
+    # membership test (c).
+    if not isinstance(value, str):
+        return "local"
+    text = str.__str__(value)
+    return text if type(text) is str and text in _CHANNELS else "local"
 
 
 def judged_device_id(value: Any) -> str:
@@ -68,8 +95,11 @@ def masked_ipv4(value: Any) -> str:
     """Audit mask for a true IPv4 only; anything else reads empty."""
     if not isinstance(value, str):
         return ""
+    text = str.__str__(value)
+    if type(text) is not str or len(text) > 64:
+        return ""
     try:
-        addr = ipaddress.IPv4Address(value.strip())
+        addr = ipaddress.IPv4Address(text.strip())
     except ValueError:
         return ""
     parts = str(addr).split(".")
@@ -77,10 +107,20 @@ def masked_ipv4(value: Any) -> str:
 
 
 def judged_limit(value: Any, default: int, cap: int = 100) -> int:
-    """True-int limit clamped [0, cap]; garbage reads the default."""
+    """True-int limit clamped [0, cap]; garbage reads the default.
+
+    Exact int values only (subclass comparison hooks never
+    run); garbage default/cap read bounded defaults (c)."""
+    fallback = int.__int__(default) if isinstance(default, int) \
+        and not isinstance(default, bool) else 0
+    fallback = max(0, min(fallback, 1_000_000))
+    if isinstance(cap, bool) or not isinstance(cap, int):
+        return fallback
+    cap = max(0, min(int.__int__(cap), 1_000_000))
+    fallback = min(fallback, cap)
     if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return max(0, min(value, cap))
+        return fallback
+    return max(0, min(int.__int__(value), cap))
 
 
 def judged_profile_value(value: Any) -> Any:
@@ -93,10 +133,20 @@ def judged_profile_value(value: Any) -> Any:
     or crash sqlite encoding, stock rows included.
     """
     if isinstance(value, str):
-        return single_line_for_prompt(value, MAX_VALUE_CHARS)
+        # Exact copy + pre-slice: evil iteration hooks and
+        # megabyte values were cleaned whole before the cap;
+        # secret-shaped values never ride storage/prompt (c).
+        text = str.__str__(value)
+        if type(text) is not str:
+            return ""
+        text = text[:MAX_VALUE_CHARS * 4]
+        if secret_shaped_text(text):
+            return ""
+        return single_line_for_prompt(text, MAX_VALUE_CHARS)
     return judged_jsonable(
         value,
-        redact=lambda s: single_line_for_prompt(s, MAX_VALUE_CHARS))
+        redact=lambda s: "" if secret_shaped_text(s)
+        else single_line_for_prompt(s, MAX_VALUE_CHARS))
 
 
 def render_profile_value(value: Any) -> str:
@@ -109,8 +159,12 @@ def render_profile_value(value: Any) -> str:
         return judged
     if isinstance(judged, bool):
         return "true" if judged else "false"
-    if isinstance(judged, (int, float)):
-        return str(judged) if math.isfinite(float(judged)) else ""
+    if isinstance(judged, int):
+        number = int.__int__(judged)
+        return str(number) if abs(number) <= 10 ** 18 else ""
+    if isinstance(judged, float):
+        number = float.__float__(judged)
+        return repr(number) if math.isfinite(number) else ""
     try:
         return json.dumps(judged, ensure_ascii=False)[:MAX_VALUE_CHARS]
     except (TypeError, ValueError):
@@ -120,18 +174,32 @@ def render_profile_value(value: Any) -> str:
 def judged_epoch(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0.0
-    number = float(value)
+    # Exact numeric value first: giant ints crashed float()
+    # and evil float hooks threw their secret (c).
+    if isinstance(value, int):
+        number = int.__int__(value)
+        return float(number) if 0 <= number <= 4102444800 else 0.0
+    number = float.__float__(value)
     return number if math.isfinite(number) and 0 <= number <= 4102444800 else 0.0
 
 
+MAX_STOCK_JSON_CHARS = 1_000_000
+
+
 def loads_or_none(raw: Any) -> Any:
-    """Stock JSON cell; bad/non-text reads the sentinel None pair."""
+    """Stock JSON cell; bad/non-text reads the sentinel None pair.
+
+    Strict parse (duplicate keys/NaN refused, delegated to
+    ``atomic_value``) and bounded: a tampered duplicate-key
+    cell revived the later value, NaN rode rendering (c)."""
     if not isinstance(raw, str):
         return None, False
-    try:
-        return json.loads(raw), True
-    except ValueError:
+    text = str.__str__(raw)
+    if type(text) is not str or len(text) > MAX_STOCK_JSON_CHARS:
         return None, False
+    from .atomic_value import strict_json_loads
+    ok, parsed = strict_json_loads(text)
+    return (parsed, True) if ok else (None, False)
 
 
 # --- context-check-b 2026-12-27: compression/budget residual ---
@@ -155,27 +223,43 @@ def exact_text(value: Any, limit: Optional[int] = None) -> Optional[str]:
     text = str.__str__(value)
     if type(text) is not str:
         return None
-    if limit is not None and len(text) > limit:
+    if limit is not None and (type(limit) is not int or limit < 0
+                              or len(text) > limit):
         return None
     return text
 
 
 def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
-    text = exact_text(value, limit)
-    if text is None or not text.strip():
+    if type(limit) is not int or not 1 <= limit <= 4096:
+        return ""
+    text = exact_text(value, limit + 64)
+    if text is None:
+        return ""
+    # Normalized identity: padded variants split one Space/
+    # principal into two; secret/unsafe ids rode audit (c).
+    text = text.strip()
+    if not text or len(text) > limit or secret_shaped_text(text):
+        return ""
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in text):
         return ""
     return text
 
 
 def verdict_int(value: Any, low: int, high: int) -> Optional[int]:
     """TS verdict integer: exact int or bounded digit text."""
+    if type(low) is not int or type(high) is not int or low > high:
+        return None
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         number = int.__int__(value)
     elif isinstance(value, str):
         text = exact_text(value, 20)
-        if text is None or not text.lstrip("-").isdigit():
+        # ASCII digits only: superscript isdigit() crashed
+        # int(), Arabic-Indic digits silently parsed (c).
+        digits = text[1:] if text and text.startswith("-") else text
+        if not digits or not all("0" <= ch <= "9" for ch in digits):
             return None
         number = int(text)
     else:
@@ -185,6 +269,8 @@ def verdict_int(value: Any, low: int, high: int) -> Optional[int]:
 
 def verdict_indices(value: Any, count: int) -> Optional[list]:
     """Verdict index list: exact ints in range, no wrap/dupes."""
+    if type(count) is not int or not 0 <= count <= 10_000_000:
+        return None
     if type(value) is not list or len(value) > count:
         return None
     out = []

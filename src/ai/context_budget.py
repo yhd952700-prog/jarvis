@@ -197,14 +197,18 @@ def _judge(method: str, facts: dict[str, Any],
     )
 
     verdict = judge(method, GLOBAL_SPACE, facts)
+    if type(verdict) is not dict:
+        raise TypeError("context budget verdict rejected")
     if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+        # Exact bounded source: evil/secret source text was
+        # echoed into the TypeError (c).
+        source = exact_text(verdict.get("source"), 64) or ""
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"context budget probe {source} failed "
-            "without a captured error")
+            "context budget probe failed without a captured error")
     return verdict
+
 
 
 class _ContextBudgetProbe:
@@ -254,7 +258,7 @@ def resolve_context_window(
     raw = ""
     stage = "env_probe"
     try:
-        raw = (os.environ.get(CONTEXT_WINDOW_ENV) or "").strip()
+        raw = (os.environ.get(CONTEXT_WINDOW_ENV) or "")[:128].strip()
         if not raw:
             probe.facts["env_state"] = "absent"
         else:
@@ -291,17 +295,15 @@ def resolve_context_window(
     warn = verdict.get("warn")
     if warn == "not_an_integer":
         logger.warning(
-            "evt=context.window.invalid env=%s value=%r reason=not_an_integer "
+            "evt=context.window.invalid env=%s reason=not_an_integer "
             "action=fallback",
             CONTEXT_WINDOW_ENV,
-            raw[:40],
         )
     elif warn == "out_of_range":
         logger.warning(
-            "evt=context.window.invalid env=%s value=%r reason=out_of_range "
+            "evt=context.window.invalid env=%s reason=out_of_range "
             "min=%s max=%s action=fallback",
             CONTEXT_WINDOW_ENV,
-            raw[:40],
             MIN_CONTEXT_WINDOW_TOKENS,
             MAX_CONTEXT_WINDOW_TOKENS,
         )
@@ -676,6 +678,13 @@ def trim_history(
                     "empty_pieces") \
             or None in (budget, base_tokens, used_tokens,
                         dropped_turns, kept_turns, verdict_window):
+        raise TypeError("context budget verdict rejected")
+    # Fabricated verdicts overlapped selected/dropped and
+    # spent past the budget (c): partition + relation must
+    # reconcile with the probed facts.
+    if set(selected_indices) & set(dropped_indices) \
+            or base_tokens + used_tokens > budget \
+            or verdict_window != window_tokens:
         raise TypeError("context budget verdict rejected")
     summary = ""
     if mode != "none":
