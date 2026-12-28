@@ -12,7 +12,10 @@ plugin may activate stays with the kernel/gateway gates.
 """
 from __future__ import annotations
 
+import itertools
+import keyword
 import math
+import re
 import unicodedata
 from typing import Any, Optional
 
@@ -29,17 +32,48 @@ def _secret_shaped(text: str) -> bool:
     return contains_secret(text)
 
 
+def _cap(high: Any, default: int, ceiling: int = 2000) -> int:
+    # plugin-check-f: a garbage cap crashed the judgement and an
+    # astronomical cap widened it; caps are exact bounded ints.
+    if type(high) is not int:
+        return default
+    return min(max(high, 1), ceiling)
+
+
+def _invisible(ch: str, *, body: bool = False) -> bool:
+    # plugin-check-f: Zl/Zp line/paragraph separators, CGJ and
+    # variation selectors split one visual name into shadow
+    # identities (Mn/Z categories the old C-only check missed);
+    # ZWNJ/ZWJ keep legitimate name/emoji use, body text keeps
+    # variation selectors and newline/tab.
+    if ch in ("\u200c", "\u200d"):
+        return False
+    if body and ch in ("\n", "\t"):
+        return False
+    if ch == "\u034f":
+        return True
+    if not body and ("\ufe00" <= ch <= "\ufe0f"
+                     or "\U000e0100" <= ch <= "\U000e01ef"):
+        return True
+    if body:
+        return unicodedata.category(ch) in (
+            "Cc", "Cf", "Cs", "Zl", "Zp")
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+
+
 def _clean(value: Any, high: int) -> Optional[str]:
     # plugin-check-e: exact str only -- an evil subclass strip()
     # forged a secret-shaped label/id; secret-shaped text itself
     # never rides as a name/id/capability.  Length is judged
     # before any copy so a giant string is refused cheaply.
+    high = _cap(high, MAX_LABEL)
     if type(value) is not str or len(value) > high + 128:
         return None
     text = unicodedata.normalize("NFC", value).strip()
     if not text or len(text) > high:
         return None
-    if any(unicodedata.category(ch).startswith("C") for ch in text):
+    if any(_invisible(ch) for ch in text):
         return None
     if _secret_shaped(text):
         return None
@@ -56,8 +90,17 @@ def plugin_id_or_none(value: Any) -> Optional[str]:
     text = _clean(value, MAX_ID)
     if text is None or any(ch.isspace() for ch in text):
         return None
+    # plugin-check-f: percent-encoded traversal, Windows
+    # reserved names and trailing dots ride as ids (a colon
+    # stays: namespaced ids like ``memory:p:1.0.0`` are real).
     if text.startswith((".", "/", "\\")) or ".." in text \
-            or "/" in text or "\\" in text:
+            or any(ch in text for ch in '/\\%<>"|?*') \
+            or text.endswith("."):
+        return None
+    stem = text.split(".", 1)[0].upper()
+    if stem in ("CON", "PRN", "AUX", "NUL") or (
+            len(stem) == 4 and stem[:3] in ("COM", "LPT")
+            and stem[3] in "123456789"):
         return None
     return text
 
@@ -68,8 +111,13 @@ def module_path_or_none(value: Any) -> Optional[str]:
     if text is None or text.startswith(".") or ".." in text:
         return None
     parts = text.split(".")
-    if any(not part or not all(
-            ch.isalnum() or ch in "_-" for ch in part) for part in parts):
+    # plugin-check-f: digit/hyphen-start and keyword parts are
+    # not importable module names; internal hyphens keep working.
+    if any(not part or keyword.iskeyword(part)
+           or not (part[0].isalpha() or part[0] == "_")
+           or not (part[-1].isalnum() or part[-1] == "_")
+           or not all(ch.isalnum() or ch in "_-" for ch in part)
+           for part in parts):
         return None
     return text
 
@@ -107,7 +155,8 @@ def capabilities_or_empty(value: Any) -> list:
     if type(value) not in (list, tuple, set, frozenset):
         return []
     out: list = []
-    for item in list(value)[:MAX_CAPABILITIES]:
+    # plugin-check-f: islice, never materialise a giant set/list.
+    for item in itertools.islice(value, MAX_CAPABILITIES):
         label = label_or_none(item, 64)
         if label is not None and label not in out:
             out.append(label)
@@ -142,8 +191,11 @@ def text_or_empty(value: Any, high: int = MAX_TEXT) -> str:
     """Stored text: strings only, bounded; containers read empty."""
     if type(value) is not str:
         return ""
-    text = unicodedata.normalize("NFC", value)[:high]
-    if any(unicodedata.category(ch) in ("Cf", "Cs") for ch in text):
+    high = _cap(high, MAX_TEXT, ceiling=20000)
+    # plugin-check-f: slice before normalising so a giant stored
+    # string is never whole-scanned; ESC/Zl control text refuses.
+    text = unicodedata.normalize("NFC", value[:high])[:high]
+    if any(_invisible(ch, body=True) for ch in text):
         return ""
     if _secret_shaped(text):
         return ""
@@ -168,7 +220,7 @@ def tools_or_empty(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out: list = []
-    for item in list(value)[:MAX_CAPABILITIES]:
+    for item in itertools.islice(value, MAX_CAPABILITIES):
         if type(item) is not dict:
             continue
         name = label_or_none(item.get("name"), 64)
@@ -185,7 +237,8 @@ def tool_names_or_empty(value: Any) -> set:
 
 def permissions_or_empty(value: Any, allowed: Any) -> list:
     """Declared permissions: allowed labels only, bare string empty."""
-    allowed_set = {a for a in allowed if type(a) is str} \
+    allowed_set = {a for a in itertools.islice(allowed, 10000)
+                   if type(a) is str and len(a) <= 64} \
         if type(allowed) in (list, tuple, set, frozenset) else set()
     return [p for p in capabilities_or_empty(value) if p in allowed_set]
 
@@ -199,18 +252,33 @@ def vault_ref_or_none(value: Any) -> Optional[Any]:
     def _one(item: Any) -> Optional[dict]:
         if type(item) is not dict:
             return None
-        entry = label_or_none(item.get("entry_id"), MAX_ID)
-        field = label_or_none(item.get("field"), 64)
-        inject = label_or_none(item.get("inject_as"), 64)
-        if entry is None or field is None or inject is None:
+        # plugin-check-f: entry/field delegate the vault sole
+        # authority (traversal entry and garbage field rode);
+        # inject_as is a plain parameter identifier, never
+        # ``PATH=/tmp`` or a spaced name.
+        from src.common.vault_value import vault_field_name, vault_id
+        entry = vault_id(item.get("entry_id"))
+        field = vault_field_name(item.get("field"))
+        raw_inject = item.get("inject_as")
+        inject = raw_inject.strip() if type(raw_inject) is str else ""
+        if not entry or "/" in entry or "\\" in entry \
+                or ".." in entry or not field \
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",
+                                    inject) \
+                or inject == "vault_ref" or inject.startswith("__"):
             return None
         return {"entry_id": entry, "field": field, "inject_as": inject}
 
     if type(value) is dict:
         return _one(value)
     if type(value) in (list, tuple) and value:
-        refs = [_one(item) for item in list(value)[:8]]
-        return refs if all(ref is not None for ref in refs) else None
+        refs = [_one(item) for item in itertools.islice(value, 8)]
+        if not all(ref is not None for ref in refs):
+            return None
+        injects = [ref["inject_as"] for ref in refs]
+        if len(set(injects)) != len(injects):
+            return None
+        return refs
     return None
 
 
@@ -332,23 +400,39 @@ def translate_result_or_none(value: Any) -> Optional[dict]:
     """
     def _text(field: str, high: int) -> Optional[str]:
         raw = _instance_field(value, field)
-        if type(raw) is not str or len(raw) > high:
+        if type(raw) is not str or not raw.strip() or len(raw) > high:
+            return None
+        if any(_invisible(ch, body=True) for ch in raw):
             return None
         if _secret_shaped(raw):
             return None
         return raw
 
+    def _language(field: str) -> Optional[str]:
+        raw = _text(field, 50)
+        if raw is None or not re.fullmatch(
+                r"[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*|auto", raw):
+            return None
+        return raw
+
     source_text = _text("source_text", 5000)
     translated_text = _text("translated_text", 20000)
-    source_language = _text("source_language", 50)
-    target_language = _text("target_language", 50)
+    source_language = _language("source_language")
+    target_language = _language("target_language")
     confidence = _instance_field(value, "confidence")
     from_cache = _instance_field(value, "from_cache")
+    # plugin-check-f: a giant-int confidence crashed isfinite;
+    # empty/bidi text and garbage languages rode as success.
+    if type(confidence) is int:
+        confidence_ok = confidence in (0, 1)
+    elif type(confidence) is float:
+        confidence_ok = math.isfinite(confidence) \
+            and 0.0 <= confidence <= 1.0
+    else:
+        confidence_ok = False
     if (source_text is None or translated_text is None
             or not source_language or not target_language
-            or type(confidence) not in (int, float)
-            or not math.isfinite(confidence)
-            or not 0.0 <= confidence <= 1.0
+            or not confidence_ok
             or type(from_cache) is not bool):
         return None
     return {
