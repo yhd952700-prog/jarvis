@@ -17,6 +17,23 @@ _MAX_PATH = 4096
 _MAX_TAG = 512
 
 
+def _invisible_shadow(text: str, *, joiner: bool = True) -> bool:
+    """Enclosing/CGJ/VS shadow padding (key-check-f).
+
+    Approval faces refuse Me enclosing marks and CGJ/VS
+    suffixes as shadow spellings; the key faces accepted
+    them beside the true identity/status/key. Judgement
+    delegates to the approval invisible authority; joiners
+    split a token identity (path names keep legitimate
+    ZWNJ, so the path face opts out).
+    """
+    from src.common.approval_value import _invisible
+
+    if _invisible(text):
+        return True
+    return joiner and any(ch in "\u200c\u200d" for ch in text)
+
+
 def judged_integrity_key(value) -> Optional[str]:
     """A usable registry signing key, or None.
 
@@ -30,7 +47,8 @@ def judged_integrity_key(value) -> Optional[str]:
     if not (_MIN_KEY <= len(text) <= _MAX_KEY):
         return None
     from src.common.audit_value import _unsafe
-    if any(ch.isspace() or _unsafe(ch) for ch in text):
+    if any(ch.isspace() or _unsafe(ch) for ch in text) \
+            or _invisible_shadow(text):
         return None
     # Length is not entropy (key-check-e): "a"*16 /
     # "passwordpassword" / a keyboard run met the 16-char
@@ -39,6 +57,13 @@ def judged_integrity_key(value) -> Optional[str]:
     # shared-secret authority (token_value), no second table.
     from src.common.token_value import _placeholder_secret
     if _placeholder_secret(text):
+        return None
+    # Mirrored halves are guessable from half the key
+    # (key-check-f); predictable-run judgement delegates
+    # to the PKCE strength authority, no second table.
+    from src.common.pkce_value import (
+        MAX_PREDICTABLE_RUN, _predictable_run)
+    if _predictable_run(text) >= MAX_PREDICTABLE_RUN:
         return None
     return text
 
@@ -59,7 +84,8 @@ def judged_key_path(value) -> Optional[Path]:
         for part in text.replace("\\", "/").split("/"):
             if part in ("", ".", "..") or part.endswith(":"):
                 continue
-            if alias_component_or_none(part) is None:
+            if alias_component_or_none(part) is None \
+                    or _invisible_shadow(part, joiner=False):
                 return None
         return Path(text).expanduser()
     except Exception:  # noqa: BLE001 - evil __fspath__ is not a path
@@ -145,7 +171,14 @@ def _canonical_identity(value, limit):
     from src.common.path_value import alias_component_or_none
     from src.common.session_value import _reserved_or_homoglyph
 
-    if _reserved_or_homoglyph(label):
+    if _reserved_or_homoglyph(label) or _invisible_shadow(label):
+        return None
+    # Namespace prefixes are tag identities, not bare
+    # config/model identities (key-check-f; redteam-check-h/j
+    # approval/budget ruling): an "agent:alice" cap row sat
+    # beside the real config and read as no row for it.
+    from src.common.approval_value import _reserved_identity
+    if _reserved_identity(label):
         return None
     for part in label.split("/"):
         # A colon tag (ollama-style "llama3:8b") is a real
@@ -170,7 +203,8 @@ def judged_key_status(value):
     from src.common.audit_value import _shadow_spelling, _unsafe
     from src.common.principal_names import shadow_fold_text
 
-    if any(_unsafe(ch) for ch in value) or _shadow_spelling(value):
+    if any(_unsafe(ch) for ch in value) or _shadow_spelling(value) \
+            or _invisible_shadow(value):
         return None
     folded = shadow_fold_text(value).strip()
     return folded if folded in _KEY_STATUSES else None
@@ -217,7 +251,9 @@ def judged_dynamic_cap(value):
         from src.common.audit_value import _shadow_spelling, _unsafe
         from src.common.principal_names import shadow_fold_text
 
-        if any(_unsafe(ch) for ch in state) or _shadow_spelling(state):
+        if any(_unsafe(ch) for ch in state) \
+                or _shadow_spelling(state) \
+                or _invisible_shadow(state):
             return None
         state = shadow_fold_text(state).strip()
         if state not in _CAP_STATES:
