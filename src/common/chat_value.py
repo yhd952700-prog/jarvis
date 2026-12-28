@@ -56,6 +56,13 @@ def _split_secret(value: str) -> bool:
     from .redaction import contains_secret
     if contains_secret(value):
         return True
+    # Thread check c: a combining mark inside the secret
+    # ("sk-<mark><token>") bypassed the exact scan in titles.
+    demarked = "".join(
+        char for char in value
+        if not unicodedata.category(char).startswith("M"))
+    if demarked != value and contains_secret(demarked):
+        return True
     tokens = value.split()
     return len(tokens) >= 2 and any(
         contains_secret("".join(tokens[i:i + 4]))
@@ -147,6 +154,13 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
         return None
     label = _canonical_label(label)
     if len(label) > max_chars:
+        return None
+    # Thread check c: pure combining-mark / pure punctuation
+    # titles rode as visible labels with no substance.
+    if label and not any(
+            unicodedata.category(char)[0] in "LN"
+            or unicodedata.category(char) == "So"
+            for char in label):
         return None
     if label and _split_secret(label):
         return None
@@ -572,6 +586,23 @@ def stored_shared_owner(value: Any) -> str:
     return shared_owner_or_none(value) or ""
 
 
+def shared_visible_principals(value: Any):
+    """Visibility set in owner-canonical spelling (thread c).
+
+    Owner judgement folds NBSP/multi-space to one space, but
+    principals_or_empty kept the raw spacing, so an
+    NBSP-spelled principal could not see its own thread in
+    list or get.  Same canonicalisation on both sides.
+    """
+    from .principal_names import principals_or_empty
+    out = set()
+    for principal in principals_or_empty(value):
+        owner = shared_owner_or_none(principal)
+        if owner and owner != SHARED_UNASSIGNED_OWNER:
+            out.add(owner)
+    return frozenset(out)
+
+
 def shared_bot_name_or_none(value: Any) -> Optional[str]:
     """Shared-thread participant identity (participant-check-b).
 
@@ -653,7 +684,21 @@ def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
     return name if name and name in participants else ""
 
 
-def stored_shared_message(row: Any) -> Dict[str, Any]:
+def _shared_token(value: Any, allowed) -> str:
+    # Thread check c: shadow spellings (event+ZWSP, EVENT,
+    # fullwidth) read as message/empty instead of the true
+    # kind/role; canonical token reads its true value.
+    if type(value) is not str or len(value) > 64:
+        return ""
+    token = unicodedata.normalize("NFKC", value)
+    token = "".join(
+        char for char in token
+        if unicodedata.category(char) != "Cf").strip().casefold()
+    return token if token in allowed else ""
+
+
+def stored_shared_message(
+        row: Any, participants: Any = None) -> Dict[str, Any]:
     # Chat check e: a short/garbage row crashed unpacking and
     # bot_name used the label face, so role:admin and NBSP
     # shadow bots rode; participant identity is the shared-bot
@@ -663,10 +708,15 @@ def stored_shared_message(row: Any) -> Dict[str, Any]:
                 "kind": "message", "content": "",
                 "created_at": 0.0}
     seq, bot_name, role, kind, content, created_at = row
-    clean_kind = kind if type(kind) is str and kind in (
-        "message", "event") else "message"
-    clean_role = role if type(role) is str and role in (
-        "bot", "event", "user", "assistant") else ""
+    clean_kind = _shared_token(kind, ("message", "event")) \
+        or "message"
+    clean_role = _shared_token(
+        role, ("bot", "event", "user", "assistant"))
+    clean_bot = shared_bot_name_or_none(bot_name) or ""
+    # Thread check c: a ghost non-participant bot message rode
+    # attributed; unattributed when participants are known.
+    if participants is not None and clean_bot not in participants:
+        clean_bot = ""
     text = content if type(content) is str else ""
     if chat_content_or_none(text) is None:
         text = text[:SHARED_MESSAGE_MAX_CHARS]
@@ -674,7 +724,7 @@ def stored_shared_message(row: Any) -> Dict[str, Any]:
             text = ""
     return {
         "seq": stored_turn(seq),
-        "bot_name": shared_bot_name_or_none(bot_name) or "",
+        "bot_name": clean_bot,
         "role": clean_role,
         "kind": clean_kind,
         "content": text[:SHARED_MESSAGE_MAX_CHARS],

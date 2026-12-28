@@ -141,7 +141,10 @@ def judged_participant_id(value: Any) -> Optional[str]:
         return None
     from .principal_names import normalize_principal
     clean = _canonical(normalize_principal(_canonical(value)) or "")
-    squashed = clean.replace(" ", "").casefold()
+    # Thread check c: fullwidth reserved spellings
+    # (ｒｏｌｅ：admin / ＿＿unassigned＿＿) posed as participants.
+    squashed = unicodedata.normalize(
+        "NFKC", clean).replace(" ", "").casefold()
     if not clean or len(clean) > MAX_ID \
             or squashed in ("__unassigned__", "global_legacy") \
             or squashed.startswith(("role:", "principal:")) \

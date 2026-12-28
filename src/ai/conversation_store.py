@@ -45,14 +45,14 @@ from ..common.chat_value import (
     chat_snippet_width, chat_status_or_none, chat_turn_or_none,
     shared_include_unassigned, shared_owner_or_none,
     shared_bot_name_or_none, shared_participants_or_empty,
-    shared_thread_id_or_none, stored_attachments, stored_content,
+    shared_thread_id_or_none, shared_visible_principals,
+    stored_attachments, stored_content,
     stored_epoch, stored_flag, stored_shared_active_bot,
     stored_shared_message, stored_shared_owner, stored_shared_title,
     stored_label, stored_role, stored_seq, stored_status,
     stored_summary, stored_turn)
 from ..common.principal_names import (
-    HUMAN_ID_PREFIX, normalize_principal, principal_or_none,
-    principals_or_empty)
+    HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from ..common.session_value import (
     chat_session_id_or_none, session_epoch_or_none,
     session_id_or_none, session_label_or_none,
@@ -2884,14 +2884,20 @@ class ConversationStore:
     def _shared_thread_view(row: Tuple[Any, ...]) -> Dict[str, Any]:
         thread_id, title, participants_json, active_bot, owner, created_at, updated_at = row
         participants = shared_participants_or_empty(participants_json)
+        created = stored_epoch(created_at)
+        updated = stored_epoch(updated_at)
+        # Thread check c: updated before created presented an
+        # inconsistent timeline; never earlier than creation.
+        if created and updated < created:
+            updated = created
         return {
             "thread_id": shared_thread_id_or_none(thread_id) or "",
             "title": stored_shared_title(title),
             "participants": participants,
             "active_bot": stored_shared_active_bot(active_bot, participants),
             "owner": stored_shared_owner(owner),
-            "created_at": stored_epoch(created_at),
-            "updated_at": stored_epoch(updated_at),
+            "created_at": created,
+            "updated_at": updated,
         }
 
     @staticmethod
@@ -2904,7 +2910,7 @@ class ConversationStore:
         内，或为仅根可见的 ``__unassigned__`` 隔离区行。``principals``
         为空即无人可见（fail-closed；路由层恒传调用方可见范围）。"""
         owner = stored_shared_owner(owner)
-        if owner and owner in principals_or_empty(principals):
+        if owner and owner in shared_visible_principals(principals):
             return True
         return bool(
             shared_include_unassigned(include_unassigned)
@@ -2938,7 +2944,9 @@ class ConversationStore:
             return None
         return row
 
-    def _shared_thread_messages(self, thread_id: str) -> List[Dict[str, Any]]:
+    def _shared_thread_messages(
+            self, thread_id: str,
+            participants: Any = None) -> List[Dict[str, Any]]:
         assert self._conn is not None
         rows = self._conn.execute(
             "SELECT seq, bot_name, role, kind, content, created_at FROM ("
@@ -2947,7 +2955,8 @@ class ConversationStore:
             "ORDER BY seq DESC LIMIT 1000) ORDER BY seq ASC",
             (shared_thread_id_or_none(thread_id) or "",),
         ).fetchall()
-        return [stored_shared_message(row) for row in rows]
+        return [stored_shared_message(row, participants)
+                for row in rows]
 
     @observe("conversation.shared_thread.create")
     @audited("v10.shared_thread.create", module="src.ai.conversation_store")
@@ -3011,7 +3020,8 @@ class ConversationStore:
                     f"找不到共享话题「{shared_thread_id_or_none(thread_id) or ''}」。"
                 )
             view = self._shared_thread_view(row)
-            view["messages"] = self._shared_thread_messages(thread_id)
+            view["messages"] = self._shared_thread_messages(
+                thread_id, view["participants"])
         return view
 
     def list_shared_threads(
@@ -3024,14 +3034,18 @@ class ConversationStore:
         的 ``__unassigned__`` 隔离区只在 include_unassigned（仅根）
         时返回，成员列表里绝不出现他人话题。"""
         with self._lock:
-            visible = sorted(principals_or_empty(principals))
-            # Thread check b: judged-epoch order -- text/blob/
-            # far-future created_at sorted ahead of every real row
-            # (SQLite type order) and crowded the LIMIT.
+            visible = sorted(shared_visible_principals(principals))
+            # Thread check b/c: judged-epoch order -- text/blob/
+            # future created_at sorted ahead of every real row
+            # (SQLite type order) and crowded the LIMIT.  The
+            # bound matches stored_epoch (now + clock skew);
+            # the old 2100 bound let tomorrow-dated rows crowd
+            # real rows out of the fetch though views read 0.
+            epoch_bound = time.time() + 300
             order = (
                 "ORDER BY CASE WHEN typeof(created_at) IN "
                 "('integer','real') AND created_at >= 0 AND "
-                "created_at <= 4102444800 THEN created_at ELSE 0 "
+                "created_at <= ? THEN created_at ELSE 0 "
                 "END DESC, thread_id DESC")
             cols = ("SELECT thread_id, title, participants, "
                     "active_bot, owner, created_at, updated_at "
@@ -3047,15 +3061,21 @@ class ConversationStore:
                 where = f"({where} OR owner = ?)"
                 params.append(self.SHARED_THREAD_UNASSIGNED_OWNER)
             rows = list(self._conn.execute(
-                f"{cols}{where} {order} LIMIT 1000", params).fetchall())
+                f"{cols}{where} {order} LIMIT 1000",
+                [*params, epoch_bound]).fetchall())
             if visible:
-                # Stored owner variants (human:alice / padded) are
-                # get-visible via judgement but missed the IN list;
-                # bounded candidate scan, visibility re-judged.
+                # Stored owner variants (human:alice / padded /
+                # NBSP / multi-space) are get-visible via
+                # judgement but missed the IN list; bounded
+                # candidate scan, visibility re-judged.
                 rows += self._conn.execute(
                     f"{cols}typeof(owner) = 'text' AND "
-                    "(owner LIKE 'human:%' OR trim(owner) <> owner) "
-                    f"{order} LIMIT 10000").fetchall()
+                    "(owner LIKE 'human:%' OR trim(owner) <> owner "
+                    "OR owner LIKE '%  %' "
+                    "OR instr(owner, char(160)) > 0 "
+                    "OR instr(owner, char(12288)) > 0) "
+                    f"{order} LIMIT 10000",
+                    (epoch_bound,)).fetchall()
             views = []
             seen_ids = set()
             for row in rows:
@@ -3194,7 +3214,12 @@ class ConversationStore:
                     raise ConversationStoreError(
                         f"「{clean_to}」已经是当前负责 Bot，无需交接。"
                     )
-                event_text = f"话题已从「{from_bot}」交接给「{clean_to}」。"
+                # Thread check c: ghost active_bot reads empty;
+                # never fabricate a handoff from an empty bot.
+                event_text = (
+                    f"话题已从「{from_bot}」交接给「{clean_to}」。"
+                    if from_bot else
+                    f"话题已交接给「{clean_to}」。")
                 self._conn.execute(
                     "INSERT INTO shared_thread_messages "
                     "(thread_id, bot_name, role, kind, content) "
