@@ -74,7 +74,7 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
         except Exception:
             _raw_text = None
         if not (type(_raw_text) is str and not _raw_text.strip()):
-            segment_shape_or_raise(seg)
+            segment_shape_or_raise(seg, allow_nonfinite=True)
         fact: dict[str, Any] = {"index": index}
         entry: dict[str, Any] = {"errors": {}}
         text = subtitle_text_or_raise(_raw_text) \

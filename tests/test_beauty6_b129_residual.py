@@ -13,7 +13,7 @@ def test_b129_org_void_soft_center():
 def test_b129_left_steps_fill_and_welcome_narrower():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '::after{line-height:3.1;padding:var(--sp-10) var(--sp-6)}' in g, rel
+        assert '::after{line-height:calc(var(--lh-flat)*3.1);padding:var(--sp-10) var(--sp-6)}' in g, rel
         assert '.empty-create{max-width:calc(var(--sp-10)*22);margin-inline:auto}' in g, rel
         assert '.empty-steps li{font-size:calc(var(--fs-15) + var(--spx-1))}' in g, rel
 def test_b129_mobile_centered_softer_mascot():

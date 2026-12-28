@@ -69,18 +69,21 @@ def test_segment_and_speech_secret_bidi_refused():
 
     v.segment_shape_or_raise(Seg())
     for bad_text in (SECRET, "hi\u202eevil", "hi\u20d0", "hi\ue000"):
-        seg = Seg()
-        seg.text = bad_text
+        segment = Seg()
+        segment.text = bad_text
         with pytest.raises(ValueError):
-            v.segment_shape_or_raise(seg)
+            v.segment_shape_or_raise(segment)
         with pytest.raises(ValueError):
             v.speech_text_or_raise(bad_text)
     assert v.speech_text_or_raise("line1\nline2") == "line1\nline2"
     assert v.wake_text_or_empty("jarvis\u20d0") == ""
     assert v.bounded_text_or_empty("hi\ue000", 100) == ""
-    seg = Seg()
-    seg.end = math.inf
+    segment = Seg()
+    segment.end = math.inf
     with pytest.raises(ValueError):
-        v.segment_shape_or_raise(seg)
+        v.segment_shape_or_raise(segment)
+    # ci35: subtitle path delegates nan/inf to the TS core
+    # (OverflowError contract); strict default above stands.
+    v.segment_shape_or_raise(segment, allow_nonfinite=True)
     start, end = v.turn_bounds_or_raise(-0.0, 1)
     assert math.copysign(1.0, start) == 1.0 and end == 1.0

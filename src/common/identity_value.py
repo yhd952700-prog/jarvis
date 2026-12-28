@@ -454,7 +454,9 @@ def issuer_or_none(value: Any) -> Optional[str]:
         return None
     if port is not None and not 1 <= port <= 65535:
         return None
-    host = parsed.hostname.rstrip(".").casefold()
+    # lower, not casefold: casefold maps ß->ss and ς->σ onto
+    # other domains before UTS46 ever sees them (ci35).
+    host = parsed.hostname.rstrip(".").lower()
     if not host or _mixed_homoglyph(host):
         return None
     try:
@@ -478,7 +480,12 @@ def issuer_or_none(value: Any) -> Optional[str]:
                for label in labels):
             return None
         try:
-            canonical_host = host.encode("idna").decode("ascii")
+            # ci35: IDN normalisation sole authority (UTS46);
+            # stdlib IDNA2003 mapped fass/ß and sigma spellings
+            # onto other domains (idna authority pin).
+            from src.common.idna_host import to_ascii_hostname
+
+            canonical_host = to_ascii_hostname(host)
         except (UnicodeError, ValueError):
             return None
         if len(canonical_host) > 253 or any(

@@ -978,6 +978,16 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
     """Exact retry config -> (attempts 1..5, backoff 0..120)."""
     if type(retry) is not dict:
         return 1, 0
+    # ci35: a fractional field makes the whole policy malformed
+    # (workflow-check-f: inf attempts + 1.9 backoff reads the
+    # default policy, never a half-judged mix); inf alone still
+    # clamps to the ceiling (retry-sweep contract).
+    for _key in ("max_attempts", "backoff_seconds"):
+        _value = retry.get(_key)
+        if type(_value) is float and _value == _value \
+                and _value not in (float("inf"), float("-inf")) \
+                and _value != int(_value):
+            return 1, 0
 
     def bounded(key: str, default: int, lo: int, hi: int) -> int:
         value = retry.get(key)

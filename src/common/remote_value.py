@@ -429,7 +429,7 @@ def tailscale_addresses_or_empty(value: Any) -> List[str]:
     return found
 
 
-def tailscale_cli_addresses(exe: Any, timeout: Any = 5.0) -> List[str]:
+def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
     """有界跑 ``tailscale ip``（只读），返回 CGNAT 地址表。
 
     此前三份拷贝都 ``capture_output`` 无界捕获：假/坏 tailscale

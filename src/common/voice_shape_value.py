@@ -215,7 +215,7 @@ def _safe_attr(seg: Any, field: str) -> Any:
         return None
 
 
-def segment_shape_or_raise(seg: Any) -> None:
+def segment_shape_or_raise(seg: Any, *, allow_nonfinite: bool = False) -> None:
     """字幕/转写段形状：文本真文本、时间真数字、说话人真编号。
 
     空文本段由调用方先跳过（不验时间，旧口径）；本判定只在
@@ -230,8 +230,14 @@ def segment_shape_or_raise(seg: Any) -> None:
         raise ValueError("字幕段文本不对。")
     for field in ("start", "end"):
         value = _safe_attr(seg, field)
-        if type(value) not in (int, float) \
-                or not math.isfinite(float(value)):
+        # ci35: the subtitle path lets the TS core judge
+        # nan/inf (ms_nan/ms_overflow -> OverflowError, the
+        # pinned contract); this gate only refuses non-numeric
+        # shapes there. Direct callers keep the strict finite
+        # gate (voice-check-g).
+        if type(value) not in (int, float) or (
+                not allow_nonfinite
+                and not math.isfinite(float(value))):
             raise ValueError("字幕段时间不对。")
     speaker = _safe_attr(seg, "speaker")
     if speaker is not None and speaker_index_or_none(speaker) is None:
@@ -677,6 +683,11 @@ def result_field_or_none(result: Any, field: str) -> Any:
 # voice_value; providers keeps no second copy.
 def space_id_or_raise(value: Any) -> str:
     """Space one identity; empty/global unbound, garbage raises."""
+    # ci35: whitespace-only is empty (unbound), not garbage --
+    # gateway_space_or_none reads it None for membership 404s,
+    # but the budget ledger's old contract normalises it.
+    if type(value) is str and not value.strip():
+        return ""
     space = gateway_space_or_none(value)
     if space is None or space.casefold() in _RESERVED_PRINCIPALS:
         raise ValueError("space_id must be a string")

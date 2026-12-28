@@ -225,10 +225,15 @@ def client(tmp_path):
     app.include_router(model_hub_api.router)
     from src.gateway.account_context import (AccountContext,
                                              _standalone_node,
-                                             require_account_principal)
-    app.dependency_overrides[require_account_principal] = lambda: \
-        AccountContext(principal="alice", node=_standalone_node("alice"),
-                       subtree=("alice",), standalone=True)
+                                             require_account_principal,
+                                             require_write_account_principal)
+    _ctx = lambda: AccountContext(  # noqa: E731
+        principal="alice", node=_standalone_node("alice"),
+        subtree=("alice",), standalone=True)
+    app.dependency_overrides[require_account_principal] = _ctx
+    # ci35: write routes take the viewer write gate; the owner
+    # fixture must override it too (same standalone owner).
+    app.dependency_overrides[require_write_account_principal] = _ctx
     yield TestClient(app), tmp_path
     model_hub_api._service = None
     model_hub_api._weights_manager = None

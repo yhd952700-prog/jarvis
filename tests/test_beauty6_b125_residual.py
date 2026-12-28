@@ -8,7 +8,7 @@ def test_b125_roster_fill_dotted_gaps():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert 'width:calc(var(--sp-10)*4 + var(--sp-2));height:calc(var(--sp-10)*4 + var(--sp-2));margin-inline:auto' in g, rel
-        assert 'line-height:2.7;padding:var(--sp-6)' in g, rel
+        assert 'line-height:calc(var(--lh-snug)*2);padding:var(--sp-6)' in g, rel
         assert '!important' not in g, rel
 def test_b125_settings_nav_pin_top_bottom():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:

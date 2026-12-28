@@ -172,6 +172,13 @@ def _provider_row(row: sqlite3.Row) -> Dict[str, Any]:
     for key in ("provider_id", "display_name", "adapter_type", "protocol",
                 "auth_kind", "status"):
         d[key] = label_or_empty(d.get(key), 200)
+    # ci35: auth_kind="none" is a real enum value, not a reserved
+    # placeholder -- label judging swallowed it to "", so local
+    # (Ollama/weights) providers read as credential-needing and
+    # resolve refused them. Exact enum spellings survive.
+    for key in ("auth_kind", "status"):
+        if d.get(key) == "" and row[key] in _ENUMS[key]:
+            d[key] = row[key]
     d["base_url"] = base_url_or_none(d.get("base_url")) or None
     oauth = _loads(d["oauth_config"], None)
     d["oauth_config"] = oauth if isinstance(oauth, dict) else None

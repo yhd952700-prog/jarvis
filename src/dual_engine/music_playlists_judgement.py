@@ -124,7 +124,14 @@ def build_request(
         playlist_space_or_none)
 
     judged_method = playlist_method_or_none(method, METHODS)
-    judged_space = playlist_space_or_none(space_id)
+    # ci35: the internal global_legacy envelope bucket is not a
+    # user Space (playlist_space_or_none rightly refuses it as
+    # one), but envelope_space_id emits exactly it for the
+    # empty-Space refusal -- re-judging it here refused every
+    # empty-Space call as a shape error instead of the TS
+    # core's space-required verdict.
+    judged_space = GLOBAL_SPACE if space_id == GLOBAL_SPACE \
+        else playlist_space_or_none(space_id)
     judged_params = playlist_params_or_none(params)
     if judged_method is None or judged_space is None \
             or judged_params is None:
@@ -201,8 +208,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "music playlists op has no IPC envelope "
                 "without a Space"
             )
-        space_id = playlist_space_or_none(
-            dict.get(request, "space_id"))
+        _raw_space = dict.get(request, "space_id")
+        space_id = GLOBAL_SPACE if _raw_space == GLOBAL_SPACE \
+            else playlist_space_or_none(_raw_space)
         method = playlist_method_or_none(
             dict.get(request, "method"), METHODS)
         params = playlist_params_or_none(

@@ -746,6 +746,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 # as text; undecodable holds local (fail-closed).
                 if len(node) > 4096:
                     return True
+                # nosemgrep: jarvis-swallow-exception-return-success
+                # True here means "sensitive, hold local"
+                # (fail-closed), not a success report.
                 try:
                     node = bytes(node).decode("utf-8")
                 except Exception:
@@ -804,6 +807,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         if (id(node), True) in seen:
             continue
         seen.add((id(node), True))
+        # nosemgrep: jarvis-swallow-exception-return-success
+        # True here means "sensitive, hold local"
+        # (fail-closed), not a success report.
         try:
             items = list(dict.items(node))
         except Exception:
@@ -876,9 +882,10 @@ def audit_event(value: Any) -> dict:
         from src.common.memory_value import _sensitive_key
         if _sensitive_key(cleaned_key) or low == "seed" \
                 or any(tok in low for tok in
-               ("secret", "token", "password", "passwd", "passphrase",
-                "pwd", "apikey", "privatekey", "accesskey", "bearer",
-                "credential", "authorization", "cookie")):
+                       ("secret", "token", "password", "passwd",
+                        "passphrase", "pwd", "apikey", "privatekey",
+                        "accesskey", "bearer", "credential",
+                        "authorization", "cookie")):
             continue
         if cleaned_key in out:
             continue
