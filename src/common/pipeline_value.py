@@ -67,6 +67,9 @@ __all__ = [
     "source_headers_or_none",
     "source_record_copy",
     "sink_records_or_none",
+    "pipeline_history_or_none",
+    "pipeline_context_map",
+    "pipeline_result_verdict",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -607,3 +610,63 @@ def sink_records_or_none(value: Any) -> Optional[list]:
         return records
     except (ValueError, RecursionError):
         return None
+
+
+def pipeline_history_or_none(value: Any) -> Optional[List[str]]:
+    """Stage history keeping repeats; bounded exact list only.
+
+    Node refs dedupe, but a stage legitimately runs twice and
+    history must say so (pipeline-check-c).
+    """
+    if type(value) not in (list, tuple) or len(value) > 10000:
+        return None
+    out = []
+    for item in value:
+        judged = pipeline_node_id_or_none(item)
+        if judged is None:
+            return None
+        out.append(judged)
+    return out
+
+
+def pipeline_context_map(value: Any) -> dict:
+    """Exact-dict copy with canonical keys; evil hooks never run.
+
+    A dict subclass ``get`` fabricated variable values and a
+    fullwidth key hid beside the canonical one
+    (pipeline-check-c). Garbage/shadow-duplicate keys drop,
+    first canonical spelling wins.
+    """
+    view = _exact_key_view(value)
+    if view is None or len(view) > 10000:
+        # Subclass view: read via dict primitives only.
+        if not isinstance(value, dict) or len(value) > 10000:
+            return {}
+        view = {}
+        for key in dict.keys(value):
+            if type(key) is str:
+                view[key] = dict.__getitem__(value, key)
+    out = {}
+    for key, item in view.items():
+        judged = _label_or_none(key, 256)
+        if judged is not None and judged not in out:
+            out[judged] = item
+    return out
+
+
+def pipeline_result_verdict(status_ok: Any, error_count: Any,
+                            stages_completed: Any,
+                            total_stages: Any) -> bool:
+    """Consistent success only; tampered counts fail closed.
+
+    Completed>total, completed<total on a completed run and
+    bool/garbage counts read fake success (pipeline-check-c).
+    """
+    if status_ok is not True:
+        return False
+    errors = pipeline_count_or_none(error_count)
+    done = pipeline_count_or_none(stages_completed)
+    total = pipeline_count_or_none(total_stages)
+    if errors is None or done is None or total is None:
+        return False
+    return errors == 0 and done == total

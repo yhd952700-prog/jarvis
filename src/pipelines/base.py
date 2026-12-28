@@ -39,12 +39,15 @@ from src.common.callback_value import (
     unregister_callback,
 )
 from src.common.pipeline_value import (
+    pipeline_context_map,
     pipeline_count_or_none,
     pipeline_duration_or_zero,
     pipeline_error_text,
+    pipeline_history_or_none,
     pipeline_name_or_default,
     pipeline_node_id_or_none,
     pipeline_node_refs_or_none,
+    pipeline_result_verdict,
     pipeline_started_at_or_none,
 )
 from src.common.topo_sort import TopoCycleError, topological_order
@@ -147,19 +150,17 @@ class PipelineContext:
     _pipeline_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     def __post_init__(self) -> None:
-        if not isinstance(self.metadata, dict):
-            self.metadata = {}
-        if not isinstance(self.variables, dict):
-            self.variables = {}
-        history = pipeline_node_refs_or_none(self.stage_history)
+        self.metadata = pipeline_context_map(self.metadata)
+        self.variables = pipeline_context_map(self.variables)
+        history = pipeline_history_or_none(self.stage_history)
         self.stage_history = history if history is not None else []
-        self.errors = ([e for e in self.errors
+        self.errors = ([e for e in list(self.errors)[:10000]
                         if isinstance(e, PipelineError)]
-                       if isinstance(self.errors, list) else [])
+                       if type(self.errors) is list else [])
         self.warnings = ([w for w in
                           (pipeline_node_id_or_none(w)
-                           for w in self.warnings) if w]
-                         if isinstance(self.warnings, list) else [])
+                           for w in list(self.warnings)[:10000]) if w]
+                         if type(self.warnings) is list else [])
         started = pipeline_started_at_or_none(self.started_at)
         self.started_at = started if started is not None else time.time()
         if pipeline_node_id_or_none(self._pipeline_id) is None:
@@ -224,8 +225,8 @@ class PipelineContext:
         """
         judged = pipeline_node_id_or_none(key)
         if judged is not None:
-            if not isinstance(self.variables, dict):
-                self.variables = {}
+            if type(self.variables) is not dict:
+                self.variables = pipeline_context_map(self.variables)
             self.variables[judged] = value
 
     def get_variable(self, key: str, default: Any = None) -> Any:
@@ -239,9 +240,11 @@ class PipelineContext:
             The variable value, or default if not found.
         """
         judged = pipeline_node_id_or_none(key)
-        if judged is None or not isinstance(self.variables, dict):
+        if judged is None:
             return default
-        return self.variables.get(judged, default)
+        if type(self.variables) is not dict:
+            self.variables = pipeline_context_map(self.variables)
+        return dict.get(self.variables, judged, default)
 
 
 @dataclass
@@ -277,18 +280,44 @@ class PipelineResult:
         for attr in ("warning_count", "stages_completed", "total_stages"):
             judged = pipeline_count_or_none(getattr(self, attr))
             setattr(self, attr, judged if judged is not None else 0)
+        # Counts reconcile with the context they claim to sum:
+        # a result hiding context errors read fake success.
+        ctx = self.context
+        if isinstance(ctx, PipelineContext):
+            if type(ctx.errors) is list:
+                self.error_count = max(
+                    self.error_count,
+                    min(len(ctx.errors), 10 ** 9))
+            if type(ctx.warnings) is list:
+                self.warning_count = max(
+                    self.warning_count,
+                    min(len(ctx.warnings), 10 ** 9))
+        if self.stages_completed > self.total_stages:
+            self.status = PipelineStatus.FAILED
+            self.error_count = max(self.error_count, 1)
+        elif (self.status is PipelineStatus.COMPLETED
+              and self.stages_completed < self.total_stages):
+            self.status = PipelineStatus.FAILED
+            self.error_count = max(self.error_count, 1)
         self.duration_seconds = pipeline_duration_or_zero(
             self.duration_seconds)
 
     @property
     def success(self) -> bool:
-        """Whether the pipeline completed successfully."""
-        return self.status == PipelineStatus.COMPLETED and self.error_count == 0
+        """Whether the pipeline completed successfully.
+
+        Re-judged on read: post-construction tampering with
+        counts/status must not fabricate success.
+        """
+        return pipeline_result_verdict(
+            self.status is PipelineStatus.COMPLETED,
+            self.error_count, self.stages_completed,
+            self.total_stages)
 
     @property
     def failed(self) -> bool:
         """Whether the pipeline failed."""
-        return self.status == PipelineStatus.FAILED or self.error_count > 0
+        return not self.success
 
 
 class PipelineStage(ABC, Generic[T, R]):
@@ -643,6 +672,11 @@ class Pipeline:
             raise ValueError("Target node not found")
         if src == dst:
             raise ValueError("Cannot connect a node to itself")
+        if (pipeline_node_refs_or_none(
+                self._nodes[src].successors) is None
+                or pipeline_node_refs_or_none(
+                    self._nodes[dst].predecessors) is None):
+            raise ValueError("Invalid pipeline node references")
         if dst in self._nodes[src].successors:
             return  # already connected: no duplicate edges
         self._nodes[src].successors.append(dst)
@@ -664,6 +698,24 @@ class Pipeline:
             nid for nid, node in self._nodes.items() if not node.successors
         ]
 
+    def _judged_predecessors(self) -> Dict[str, List[str]]:
+        """Predecessor refs judged whole; ghosts fail closed.
+
+        Filtering ghost refs silently rewrote the DAG shape
+        (pipeline-check-c).
+        """
+        out: Dict[str, List[str]] = {}
+        for nid, node in self._nodes.items():
+            refs = pipeline_node_refs_or_none(node.predecessors)
+            succs = pipeline_node_refs_or_none(node.successors)
+            if refs is None or succs is None or nid in refs \
+                    or any(r not in self._nodes for r in refs) \
+                    or any(r not in self._nodes for r in succs):
+                raise ValueError(
+                    f"Invalid pipeline node references in '{self.name}'")
+            out[nid] = refs
+        return out
+
     def _validate_no_cycles(self) -> None:
         """Validate that the DAG has no cycles.
 
@@ -677,7 +729,7 @@ class Pipeline:
         try:
             topological_order(
                 list(self._nodes),
-                {nid: [r for r in (pipeline_node_refs_or_none(node.predecessors) or []) if r in self._nodes] for nid, node in self._nodes.items()},
+                self._judged_predecessors(),
             )
         except TopoCycleError as exc:
             raise ValueError(
@@ -699,7 +751,7 @@ class Pipeline:
         try:
             return topological_order(
                 list(self._nodes),
-                {nid: [r for r in (pipeline_node_refs_or_none(node.predecessors) or []) if r in self._nodes] for nid, node in self._nodes.items()},
+                self._judged_predecessors(),
             )
         except TopoCycleError as exc:
             raise ValueError(
@@ -718,6 +770,7 @@ class Pipeline:
             PipelineResult with the outcome of the execution.
         """
         start_time = time.time()
+        self.name = pipeline_name_or_default(self.name, "pipeline")
         context = PipelineContext(data=initial_data)
         context.metadata["pipeline_name"] = self.name
 
@@ -762,7 +815,9 @@ class Pipeline:
                     self.hooks.fire("on_error", pe, context)
                     raise
 
-            # Collect final output from exit points
+            # Collect final output from exit points (recomputed:
+            # tampered entry/exit lists must not invent ghosts)
+            self._recompute_entry_exit()
             if len(self._exit_points) == 1:
                 final_output = node_outputs[self._exit_points[0]]
             elif len(self._exit_points) > 1:
@@ -887,6 +942,46 @@ class GeneratorPipelineStage(PipelineStage[T, Generator[R, None, None]], Generic
             Processed items one at a time.
         """
         yield from self.process_stream(data, context)
+
+    def __call__(self, data: T, context: PipelineContext):
+        self._status = PipelineStatus.RUNNING
+        try:
+            self.setup(context)
+            stream = self.process_stream(data, context)
+        except PipelineError:
+            self._status = PipelineStatus.FAILED
+            raise
+        except Exception as e:
+            self._status = PipelineStatus.FAILED
+            raise PipelineError(
+                f"Stage '{self.name}' failed: {type(e).__name__}",
+                stage_name=self.name, original_error=e) from e
+
+        def _wrapped():
+            try:
+                yield from stream
+            except PipelineError:
+                self._status = PipelineStatus.FAILED
+                raise
+            except Exception as e:
+                self._status = PipelineStatus.FAILED
+                raise PipelineError(
+                    f"Stage '{self.name}' failed: "
+                    f"{type(e).__name__}",
+                    stage_name=self.name,
+                    original_error=e) from e
+            else:
+                context.mark_stage(self.name)
+                self._status = PipelineStatus.COMPLETED
+            finally:
+                try:
+                    self.teardown(context)
+                except Exception as te:
+                    logger.warning(
+                        "Teardown failed for stage '%s': %s",
+                        self.name, type(te).__name__)
+
+        return _wrapped()
 
     @abstractmethod
     def process_stream(self, data: T, context: PipelineContext) -> Generator[R, None, None]:
