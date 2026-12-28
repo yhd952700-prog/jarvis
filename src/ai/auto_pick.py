@@ -29,10 +29,8 @@ model id/name、路径、密钥不进。核心不可用 fail-closed 抛错，
 from __future__ import annotations
 
 import itertools
-import json
 import logging
 import os
-import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -82,27 +80,17 @@ def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[st
     if os.path.isdir(target):
         raise ValueError("invalid settings path")
     payload = {"enabled": enabled_flag(enabled)}
-    directory = os.path.dirname(os.path.abspath(target))
+    # pick-check-b: atomic_write_json is the sole atomic authority
+    # (temp-check); the hand-rolled mkstemp/replace copy reset
+    # permissions and skipped the directory fsync. Errors stay
+    # neutral: parent-is-file etc. must not echo the caller path
+    # (secret-shaped segments) -- candidate-check-c.
+    from src.common.atomic_write import atomic_write_json
+
     with _SETTINGS_LOCK:
         try:
-            os.makedirs(directory, exist_ok=True)
-            fd, tmp_path = tempfile.mkstemp(
-                prefix=".auto-pick-", suffix=".tmp", dir=directory)
-        except OSError:
-            # candidate-check-c: parent-is-file etc. must not echo
-            # the caller path (secret-shaped segments) in the error.
-            raise ValueError("invalid settings path") from None
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_path, target)
-        except OSError:
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # noqa: BLE001 - 清理失败不掩盖原错
-                pass
+            atomic_write_json(target, payload)
+        except (OSError, ValueError):
             raise ValueError("invalid settings path") from None
     return dict(payload)
 
@@ -169,7 +157,19 @@ def _discover_candidates() -> List[Dict[str, Any]]:
     try:
         from src.ai.model_router import DEFAULT_CATALOG
 
-        for profile in list(DEFAULT_CATALOG)[:MAX_CANDIDATES]:
+        # pick-check-b: never list()-materialise the catalog (a
+        # tampered unbounded iterable hung/OOMed then read
+        # fake-empty); bounded scan like the live store, bare
+        # string/dict shapes read no rows.
+        catalog = DEFAULT_CATALOG
+        import types as _types
+
+        rows = (itertools.islice(catalog, MAX_SCAN)
+                if type(catalog) in (list, tuple, _types.GeneratorType)
+                else ())
+        for profile in rows:
+            if len(candidates) >= MAX_CANDIDATES:
+                break
             try:
                 raw_id, raw_name = profile.model_id, profile.model_name
                 raw_cost = profile.cost_per_1k_tokens
@@ -393,10 +393,16 @@ def pick_model(
     # reason renders, matching the old evaluation order.
     _pick_raise(verdict)
     note_kind = verdict["note_kind"]
+    savings = _savings_value(verdict.get("savings"))
     if note_kind == "missing_reference":
         note = "未知价：默认模型暂无价格，节省算不出来（不是 0 元，也不是免费）。"
     elif note_kind == "missing_picked":
         note = "未知价：选中模型暂无价格，节省算不出来（不是 0 元，也不是免费）。"
+    elif savings is not None and savings < 0:
+        # pick-check-b: an external default cheaper than every
+        # candidate makes savings honestly negative; say so
+        # instead of an empty note beside a negative figure.
+        note = "选中模型比默认模型贵，预计多花（节省为负数）。"
     else:
         note = ""
     return {
@@ -404,7 +410,7 @@ def pick_model(
         "model_name": picked.get("model_name"),
         "difficulty": verdict["difficulty"],
         "reason": reason,
-        "estimated_savings_usd": _savings_value(verdict.get("savings")),
+        "estimated_savings_usd": savings,
         "estimated_tokens": estimated_tokens,
         "reference_model_id": reference.get("model_id"),
         "reference_model_name": reference.get("model_name"),

@@ -123,13 +123,15 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # pick-check-b: exact dict only -- an evil Mapping subclass
+    # get() hook ran and could fabricate ok/result.
+    if type(response) is not dict:
         raise ModelPickContractError(
             "model pick core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
+    if dict.get(response, "ok") is True:
+        return dict.get(response, "result")
     parts = model_error_parts(
-        response.get("error"), "model pick core refused")
+        dict.get(response, "error"), "model pick core refused")
     if parts["name"] == "ModelPickCoreError" and parts["reason"]:
         raise ModelPickRefusalError(parts["reason"], parts["message"])
     raise ModelPickContractError(
@@ -172,13 +174,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
         # Garbage raises before the call (zero sidecar
         # touch); exceptions keep only the type name, typed
         # TS refusal maps to envelope.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "model pick op has no IPC envelope without a Space"
             )
-        space_id = judged_model_space(request.get("space_id"))
-        method = judged_model_method(request.get("method"), METHODS)
-        params = judged_model_params(request.get("params"))
+        space_id = judged_model_space(dict.get(request, "space_id"))
+        method = judged_model_method(dict.get(request, "method"), METHODS)
+        params = judged_model_params(dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "model pick op has no IPC envelope without a Space"
@@ -194,21 +196,44 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            # pick-check-b: exc.message property hooks crashed with
+            # secret text and str(container) rode into the envelope;
+            # only an exact bounded text attribute/arg is read, and
+            # a secret-shaped refusal message reads neutral.
+            try:
+                attrs = vars(exc)
+            except TypeError:
+                attrs = {}
+            message = attrs.get("message") \
+                if type(attrs) is dict else None
+            if type(message) is not str:
+                args = exc.args
+                message = args[0] if type(args) is tuple and args \
+                    and type(args[0]) is str else ""
+            if len(message) > 2000:
+                message = ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "ModelPickCoreError":
+                from src.common.redaction import contains_secret
+
+                reason, text = match.group(2), match.group(3)
+                if reason is not None and (
+                        len(reason) > 128
+                        or not re.fullmatch(r"[\w-]+", reason)):
+                    reason = None
+                if len(text) > 2000 or contains_secret(text):
+                    text = "model pick core refused"
                 return {"ok": False, "error": {
                     "name": "ModelPickCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": reason,
+                    "message": text}}
             raise SidecarUnavailableError(
                 "model pick sidecar unavailable: "
                 f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+        if type(outcome) is not dict or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "model pick sidecar unavailable: malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": dict.get(outcome, "outcome")}
 
     return transport
 

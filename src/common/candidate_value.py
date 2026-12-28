@@ -11,7 +11,7 @@ core. Labels delegate catalog_value.
 """
 from __future__ import annotations
 import math
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Optional
 from src.common.catalog_value import label_or_none
 from src.common.redaction import contains_secret
@@ -34,7 +34,10 @@ def stored_enabled(value: Any) -> bool:
 
 
 def path_or_none(value: Any) -> Optional[str]:
-    if type(value) is Path:
+    # pick-check-b: pathlib.Path() is a PosixPath/WindowsPath, so
+    # the old exact-Path check rejected every real Path; subclasses
+    # stay rejected so __str__/__fspath__ hooks never run.
+    if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
     if type(value) is not str or not value or len(value) > 4096:
         return None
@@ -98,15 +101,25 @@ def judged_pool(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out: list = []
-    seen: set = set()
+    seen: dict = {}
     for item in value[:MAX_SCAN]:
         candidate = judged_candidate(item)
-        if candidate is None or candidate["model_id"] in seen:
+        if candidate is None:
             continue
-        seen.add(candidate["model_id"])
-        out.append(candidate)
+        prior = seen.get(candidate["model_id"])
+        if prior is not None:
+            # pick-check-b: an unpriced first row must not block a
+            # later priced row for the same model (the pool would
+            # read unpriced and skip the cheapest judgement); the
+            # first priced row wins, position is kept.
+            if out[prior]["price_per_1k_tokens"] is None \
+                    and candidate["price_per_1k_tokens"] is not None:
+                out[prior] = candidate
+            continue
         if len(out) >= MAX_CANDIDATES:
             break
+        seen[candidate["model_id"]] = len(out)
+        out.append(candidate)
     return out
 
 
