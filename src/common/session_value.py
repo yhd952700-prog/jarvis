@@ -49,6 +49,69 @@ SESSION_EPOCH_MAX = 4102444800.0  # 2100-01-01; beyond is garbage
 SESSION_TIMEOUT_MAX = 31536000.0  # 365 days; beyond is garbage
 
 
+def _noncharacter(ch: str) -> bool:
+    return 0xFDD0 <= ord(ch) <= 0xFDEF \
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+
+
+def _split_secret(text: str) -> bool:
+    """Space/mark/separator-split secret is the same secret (i).
+
+    ``sk- <token>`` rode label/preview/params/text past the exact
+    scan.  Adjacent-token joins judge compacted, prescreened to
+    known secret prefixes / label words so long benign text stays
+    linear; mark-stripped single tokens judge too.
+    """
+    from .redaction import contains_secret
+    markers = {"bearer", "basic", "authorization", "password",
+               "passwd", "secret", "token", "credential",
+               "private", "apikey", "api_key", "api-key"}
+    prefixes = ("sk-", "ghp_", "gho_", "github_pat_", "AKIA",
+                "AIza", "eyJ", "xox", "Bearer", "bearer")
+    # Cheap gate: no prefix/marker/fragment anywhere means no
+    # split shape; tokenising 400k benign words cost ~14s (i).
+    if not any(p in text for p in prefixes) \
+            and not re.search(
+                r"(?i)\b(bearer|basic|authorization|password|"
+                r"passwd|secret|token|credential|private|"
+                r"apikey|api[_-]?key)\b", text) \
+            and not re.search(r"\S*[-_]\s+\S{16,}", text):
+        return False
+
+    def stripped(token: str) -> str:
+        return "".join(
+            ch for ch in token
+            if not unicodedata.category(ch).startswith("M")
+            and unicodedata.category(ch) != "Cf")
+
+    raw_tokens = text.split()
+    tokens = [stripped(t) for t in raw_tokens]
+    for i, token in enumerate(tokens):
+        for n in (2, 3, 4):
+            if i + n > len(tokens):
+                break
+            joined = "".join(
+                t.strip("/|:") for t in tokens[i:i + n])
+            if len(joined) > 1024:
+                continue
+            first = tokens[i].strip("/|:").lower()
+            if any(p in joined for p in prefixes) \
+                    or first in markers \
+                    or (first.endswith(("-", "_"))
+                        and len(joined) >= 28
+                        and len(tokens[i + 1]) >= 16):
+                if contains_secret(joined):
+                    return True
+    # Combining-mark split inside one token: sk-<mark><token>.
+    for raw in raw_tokens:
+        clean = stripped(raw)
+        if clean != raw and len(clean) <= 1024 \
+                and any(p in clean for p in prefixes) \
+                and contains_secret(clean):
+            return True
+    return False
+
+
 def _secret_shaped(text: str) -> bool:
     # Secret-shaped identity/label/preview text rode audit,
     # history and confirmation faces verbatim (g); judgement
@@ -58,6 +121,8 @@ def _secret_shaped(text: str) -> bool:
     # long tokens are windowed (overlap keeps a secret token
     # whole in some window), short-token text scans as-is.
     from .redaction import contains_secret
+    if _split_secret(text):
+        return True
     if len(text) <= 4096:
         return contains_secret(text)
     # Many-word text joined into one scan was quadratic in the
@@ -134,8 +199,12 @@ def session_id_or_none(value: Any,
         # unbounded before the cap ever applied (h).
         return None
     max_chars = cap
-    token = value.strip()
-    if not token or len(token) > max_chars or _secret_shaped(token):
+    # Canonical identity (i): fullwidth/NFD spellings were second
+    # session/bot/space/token identities beside the canonical one
+    # (NFD was refused outright while NFC passed).
+    token = unicodedata.normalize("NFKC", value.strip())
+    if not token or len(token) > max_chars or _secret_shaped(token) \
+            or any(_noncharacter(ch) for ch in token):
         return None
     return token if _TOKEN_RE.match(token) else None
 
@@ -149,7 +218,12 @@ def principal_kind_or_unknown(value: Any) -> str:
     """Principal kind token; garbage reads ``unknown`` (closed)."""
     if type(value) is not str or len(value) > 128:
         return "unknown"
-    kind = value.strip().lower()
+    # Shadow spelling reads the true kind (i): fullwidth human
+    # was a second kind, ZWSP human read unknown.
+    kind = "".join(
+        ch for ch in unicodedata.normalize(
+            "NFKC", value.strip()).lower()
+        if unicodedata.category(ch) != "Cf")
     if not kind or len(kind) > 64 or _secret_shaped(kind) \
             or not _TOKEN_RE.match(kind):
         return "unknown"
@@ -164,7 +238,26 @@ def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
         return None
     max_chars = cap
     label = draft_label_or_none(value)
-    if label is None or len(label) > max_chars \
+    if label is None or any(
+            _noncharacter(ch)
+            or unicodedata.category(ch) in ("Zl", "Zp")
+            for ch in label):
+        return None
+    # Canonical label identity (i): NFC + Zs fold + space runs
+    # are one label, not shadow keys; noncharacters/Zl/Zp and
+    # pure combining marks have no visible substance.
+    label = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in unicodedata.normalize("NFC", label)
+                ).split())
+    if len(label) > max_chars \
+            or any(_noncharacter(ch)
+                   or unicodedata.category(ch) in ("Zl", "Zp")
+                   for ch in label) \
+            or (label and all(
+                unicodedata.category(ch).startswith("M")
+                or ch in ("\u200c", "\u200d", " ")
+                for ch in label)) \
             or (label and _secret_shaped(label)):
         return None
     return label
@@ -185,7 +278,8 @@ def session_preview_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > PREVIEW_MAX_CHARS:
         return None
     body = draft_body_or_none(value)
-    if not body or _secret_shaped(body):
+    if not body or _secret_shaped(body) \
+            or any(_noncharacter(ch) for ch in body):
         return None
     return body
 
@@ -202,6 +296,16 @@ _SECRET_KEY_RE = re.compile(
 def _secret_named_key(key: str) -> bool:
     # Same secret-key shape the auth authority drops by name.
     return bool(_SECRET_KEY_RE.search(key))
+
+
+def _shadow_secret_key(key: str) -> bool:
+    # Squashed shadow spelling (i): "pass word" / fullwidth /
+    # mark-split secret keys evaded drop-by-name consumers while
+    # the short password value rode params verbatim.
+    squashed = "".join(
+        ch for ch in unicodedata.normalize("NFKD", key).casefold()
+        if ch.isalnum())
+    return bool(_SECRET_KEY_RE.search(squashed))
 
 
 def _judged_json_copy(value: Any, depth: int, budget: list,
@@ -225,9 +329,11 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         # benign key rode fingerprint/audit/preview (g).  Under
         # a secret-named key the shape stays so auth metadata
         # can drop it and desktop can forbid it by name.
-        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+        if any(unicodedata.category(ch)
+               in ("Cc", "Cf", "Cs", "Zl", "Zp")
                and ch not in ("\n", "\t", "\u200c", "\u200d")
-               for ch in value):
+               for ch in value) \
+                or any(_noncharacter(ch) for ch in value):
             return _INVALID
         if not secret_context and value and _secret_shaped(value):
             return _INVALID
@@ -235,7 +341,8 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else _INVALID
     if type(value) is float:
-        return value if math.isfinite(value) else _INVALID
+        # -0.0 reads canonical 0.0 (i).
+        return value + 0.0 if math.isfinite(value) else _INVALID
     if type(value) in (list, tuple):
         if len(value) > 1000:
             return _INVALID
@@ -252,17 +359,34 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             return _INVALID
         out = {}
         for key, item in value.items():
-            if type(key) is not str or not session_label_or_none(
-                    key, PARAM_KEY_MAX_CHARS):
+            if type(key) is not str \
+                    or len(key) > PARAM_KEY_MAX_CHARS + 64:
                 return _INVALID
-            budget[1] -= len(key)
+            # Canonical key identity (i): NFKC label, so fullwidth
+            # password reads password (drop-by-name still works)
+            # and NFC/NFD or NBSP/space duplicates first-win
+            # instead of double-storing shadow params.
+            judged_key = session_label_or_none(
+                unicodedata.normalize("NFKC", key),
+                PARAM_KEY_MAX_CHARS)
+            if not judged_key:
+                return _INVALID
+            if judged_key in out:
+                # Canonical duplicate: first row wins, shadow row
+                # never double-stores (auth metadata contract).
+                continue
+            if _shadow_secret_key(judged_key) \
+                    and not _secret_named_key(judged_key):
+                return _INVALID
+            budget[1] -= len(judged_key)
             if budget[1] < 0:
                 return _INVALID
             copied = _judged_json_copy(
-                item, depth + 1, budget, _secret_named_key(key))
+                item, depth + 1, budget,
+                _secret_named_key(judged_key))
             if copied is _INVALID:
                 return _INVALID
-            out[key] = copied
+            out[judged_key] = copied
         return out
     return _INVALID
 
@@ -346,11 +470,14 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         if type(item) is not str \
                 or len(item) > SECRET_NAME_MAX_CHARS + 64:
             return None
-        name = item.strip()
+        # Canonical name (i): fullwidth spelling is the same
+        # vault name, case variants dedupe (Windows env names
+        # are case-insensitive, two spellings were two lookups).
+        name = unicodedata.normalize("NFKC", item.strip())
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
                 or not _SECRET_NAME_RE.match(name):
             return None
-        if name not in names:
+        if name.casefold() not in {n.casefold() for n in names}:
             names.append(name)
     return names
 
@@ -467,9 +594,11 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
     for item in value:
         if type(item) is not str or not item.strip() \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
-                or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                or any(unicodedata.category(ch)
+                       in ("Cc", "Cf", "Cs", "Zl", "Zp")
                        and ch not in ("\u200c", "\u200d")
-                       for ch in item):
+                       for ch in item) \
+                or any(_noncharacter(ch) for ch in item):
             return None
         argv.append(item)
     return tuple(argv)
@@ -482,7 +611,7 @@ def session_epoch_or_none(value: Any) -> Optional[float]:
             or not 0 <= value <= SESSION_EPOCH_MAX:
         # Range before float(): giant int crashed OverflowError (h).
         return None
-    return float(value)
+    return float(value) + 0.0  # -0.0 canonical (i)
 
 
 def session_text_clean(value: Any, max_chars: int) -> str:
@@ -492,7 +621,8 @@ def session_text_clean(value: Any, max_chars: int) -> str:
         return ""
     text = value.strip()[:cap]
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-           and ch not in ("\u200c", "\u200d") for ch in text):
+           and ch not in ("\u200c", "\u200d") for ch in text) \
+            or any(_noncharacter(ch) for ch in text):
         return ""
     return "" if text and _secret_shaped(text) else text
 
@@ -511,7 +641,11 @@ def session_lookup_key_or_none(value: Any,
     """
     cap = _judged_max_chars(max_chars)
     if cap is None or type(value) is not str or not value \
-            or len(value) > cap or _secret_shaped(value) \
+            or len(value) > cap:
+        return None
+    # Shadow spelling looks up the same minted id (i).
+    value = unicodedata.normalize("NFKC", value)
+    if len(value) > cap or _secret_shaped(value) \
             or not _LOOKUP_RE.match(value):
         return None
     return value
@@ -603,11 +737,19 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
             or type(text_len) is not int \
             or not 0 <= text_len <= 10_000_000:
         return None
+    # Exact-key view (i): an evil str subclass key ran its eq
+    # hook on dict.get and could impersonate a judged field.
+    if any(type(key) is not str for key in verdict):
+        return None
     action = verdict.get("action")
     if type(action) is not str:
         return None
     if action == "raise":
         source = verdict.get("source")
+        if type(source) is str:
+            # Canonical source (i): fullwidth spelling was a
+            # second source identity beside the ASCII one.
+            source = unicodedata.normalize("NFKC", source)
         if type(source) is str and source and len(source) <= 64 \
                 and not _secret_shaped(source) \
                 and all(c.isalnum() or c == "_" for c in source):

@@ -232,3 +232,44 @@ conftest、常驻旧树、Windows 真机未验。
 终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写
 不删（Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真账号未验。
+
+## 续批 i（2026-12-27）
+
+范围：会话残留影子/隐形/一致性形状；前批 a–h 已判定面不重做，
+探针只临时目录先实证。判定仍唯一权威
+`src/common/session_value.py`，secret 形委托
+`redaction.contains_secret`。
+
+真缺陷与修复：
+
+1. 全角/NFD 拼写是第二个 session/bot/space/token 身份（NFD
+   还被直接拒绝、NFC 照过），全角 principal kind 是第二种、
+   ZWSP kind 读 unknown，全角 lookup 查不到同一会话，全角
+   secret 名被拒、大小写变体双查 vault。现身份 NFKC 规范化
+   一拼写，kind 影子读真值，secret 名规范化+大小写去重；
+   中文员工 id 照过。
+2. 空格/组合标记拆分 secret（`sk- <token>`）绕 exact 扫描
+   照进 label/preview/reason/header/params。现唯一 secret
+   判定加相邻 token 拼回扫描（已知前缀/标记词廉价预筛，
+   400k 良性词不拖慢）。
+3. label NBSP/NFD/多空格影子双行，非字符/Zl/Zp/纯组合标记
+   照作标签，非字符照进 preview/header/params/command。
+   现 label NFC+Zs 折叠规范化，非字符/Zl/Zp 拒绝（折叠前
+   判，split 不吞），纯标记拒绝。
+4. params 规范重复键双存影子参数，`pass word`/全角 secret
+   键绕按名丢弃、短密码照骑，值拆分 secret/非字符/Zl
+   照骑，-0.0 非规范。现键 NFKC 规范化（全角 password 读
+   password、按名丢弃契约不破）、重复首行胜、影子 secret
+   键拒绝、值同判定、-0.0 归一。
+5. epoch -0.0 非规范；lifecycle verdict evil str 子类键在
+   dict.get 跑 eq 钩子、全角 source 是第二来源。现 exact
+   键判定、source NFKC 规范化、-0.0 归一。
+
+验证：守卫 `tests/test_session_check_i_20261227.py` 先红 4
+后绿 4；会话 a–i 窄回归 51 passed / 1 红为拆分扫描拖慢
+400k 词守卫，批内加预筛门后 h+i 13 passed；catalog/action/
+auth 相关 24 passed / 1 红为 params 重复键契约，批内改首行
+胜后 i+auth-d 10 passed（`--noconftest` 高载标注，终态以
+CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
+不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。CI
+终态、全量 conftest、常驻旧树、Windows 真机、真账号未验。
