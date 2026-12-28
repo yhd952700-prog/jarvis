@@ -39,8 +39,17 @@ def _clean_text(value: Any) -> Optional[str]:
     """Exact bounded text without secret/bidi/surrogate shapes."""
     if type(value) is not str or len(value) > MAX_RAW_TEXT_CHARS:
         return None
-    if any(unicodedata.category(char) in ("Cc", "Cs", "Cf")
-           and not char.isspace() for char in value):
+    # cron-check-e: Zl/Zp line/paragraph separators, CGJ and
+    # variation selectors are invisible shadow spellings of the
+    # same visual name/expression -- refuse, never canonicalise
+    # them away into a stored identity.
+    if any((unicodedata.category(char) in ("Cc", "Cs", "Cf")
+            and not char.isspace())
+           or unicodedata.category(char) in ("Zl", "Zp")
+           or char == "\u034f"
+           or "\ufe00" <= char <= "\ufe0f"
+           or "\U000e0100" <= char <= "\U000e01ef"
+           for char in value):
         return None
     from .redaction import contains_secret
     if contains_secret(value):
@@ -119,6 +128,18 @@ def timezone_name_or_none(value: Any) -> Optional[str]:
         return None
     if any(char.isspace() or ord(char) < 32 for char in name):
         return None
+    # cron-check-e: path shapes are not timezone names. Traversal,
+    # absolute, backslash, empty/dot segments previously passed
+    # the shape gate and rode into ZoneInfo / error text verbatim;
+    # existence judgement stays with ZoneInfo.
+    for segment in name.split("/"):
+        if not segment or segment in (".", "..") \
+                or not segment[0].isascii() \
+                or not segment[0].isalnum() \
+                or segment.endswith(".") \
+                or any(not (char.isascii() and (char.isalnum()
+                        or char in "_+-.")) for char in segment):
+            return None
     return name
 
 
@@ -210,6 +231,47 @@ _TICK_START_PLAN = {
 }
 
 
+#: Largest tick interval APScheduler/timedelta can represent
+#: (timedelta max is 999999999 days); beyond it the trigger
+#: construction overflows instead of ticking.
+MAX_TICK_INTERVAL_SECONDS = 86400.0 * 999999999
+
+
+def _tick_interval_or_none(value: Any) -> Optional[float]:
+    """Exact finite positive tick interval, else None.
+
+    cron-check-e: a giant int crashed ``math.isfinite`` with
+    OverflowError and a 1e308 interval was accepted only to
+    overflow timedelta at trigger construction.
+    """
+    if type(value) is int:
+        if value <= 0 or value.bit_length() > 63:
+            return None
+        value = float(value)
+    if type(value) is not float:
+        return None
+    import math
+    if not math.isfinite(value) or value <= 0 \
+            or value > MAX_TICK_INTERVAL_SECONDS:
+        return None
+    return value
+
+
+def _tick_error_fact(facts: dict, key: str) -> Optional[bool]:
+    """Staged probe-error fact: type-name str, None, else invalid.
+
+    cron-check-e: truthiness of a garbage/evil fact ran its
+    ``__bool__`` hook and crashed the judgement; staged facts
+    are exact (``_err`` yields a type name or None).
+    """
+    value = facts.get(key)
+    if value is None:
+        return False
+    if type(value) is str and value:
+        return True
+    return None
+
+
 def _tick_exact(verdict: Any, expected: dict) -> Optional[dict]:
     if type(verdict) is not dict or set(verdict) != set(expected):
         return None
@@ -218,13 +280,17 @@ def _tick_exact(verdict: Any, expected: dict) -> Optional[dict]:
         if type(want) is dict:
             if _tick_exact(got, want) is None:
                 return None
-        elif type(want) is float and type(got) in (int, float) \
-                and not isinstance(got, bool):
+        elif type(want) is float and type(got) in (int, float):
+            if type(got) is int and got.bit_length() > 63:
+                return None
             if float(got) != want:
                 return None
         elif type(got) is not type(want) or got != want:
             return None
-    return verdict
+    # Judged copy, never the caller's dict: mutating the verdict
+    # after judgement must not rewrite the accepted plan.
+    import copy
+    return copy.deepcopy(expected)
 
 
 def judged_tick_verdict(method: Any, verdict: Any,
@@ -233,17 +299,20 @@ def judged_tick_verdict(method: Any, verdict: Any,
     if type(method) is not str or type(facts) is not dict:
         return None
     if method == "interval":
-        if facts.get("float_error"):
+        error = _tick_error_fact(facts, "float_error")
+        if error is None:
+            return None
+        if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "float"})
         value = facts.get("value")
-        if type(value) not in (int, float) or isinstance(value, bool):
+        if type(value) not in (int, float):
             return None
-        import math
-        if not math.isfinite(value) or value <= 0:
+        interval = _tick_interval_or_none(value)
+        if interval is None:
             return _tick_exact(verdict, {"action": "raise_value"})
         return _tick_exact(
-            verdict, {"action": "accept", "interval": float(value)})
+            verdict, {"action": "accept", "interval": interval})
     if method == "start_plan":
         if facts.get("scheduler_present") is True:
             return _tick_exact(verdict,
@@ -252,14 +321,20 @@ def judged_tick_verdict(method: Any, verdict: Any,
             return None
         return _tick_exact(verdict, dict(_TICK_START_PLAN))
     if method == "version_source":
-        if facts.get("version_error"):
+        error = _tick_error_fact(facts, "version_error")
+        if error is None:
+            return None
+        if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "version"})
         return _tick_exact(verdict, {
             "source": "version" if facts.get("truthy") is True
             else "empty"})
     if method == "job_error":
-        if facts.get("exception_error"):
+        error = _tick_error_fact(facts, "exception_error")
+        if error is None:
+            return None
+        if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "exception"})
         if facts.get("truthy") is not True:
@@ -272,7 +347,10 @@ def judged_tick_verdict(method: Any, verdict: Any,
             "action": "shutdown"
             if facts.get("scheduler_present") is True else "noop"})
     if method == "running":
-        if facts.get("running_error"):
+        error = _tick_error_fact(facts, "running_error")
+        if error is None:
+            return None
+        if error:
             return _tick_exact(verdict,
                                {"action": "raise", "source": "running"})
         return _tick_exact(verdict, {"running": bool(
@@ -282,18 +360,17 @@ def judged_tick_verdict(method: Any, verdict: Any,
         for key, source in (("jobs_error", "jobs"),
                             ("job_probe_error", "job_probe"),
                             ("running_error", "running")):
-            if facts.get(key):
+            error = _tick_error_fact(facts, key)
+            if error is None:
+                return None
+            if error:
                 return _tick_exact(
                     verdict, {"action": "raise", "source": source})
         jobs = facts.get("jobs")
-        interval = facts.get("interval")
         if type(jobs) is not list or len(jobs) > 10000:
             return None
-        if type(interval) not in (int, float) \
-                or isinstance(interval, bool):
-            return None
-        import math
-        if not math.isfinite(interval) or interval <= 0:
+        interval = _tick_interval_or_none(facts.get("interval"))
+        if interval is None:
             return None
         next_index = None
         for index, job in enumerate(jobs):
@@ -308,7 +385,7 @@ def judged_tick_verdict(method: Any, verdict: Any,
             if facts.get("version_truthy") is True else "empty",
             "running": bool(facts.get("scheduler_present") is True
                             and facts.get("running_truthy") is True),
-            "interval_seconds": float(interval),
+            "interval_seconds": interval,
             "job_count": len(jobs),
             "next_run_index": next_index,
         })

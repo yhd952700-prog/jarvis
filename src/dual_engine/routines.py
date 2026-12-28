@@ -109,9 +109,12 @@ def routine_space_id(routine: Mapping[str, Any]) -> str:
     fields included) into the IPC envelope and a non-mapping row
     crashed; garbage reads the global bucket, never repr.
     """
-    if not isinstance(routine, Mapping):
+    # cron-check-e: an evil Mapping's get/__getitem__ hook crashed
+    # the envelope; only an exact dict row is a routine row.
+    if type(routine) is not dict:
         return GLOBAL_SPACE
-    return judged_cron_space(routine.get("space_id")) or GLOBAL_SPACE
+    return judged_cron_space(dict.get(routine, "space_id")) \
+        or GLOBAL_SPACE
 
 
 def build_request(
@@ -143,12 +146,14 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # cron-check-e: exact dict only; an evil Mapping hook must
+    # not crash or fake the envelope.
+    if type(response) is not dict:
         raise ComputerContractError(
             "routines schedule core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = cron_error_parts(response.get("error"))
+    if dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    parts = cron_error_parts(dict.get(response, "error"))
     if parts["name"] == "RoutinesScheduleError" and parts["reason"]:
         raise RoutinesScheduleError(parts["reason"], parts["message"])
     raise ComputerContractError(
@@ -255,8 +260,12 @@ class RoutinesScheduleClient:
     def classify_schedule(
         self, space_id: str, crons: list[str]
     ) -> dict[str, Any]:
-        if not isinstance(crons, (list, tuple)) or not all(
-                isinstance(c, str) for c in crons):
+        # cron-check-e: exact container/entries and the params
+        # item bound -- an evil list iterator fabricated crons
+        # and >1000 crons were silently truncated by params
+        # judgement into a fake-complete classification.
+        if type(crons) not in (list, tuple) or len(crons) > 1000 \
+                or not all(type(c) is str for c in crons):
             raise ComputerContractError(
                 "routines schedule crons must be a list of text")
         result = self.call(
