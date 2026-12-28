@@ -48,6 +48,12 @@ def wait_seconds_or_default(
     high: float = MAX_WAIT_SECONDS,
 ) -> float:
     """Judged wait seconds in ``[low, high]``, else safe default."""
+    judged_low = judged_finite_number(low)
+    judged_high = judged_finite_number(high)
+    low = 0.0 if judged_low is None else judged_low
+    high = MAX_WAIT_SECONDS if judged_high is None else judged_high
+    if low > high:
+        low, high = 0.0, MAX_WAIT_SECONDS
     number = judged_finite_number(value)
     if number is not None and low <= number <= high:
         return number
@@ -153,7 +159,7 @@ def epoch_us_or_none(value: Any) -> Optional[int]:
     values read None; the caller fails closed, never int()-crashes
     or truncates a float into a fake deadline.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if _MIN_EPOCH_US <= value <= _MAX_EPOCH_US else None
 
@@ -173,7 +179,8 @@ def upcoming_deadline_row(gap: Any) -> Optional[dict]:
         fields = vars(gap)
     except TypeError:
         return None
-    if type(fields) is not dict or fields.get("status") != "open":
+    if type(fields) is not dict or failure_text_or_empty(
+            fields.get("status"), 128) != "open":
         return None
     target = epoch_deadline_or_none(fields.get("target_date"))
     gap_id = failure_text_or_empty(fields.get("gap_id"), 128)

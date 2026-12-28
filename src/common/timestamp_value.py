@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import math
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -43,13 +44,15 @@ __all__ = [
 
 def judged_finite_number(value: Any) -> Optional[float]:
     """有限真数值（bool/串/容器/NaN/inf/天文 int 读 None）。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
     except (OverflowError, ValueError):
         return None
-    return number if math.isfinite(number) else None
+    if not math.isfinite(number):
+        return None
+    return 0.0 if number == 0 else number
 
 
 def judged_epoch(
@@ -64,8 +67,10 @@ def judged_epoch(
     ``allow_str`` 只给旧面本就 ``float(value)`` 收数值串的
     出口保留契约；存量数值列口径默认拒串。
     """
-    if allow_str and isinstance(value, str):
-        text = value.strip()
+    if allow_str and type(value) is str:
+        if len(value) > 64:
+            return None
+        text = unicodedata.normalize("NFKC", value).strip()
         if not text:
             return None
         try:
@@ -75,9 +80,14 @@ def judged_epoch(
     number = judged_finite_number(value)
     if number is None:
         return None
-    if minimum is not None and number < minimum:
+    low = None if minimum is None else judged_finite_number(minimum)
+    high = None if maximum is None else judged_finite_number(maximum)
+    if (minimum is not None and low is None) or (
+            maximum is not None and high is None):
         return None
-    if maximum is not None and number > maximum:
+    if low is not None and number < low:
+        return None
+    if high is not None and number > high:
         return None
     return number
 
