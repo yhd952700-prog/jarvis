@@ -35,7 +35,8 @@ def test_evil_numeric_hooks_never_run():
 
 def test_negative_zero_normalised():
     assert math.copysign(1, wait_seconds_or_default(-0.0, 10)) == 1
-    assert math.copysign(1, computed_deadline_or_none(-0.0)) == 1
+    # deadline-check-d: -0.0 is not a real epoch deadline.
+    assert computed_deadline_or_none(-0.0) is None
     assert math.copysign(1, judged_finite_number(-0.0)) == 1
 
 def test_garbage_bounds_never_crash():

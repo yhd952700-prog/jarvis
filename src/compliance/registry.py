@@ -623,9 +623,12 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def get_open_gaps(self, severity: Optional[str] = None) -> list[GapFinding]:
         """Get open gaps, optionally filtered by exact severity."""
+        # Same judged open-status as deadline rows: shadow
+        # spellings count once, never vanish (deadline-check-d).
+        from src.common.deadline_value import deadline_status_is_open
+
         gaps = [g for g in self._gap_rows()
-                if type(self._field(g, "status")) is str
-                and self._field(g, "status") == "open"]
+                if deadline_status_is_open(self._field(g, "status"))]
         if severity is not None:
             judged = compliance_exact_text_or_none(severity, cap=256)
             if judged is None:

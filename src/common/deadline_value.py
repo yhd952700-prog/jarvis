@@ -15,6 +15,7 @@ is a true finite positive epoch or None.
 from __future__ import annotations
 
 import time
+import unicodedata
 from typing import Any, Callable, Optional
 
 from .clock_value import monotonic_reading, wall_reading
@@ -29,6 +30,7 @@ __all__ = [
     "epoch_us_or_none",
     "judged_deadline_method",
     "judged_deadline_params",
+    "deadline_status_is_open",
     "judged_deadline_space",
     "monotonic_deadline",
     "upcoming_deadline_row",
@@ -50,9 +52,12 @@ def wait_seconds_or_default(
     """Judged wait seconds in ``[low, high]``, else safe default."""
     judged_low = judged_finite_number(low)
     judged_high = judged_finite_number(high)
+    # Bounds themselves are judged shapes: a negative bound minted
+    # a past deadline, an over-day bound a wait-forever one
+    # (deadline-check-d).  Garbage bounds read the safe window.
     low = 0.0 if judged_low is None else judged_low
     high = MAX_WAIT_SECONDS if judged_high is None else judged_high
-    if low > high:
+    if low < 0 or high > MAX_WAIT_SECONDS or low > high:
         low, high = 0.0, MAX_WAIT_SECONDS
     number = judged_finite_number(value)
     if number is not None and low <= number <= high:
@@ -99,7 +104,11 @@ def derived_epoch_deadline(start: Any, window_seconds: Any) -> Optional[float]:
     """``start + window`` only when both are judged shapes."""
     epoch = epoch_deadline_or_none(start)
     window = judged_finite_number(window_seconds)
-    if epoch is None or window is None or window <= 0:
+    # A century window is a never-overdue fabrication, not a
+    # deadline (deadline-check-d); ten years already exceeds
+    # every compliance window Jarvis derives.
+    if epoch is None or window is None or window <= 0 \
+            or window > 3660 * 86400:
         return None
     return judged_epoch(epoch + window, minimum=0.0)
 
@@ -124,10 +133,14 @@ def judged_deadline_params(value: Any) -> Optional[dict]:
 
 
 def deadline_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
+    from src.common.failure_value import (
+        failure_error_parts, failure_text_or_empty)
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
+        # Fallback is a judged shape too: container/shadow/
+        # unbounded fallback rode verbatim (deadline-check-d).
+        parts["message"] = failure_text_or_empty(fallback, 2000) \
+            or "deadline refused"
     return parts
 
 
@@ -143,8 +156,10 @@ def computed_deadline_or_none(value: Any) -> Optional[float]:
     storing those would mint a deadline that never reads overdue
     (or never reads inside), so garbage/non-finite reads None and
     the caller fails closed instead of fabricating a deadline.
+    Negative/astronomical finite values are the same fabrication
+    (deadline-check-d): only a real positive epoch passes.
     """
-    return judged_finite_number(value)
+    return epoch_deadline_or_none(value)
 
 
 #: datetime-representable epoch microseconds (year 1 .. 9999).
@@ -164,6 +179,22 @@ def epoch_us_or_none(value: Any) -> Optional[int]:
     return value if _MIN_EPOCH_US <= value <= _MAX_EPOCH_US else None
 
 
+def deadline_status_is_open(value: Any) -> bool:
+    """Open gap status, shadow spellings folded to one identity.
+
+    ``" OPEN "``/fullwidth stored rows vanished from deadline
+    rows and open-gap counts, so the deadline was simply missed
+    (deadline-check-d).  Folding delegates to enum_value; only
+    the canonical word passes, invisible-glyph spellings refuse.
+    """
+    from src.common.enum_value import canonical_enum_folded_or_none
+
+    if type(value) is not str or len(value) > 128:
+        return False
+    folded = unicodedata.normalize("NFKC", value)
+    return canonical_enum_folded_or_none(folded, ("open",)) == "open"
+
+
 def upcoming_deadline_row(gap: Any) -> Optional[dict]:
     """Judged upcoming-deadline presentation row, else None.
 
@@ -179,8 +210,8 @@ def upcoming_deadline_row(gap: Any) -> Optional[dict]:
         fields = vars(gap)
     except TypeError:
         return None
-    if type(fields) is not dict or failure_text_or_empty(
-            fields.get("status"), 128) != "open":
+    if type(fields) is not dict or not deadline_status_is_open(
+            fields.get("status")):
         return None
     target = epoch_deadline_or_none(fields.get("target_date"))
     gap_id = failure_text_or_empty(fields.get("gap_id"), 128)
