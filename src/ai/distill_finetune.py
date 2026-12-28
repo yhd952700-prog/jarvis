@@ -229,17 +229,28 @@ def exam_items_from_heldout(
     items = []
     if type(heldout) not in (list, tuple):
         return items
-    from src.common.grant_value import _split_secret
+    from src.common.distill_value import exam_fold, exam_text_or_none
 
-    for raw in heldout[:10000]:
+    # exam-check-c: bounded scan, judged collection -- a garbage
+    # prefix hid every heldout row, and shadow/secret phrases
+    # became keywords the evaluator then refused wholesale.
+    for raw in heldout[:100000]:
+        if len(items) >= 10000:
+            break
         ex = judged_example_row(raw)
         if ex is None:
             continue
-        phrases = [
-            p.strip()
-            for p in _split_phrases(ex["answer"])
-            if len(p.strip()) >= 2 and not _split_secret(p.strip())
-        ]
+        phrases = []
+        seen_phrases = set()
+        for part in _split_phrases(ex["answer"]):
+            phrase = exam_text_or_none(part.strip(), 200)
+            if phrase is None or len(phrase) < 2:
+                continue
+            key = exam_fold(phrase)
+            if key in seen_phrases:
+                continue
+            seen_phrases.add(key)
+            phrases.append(phrase)
         if not phrases:
             # exam-check-b: an item with no expected points would
             # pass any answer; it is not an exam item.
@@ -729,8 +740,10 @@ class FineTuneService:
 
 #: 达标线（成文，见证据 LINE-REPORT）：学生通过率 ≥ 0.80，且不低于
 #: 老师通过率 − 0.10，且学生单题成本 < 老师单题成本。三条全过才上岗。
-PASS_MIN_STUDENT_RATE = 0.80
-PASS_MAX_GAP_TO_TEACHER = 0.10
+from src.common.distill_value import (
+    EXAM_MAX_GAP_TO_TEACHER as PASS_MAX_GAP_TO_TEACHER,
+    EXAM_MIN_STUDENT_RATE as PASS_MIN_STUDENT_RATE,
+)
 
 
 def register_student(

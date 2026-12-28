@@ -14,6 +14,11 @@ MAX_META = 512
 MAX_ID = 128
 MAX_EPOCH = 4102444800.0  # 2100-01-01
 MAX_COST = 1_000_000.0
+# Written exam pass line, sole authority (exam-check-c): the
+# evaluator and the registration gate both read these, so a
+# tampered instance/class attribute never lowers the bar.
+EXAM_MIN_STUDENT_RATE = 0.80
+EXAM_MAX_GAP_TO_TEACHER = 0.10
 
 
 def exact_text(value: Any, max_len: int = MAX_META,
@@ -69,7 +74,7 @@ def cost_or_none(value: Any) -> Optional[float]:
     number = float(value)
     if not math.isfinite(number) or not 0.0 <= number <= MAX_COST:
         return None
-    return number
+    return number + 0.0  # -0.0 reads 0.0 (exam-check-c)
 
 
 def count_or_none(value: Any, maximum: int = 10000) -> Optional[int]:
@@ -112,10 +117,13 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
 
 
 def exam_fold(text: str) -> str:
-    """One exam spelling: fullwidth/case folds (exam-check-b)."""
-    import unicodedata
+    """One exam spelling (exam-check-b/c): fullwidth/case folds
+    plus the principal shadow fold, so a homoglyph or zero-width
+    respelling of a question/keyword is the same item, never a
+    second one beside it. Judgement only."""
+    from src.common.principal_names import shadow_fold_text
 
-    return unicodedata.normalize("NFKC", text).strip().casefold()
+    return shadow_fold_text(text).strip()
 
 
 def exam_text_or_none(value: Any, max_len: int = MAX_BODY) -> Optional[str]:
@@ -201,4 +209,14 @@ def row_or_none(row: Any, categories: Any, labels: Any,
 
 
 def category_or_none(value: Any, categories: Any) -> Optional[str]:
-    return value if type(value) is str and value in categories else None
+    """Exact category, or its shadow spelling folded to the one
+    canonical category (exam-check-c); garbage reads None."""
+    if type(value) is not str:
+        return None
+    if value in categories:
+        return value
+    folded = exam_fold(value)
+    for known in categories:
+        if type(known) is str and exam_fold(known) == folded:
+            return known
+    return None

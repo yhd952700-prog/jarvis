@@ -801,10 +801,32 @@ def _answer_passes(answer: str, expected_keywords: Sequence[str]) -> bool:
     keywords = _dv.keywords_or_none(raw_keywords)
     if keywords is None:
         return False
-    # exam-check-b: fullwidth/case keyword spellings match the one
-    # canonical answer spelling; empty keywords never pass.
+    # exam-check-b/c: shadow keyword spellings match the one
+    # canonical answer spelling; empty keywords never pass. A
+    # latin/digit keyword must stand as its own token -- "a"
+    # inside "banana" and "x" inside "extra" are not the point
+    # being made; CJK keywords keep substring matching.
     folded = _dv.exam_fold(answer)
-    return all(_dv.exam_fold(kw) in folded for kw in keywords)
+    for kw in keywords:
+        needle = _dv.exam_fold(kw)
+        if not needle:
+            return False
+        if needle.isascii() and any(ch.isalnum() for ch in needle):
+            start = 0
+            while True:
+                idx = folded.find(needle, start)
+                if idx < 0:
+                    return False
+                before = folded[idx - 1] if idx else ""
+                after = (folded[idx + len(needle)]
+                         if idx + len(needle) < len(folded) else "")
+                if not (before.isascii() and before.isalnum()) \
+                        and not (after.isascii() and after.isalnum()):
+                    break
+                start = idx + 1
+        elif needle not in folded:
+            return False
+    return True
 
 
 class DistillEvaluator:
@@ -820,8 +842,11 @@ class DistillEvaluator:
     - fn 签名：fn(question: str) -> str（离线用 stub，线上接 provider）。
     """
 
-    MIN_STUDENT_RATE = 0.80
-    MAX_GAP_TO_TEACHER = 0.10
+    # Written pass line lives in distill_value (exam-check-c);
+    # these names mirror it for readers, judgement never reads
+    # instance/class attributes a caller could tamper down.
+    MIN_STUDENT_RATE = _dv.EXAM_MIN_STUDENT_RATE
+    MAX_GAP_TO_TEACHER = _dv.EXAM_MAX_GAP_TO_TEACHER
 
     def evaluate(
         self,
@@ -850,15 +875,24 @@ class DistillEvaluator:
                 "results": [],
                 "passed": False,
             }
-        items = [i for i in list(exam_items)[:10000] if type(i) is dict]
-        if safe_category:
-            items = [i for i in items if i.get("category") == safe_category]
-        items = items[:safe_limit]
         results: List[Dict[str, Any]] = []
         student_passed = 0
         teacher_passed = 0
-        seen_items = set()
-        for item in items:
+        seen_sources = set()
+        seen_questions = set()
+        # exam-check-c: scan bounded but collect judged items up
+        # to the limit -- garbage/invalid/duplicate prefixes used
+        # to consume the limit and hide every real item behind
+        # them (total=0 beside a full exam).
+        for item in list(exam_items)[:100000]:
+            if len(results) >= safe_limit:
+                break
+            if type(item) is not dict:
+                continue
+            item_category = _dv.category_or_none(
+                item.get("category"), CATEGORY_LABELS)
+            if safe_category and item_category != safe_category:
+                continue
             question = _dv.exam_text_or_none(item.get("question"))
             keywords = _dv.keywords_or_none(item.get("expected_keywords"))
             raw_source = item.get("source_example_id")
@@ -867,14 +901,20 @@ class DistillEvaluator:
             if question is None or keywords is None \
                     or (raw_source is not None and source is None):
                 continue
-            # exam-check-b: the same item repeated (or respelled)
-            # never inflates total/pass rate.
-            identity = (_dv.exam_fold(source) if source else
-                        _dv.exam_fold(question) + "\x00" + "\x00".join(
-                            sorted(_dv.exam_fold(k) for k in keywords)))
-            if identity in seen_items:
+            # exam-check-b/c: the same item repeated (or
+            # respelled, or re-sourced under a fresh source id)
+            # never inflates total/pass rate: source identity and
+            # question identity each count once, matching the
+            # evidence face in job_value.exam_report_or_none.
+            source_key = _dv.exam_fold(source) if source else None
+            question_key = _dv.exam_fold(question)
+            if (source_key is not None
+                    and source_key in seen_sources) \
+                    or question_key in seen_questions:
                 continue
-            seen_items.add(identity)
+            if source_key is not None:
+                seen_sources.add(source_key)
+            seen_questions.add(question_key)
             try:
                 student_answer = student_fn(question)
             except Exception:
@@ -889,9 +929,7 @@ class DistillEvaluator:
             teacher_passed += 1 if t_ok else 0
             results.append({
                 "question": question,
-                "category": item.get("category")
-                if _dv.category_or_none(item.get("category"),
-                                        CATEGORY_LABELS) else None,
+                "category": item_category,
                 "source_example_id": source,
                 "student_passed": s_ok,
                 "teacher_passed": t_ok,
@@ -905,8 +943,9 @@ class DistillEvaluator:
                    and student_cost < teacher_cost)
         passed = bool(
             total
-            and student_rate >= self.MIN_STUDENT_RATE
-            and student_rate >= teacher_rate - self.MAX_GAP_TO_TEACHER
+            and student_rate >= _dv.EXAM_MIN_STUDENT_RATE
+            and student_rate >= teacher_rate
+            - _dv.EXAM_MAX_GAP_TO_TEACHER
             and cheaper
         )
         return {
@@ -920,8 +959,8 @@ class DistillEvaluator:
             "teacher_cost_per_item": teacher_cost,
             "student_cheaper": cheaper,
             "thresholds": {
-                "min_student_rate": self.MIN_STUDENT_RATE,
-                "max_gap_to_teacher": self.MAX_GAP_TO_TEACHER,
+                "min_student_rate": _dv.EXAM_MIN_STUDENT_RATE,
+                "max_gap_to_teacher": _dv.EXAM_MAX_GAP_TO_TEACHER,
             },
             "passed": passed,
             "results": results,
