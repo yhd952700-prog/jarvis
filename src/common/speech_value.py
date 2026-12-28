@@ -41,37 +41,40 @@ def _judge(method: str, params: dict):
         verdict = judge(method, "global_legacy", params)
     except Exception:
         return None
-    return verdict if isinstance(verdict, dict) else None
+    return verdict if type(verdict) is dict else None
 
 
 def _num_fact(value: Any) -> dict:
     """Probe: kind + float()/int repr string; verdict in TS."""
     if value is None:
         return {"kind": "none", "value": None}
-    if isinstance(value, bool):
+    # Exact types only (speech-check-c): evil int __str__ put a
+    # secret-shaped string into the IPC fact, evil float
+    # __float__ fabricated the number, a huge int crashed str().
+    if type(value) is bool:
         return {"kind": "bool_true" if value else "bool_false",
                 "value": None}
-    if isinstance(value, str):
+    if type(value) is str:
         return {"kind": "str", "value": None}
-    if isinstance(value, int):
+    if type(value) is int:
+        if abs(value) > 10**15:
+            return {"kind": "invalid", "value": None}
         return {"kind": "int", "value": str(value)}
-    if not isinstance(value, float):
+    if type(value) is not float:
         return {"kind": "invalid", "value": None}
-    try:
-        return {"kind": "value", "value": repr(float(value))}
-    except (TypeError, ValueError, OverflowError):
-        return {"kind": "invalid", "value": None}
+    return {"kind": "value", "value": repr(value)}
 
 
 def _verdict_number(method: str, params: dict) -> Optional[float]:
     verdict = _judge(method, params)
     raw = verdict.get("value") if verdict else None
-    if not isinstance(raw, str):
+    if type(raw) is not str or len(raw) > 64:
         return None
     try:
-        return float(raw)
+        out = float(raw)
     except ValueError:
         return None
+    return out if out == out and abs(out) != float("inf") else None
 
 
 def segment_bounds_or_none(start: Any, end: Any) -> Optional[tuple]:
@@ -83,13 +86,17 @@ def segment_bounds_or_none(start: Any, end: Any) -> Optional[tuple]:
     verdict = _judge("segment", {
         "start": _num_fact(start), "end": _num_fact(end)})
     raw = verdict.get("value") if verdict else None
-    if not (isinstance(raw, list) and len(raw) == 2
-            and all(isinstance(item, str) for item in raw)):
+    if not (type(raw) is list and len(raw) == 2
+            and all(type(item) is str and len(item) <= 64
+                    for item in raw)):
         return None
     try:
-        return float(raw[0]), float(raw[1])
+        start, end = float(raw[0]), float(raw[1])
     except ValueError:
         return None
+    if not (0 <= start <= end) or end == float("inf"):
+        return None
+    return start, end
 
 
 def chunk_seconds_or_default(value: Any) -> float:
@@ -123,10 +130,11 @@ def setting_seconds_or_default(
     })
     if out is not None:
         return out
-    try:
-        return float(default_ms) / 1000.0
-    except (TypeError, ValueError, OverflowError):
+    if type(default_ms) not in (int, float) \
+            or default_ms != default_ms \
+            or abs(default_ms) == float("inf"):
         return 0.0
+    return float(default_ms) / 1000.0
 
 
 def num_speakers_or_none(value: Any) -> Optional[int]:

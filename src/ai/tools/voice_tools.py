@@ -31,9 +31,14 @@ from typing import Any, Dict
 from src.common.engines import data_dir
 from src.voice.providers import TtsBudgetExceededError, get_tts_provider
 from src.common.voice_shape_value import (
+    MAX_RECORDING_BYTES,
+    MAX_SYNTH_WAV_BYTES,
     bounded_text_or_empty,
     cost_or_zero,
+    language_input_or_raise,
+    result_field_or_none,
     sample_rate_or_zero,
+    voice_name_input_or_raise,
     voice_path_or_none,
 )
 from src.voice.stt import transcribe_audio
@@ -47,9 +52,17 @@ def voice_transcribe(
     path = voice_path_or_none(audio_path)
     if path is None or not path.is_file():
         return _fail("failed", "找不到录音文件，请确认路径再试。")
-    language = bounded_text_or_empty(language, 32) or "zh"
     try:
-        data = path.read_bytes()
+        language = language_input_or_raise(language)
+    except ValueError:
+        return _fail("failed", "转写语言不对，请换一种语言再试。")
+    try:
+        # Capped read: a huge file never materialises whole
+        # before the downstream 25MiB judgement.
+        with path.open("rb") as fh:
+            data = fh.read(MAX_RECORDING_BYTES + 1)
+        if len(data) > MAX_RECORDING_BYTES:
+            return _fail("failed", "录音文件太大了，请换一段短的再试。")
     except OSError as exc:
         return _fail("failed", f"读录音文件失败（{type(exc).__name__}）。")
     try:
@@ -60,13 +73,13 @@ def voice_transcribe(
         {
             "status": "ok",
             "text": bounded_text_or_empty(
-                getattr(result, "text", ""), 100_000),
+                result_field_or_none(result, "text"), 100_000),
             "language": bounded_text_or_empty(
-                getattr(result, "language", ""), 32),
+                result_field_or_none(result, "language"), 32),
             "engine": bounded_text_or_empty(
-                getattr(result, "engine", "")),
+                result_field_or_none(result, "engine")),
             "model": bounded_text_or_empty(
-                getattr(result, "model", "")),
+                result_field_or_none(result, "model")),
         }
     )
 
@@ -82,9 +95,12 @@ def voice_speak(
     走云端合成、带成本上限；缺失诚实报错，不静默出声）。"""
     from src.common.ratio_value import bounded_ratio
 
-    if type(text) is not str or not text.strip():
-        return _fail("failed", "要读的文字是空的，请先给我一段文字。")
-    if voice and type(voice) is not str:
+    if type(text) is not str or not text.strip() \
+            or len(text) > 200_000:
+        return _fail("failed", "要读的文字不对，请给我一段文字再试。")
+    try:
+        voice = voice_name_input_or_raise(voice)
+    except ValueError:
         return _fail("failed", "音色不对，请换一个音色再试。")
     out_target = None
     if out_path:
@@ -100,7 +116,8 @@ def voice_speak(
     try:
         from src.kernels.memory import current_memory_space_id
 
-        space_id = str(current_memory_space_id() or "").strip()
+        raw_space = current_memory_space_id()
+        space_id = bounded_text_or_empty(raw_space, 256)
     except Exception:  # noqa: BLE001 - 无上下文即未绑
         space_id = ""
     if space_id == "global":
@@ -127,7 +144,7 @@ def voice_speak(
             fb = tts_piper(text.strip())
         except Exception:
             fb = None
-        if isinstance(fb, dict) and fb.get("success"):
+        if type(fb) is dict and fb.get("success") is True:
             return _ok({
                 "status": "ok",
                 "path": bounded_text_or_empty(fb.get("path")),
@@ -157,8 +174,9 @@ def voice_speak(
         except OSError as exc:
             return _fail("failed", f"建输出目录失败（{type(exc).__name__}）。")
         target = out_dir / f"voice-{int(time.time())}.wav"
-    wav_bytes = getattr(result, "wav_bytes", b"")
-    if not isinstance(wav_bytes, (bytes, bytearray, memoryview)):
+    wav_bytes = result_field_or_none(result, "wav_bytes")
+    if type(wav_bytes) not in (bytes, bytearray, memoryview) \
+            or not 0 < len(wav_bytes) <= MAX_SYNTH_WAV_BYTES:
         return _fail("failed", "语音合成结果不对，请重试。")
     try:
         target.write_bytes(bytes(wav_bytes))
@@ -168,14 +186,17 @@ def voice_speak(
         {
             "status": "ok",
             "path": str(target),
-            "voice": bounded_text_or_empty(getattr(result, "voice", "")),
-            "engine": bounded_text_or_empty(getattr(result, "engine", "")),
+            "voice": bounded_text_or_empty(
+                result_field_or_none(result, "voice")),
+            "engine": bounded_text_or_empty(
+                result_field_or_none(result, "engine")),
             "sample_rate": sample_rate_or_zero(
-                getattr(result, "sample_rate", 0)),
+                result_field_or_none(result, "sample_rate")),
             "chars": len(text.strip()),
             # 本次预估成本（USD；本机引擎为 0.0，云端按字符计价）：调用
             # 方不用再猜这句花了多少钱。
-            "estimated_cost_usd": cost_or_zero(getattr(result, "estimated_cost_usd", 0)),
+            "estimated_cost_usd": cost_or_zero(
+                result_field_or_none(result, "estimated_cost_usd")),
             "space_id": space_id,
         }
     )

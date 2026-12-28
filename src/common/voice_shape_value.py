@@ -15,14 +15,13 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping as _Mapping
+import unicodedata
 from typing import Any
 
 from src.common.audio_value import audio_path_or_raise, wav_samples_or_raise
 from src.common.failure_value import (
     failure_multiline_text_or_empty,
     failure_space_or_none,
-    failure_text_or_empty,
 )
 from src.common.restart_value import judged_flag
 
@@ -30,44 +29,75 @@ from src.common.restart_value import judged_flag
 MAX_ENROLL_CLIPS = 10
 #: 说话人编号上限：分离人数远低于此，防天文编号进标签。
 MAX_SPEAKER_INDEX = 10_000
+#: Recording bytes cap, aligned with stt.MAX_AUDIO_BYTES (25MiB);
+#: unbounded bytes materialised whole before downstream caps.
+MAX_RECORDING_BYTES = 25 * 1024 * 1024
+
+
+def _bad_text(text: str) -> bool:
+    """Secret-shaped / bidi / surrogate / control text never rides."""
+    from src.common.session_value import secret_shaped_text
+
+    if secret_shaped_text(text):
+        return True
+    return any(
+        unicodedata.category(c) in ("Cf", "Cs")
+        or (ord(c) < 0x20 and c not in "\n\t")
+        or ord(c) == 0x7F
+        for c in text)
+
+
+def _label_or_empty(value: Any, cap: int) -> str:
+    if type(value) is not str or type(cap) is not int or cap <= 0:
+        return ""
+    text = value[:cap + 1024].strip()[:cap]
+    return "" if not text or _bad_text(text) else text
 
 
 def principal_or_empty(value: Any) -> str:
-    """真文本 principal 去空白；垃圾读空（走既有未登录/未注册门）。"""
-    return value.strip() if type(value) is str else ""
+    """有界真文本 principal；secret/bidi/巨型读空走未注册门。"""
+    if type(value) is not str or len(value) > 256:
+        return ""
+    text = value.strip()
+    return "" if not text or _bad_text(text) else text
 
 
 def similarities_or_empty(value: Any) -> list:
-    """标定相似度只认 list/tuple；裸串/dict/None 读空不逐字拆。"""
-    return list(value) if isinstance(value, (list, tuple)) else []
+    """标定相似度只认 exact list/tuple 的有限真数字（-1..1）。"""
+    if type(value) not in (list, tuple):
+        return []
+    return [float(item) for item in value[:10000]
+            if type(item) in (int, float)
+            and math.isfinite(float(item)) and -1.0 <= float(item) <= 1.0]
 
 
 def enroll_clips_or_raise(clips: Any) -> list:
     """注册 clips 形状：二元组列表、样本一维有限、文件名真文本。"""
-    if not isinstance(clips, (list, tuple)) or isinstance(
-            clips, (str, bytes)):
+    if type(clips) not in (list, tuple):
         raise ValueError("注册录音格式不对，请重新录 2-3 句再试。")
     if len(clips) > MAX_ENROLL_CLIPS:
         raise ValueError("注册录音太多了，录 2-3 句就够，请减少后重试。")
     out = []
     for clip in clips:
-        if not isinstance(clip, (list, tuple)) or len(clip) != 2:
+        if type(clip) not in (list, tuple) or len(clip) != 2:
             raise ValueError("注册录音格式不对，请重新录 2-3 句再试。")
         samples, filename = clip
         wav_samples_or_raise(samples)
         for item in samples:
-            if not math.isfinite(float(item)):
+            if type(item) not in (int, float) \
+                    or not math.isfinite(float(item)):
                 raise ValueError(
                     "有一句录音数据不对（不是正常声音），请重新录一段。")
-        if filename is not None and type(filename) is not str:
-            raise ValueError("注册录音格式不对，请重新录 2-3 句再试。")
+        if filename is not None:
+            recording_filename_or_default(filename)
         out.append((samples, filename))
     return out
 
 
 def recording_bytes_or_raise(data: Any) -> bytes:
     """录音数据须真字节；字符串/容器人话拒绝不进解码器。"""
-    if isinstance(data, (bytes, bytearray, memoryview)):
+    if type(data) in (bytes, bytearray, memoryview) \
+            and 0 < len(data) <= MAX_RECORDING_BYTES:
         return bytes(data)
     raise ValueError("这段录音读不出来（格式不对或文件坏了），请重新录一段。")
 
@@ -76,10 +106,18 @@ def recording_filename_or_default(value: Any) -> str:
     """录音文件名须真文本/路径；空读默认名，容器人话拒绝。"""
     if value is None or value == "":
         return "recording.wav"
-    if isinstance(value, (str, os.PathLike)):
+    # Exact str / exact Path only: evil PathLike __fspath__ and
+    # secret/bidi/huge names never ride into decoders/logs.
+    if type(value) is str:
+        raw = value
+    elif type(value) is os.PathLike or type(value).__name__ == "PosixPath" \
+            or type(value).__name__ == "WindowsPath":
         raw = os.fspath(value)
-        if type(raw) is str and raw:
-            return raw
+    else:
+        raw = ""
+    if type(raw) is str and raw and len(raw) <= 1024 \
+            and not _bad_text(raw):
+        return raw
     raise ValueError("录音文件名不对，请重新录一段再发。")
 
 
@@ -141,8 +179,11 @@ def segments_container_or_raise(segments: Any) -> list:
 
 
 def wake_text_or_empty(value: Any) -> str:
-    """唤醒识别文本须真文本；容器/数字读空不崩不骑行。"""
-    return value if type(value) is str else ""
+    """唤醒识别文本须有界真文本；secret/bidi/容器读空。"""
+    if type(value) is not str:
+        return ""
+    text = value[:10000]
+    return "" if _bad_text(text) else text
 
 
 def listening_flag(value: Any) -> bool:
@@ -152,9 +193,7 @@ def listening_flag(value: Any) -> bool:
 
 def source_label_or_default(value: Any) -> str:
     """唤醒事件来源须有界真文本；垃圾读 mic 不骑行进面板。"""
-    if type(value) is str and value.strip():
-        return value.strip()[:64]
-    return "mic"
+    return _label_or_empty(value, 64) or "mic"
 
 
 def samples_or_none(value: Any) -> Any:
@@ -176,8 +215,8 @@ def voice_path_or_none(value: Any):
 
 
 def bounded_text_or_empty(value: Any, cap: int = 256) -> str:
-    """结果面文本（音色/引擎/语言）须有界真文本；垃圾读空。"""
-    return value.strip()[:cap] if type(value) is str else ""
+    """结果面文本须有界真文本；secret/bidi/垃圾读空。"""
+    return _label_or_empty(value, cap)
 
 
 def sample_rate_or_zero(value: Any) -> int:
@@ -189,7 +228,7 @@ def sample_rate_or_zero(value: Any) -> int:
 
 def cost_or_zero(value: Any) -> float:
     """预估成本须有限非负真数字；垃圾读 0.0。"""
-    if type(value) is bool or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else 0.0
@@ -211,18 +250,19 @@ def gateway_space_or_none(value: Any) -> str | None:
 
 
 def result_text_or_empty(value: Any) -> str:
-    """转写/翻译正文须有界真文本（可多行）；容器读空。"""
-    return failure_multiline_text_or_empty(value, 20000)
+    """转写/翻译正文须有界真文本（可多行）；secret/bidi 读空。"""
+    text = failure_multiline_text_or_empty(value, 20000)
+    return "" if not text or _bad_text(text) else text
 
 
 def label_or_empty(value: Any) -> str:
     """语言/引擎/模型/档位标签须有界单行真文本；垃圾读空。"""
-    return failure_text_or_empty(value, 256)
+    return _label_or_empty(value, 256)
 
 
 def header_label_or_unknown(value: Any) -> str:
     """响应头标签须有界单行（防 CRLF 注入）；垃圾读 unknown。"""
-    return failure_text_or_empty(value, 128) or "unknown"
+    return _label_or_empty(value, 128) or "unknown"
 
 
 def chars_or_zero(value: Any) -> int:
@@ -234,25 +274,59 @@ def chars_or_zero(value: Any) -> int:
 
 def error_text_or_neutral(value: Any, neutral: str) -> str:
     """引擎人话错误只认有界单行真文本；巨型/多行读中性句。"""
-    return failure_text_or_empty(value, 500) or neutral
+    return _label_or_empty(value, 500) or neutral
 
 
 def providers_or_empty(value: Any) -> dict:
-    """provider 表只认映射且值有界真文本；篡改行丢弃。"""
-    if not isinstance(value, _Mapping):
+    """provider 表只认 exact dict 且值有界真文本；篡改行丢弃。"""
+    if type(value) is not dict:
         return {}
     out = {}
-    for key, item in value.items():
-        label = failure_text_or_empty(key, 64)
-        provider = failure_text_or_empty(item, 64)
+    for key, item in list(value.items())[:512]:
+        label = _label_or_empty(key, 64)
+        provider = _label_or_empty(item, 64)
         if label and provider:
             out[label] = provider
     return out
 
 
-def status_section_or_empty(value: Any) -> dict:
-    """状态分节只认映射；非映射读空节不崩不骑行。"""
-    return dict(value) if isinstance(value, _Mapping) else {}
+def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
+    """状态分节只认 exact dict 的判定标量叶子；篡改行丢弃。"""
+    if type(value) is not dict or _depth > 6:
+        return {}
+    out = {}
+    for key, item in list(value.items())[:512]:
+        label = _label_or_empty(key, 64)
+        if not label:
+            continue
+        if type(item) is bool or item is None:
+            out[label] = item
+        elif type(item) is int and abs(item) <= 10**15:
+            out[label] = item
+        elif type(item) is float and math.isfinite(item):
+            out[label] = item
+        elif type(item) is str:
+            text = _label_or_empty(item, 256)
+            if text:
+                out[label] = text
+        elif type(item) is dict:
+            out[label] = status_section_or_empty(item, _depth + 1)
+        elif type(item) in (list, tuple):
+            cleaned = []
+            for x in item[:512]:
+                if type(x) is bool or x is None:
+                    cleaned.append(x)
+                elif type(x) is int and abs(x) <= 10**15:
+                    cleaned.append(x)
+                elif type(x) is float and math.isfinite(x):
+                    cleaned.append(x)
+                elif type(x) is str and _label_or_empty(x, 256):
+                    cleaned.append(_label_or_empty(x, 256))
+                elif type(x) is dict:
+                    cleaned.append(
+                        status_section_or_empty(x, _depth + 1))
+            out[label] = cleaned
+    return out
 
 
 def interrupt_ms_or_default(value: Any, default: int) -> int:
@@ -276,7 +350,8 @@ def speech_text_or_raise(value: Any) -> str:
 
 def voice_name_input_or_raise(value: Any) -> str:
     """音色须真文本（空串走默认/可选判定）；容器不回吐。"""
-    if type(value) is str and len(value) <= 128:
+    if type(value) is str and len(value) <= 128 \
+            and not _bad_text(value):
         return value
     raise ValueError("音色不对，请换一个音色再试。")
 
@@ -295,14 +370,15 @@ def language_input_or_raise(value: Any) -> str:
     """转写语言须真文本/空；容器人话拒绝不进引擎。"""
     if value is None or value == "":
         return "zh"
-    if type(value) is str and len(value) <= 32:
+    if type(value) is str and len(value) <= 32 \
+            and not _bad_text(value):
         return value
     raise ValueError("转写语言不对，请换一种语言再试。")
 
 
 def timing_input_or_none(value: Any) -> float | None:
     """轮次计时输入委托 voice_value 唯一权威；bool/NaN 读无。"""
-    if type(value) is bool or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     from src.common.voice_value import timing_ms_or_none
 
@@ -319,7 +395,7 @@ MAX_SYNTH_WAV_BYTES = 64 * 1024 * 1024
 
 def budget_estimate_or_raise(value: Any) -> float:
     """预估成本须有限非负真数字；负数绝不抵已花绕上限。"""
-    if type(value) is bool or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("语音合成预估成本不对，本次未调用。")
     number = float(value)
     if not math.isfinite(number) or number < 0:
@@ -331,32 +407,32 @@ def moment_or_none(value: Any):
     """时刻须真 datetime；垃圾读 None（调用方用当前时刻）。"""
     from datetime import datetime
 
-    return value if isinstance(value, datetime) else None
+    return value if type(value) is datetime else None
 
 
 def evaluations_or_empty(value: Any) -> dict:
-    """预算判定视图只认映射的标量叶子；容器/secret 行丢弃。"""
-    if not isinstance(value, _Mapping):
+    """预算判定视图只认 exact dict 的标量叶子；容器/secret 行丢弃。"""
+    if type(value) is not dict:
         return {}
     out = {}
-    for key, item in value.items():
-        label = failure_text_or_empty(key, 64)
-        if not label or not isinstance(item, _Mapping):
+    for key, item in list(value.items())[:512]:
+        label = _label_or_empty(key, 64)
+        if not label or type(item) is not dict:
             continue
         clean = {}
-        for sub_key, sub in item.items():
-            sub_label = failure_text_or_empty(sub_key, 64)
+        for sub_key, sub in list(item.items())[:512]:
+            sub_label = _label_or_empty(sub_key, 64)
             if not sub_label:
                 continue
             if type(sub) is bool or sub is None:
                 clean[sub_label] = sub
             elif type(sub) is int and abs(sub) <= 10**15:
                 clean[sub_label] = sub
-            elif isinstance(sub, float) and math.isfinite(sub):
+            elif type(sub) is float and math.isfinite(sub):
                 clean[sub_label] = sub
             elif sub_label in ("source", "status", "window_kind",
                                "scope_type", "severity", "action"):
-                text = failure_text_or_empty(sub, 64)
+                text = _label_or_empty(sub, 64)
                 if text:
                     clean[sub_label] = text
         out[label] = clean
@@ -365,10 +441,9 @@ def evaluations_or_empty(value: Any) -> dict:
 
 def synth_wav_or_raise(value: Any) -> bytes:
     """合成音频须真字节非空有界；文本/容器不冒充 wav。"""
-    if isinstance(value, (bytes, bytearray, memoryview)):
-        raw = bytes(value)
-        if 0 < len(raw) <= MAX_SYNTH_WAV_BYTES:
-            return raw
+    if type(value) in (bytes, bytearray, memoryview) \
+            and 0 < len(value) <= MAX_SYNTH_WAV_BYTES:
+        return bytes(value)
     raise ValueError("语音合成返回的音频不对，本次未采用。")
 
 
@@ -390,11 +465,29 @@ def synth_fields_or_raise(wav_bytes: Any, sample_rate: Any,
 
 def voice_names_or_empty(value: Any) -> list:
     """模型文件声音名只认有界真文本列表；坏名丢弃不骑行。"""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:512]:
-        label = label_or_empty(item)
+        label = _label_or_empty(item, 256)
         if label:
             out.append(label)
     return out
+
+
+def result_field_or_none(result: Any, field: str) -> Any:
+    """结果字段只读存储值（实例 __dict__/普通类属性）。
+
+    property 描述符钩子原可爆炸回吐 secret 或造字段
+    （speech-check-c）；描述符永不跑，缺失读 None。
+    """
+    if type(field) is not str or not field.isidentifier():
+        return None
+    store = getattr(result, "__dict__", None)
+    if type(store) is dict and field in store:
+        return store[field]
+    for klass in type(result).__mro__:
+        if field in vars(klass):
+            value = vars(klass)[field]
+            return None if hasattr(value, "__get__") else value
+    return None
