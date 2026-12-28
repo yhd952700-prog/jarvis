@@ -5,11 +5,22 @@ KnowledgeScope 的 include_unowned/owns_legacy/unowned_writes
 匹配、容器 principal/space 绝不 repr 匹配、scoped id 容器
 owner/space 绝不铸 repr 命名空间、命中文本容器绝不 repr 骑行、
 对外 metadata 敏感键绝不骑行、S2 平台模型直构垃圾绝不照存、
-mock 发送绝不假报 sent。通用旗标/文本判定委托 upgrade_value。
+mock 发送绝不假报 sent。
+
+knowledge-check-g: the authority itself judged with isinstance, so
+evil str/list/dict/int/float subclasses fabricated identities,
+labels, owners, tags, rosters and metadata, secret-shaped and
+bidi text rode every face, owners/metadata/tags/DAG shapes were
+unbounded, garbage caps crashed comparisons and giant ints
+crashed float conversion. Exact types only, raw length before
+any scan, secret shape delegated to session_value (redaction
+authority), every container/count bounded.
 """
 from __future__ import annotations
+
+import math
+import unicodedata
 from typing import Any, Optional
-from src.common.upgrade_value import judged_flag, judged_required_text
 
 __all__ = [
     "clean_metadata",
@@ -44,47 +55,83 @@ __all__ = [
     "clean_version_meta",
 ]
 _SENSITIVE = {
-    "token",
-    "approval_id",
-    "password",
-    "secret",
-    "api_key",
-    "apikey",
-    "authorization",
-    "credential",
-    "credentials",
-    "private_key",
-    "access_token",
-    "refresh_token",
+    "token", "approvalid", "password", "passwd", "secret",
+    "apikey", "authorization", "credential", "credentials",
+    "privatekey", "accesstoken", "refreshtoken", "authtoken",
+    "sessiontoken", "clientsecret",
 }
+_RAW_SLACK = 1024
+_TEXT_RAW_CAP = 210000
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _unsafe(text: str, *, multiline: bool = False) -> bool:
+    for ch in text:
+        if multiline and ch in "\n\t\r":
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
+def _exact_text(value: Any, raw_cap: int) -> Optional[str]:
+    if type(value) is not str or len(value) > raw_cap:
+        return None
+    return value
+
+
+def _judged_cap(cap: Any, default: int, maximum: int) -> Optional[int]:
+    if type(cap) is not int or not 0 <= cap <= maximum:
+        return None
+    return cap
+
+
+def _clean_label_text(value: Any, cap: int) -> Optional[str]:
+    """Exact bounded non-secret single-line text, stripped."""
+    text = _exact_text(value, cap + _RAW_SLACK)
+    if text is None:
+        return None
+    text = text.strip()
+    if not text or len(text) > cap or _unsafe(text) or _secret(text):
+        return None
+    return text
 
 
 def judged_scope_flag(value: Any) -> bool:
-    return judged_flag(value)
+    return value is True
 
 
 def judged_scope_text(value: Any) -> Optional[str]:
     if value is None:
         return None
-    text = judged_required_text(value)
-    return text.strip() if text else None
+    return _clean_label_text(value, 4096)
 
 
 def scope_text_or_raise(value: Any, what: str) -> str:
     if value is None:
         return ""
-    if not isinstance(value, str):
+    text = _clean_label_text(value, 4096)
+    if text is None:
+        # An exact empty/blank string is the unset shape.
+        if type(value) is str and len(value) <= _RAW_SLACK \
+                and not value.strip():
+            return ""
         raise ValueError(f"invalid knowledge {what}")
-    return value.strip()
+    return text
 
 
 def judged_owners(value: Any) -> Optional[tuple]:
     if value is None:
         return None
-    if not isinstance(value, (tuple, list)):
+    if type(value) not in (tuple, list):
         return ()
     out = []
-    for item in value:
+    for item in value[:1000]:
         text = judged_scope_text(item)
         if text:
             out.append(text)
@@ -92,170 +139,239 @@ def judged_owners(value: Any) -> Optional[tuple]:
 
 
 def judged_label(value: Any, what: str, cap: int = 200) -> str:
-    text = judged_required_text(value)
-    if text is None or len(text.strip()) > cap:
+    judged_cap = _judged_cap(cap, 200, 200000)
+    text = _clean_label_text(value, judged_cap) \
+        if judged_cap else None
+    if text is None:
         raise ValueError(f"invalid knowledge {what}")
-    return text.strip()
+    return text
 
 
-def judged_optional_label(value: Any, what: str, cap: int = 200) -> Optional[str]:
+def judged_optional_label(value: Any, what: str,
+                          cap: int = 200) -> Optional[str]:
     if value is None:
         return None
     return judged_label(value, what, cap)
 
 
 def judged_content(value: Any, cap: int = 200000) -> str:
-    text = judged_required_text(value)
-    if text is None or len(text) > cap:
+    """Document body: exact bounded text. Secret-shaped body text
+    is the owner's document content and stays; surrogates and
+    control characters that crash encoders never do."""
+    judged_cap = _judged_cap(cap, 200000, 2000000)
+    text = _exact_text(value, judged_cap) \
+        if judged_cap is not None else None
+    if text is None or not text.strip() \
+            or _unsafe(text, multiline=True):
         raise ValueError("invalid knowledge content")
     return text
 
 
 def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
-    if isinstance(value, enum_cls):
+    if isinstance(value, enum_cls) and type(value) is enum_cls:
         return value
-    if isinstance(value, str):
+    text = _clean_label_text(value, 128)
+    if text is not None:
         try:
-            return enum_cls(value.strip())
-        except ValueError:
+            return enum_cls(text)
+        except Exception:
             pass
     raise ValueError(f"invalid knowledge {what}")
 
 
 def judged_page(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value > 100000:
+    if type(value) is not int or value <= 0 or value > 100000:
         return None
     return value
 
 
-def _clean(value: Any, depth: int = 0) -> Any:
-    if depth > 6:
+def _sensitive_key(key: str) -> bool:
+    normalized = "".join(ch for ch in key.lower() if ch.isalnum())
+    return normalized in _SENSITIVE
+
+
+def _clean(value: Any, depth: int, budget: list) -> Any:
+    if depth > 6 or budget[0] <= 0:
         return None
-    if isinstance(value, dict):
-        return {
-            str(k): _clean(v, depth + 1)
-            for k, v in value.items()
-            if isinstance(k, str) and k.lower() not in _SENSITIVE
-        }
-    if isinstance(value, (list, tuple)):
-        return [_clean(v, depth + 1) for v in value[:100]]
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    budget[0] -= 1
+    if type(value) is dict:
+        out = {}
+        for k, v in list(value.items())[:1000]:
+            if budget[0] <= 0:
+                break
+            if type(k) is not str or len(k) > 256 or not k \
+                    or _unsafe(k) or _secret(k) or _sensitive_key(k):
+                continue
+            out[k] = _clean(v, depth + 1, budget)
+        return out
+    if type(value) in (list, tuple):
+        return [_clean(v, depth + 1, budget) for v in value[:100]]
+    if type(value) is str:
+        if len(value) > 20000 or budget[1] < len(value) \
+                or _unsafe(value, multiline=True) or _secret(value):
+            return None
+        budget[1] -= len(value)
         return value
+    if type(value) is bool or value is None:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 15 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
     return None
 
 
 def clean_metadata(value: Any) -> dict:
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid knowledge metadata")
-    return _clean(value)
+    # Node + character budgets: a shared DAG or a 200k-key dict
+    # can never expand unbounded into a stored/returned row.
+    return _clean(value, 0, [10000, 100000])
 
 
 def judged_text_or_empty(value: Any) -> str:
-    """真文本 strip，None/垃圾读空（绝不 str() 容器骑行）。"""
-    if value is None:
+    """Exact bounded text stripped; garbage/secret/unsafe reads
+    empty (never a container repr, never a fabricated label)."""
+    text = _exact_text(value, _TEXT_RAW_CAP)
+    if text is None:
         return ""
-    text = judged_required_text(value)
-    return text.strip() if text else ""
+    text = text.strip()
+    if not text or _unsafe(text, multiline=True) or _secret(text):
+        return ""
+    return text
 
 
 def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
-    """标签只认 list/tuple 真文本项，裸串/容器项丢弃，有界。"""
-    if not isinstance(value, (list, tuple)):
+    """Tags only as exact container of exact bounded labels."""
+    judged_cap = _judged_cap(cap, 50, 1000)
+    judged_chars = _judged_cap(chars, 64, 4096)
+    if type(value) not in (list, tuple) \
+            or judged_cap is None or judged_chars is None:
         return []
     out = []
-    for item in value:
-        text = judged_text_or_empty(item)
+    for item in value[:1000]:
+        text = _clean_label_text(item, 4096)
         if text:
-            out.append(text[:chars])
-        if len(out) >= cap:
+            out.append(text[:judged_chars])
+        if len(out) >= judged_cap:
             break
     return out
 
 
 def judged_confidence(value: Any) -> float:
-    """confidence 只认真有限数（bool/NaN/inf/串拒绝），钳 0..1。"""
-    import math
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Confidence only as exact finite number, clamped 0..1;
+    a giant int clamps without float conversion."""
+    if type(value) is int:
+        return 1.0 if value > 1 else (0.0 if value < 0
+                                       else float(value))
+    if type(value) is not float or not math.isfinite(value):
         raise ValueError("invalid knowledge confidence")
-    number = float(value)
-    if not math.isfinite(number):
-        raise ValueError("invalid knowledge confidence")
-    return max(0.0, min(number, 1.0))
+    return max(0.0, min(value, 1.0))
 
 
 def judged_db_flag(value: Any) -> bool:
-    """DB 旗标只认真 True 或整数 1；"false"/"true"/2/容器 False。"""
+    """DB flag only as exact True or exact int 1."""
     return value is True or (type(value) is int and value == 1)
 
 
 def judged_identity_or_empty(value: Any, cap: int = 256) -> str:
-    """身份/空间只认真文本有界，容器/数字读空（不铸 repr 命名空间）。"""
-    text = judged_text_or_empty(value)
-    return text[:cap] if len(text) <= cap else ""
+    """Identity/space only as exact bounded non-secret text."""
+    judged_cap = _judged_cap(cap, 256, 4096)
+    if not judged_cap:
+        return ""
+    return _clean_label_text(value, judged_cap) or ""
 
 
 def judged_score_or_none(value: Any) -> Optional[float]:
-    """分数只认真有限数，bool/NaN/inf/串/容器读 None。"""
-    import math
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Score only as exact finite bounded number."""
+    if type(value) is int:
+        return float(value) if abs(value) <= 10 ** 15 else None
+    if type(value) is not float or not math.isfinite(value) \
+            or abs(value) > 10 ** 15:
         return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return value
 
 
 def judged_count_or_zero(value: Any, cap: int = 1000000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    judged_cap = _judged_cap(cap, 1000000, 10 ** 18)
+    if type(value) is not int or judged_cap is None:
         return 0
-    return value if 0 <= value <= cap else 0
+    return value if 0 <= value <= judged_cap else 0
 
 
 def judged_qualified_indices(value: Any, total: int) -> list:
-    """合格下标只认 list 真 int 且在界内；负数/越界/bool/裸串丢弃。"""
-    if not isinstance(value, list):
+    """Qualified indices only as exact list of exact in-range
+    ints; a garbage total qualifies nothing."""
+    if type(value) is not list or type(total) is not int \
+            or not 0 <= total <= 1000000:
         return []
     out = []
     for item in value[:100]:
-        if type(item) is int and 0 <= item < total and item not in out:
+        if type(item) is int and 0 <= item < total \
+                and item not in out:
             out.append(item)
     return out
 
 
+def _clean_hit_text(value: Any, cap: int) -> str:
+    text = _exact_text(value, _TEXT_RAW_CAP)
+    if text is None or _unsafe(text, multiline=True) \
+            or _secret(text):
+        return ""
+    return text if len(text) <= cap else \
+        text[:cap].rstrip() + "\u2026"
+
+
 def clean_knowledge_source(hit: Any, preview_chars: int = 200) -> dict:
-    """引用投影判定：容器 id/文本/score/index 绝不 repr 骑行。"""
-    if not isinstance(hit, dict):
+    """Citation projection: exact hit/metadata shapes only,
+    secret-shaped ids/snippets never ride into a prompt."""
+    if type(hit) is not dict:
         hit = {}
-    metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
-    chunk_id = judged_identity_or_empty(hit.get("doc_id")) or judged_identity_or_empty(hit.get("chunk_id"))
-    document_id = judged_identity_or_empty(metadata.get("document_id")) or judged_identity_or_empty(hit.get("document_id")) \
+    metadata = hit.get("metadata") \
+        if type(hit.get("metadata")) is dict else {}
+    chunk_id = judged_identity_or_empty(hit.get("doc_id")) \
+        or judged_identity_or_empty(hit.get("chunk_id"))
+    document_id = judged_identity_or_empty(
+        metadata.get("document_id")) \
+        or judged_identity_or_empty(hit.get("document_id")) \
         or chunk_id.split("#", 1)[0]
     index = metadata.get("chunk_index", hit.get("chunk_index"))
-    text = hit.get("text") if isinstance(hit.get("text"), str) else (hit.get("snippet") if isinstance(hit.get("snippet"), str) else "")
-    snippet = text if len(text) <= preview_chars else \
-        text[:preview_chars].rstrip() + "…"
+    judged_preview = _judged_cap(preview_chars, 200, 10000)
+    snippet = _clean_hit_text(
+        hit.get("text") if type(hit.get("text")) is str
+        else hit.get("snippet"),
+        judged_preview if judged_preview is not None else 200)
     return {
         "document_id": document_id,
         "chunk_id": chunk_id,
-        "chunk_index": index if type(index) is int and 0 <= index <= 1000000 else None,
+        "chunk_index": index if type(index) is int
+        and 0 <= index <= 1000000 else None,
         "score": judged_score_or_none(hit.get("score")),
         "snippet": snippet,
     }
 
 
 def clean_knowledge_hit(hit: Any) -> dict:
-    """工具面命中判定：文本/id/score 真形，metadata 敏感键剥离。"""
-    if not isinstance(hit, dict):
+    """Tool-face hit: exact shapes, secret text/ids dropped,
+    metadata sensitive keys stripped."""
+    if type(hit) is not dict:
         return {}
     metadata = hit.get("metadata")
-    clean_meta = clean_metadata(metadata) if isinstance(metadata, dict) else {}
+    clean_meta = clean_metadata(metadata) \
+        if type(metadata) is dict else {}
     doc_id = judged_identity_or_empty(hit.get("doc_id")) or None
+    text = _exact_text(hit.get("text"), _TEXT_RAW_CAP)
+    if text is None or _unsafe(text, multiline=True) \
+            or _secret(text):
+        text = ""
     return {
         "chunk_id": doc_id,
         "document_id": judged_identity_or_empty(
             clean_meta.get("document_id")) or doc_id,
         "score": judged_score_or_none(hit.get("score")),
-        "text": hit.get("text") if isinstance(hit.get("text"), str) else "",
+        "text": text,
         "metadata": clean_meta,
     }
 
@@ -309,21 +425,33 @@ def knowledge_error_parts(error: Any, label: str) -> dict:
 def judged_roster(value: Any, default: Any = ()) -> list:
     """Roster only as exact text entries; a bare string is ONE
     entry (never substring-matchable), dict/garbage reads the
-    judged default, non-text entries dropped, bounded."""
-    if isinstance(value, str):
-        return [value] if value else list(default or ())
-    if isinstance(value, (list, tuple, set, frozenset)):
-        items = [v for v in value if isinstance(v, str) and v]
-        return items[:1000] if items else list(default or ())
+    judged default, non-text/secret entries dropped, bounded."""
+    if type(value) is str:
+        entry = _clean_label_text(value, 4096)
+        return [entry] if entry else list(default or ())
+    if type(value) in (list, tuple, set, frozenset):
+        items = []
+        for v in list(value)[:10000]:
+            entry = _clean_label_text(v, 4096)
+            if entry:
+                items.append(entry)
+            if len(items) >= 1000:
+                break
+        return items if items else list(default or ())
     # Garbage shape (dict/container): default None = fail closed.
     return None if default is None else list(default)
 
 
 def judged_store_copy(store: Any) -> dict:
-    """Registry row copy: callers can never mutate the registry."""
-    if not isinstance(store, dict):
+    """Registry row copy: callers can never mutate the registry;
+    evil containers/secret keys never fabricate a store."""
+    if type(store) is not dict:
         return {}
-    return {k: v for k, v in store.items() if isinstance(k, str)}
+    return {
+        k: v for k, v in list(store.items())[:10000]
+        if type(k) is str and len(k) <= 256 and k
+        and not _unsafe(k) and not _secret(k)
+    }
 
 
 # knowledge-check-f: enterprise service residual shapes -- version
@@ -353,19 +481,29 @@ def judged_max_chars(value: Any, default: int = 20000) -> int:
 def judged_visibility_or_private(value: Any, allowed: Any) -> str:
     """Stored visibility only as a known exact text; tampered
     rows read the narrowest level, never ride raw."""
+    if type(allowed) not in (tuple, list, set, frozenset, dict):
+        return "private"
+    # A rank dict's keys are the vocabulary; an evil mapping's
+    # __contains__ never fabricates a wider visibility.
+    allowed_texts = {
+        v for v in list(allowed)[:100]
+        if type(v) is str and len(v) <= 128
+    }
     text = judged_text_or_empty(value).lower()
-    return text if text in allowed else "private"
+    return text if text in allowed_texts else "private"
 
 
 def clean_version_meta(row: Any) -> dict:
     """Version row projection: extracted_text and the on-disk
     file_path never leave the service; counts/text judged."""
-    data = dict(row) if isinstance(row, dict) else {}
+    data = row if type(row) is dict else {}
     return {
         "id": judged_identity_or_empty(data.get("id")),
-        "document_id": judged_identity_or_empty(data.get("document_id")),
+        "document_id": judged_identity_or_empty(
+            data.get("document_id")),
         "version": judged_version_or_none(data.get("version")) or 0,
-        "content_hash": judged_text_or_empty(data.get("content_hash")),
+        "content_hash": judged_text_or_empty(
+            data.get("content_hash")),
         "chunk_count": judged_count_or_zero(data.get("chunk_count")),
         "origin_filename": judged_text_or_empty(
             data.get("origin_filename")),
@@ -375,5 +513,6 @@ def clean_version_meta(row: Any) -> dict:
         "text_source": judged_text_or_empty(data.get("text_source")),
         "note": judged_text_or_empty(data.get("note")),
         "created_by": judged_identity_or_empty(data.get("created_by")),
-        "created_at": judged_text_or_empty(data.get("created_at")) or None,
+        "created_at": judged_text_or_empty(data.get("created_at"))
+        or None,
     }
