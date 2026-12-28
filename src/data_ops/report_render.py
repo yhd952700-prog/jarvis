@@ -54,6 +54,7 @@ from src.common.report_value import (
     judged_report_space,
     judged_report_title,
     judged_report_verdict,
+    judged_report_cell,
     judged_summary_agg,
 )
 
@@ -212,29 +213,15 @@ def _title_gate(envelope: str, title: Any) -> str:
 
 
 def _cell(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        return str.__str__(value)
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, (dict, list, tuple)):
-        # 容器绝不 repr 骑行：敏感键清洗后 JSON 文本。
-        import json
+    if type(value) not in (dict, list, tuple):
+        return judged_report_cell(value)
+    # 容器绝不 repr 骑行：敏感键清洗后 JSON 文本。
+    import json
 
-        from src.common.export_value import clean_export_value
-        return json.dumps(clean_export_value(value),
-                          ensure_ascii=False,
-                          separators=(", ", ": "))
-    isoformat = getattr(value, "isoformat", None)
-    if callable(isoformat):
-        try:
-            return str(isoformat())
-        except Exception:
-            return ""
-    return ""
+    from src.common.export_value import clean_export_value
+    return json.dumps(clean_export_value(value),
+                      ensure_ascii=False,
+                      separators=(", ", ": "))
 
 
 def _markdown(title: str, rows: list[dict[str, Any]],
@@ -305,7 +292,11 @@ def _num_fact(value: Any) -> dict[str, Any]:
         return {"kind": "bool", "value": 1 if value else 0,
                 "special": None}
     if isinstance(value, int):
-        return {"kind": "int", "value": str(int.__int__(value)),
+        number = int.__int__(value)
+        if number.bit_length() > 1400:
+            raise OverflowError(
+                "int too large to convert to float")
+        return {"kind": "int", "value": str(number),
                 "special": None}
     if isinstance(value, float):
         number = float.__float__(value)

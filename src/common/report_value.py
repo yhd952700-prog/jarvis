@@ -14,6 +14,8 @@ reports are judged elsewhere and are not re-judged here.
 from __future__ import annotations
 
 import math
+import unicodedata
+from itertools import islice
 from typing import Any, Optional
 
 __all__ = [
@@ -25,12 +27,32 @@ __all__ = [
     "judged_report_columns", "judged_report_fmt",
     "judged_report_verdict", "judged_csv_prefixes",
     "judged_summary_agg", "judged_report_indices",
-    "judged_eval_report",
+    "judged_eval_report", "judged_report_cell",
 ]
 
 _MAX_COUNT = 10 ** 12
 _MAX_TEXT = 200
 _MAX_ITEMS = 100
+_MAX_RAW = 8192
+
+
+def _unsafe(text: str) -> bool:
+    return any(unicodedata.category(ch) in
+               ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in text)
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _bounded_float(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 1024:
+        return None
+    result = float(value)
+    return result if math.isfinite(result) else None
 
 
 def report_count(value: Any) -> int:
@@ -44,9 +66,14 @@ def report_count(value: Any) -> int:
 
 def report_text(value: Any, fallback: str = "") -> str:
     """Bounded real text only; containers/numbers read fallback."""
-    if type(value) is str and value.strip():
+    if type(value) is str and len(value) <= _MAX_RAW and \
+            value.strip() and not _unsafe(value) and \
+            not _secret(value):
         return value.strip()[:_MAX_TEXT]
-    return fallback if type(fallback) is str else ""
+    if type(fallback) is str and len(fallback) <= _MAX_RAW and \
+            not _unsafe(fallback) and not _secret(fallback):
+        return fallback
+    return ""
 
 
 def report_text_list(value: Any) -> list:
@@ -71,11 +98,9 @@ def report_rate(completed: Any, failed: Any) -> float:
 def report_avg_latency(total_ms: Any, completed: Any,
                        failed: Any) -> float:
     """Finite non-negative average latency; garbage reads 0."""
-    if type(total_ms) not in (int, float):
-        return 0
-    total = float(total_ms)
+    total = _bounded_float(total_ms)
     count = report_count(completed) + report_count(failed)
-    if not math.isfinite(total) or total < 0 or count == 0:
+    if total is None or total < 0 or count == 0:
         return 0
     return total / count
 
@@ -85,7 +110,7 @@ def report_mapping(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out = {}
-    for key, item in list(value.items())[:10000]:
+    for key, item in islice(value.items(), 10000):
         text = report_text(key)
         if text:
             out[text] = item
@@ -93,10 +118,8 @@ def report_mapping(value: Any) -> dict:
 
 
 def _score(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0
-    score = float(value)
-    if not math.isfinite(score) or score < 0 or score > 100:
+    score = _bounded_float(value)
+    if score is None or score < 0 or score > 100:
         return 0
     return int(score) if score == int(score) else score
 
@@ -176,7 +199,8 @@ def judged_report_title(value: Any) -> str:
     Container titles previously str()-ified their repr (secrets
     included) into the report; newlines injected headings.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > _MAX_RAW or \
+            _secret(value):
         return ""
     folded = "".join(
         ch if ch.isprintable() else " " for ch in value)
@@ -191,7 +215,7 @@ def judged_report_columns(value: Any) -> Optional[list]:
     out = []
     for item in value:
         if type(item) is not str or not item.strip() or \
-                len(item) > 200 or any(
+                len(item) > 200 or _secret(item) or any(
                 not ch.isprintable() for ch in item):
             return None
         out.append(item)
@@ -211,14 +235,29 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
     Non-dict verdicts crashed unwrap in the adapter and a
     container action/source rode repr into the raise.
     """
-    if type(value) is not dict:
+    if type(value) is not dict or not set(value) <= {
+            "action", "source", "fmt_class", "prefixes",
+            "summary"}:
         return None
     action = value.get("action")
     if type(action) is not str or action not in _VERDICT_ACTIONS:
         return None
-    if action == "raise" and type(value.get("source")) is not str:
+    source = value.get("source")
+    if action == "raise" and (type(source) is not str or
+            not source or len(source) > 128 or _unsafe(source)
+            or _secret(source)):
         return None
-    return value
+    if "fmt_class" in value and \
+            judged_report_fmt(value.get("fmt_class")) is None:
+        return None
+    if "prefixes" in value and type(value["prefixes"]) is not list:
+        return None
+    if "summary" in value and type(value["summary"]) is not dict:
+        return None
+    out = dict(value)
+    if type(out.get("prefixes")) is list:
+        out["prefixes"] = list(out["prefixes"])
+    return out
 
 
 def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
@@ -244,11 +283,7 @@ def _summary_fact(value: Any) -> Optional[float]:
                 "-inf": float("-inf"), "negzero": -0.0}[special]
     if special is not None:
         return None
-    number = value.get("value")
-    if type(number) not in (int, float):
-        return None
-    result = float(number)
-    return result if math.isfinite(result) else None
+    return _bounded_float(value.get("value"))
 
 
 def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
@@ -268,12 +303,20 @@ def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
         if fact is None:
             return None
         out[key] = fact
+    if all(math.isfinite(out[k]) for k in
+           ("sum", "avg", "min", "max")):
+        if not out["min"] <= out["avg"] <= out["max"]:
+            return None
+        if abs(out["sum"] - out["avg"] * count) > \
+                1e-6 * max(1.0, abs(out["sum"])):
+            return None
     return out
 
 
 def judged_report_indices(value: Any, count: int) -> Optional[list]:
     """Exact in-bounds index list; -1 wrap/999 garbage reads None."""
-    if type(value) is not list or type(count) is not int or count < 0:
+    if type(value) is not list or len(value) > 100000 or \
+            type(count) is not int or count < 0:
         return None
     if any(type(i) is not int or i < 0 or i >= count for i in value):
         return None
@@ -296,10 +339,8 @@ def _eval_count(value: Any) -> Optional[int]:
 
 
 def _eval_rate(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    rate = float(value)
-    return rate if math.isfinite(rate) and 0 <= rate <= 1 else None
+    rate = _bounded_float(value)
+    return rate if rate is not None and 0 <= rate <= 1 else None
 
 
 def _eval_code_rows(value: Any, decoded: int, keys: tuple) -> Optional[list]:
@@ -320,10 +361,9 @@ def _eval_code_rows(value: Any, decoded: int, keys: tuple) -> Optional[list]:
             if key == "code":
                 continue
             if key == "avg_score":
-                raw = item.get(key)
-                score = float(raw) if type(raw) in (int, float) \
-                    and math.isfinite(float(raw)) \
-                    and abs(float(raw)) <= _MAX_COUNT else None
+                score = _bounded_float(item.get(key))
+                if score is not None and abs(score) > _MAX_COUNT:
+                    score = None
                 if score is None:
                     return None
                 row[key] = score
@@ -360,12 +400,10 @@ def judged_eval_report(value: Any, *, outcomes: int,
         if rate is None:
             return None
         out[key] = rate
-    raw_avg = value.get("avg_score")
-    if type(raw_avg) not in (int, float) or \
-            not math.isfinite(float(raw_avg)) or \
-            abs(float(raw_avg)) > _MAX_COUNT:
+    raw_avg = _bounded_float(value.get("avg_score"))
+    if raw_avg is None or abs(raw_avg) > _MAX_COUNT:
         return None
-    out["avg_score"] = float(raw_avg)
+    out["avg_score"] = raw_avg
     for key, decoded, keys in (
             ("outcomes", outcomes, ("code", "count")),
             ("feedback_types", feedback_types, ("code", "count")),
@@ -387,3 +425,31 @@ def judged_eval_report(value: Any, *, outcomes: int,
     if any(r["count"] > total for r in out["top_failures"]):
         return None
     return out
+
+
+def judged_report_cell(value: Any) -> str:
+    """Exact bounded cell text; evil hooks/secrets read blank.
+
+    Evil int/float __str__ and arbitrary isoformat hooks rode
+    secrets into rendered reports, giant ints crashed str(),
+    and secret/bidi cell text rendered verbatim
+    (report-check-e). Containers keep the export-cleaned JSON
+    path in the renderer.
+    """
+    if value is None:
+        return ""
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is str:
+        if len(value) > 65536 or _unsafe(value) or _secret(value):
+            return ""
+        return value
+    if type(value) is int:
+        return str(value) if value.bit_length() <= 3320 else ""
+    if type(value) is float:
+        return repr(value)
+    import datetime
+    if type(value) in (datetime.datetime, datetime.date,
+                       datetime.time):
+        return value.isoformat()
+    return ""

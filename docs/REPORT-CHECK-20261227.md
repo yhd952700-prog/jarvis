@@ -50,3 +50,10 @@ rewritten (deletion awaits Hughes approval).
 修复: 判定扩唯一权威 src/common/report_value.py exact 类型全线 + judged_report_indices + judged_eval_report (exact 键集/计数率/代码界内唯一/总量对账); intel 表格 exact 标量折叠转义、状态码 exact、label/pick 界内、write_report 走 atomic_write 唯一权威不跟随 symlink、stamp 只留字母数字且 take 判定、plan counts/indices/unfetched 与 staged 对账 fail-closed; eval 适配 verdict 判定后才解码, 垃圾中性 RuntimeError 零回吐.
 验证: 守卫 tests/test_report_check_d_20261227.py 先红 4 后绿 4; 窄回归 report a/b/c/d+dual intel/eval+ai eval_report 53 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
 残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号.
+
+## 续批 e (20261227)
+范围: report_value 本体 secret/unsafe/无界残留、verdict/summary 一致性、report_render 单元格面; a-d 已判定不重做, 探针只临时目录先实证全中.
+真缺陷: secret/bidi 文本/标题/列名/SEO 字段/映射键原样上屏、巨填充 strip/fold 无界扫描; 巨 int 崩 latency/score/summary/eval float 转换; verdict 额外 secret 键骑行且别名回填、source secret 照收; summary sum/avg/min/max 不对账照收; indices 20 万无界; 单元格 evil int/float __str__ 与任意 isoformat 钩子骑 secret、巨 int 崩 str、secret/bidi 单元格原样渲染、_num_fact 巨 int 崩.
+修复: 判定仍归唯一权威 src/common/report_value.py (secret 形委托 session_value.secret_shaped_text): 文本原始长度先判+secret/unsafe 拒绝、_bounded_float 巨 int 先判、verdict 只认已知键集+source 判定+拷贝、summary 有限时 min<=avg<=max 且 sum=avg*count 对账、indices 封顶 100000、新增 judged_report_cell exact 标量/日期判定; report_render 单元格消费判定、容器走既有 export 清洗、_num_fact 巨 int 中性 OverflowError 走既有 summary probe.
+验证: 守卫 tests/test_report_check_e_20261227.py 先红 4 后绿 4; 窄回归 report a/b/c/d/e 38 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
+残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机/真账号.
