@@ -226,3 +226,48 @@ to producer-true shapes). Stored bad rows not rewritten/deleted
 (Hughes approved deletion, backup+list+CI-green round).
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine, real sidecar/accounts.
+
+## metric-check residual 2026-12-28
+
+Residual new shapes (metrics a-f + metric-c judged faces not
+redone; probe temp-only first, all hit). Judgement stays in
+the sole authority `src/common/metrics_value.py`, delegating
+principal/path/grant/org authorities, no second copy.
+24-house mockery stays on until they mock us as perversely
+ruthless; this batch repays: metric label had a second
+spelling, split secret rode exposition text.
+
+1. Label shadow identity: namespace/reserved
+   (`agent:alice`, `null`, `global_legacy`), Windows device
+   stems (`CON`, `con.txt`), ADS (`alice:ads`), encoded
+   separator (`alice%3aads`), PUA/unassigned/leading-mark
+   glyphs and separator-split secret rode as second label
+   series. Now refused; fullwidth folds NFKC to the bare
+   identity (identity face only, prose NFC unchanged);
+   `llama3:8b`, `/api/users`, `console`, café keep.
+2. Text/presentation split secret + shadow glyphs rode
+   `text_or_empty`/`presentation_refill_text`; now refused
+   (megabyte prose split scan gated on secret-prefix hint);
+   `docs/guide: intro` keeps.
+3. `-0.0` non-canonical zero preserved on finite/duration/
+   count/gauge/rate/verdict faces and presentation decimal
+   `"-0"` accepted; now normalized/refused.
+4. Groups case/fullwidth shadow duplicates each carried a
+   share; shadow-fold dedup keeps first form.
+5. `rows_or_raise` shallow copy still aliased nested
+   dict/list cells (refill after judgement); exact
+   containers copy recursively, bounded, cyclic rows read
+   neutral ValueError, never RecursionError.
+
+Guard `tests/test_metric_check_20261228.py` red 5 -> green 5;
+narrow regression metric/metrics all batches + dual-engine
+three contracts 57 passed (`--noconftest`, high load; CI
+terminal decides; evaluation-text rouge 4 red = missing
+rouge_score dependency baseline, not this batch); ruff F,E9
+clean; premerge script absent from sparse tree, not run;
+tests zero deletion. Stored bad rows not rewritten/deleted
+(Hughes approved deletion, backup+list+CI-green round).
+Deploy note: namespace/reserved/device/encoded metric
+labels now fold to the unknown bucket. Unverified: CI
+terminal, full conftest, resident old tree, Windows real
+machine, real sidecar/accounts.

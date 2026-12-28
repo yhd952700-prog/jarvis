@@ -51,10 +51,37 @@ def _canonical(text: str) -> str:
     return unicodedata.normalize("NFC", folded)
 
 
+def _shadow_or_split(text: str, *, gated: bool = False) -> bool:
+    """Shadow glyphs / separator-split secret (metric-check
+    20261228): PUA/unassigned/leading-mark text and
+    ``s.k-<token>`` spellings rode labels/text/presentation
+    beside the bare identity / past the exact secret scan.
+    Judgement delegates org/grant authorities, no copy.
+    ``gated`` bounds the split scan on megabyte prose to
+    texts carrying a secret-prefix hint."""
+    from src.common.org_value import _shadow_text
+    if _shadow_text(text):
+        return True
+    if gated:
+        import re
+        if not re.search(
+                r"(?i)(s[^A-Za-z0-9]?k|ghp|gho|github|akia|"
+                r"xox|begin [a-z ]*private)", text):
+            return False
+    from src.common.grant_value import _split_secret
+    return _split_secret(text)
+
+
 def _label_text(value: Any, max_len: int) -> Optional[str]:
     if type(value) is not str or len(value) > max_len + 64:
         return None
-    text = _canonical(value).strip()
+    # metric-check 20261228: compatibility spellings
+    # (fullwidth ALICE) are the same label identity, never
+    # a second cardinality series beside the bare name.
+    # Identity face only -- prose canonical stays NFC so
+    # fullwidth punctuation in basis text never folds.
+    text = unicodedata.normalize(
+        "NFKC", _canonical(value)).strip()
     if not text or len(text) > max_len:
         return None
     if any(_invisible(ch) for ch in text):
@@ -63,7 +90,24 @@ def _label_text(value: Any, max_len: int) -> Optional[str]:
                for ch in text):
         return None  # pure combining marks: invisible name
     from src.common.redaction import contains_secret
-    if contains_secret(text):
+    if contains_secret(text) or _shadow_or_split(text):
+        return None
+    # metric-check 20261228: namespace/reserved/Windows/
+    # ADS/encoded spellings are second label identities
+    # (agent:alice beside alice, CON/con.txt device stems,
+    # alice:ads stream, alice%3aads encoded separator);
+    # llama3:8b model scope and /api endpoints keep.
+    from src.common.grant_value import (
+        _colon_shadow, _encoded_shadow)
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    lowered = text.casefold()
+    if reserved_principal_identity(text) \
+            or _windows_alias_stem(text) \
+            or _colon_shadow(text) or _encoded_shadow(text) \
+            or lowered.endswith((":ads", "::$data")) \
+            or (text.endswith(".") and text.count(".") == 1):
         return None
     return text
 
@@ -98,7 +142,9 @@ def _finite(value: Any) -> Optional[float]:
         number = float(value)
     except OverflowError:  # astronomical int: garbage, never crash
         return None
-    return number if math.isfinite(number) else None
+    # metric-check 20261228: -0.0 is non-canonical zero
+    # on every numeric face, never a second spelling.
+    return number + 0.0 if math.isfinite(number) else None
 
 
 def finite_or_none(value: Any) -> Optional[float]:
@@ -169,9 +215,10 @@ def text_or_empty(value: Any) -> str:
            and ch not in "\n\t" for ch in value):
         return ""
     from src.common.redaction import contains_secret
-    if contains_secret(value):
+    if contains_secret(value) \
+            or _shadow_or_split(value, gated=True):
         return ""
-    return unicodedata.normalize("NFC", value)
+    return _canonical(value)
 
 
 def groups_or_empty(value: Any) -> list[str]:
@@ -183,12 +230,17 @@ def groups_or_empty(value: Any) -> list[str]:
         return [judged] if judged else []
     if type(value) not in (list, tuple):
         return []
+    # metric-check 20261228: case/fullwidth/homoglyph
+    # spellings are one group, never shadow duplicates
+    # each carrying its own share.
+    from src.common.principal_names import shadow_fold_text
     seen: set[str] = set()
     groups = []
     for item in value[:MAX_GROUPS]:
         judged = label(item, default="")
-        if judged and judged not in seen:
-            seen.add(judged)
+        key = shadow_fold_text(judged) if judged else ""
+        if judged and key not in seen:
+            seen.add(key)
             groups.append(judged)
     return groups
 
@@ -203,7 +255,30 @@ def rows_or_raise(value: Any, name: str) -> list[dict]:
             " must be a list of row dicts")
     # metrics-check-f: judged rows are copies, never a live
     # alias the caller can refill after judgement.
-    return [dict(row) for row in value if type(row) is dict]
+    # metric-check 20261228: a shallow copy still aliased
+    # nested dict/list cells; copy exact containers
+    # recursively, bounded (a cyclic row is garbage, never
+    # a RecursionError crash).
+    budget = [1000000]
+
+    def _copy(item: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 32:
+            raise ValueError("rows nested too deep")
+        if type(item) is dict:
+            return {key: _copy(val, depth + 1)
+                    for key, val in item.items()}
+        if type(item) is list:
+            return [_copy(val, depth + 1) for val in item]
+        if type(item) is tuple:
+            return tuple(_copy(val, depth + 1) for val in item)
+        if type(item) in (set, frozenset):
+            return type(item)(
+                _copy(val, depth + 1) for val in item)
+        return item
+
+    return [_copy(row, 0) for row in value
+            if type(row) is dict]
 
 
 def counter_or_zero(value: Any) -> int:
@@ -396,6 +471,8 @@ def _presentation_decimal(value: Any,
         return None
     if value in ("nan", "inf", "-inf"):
         return float(value)
+    if value == "-0":
+        return None  # metric-check: non-canonical zero
     if not re.fullmatch(
             r"-?(0|[1-9]\d*)(\.\d*[1-9])?", value):
         return None
@@ -423,7 +500,7 @@ def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
            and ch not in "\n\t" for ch in value):
         return None
     from src.common.redaction import contains_secret
-    if contains_secret(value):
+    if contains_secret(value) or _shadow_or_split(value):
         return None
     return _canonical(value)
 
