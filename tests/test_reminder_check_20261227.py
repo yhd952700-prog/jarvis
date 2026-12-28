@@ -134,7 +134,7 @@ def test_snooze_garbage_minutes_fail_before_ack(tmp_path):
     created = svc.create_explicit("u1", title="开会", run_at_local=fut)
     _tamper(store, "UPDATE reminders SET status='completed'")
     store.record_delivery(reminder_id=created["id"], user_id="u1",
-                          occurrence="occ", status="delivered",
+                          occurrence="2027-01-01T08:00:00", status="delivered",
                           channels=[], error=None, now_iso=fut)
     for bad in (float("inf"), 10 ** 12, SECRET, True, 0, -5):
         result = svc.snooze("u1", reminder_id=created["id"], minutes=bad)

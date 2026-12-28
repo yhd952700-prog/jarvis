@@ -23,11 +23,17 @@ from src.common.queue_value import (
     judged_queue_version)
 
 __all__ = [
-    "clean_reminder_record", "judged_ack_status",
-    "judged_delivery_id", "judged_delivery_ids",
-    "judged_lead_minutes", "judged_reminder_flag",
-    "judged_reminder_id", "judged_reminder_limit",
-    "judged_reminder_space_id", "judged_reminder_space_ids",
+    "clean_reminder_delivery", "clean_reminder_record",
+    "judged_ack_status", "judged_delivery_id",
+    "judged_delivery_ids", "judged_delivery_status",
+    "judged_dispatch_status", "judged_lead_minutes",
+    "judged_reminder_channels", "judged_reminder_error",
+    "judged_reminder_flag", "judged_reminder_id",
+    "judged_reminder_key", "judged_reminder_lateness",
+    "judged_reminder_limit", "judged_reminder_occurrence",
+    "judged_reminder_owner", "judged_reminder_space_id",
+    "judged_reminder_space_ids", "judged_reminder_spec",
+    "judged_reminder_stamp", "judged_reminder_status",
     "judged_reminder_text", "judged_reminder_title",
     "judged_reminder_version", "judged_snooze_minutes",
 ]
@@ -37,6 +43,10 @@ MAX_SNOOZE_MINUTES = 7 * 24 * 60
 _ACK_STATUSES = ("seen", "done", "snoozed", "dismissed")
 _REPEAT_KINDS = ("once", "daily", "weekly")
 _STATUSES = ("active", "completed", "cancelled", "deferred")
+_DELIVERY_STATUSES = ("delivered", "missed", "deferred", "failed",
+                      "unknown")
+_DISPATCH_STATUSES = ("intent", "delivered", "failed", "unknown")
+_RESERVED_IDS = ("system", "admin", "root", "superuser")
 _RECORD_KEYS = (
     "id", "user_id", "title", "source_text", "time_text", "repeat_kind",
     "weekday", "hour", "minute", "run_at", "lead_minutes", "space_id",
@@ -111,8 +121,11 @@ def _secret(text: str) -> bool:
 def judged_reminder_id(value: Any) -> str:
     """身份只认有界真文本；容器/超长读空（绝不 repr/截断撞身份）。
 
-    exact str + 原始长度先判 + secret 形/隐形字符拒绝（f）：
-    凭据形 id 绝不骑行身份面，巨填充绝不整段 strip 扫描。
+    exact str + 原始长度先判 + secret 形/隐形字符拒绝（f）；
+    命名空间/ADS/编码/Windows/穿越第二拼写委托 grant 唯一
+    权威（h：agent:alice/alice:ads/%61lice/CON 与裸名并存，
+    取消/归属永远够不着影子行），全角折叠同一身份，边缘
+    标点/双点/保留名拒绝；email/café/__digest__ 保留。
     """
     if type(value) is not str or len(value) > 1024:
         return ""
@@ -120,7 +133,20 @@ def judged_reminder_id(value: Any) -> str:
     if not judged or not _has_substance(judged) \
             or _secret(judged) or _invisible(judged):
         return ""
-    return judged
+    from src.common.grant_value import grant_id_or_none
+    granted = grant_id_or_none(judged)
+    if granted is None or len(granted) > 200:
+        return ""
+    if granted != "__digest__" and (
+            granted.casefold() in _RESERVED_IDS
+            or ".." in granted or granted == "*"
+            or not (granted[0].isalnum() and granted[-1].isalnum())):
+        return ""
+    if "@" in granted:
+        local, _, domain = granted.partition("@")
+        if not local or "." not in domain or "@" in domain:
+            return ""
+    return granted
 
 
 def judged_reminder_text(value: Any, cap: int = 1000) -> str:
@@ -237,9 +263,12 @@ def judged_reminder_space_ids(value: Any) -> List[str]:
     else:
         return []
     out: List[str] = []
+    seen = set()
     for item in items:
         space_id = judged_reminder_space_id(item)
-        if space_id and space_id not in out:
+        # 大小写/全角影子是同一 Space（h），绝不两份进过滤名单。
+        if space_id and space_id.casefold() not in seen:
+            seen.add(space_id.casefold())
             out.append(space_id)
         if len(out) >= 64:
             break
@@ -275,6 +304,198 @@ def _judged_run_at(value: Any, *, past: bool = False) -> str:
     return parsed.isoformat()
 
 
+def judged_reminder_stamp(value: Any, *, past: bool = False) -> str:
+    """写面时刻判定（h）：与读面同一规范形，垃圾/9999 读空。"""
+    return _judged_run_at(value, past=past)
+
+
+def judged_reminder_status(value: Any) -> Optional[str]:
+    return _shadow_word(value, _STATUSES)
+
+
+def judged_delivery_status(value: Any) -> Optional[str]:
+    return _shadow_word(value, _DELIVERY_STATUSES)
+
+
+def judged_dispatch_status(value: Any) -> Optional[str]:
+    return _shadow_word(value, _DISPATCH_STATUSES)
+
+
+def judged_reminder_occurrence(value: Any) -> str:
+    """触发时刻段：规范 ISO 或 snooze:<token> 生产者形状（h）。"""
+    stamp = _judged_run_at(value)
+    if stamp:
+        return stamp
+    if type(value) is str and value.startswith("snooze:"):
+        token = value[len("snooze:"):]
+        if 1 <= len(token) <= 64 and all(
+                ch.isascii() and (ch.isalnum() or ch in "-_")
+                for ch in token):
+            return value
+    if type(value) is str and value.startswith("digest:"):
+        lo, sep, hi = value[len("digest:"):].partition("-")
+        if sep and lo.isascii() and lo.isdigit() \
+                and hi.isascii() and hi.isdigit() \
+                and len(lo) <= 19 and len(hi) <= 19:
+            return value
+    return ""
+
+
+def judged_reminder_error(value: Any) -> Optional[str]:
+    """审计错误面（h）：secret/拆分 secret/容器读 None，绝不落盘。"""
+    text = judged_reminder_text(value, 1000)
+    if not text:
+        return None
+    compact = "".join(
+        ch for ch in text
+        if not ch.isspace() and unicodedata.category(ch) != "Zs"
+        and ch != "\u034f" and not _noncharacter(ch)
+        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
+    return text if not _secret(text) and not _secret(compact) else None
+
+
+def judged_reminder_channels(value: Any) -> Optional[List[Dict[str, Any]]]:
+    """投递通道名单（h）：白名单键，secret detail/额外键绝不落盘；
+    容器整体读 None（写面拒绝），坏条目丢弃。"""
+    if type(value) not in (list, tuple) or len(value) > 32:
+        return None
+    out: List[Dict[str, Any]] = []
+    for item in value:
+        if type(item) is not dict:
+            continue
+        channel = judged_reminder_id(item.get("channel"))
+        if not channel or type(item.get("ok")) is not bool:
+            continue
+        out.append({
+            "channel": channel, "ok": item["ok"],
+            "detail": judged_reminder_error(item.get("detail")) or "",
+        })
+    return out
+
+
+def judged_reminder_lateness(value: Any) -> Optional[float]:
+    """迟到秒数（h）：exact 有限数封顶，inf/bool/-0.0 绝不骑行。"""
+    if value is None:
+        return None
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")) \
+            or not -3660 * 86400 <= number <= 3660 * 86400:
+        return None
+    return number + 0.0 if number else 0.0
+
+
+def judged_reminder_owner(value: Any) -> str:
+    """dispatch owner（host:pid:hex 生产者形状）：有界真文本。"""
+    text = judged_reminder_text(value, 200)
+    return text if text and not _secret(text) else ""
+
+
+def judged_reminder_key(value: Any) -> str:
+    """dispatch 幂等键（h）：reminder:<id>:v<n>:<occurrence>[:dispatch]
+    逐段判定重建，secret/影子键绝不落盘或冒充他人标记。"""
+    if type(value) is not str or len(value) > 512:
+        return ""
+    text = value.strip()
+    suffix = ""
+    if text.endswith(":dispatch"):
+        suffix, text = ":dispatch", text[:-len(":dispatch")]
+    parts = text.split(":", 3)
+    if len(parts) != 4 or parts[0] != "reminder":
+        return ""
+    reminder_id = judged_reminder_id(parts[1])
+    version = parts[2]
+    occurrence = judged_reminder_occurrence(parts[3])
+    if not reminder_id or not occurrence or len(version) < 2 \
+            or version[0] != "v" or not version[1:].isascii() \
+            or not version[1:].isdigit() \
+            or int(version[1:]) > 1_000_000_000:
+        return ""
+    return (f"reminder:{reminder_id}:v{int(version[1:])}:"
+            f"{occurrence}{suffix}")
+
+
+def judged_reminder_spec(spec: Any) -> Optional[Dict[str, Any]]:
+    """创建/重排 spec 写面判定（h）：空标题/重复不一致/9999 时刻
+    /容器字段绝不落盘，判定归本权威不另立副本。"""
+    title = judged_reminder_title(getattr(spec, "title", None))
+    repeat = _shadow_word(getattr(spec, "repeat_kind", None),
+                          _REPEAT_KINDS)
+    run_at = getattr(spec, "run_at", None)
+    if not title or repeat is None or type(run_at) is not datetime:
+        return None
+    if run_at.tzinfo is not None:
+        run_at = run_at.astimezone(timezone.utc).replace(tzinfo=None)
+    if not 2000 <= run_at.year <= 2100:
+        return None
+    weekday = getattr(spec, "weekday", None)
+    hour = getattr(spec, "hour", None)
+    minute = getattr(spec, "minute", None)
+    if weekday is not None and _judged_clock(weekday, 6) is None:
+        return None
+    if hour is not None and _judged_clock(hour, 23) is None:
+        return None
+    if minute is not None and _judged_clock(minute, 59) is None:
+        return None
+    if (hour is None) != (minute is None):
+        return None
+    if repeat in ("daily", "weekly") and hour is None:
+        return None
+    if repeat == "weekly" and weekday is None:
+        return None
+    if repeat != "weekly" and weekday is not None:
+        return None
+    lead = judged_lead_minutes(getattr(spec, "lead_minutes", None))
+    if lead is None:
+        return None
+    return {
+        "title": title,
+        "source_text": judged_reminder_text(
+            getattr(spec, "source_text", None), 2000),
+        "time_text": judged_reminder_text(
+            getattr(spec, "time_text", None), 200),
+        "repeat_kind": repeat, "weekday": weekday, "hour": hour,
+        "minute": minute, "run_at": run_at.isoformat(),
+        "lead_minutes": lead,
+    }
+
+
+def clean_reminder_delivery(record: Any) -> Optional[Dict[str, Any]]:
+    """存量投递行读面清洗（h）：影子状态读真词，secret 通道/错误
+    /inf 迟到/垃圾时刻绝不骑行读面；只清洗不回写不删。"""
+    if type(record) is not dict:
+        return None
+    import json as _json
+    channels_raw = record.get("channels")
+    if type(channels_raw) is str:
+        try:
+            channels_raw = _json.loads(channels_raw) \
+                if channels_raw else []
+        except ValueError:
+            channels_raw = []
+    delivery_id = record.get("id")
+    return {
+        "id": delivery_id if type(delivery_id) is int
+        and 1 <= delivery_id <= 2 ** 63 - 1 else None,
+        "reminder_id": judged_reminder_id(record.get("reminder_id")),
+        "user_id": judged_reminder_id(record.get("user_id")),
+        "occurrence": judged_reminder_occurrence(
+            record.get("occurrence")),
+        "status": judged_delivery_status(record.get("status")) or "",
+        "channels": judged_reminder_channels(channels_raw) or [],
+        "error": judged_reminder_error(record.get("error")),
+        "lateness_seconds": judged_reminder_lateness(
+            record.get("lateness_seconds")),
+        "created_at": _judged_run_at(record.get("created_at")),
+        "ack_status": judged_ack_status(record.get("ack_status")),
+        "acked_at": _judged_run_at(record.get("acked_at")) or None,
+        "digested_at": _judged_run_at(record.get("digested_at")) or None,
+    }
+
+
 def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     """存量提醒行读面清洗：坏字段读中性值，一行坏不拖垮整表。
 
@@ -306,18 +527,8 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     cleaned["version"] = judged_reminder_version(record.get("version"))
     cleaned["last_fired_at"] = _judged_run_at(
         record.get("last_fired_at"), past=True) or None
-    last_error = judged_reminder_text(record.get("last_error"), 1000)
-    # 拆分 secret（g）：空格/NBSP/隐形插入绕 exact 脱敏，compact 后同判。
-    compact = "".join(
-        ch for ch in last_error
-        if not ch.isspace() and unicodedata.category(ch) != "Zs"
-        and ch != "\u034f" and not _noncharacter(ch)
-        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
-        and not ("\ufe00" <= ch <= "\ufe0f"
-                 or "\U000e0100" <= ch <= "\U000e01ef"))
-    cleaned["last_error"] = (
-        last_error if last_error and not _secret(last_error)
-        and not _secret(compact) else None)
+    cleaned["last_error"] = judged_reminder_error(
+        record.get("last_error"))
     cleaned["created_at"] = _judged_run_at(
         record.get("created_at"), past=True)
     cleaned["updated_at"] = _judged_run_at(

@@ -66,12 +66,18 @@ from src.common.sqlite_store import SqliteCloseMixin
 from src.common.transaction_value import rollback_quietly
 from src.common.cancel_value import cancel_label_or_none as _cancel_label
 from src.common.reminder_value import (
-    clean_reminder_record, judged_ack_status, judged_delivery_id,
-    judged_delivery_ids, judged_lead_minutes, judged_reminder_flag,
-    judged_reminder_id, judged_reminder_limit, judged_reminder_space_id,
-    judged_reminder_space_ids, judged_reminder_text, judged_reminder_title,
-    judged_reminder_version, judged_settings_verdict,
-    judged_snooze_minutes)
+    clean_reminder_delivery, clean_reminder_record, judged_ack_status,
+    judged_delivery_id, judged_delivery_ids, judged_delivery_status,
+    judged_dispatch_status, judged_lead_minutes,
+    judged_reminder_channels, judged_reminder_error,
+    judged_reminder_flag, judged_reminder_id, judged_reminder_key,
+    judged_reminder_lateness, judged_reminder_limit,
+    judged_reminder_occurrence, judged_reminder_owner,
+    judged_reminder_space_id, judged_reminder_space_ids,
+    judged_reminder_spec, judged_reminder_stamp,
+    judged_reminder_status, judged_reminder_text,
+    judged_reminder_title, judged_reminder_version,
+    judged_settings_verdict, judged_snooze_minutes)
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -430,10 +436,29 @@ class ReminderStore(SqliteCloseMixin):
                 "SELECT key, value FROM reminder_settings"
             ).fetchall()
         values = dict(_SETTINGS_DEFAULTS)
-        values.update({str(key): str(value) for key, value in rows})
+        # 存量坏行读面（h）：白名单键 + 判定值，secret 键/值不骑行。
+        for key, value in rows:
+            if key in _SETTINGS_DEFAULTS:
+                judged = judged_reminder_text(value, 64)
+                if judged:
+                    values[key] = judged
         return values
 
     def set_settings(self, values: Dict[str, str], now_iso: str) -> Dict[str, str]:
+        # 写面判定（h）：白名单键/判定值/规范时刻，垃圾整份不写。
+        stamp = judged_reminder_stamp(now_iso)
+        if type(values) is not dict or not stamp:
+            return self.get_settings()
+        judged_values = {}
+        for key, value in values.items():
+            if key not in _SETTINGS_DEFAULTS:
+                return self.get_settings()
+            judged = judged_reminder_text(value, 64)
+            if not judged:
+                return self.get_settings()
+            judged_values[key] = judged
+        now_iso = stamp
+        values = judged_values
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -443,7 +468,7 @@ class ReminderStore(SqliteCloseMixin):
                         " VALUES (?, ?, ?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
                         " updated_at = excluded.updated_at",
-                        (key, str(value), now_iso),
+                        (key, value, now_iso),
                     )
                 self._conn.execute("COMMIT")
             except BaseException:
@@ -458,7 +483,10 @@ class ReminderStore(SqliteCloseMixin):
         # reminder-check: 身份/标题/space 判定，容器绝不 repr 落盘。
         reminder_id = judged_reminder_id(reminder_id)
         user_id = judged_reminder_id(user_id)
-        if not reminder_id or not user_id:
+        judged_spec = judged_reminder_spec(spec)
+        stamp = judged_reminder_stamp(now_iso)
+        if not reminder_id or not user_id or judged_spec is None \
+                or not stamp:
             raise ValueError("提醒身份不合法。")
         with self._lock:
             self._conn.execute(
@@ -469,26 +497,18 @@ class ReminderStore(SqliteCloseMixin):
                 (
                     reminder_id,
                     user_id,
-                    judged_reminder_title(spec.title),
-                    judged_reminder_text(spec.source_text, 2000),
-                    judged_reminder_text(spec.time_text, 200),
-                    spec.repeat_kind if spec.repeat_kind in
-                    ("once", "daily", "weekly") else "once",
-                    spec.weekday if isinstance(spec.weekday, int)
-                    and not isinstance(spec.weekday, bool)
-                    and 0 <= spec.weekday <= 6 else None,
-                    spec.hour if isinstance(spec.hour, int)
-                    and not isinstance(spec.hour, bool)
-                    and 0 <= spec.hour <= 23 else None,
-                    spec.minute if isinstance(spec.minute, int)
-                    and not isinstance(spec.minute, bool)
-                    and 0 <= spec.minute <= 59 else None,
-                    _iso(spec.run_at) if isinstance(spec.run_at, datetime)
-                    else "",
-                    judged_lead_minutes(spec.lead_minutes) or 0,
+                    judged_spec["title"],
+                    judged_spec["source_text"],
+                    judged_spec["time_text"],
+                    judged_spec["repeat_kind"],
+                    judged_spec["weekday"],
+                    judged_spec["hour"],
+                    judged_spec["minute"],
+                    judged_spec["run_at"],
+                    judged_spec["lead_minutes"],
                     judged_reminder_space_id(space_id),
-                    now_iso,
-                    now_iso,
+                    stamp,
+                    stamp,
                 ),
             )
         return self.get(reminder_id, user_id=user_id)  # type: ignore[return-value]
@@ -526,8 +546,8 @@ class ReminderStore(SqliteCloseMixin):
         user_id = judged_reminder_id(user_id)
         if not user_id:
             return []
-        status = (status.strip()[:32]
-                  if isinstance(status, str) and status.strip() else None)
+        # 影子状态读真词（h）：ACTIVE/零宽拼写绝不读空表。
+        status = judged_reminder_status(status) if status else None
         with self._lock:
             if status is None:
                 rows = self._conn.execute(
@@ -565,6 +585,14 @@ class ReminderStore(SqliteCloseMixin):
         version: int,
         now_iso: str,
     ) -> Optional[Dict[str, Any]]:
+        # 写面判定（h）：容器标题绝不崩绑定、secret/9999 绝不落盘。
+        reminder_id = judged_reminder_id(reminder_id)
+        user_id = judged_reminder_id(user_id)
+        judged_spec = judged_reminder_spec(spec)
+        stamp = judged_reminder_stamp(now_iso)
+        if not reminder_id or not user_id or judged_spec is None \
+                or not stamp:
+            return None
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE reminders SET title = ?, source_text = ?, time_text = ?,"
@@ -573,17 +601,17 @@ class ReminderStore(SqliteCloseMixin):
                 " version = ?, status = 'active', last_error = NULL, updated_at = ?"
                 " WHERE id = ? AND user_id = ? AND status = 'active'",
                 (
-                    spec.title,
-                    spec.source_text,
-                    spec.time_text,
-                    spec.repeat_kind,
-                    spec.weekday,
-                    spec.hour,
-                    spec.minute,
-                    _iso(spec.run_at),
-                    judged_lead_minutes(spec.lead_minutes) or 0,
+                    judged_spec["title"],
+                    judged_spec["source_text"],
+                    judged_spec["time_text"],
+                    judged_spec["repeat_kind"],
+                    judged_spec["weekday"],
+                    judged_spec["hour"],
+                    judged_spec["minute"],
+                    judged_spec["run_at"],
+                    judged_spec["lead_minutes"],
                     judged_reminder_version(version),
-                    now_iso,
+                    stamp,
                     reminder_id,
                     user_id,
                 ),
@@ -599,35 +627,55 @@ class ReminderStore(SqliteCloseMixin):
         next_run_at: Optional[str] = None,
         now_iso: str,
     ) -> None:
+        reminder_id = judged_reminder_id(reminder_id)
+        fired = judged_reminder_stamp(fired_at)
+        stamp = judged_reminder_stamp(now_iso)
+        nxt = (judged_reminder_stamp(next_run_at)
+               if next_run_at is not None else None)
+        if not reminder_id or not fired or not stamp \
+                or (next_run_at is not None and not nxt):
+            return
         with self._lock:
-            if next_run_at is None:
+            if nxt is None:
                 self._conn.execute(
                     "UPDATE reminders SET status = 'completed', last_fired_at = ?,"
                     " last_error = NULL, updated_at = ? WHERE id = ?",
-                    (fired_at, now_iso, reminder_id),
+                    (fired, stamp, reminder_id),
                 )
             else:
                 self._conn.execute(
                     "UPDATE reminders SET run_at = ?, last_fired_at = ?,"
                     " last_error = NULL, updated_at = ? WHERE id = ?",
-                    (next_run_at, fired_at, now_iso, reminder_id),
+                    (nxt, fired, stamp, reminder_id),
                 )
 
     def set_run_at(self, reminder_id: str, run_at: str, now_iso: str) -> None:
+        reminder_id = judged_reminder_id(reminder_id)
+        judged_run = judged_reminder_stamp(run_at)
+        stamp = judged_reminder_stamp(now_iso)
+        if not reminder_id or not judged_run or not stamp:
+            return
         with self._lock:
             self._conn.execute(
                 "UPDATE reminders SET run_at = ?, updated_at = ? WHERE id = ?",
-                (run_at, now_iso, reminder_id),
+                (judged_run, stamp, reminder_id),
             )
 
     def set_error(self, reminder_id: str, error: str, now_iso: str) -> None:
+        reminder_id = judged_reminder_id(reminder_id)
+        stamp = judged_reminder_stamp(now_iso)
+        if not reminder_id or not stamp:
+            return
         with self._lock:
             self._conn.execute(
                 "UPDATE reminders SET last_error = ?, updated_at = ? WHERE id = ?",
-                (error[:1000], now_iso, reminder_id),
+                (judged_reminder_error(error), stamp, reminder_id),
             )
 
     def clear_error(self, reminder_id: str) -> None:
+        reminder_id = judged_reminder_id(reminder_id)
+        if not reminder_id:
+            return
         with self._lock:
             self._conn.execute(
                 "UPDATE reminders SET last_error = NULL WHERE id = ?",
@@ -640,6 +688,10 @@ class ReminderStore(SqliteCloseMixin):
         self, reminder_id: str, occurrence: str, statuses: tuple
     ) -> bool:
         """delivery 状态存在判定唯一权威（backend-five24）。"""
+        reminder_id = judged_reminder_id(reminder_id)
+        occurrence = judged_reminder_occurrence(occurrence)
+        if not reminder_id or not occurrence:
+            return False
         placeholders = ",".join("?" * len(statuses))
         with self._lock:
             row = self._conn.execute(
@@ -658,6 +710,35 @@ class ReminderStore(SqliteCloseMixin):
         return self._has_delivery_status(
             reminder_id, occurrence, ("delivered", "missed", "deferred"))
 
+    @staticmethod
+    def _judged_delivery_write(reminder_id, user_id, occurrence,
+                               status, channels, error, now_iso,
+                               lateness_seconds):
+        """投递写面判定（h）：影子状态/secret 通道/inf 迟到/垃圾
+        时刻整份拒绝，绝不写出 has_delivered 够不着的影子行。"""
+        judged_status = judged_delivery_status(status)
+        judged_channels = judged_reminder_channels(channels)
+        stamp = judged_reminder_stamp(now_iso)
+        lateness = judged_reminder_lateness(lateness_seconds)
+        if not judged_reminder_id(reminder_id) \
+                or not judged_reminder_id(user_id) \
+                or not judged_reminder_occurrence(occurrence) \
+                or judged_status is None or judged_status != status \
+                or judged_channels is None or not stamp \
+                or (lateness_seconds is not None and lateness is None):
+            return None
+        return {
+            "reminder_id": judged_reminder_id(reminder_id),
+            "user_id": judged_reminder_id(user_id),
+            "occurrence": judged_reminder_occurrence(occurrence),
+            "status": judged_status,
+            "channels": json.dumps(judged_channels,
+                                   ensure_ascii=False),
+            "error": judged_reminder_error(error),
+            "lateness_seconds": lateness,
+            "created_at": stamp,
+        }
+
     def record_delivery(
         self,
         *,
@@ -671,6 +752,11 @@ class ReminderStore(SqliteCloseMixin):
         lateness_seconds: Optional[float] = None,
     ) -> bool:
         """写入投递记录；已存在同一 occurrence 的成功记录时返回 False。"""
+        judged = self._judged_delivery_write(
+            reminder_id, user_id, occurrence, status, channels,
+            error, now_iso, lateness_seconds)
+        if judged is None:
+            return False
         with self._lock:
             try:
                 self._conn.execute(
@@ -678,16 +764,10 @@ class ReminderStore(SqliteCloseMixin):
                     " (reminder_id, user_id, occurrence, status, channels, error,"
                     "  lateness_seconds, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        reminder_id,
-                        user_id,
-                        occurrence,
-                        status,
-                        json.dumps(channels, ensure_ascii=False, default=str),
-                        error,
-                        lateness_seconds,
-                        now_iso,
-                    ),
+                    (judged["reminder_id"], judged["user_id"],
+                     judged["occurrence"], judged["status"],
+                     judged["channels"], judged["error"],
+                     judged["lateness_seconds"], judged["created_at"]),
                 )
             except sqlite3.IntegrityError:
                 return False
@@ -695,6 +775,10 @@ class ReminderStore(SqliteCloseMixin):
 
     def occurrence_status(self, reminder_id: str, occurrence: str) -> Optional[str]:
         """该 occurrence 最近一次投递记录的状态（没有记录时返回 None）。"""
+        reminder_id = judged_reminder_id(reminder_id)
+        occurrence = judged_reminder_occurrence(occurrence)
+        if not reminder_id or not occurrence:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT status FROM reminder_deliveries"
@@ -702,7 +786,8 @@ class ReminderStore(SqliteCloseMixin):
                 " ORDER BY id DESC LIMIT 1",
                 (reminder_id, occurrence),
             ).fetchone()
-        return str(row[0]) if row else None
+        # 存量影子状态读真词（h），垃圾读 None。
+        return judged_delivery_status(row[0]) if row else None
 
     # -- dispatch markers (at-most-once) ---------------------------------
 
@@ -723,6 +808,18 @@ class ReminderStore(SqliteCloseMixin):
         * ``interrupted``—— 上一个进程死在投递中途，调用方必须按 unknown 封口；
         * ``duplicate``  —— 已经投递/已判不明，不能再响。
         """
+        # 写面判定（h）：垃圾键/身份/时刻绝不落标记，读 duplicate
+        # fail-closed（宁可不响，不假领取）。
+        reminder_id = judged_reminder_id(reminder_id)
+        user_id = judged_reminder_id(user_id)
+        occurrence = judged_reminder_occurrence(occurrence)
+        idempotency_key = judged_reminder_key(idempotency_key)
+        owner = judged_reminder_owner(owner)
+        stamp = judged_reminder_stamp(now_iso)
+        if not reminder_id or not user_id or not occurrence \
+                or not idempotency_key or not owner or not stamp:
+            return {"status": "duplicate", "existing": "unknown"}
+        now_iso = stamp
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -750,7 +847,9 @@ class ReminderStore(SqliteCloseMixin):
                     )
                     self._conn.execute("COMMIT")
                     return {"status": "claimed", "attempts": 1, "retry": False}
-                status, attempts = str(row[0]), int(row[1])
+                status = judged_dispatch_status(row[0]) or "unknown"
+                attempts = row[1] if type(row[1]) is int \
+                    and 0 <= row[1] <= 1_000_000 else 0
                 if status == DISPATCH_FAILED:
                     # 上一轮所有通道都明确失败（没有响），允许再试一次。
                     self._conn.execute(
@@ -797,6 +896,21 @@ class ReminderStore(SqliteCloseMixin):
         投递记录、提醒状态（完成/排下一次）与 dispatch 状态在**同一个事务**里
         写完，避免"已经封口但没记账"再被下一次重启漏掉。
         """
+        reminder_id = judged_reminder_id(reminder_id)
+        user_id = judged_reminder_id(user_id)
+        occurrence = judged_reminder_occurrence(occurrence)
+        idempotency_key = judged_reminder_key(idempotency_key)
+        stamp = judged_reminder_stamp(now_iso)
+        lateness = judged_reminder_lateness(lateness_seconds)
+        nxt = (judged_reminder_stamp(next_run_at)
+               if next_run_at is not None else None)
+        if not reminder_id or not user_id or not occurrence \
+                or not idempotency_key or not stamp \
+                or (lateness_seconds is not None and lateness is None) \
+                or (next_run_at is not None and not nxt) \
+                or type(complete) is not bool:
+            return {"status": "missing"}
+        now_iso, lateness_seconds, next_run_at = stamp, lateness, nxt
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -808,9 +922,11 @@ class ReminderStore(SqliteCloseMixin):
                 if row is None:
                     self._conn.execute("COMMIT")
                     return {"status": "missing"}
-                if str(row[0]) != DISPATCH_INTENT:
+                if judged_dispatch_status(row[0]) != DISPATCH_INTENT:
                     self._conn.execute("COMMIT")
-                    return {"status": "already_handled", "existing": str(row[0])}
+                    return {"status": "already_handled",
+                            "existing": judged_dispatch_status(row[0])
+                            or "unknown"}
                 self._conn.execute(
                     "UPDATE reminder_dispatch SET status = ?, channels = '[]',"
                     " error = ?, updated_at = ? WHERE idempotency_key = ?",
@@ -860,16 +976,26 @@ class ReminderStore(SqliteCloseMixin):
         now_iso: str,
     ) -> bool:
         """把 intent 标记推进到终态（delivered / failed）。只能改 intent 行。"""
+        # 写面判定（h）：影子 delivered 绝不封口，secret 通道不落盘。
+        key = judged_reminder_key(idempotency_key)
+        judged_status = judged_dispatch_status(status)
+        judged_channels = judged_reminder_channels(channels)
+        stamp = judged_reminder_stamp(now_iso)
+        if not key or judged_status not in (DISPATCH_DELIVERED,
+                                            DISPATCH_FAILED) \
+                or judged_status != status \
+                or judged_channels is None or not stamp:
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE reminder_dispatch SET status = ?, channels = ?, error = ?,"
                 " updated_at = ? WHERE idempotency_key = ? AND status = ?",
                 (
-                    status,
-                    json.dumps(channels, ensure_ascii=False, default=str),
-                    error,
-                    now_iso,
-                    idempotency_key,
+                    judged_status,
+                    json.dumps(judged_channels, ensure_ascii=False),
+                    judged_reminder_error(error),
+                    stamp,
+                    key,
                     DISPATCH_INTENT,
                 ),
             )
@@ -894,6 +1020,14 @@ class ReminderStore(SqliteCloseMixin):
         进程死在两者之间会变成"已响但没排下一次"，这种静默流失比重复响更难查，
         所以这里不拆成两次写。
         """
+        judged = self._judged_delivery_write(
+            reminder_id, user_id, occurrence, status, channels,
+            error, now_iso, lateness_seconds)
+        nxt = (judged_reminder_stamp(next_run_at)
+               if next_run_at is not None else None)
+        if judged is None or type(complete) is not bool \
+                or (next_run_at is not None and not nxt):
+            return False
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -903,26 +1037,21 @@ class ReminderStore(SqliteCloseMixin):
                         " (reminder_id, user_id, occurrence, status, channels, error,"
                         "  lateness_seconds, created_at)"
                         " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            reminder_id,
-                            user_id,
-                            occurrence,
-                            status,
-                            json.dumps(channels, ensure_ascii=False, default=str),
-                            error,
-                            lateness_seconds,
-                            now_iso,
-                        ),
+                        (judged["reminder_id"], judged["user_id"],
+                         judged["occurrence"], judged["status"],
+                         judged["channels"], judged["error"],
+                         judged["lateness_seconds"],
+                         judged["created_at"]),
                     )
                 except sqlite3.IntegrityError:
                     rollback_quietly(self._conn)
                     return False
                 self._advance_reminder_locked(
-                    reminder_id=reminder_id,
-                    fired_at=now_iso,
-                    next_run_at=next_run_at,
+                    reminder_id=judged["reminder_id"],
+                    fired_at=judged["created_at"],
+                    next_run_at=nxt,
                     complete=complete,
-                    now_iso=now_iso,
+                    now_iso=judged["created_at"],
                 )
                 self._conn.execute("COMMIT")
             except BaseException:
@@ -940,6 +1069,13 @@ class ReminderStore(SqliteCloseMixin):
         now_iso: str,
     ) -> None:
         """推进提醒状态（调用方必须已持有写事务）。"""
+        reminder_id = judged_reminder_id(reminder_id)
+        fired_at = judged_reminder_stamp(fired_at)
+        now_iso = judged_reminder_stamp(now_iso)
+        next_run_at = (judged_reminder_stamp(next_run_at)
+                       if next_run_at is not None else None)
+        if not reminder_id or not fired_at or not now_iso:
+            return
         if complete:
             self._conn.execute(
                 "UPDATE reminders SET status = 'completed', last_fired_at = ?,"
@@ -967,14 +1103,23 @@ class ReminderStore(SqliteCloseMixin):
         status: Optional[str] = None,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
+        user_id = judged_reminder_id(user_id)
+        if not user_id:
+            return []
         query = "SELECT * FROM reminder_deliveries WHERE user_id = ?"
         params: List[Any] = [user_id]
         if reminder_id:
+            judged_rid = judged_reminder_id(reminder_id)
+            if not judged_rid:
+                return []
             query += " AND reminder_id = ?"
-            params.append(reminder_id)
+            params.append(judged_rid)
         if status:
+            judged_status = judged_delivery_status(status)
+            if judged_status is None:
+                return []
             query += " AND status = ?"
-            params.append(status)
+            params.append(judged_status)
         query += " ORDER BY id DESC LIMIT ?"
         params.append(clamp_limit(limit))
         items = self._query_deliveries(query, params)
@@ -1062,6 +1207,10 @@ class ReminderStore(SqliteCloseMixin):
         """
         if now_iso is None:
             now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        now_iso = judged_reminder_stamp(now_iso)
+        user_id = judged_reminder_id(user_id)
+        if not now_iso or not user_id:
+            return 0
         clause, extra = "", []
         if space_ids is not None:
             allowed = judged_reminder_space_ids(space_ids)
@@ -1085,13 +1234,14 @@ class ReminderStore(SqliteCloseMixin):
         judged_status = judged_ack_status(ack_status)
         judged_id = judged_delivery_id(delivery_id)
         user_id = judged_reminder_id(user_id)
-        if judged_status is None or judged_id is None or not user_id:
+        if judged_status is None or judged_id is None or not user_id \
+                or not judged_reminder_stamp(now_iso):
             return False
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE reminder_deliveries SET ack_status = ?, acked_at = ?"
                 " WHERE id = ? AND user_id = ? AND ack_status IS NULL",
-                (judged_status, judged_reminder_text(now_iso, 64),
+                (judged_status, judged_reminder_stamp(now_iso),
                  judged_id, user_id),
             )
             return int(cursor.rowcount) > 0
@@ -1132,7 +1282,12 @@ class ReminderStore(SqliteCloseMixin):
                 " UNION SELECT user_id FROM reminder_deliveries"
                 " ORDER BY user_id"
             ).fetchall()
-        return [str(row[0]) for row in rows if row[0]]
+        users = []
+        for row in rows:
+            judged = judged_reminder_id(row[0])
+            if judged and judged not in users:
+                users.append(judged)
+        return users
 
     def delivery_status_counts(
         self, user_id: Optional[str] = None
@@ -1144,27 +1299,37 @@ class ReminderStore(SqliteCloseMixin):
         )
         params: List[Any] = []
         if user_id:
+            judged_user = judged_reminder_id(user_id)
+            if not judged_user:
+                return {}
             query += " AND user_id = ?"
-            params.append(user_id)
+            params.append(judged_user)
         query += " GROUP BY reminder_id, status"
         with self._lock:
             rows = self._conn.execute(query, tuple(params)).fetchall()
         summary: Dict[str, Dict[str, int]] = {}
         for reminder_id, status, count in rows:
-            summary.setdefault(str(reminder_id), {})[str(status)] = int(count)
+            judged_id = judged_reminder_id(reminder_id)
+            judged_status = judged_delivery_status(status)
+            if not judged_id or judged_status is None \
+                    or type(count) is not int or count < 0:
+                continue
+            bucket = summary.setdefault(judged_id, {})
+            bucket[judged_status] = bucket.get(judged_status, 0) + count
         return summary
 
     def mark_digested(self, delivery_ids: List[int], now_iso: str) -> None:
         # 裸串绝不逐字拆标记；只认真整数名单。
         judged_ids = judged_delivery_ids(delivery_ids)
-        if not judged_ids:
+        stamp = judged_reminder_stamp(now_iso)
+        if not judged_ids or not stamp:
             return
         placeholders = ",".join("?" for _ in judged_ids)
         with self._lock:
             self._conn.execute(
                 f"UPDATE reminder_deliveries SET digested_at = ?"
                 f" WHERE id IN ({placeholders}) AND digested_at IS NULL",
-                (judged_reminder_text(now_iso, 64), *judged_ids),
+                (stamp, *judged_ids),
             )
 
     def _query_deliveries(
@@ -1177,14 +1342,10 @@ class ReminderStore(SqliteCloseMixin):
             ).description]
         items = []
         for row in rows:
-            item = dict(zip(columns, row))
-            try:
-                item["channels"] = json.loads(item["channels"]) if item["channels"] else []
-            except (json.JSONDecodeError, TypeError):
-                item["channels"] = []
-            items.append(item)
+            cleaned = clean_reminder_delivery(dict(zip(columns, row)))
+            if cleaned is not None:
+                items.append(cleaned)
         return items
-
 
 def _judged_lead_or_raise(value: Any) -> int:
     judged = judged_lead_minutes(value)
@@ -1319,6 +1480,8 @@ class ReminderService:
         else:
             local_dt = local_dt.astimezone(zone)
         now_dt = now if now is not None else self.scheduler.now()
+        if not 2000 <= local_dt.year <= 2100:
+            raise ValueError("提醒时间不合法。")
         if local_dt <= self._to_local(now_dt):
             raise ValueError("提醒时间必须是未来的时间。")
         if repeat == "daily":
