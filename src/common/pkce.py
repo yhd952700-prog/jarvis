@@ -70,20 +70,22 @@ def code_challenge_s256(code_verifier: str) -> str:
             "trailing_newline": False,
             "distinct": 0,
             "period": 0,
+            "predictable": 0,
         }
         if length > 129:
             facts["other"] = length
         else:
             plain = code_verifier
             facts["trailing_newline"] = plain.endswith("\n")
-            # pkce-check-d: strength measurements only (distinct
-            # count, smallest small period); the TS core decides
+            # pkce-check-d/e: strength measurements only (distinct
+            # count, repeated period, predictable run); TS decides
             # weak-verifier rejection, verifier never crosses IPC.
             from src.common.pkce_value import verifier_strength_facts
 
-            distinct, period = verifier_strength_facts(plain)
+            distinct, period, run = verifier_strength_facts(plain)
             facts["distinct"] = distinct
             facts["period"] = period
+            facts["predictable"] = run
             for char in plain:
                 if "A" <= char <= "Z" or "a" <= char <= "z":
                     facts["alpha"] += 1

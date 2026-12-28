@@ -45,13 +45,16 @@ def test_rfc7636_appendix_b_vector():
     "verifier",
     [
         RFC_VERIFIER,
-        # pkce-check-d: weak/predictable verifiers refused;
+        # pkce-check-d/e: weak/predictable verifiers refused
+        # (repeated halves, sequential runs included);
         # equivalence vectors are strong (distinct, aperiodic)
-        RFC_VERIFIER + RFC_VERIFIER,  # 86 字符
-        (RFC_VERIFIER * 3)[:128],  # 128 字符上限
+        RFC_VERIFIER
+        + "Qw9Er8Ty7Ui6Op5As4Df3Gh2Jk1Lz0XcVbNmZx7Yw6V",  # 86
+        (RFC_VERIFIER
+         + "Qw9Er8Ty7Ui6Op5As4Df3Gh2Jk1Lz0XcVbNmZx7Yw6Vu5"
+         "Ts4Rq3Po2Nm1Lk0Ji9Hg8Fe7Dc6Ba5Qw9Er8Ty7Ui6")[:128],
         "AZaz09-._~QwErTyUiOpAsDfGhJkLzXcVbNm1234567890qWe",  # 50
-        "0123456789aBcDeFgHiJkLmNoPqRsTuVwXyZ-._~"
-        "ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210~_.-aB",  # 84 字符
+        "aB3dF6hJ9kM2pQ5sT8vX1zC4eG7jL0nR3uW6yA9dF2hK5mP8sV1xZ4bE7gJ0",
     ],
 )
 def test_valid_verifiers_match_old_formula(verifier):

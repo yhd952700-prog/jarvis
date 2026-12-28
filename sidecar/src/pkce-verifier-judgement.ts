@@ -159,13 +159,16 @@ function pkceVerifier(params: Record<string, unknown>): Verdict {
       "pkce verifier trailing newline without an other-class count",
     );
   }
-  // pkce-check-d: strength facts -- a predictable verifier
-  // ("a"*43, "ab"*22, repeated password) voids PKCE; mint
-  // and exchange (pkce_value.verifier_or_none) judge the
-  // same floor: >=16 distinct chars, no period <=16.
+  // pkce-check-d/e: strength facts -- a predictable verifier
+  // ("a"*43, "ab"*22, long-period repeats, sequential or
+  // mirrored runs) voids PKCE; mint and exchange
+  // (pkce_value.verifier_or_none) judge the same floor:
+  // >=16 distinct chars, no repeated period, no
+  // predictable run >=12.
   const distinct = countFact(params, "distinct");
   const period = countFact(params, "period");
-  if (distinct > length || period > 16) {
+  const predictable = countFact(params, "predictable");
+  if (distinct > length || period > 64 || predictable > length) {
     return fail(
       "bad_facts",
       "pkce verifier strength facts are inconsistent",
@@ -175,7 +178,7 @@ function pkceVerifier(params: Record<string, unknown>): Verdict {
   // mint and exchange judge the same verifier shape.
   const accepted =
     other === 0 && length >= 43 && length <= 128 &&
-    distinct >= 16 && period === 0;
+    distinct >= 16 && period === 0 && predictable < 12;
   return { action: accepted ? "accept" : "reject" };
 }
 

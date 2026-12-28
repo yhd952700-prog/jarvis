@@ -32,6 +32,7 @@ function facts(
     trailing_newline: trailingNewline,
     distinct: Math.min(length, 34),
     period: 0,
+    predictable: 0,
   };
 }
 
@@ -52,6 +53,7 @@ test("43-128 unreserved characters accept", () => {
       trailing_newline: false,
       distinct: 20,
       period: 0,
+      predictable: 0,
     }),
     { action: "accept" },
   );
@@ -115,6 +117,12 @@ test("weak verifier refused (pkce-check-d)", () => {
     { action: "reject" });
   assert.deepEqual(
     call({ ...facts(48), distinct: 16, period: 16 }),
+    { action: "reject" });
+  assert.deepEqual(
+    call({ ...facts(44), distinct: 22, period: 22 }),
+    { action: "reject" });
+  assert.deepEqual(
+    call({ ...facts(43), distinct: 43, predictable: 43 }),
     { action: "reject" });
   assert.throws(
     () => call({ ...facts(43), distinct: 44 }),

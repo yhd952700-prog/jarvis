@@ -36,11 +36,54 @@ def _plain(value: Any, high: int) -> Optional[str]:
 # distinct) sit far above this floor; mint (TS core facts) and
 # exchange/pending (here) judge the same strength.
 MIN_VERIFIER_DISTINCT = 16
-MAX_WEAK_PERIOD = 16
+# pkce-check-e: long-period repeats (period 17-64, identical
+# halves) are as guessable as the small periods pkce-check-d
+# refused; a period only counts when the block repeats at
+# least twice, so a random verifier is never refused for a
+# coincidental tail match.
+MAX_WEAK_PERIOD = 64
+# pkce-check-e: sequential/keyboard runs are guessable however
+# many distinct chars they carry. A random verifier's longest
+# such run is a handful of chars; 12 never occurs by chance.
+MAX_PREDICTABLE_RUN = 12
+
+_RUN_ALPHABETS = (
+    "abcdefghijklmnopqrstuvwxyz",
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "0123456789",
+    "qwertyuiopasdfghjklzxcvbnm",
+    "QWERTYUIOPASDFGHJKLZXCVBNM",
+)
+_RUN_INDEX = [{ch: i for i, ch in enumerate(alpha)}
+              for alpha in _RUN_ALPHABETS]
+
+
+def _predictable_run(text: str) -> int:
+    """Longest sequential/keyboard run, or len(text) if mirrored."""
+    half = len(text) // 2
+    if text == text[::-1] or (
+            len(text) % 2 == 0
+            and text[half:] == text[:half][::-1]):
+        return len(text)
+    best = 1
+    for index in _RUN_INDEX:
+        run = 1
+        step = 0
+        for prev, cur in zip(text, text[1:]):
+            a, b = index.get(prev), index.get(cur)
+            delta = b - a if a is not None and b is not None else 0
+            if delta in (1, -1, 2, -2) and delta == step:
+                run += 1
+            elif delta in (1, -1, 2, -2):
+                run, step = 2, delta
+            else:
+                run, step = 1, 0
+            best = max(best, run)
+    return best
 
 
 def verifier_strength_facts(text: str) -> tuple:
-    """(distinct chars, smallest period <=16 or 0) measurements.
+    """(distinct, smallest repeated period or 0, predictable run).
 
     Typed facts for the TS mint core; the verifier itself never
     crosses IPC. Caller guarantees bounded exact str.
@@ -48,11 +91,19 @@ def verifier_strength_facts(text: str) -> tuple:
     distinct = len(set(text))
     period = 0
     for cand in range(1, MAX_WEAK_PERIOD + 1):
+        if 2 * cand > len(text):
+            break
         if all(text[i] == text[i % cand]
                for i in range(cand, len(text))):
             period = cand
             break
-    return distinct, period
+    return distinct, period, _predictable_run(text)
+
+
+def _strong_enough(text: str) -> bool:
+    distinct, period, run = verifier_strength_facts(text)
+    return distinct >= MIN_VERIFIER_DISTINCT and not period \
+        and run < MAX_PREDICTABLE_RUN
 
 
 def verifier_or_none(value: Any) -> Optional[str]:
@@ -60,8 +111,7 @@ def verifier_or_none(value: Any) -> Optional[str]:
     text = _plain(value, 128)
     if text is None or not _VERIFIER_RE.fullmatch(text):
         return None
-    distinct, period = verifier_strength_facts(text)
-    if distinct < MIN_VERIFIER_DISTINCT or period:
+    if not _strong_enough(text):
         return None
     return text
 
@@ -75,6 +125,11 @@ def challenge_or_none(value: Any) -> Optional[str]:
     """
     text = _plain(value, 43)
     if text is None or not _CHALLENGE_RE.fullmatch(text):
+        return None
+    # pkce-check-e: a predictable challenge shape (A*43,
+    # sequential) is not a real digest; a genuine S256 digest
+    # is random-looking and never trips the strength floor.
+    if not _strong_enough(text):
         return None
     return text
 
