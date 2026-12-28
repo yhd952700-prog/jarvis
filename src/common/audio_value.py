@@ -17,6 +17,12 @@ evil PathLike __fspath__ 造路径、evil 容器/数组钩子造样本、
 存量坏行与篡改 verdict 原样回填。现全 exact 类型、有界、
 secret 形拒绝（委托 session_value 扫描，无第二份），读面
 清洗不回写不删存量坏行。
+
+续批 d 残留：agent:/bot:/space:/human: 等命名空间前缀照作
+歌单/曲目/空间第二身份（审批/预算/成员面早已拒绝），包围
+标记/隐形填充/私用区/未分配码点照骑标题与路径，歌单
+params -0.0 第二零。现委托 approval/principal 权威同判，
+params 归一 +0.0；llama3:8b、café、中文、emoji 标题保留。
 """
 from __future__ import annotations
 
@@ -50,16 +56,35 @@ MAX_PLAYLIST_POSITION = 10_000_000
 
 
 def _bad_text(text: str) -> bool:
-    """Secret-shaped / bidi / surrogate / control never rides."""
+    """Secret-shaped / bidi / surrogate / control never rides.
+
+    Enclosing marks, CGJ/tag suffixes, invisible fillers and
+    private-use / unassigned codepoints were shadow spellings
+    riding titles and paths verbatim (audio-check-d);
+    judgement delegates to the approval/principal authorities,
+    no second table.
+    """
+    from src.common.approval_value import _invisible
+    from src.common.principal_names import _INVISIBLE_FILLERS
     from src.common.session_value import secret_shaped_text
 
-    if secret_shaped_text(text):
+    if secret_shaped_text(text) or _invisible(text, body=True):
         return True
     return any(
-        unicodedata.category(c) in ("Cf", "Cs")
+        unicodedata.category(c) in ("Cf", "Cs", "Co", "Cn")
+        or c in _INVISIBLE_FILLERS
         or (ord(c) < 0x20 and c not in "\n\t")
         or ord(c) == 0x7F
         for c in text)
+
+
+def _namespace_identity(judged: str) -> bool:
+    """agent:/bot:/space:/human: ... is a namespace tag, not a
+    bare playlist/track/space identity (audio-check-d);
+    judgement delegates to the approval authority."""
+    from src.common.approval_value import _reserved_identity
+
+    return _reserved_identity(judged)
 
 
 def _judged_cap(cap: Any, ceiling: int) -> int | None:
@@ -100,7 +125,8 @@ def audio_id_or_raise(value: Any, field: str) -> str:
     from src.common.session_value import session_id_or_none
 
     judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
-    if judged is None or _bad_text(judged):
+    if judged is None or _bad_text(judged) \
+            or _namespace_identity(judged):
         raise ValueError(f"{field} must be text")
     return judged
 
@@ -126,7 +152,8 @@ def audio_id_read_clean(value: Any) -> str | None:
     from src.common.session_value import session_id_or_none
 
     judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
-    if judged is None or _bad_text(judged):
+    if judged is None or _bad_text(judged) \
+            or _namespace_identity(judged):
         return None
     return judged
 
@@ -334,7 +361,8 @@ def playlist_space_or_none(value: Any) -> str | None:
     # Reserved placeholders rode as a real Space (c).
     from src.common.session_value import session_id_or_none
 
-    if session_id_or_none(space, MAX_AUDIO_ID_CHARS) is None:
+    if session_id_or_none(space, MAX_AUDIO_ID_CHARS) is None \
+            or _namespace_identity(space):
         return None
     return space
 
@@ -381,9 +409,15 @@ def playlist_params_or_none(value: Any) -> dict | None:
             for key, sub in item.items():
                 if type(key) is str and _bad_text(key):
                     return None
+                if type(sub) is float:
+                    # -0.0 was a second zero in params (d).
+                    item[key] = sub + 0.0
                 stack.append(sub)
         elif type(item) is list:
-            stack.extend(item)
+            for index, sub in enumerate(item):
+                if type(sub) is float:
+                    item[index] = sub + 0.0
+                stack.append(sub)
     return cleaned
 
 
