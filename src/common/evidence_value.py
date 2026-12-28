@@ -14,11 +14,21 @@ run), stored run/claim/source/conflict rows are whitelist-judged
 from shape (caller/tampered ``valid`` flags never trusted), and
 stored claim/run status + counts must tally with the judged
 facts or downgrade fail-closed.
+
+Claim-check-b 20261227: shadow/invisible/consistency residue --
+fullwidth/ZWSP vocab and field keys read the true value, split
+secrets and noncharacter/filler/punct-only text never ride,
+-0.0/fullwidth-digit values judge consistently, fake/future
+stamps and reserved identities refuse, garbage prefixes do not
+mask real rows (bounded scan), duplicate judged ids dedupe.
+Shadow folding delegates to principal_names, split-secret and
+shadow-field judgement delegate to audit_value; no second table.
 """
 from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -48,44 +58,136 @@ def _has_control(value: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
 
 
+def _unsafe_text(text: str) -> bool:
+    from src.common.principal_names import _INVISIBLE_FILLERS
+
+    prev = ""
+    for ch in text:
+        code = ord(ch)
+        category = unicodedata.category(ch)
+        if 0xD800 <= code <= 0xDFFF or 0xFDD0 <= code <= 0xFDEF \
+                or (code & 0xFFFE) == 0xFFFE \
+                or ch in _INVISIBLE_FILLERS or ch == "\u034f":
+            return True
+        if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+            if not prev or not unicodedata.category(prev).startswith("S"):
+                return True
+        elif category == "Cf" and ch not in "\u200c\u200d":
+            return True
+        elif category == "Cc" and ch not in "\n\t\r":
+            return True
+        prev = ch
+    return False
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+
+
+def _split_secret(text: str) -> bool:
+    from src.common.audit_value import _split_secret as judge
+    from src.common.session_value import secret_shaped_text
+
+    if judge(text):
+        return True
+    # Dot/underscore-split prefix spellings (``s.k.-<token>``,
+    # ``sk_-<token>``) judge the same; benign ``node.js`` /
+    # ``docs/guide: intro`` stay clean under the same scan.
+    tokens = text.split()
+    for i, token in enumerate(tokens):
+        if len(token) > 512 or not any(
+                sep in token for sep in "._|/:"):
+            continue
+        for n in (1, 2, 3, 4):
+            if i + n > len(tokens):
+                break
+            joined = "".join(tokens[i:i + n])
+            variants = (
+                "".join(ch for ch in joined if ch not in "._|/:"),
+                joined.replace("_", "-"),
+                re.sub(r"^(.)-(.)-", r"\1\2-", joined),
+            )
+            if any(secret_shaped_text(v) for v in variants):
+                return True
+    return False
+
+
+def _shadow_fields(row: Any, known) -> Optional[Dict[str, Any]]:
+    from src.common.audit_value import _shadow_fields as judge
+
+    return judge(row, known)
+
+
+def _vocab(value: Any, allowed, default: str) -> str:
+    if type(value) is not str or len(value) > 4096:
+        return default
+    from src.common.principal_names import shadow_fold_text
+
+    folded = "".join(shadow_fold_text(value).split())
+    return folded if folded in allowed else default
+
+
+def _reserved_identity(text: str) -> bool:
+    from src.common.principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(text).split())
+    return squashed.startswith(("role:", "principal:", "human:")) \
+        or squashed in ("global_legacy", "__unassigned__")
+
+
 def text_or_empty(value: Any, max_len: int = MAX_FIELD, *,
                   single_line: bool = False) -> str:
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 8192:
         return ""
-    text = str.strip(value)
+    text = unicodedata.normalize("NFC", value)
+    text = "".join(" " if unicodedata.category(ch) in ("Zs", "Zl", "Zp")
+                   else ch for ch in text)
+    text = str.strip(text)
     if single_line:
         text = re.sub(r"\s+", " ", text)
-    if _has_control(text):
-        text = "".join(ch for ch in text
-                       if ord(ch) >= 32 and ord(ch) != 127)
+    if not text:
+        return ""
+    if _unsafe_text(text) or not _has_substance(text) \
+            or _split_secret(text):
+        return ""
     return text[:max_len]
 
 
 def id_or_empty(value: Any) -> str:
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 4096:
         return ""
-    text = str.strip(value)
-    if not text or len(text) > MAX_ID or not _TOKEN_RE.match(text):
+    text = unicodedata.normalize("NFKC", str.strip(value))
+    if not text or len(text) > MAX_ID or not _TOKEN_RE.match(text) \
+            or _reserved_identity(text) or _split_secret(text):
         return ""
     return text
 
 
 def space_or_empty(value: Any) -> str:
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 4096:
         return ""
-    text = str.strip(value)
-    if not text or len(text) > MAX_SPACE or _has_control(text):
+    text = unicodedata.normalize("NFKC", value)
+    text = re.sub(r"\s+", " ", "".join(
+        " " if unicodedata.category(ch) in ("Zs", "Zl", "Zp") else ch
+        for ch in text)).strip()
+    from src.common.audit_value import _shadow_spelling
+
+    if not text or len(text) > MAX_SPACE or _unsafe_text(text) \
+            or not _has_substance(text) or _reserved_identity(text) \
+            or _shadow_spelling(text) or _split_secret(text):
         return ""
     return text
 
 
-def stamp_or_empty(value: Any, *, fetched: bool = False) -> str:
+def stamp_or_empty(value: Any, *, fetched: bool = False,
+                   modern: bool = False) -> str:
     """ISO date/datetime only; garbage/far-future fetch stamps are
     not evidence of when a source was fetched."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 4096:
         return ""
-    text = str.strip(value)
-    if not text or len(text) > 64 or _has_control(text):
+    text = unicodedata.normalize("NFKC", str.strip(value))
+    if not text or len(text) > 64 or _has_control(text) \
+            or _unsafe_text(text):
         return ""
     candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
     try:
@@ -94,7 +196,9 @@ def stamp_or_empty(value: Any, *, fetched: bool = False) -> str:
         return ""
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    if fetched and parsed > datetime.now(timezone.utc) + timedelta(days=1):
+    if parsed > datetime.now(timezone.utc) + timedelta(days=1):
+        return ""
+    if modern and parsed.year < 1970:
         return ""
     return text
 
@@ -105,9 +209,12 @@ def claim_value_or_none(value: Any) -> Optional[str]:
     if type(value) is int:
         return str(value) if abs(value) <= 2**63 - 1 else None
     if type(value) is float:
-        return repr(value) if math.isfinite(value) else None
+        if not math.isfinite(value) or abs(value) > 1e15:
+            return None
+        return repr(value + 0.0)
     if type(value) is str:
-        text = text_or_empty(value, 200, single_line=True)
+        text = text_or_empty(
+            unicodedata.normalize("NFKC", value), 200, single_line=True)
         return text or None
     return None
 
@@ -117,23 +224,40 @@ def norm_claim_text(value: Any) -> str:
     judged = claim_value_or_none(value)
     if judged is None:
         judged = value if type(value) is str else ""
-    return re.sub(r"\s+", "", judged).strip().lower().replace(",", "")
+    judged = unicodedata.normalize("NFKC", judged)
+    return re.sub(r"\s+", "", judged).strip().casefold().replace(",", "")
 
 
 def dict_rows(value: Any, cap: int) -> List[Dict[str, Any]]:
+    """Exact dict rows, bounded scan past cheap garbage rows."""
     if type(value) not in (list, tuple):
         return []
-    return [dict(row) for row in value[:cap] if type(row) is dict]
+    out = []
+    for row in value[:10000]:
+        if type(row) is dict:
+            out.append(dict(row))
+            if len(out) >= cap:
+                break
+    return out
+
+
+def _scan_rows(value: Any) -> List[Dict[str, Any]]:
+    if type(value) not in (list, tuple):
+        return []
+    return [row for row in value[:10000] if type(row) is dict]
 
 
 def provider_errors_or_empty(value: Any) -> List[str]:
     if type(value) not in (list, tuple):
         return []
-    out = []
-    for item in value[:MAX_ERRORS]:
+    out, seen = [], set()
+    for item in value[:1000]:
         text = text_or_empty(item, 200, single_line=True)
-        if text:
+        if text and text not in seen:
+            seen.add(text)
             out.append(text)
+            if len(out) >= MAX_ERRORS:
+                break
     return out
 
 
@@ -188,8 +312,7 @@ def source_valid(source: Dict[str, Any]) -> bool:
         return False
     if not stamp_or_empty(dict.get(source, "fetched_at"), fetched=True):
         return False
-    kind = text_or_empty(dict.get(source, "kind"), 32,
-                         single_line=True).lower() or "web"
+    kind = _vocab(dict.get(source, "kind"), SOURCE_KINDS, "web")
     if kind == "file":
         return bool(safe_file_path_or_empty(
             dict.get(source, "file_path")))
@@ -201,18 +324,19 @@ def source_valid(source: Dict[str, Any]) -> bool:
 def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     """Whitelist-judge one stored source row; extra keys dropped,
     validity recomputed."""
-    if type(row) is not dict:
+    row = _shadow_fields(row, (
+        "source_id", "title", "url", "publisher", "excerpt",
+        "fetched_at", "published_at", "trust_tier", "stance",
+        "kind", "file_path", "file_version", "sha256",
+        "screenshot_url", "provider", "extract_method"))
+    if row is None:
         return None
-    kind = text_or_empty(dict.get(row, "kind"), 32,
-                         single_line=True).lower()
-    if kind not in SOURCE_KINDS:
-        kind = "web"
-    tier = text_or_empty(dict.get(row, "trust_tier"), 32,
-                         single_line=True).lower()
-    stance = text_or_empty(dict.get(row, "stance"), 32,
-                           single_line=True).lower()
-    sha = text_or_empty(dict.get(row, "sha256"), 128,
-                        single_line=True).lower()
+    kind = _vocab(dict.get(row, "kind"), SOURCE_KINDS, "web")
+    tier = _vocab(dict.get(row, "trust_tier"), TRUST_TIERS, "unknown")
+    stance = _vocab(dict.get(row, "stance"), STANCES, "neutral")
+    sha = unicodedata.normalize(
+        "NFKC", text_or_empty(dict.get(row, "sha256"), 128,
+                              single_line=True)).lower()
     screenshot = text_or_empty(dict.get(row, "screenshot_url"),
                                MAX_URL, single_line=True)
     judged = {
@@ -227,8 +351,8 @@ def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         "fetched_at": stamp_or_empty(dict.get(row, "fetched_at"),
                                      fetched=True),
         "published_at": stamp_or_empty(dict.get(row, "published_at")),
-        "trust_tier": tier if tier in TRUST_TIERS else "unknown",
-        "stance": stance if stance in STANCES else "neutral",
+        "trust_tier": tier,
+        "stance": stance,
         "kind": kind,
         "file_path": safe_file_path_or_empty(
             dict.get(row, "file_path")),
@@ -244,6 +368,26 @@ def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     }
     judged["valid"] = source_valid(judged)
     return judged
+
+
+def _judged_sources(value: Any) -> List[Dict[str, Any]]:
+    out, seen = [], set()
+    for raw in _scan_rows(value):
+        judged = source_row_or_none(raw)
+        if judged is None or not (judged["excerpt"] or judged["url"]
+                                  or judged["file_path"]
+                                  or judged["screenshot_url"]):
+            continue
+        key = (judged["source_id"] or judged["url"]
+               or judged["file_path"] or judged["screenshot_url"],
+               judged["excerpt"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(judged)
+        if len(out) >= MAX_SOURCES:
+            break
+    return out
 
 
 def _claim_status_consistent(claim: Dict[str, Any]) -> str:
@@ -264,36 +408,48 @@ def _conflict_rows(value: Any, claims: List[Dict[str, Any]]
                    ) -> List[Dict[str, Any]]:
     """Whitelist conflict groups referencing judged claims only."""
     by_id = {c["claim_id"]: c for c in claims if c["claim_id"]}
-    out = []
-    for group in dict_rows(value, MAX_CLAIMS):
-        topic = text_or_empty(dict.get(group, "topic"), MAX_TOPIC,
-                              single_line=True)
+    out, seen_topics = [], set()
+    for raw_group in _scan_rows(value):
+        group = _shadow_fields(raw_group, ("topic", "values"))
+        if group is None:
+            continue
+        topic = unicodedata.normalize("NFKC", text_or_empty(
+            dict.get(group, "topic"), MAX_TOPIC, single_line=True))
+        if not topic or topic in seen_topics:
+            continue
         entries = []
-        for entry in dict_rows(dict.get(group, "values"), MAX_CLAIMS):
+        for raw_entry in _scan_rows(dict.get(group, "values")):
+            entry = _shadow_fields(raw_entry, (
+                "value", "claim_ids", "source_ids", "sources"))
+            if entry is None:
+                continue
             claim_ids = [i for i in (
                 id_or_empty(x) for x in
                 (dict.get(entry, "claim_ids")
                  if type(dict.get(entry, "claim_ids")) in (list, tuple)
-                 else [])[:MAX_CLAIMS]) if i in by_id]
+                 else [])[:10000]) if i in by_id]
+            claim_ids = list(dict.fromkeys(claim_ids))[:MAX_CLAIMS]
             if not claim_ids:
                 continue
-            sources = [s for s in (source_row_or_none(x) for x in
-                                   dict_rows(dict.get(entry, "sources"),
-                                             MAX_SOURCES)) if s]
+            sources = _judged_sources(dict.get(entry, "sources"))
             source_ids = [i for i in (
                 id_or_empty(x) for x in
                 (dict.get(entry, "source_ids")
                  if type(dict.get(entry, "source_ids")) in (list, tuple)
-                 else [])[:MAX_SOURCES]) if i]
+                 else [])[:10000]) if i]
+            source_ids = list(dict.fromkeys(source_ids))[:MAX_SOURCES]
             entries.append({
                 "value": claim_value_or_none(dict.get(entry, "value")),
                 "claim_ids": claim_ids,
                 "source_ids": source_ids,
                 "sources": sources,
             })
-        if topic and len(entries) >= 2:
+        if len(entries) >= 2:
+            seen_topics.add(topic)
             out.append({"topic": topic, "status": "conflict",
                         "values": entries})
+            if len(out) >= MAX_CLAIMS:
+                break
     return out
 
 
@@ -301,32 +457,47 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one stored run row for reading; bad rows are skipped,
     never rewritten, and never crash list/latest/status. Extra
     keys never ride; status/counts tally with judged facts."""
-    if type(row) is not dict:
+    row = _shadow_fields(row, (
+        "run_id", "space_id", "task_id", "session_id", "question",
+        "status", "not_found_reason", "claims", "conflicts",
+        "provider_errors", "created_at", "checked_at"))
+    if row is None:
         return None
     run_id = id_or_empty(dict.get(row, "run_id"))
     space = space_or_empty(dict.get(row, "space_id"))
     if not run_id or not space:
         return None
-    claims = []
-    for claim in dict_rows(dict.get(row, "claims"), MAX_CLAIMS):
-        sources = [s for s in (source_row_or_none(x) for x in
-                               dict_rows(dict.get(claim, "sources"),
-                                         MAX_SOURCES)) if s]
-        status = dict.get(claim, "status")
+    claims, seen_claims = [], set()
+    for raw_claim in _scan_rows(dict.get(row, "claims")):
+        claim = _shadow_fields(raw_claim, (
+            "claim_id", "text", "topic", "value", "status",
+            "guard_note", "sources"))
+        if claim is None:
+            continue
+        sources = _judged_sources(dict.get(claim, "sources"))
         judged = {
             "claim_id": id_or_empty(dict.get(claim, "claim_id")),
             "text": text_or_empty(dict.get(claim, "text"), MAX_TEXT),
-            "topic": text_or_empty(dict.get(claim, "topic"), MAX_TOPIC,
-                                   single_line=True),
+            "topic": unicodedata.normalize("NFKC", text_or_empty(
+                dict.get(claim, "topic"), MAX_TOPIC, single_line=True)),
             "value": claim_value_or_none(dict.get(claim, "value")),
-            "status": status if status in CLAIM_STATUSES
-            else "unverified",
+            "status": _vocab(dict.get(claim, "status"),
+                             CLAIM_STATUSES, "unverified"),
             "guard_note": text_or_empty(dict.get(claim, "guard_note"),
                                         500),
             "sources": sources,
         }
+        if not (judged["claim_id"] or judged["text"]
+                or judged["topic"] or judged["value"] or sources):
+            continue
+        if judged["claim_id"]:
+            if judged["claim_id"] in seen_claims:
+                continue
+            seen_claims.add(judged["claim_id"])
         judged["status"] = _claim_status_consistent(judged)
         claims.append(judged)
+        if len(claims) >= MAX_CLAIMS:
+            break
     conflicts = _conflict_rows(dict.get(row, "conflicts"), claims)
     grouped = {cid for g in conflicts for e in g["values"]
                for cid in e["claim_ids"]}
@@ -336,7 +507,9 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
             claim["status"] = "unverified"
     counts = {s: sum(1 for c in claims if c["status"] == s)
               for s in CLAIM_STATUSES}
-    if dict.get(row, "status") not in CLAIM_STATUSES:
+    stored_status = _vocab(dict.get(row, "status"),
+                           CLAIM_STATUSES, "")
+    if not stored_status:
         # Garbage stored status reads unverified, never a
         # fabricated tally status.
         status = "unverified"
@@ -348,6 +521,10 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         status = "not_found"
     else:
         status = "unverified"
+    created = stamp_or_empty(dict.get(row, "created_at"), modern=True)
+    checked = stamp_or_empty(dict.get(row, "checked_at"), modern=True)
+    if created and checked and checked < created:
+        checked = ""
     return {
         "run_id": run_id,
         "space_id": space,
@@ -363,8 +540,8 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         "counts": counts,
         "provider_errors": provider_errors_or_empty(
             dict.get(row, "provider_errors")),
-        "created_at": stamp_or_empty(dict.get(row, "created_at")),
-        "checked_at": stamp_or_empty(dict.get(row, "checked_at")),
+        "created_at": created,
+        "checked_at": checked,
     }
 
 
@@ -430,10 +607,23 @@ def evidence_error_parts(error: Any) -> Dict[str, Any]:
 
 
 def _exact_text(value: Any, limit: int) -> Optional[str]:
-    if type(value) is not str or len(value) > limit \
-            or _has_control(value):
+    if type(value) is not str or len(value) > 8192:
         return None
-    return value
+    text = unicodedata.normalize("NFKC", value)
+    text = re.sub(r"\s+", " ", "".join(
+        " " if unicodedata.category(ch) in ("Zs", "Zl", "Zp") else ch
+        for ch in text)).strip()
+    if len(text) > limit or _unsafe_text(text) \
+            or (text and not _has_substance(text)) \
+            or _split_secret(text):
+        return None
+    return text
+
+
+def _exact_keys(value: Any, known) -> bool:
+    return type(value) is dict and all(
+        type(key) is str for key in dict.keys(value)) \
+        and set(dict.keys(value)) == set(known)
 
 
 def evidence_facts_or_none(sources: Any, claims: Any):
@@ -443,7 +633,7 @@ def evidence_facts_or_none(sources: Any, claims: Any):
         return None
     judged_sources = []
     for source in sources:
-        if type(source) is not dict:
+        if not _exact_keys(source, ("host", "provider")):
             return None
         host = _exact_text(dict.get(source, "host"), 512)
         provider = _exact_text(dict.get(source, "provider"), 128)
@@ -452,7 +642,7 @@ def evidence_facts_or_none(sources: Any, claims: Any):
         judged_sources.append({"host": host, "provider": provider})
     judged_claims = []
     for claim in claims:
-        if type(claim) is not dict:
+        if not _exact_keys(claim, ("topic", "value", "sources")):
             return None
         topic = _exact_text(dict.get(claim, "topic"), MAX_TOPIC)
         value = _exact_text(dict.get(claim, "value"), 1000)
@@ -462,12 +652,13 @@ def evidence_facts_or_none(sources: Any, claims: Any):
             return None
         judged_rows = []
         for row in rows:
-            if type(row) is not dict:
+            if not _exact_keys(row, (
+                    "valid", "stance", "excerpt_contains_value")):
                 return None
             valid = dict.get(row, "valid")
-            stance = _exact_text(dict.get(row, "stance"), 32)
+            stance = _vocab(dict.get(row, "stance"), STANCES, "")
             contains = dict.get(row, "excerpt_contains_value")
-            if type(valid) is not bool or stance is None \
+            if type(valid) is not bool or not stance \
                     or type(contains) is not bool:
                 return None
             judged_rows.append({
@@ -486,28 +677,30 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
                              claims: Any, topics: Any,
                              values: Any) -> Optional[Dict[str, Any]]:
     """Exact TS verdict shape consistent with staged facts."""
-    if type(verdict) is not dict or set(dict.keys(verdict)) != {
+    if not _exact_keys(verdict, (
             "tiers", "claims", "conflicts", "counts",
-            "run_status", "run_reason"}:
+            "run_status", "run_reason")):
         return None
     tiers = dict.get(verdict, "tiers")
     if type(tiers) is not list or len(tiers) != len(sources) \
-            or any(tier not in TIERS for tier in tiers):
+            or any(type(tier) is not str or tier not in TIERS
+                   for tier in tiers):
         return None
     rows = dict.get(verdict, "claims")
     if type(rows) is not list or len(rows) != len(claims):
         return None
     statuses = []
     for claim, row in zip(claims, rows):
-        if type(row) is not dict or set(dict.keys(row)) != {
-                "status", "guard_kind", "valid_source_indices"}:
+        if not _exact_keys(row, (
+                "status", "guard_kind", "valid_source_indices")):
             return None
         status = dict.get(row, "status")
         guard = dict.get(row, "guard_kind")
         indices = dict.get(row, "valid_source_indices")
         valid = [i for i, s in enumerate(claim["sources"])
                  if s["valid"] is True and s["stance"] != "contradicts"]
-        if status not in CLAIM_STATUSES or guard not in GUARD_KINDS \
+        if type(status) is not str or status not in CLAIM_STATUSES \
+                or type(guard) is not str or guard not in GUARD_KINDS \
                 or type(indices) is not list or indices != valid:
             return None
         if not valid:
@@ -530,8 +723,7 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
     conflicted = []
     seen_topics = set()
     for group in groups:
-        if type(group) is not dict or set(dict.keys(group)) != {
-                "topic_code", "values"}:
+        if not _exact_keys(group, ("topic_code", "values")):
             return None
         topic_code = dict.get(group, "topic_code")
         entries = dict.get(group, "values")
@@ -543,8 +735,7 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
         seen_topics.add(topic_code)
         seen_values = set()
         for entry in entries:
-            if type(entry) is not dict or set(dict.keys(entry)) != {
-                    "value_code", "claim_indices"}:
+            if not _exact_keys(entry, ("value_code", "claim_indices")):
                 return None
             value_code = dict.get(entry, "value_code")
             indices = dict.get(entry, "claim_indices")
@@ -570,8 +761,7 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
             or len(conflicted) != len(set(conflicted)):
         return None
     counts = dict.get(verdict, "counts")
-    if type(counts) is not dict \
-            or set(dict.keys(counts)) != set(CLAIM_STATUSES) \
+    if not _exact_keys(counts, CLAIM_STATUSES) \
             or any(dict.get(counts, s) != statuses.count(s)
                    for s in CLAIM_STATUSES):
         return None
