@@ -32,7 +32,9 @@ def test_detail_scan_bounded_not_materialized():
     big["prompt"] = "late"
     result = detail_or_empty(big)
     assert len(result) <= 1000
-    assert "prompt" not in result
+    # mascot-check-d: unknown prefix rows no longer mask the
+    # known prompt behind them (total bound unchanged).
+    assert result["prompt"] == "late"
 
 
 def test_persist_path_windows_alias_rejected():

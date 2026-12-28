@@ -134,7 +134,37 @@ def _has_control(text: str) -> bool:
 
 def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # Separator-split secret (``sk-|<token>``, ``sk-/<token>``)
+    # compacts back to the plain secret; adjacent-token windows
+    # keep the boundary.  Prescreened to secret fragments so
+    # benign detail text stays linear (mascot-check-d).
+    lowered = text.lower()
+    if not any(fragment in lowered for fragment in (
+            "sk-", "ghp_", "gho_", "github_pat_", "akia", "aiza",
+            "eyj", "xox", "bearer", "password", "passwd", "secret",
+            "credential", "private", "api_key", "api-key",
+            "apikey")):
+        return False
+
+    def compact_of(part: str) -> str:
+        return "".join(
+            ch for ch in part
+            if not ch.isspace() and ch not in "/|:;,"
+            and not _is_invisible(ch)
+            and unicodedata.category(ch) != "Mn")
+
+    tokens = text.split()
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            compact = compact_of(joined)
+            if compact != joined and secret_shaped_text(compact):
+                return True
+    compact = compact_of(text)
+    return compact != text and secret_shaped_text(compact)
 
 
 def _judged_cap(cap: Any) -> int | None:
@@ -316,7 +346,19 @@ def _plain_mapping(value: Any) -> bool:
 
 def _secret_key(key: str, value: Any) -> bool:
     from src.common.log_value import _secret_key as judge
-    return judge(key, value)
+    if judge(key, value):
+        return True
+    # Shadow secret key names (``pass word``, ``api key``) carried
+    # plaintext past the segment judge (mascot-check-d);
+    # typed-fact keys (tokens_in, author) keep.
+    from src.common.principal_names import shadow_fold_text
+    squashed = "".join(
+        ch for ch in shadow_fold_text(key) if ch.isalnum())
+    return squashed in (
+        "password", "passphrase", "passcode", "apikey",
+        "clientsecret", "accesstoken", "refreshtoken",
+        "privatekey", "secretkey", "sessionid", "cookie") \
+        or squashed.endswith(("password", "passphrase", "apikey"))
 
 
 def _payload_mapping_or_none(value: Any, depth: int,
@@ -369,11 +411,13 @@ def detail_or_empty(value: Any) -> dict:
     from itertools import islice
     # islice: list(...) materialized a 500k-key stored detail
     # whole before the 1000 cap ever applied (d).  Scan past
-    # skipped garbage rows (e): 1000 bad keys hid the real
-    # prompt behind them; output stays capped at 1000.
-    for key, item in islice(value.items(), 10000):
-        if len(result) >= 1000:
-            break
+    # skipped garbage rows (e) and valid unknown prefix rows
+    # (mascot-check-d): 1000 unknown keys hid the known prompt
+    # behind them.  Unknown entries cap at 991 (reserving room
+    # for the 9 known keys, total stays <=1000); known display
+    # keys always judge.
+    unknown = 0
+    for key, item in islice(value.items(), 100000):
         judged_key = mascot_id_or_none(key, cap=100)
         if (judged_key is None or judged_key in seen_keys
                 or _secret_key(judged_key, item)):
@@ -391,6 +435,9 @@ def detail_or_empty(value: Any) -> dict:
             if judged_seq is not None:
                 result[judged_key] = judged_seq
         else:
+            if unknown >= 991:
+                continue
+            unknown += 1
             judged = _json_value_or_none(item, 0, budget)
             if judged is not None or item is None:
                 result[judged_key] = judged
@@ -561,6 +608,8 @@ def presentation_verdict_or_none(
             or reduced != "mascot-static"
             or _has_control(static) or not _has_substance(static)
             or any(ch in _FILLERS for ch in static)
+            or _homoglyph_shadow(static)
+            or unicodedata.normalize("NFKC", static) != static
             or static != _canonical(static)
             or _secret_shaped(static)):
         return None
@@ -594,9 +643,16 @@ def presentation_verdict_or_none(
                     "mascot-anim-")
                 or cleaned["reduced_motion_class"] != "mascot-static"
                 or cleaned["label_zh"] != cleaned["label_zh"].strip()
+                or _homoglyph_shadow(cleaned["label_zh"])
+                or unicodedata.normalize(
+                    "NFKC", cleaned["label_zh"]) != cleaned["label_zh"]
                 or cleaned["label_zh"] != _canonical(cleaned["label_zh"])
                 or cleaned["static_badge"]
                 != cleaned["static_badge"].strip()
+                or _homoglyph_shadow(cleaned["static_badge"])
+                or unicodedata.normalize(
+                    "NFKC", cleaned["static_badge"])
+                != cleaned["static_badge"]
                 or cleaned["static_badge"]
                 != _canonical(cleaned["static_badge"])):
             return None
