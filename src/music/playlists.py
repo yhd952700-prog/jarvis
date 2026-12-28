@@ -42,7 +42,7 @@ from src.common.audio_value import (
 )
 
 
-@dataclass
+@dataclass(frozen=True)
 class Playlist:
     id: str
     space_id: str
@@ -52,14 +52,21 @@ class Playlist:
     def __post_init__(self) -> None:
         # Direct-construction garbage judged (audio-check-b);
         # stock rows are cleaned before construction instead.
-        self.id = audio_id_or_raise(self.id, "id")
-        self.space_id = audio_id_or_raise(self.space_id, "space_id")
-        self.name = audio_text_or_raise(self.name, "name")
-        self.created_at = audio_text_or_raise(
-            self.created_at, "created_at", MAX_AUDIO_ID_CHARS)
+        # Frozen (track-check): a judged row mutated afterwards
+        # rode secret text into presentation unchecked.
+        object.__setattr__(self, "id", audio_id_or_raise(self.id, "id"))
+        object.__setattr__(
+            self, "space_id", audio_id_or_raise(self.space_id, "space_id"))
+        object.__setattr__(
+            self, "name",
+            audio_text_or_raise(self.name, "name").strip())
+        object.__setattr__(
+            self, "created_at", audio_text_or_raise(
+                self.created_at, "created_at",
+                MAX_AUDIO_ID_CHARS).strip())
 
 
-@dataclass
+@dataclass(frozen=True)
 class Track:
     id: str
     playlist_id: str
@@ -72,19 +79,27 @@ class Track:
     license_note: str = ""
 
     def __post_init__(self) -> None:
-        self.id = audio_id_or_raise(self.id, "id")
-        self.playlist_id = audio_id_or_raise(
-            self.playlist_id, "playlist_id")
-        self.space_id = audio_id_or_raise(self.space_id, "space_id")
-        self.title = audio_text_or_raise(self.title, "title")
-        self.artist = audio_text_or_raise(self.artist, "artist")
-        self.album = audio_text_or_raise(self.album, "album")
-        self.duration_seconds = audio_duration_or_none(
-            self.duration_seconds)
-        self.source_path = audio_text_or_raise(
-            self.source_path, "source_path", MAX_AUDIO_PATH_CHARS)
-        self.license_note = audio_text_or_raise(
-            self.license_note, "license_note")
+        # Frozen + canonical text (track-check): title/name
+        # were stripped by callers while artist/album/path/
+        # license kept padding, and a mutated judged track
+        # rode secret text into presentation unchecked.
+        object.__setattr__(self, "id", audio_id_or_raise(self.id, "id"))
+        object.__setattr__(self, "playlist_id", audio_id_or_raise(
+            self.playlist_id, "playlist_id"))
+        object.__setattr__(
+            self, "space_id", audio_id_or_raise(self.space_id, "space_id"))
+        for field_name, cap in (
+                ("title", None), ("artist", None), ("album", None),
+                ("source_path", MAX_AUDIO_PATH_CHARS),
+                ("license_note", None)):
+            value = getattr(self, field_name)
+            judged = (audio_text_or_raise(value, field_name)
+                      if cap is None else audio_text_or_raise(
+                          value, field_name, cap))
+            object.__setattr__(self, field_name, judged.strip())
+        object.__setattr__(
+            self, "duration_seconds",
+            audio_duration_or_none(self.duration_seconds))
 
 
 def _playlist_from_row(row) -> Optional[Playlist]:
@@ -225,6 +240,16 @@ class PlaylistStore:
                         and kind != "table"):
                     raise ValueError(
                         "playlist store schema refused")
+                # track-check: a tampered UNIQUE index made
+                # add_track leak raw sqlite IntegrityError;
+                # only our two indexes + PK autoindexes stand.
+                if kind == "index" and name not in (
+                        "idx_music_playlists_space",
+                        "idx_music_tracks_playlist") and not (
+                            name or "").startswith(
+                                "sqlite_autoindex_"):
+                    raise ValueError(
+                        "playlist store schema refused")
             expected = {
                 "music_playlists": {
                     "id", "space_id", "name", "created_at"},
@@ -236,7 +261,9 @@ class PlaylistStore:
             for table, columns in expected.items():
                 actual = {row[1] for row in conn.execute(
                     f"PRAGMA table_info({table})")}
-                if not columns <= actual:
+                # track-check: an extra column made the
+                # positional INSERT leak raw sqlite errors.
+                if columns != actual:
                     raise ValueError(
                         "playlist store schema refused")
 
@@ -262,38 +289,70 @@ class PlaylistStore:
             id=uuid.uuid4().hex, space_id=space_id, name=name.strip(),
             created_at=datetime.now(timezone.utc).isoformat(),
         )
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO music_playlists VALUES (?, ?, ?, ?)",
-                (playlist.id, playlist.space_id, playlist.name,
-                 playlist.created_at),
-            )
+        try:
+            with self._connect() as conn:
+                # track-check: creation past the list cap
+                # succeeded yet stayed invisible (unbounded
+                # growth, fake success); refuse at the cap
+                # under the write lock.
+                conn.execute("BEGIN IMMEDIATE")
+                count = conn.execute(
+                    "SELECT count(*) FROM music_playlists "
+                    "WHERE space_id = ?", (space_id,)).fetchone()[0]
+                if type(count) is not int or \
+                        count >= MAX_PLAYLISTS_PER_SPACE:
+                    raise ValueError("playlist limit refused")
+                conn.execute(
+                    "INSERT INTO music_playlists VALUES (?, ?, ?, ?)",
+                    (playlist.id, playlist.space_id, playlist.name,
+                     playlist.created_at),
+                )
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
         return playlist
 
     def list_playlists(self, space_id: str) -> List[Playlist]:
         space_id = _require_space(space_id)
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM music_playlists WHERE space_id = ? "
-                "ORDER BY created_at, id LIMIT ?",
-                (space_id, MAX_PLAYLISTS_PER_SPACE),
-            ).fetchall()
-        return [playlist for row in rows
-                if (playlist := _playlist_from_row(row)) is not None]
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM music_playlists WHERE space_id = ? "
+                    "ORDER BY created_at, id LIMIT ?",
+                    (space_id, MAX_PLAYLISTS_PER_SPACE),
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
+        out, seen = [], set()
+        for row in rows:
+            playlist = _playlist_from_row(row)
+            if playlist is not None and playlist.id not in seen:
+                seen.add(playlist.id)
+                out.append(playlist)
+        return out
 
     def get_playlist(self, space_id: str, playlist_id: str) -> Optional[Playlist]:
         space_id = _require_space(space_id)
         playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM music_playlists WHERE id = ? AND space_id = ?",
-                (playlist_id, space_id),
-            ).fetchone()
+        try:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT * FROM music_playlists "
+                    "WHERE id = ? AND space_id = ?",
+                    (playlist_id, space_id),
+                ).fetchone()
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
         return _playlist_from_row(row) if row else None
 
     def delete_playlist(self, space_id: str, playlist_id: str) -> bool:
         space_id = _require_space(space_id)
         playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
+        try:
+            return self._delete_playlist(space_id, playlist_id)
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
+
+    def _delete_playlist(self, space_id, playlist_id):
         with self._connect() as conn:
             cur = conn.execute(
                 "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -337,21 +396,27 @@ class PlaylistStore:
         exists = False
         max_position = None
         if cleaned:
-            with self._connect() as conn:
-                exists = conn.execute(
-                    "SELECT 1 FROM music_playlists "
-                    "WHERE id = ? AND space_id = ?",
-                    (playlist_id, cleaned),
-                ).fetchone() is not None
-                if exists:
-                    # playlist-check: unscoped MAX let another
-                    # Space's tampered track inflate/block this
-                    # Space's position.
-                    max_position = conn.execute(
-                        "SELECT MAX(position) FROM music_tracks "
-                        "WHERE playlist_id = ? AND space_id = ?",
+            try:
+                with self._connect() as conn:
+                    exists = conn.execute(
+                        "SELECT 1 FROM music_playlists "
+                        "WHERE id = ? AND space_id = ?",
                         (playlist_id, cleaned),
-                    ).fetchone()[0]
+                    ).fetchone() is not None
+                    if exists:
+                        # playlist-check: unscoped MAX let another
+                        # Space's tampered track inflate/block this
+                        # Space's position.
+                        max_position = conn.execute(
+                            "SELECT MAX(position) FROM music_tracks "
+                            "WHERE playlist_id = ? AND space_id = ? "
+                            "AND typeof(position) = 'integer' "
+                            "AND position BETWEEN 0 AND ? ",
+                            (playlist_id, cleaned,
+                             MAX_PLAYLIST_POSITION),
+                        ).fetchone()[0]
+            except sqlite3.Error as exc:
+                raise ValueError("playlist store refused") from exc
         if max_position is not None and (
                 type(max_position) is not int
                 or not 0 <= max_position <= MAX_PLAYLIST_POSITION):
@@ -381,41 +446,72 @@ class PlaylistStore:
         expected = 0 if max_position is None else max_position + 1
         if position != expected:
             raise ValueError("playlist position refused")
-        with self._connect() as conn:
-            # playlist-check: exists/max were probed in an
-            # earlier connection; a concurrent delete/add
-            # orphaned the track or duplicated the position.
-            # Recheck under BEGIN IMMEDIATE, refuse on drift.
-            conn.execute("BEGIN IMMEDIATE")
-            still = conn.execute(
-                "SELECT 1 FROM music_playlists "
-                "WHERE id = ? AND space_id = ?",
-                (playlist_id, space_id)).fetchone()
-            current_max = conn.execute(
-                "SELECT MAX(position) FROM music_tracks "
-                "WHERE playlist_id = ? AND space_id = ?",
-                (playlist_id, space_id)).fetchone()[0]
-            if still is None or current_max != max_position:
-                raise ValueError("playlist position refused")
-            conn.execute(
-                "INSERT INTO music_tracks VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (track.id, track.playlist_id, track.space_id, track.title,
-                 track.artist, track.album, track.duration_seconds,
-                 track.source_path, track.license_note, position),
-            )
+        try:
+            with self._connect() as conn:
+                # playlist-check: exists/max were probed in an
+                # earlier connection; a concurrent delete/add
+                # orphaned the track or duplicated the position.
+                # Recheck under BEGIN IMMEDIATE, refuse on drift.
+                conn.execute("BEGIN IMMEDIATE")
+                still = conn.execute(
+                    "SELECT 1 FROM music_playlists "
+                    "WHERE id = ? AND space_id = ?",
+                    (playlist_id, space_id)).fetchone()
+                current_max = conn.execute(
+                    "SELECT MAX(position) FROM music_tracks "
+                    "WHERE playlist_id = ? AND space_id = ? "
+                    "AND typeof(position) = 'integer' "
+                    "AND position BETWEEN 0 AND ?",
+                    (playlist_id, space_id,
+                     MAX_PLAYLIST_POSITION)).fetchone()[0]
+                if still is None or current_max != max_position:
+                    raise ValueError("playlist position refused")
+                # track-check: adding past the list cap
+                # succeeded yet stayed invisible; refuse.
+                count = conn.execute(
+                    "SELECT count(*) FROM music_tracks "
+                    "WHERE playlist_id = ? AND space_id = ?",
+                    (playlist_id, space_id)).fetchone()[0]
+                if type(count) is not int or \
+                        count >= MAX_TRACKS_PER_PLAYLIST:
+                    raise ValueError("playlist track limit refused")
+                conn.execute(
+                    "INSERT INTO music_tracks VALUES "
+                    "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (track.id, track.playlist_id, track.space_id, track.title,
+                     track.artist, track.album, track.duration_seconds,
+                     track.source_path, track.license_note, position),
+                )
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
         return track
 
     def list_tracks(self, space_id: str, playlist_id: str) -> List[Track]:
         space_id = _require_space(space_id)
         playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id, playlist_id, space_id, title, artist, album, "
-                "duration_seconds, source_path, license_note "
-                "FROM music_tracks WHERE playlist_id = ? AND space_id = ? "
-                "ORDER BY position, id LIMIT ?",
-                (playlist_id, space_id, MAX_TRACKS_PER_PLAYLIST),
-            ).fetchall()
-        return [track for row in rows
-                if (track := _track_from_row(row)) is not None]
+        try:
+            with self._connect() as conn:
+                # track-check: tampered negative/text/float
+                # positions reordered presentation and ate
+                # the list cap; only judged positions list
+                # (stock rows kept, never deleted).
+                rows = conn.execute(
+                    "SELECT id, playlist_id, space_id, title, artist, "
+                    "album, duration_seconds, source_path, license_note "
+                    "FROM music_tracks WHERE playlist_id = ? "
+                    "AND space_id = ? "
+                    "AND typeof(position) = 'integer' "
+                    "AND position BETWEEN 0 AND ? "
+                    "ORDER BY position, id LIMIT ?",
+                    (playlist_id, space_id, MAX_PLAYLIST_POSITION,
+                     MAX_TRACKS_PER_PLAYLIST),
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError("playlist store refused") from exc
+        out, seen = [], set()
+        for row in rows:
+            track = _track_from_row(row)
+            if track is not None and track.id not in seen:
+                seen.add(track.id)
+                out.append(track)
+        return out

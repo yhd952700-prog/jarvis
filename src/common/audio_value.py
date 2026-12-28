@@ -120,7 +120,9 @@ def audio_id_read_clean(value: Any) -> str | None:
             or len(value) > MAX_AUDIO_ID_CHARS \
             or _bad_text(value):
         return None
-    return value
+    # track-check: padded stock identity presented unstripped
+    # beside its plain twin as a duplicate id; canonicalise.
+    return value.strip()
 
 
 def audio_duration_or_none(
