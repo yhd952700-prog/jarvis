@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..common.owner_value import owner_principal_or_none
 from ..common.pagination import clamp_limit
 from ..common.record_value import (
     record_id_or_none, record_kind_or_none, record_payload_or_none,
@@ -28,7 +27,8 @@ from ..common.principal_names import (
     principal_or_none, principals_or_empty)
 from ..common.space_value import (
     area_or_none, auth_space_row_out, binding_row_out, bot_id_or_none,
-    company_name_key, company_row_out, department_or_none,
+    company_name_key, company_owner_or_none, company_row_out,
+    department_or_none,
     file_map_row_out, legacy_map_row_out, manifest_or_none,
     office_layout_out, office_row_out, ownership_meta_view,
     rel_path_or_none, shadow_key_or_none, space_id_or_none,
@@ -629,7 +629,7 @@ class CompanySpaceStore:
         # 创建者即 owner membership：空/保留 role:/非字符串 owner
         # 此前建出无主公司或 role:owner 命名空间碰撞成员
         # （add_member 明拒、建公司面漏判，owner-check 2026-12-26）。
-        owner = owner_principal_or_none(owner)
+        owner = company_owner_or_none(owner)
         if not name:
             # Homoglyph shadow of an existing same-owner company
             # is a duplicate (409), not a missing name: the stored

@@ -48,6 +48,10 @@ rows blocked company deletion while listing no bots, garbage
 ensure actors audited as "system", container templates crashed
 raw and deep layouts recursed to RecursionError.
 
+company-check-c residuals: reserved placeholder company
+names/departments (null/undefined/n/a) rode as real labels,
+and reserved/homoglyph owners minted shadow companies.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -120,14 +124,38 @@ def _secret_variant(text: str) -> bool:
     return any(secret_shaped_text(variant) for variant in variants)
 
 
+def _reserved_or_homoglyph(text: str) -> bool:
+    # Reserved-placeholder / homoglyph judgement delegates to
+    # the session authority (member-check-g precedent).
+    from .session_value import _reserved_or_homoglyph as judge
+    return judge(text)
+
+
 def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
     text = label_or_none(value, high)
     if text is None or not _has_substance(text) \
-            or _secret_variant(text):
+            or _secret_variant(text) \
+            or _reserved_or_homoglyph(text):
+        # company-check-c: "null"/"undefined"/"n/a" company
+        # names and departments rode as real labels beside
+        # the placeholder vocabulary every other face refuses.
         return None
     return text
+
+
+def company_owner_or_none(value: Any) -> Optional[str]:
+    """Canonical company owner principal, or None.
+
+    Reserved placeholders and homoglyph spellings are not
+    owners (company-check-c: owner "null"/Cyrillic-"alice"
+    minted shadow companies beside the real owner).
+    """
+    owner = principal_or_none(value)
+    if owner is None or _reserved_or_homoglyph(owner):
+        return None
+    return owner
 
 
 def space_name_or_none(value: Any) -> Optional[str]:
@@ -283,7 +311,7 @@ def _canonical_id(row: Dict[str, Any], key: str) -> Optional[str]:
 
 
 def _canonical_owner(row: Dict[str, Any]) -> Optional[str]:
-    owner = principal_or_none(row.get("owner"))
+    owner = company_owner_or_none(row.get("owner"))
     if owner is None or owner != _exact_copy(row.get("owner")):
         return None
     return owner
