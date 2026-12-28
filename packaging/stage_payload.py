@@ -164,6 +164,7 @@ PRODUCT_LICENSE_NAMES: Tuple[str, ...] = (
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.common.icon_value import ico_bytes_valid  # noqa: E402
 from src.common.install_manifest import (  # noqa: E402
     INSTALL_MANIFEST_NAME,
     InstallManifestError,
@@ -2739,20 +2740,11 @@ def _write_ico(source: Path, out: Path) -> bool:
     if not source.is_file():
         raise SystemExit(f"应用图标缺失：{source} 不存在，拒绝出包。")
     data = source.read_bytes()
-    if len(data) < 6:
-        raise SystemExit(f"应用图标损坏：{source} 过短，拒绝出包。")
-    reserved = int.from_bytes(data[0:2], "little")
-    kind = int.from_bytes(data[2:4], "little")
-    count = int.from_bytes(data[4:6], "little")
-    if reserved != 0 or kind != 1 or count == 0 or len(data) < 6 + count * 16:
+    # icon-check-c: judgement is icon_value's sole
+    # authority; the weaker local container copy that
+    # accepted garbage/truncated frame payloads is gone.
+    if not ico_bytes_valid(data):
         raise SystemExit(f"应用图标损坏：{source} 不是合法 ICO，拒绝出包。")
-    for i in range(count):
-        entry = data[6 + i * 16: 6 + (i + 1) * 16]
-        size = int.from_bytes(entry[8:12], "little")
-        offset = int.from_bytes(entry[12:16], "little")
-        if size == 0 or offset + size > len(data):
-            raise SystemExit(
-                f"应用图标损坏：{source} 第 {i} 帧越界，拒绝出包。")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)
     return True

@@ -37,6 +37,7 @@ from typing import Any, Optional
 
 from src.common.data_paths import repo_root as app_root
 from src.common.desktop_value import window_icon_verdict_or_none
+from src.common.icon_value import ico_file_valid, png_file_valid
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,11 @@ def _probe_path(root: Any, kind: str):
             )
             for relative in relatives:
                 candidate = Path(base) / relative
-                hit = bool(candidate.is_file())
+                # icon-check-c: a corrupt first ICO/PNG must
+                # not stop the fallback chain; validity is
+                # icon_value's, selection stays TS core's.
+                hit = (ico_file_valid(candidate) if kind == "icon"
+                       else png_file_valid(candidate))
                 candidates.append(candidate)
                 hits.append(hit)
                 if hit:

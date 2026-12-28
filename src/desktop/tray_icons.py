@@ -39,6 +39,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from src.common.icon_value import ico_file_valid
 from src.common.tray_value import state_name_or_none
 
 #: 外部资产目录的环境变量名（资产线可据此注入测试/正式图标）。
@@ -131,7 +132,11 @@ def _probe_asset(state: Any, data_dir: Any):
         for name in names:
             try:
                 candidate = directory / name
-                hit = bool(candidate.is_file())
+                # icon-check-c: existence is not a hit -- a
+                # corrupt ICO must not stop the fallback
+                # chain / placeholder.  Validity verdict is
+                # icon_value's; selection stays TS core's.
+                hit = ico_file_valid(candidate)
             except BaseException as exc:  # noqa: BLE001 - old-order probe
                 facts["error_stage"] = "candidate"
                 facts["hits"] = hits
@@ -190,7 +195,7 @@ def placeholder(state: str, rgb: tuple[int, int, int], data_dir: Path | str) -> 
             probe_exc = exc
     if probe_exc is None:
         try:
-            facts["exists"] = bool(target.is_file())
+            facts["exists"] = ico_file_valid(target)  # corrupt placeholder rewrites
         except BaseException as exc:  # noqa: BLE001 - old-order probe
             facts["error_stage"] = "is_file"
             probe_exc = exc
