@@ -180,6 +180,18 @@ def _canonical_identity(value, limit):
     from src.common.approval_value import _reserved_identity
     if _reserved_identity(label):
         return None
+    # Percent-encoded / ADS spellings are the same identity
+    # (key-check-g; grant-check-i/k already refused them):
+    # "agent%3Aalice" / "%61lice" / "alice:ads" /
+    # "alice::$DATA" sat beside the bare config, so a cap
+    # or revocation for the real id never reached them.
+    # Judgement delegates to the grant identity authority;
+    # a model colon tag ("llama3:8b") keeps.
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    squashed = "".join(label.split()).casefold()
+    if _encoded_shadow(label) or _colon_shadow(label) \
+            or squashed.endswith((":ads", ":$data")):
+        return None
     for part in label.split("/"):
         # A colon tag (ollama-style "llama3:8b") is a real
         # model identity, not an ADS stream: judge the
@@ -222,9 +234,18 @@ def judged_key_reason(value):
             or "\x00" in value:
         return None
     from src.common.audit_value import _split_secret, _unsafe
+    # Separator-split secrets and shadow glyphs rode the
+    # reason into audit/status (key-check-g): "s.k-<token>"
+    # passed the audit split scan, PUA / a leading combining
+    # mark rendered as a second text. Judgement delegates
+    # to the grant reason authority, no second table.
+    from src.common.grant_value import (
+        _leading_mark, _shadow_glyph)
+    from src.common.grant_value import _split_secret as _grant_split
 
     if any(_unsafe(ch, body=True) for ch in value) \
-            or _split_secret(value):
+            or _split_secret(value) or _grant_split(value) \
+            or _shadow_glyph(value) or _leading_mark(value.strip()):
         return None
     return value
 
@@ -243,7 +264,9 @@ def judged_dynamic_cap(value):
     if type(value) is not tuple or len(value) != 2:
         return None
     cap, state = value
-    if type(cap) is not int:
+    # A negative / giant cap is garbage, not a team size
+    # (key-check-g): -5 read as a judged cap downstream.
+    if type(cap) is not int or not 0 <= cap <= 1_000_000:
         return None
     if type(state) is not str or len(state) > 64:
         return None
@@ -266,11 +289,15 @@ def judged_allowed_models(value):
     if type(value) not in (list, tuple) or len(value) > _MAX_MODELS:
         return None
     cleaned = []
+    seen = set()
     for item in value:
         name = _canonical_identity(item, _MAX_MODEL)
         if name is None:
             return None
-        if name not in cleaned:
+        # Case-shadow duplicates are one model (key-check-g):
+        # "GPT-4"/"gpt-4" each carried an allowed slot.
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
             cleaned.append(name)
     return cleaned
 
@@ -279,7 +306,12 @@ def judged_spend_cap(value):
     """Finite non-negative cap, or None; exact types, hooks never run."""
     if type(value) is str:
         text = value.strip()
-        if not text or len(text) > 64 or "_" in text:
+        # Only canonical ASCII decimal (key-check-g):
+        # fullwidth/Arabic digits, "+5", ".5", "5.", "1e3"
+        # were second spellings float() silently accepted.
+        import re
+        if len(text) > 64 or not re.fullmatch(
+                r"-?(0|[1-9][0-9]*)(\.[0-9]+)?", text):
             return None
         value = text
     elif type(value) not in (int, float):
@@ -297,7 +329,13 @@ def judged_period_days(value):
     """Period 1..366, or None; exact types only."""
     if type(value) is str:
         text = value.strip()
-        if len(text) > 8 or not text.lstrip("+-").isdigit():
+        # Only canonical ASCII digits (key-check-g): a
+        # superscript digit crashed int() in pure judgement
+        # ("²".isdigit() is True), fullwidth/Arabic digits,
+        # "+30" and "030" were shadow spellings.
+        if len(text) > 8 or not text.isascii() \
+                or not text.isdigit() \
+                or (len(text) > 1 and text.startswith("0")):
             return None
         value = int(text)
     elif type(value) is float:
