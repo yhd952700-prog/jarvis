@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast as _ast
 import ipaddress as _ipaddress
 import re as _re
+import unicodedata as _unicodedata
 from typing import Any, Optional
 import json as _json
 import math as _math
@@ -31,33 +32,80 @@ _MAX_SECRET = 8192
 _MAX_VAULT_NAME = 512
 
 
+def _invisible(ch: str) -> bool:
+    # ZWNJ/ZWJ keep legitimate name/emoji use; other format, line/
+    # paragraph separators, CGJ, variation selectors and
+    # noncharacters split one visual identity into a shadow spelling
+    # (credential-check-d).
+    if ch in ("\u200c", "\u200d"):
+        return False
+    return _unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
+        "\ufe00" <= ch <= "\ufe0f") or (
+        "\U000e0100" <= ch <= "\U000e01ef") or (
+        "\ufdd0" <= ch <= "\ufdef") or ord(ch) & 0xFFFE == 0xFFFE
+
+
 def _single_line(value: Any, cap: int) -> str:
-    if type(value) is not str:
+    # Garbage/astronomical cap refuses instead of crashing the
+    # comparison or widening the bound; raw length first so megabyte
+    # padding is never stripped/scanned whole (credential-check-d).
+    if type(cap) is not int or not 1 <= cap <= 100_000:
+        return ""
+    if type(value) is not str or len(value) > cap + 1024:
         return ""
     text = value.strip()
     if not text or len(text) > cap:
         return ""
-    if any(ord(ch) < 32 or ord(ch) == 127
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+    if any(_invisible(ch) for ch in text):
+        return ""
+    return text
+
+
+def _identity_line(value: Any, cap: int) -> str:
+    """Identity/label line: NFC + Zs folding (NFD/NBSP spellings are
+    the same identity, not a shadow), secret-shaped and purely
+    invisible/combining-only names refused."""
+    if type(value) is not str or len(value) > cap + 1024:
+        return ""
+    folded = "".join(
+        " " if _unicodedata.category(ch) == "Zs" else ch
+        for ch in _unicodedata.normalize("NFC", value))
+    text = _single_line(folded, cap)
+    if not text:
+        return ""
+    if not any(_unicodedata.category(ch) not in ("Mn", "Me")
+               and ch not in ("\u200c", "\u200d", " ")
+               for ch in text):
+        return ""
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text):
         return ""
     return text
 
 
 def principal_or_empty(value: Any) -> str:
     """主体 id：单行有界文本（strip 后），容器/换行/超长读空。"""
-    return _single_line(value, _MAX_PRINCIPAL)
+    return _identity_line(value, _MAX_PRINCIPAL)
 
 
 def vault_name_or_empty(value: Any) -> str:
     """保险库条目名：单行有界文本，容器/换行/超长读空。"""
-    return _single_line(value, _MAX_VAULT_NAME)
+    return _identity_line(value, _MAX_VAULT_NAME)
 
 
 def secret_or_empty(value: Any) -> str:
     """口令明文：只认非空有界字符串（不 strip，空格也是口令）。"""
     if type(value) is not str or not value or len(value) > _MAX_SECRET:
         return ""
-    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+    # Control/invisible-only secrets are not a credential anyone can
+    # retype; a stored one reads empty fail-closed (check-d).
+    if any(_invisible(ch) and ch not in ("\u200c", "\u200d")
+           for ch in value):
+        return ""
+    if not any(not ch.isspace()
+               and _unicodedata.category(ch) not in ("Mn", "Me")
+               and ch not in ("\u200c", "\u200d") for ch in value):
         return ""
     return value
 
@@ -119,7 +167,7 @@ def permissions_or_empty(value: Any) -> list:
     for item in value[:_MAX_PERMISSIONS * 4]:
         if type(item) is int and 0 <= item <= 10**18:
             item = str(item)
-        text = _single_line(item, _MAX_PRINCIPAL)
+        text = _identity_line(item, _MAX_PRINCIPAL)
         if text and text not in seen:
             seen.add(text)
             out.append(text)
@@ -129,13 +177,36 @@ def permissions_or_empty(value: Any) -> list:
 
 
 def plain_body_or_empty(value: Any) -> dict:
-    """响应体：只认 exact dict，evil 子类钩子不跑。"""
-    return value if type(value) is dict else {}
+    """响应体：只认 exact dict 的有界 plain 拷贝，evil 子类钩子不跑，
+    判定后回填调用方 dict 不改已接受的 body（credential-check-d）。"""
+    if type(value) is not dict:
+        return {}
+    budget = [10_000]
+
+    def _copy(item: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 8:
+            return None
+        if type(item) is dict:
+            return {k: _copy(v, depth + 1) for k, v in item.items()
+                    if type(k) is str and len(k) <= 1024}
+        if type(item) is list:
+            return [_copy(v, depth + 1) for v in item[:1000]]
+        if type(item) in (str, int, float, bool) or item is None:
+            if type(item) is float and not _math.isfinite(item):
+                return None
+            if type(item) is str and len(item) > 65_536:
+                return None
+            return item
+        return None
+
+    copied = _copy(value, 0)
+    return copied if type(copied) is dict else {}
 
 
 def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
     """JSON 对象：重复键整份拒绝（后者胜可翻同意/令牌），非对象读 None。"""
-    if type(text) is not str:
+    if type(text) is not str or len(text) > 1_048_576:
         return None
 
     def _no_dup(pairs):
@@ -149,12 +220,34 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
     def _no_const(name):
         raise ValueError("non-finite constant")
 
+    def _finite_float(raw: str) -> float:
+        number = float(raw)
+        if not _math.isfinite(number):
+            raise ValueError("non-finite number")
+        return number
+
     try:
         parsed = _json.loads(text, object_pairs_hook=_no_dup,
-                             parse_constant=_no_const)
+                             parse_constant=_no_const,
+                             parse_float=_finite_float)
     except (ValueError, RecursionError):
         return None
-    return parsed if type(parsed) is dict else None
+    if type(parsed) is not dict:
+        return None
+    # Deep/huge shapes crash downstream walkers; bound depth/nodes
+    # iteratively (credential-check-d).
+    stack = [(parsed, 0)]
+    nodes = 0
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if nodes > 10_000 or depth > 32:
+            return None
+        if type(item) is dict:
+            stack.extend((v, depth + 1) for v in item.values())
+        elif type(item) is list:
+            stack.extend((v, depth + 1) for v in item)
+    return parsed
 
 
 def auto_login_payload_or_none(payload: Any, version: int) -> Optional[dict]:
@@ -175,13 +268,25 @@ def auto_login_payload_or_none(payload: Any, version: int) -> Optional[dict]:
         sid = _single_line(sid_raw, _MAX_PRINCIPAL)
         if not sid:
             return None
+    saved_at = _single_line(payload.get("saved_at"), 64)
+    if saved_at:
+        # A fake/future stamp is not evidence of when this was saved.
+        from datetime import datetime, timezone
+        try:
+            stamp = datetime.strptime(saved_at, "%Y-%m-%dT%H:%M:%S%z")
+        except ValueError:
+            saved_at = ""
+        else:
+            if stamp.timestamp() > datetime.now(
+                    timezone.utc).timestamp() + 300:
+                saved_at = ""
     return {
         "version": version,
         "sid": sid,
         "principal": principal,
         "secret": secret,
-        "client": _single_line(payload.get("client"), 64) or "desktop",
-        "saved_at": _single_line(payload.get("saved_at"), 64),
+        "client": _identity_line(payload.get("client"), 64) or "desktop",
+        "saved_at": saved_at,
     }
 
 
@@ -195,7 +300,8 @@ def loopback_base_or_empty(value: Any) -> str:
     try:
         parts = _urlsplit(value)
         host = (parts.hostname or "").lower()
-        _ = parts.port
+        if parts.port == 0:
+            return ""
     except ValueError:
         return ""
     if parts.scheme not in ("http", "https"):
@@ -218,6 +324,8 @@ def login_timeout_or_none(value: Any) -> Optional[float]:
     """登录超时：只认有限真数 0< t <=30，inf/NaN/字符串读 None。"""
     if type(value) not in (int, float):
         return None
+    if type(value) is int and not 0 < value <= 30:
+        return None
     number = float(value)
     if not _math.isfinite(number) or not 0 < number <= 30:
         return None
@@ -238,8 +346,8 @@ def data_dir_or_none(value: Any) -> Optional[str]:
             return None
     else:
         return None
-    if not text or len(text) > 4096 or "\x00" in text \
-            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+    if not text or len(text) > 4096 or any(
+            _invisible(ch) for ch in text):
         return None
     return text
 
