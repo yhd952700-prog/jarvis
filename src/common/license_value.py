@@ -95,6 +95,60 @@ def _invisible(ch: str) -> bool:
         or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
+# Cyrillic/Greek lookalikes folded for judgement only
+# (license-check-e): a fullwidth/homoglyph/combining spelling of
+# AGPL read warn instead of block and split registry/SBOM
+# identities; stored/display text is never rewritten.
+_HOMOGLYPHS = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u0410": "a", "\u0412": "b", "\u0421": "c", "\u0415": "e",
+    "\u041d": "h", "\u041a": "k", "\u041c": "m", "\u041e": "o",
+    "\u0420": "p", "\u0422": "t", "\u0425": "x",
+    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
+    "\u03c7": "x", "\u03c9": "w", "\u0391": "a", "\u0392": "b",
+    "\u0395": "e", "\u0397": "h", "\u0399": "i", "\u039a": "k",
+    "\u039c": "m", "\u039d": "n", "\u039f": "o", "\u03a1": "p",
+    "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
+}
+
+
+def _fold_shadow(text: str) -> str:
+    """Canonical judgement spelling: NFKD, homoglyphs, no marks."""
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    return "".join(
+        _HOMOGLYPHS.get(ch, ch) for ch in folded
+        if not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+
+
+def _exact_items(data: Any) -> dict | None:
+    """Exact-str-key view; evil keys / canonical duplicates -> None.
+
+    Iterating items never hashes a stored key, so an evil str
+    subclass key cannot run its hash/eq hooks (license-check-e);
+    a fullwidth shadow of a judged key is the same key, never a
+    second reading beside it.
+    """
+    if type(data) is not dict:
+        return None
+    view: dict = {}
+    seen: set[str] = set()
+    for key, value in dict.items(data):
+        if type(key) is not str or len(key) > MAX_TEXT:
+            return None
+        canonical = _fold_shadow(key).strip()
+        if canonical in seen:
+            return None
+        seen.add(canonical)
+        view[key] = value
+    return view
+
+
 def exact_text(value: Any, *, limit: int = MAX_TEXT) -> str | None:
     # Raw length first: giant whitespace padding must not be
     # strip-scanned into a short judged label (c probe), and
@@ -121,6 +175,19 @@ def exact_text(value: Any, *, limit: int = MAX_TEXT) -> str | None:
 
     if secret_shaped_text(text):
         return None
+    # Split secret (license-check-e): a space / combining mark
+    # inside the token ("sk- <token>") bypassed the exact shape
+    # check into names, reasons and revocation ids.  Compacted
+    # spelling judges the same; legitimate accented text keeps
+    # its marks in the stored form, only this check folds them.
+    compact = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not ch.isspace()
+        and not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+    if compact != text and secret_shaped_text(compact):
+        return None
     return text
 
 
@@ -128,11 +195,11 @@ def norm_name(value: Any) -> str | None:
     text = exact_text(value)
     if text is None:
         return None
-    return re.sub(r"[-_.\s]+", "-", text).lower()
+    return re.sub(r"[-_.\s]+", "-", _fold_shadow(text))
 
 
 def _tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return re.findall(r"[a-z0-9]+", _fold_shadow(text))
 
 
 _VARIANT_RE = re.compile(
@@ -326,7 +393,8 @@ def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
     Raises ValueError with neutral text on any unjudgeable shape:
     duplicate normalised names must not mask an earlier entry.
     """
-    if type(data) is not dict:
+    data = _exact_items(data)
+    if data is None:
         raise ValueError("registry is not a mapping")
     judged_lists: list[set[str]] = []
     for key in ("allow_licenses", "restricted_licenses"):
@@ -349,7 +417,8 @@ def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
         raise ValueError("registry components is not a non-empty list")
     components: dict[str, dict] = {}
     for comp in raw_components:
-        if type(comp) is not dict:
+        comp = _exact_items(comp)
+        if comp is None:
             raise ValueError("registry component is not a mapping")
         name = norm_name(comp.get("name"))
         license_text = exact_text(comp.get("license"),
@@ -376,18 +445,22 @@ def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
 
 def judged_sbom_components(data: Any) -> dict[str, str]:
     """SBOM component name -> version; duplicates/garbage raise."""
-    if type(data) is not dict or type(data.get("components")) is not list \
+    data = _exact_items(data)
+    if data is None or type(data.get("components")) is not list \
             or not data["components"] \
             or len(data["components"]) > MAX_COMPONENTS:
         raise ValueError("sbom has no judgeable components list")
     components: dict[str, str] = {}
     for comp in data["components"]:
-        if type(comp) is not dict:
+        comp = _exact_items(comp)
+        if comp is None:
             raise ValueError("sbom component is not a mapping")
         raw_name = exact_text(comp.get("name"))
         # SBOM 口径保留点号/斜杠（highlight.js、hermes/<stem>），
-        # 只做大小写与下划线归一，同 license_inventory._norm。
-        name = raw_name.lower().replace("_", "-") if raw_name else None
+        # 只做大小写与下划线归一，同 license_inventory._norm；
+        # 影子拼写（全角/同形）同判一个身份（license-check-e）。
+        name = _fold_shadow(raw_name).replace("_", "-") \
+            if raw_name else None
         version = exact_text(comp.get("version"))
         if name is None or version is None:
             raise ValueError("sbom component lacks name/version")
@@ -403,19 +476,22 @@ def judged_inventory_drift(
     registry: dict[str, dict] | None = None,
 ) -> list[str]:
     """Committed inventory vs pins (and registry licenses if given)."""
-    if type(inventory) is not dict \
+    inventory = _exact_items(inventory)
+    pins = _exact_items(pins)
+    if inventory is None \
             or type(inventory.get("items")) is not list \
             or len(inventory["items"]) > MAX_COMPONENTS \
-            or type(pins) is not dict or len(pins) > MAX_COMPONENTS \
+            or pins is None or len(pins) > MAX_COMPONENTS \
             or any(exact_text(k) is None
-                   or k != k.strip().lower().replace("_", "-")
+                   or k != _fold_shadow(k).strip().replace("_", "-")
                    or exact_text(v) is None
                    for k, v in pins.items()):
         return ["清单文件形状不可判定（重新生成清单）"]
     drift: list[str] = []
     seen: dict[str, dict] = {}
     for item in inventory["items"]:
-        if type(item) is not dict:
+        item = _exact_items(item)
+        if item is None:
             return ["清单文件条目形状不可判定（重新生成清单）"]
         name = norm_name(item.get("name"))
         version = exact_text(item.get("version"))
@@ -429,20 +505,22 @@ def judged_inventory_drift(
         seen[name] = {"version": version,
                       "registered": item["registered"]}
         registered = item["registered"]
-        if registered == (license_text.lower() in _NO_LICENSE):
+        if registered == (_fold_shadow(license_text) in _NO_LICENSE):
             drift.append("清单文件 registered 与 license 不一致（重新生成清单）")
         if registry is not None and name in pins:
-            if type(registry) is not dict \
-                    or len(registry) > MAX_COMPONENTS:
+            registry = _exact_items(registry)
+            if registry is None or len(registry) > MAX_COMPONENTS:
                 return ["清单文件形状不可判定（重新生成清单）"]
-            entry = registry.get(name) or {}
-            if type(entry) is not dict:
+            entry = _exact_items(registry.get(name) or {})
+            if entry is None:
                 return ["清单文件形状不可判定（重新生成清单）"]
             entry_license = exact_text(entry.get("license"),
                                        limit=MAX_EXPRESSION)
             expected = entry_license if entry_license and \
-                entry_license.lower() not in _NO_LICENSE else "UNREGISTERED"
-            if license_text != expected or registered != (expected != "UNREGISTERED"):
+                _fold_shadow(entry_license) not in _NO_LICENSE \
+                else "UNREGISTERED"
+            if _fold_shadow(license_text) != _fold_shadow(expected) \
+                    or registered != (expected != "UNREGISTERED"):
                 drift.append("清单文件许可证与登记册不一致（重新生成清单）")
     if {name: item["version"] for name, item in seen.items()} != pins:
         drift.append("清单文件与锁定依赖不一致（重新生成清单）")
@@ -560,7 +638,8 @@ def judged_allowlist(data: Any) -> list[dict]:
     judged = []
     seen_paths: set[str] = set()
     for item in data:
-        if type(item) is not dict:
+        item = _exact_items(item)
+        if item is None:
             raise ValueError("allowlist entry is not a mapping")
         path = _judged_repo_path(item.get("path"))
         license_text = exact_text(item.get("license"), limit=MAX_EXPRESSION)
@@ -593,7 +672,8 @@ def _expressions(entry: dict) -> list[str]:
         if type(raw) is not list or len(raw) > MAX_COMPONENTS:
             raise ValueError(f"scancode {key} is not a list")
         for det in raw:
-            if type(det) is not dict:
+            det = _exact_items(det)
+            if det is None:
                 raise ValueError(f"scancode {key} entry is not a mapping")
             if det.get(field) is None:
                 continue
@@ -618,13 +698,15 @@ def _expressions(entry: dict) -> list[str]:
 
 def judged_scancode_findings(data: Any) -> list[dict]:
     """Per-file findings; an empty/garbage report is not clean."""
-    if type(data) is not dict or type(data.get("files")) is not list \
+    data = _exact_items(data)
+    if data is None or type(data.get("files")) is not list \
             or not data["files"] or len(data["files"]) > MAX_FILES:
         raise ValueError("scancode report has no files[] array")
     findings: list[dict] = []
     seen_findings: set[tuple[str, str]] = set()
     for entry in data["files"]:
-        if type(entry) is not dict:
+        entry = _exact_items(entry)
+        if entry is None:
             raise ValueError("scancode file entry is not a mapping")
         entry_type = entry.get("type")
         if entry_type is not None and entry_type != "file":
@@ -635,9 +717,9 @@ def judged_scancode_findings(data: Any) -> list[dict]:
         if path is None:
             raise ValueError("scancode file entry lacks path")
         for expr in _expressions(entry):
-            if (path, expr) in seen_findings:
+            if (path, _fold_shadow(expr)) in seen_findings:
                 continue
-            seen_findings.add((path, expr))
+            seen_findings.add((path, _fold_shadow(expr)))
             findings.append({
                 "path": path, "license": expr,
                 "level": classify_scancode_expression(expr),
@@ -648,7 +730,8 @@ def judged_scancode_findings(data: Any) -> list[dict]:
 
 
 def judged_scan_errors(data: Any) -> list[str]:
-    if type(data) is not dict:
+    data = _exact_items(data)
+    if data is None:
         raise ValueError("scancode report is not a mapping")
     errors: list[str] = []
 
@@ -673,7 +756,8 @@ def judged_scan_errors(data: Any) -> list[str]:
         if type(headers) is not list or len(headers) > MAX_COMPONENTS:
             raise ValueError("scancode headers is not a list")
         for header in headers:
-            if type(header) is not dict:
+            header = _exact_items(header)
+            if header is None:
                 raise ValueError("scancode header is not a mapping")
             collect(header.get("errors"))
     files = data.get("files")
@@ -681,7 +765,8 @@ def judged_scan_errors(data: Any) -> list[str]:
         if len(files) > MAX_FILES:
             raise ValueError("scancode files unbounded")
         for entry in files:
-            if type(entry) is dict:
+            entry = _exact_items(entry)
+            if entry is not None:
                 path = exact_text(entry.get("path")) or "?"
                 collect(entry.get("scan_errors"), prefix=f"{path}: ")
     return list(dict.fromkeys(errors))
@@ -708,7 +793,8 @@ def judged_licence_payload(payload: Any) -> dict | None:
     Signature verification stays with the caller over the judged
     canonical fields; what cannot be judged never reads valid.
     """
-    if type(payload) is not dict or set(payload) - _LICENCE_KEYS:
+    payload = _exact_items(payload)
+    if payload is None or set(payload) - _LICENCE_KEYS:
         return None
     licensee = exact_text(payload.get("licensee"))
     edition = exact_text(payload.get("edition"), limit=64)
@@ -742,7 +828,8 @@ def judged_licence_payload(payload: Any) -> dict | None:
         return None
     judged_features = [exact_text(item, limit=128) for item in features]
     if any(item is None for item in judged_features) \
-            or len(set(judged_features)) != len(judged_features):
+            or len({_fold_shadow(item) for item in judged_features}) \
+            != len(judged_features):
         return None
     return {"licensee": licensee, "edition": edition,
             "issued_at": issued,
@@ -776,8 +863,14 @@ def judged_licence_issue(licensee: Any, edition: Any,
 
 
 def judged_revocations(data: Any) -> set[str]:
-    """Revocation ids: exact bounded labels only, capped."""
-    items = data.get("revoked") if type(data) is dict else data
+    """Revocation ids: exact bounded labels only, capped.
+
+    Both the stored spelling and its shadow-folded form judge
+    revoked (license-check-e): a fullwidth revocation id must
+    match the judged ASCII nonce/licensee and vice versa.
+    """
+    view = _exact_items(data)
+    items = view.get("revoked") if view is not None else data
     if type(items) is not list or len(items) > MAX_REVOCATIONS:
         return set()
     judged = set()
@@ -785,6 +878,7 @@ def judged_revocations(data: Any) -> set[str]:
         text = exact_text(item)
         if text is not None:
             judged.add(text)
+            judged.add(_fold_shadow(text))
     return judged
 
 
@@ -798,4 +892,21 @@ def judged_revoked_set(revoked: Any) -> set[str] | None:
         if text is None:
             return None
         judged.add(text)
+        judged.add(_fold_shadow(text))
     return judged
+
+
+def revocation_match(nonce: Any, licensee: Any,
+                     revoked_ids: Any) -> bool:
+    """Judged nonce/licensee against judged revocation ids.
+
+    Shadow spellings fold on both sides (license-check-e): an
+    ASCII revocation id revokes a fullwidth-spelled licensee,
+    and a fullwidth revocation id revokes the ASCII nonce.
+    """
+    if type(revoked_ids) not in (set, frozenset):
+        return False
+    folded = {_fold_shadow(item) for item in revoked_ids
+              if type(item) is str}
+    return any(type(value) is str and _fold_shadow(value) in folded
+               for value in (nonce, licensee))

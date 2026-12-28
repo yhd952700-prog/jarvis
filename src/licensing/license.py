@@ -37,6 +37,7 @@ from src.common.license_value import (
     judged_licence_issue,
     judged_licence_payload,
     judged_revoked_set,
+    revocation_match,
     judged_revocations,
 )
 
@@ -259,7 +260,7 @@ def verify_license_payload(
         return {"status": "invalid", "reason": "许可证缺少签名字段"}
     nonce = judged["nonce"]
     licensee = judged["licensee"]
-    if nonce in revoked_ids or licensee in revoked_ids:
+    if revocation_match(nonce, licensee, revoked_ids):
         return {
             "status": "revoked",
             "reason": "许可证已被吊销",
