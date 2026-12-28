@@ -29,6 +29,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Mapping, Optional, Set
 
+from src.common.principal_names import shadow_fold_text
 from src.common.profile_value import judge_single_line
 
 MAX_NAME_CHARS = 128
@@ -100,7 +101,20 @@ def id_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_ID_CHARS)
     if not judged or any(char.isspace() for char in judged):
         return None
-    return judged
+    # Fullwidth spelling is the same id, never a second one
+    # beside it; a mixed-script homoglyph spelling is a shadow
+    # identity and never matches a real agent (grant-check-h
+    # 20261228: a fullwidth agent filter missed alice, a
+    # Cyrillic-а filter carried a lookalike identity).
+    folded = unicodedata.normalize("NFKC", judged)
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", folded)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    if any(ch.isascii() and ch.isalpha() for ch in folded) \
+            and shadow_fold_text(folded) != demarked:
+        return None
+    return folded
 
 
 def actor_or_none(value: Any) -> Optional[str]:
@@ -110,9 +124,12 @@ def actor_or_none(value: Any) -> Optional[str]:
 
 def operation_or_none(value: Any) -> Optional[str]:
     """Normalised operation token (strip + casefold), or None."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    op = value.strip().lower()
+    # Shadow spellings judge as the operation itself: a stored
+    # fullwidth/homoglyph "delete: deny" never matched the real
+    # delete lookup, so the deny was lost (grant-check-h).
+    op = shadow_fold_text(value.strip())
     if len(op) > MAX_OPERATION_CHARS or not _OPERATION_RE.match(op):
         return None
     return op
@@ -125,16 +142,28 @@ def grants_or_empty(grants: Any,
     only the exact state "granted" grants; anything else (bad
     shape, unknown names, case drift) reads denied, never crash
     and never fail-open."""
-    out = {cat: {act: "denied" for act in acts}
-           for cat, acts in categories.items()}
-    if not isinstance(grants, dict):
+    # Exact containers only: a dict subclass items() hook
+    # fabricated a granted row (grant-check-h 20261228).
+    out = {}
+    if type(categories) is dict:
+        for cat, acts in categories.items():
+            if type(cat) is str and type(acts) in (list, tuple):
+                out[cat] = {act: "denied" for act in acts
+                            if type(act) is str}
+    if type(grants) is not dict:
         return out
     for cat, acts in grants.items():
-        if cat not in out or not isinstance(acts, dict):
+        judged_cat = operation_or_none(cat)
+        if judged_cat not in out or type(acts) is not dict:
             continue
         for act, state in acts.items():
-            if act in out[cat] and state == "granted":
-                out[cat][act] = "granted"
+            judged_act = operation_or_none(act)
+            if judged_act in out[judged_cat] \
+                    and type(state) is str \
+                    and shadow_fold_text(state.strip()) == "granted" \
+                    and unicodedata.normalize(
+                        "NFKC", state.strip()).islower():
+                out[judged_cat][judged_act] = "granted"
     return out
 
 
@@ -148,18 +177,29 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
     garbage entries ignored. A stored deny can no longer be
     lost to case drift or a later duplicate auto."""
     out: Dict[str, str] = {}
-    if not isinstance(rules, dict):
+    if type(rules) is not dict:
         return out
+    judged_reserved = {operation_or_none(item) for item in reserved} \
+        if type(reserved) in (list, tuple, set, frozenset) else set()
+    judged_sensitive = {operation_or_none(item) for item in sensitive} \
+        if type(sensitive) in (list, tuple, set, frozenset) else set()
+    judged_aliases = {}
+    if type(aliases) is dict:
+        for key, target in aliases.items():
+            judged_key = operation_or_none(key)
+            judged_target = operation_or_none(target)
+            if judged_key and judged_target:
+                judged_aliases[judged_key] = judged_target
     for op, decision in rules.items():
         nop = operation_or_none(op)
-        if nop is None or not isinstance(decision, str):
+        if nop is None or type(decision) is not str:
             continue
-        if aliases:
-            nop = aliases.get(nop, nop)
-        judged = decision.strip().lower()
+        nop = judged_aliases.get(nop, nop)
+        judged = shadow_fold_text(decision.strip())
         if judged not in _DECISION_STRICTNESS:
             continue
-        if judged == "auto" and (nop in reserved or nop in sensitive):
+        if judged == "auto" and (nop in judged_reserved
+                               or nop in judged_sensitive):
             continue
         current = out.get(nop)
         if current is None or (_DECISION_STRICTNESS[judged]
@@ -179,10 +219,10 @@ def stricter_decision(first: str, second: str) -> str:
 def agent_ids_or_empty(value: Any) -> Set[str]:
     """Agent id filter: a bare string is ONE id, never its
     characters; collections keep valid string ids only."""
-    if isinstance(value, str):
+    if type(value) is str:
         judged = id_or_none(value)
         return {judged} if judged else set()
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         out = set()
         for item in value:
             judged = id_or_none(item)
@@ -195,10 +235,10 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
 def claim_ids_or_empty(value: Any) -> List[str]:
     """Claim id list: a bare string is ONE claim id; collections
     keep valid string ids, de-duplicated in order."""
-    if isinstance(value, str):
+    if type(value) is str:
         judged = id_or_none(value)
         return [judged] if judged else []
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         out: List[str] = []
         for item in value:
             judged = id_or_none(item)
