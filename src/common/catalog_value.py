@@ -59,7 +59,9 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         return None
     if type(value) is not str or len(value) > high + 1024:
         return None
-    text = unicodedata.normalize("NFC", value).strip()
+    # NFKC (label-check): a fullwidth spelling is the same label,
+    # not a shadow identity beside the ASCII one.
+    text = unicodedata.normalize("NFKC", value).strip()
     if not text or len(text) > high:
         return None
     if any(_unsafe(ch) for ch in text):
@@ -76,11 +78,28 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
             unicodedata.category(ch).startswith("M")
             or ch in ("\u200c", "\u200d", " ") for ch in text):
         return None
+    # Substance + shadow spelling (label-check): pure punctuation
+    # ("!!!") is no label (exact "*" wildcard and symbol labels
+    # keep), and a homoglyph / invisible-filler spelling is a
+    # shadow identity -- judgement delegates to the one shadow
+    # fold authority, accented names keep their marks.
+    if text != "*" and not any(
+            ch.isalnum() or unicodedata.category(ch).startswith("S")
+            for ch in text):
+        return None
+    from src.common.principal_names import shadow_fold_text
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    if shadow_fold_text(text) != demarked:
+        return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
     # reported by name, only matched canonically.
     if not allow_secret and (
-            _secret(text) or _secret(text.replace(" ", ""))):
+            _secret(text) or _secret(
+            text.replace(" ", "").replace("|", ""))):
         return None
     return text
 
