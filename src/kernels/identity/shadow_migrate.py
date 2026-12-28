@@ -45,7 +45,8 @@ from src.common.migration_value import (
     sqlite_ro_uri, superior_flag)
 from src.common.principal_names import (
     MAX_PRINCIPAL_CHARS, is_reserved_role_principal, normalize_principal)
-from src.company_space.roles import SPACE_ROLES
+from src.common.member_value import member_space_id_or_none
+from src.company_space.roles import SPACE_ROLES, parse_space_role
 from src.kernels.identity import _persistence as P
 
 _ROLE_RANK = {role: len(SPACE_ROLES) - i for i, role in enumerate(SPACE_ROLES)}
@@ -73,8 +74,20 @@ def _classify(raw: Any) -> Tuple[Optional[str], Optional[str]]:
 
 
 def _shown(value: Any) -> Optional[str]:
-    """Report-safe name: exact text bounded, containers never ride."""
-    return value[:200] if type(value) is str else None
+    """Report-safe name: exact text bounded, containers never ride.
+
+    Secret-shaped / bidi names are withheld, never echoed into
+    the migration report (migration-check-d).
+    """
+    if type(value) is not str:
+        return None
+    from src.common.distill_value import secret_shaped
+
+    if secret_shaped(value) or any(
+            ch in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                  "\u2066\u2067\u2068\u2069" for ch in value):
+        return None
+    return value[:200]
 
 
 def _backup_path(path: str) -> str:
@@ -128,13 +141,13 @@ def _plan_owner_rewrites(conn, tables, table, column, report, statements):
             continue
         if reason:
             report["conflicts"].append(
-                {"table": table, "from": _shown(raw), "to": canonical,
+                {"table": table, "from": _shown(raw), "to": _shown(canonical),
                  "reason": reason})
             continue
         report["planned"] += 1
         report["actions"].append(
             {"kind": "rewrite", "table": table, "column": column,
-             "from": _shown(raw), "to": canonical})
+             "from": _shown(raw), "to": _shown(canonical)})
         statements.append(
             (f"UPDATE {table} SET {column}=? WHERE rowid=?",
              (canonical, rowid), "renamed"))
@@ -154,35 +167,44 @@ def _plan_membership_merge(conn, tables, table, principal_col, time_col,
         raw = row[2]
         canonical, reason = _classify(raw)
         time_ok, _epoch = judged_time(row[4])
-        if type(row[1]) is not str or type(raw) is not str or not time_ok:
+        # Shadow space spelling is the same Space (migration-
+        # check-d): grouping by the raw spelling left two
+        # memberships for one person in one Space.
+        canonical_space = member_space_id_or_none(row[1])
+        if canonical_space is None or type(raw) is not str or not time_ok:
             # Unjudgeable space/principal/join-time: never merge or
             # delete rows whose identity/order cannot be judged.
             report["conflicts"].append(
                 {"table": table, "space_id": _shown(row[1]),
-                 "from": _shown(raw), "to": canonical,
+                 "from": _shown(raw), "to": _shown(canonical),
                  "reason": "unjudgeable_membership_row"})
-            if type(row[1]) is str and type(raw) is str:
-                poisoned.add((row[1],
+            if canonical_space is not None and type(raw) is str:
+                poisoned.add((canonical_space,
                               canonical if canonical is not None else raw))
             continue
         if reason:
             report["conflicts"].append(
                 {"table": table, "space_id": _shown(row[1]), "from": _shown(raw),
-                 "to": canonical, "reason": reason})
+                 "to": _shown(canonical), "reason": reason})
             continue
-        key = (row[1], canonical if canonical is not None else raw)
+        key = (canonical_space,
+               canonical if canonical is not None else raw)
         groups.setdefault(key, []).append(row)
     for (space_id, canonical), members in sorted(groups.items()):
         if (space_id, canonical) in poisoned:
             continue
-        if all(m[2] == canonical for m in members):
+        if all(m[2] == canonical and m[1] == space_id
+               and parse_space_role(m[3]) == m[3] for m in members):
             continue  # 无影子行
         # 最高角色胜; 同角色最早加入胜; 再同则规范拼写胜.
+        # Shadow role spelling is the same role: a fullwidth
+        # owner ranked 0 and was merged away under a member
+        # (migration-check-d); judgement delegates to roles.
         survivor = max(members, key=lambda m: (
-            _ROLE_RANK.get(m[3], 0) if type(m[3]) is str else 0,
+            _ROLE_RANK.get(parse_space_role(m[3]), 0),
             -(judged_time(m[4])[1] or 0),
             1 if m[2] == canonical else 0))
-        best_role = survivor[3]
+        best_role = parse_space_role(survivor[3]) or survivor[3]
         times = [t for _ok, t in (judged_time(m[4]) for m in members)
                  if t is not None]
         earliest = min(times) if times else None
@@ -191,20 +213,21 @@ def _plan_membership_merge(conn, tables, table, principal_col, time_col,
                 report["planned"] += 1
                 report["actions"].append(
                     {"kind": "merge_drop", "table": table,
-                     "space_id": _shown(space_id), "from": _shown(m[2]), "to": canonical,
+                     "space_id": _shown(space_id), "from": _shown(m[2]), "to": _shown(canonical),
                      "role": _shown(m[3])})
                 statements.append(
                     (f"DELETE FROM {table} WHERE rowid=?", (m[0],), "merged"))
         if survivor[2] != canonical or survivor[3] != best_role \
-                or survivor[4] != earliest:
+                or survivor[1] != space_id or survivor[4] != earliest:
             report["planned"] += 1
             report["actions"].append(
                 {"kind": "rename", "table": table, "space_id": _shown(space_id),
-                 "from": _shown(survivor[2]), "to": canonical, "role": _shown(best_role)})
+                 "from": _shown(survivor[2]), "to": _shown(canonical), "role": _shown(best_role)})
             statements.append((
-                f"UPDATE {table} SET {principal_col}=?, role=?, "
-                f"{time_col}=? WHERE rowid=?",
-                (canonical, best_role, earliest, survivor[0]), "renamed"))
+                f"UPDATE {table} SET space_id=?, {principal_col}=?, "
+                f"role=?, {time_col}=? WHERE rowid=?",
+                (space_id, canonical, best_role, earliest,
+                 survivor[0]), "renamed"))
 
 
 def _plan_file_map(conn, tables, report, statements):
@@ -216,28 +239,31 @@ def _plan_file_map(conn, tables, report, statements):
     groups: Dict[Tuple[str, str, str], list] = {}
     for row in rows:
         canonical, reason = _classify(row[1])
-        if type(row[1]) is not str or type(row[2]) is not str \
+        canonical_space = member_space_id_or_none(row[2])
+        if type(row[1]) is not str or canonical_space is None \
                 or type(row[3]) is not str:
             report["conflicts"].append(
                 {"table": "file_space_map", "from": _shown(row[1]),
-                 "to": canonical, "reason": "unjudgeable_file_map_row"})
+                 "to": _shown(canonical), "reason": "unjudgeable_file_map_row"})
             continue
         if reason:
             report["conflicts"].append(
                 {"table": "file_space_map", "from": _shown(row[1]),
-                 "to": canonical, "reason": reason})
+                 "to": _shown(canonical), "reason": reason})
             continue
-        key = (row[2], row[3], canonical if canonical is not None else row[1])
+        key = (canonical_space, row[3],
+               canonical if canonical is not None else row[1])
         groups.setdefault(key, []).append((row, canonical))
     for (space_id, area, canonical), members in sorted(groups.items()):
-        shadows = [(r, c) for r, c in members if c is not None]
+        shadows = [(r, c) for r, c in members
+                   if c is not None or r[2] != space_id]
         if not shadows:
             continue
         if len(members) > 1:
             for row, _c in shadows:
                 report["conflicts"].append(
                     {"table": "file_space_map", "space_id": _shown(space_id),
-                     "area": _shown(area), "from": _shown(row[1]), "to": canonical,
+                     "area": _shown(area), "from": _shown(row[1]), "to": _shown(canonical),
                      "reason": "file_map_conflict"})
             continue
         row = shadows[0][0]
@@ -245,7 +271,7 @@ def _plan_file_map(conn, tables, report, statements):
         report["actions"].append(
             {"kind": "rename", "table": "file_space_map",
              "space_id": _shown(space_id), "area": _shown(area),
-             "from": _shown(row[1]), "to": canonical})
+             "from": _shown(row[1]), "to": _shown(canonical)})
         statements.append(
             ("UPDATE file_space_map SET owner=? WHERE rowid=?",
              (canonical, row[0]), "renamed"))
@@ -360,7 +386,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
         canonical, reason = _classify(raw)
         if reason:
             report["conflicts"].append(
-                {"table": "human_identities", "from": _shown(raw), "to": canonical,
+                {"table": "human_identities", "from": _shown(raw), "to": _shown(canonical),
                  "reason": reason})
             continue
         groups.setdefault(canonical if canonical is not None else raw,
@@ -375,20 +401,20 @@ def _plan_identity(humans: List[Dict[str, Any]],
                 report["conflicts"].append(
                     {"table": "human_identities",
                      "from": _shown(new_humans[i].get(P.FIELD_PRINCIPAL)),
-                     "to": canonical, "reason": "identity_conflict"})
+                     "to": _shown(canonical), "reason": "identity_conflict"})
             continue
         entry = new_humans[shadows[0]]
         ok, resign = _auth_ok(entry, entry.get(P.FIELD_INTEGRITY), "human")
         if not ok:
             report["conflicts"].append(
                 {"table": "human_identities",
-                 "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": canonical,
+                 "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": _shown(canonical),
                  "reason": "integrity_unverifiable"})
             continue
         report["planned"] += 1
         report["actions"].append(
             {"kind": "rename", "table": "human_identities",
-             "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": canonical})
+             "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": _shown(canonical)})
         entry[P.FIELD_PRINCIPAL] = canonical
         if resign:
             entry[P.FIELD_INTEGRITY] = P.compute_row_tag(entry, key)
@@ -407,7 +433,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
         canonical, reason = _classify(raw)
         if reason:
             report["conflicts"].append(
-                {"table": "account_tree", "from": _shown(raw), "to": canonical,
+                {"table": "account_tree", "from": _shown(raw), "to": _shown(canonical),
                  "reason": reason})
             continue
         acct_groups.setdefault(canonical if canonical is not None else raw,
@@ -421,7 +447,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
         if len(raws) > 1:
             for raw in shadows:
                 report["conflicts"].append(
-                    {"table": "account_tree", "from": _shown(raw), "to": canonical,
+                    {"table": "account_tree", "from": _shown(raw), "to": _shown(canonical),
                      "reason": "identity_conflict"})
             if canonical not in raws:
                 blocked_refs.add(canonical)

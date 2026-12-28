@@ -11,7 +11,6 @@ with the TS core.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any, Optional
 
 from src.common.gate_value import gate_text
@@ -35,8 +34,21 @@ NOTES = frozenset({"network", "optional", "param_write", "soft_state"})
 
 
 def space_or_none(value: Any) -> Optional[str]:
-    """Envelope Space: bounded single-line label, garbage reads None."""
-    return label_or_none(value, 200)
+    """Envelope Space: bounded single-line label, garbage reads None.
+
+    Edge/entity/encoded spellings are a second Space beside the
+    bare name (migration-check-d); shape/edge judgement delegates
+    to the principal identity authority.
+    """
+    label = label_or_none(value, 200)
+    if label is None:
+        return None
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+
+    if identity_shape_refused(label) or identity_edge_refused(label):
+        return None
+    return label
 
 
 def method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -46,9 +58,15 @@ def method_or_none(value: Any, methods: Any) -> Optional[str]:
 
 
 def params_or_none(value: Any) -> Optional[dict]:
+    # Exact dict only: an evil Mapping's hooks crashed dict()
+    # (migration-check-d), and a judged copy never rides secret
+    # keys/values into the core call.
     if value is None:
         return {}
-    return dict(value) if isinstance(value, Mapping) else None
+    if type(value) is not dict:
+        return None
+    judged = dict_or_empty(value)
+    return judged if judged or not value else None
 
 
 def error_parts(value: Any) -> tuple[str, str, Optional[str]]:
@@ -69,7 +87,9 @@ def presence(value: Any) -> bool:
     """
     if value is True:
         return True
-    if isinstance(value, (list, tuple, set, frozenset)):
+    # Exact containers only: an evil list's __len__ hook crashed
+    # the fact judgement (migration-check-d).
+    if type(value) in (list, tuple, set, frozenset):
         return len(value) > 0
     return False
 
@@ -85,6 +105,12 @@ def analysis_or_empty(value: Any) -> dict:
 
 def verdict_or_none(value: Any) -> Optional[dict]:
     """TS verdict shape; garbage reads None (caller fails closed)."""
+    if type(value) is not dict:
+        return None
+    # Judge the raw notes container first: the judged copy
+    # would launder an evil list into [] (migration-check-d).
+    if type(value.get("notes")) not in (list, tuple):
+        return None
     verdict = dict_or_empty(value)
     if verdict.get("status") not in STATUSES:
         return None
@@ -93,7 +119,7 @@ def verdict_or_none(value: Any) -> Optional[dict]:
     if not isinstance(verdict.get("needs_network"), bool):
         return None
     notes = verdict.get("notes")
-    if not isinstance(notes, (list, tuple)):
+    if type(notes) not in (list, tuple) or len(notes) > 100:
         return None
     if any(note not in NOTES for note in notes):
         return None
@@ -139,17 +165,40 @@ def path_or_none(value: Any) -> Optional[str]:
     import os
 
     if isinstance(value, os.PathLike):
-        value = os.fspath(value)
-    if not isinstance(value, str) or not value or "\x00" in value:
+        try:
+            value = os.fspath(value)
+        except Exception:
+            return None
+    # Exact text, no shadow-blank padding or bidi/control dressing:
+    # a NBSP-prefixed path is a different file than the one named
+    # and a bidi path misleads every log/report that shows it
+    # (migration-check-d).
+    if type(value) is not str or not value or len(value) > 4096:
+        return None
+    if value != value.strip(" \t") or any(
+            ord(ch) < 32 or ord(ch) == 127
+            or ch in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                     "\u2066\u2067\u2068\u2069\ufeff"
+            or ch.isspace() and ch not in " \t"
+            for ch in value):
         return None
     return value
 
 
 def roots_or_empty(value: Any) -> list:
     """Scan roots: real list/tuple of path texts; bare string empty."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
-    return [p for p in (path_or_none(v) for v in value) if p]
+    # Bounded scan collecting judged roots: a garbage prefix must
+    # not hide the real root behind it (migration-check-d).
+    out = []
+    for item in value[:100000]:
+        judged = path_or_none(item)
+        if judged:
+            out.append(judged)
+            if len(out) >= 10000:
+                break
+    return out
 
 
 def declared_alg_or_none(value: Any) -> Optional[str]:
@@ -166,11 +215,19 @@ def outcome_action(value: Any) -> str:
 
 def outcome_checks(value: Any) -> dict:
     """Check map: judged labels, only real True reads True."""
-    checks = dict_or_empty(value)
+    if type(value) is not dict:
+        return {}
+    # Bounded scan collecting judged checks (garbage prefix must
+    # not hide a real check); shadow duplicate labels keep the
+    # first spelling's verdict, never silently overwrite it.
     out = {}
-    for key, val in checks.items():
+    scanned = 0
+    for key, val in value.items():
+        scanned += 1
+        if scanned > 100000 or len(out) >= 10000:
+            break
         label = label_or_none(key, 128)
-        if label:
+        if label and label not in out:
             out[label] = val is True
     return out
 
@@ -203,8 +260,13 @@ def judged_time(value: Any) -> tuple[bool, Optional[float]]:
 
     if value is None:
         return True, None
-    if type(value) in (int, float) and math.isfinite(value):
-        return True, float(value)
+    # Bound before float(): a giant int crashed the conversion
+    # and a far-future/past epoch (1e308) is not a join time a
+    # merge order can be judged by (migration-check-d).
+    if type(value) in (int, float) \
+            and -62135596800 <= value <= 253402300799 \
+            and math.isfinite(value):
+        return True, float(value) + 0.0
     return False, None
 
 

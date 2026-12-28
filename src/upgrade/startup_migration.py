@@ -60,7 +60,8 @@ from dataclasses import dataclass, field
 
 from src.common.data_paths import repo_root
 from src.common.migration_value import (
-    outcome_action, outcome_checks, path_or_none, revision_or_none)
+    outcome_action, outcome_checks, path_or_none, revision_or_none,
+    sqlite_ro_uri)
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
@@ -112,12 +113,17 @@ class MigrationOutcome:
 
 def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
     """按 alembic/env.py 同一优先级定位主库文件；非 SQLite 返回 None。"""
-    raw = (os.environ.get("DATABASE_URL") or "").strip()
+    # Only OWS padding is stripped: a shadow-blank (NBSP) prefix
+    # silently read as a local SQLite URL, an uppercase scheme
+    # silently skipped migration as "unsupported", and a fragment
+    # rode into the filename (migration-check-d).
+    raw = (os.environ.get("DATABASE_URL") or "").strip(" \t")
     if raw:
-        if not raw.startswith("sqlite:///"):
+        if not raw.lower().startswith("sqlite:///"):
             return None
         p = raw[len("sqlite:///"):].split("?", 1)[0]
-        if p in ("", ":memory:") or "%" in p:
+        if p in ("", ":memory:") or "%" in p or "#" in p \
+                or any(ch.isspace() and ch not in " \t" for ch in p):
             return None
         path = Path(p)
         return path if path.is_absolute() else (Path.cwd() / path).resolve()
@@ -128,7 +134,9 @@ def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
 
 
 def _sqlite_query(db: Path, q: str):
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    # Quote the path: an unquoted ?/# in a DB filename opened a
+    # different (new empty) file than the one named.
+    con = sqlite3.connect(sqlite_ro_uri(str(db)), uri=True)
     try:
         return con.execute(q).fetchall()
     finally:
