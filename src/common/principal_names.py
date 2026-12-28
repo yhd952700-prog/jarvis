@@ -73,6 +73,7 @@ _HOMOGLYPHS = {
     "\u039c": "m", "\u039d": "n", "\u039f": "o", "\u03a1": "p",
     "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
     "\u03c5": "u", "\u03b7": "n", "\u03b2": "b",
+    "\u0585": "o", "\u0131": "i",
 }
 
 
@@ -92,7 +93,8 @@ def shadow_fold_text(text: str) -> str:
         category = unicodedata.category(ch)
         if category == "Zs":
             out.append(" ")
-        elif category.startswith("M") \
+        elif ch in _INVISIBLE_FILLERS \
+                or category.startswith("M") \
                 or category in ("Cf", "Zl", "Zp") \
                 or ch == "\u034f" \
                 or 0xFDD0 <= ord(ch) <= 0xFDEF \

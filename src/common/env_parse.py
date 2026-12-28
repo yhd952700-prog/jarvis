@@ -131,7 +131,7 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     warn_logger：非法值 warning 一次（auth TTL 两处，
     backend-five22；文案与原 auth 版逐字一致）；warn_message
     绑定文案差（scheduler_host 握手次数中文版，backend-five24，
-    %-格式 (name, raw, default)）。
+    %-格式 (name, default)，原始值不进日志）。
     process_supervisor 的 fail-fast 版刻意分离。
     """
     default = _exact_int(default)
@@ -148,8 +148,8 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
         if isinstance(warn_logger, logging.Logger):
             warn_logger.warning(
                 warn_message if type(warn_message) is str
-                else "%s=%r is not a number -- using %d",
-                _judged_name(name) or "?", raw, default)
+                else "%s is not a number -- using %d",
+                _judged_name(name) or "?", default)
         return _clamp_env_int(default, minimum, maximum) \
             if clamp_default else default
     return _clamp_env_int(value, minimum, maximum)
@@ -199,10 +199,10 @@ def env_positive_float(name: str, default: float, *,
     try:
         value = float(raw)
     except ValueError:
-        log.warning("%s=%r 不是合法秒数，使用默认 %.0fs", _judged_name(name) or "?", raw, default)
+        log.warning("%s 不是合法秒数，使用默认 %.0fs", _judged_name(name) or "?", default)
         return default
     if not math.isfinite(value) or value <= 0:
-        log.warning("%s=%r 必须为正数，使用默认 %.0fs", _judged_name(name) or "?", raw, default)
+        log.warning("%s 必须为正数，使用默认 %.0fs", _judged_name(name) or "?", default)
         return default
     return value
 

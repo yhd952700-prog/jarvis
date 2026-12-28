@@ -93,7 +93,7 @@ def _handshake_attempts() -> int:
     return env_int(
         "JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", START_HANDSHAKE_ATTEMPTS,
         minimum=1, maximum=10, warn_logger=logger,
-        warn_message="%s=%r 不是数字，按默认 %d 次")
+        warn_message="%s 不是数字，按默认 %d 次")
 
 #: R6 Fix-S：握手耗尽异常 -- ``_schedule_run`` 在全部提交（默认 3 次 ×
 #: 15s）都未能让排程器协程进入网关事件循环时抛出。调用方（网关启动器）

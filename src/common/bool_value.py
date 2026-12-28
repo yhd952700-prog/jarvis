@@ -33,33 +33,38 @@ import unicodedata
 from typing import Any, Optional
 
 
-# bool-check-c: shadow spellings of a judged word (invisible
-# insertion, fullwidth/homoglyph letters, combining dressing,
-# heavy whitespace padding) hashed as garbage and landed on
-# the caller default -- a default-on switch read
-# "false<ZWSP>" as ON.  Canonicalize the probe word before
-# hashing; the word table/verdict stays in the TS core.
-_HOMOGLYPHS = {
-    "\u0430": "a", "\u0435": "e", "\u043e": "o",
-    "\u0440": "p", "\u0441": "c", "\u0443": "y",
-    "\u0445": "x", "\u0456": "i", "\u0455": "s",
-    "\u04bb": "h", "\u0458": "j", "\u03b1": "a",
-    "\u03b5": "e", "\u03bf": "o", "\u03c1": "p",
-    "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
-    "\u03b9": "i", "\u03bd": "v", "\u03ba": "k",
-    "\u03bc": "m", "\u03b7": "n", "\u03b2": "b",
-}
+# bool-check-c/d: shadow spellings of a judged word
+# (invisible insertion, fullwidth/homoglyph letters incl.
+# capitals, combining dressing, invisible fillers, heavy
+# padding, spaced/dotted/hyphenated letters, leet digits)
+# hashed as garbage and landed on the caller default -- a
+# default-on switch read "false<ZWSP>" / "F\u0410LSE" /
+# "f alse" / "fals3" as ON.  Canonicalize the probe word
+# before hashing; the word table/verdict stays in the TS
+# core.  Homoglyph folding is the one shadow authority in
+# principal_names (principal-check-h), not a second table.
+_MAX_BOOL_RAW = 1 << 20
+_LEET = {"0": "o", "1": "l", "3": "e", "4": "a",
+         "5": "s", "7": "t"}
+_SEPARATORS = frozenset(" .-_/")
+import re as _re
+_NUMERIC = _re.compile(
+    r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+    r"(?:[eE][+-]?[0-9]+)?$")
 
 
 def judged_bool_word(value: Any) -> Optional[str]:
     """Canonical switch word, or None when not a bounded word.
 
-    Edge whitespace is scanned without copying the padding;
-    the core must stay short.  Invisible/format/combining
-    dressing is dropped and fullwidth/homoglyph letters fold
-    to ASCII, so a recognizable spelling reads as itself.
+    Edge whitespace is scanned without copying the padding
+    (total scan bounded); the core must stay short.
+    Invisible/format/combining dressing and fillers drop,
+    fullwidth/homoglyph letters fold to ASCII, split/leet
+    spellings compact, and numeric spellings of 0/1 read
+    as 0/1, so a recognizable spelling reads as itself.
+    Surrogates/noncharacters stay invalid, never dressing.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > _MAX_BOOL_RAW:
         return None
     start, end = 0, len(value)
     while start < end and value[start].isspace():
@@ -68,22 +73,38 @@ def judged_bool_word(value: Any) -> Optional[str]:
         end -= 1
     if end - start > 256:
         return None
-    core = unicodedata.normalize("NFKC", value[start:end])
-    chars = []
+    core = value[start:end]
     for ch in core:
-        # Surrogates/noncharacters stay invalid (flag-check),
-        # never dressing to drop into a judged word.
         if unicodedata.category(ch) == "Cs" \
                 or "\ufdd0" <= ch <= "\ufdef" \
-                or ch in ("\ufffe", "\uffff"):
+                or (ord(ch) >= 0xFFFE
+                    and (ord(ch) & 0xFFFE) == 0xFFFE):
             return None
-        if unicodedata.category(ch) in (
-                "Cc", "Cf", "Zl", "Zp", "Mn", "Me"):
-            continue
-        chars.append(_HOMOGLYPHS.get(ch, ch))
-    word = "".join(chars).strip().casefold()
-    return word or None
+    from src.common.principal_names import shadow_fold_text
 
+    chars = []
+    for ch in shadow_fold_text(core):
+        if unicodedata.category(ch) == "Cc":
+            continue
+        if unicodedata.category(ch) == "Nd":
+            ch = str(unicodedata.decimal(ch))
+        chars.append(ch)
+    word = "".join(chars).strip()
+    if _NUMERIC.match(word):
+        try:
+            number = float(word)
+        except (ValueError, OverflowError):
+            return word or None
+        if number == 0:
+            return "0"
+        if number == 1:
+            return "1"
+        return word
+    if any(ch.isalpha() for ch in word):
+        word = "".join(
+            _LEET.get(ch, ch) for ch in word
+            if ch not in _SEPARATORS)
+    return word or None
 
 
 def _fact(value: Any):
