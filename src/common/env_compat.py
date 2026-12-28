@@ -24,10 +24,12 @@ from pathlib import Path
 from typing import Any, Mapping, Optional, Tuple
 
 from src.common.compat_value import (
+    canonical_rename_name,
     judged_config_key,
     judged_dir_path,
     judged_env_name,
     judged_home_parts,
+    rename_counterpart,
 )
 
 NEW_ENV_PREFIX = "JARVIS_"
@@ -42,26 +44,34 @@ LEGACY_POSIX_DATA_SUBDIR = "liuhao"
 NEW_POSIX_DATA_SUBDIR = "jarvis"
 
 
+def _canonical_env(name: Any) -> Optional[str]:
+    canonical = canonical_rename_name(
+        name, NEW_ENV_PREFIX, LEGACY_ENV_PREFIX)
+    if canonical is None or judged_env_name(canonical) is None:
+        return None
+    return canonical
+
+
 def legacy_env_name(new_name: str) -> str:
-    """新环境变量名对应的旧名（``JARVIS_FOO`` → ``LIUHAO_FOO``）。"""
-    judged = judged_env_name(new_name)
-    if judged is None:
+    """新环境变量名对应的旧名（``JARVIS_FOO`` → ``LIUHAO_FOO``）。
+
+    影子前缀拼写（小写/全角）折规范形，裸前缀无效（compat-b）。"""
+    canonical = _canonical_env(new_name)
+    if canonical is None:
         raise ValueError("环境变量名形状无效")
-    new_name = judged
-    if new_name.startswith(NEW_ENV_PREFIX):
-        return LEGACY_ENV_PREFIX + new_name[len(NEW_ENV_PREFIX):]
-    return new_name
+    return rename_counterpart(
+        canonical, NEW_ENV_PREFIX, LEGACY_ENV_PREFIX) \
+        if canonical.startswith(NEW_ENV_PREFIX) else canonical
 
 
 def new_env_name(legacy_name: str) -> str:
     """旧环境变量名对应的新名（``LIUHAO_FOO`` → ``JARVIS_FOO``）。"""
-    judged = judged_env_name(legacy_name)
-    if judged is None:
+    canonical = _canonical_env(legacy_name)
+    if canonical is None:
         raise ValueError("环境变量名形状无效")
-    legacy_name = judged
-    if legacy_name.startswith(LEGACY_ENV_PREFIX):
-        return NEW_ENV_PREFIX + legacy_name[len(LEGACY_ENV_PREFIX):]
-    return legacy_name
+    return rename_counterpart(
+        canonical, NEW_ENV_PREFIX, LEGACY_ENV_PREFIX) \
+        if canonical.startswith(LEGACY_ENV_PREFIX) else canonical
 
 
 def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
@@ -70,22 +80,19 @@ def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
     ``name`` 为新名（``JARVIS_*``）时：先读新名，未设（或空串）再读旧名
     （``LIUHAO_*``）；``name`` 本身就是旧名时直接读它。调用方一律传新名。
     """
-    judged = judged_env_name(name)
+    canonical = _canonical_env(name)
     # env-check: exact bounded default; evil subclass never rides.
     if type(default) is not str or len(default) > 65536:
         default = None
-    if judged is None:
+    if canonical is None:
         return default
-    name = judged
+    name = canonical
     from src.common.env_value import judged_env_raw
     raw = judged_env_raw(os.environ.get(name))
     if raw is not None:
         return raw
-    counterpart = (
-        legacy_env_name(name)
-        if name.startswith(NEW_ENV_PREFIX)
-        else new_env_name(name)
-    )
+    counterpart = rename_counterpart(
+        name, NEW_ENV_PREFIX, LEGACY_ENV_PREFIX)
     if counterpart != name:
         raw = judged_env_raw(os.environ.get(counterpart))
         if raw is not None:
@@ -98,10 +105,10 @@ def legacy_config_key(new_key: str) -> str:
     judged = judged_config_key(new_key)
     if judged is None:
         raise ValueError("配置键形状无效")
-    new_key = judged
-    if new_key.startswith(NEW_CONFIG_PREFIX):
-        return LEGACY_CONFIG_PREFIX + new_key[len(NEW_CONFIG_PREFIX):]
-    return new_key
+    if judged.startswith(NEW_CONFIG_PREFIX):
+        return rename_counterpart(
+            judged, NEW_CONFIG_PREFIX, LEGACY_CONFIG_PREFIX)
+    return judged
 
 
 def resolve_config_key(
@@ -111,12 +118,19 @@ def resolve_config_key(
     judged_key = judged_config_key(key)
     if type(mapping) is not dict or judged_key is None:
         return default
-    key = judged_key
-    if key in mapping:
-        return mapping[key]
-    legacy = legacy_config_key(key)
-    if legacy != key and legacy in mapping:
-        return mapping[legacy]
+    counterpart = rename_counterpart(
+        judged_key, NEW_CONFIG_PREFIX, LEGACY_CONFIG_PREFIX)
+    # Caller spelling first, counterpart second; shadow spellings
+    # stored in the mapping fold to the same identity (compat-b),
+    # never a second invisible entry beside the canonical key.
+    from itertools import islice
+    for wanted in (judged_key, counterpart):
+        if wanted in mapping:
+            return mapping[wanted]
+        for stored in islice(mapping, 100_000):
+            if type(stored) is str \
+                    and judged_config_key(stored) == wanted:
+                return mapping[stored]
     return default
 
 
@@ -127,10 +141,14 @@ def new_or_legacy_dir(new: Path, legacy: Path) -> Path:
     if judged_new is None or judged_legacy is None:
         raise ValueError("目录路径形状无效")
     new, legacy = judged_new, judged_legacy
-    if new.exists():
+    # A file posing as the data dir is not a data dir (compat-b):
+    # fall through to the legacy dir, refuse when both are files.
+    if new.is_dir():
         return new.resolve()
-    if legacy.exists():
+    if legacy.is_dir():
         return legacy.resolve()
+    if new.exists() or legacy.exists():
+        raise ValueError("数据目录路径被文件占用")
     return new.resolve()
 
 
@@ -145,7 +163,12 @@ def app_data_dir(base: Optional[Path] = None) -> Path:
         if judged_base is None:
             raise ValueError("目录路径形状无效")
         base = judged_base
-    base = base or Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    if base is None:
+        env_base = os.environ.get("LOCALAPPDATA")
+        judged_env = judged_dir_path(env_base) if env_base else None
+        base = judged_env or Path.home()
+    if base.exists() and not base.is_dir():
+        raise ValueError("数据目录基路径被文件占用")
     return new_or_legacy_dir(base / "Jarvis" / "data", base / "LiuHao" / "data")
 
 
@@ -182,8 +205,10 @@ def platform_data_dir() -> Path:
     时用旧目录（老安装数据不丢、不迁移）；两边都不存在时用新目录。
     """
     explicit = get_env("JARVIS_DATA_DIR")
-    if explicit and explicit.strip():
-        return Path(explicit.strip()).expanduser().resolve()
+    if explicit and explicit.strip(" \t"):
+        judged = judged_dir_path(explicit.strip(" \t"))
+        if judged is not None:
+            return judged.expanduser().resolve()
     # 平台基目录唯一权威 platformdirs（src.common.platform_dirs 单出口，
     # 第十四批分片 A 删手写 _platform_base）；macOS 旧 ~/.local/share
     # 落点作回退候选基目录，数据不丢。

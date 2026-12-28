@@ -18,6 +18,7 @@ from src.common.compat_value import (
     judged_required_field,
     markdown_cell,
 )
+from src.common.version_value import judged_version_text
 
 
 class CompatSurface(str, Enum):
@@ -47,26 +48,34 @@ class CompatRow:
     evidence: str
 
     def __post_init__(self) -> None:
+        self._judge()
+
+    def _judge(self) -> None:
         # 直构判定（compat-check）：枚举只认枚举或精确值，文本容器
-        # 绝不 repr 骑行进矩阵/渲染。
+        # 绝不 repr 骑行进矩阵/渲染。compat-b：evil 枚举、垃圾
+        # min_version、篡改后渲染重判定。
         for attr, enum in (("surface", CompatSurface),
                            ("status", CompatStatus)):
             value = getattr(self, attr)
-            if isinstance(value, enum):
+            if type(value) is enum:
                 continue
+            if type(value) is not str:
+                raise ValueError("兼容矩阵行枚举形状无效")
             try:
                 object.__setattr__(self, attr, enum(value))
-            except (ValueError, TypeError):
+            except ValueError:
                 raise ValueError("兼容矩阵行枚举形状无效") from None
-        for attr in ("component", "min_version", "note", "evidence"):
-            # note/evidence 空串留给 validate_matrix 报 lacks（既有契约），
-            # 容器仍在此拒绝。
+        for attr in ("component", "note", "evidence"):
             judge = (judged_optional_field if attr in ("note", "evidence")
                      else judged_required_field)
             judged = judge(getattr(self, attr))
             if judged is None:
                 raise ValueError("兼容矩阵行文本字段形状无效")
             object.__setattr__(self, attr, judged)
+        min_version = judged_version_text(self.min_version)
+        if min_version is None:
+            raise ValueError("兼容矩阵行 min_version 形状无效")
+        object.__setattr__(self, "min_version", min_version)
 
 
 MATRIX: tuple[CompatRow, ...] = (
@@ -121,9 +130,11 @@ def validate_matrix(rows: tuple[CompatRow, ...] = MATRIX) -> None:
     empty booleans) and refills the exact message locally.
     Core unavailable raises fail-closed, never a fabricated
     valid matrix."""
-    if not isinstance(rows, (list, tuple)) or any(
-            not isinstance(row, CompatRow) for row in rows):
+    if type(rows) not in (list, tuple) or not 1 <= len(rows) <= 1000 \
+            or any(type(row) is not CompatRow for row in rows):
         raise ValueError("compat matrix rows shape invalid")
+    for row in rows:
+        row._judge()
     from src.dual_engine import compat_matrix as contract
 
     result = contract.default_client().call(
@@ -137,12 +148,20 @@ def validate_matrix(rows: tuple[CompatRow, ...] = MATRIX) -> None:
                 for row in rows
             ],
         })
-    if result.get("valid"):
+    if type(result) is not dict:
+        raise ValueError("compat matrix verdict shape invalid")
+    if result.get("valid") is True:
         return
     if result.get("kind") == "missing":
-        missing = [str(m) for m in result.get("missing") or []]
+        raw_missing = result.get("missing")
+        missing = [m for m in raw_missing
+                   if type(m) is str][:16] \
+            if type(raw_missing) is list else []
         raise ValueError(f"compat matrix missing surfaces: {missing}")
-    row = rows[int(result["index"])]
+    index = result.get("index")
+    if type(index) is not int or not 0 <= index < len(rows):
+        raise ValueError("compat matrix verdict shape invalid")
+    row = rows[index]
     raise ValueError(f"compat row {row.component!r} lacks note/evidence")
 
 

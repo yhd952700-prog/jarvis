@@ -43,14 +43,16 @@ from packaging.version import Version
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.compat_value import (
     clean_finding_data,
+    judged_action,
     judged_app_version,
     judged_dir_path,
+    judged_embedding_dim,
     judged_files,
     judged_optional_field,
     judged_required_field,
-    judged_target_schema,
     judged_target_version,
 )
+from src.common.version_value import judged_schema_version
 from src.common.semver import target_is_legacy as _target_is_legacy_for
 from src.common.env_file import parse_env_line, parse_env_text
 from src.common.fs_permissions import restrict_to_current_user
@@ -84,7 +86,13 @@ AUDIT_DB_REL = Path("audit_store.db")
 VECTOR_DB_REL = Path("data") / "knowledge_vectors.sqlite3"
 
 #: ``app.env`` 里会被包裹的键；值一旦变成 ``JARVIS-DPAPI-1:`` 旧版就读错。
-_SECRET_ENV_KEYS = ("JARVIS_JWT_SECRET", "SECRET_KEY")
+#: 旧名 LIUHAO_* 与大小写影子拼写同一身份（compat-b），折叠判定。
+_SECRET_ENV_KEYS = ("JARVIS_JWT_SECRET", "LIUHAO_JWT_SECRET", "SECRET_KEY")
+_SECRET_ENV_FOLDED = frozenset(k.casefold() for k in _SECRET_ENV_KEYS)
+_KNOWN_ACTIONS = frozenset({
+    "data_schema_marker", "model_config_key", "app_env_secrets",
+    "integrity_key"})
+_APP_ENV_CAP = 1024 * 1024
 
 
 class CompatLevel(str, Enum):  # noqa: UP042 - 与仓库其它判据枚举保持一致
@@ -112,26 +120,30 @@ class CompatFinding:
     data: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        self._judge()
+
+    def _judge(self) -> None:
         # 直构判定（compat-check）：文本容器绝不 repr 骑行，level 只认
         # 枚举或精确值，files 裸串是一个文件，data 敏感键剥离。
+        # compat-b：可变 dataclass 篡改后读面重判定，REFUSE 篡改成
+        # 字符串绝不从 blockers 消失，action 只认白名单。
         for attr in ("component", "title", "detail"):
             judged = judged_required_field(getattr(self, attr))
             if judged is None:
                 raise ValueError("兼容 finding 文本字段形状无效")
             setattr(self, attr, judged)
-        if isinstance(self.level, str) and not isinstance(
-                self.level, CompatLevel):
+        if type(self.level) is str:
             try:
                 self.level = CompatLevel(self.level)
             except ValueError:
                 raise ValueError("兼容 finding level 形状无效") from None
-        elif not isinstance(self.level, CompatLevel):
+        elif type(self.level) is not CompatLevel:
             raise ValueError("兼容 finding level 形状无效")
         files = judged_files(self.files)
         if files is None:
             raise ValueError("兼容 finding files 形状无效")
         self.files = files
-        action = judged_optional_field(self.action)
+        action = judged_action(self.action, _KNOWN_ACTIONS)
         degraded = judged_optional_field(self.degraded)
         if action is None or degraded is None:
             raise ValueError("兼容 finding 文本字段形状无效")
@@ -140,6 +152,7 @@ class CompatFinding:
         self.data = clean_finding_data(self.data)
 
     def to_dict(self) -> dict:
+        self._judge()
         return {
             "component": self.component,
             "title": self.title,
@@ -159,29 +172,38 @@ class CompatReport:
     findings: list[CompatFinding]
 
     def __post_init__(self) -> None:
+        self._judge()
+
+    def _judge(self) -> None:
+        # compat-b：空 findings 不是 DIRECT（没查过不算可直滚），
+        # schema 只认真版本，篡改后每读面重判定。
         version = judged_target_version(self.target_version)
-        schema = judged_target_schema(self.target_schema)
+        schema = judged_schema_version(self.target_schema)
         if version is None or schema is None:
             raise ValueError("兼容报告版本/schema 形状无效")
-        if not isinstance(self.findings, (list, tuple)) or any(
-                not isinstance(f, CompatFinding) for f in self.findings):
+        if type(self.findings) not in (list, tuple) \
+                or not 1 <= len(self.findings) <= 1000 or any(
+                type(f) is not CompatFinding for f in self.findings):
             raise ValueError("兼容报告 findings 形状无效")
         self.target_version = version
         self.target_schema = schema
         self.findings = list(self.findings)
+        for finding in self.findings:
+            finding._judge()
 
     @property
     def level(self) -> CompatLevel:
-        if not self.findings:
-            return CompatLevel.DIRECT
+        self._judge()
         return max((f.level for f in self.findings), key=lambda lv: _ORDER[lv])
 
     @property
     def blockers(self) -> list[CompatFinding]:
+        self._judge()
         return [f for f in self.findings if f.level is CompatLevel.REFUSE]
 
     @property
     def downgrades(self) -> list[CompatFinding]:
+        self._judge()
         return [
             f
             for f in self.findings
@@ -189,6 +211,7 @@ class CompatReport:
         ]
 
     def to_dict(self) -> dict:
+        self._judge()
         return {
             "target_version": self.target_version,
             "target_schema": self.target_schema,
@@ -197,6 +220,7 @@ class CompatReport:
         }
 
     def to_text(self) -> str:
+        self._judge()
         lines = [
             f"回滚目标版本：{self.target_version or '未知'}；"
             f"目标数据 schema：v{self.target_schema}；总体判定：{self.level.value}"
@@ -208,6 +232,7 @@ class CompatReport:
         return "\n".join(lines)
 
     def blocked_message(self) -> str:
+        self._judge()
         blockers = self.blockers
         head = (
             "[FAIL] 数据形态不是目标版本能安全读取的，已拒绝回滚。\n"
@@ -232,19 +257,26 @@ class DataCompatError(RollbackError):
 # ---------------------------------------------------------------------------
 # 各组件判定
 # ---------------------------------------------------------------------------
-def _sqlite_count(path: Path, sql: str) -> int:
-    """只读计数；库/表不存在时返回 0（不把"没有数据"误判成故障）。"""
+def _sqlite_count(path: Path, sql: str) -> int | None:
+    """只读计数；库不存在返回 0，读不懂返回 None（绝不假 0）。
+
+    compat-b：路径含 ``?``/``#`` 时 URI 必须转义，否则计数静默
+    读 0、审计 keyed 行消失、启动门禁 fail-open。"""
     if not path.is_file():
         return 0
-    uri = "file:" + path.as_posix() + "?mode=ro"
+    from urllib.parse import quote
+    uri = "file:" + quote(path.as_posix()) + "?mode=ro"
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=2.0)
     except sqlite3.Error:
-        return 0
+        return None
     try:
-        return int(conn.execute(sql).fetchone()[0] or 0)
+        row = conn.execute(sql).fetchone()
+        if row is None or type(row[0]) is not int or row[0] < 0:
+            return None
+        return row[0]
     except sqlite3.Error:
-        return 0
+        return None
     finally:
         conn.close()
 
@@ -391,6 +423,8 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
         data_dir / MODEL_DB_REL,
         "SELECT count(*) FROM ai_model_configs WHERE api_key_enc IS NOT NULL",
     )
+    if encrypted is None:
+        encrypted = -1  # 计数读不懂：详情标未知，判定不因此放宽
     if not _target_is_legacy(target_version):
         return CompatFinding(
             component="model_config_key",
@@ -413,19 +447,42 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
     )
 
 
-def _read_app_env(path: Path) -> dict[str, str]:
+def _read_app_env(path: Path) -> dict[str, str] | None:
+    """None = 存在但读不懂（坏 UTF-8/超限/IO），调用方 fail-closed。"""
     if not path.is_file():
         return {}
     try:
-        return parse_env_text(path.read_text(encoding="utf-8"))
+        with open(path, "rb") as handle:
+            raw = handle.read(_APP_ENV_CAP + 1)
     except OSError:
-        return {}
+        return None
+    if len(raw) > _APP_ENV_CAP:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return parse_env_text(text)
+
+
+def _wrapped_secret_keys(values: dict[str, str]) -> list[str]:
+    return [k for k, v in values.items()
+            if type(k) is str and k.casefold() in _SECRET_ENV_FOLDED
+            and is_machine_bound_payload(v)]
 
 
 def _check_app_env(data_dir: Path, target_version: str) -> CompatFinding:
     path = data_dir / APP_ENV_REL
     values = _read_app_env(path)
-    wrapped = [k for k in _SECRET_ENV_KEYS if is_machine_bound_payload(values.get(k, ""))]
+    if values is None:
+        return CompatFinding(
+            component="app_env_secrets",
+            title="app.env 签名密钥（JWT/SECRET_KEY）",
+            level=CompatLevel.REFUSE,
+            detail="app.env 存在但读不懂（编码/大小/IO），无法判断密钥形态。",
+            files=[str(path)],
+        )
+    wrapped = _wrapped_secret_keys(values)
     if not wrapped:
         return CompatFinding(
             component="app_env_secrets",
@@ -475,6 +532,14 @@ def _check_audit_chain(data_dir: Path, backup_dir: Path | None) -> CompatFinding
         db, "SELECT count(*) FROM audit_events WHERE hash_alg IS NOT NULL AND hash_alg <> 'sha256'"
     )
     total = _sqlite_count(db, "SELECT count(*) FROM audit_events")
+    if keyed is None or total is None:
+        return CompatFinding(
+            component="audit_chain",
+            title="审计哈希链",
+            level=CompatLevel.REFUSE,
+            detail="审计库存在但读不懂，无法判断哈希链形态。",
+            files=[str(db)],
+        )
     if not keyed:
         return CompatFinding(
             component="audit_chain",
@@ -510,6 +575,14 @@ def _check_vector_index(data_dir: Path) -> CompatFinding:
             detail="没有向量库。",
         )
     rows = _sqlite_count(db, "SELECT count(*) FROM knowledge_vectors")
+    if rows is None:
+        return CompatFinding(
+            component="vector_index",
+            title="向量索引维度",
+            level=CompatLevel.REFUSE,
+            detail="向量库存在但读不懂，无法判断维度风险。",
+            files=[str(db)],
+        )
     if not rows:
         return CompatFinding(
             component="vector_index",
@@ -517,19 +590,33 @@ def _check_vector_index(data_dir: Path) -> CompatFinding:
             level=CompatLevel.DIRECT,
             detail="向量库为空，维度不构成风险。",
         )
-    meta: dict[str, str] = {}
-    uri = "file:" + db.as_posix() + "?mode=ro"
+    dims: list = []
+    from urllib.parse import quote
+    uri = "file:" + quote(db.as_posix()) + "?mode=ro"
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=2.0)
         try:
-            for key, value in conn.execute("SELECT key, value FROM knowledge_index_meta"):
-                meta[str(key)] = str(value)
+            for key, value in conn.execute(
+                    "SELECT key, value FROM knowledge_index_meta "
+                    "WHERE key = 'embedding_dim' LIMIT 100"):
+                dims.append(value)
         finally:
             conn.close()
     except sqlite3.Error:
-        meta = {}
-    recorded = meta.get("embedding_dim")
-    if recorded:
+        dims = []
+    if dims:
+        judged = [judged_embedding_dim(v) for v in dims]
+        if any(v is None for v in judged) or len(set(judged)) != 1:
+            return CompatFinding(
+                component="vector_index",
+                title="向量索引维度",
+                level=CompatLevel.REFUSE,
+                detail=f"{rows} 条向量，但维度指纹损坏或自相矛盾，"
+                       "无法确认旧版不会静默误算。",
+                files=[str(db)],
+                data={"rows": rows, "embedding_dim": None},
+            )
+        recorded = judged[0]
         return CompatFinding(
             component="vector_index",
             title="向量索引维度",
@@ -572,11 +659,17 @@ def assess_rollback(
     """回滚/降级前的统一评估；纯只读，不改动任何文件。"""
     directory = judged_dir_path(data_dir)
     backup = judged_dir_path(backup_dir) if backup_dir is not None else None
-    schema = judged_target_schema(target_schema)
+    schema = judged_schema_version(target_schema)
     version = judged_target_version(target_version)
     if directory is None or schema is None or version is None or (
             backup_dir is not None and backup is None):
         raise ValueError("回滚兼容评估入口形状无效")
+    if not directory.is_dir():
+        raise ValueError("回滚兼容评估数据目录不存在")
+    # compat-b：不存在/自指的备份不算备份，绝不凭它授权删标记。
+    if backup is not None and (not backup.is_dir()
+                               or backup.resolve() == directory.resolve()):
+        backup = None
     target_version = version
     findings = [
         _check_data_schema(directory, schema, backup),
@@ -609,6 +702,8 @@ def _downgrade_model_key(data_dir: Path) -> dict[str, Any]:
     from src.ai.model_config import KEY_DPAPI_PURPOSE
 
     path = data_dir / MODEL_KEY_REL
+    if path.is_symlink():
+        raise DataCompatError("模型主密钥是符号链接，拒绝降级写穿。")
     raw = path.read_bytes()
     if not is_machine_bound_payload(raw):
         return {"changed": False, "reason": "已是旧版可读的原始密钥"}
@@ -633,24 +728,48 @@ def _downgrade_app_env(data_dir: Path) -> dict[str, Any]:
     from src.security.jwt_handler import JWT_SECRET_DPAPI_PURPOSE
 
     path = data_dir / APP_ENV_REL
+    if path.is_symlink():
+        raise DataCompatError("app.env 是符号链接，拒绝降级写穿。")
     if not path.is_file():
         return {"changed": False, "reason": "app.env 不存在"}
-    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        with open(path, "rb") as handle:
+            raw_env = handle.read(_APP_ENV_CAP + 1)
+        if len(raw_env) > _APP_ENV_CAP:
+            raise DataCompatError("app.env 超限，拒绝降级。")
+        lines = raw_env.decode("utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DataCompatError(
+            f"app.env 读不懂（{type(exc).__name__}），拒绝降级。") from None
     changed: list[str] = []
     for index, line in enumerate(lines):
         parsed = parse_env_line(line)
         if parsed is None:
             continue
         key, value = parsed
-        if key not in _SECRET_ENV_KEYS or not is_machine_bound_payload(value):
+        if key.casefold() not in _SECRET_ENV_FOLDED \
+                or not is_machine_bound_payload(value):
             continue
         purpose = (
             JWT_SECRET_DPAPI_PURPOSE
-            if key == "JARVIS_JWT_SECRET"
+            if key.casefold() in ("jarvis_jwt_secret", "liuhao_jwt_secret")
             else b"secret-key-v1"
         )
         plain, _mode = unwrap_machine_bound(value, purpose=purpose)
-        lines[index] = f"{key}={plain.decode('utf-8')}"
+        try:
+            plain_text = plain.decode("utf-8")
+        except (UnicodeDecodeError, AttributeError):
+            raise DataCompatError(
+                "app.env 密钥解包后不是文本，拒绝写回。") from None
+        # compat-b：明文含换行/空白/注释符会注入新 env 行
+        # （如伪造降级开关），写前整行判定，绝不先写后报。
+        from src.common.env_value import env_text_unsafe
+        if (not plain_text or len(plain_text) > 65536
+                or env_text_unsafe(plain_text)
+                or any(ch.isspace() or ch in "#\"'=" for ch in plain_text)):
+            raise DataCompatError(
+                "app.env 密钥明文形状不适合单行写回，拒绝降级。")
+        lines[index] = f"{key}={plain_text}"
         changed.append(key)
     if not changed:
         return {"changed": False, "reason": "没有需要降级的密钥行"}
@@ -677,8 +796,12 @@ def apply_rollback_downgrades(
     report: CompatReport, data_dir: str | Path
 ) -> list[dict[str, Any]]:
     """按报告执行所有 DOWNGRADE 动作；任一失败即抛出（不带着半降级状态继续）。"""
-    if not isinstance(report, CompatReport):
+    if type(report) is not CompatReport:
         raise DataCompatError("兼容报告形状无效，拒绝降级")
+    try:
+        report._judge()
+    except ValueError:
+        raise DataCompatError("兼容报告形状无效，拒绝降级") from None
     directory = judged_dir_path(data_dir)
     if directory is None or not directory.is_dir():
         raise DataCompatError("数据目录不存在，无法降级")
@@ -688,6 +811,9 @@ def apply_rollback_downgrades(
         if action is None:
             raise DataCompatError("未知的降级动作，拒绝降级")
         result = action(directory)
+        if type(result) is not dict:
+            raise DataCompatError("降级动作结果形状无效")
+        result = clean_finding_data(result)
         result["component"] = finding.component
         results.append(result)
         logger.info("回滚降级完成：%s -> %s", finding.component, result)
@@ -703,19 +829,24 @@ def required_min_build_all(data_dir: str | Path) -> tuple[str, str] | None:
     integrity = required_min_build(directory)
     if integrity:
         candidates.append((integrity, "integrity_key"))
+    elif detect_key_format(directory) == "unreadable":
+        candidates.append((COMPONENT_MIN_BUILD, "integrity_key"))
     if (directory / MODEL_KEY_REL).is_file():
         try:
-            if is_machine_bound_payload((directory / MODEL_KEY_REL).read_bytes()):
+            with open(directory / MODEL_KEY_REL, "rb") as handle:
+                head = handle.read(64 * 1024)
+            if is_machine_bound_payload(head):
                 candidates.append((COMPONENT_MIN_BUILD, "model_config_key"))
         except OSError:
-            pass
+            candidates.append((COMPONENT_MIN_BUILD, "model_config_key"))
     values = _read_app_env(directory / APP_ENV_REL)
-    if any(is_machine_bound_payload(values.get(k, "")) for k in _SECRET_ENV_KEYS):
+    if values is None or _wrapped_secret_keys(values):
         candidates.append((COMPONENT_MIN_BUILD, "app_env_secrets"))
-    if _sqlite_count(
+    audit_keyed = _sqlite_count(
         directory / AUDIT_DB_REL,
         "SELECT count(*) FROM audit_events WHERE hash_alg IS NOT NULL AND hash_alg <> 'sha256'",
-    ):
+    )
+    if audit_keyed is None or audit_keyed:
         candidates.append((COMPONENT_MIN_BUILD, "audit_chain"))
     if not candidates:
         return None
@@ -738,6 +869,10 @@ def check_startup_compat(data_dir: str | Path, app_version: str) -> str | None:
     if not required:
         return None
     min_version, component = required
+    judged_min = judged_app_version(min_version)
+    if judged_min is None or judged_required_field(component) is None:
+        return "[FAIL] 数据形态判定结果形状无效，已拒绝启动。"
+    min_version = judged_min
     judged = judged_app_version(app_version)
     if judged is not None and Version(judged) >= Version(min_version):
         return None

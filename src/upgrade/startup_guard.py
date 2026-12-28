@@ -24,12 +24,11 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
 
-from src.common.compat_value import judged_dir_path
+from src.common.compat_value import judged_dir_path, judged_required_field
 from src.common.upgrade_value import judged_flag, judged_marker_field
 from src.common.version_value import judged_schema_version
 
@@ -66,24 +65,38 @@ class StartupDataGate:
     message: str = ""
 
     def __post_init__(self) -> None:
-        # 直构同判定：假值 ok/容器 action 绝不骑行进日志与判定。
+        self._judge()
+
+    def _judge(self) -> None:
+        # 直构同判定：假值 ok/evil action/ok-action 不一致绝不骑行
+        # 进日志与判定（compat-b：evil eq action、ok=True+blocked）。
         if type(self.ok) is not bool:
             raise ValueError("ok 必须是 bool")
-        if self.action not in (
+        if type(self.action) is not str or self.action not in (
                 "ok", "missing", "unreadable", "allowed", "blocked",
                 "marker_unreadable", "key_format_blocked", "format_blocked"):
             raise ValueError("action 无效")
+        blocked = self.action in (
+            "blocked", "marker_unreadable", "key_format_blocked",
+            "format_blocked")
+        if blocked == self.ok:
+            raise ValueError("ok 与 action 不一致")
         if judged_schema_version(self.supported) is None:
             raise ValueError("supported 无效")
         if self.version is not None and \
                 judged_schema_version(self.version) is None:
             raise ValueError("version 无效")
-        if judged_marker_field(self.written_by) is None:
+        if judged_marker_field(self.written_by) is None or (
+                self.written_by
+                and judged_required_field(self.written_by) is None):
             raise ValueError("written_by 必须是文本")
-        if type(self.message) is not str or len(self.message) > 16384:
+        if type(self.message) is not str or len(self.message) > 16384 or (
+                self.message
+                and judged_required_field(self.message) is None):
             raise ValueError("message 必须是文本")
 
     def to_dict(self) -> dict:
+        self._judge()  # frozen tamper re-judged, never rides
         return {
             "ok": self.ok,
             "action": self.action,
@@ -98,18 +111,22 @@ class StartupDataBlocked(RuntimeError):
     """数据 schema 高于本二进制：拒绝启动（携带完整中文说明）。"""
 
     def __init__(self, gate: StartupDataGate) -> None:
-        if not isinstance(gate, StartupDataGate):
+        if type(gate) is not StartupDataGate:
             raise ValueError("gate 无效")
+        gate._judge()
+        if gate.ok is not False:
+            raise ValueError("gate 未拒绝启动")
         super().__init__(gate.message)
         self.gate = gate
         self.message = gate.message
 
 
 def allow_downgrade_requested() -> bool:
-    """环境变量是否显式允许降级运行。"""
+    """环境变量是否显式允许降级运行（旧名 LIUHAO_* 回退）。"""
+    from src.common.env_compat import get_env
     from src.common.env_parse import truthy_in
 
-    return truthy_in(os.environ.get(ALLOW_ENV) or "",
+    return truthy_in(get_env(ALLOW_ENV) or "",
                      {"1", "true", "yes", "on"})
 
 
