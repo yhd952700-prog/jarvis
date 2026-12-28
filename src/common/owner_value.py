@@ -59,8 +59,10 @@ def _secret_text(text: str) -> bool:
     # Dot/middle-dot/dash separator spellings judge the same
     # (owner-check-k; label-check-d shape): ``s.k-...``,
     # ``sk·-...`` and ``ghp/. ...`` rode the owner face.
+    # Underscore/@/#/+... spellings judge the same too
+    # (owner-check-l): ``s_k-...`` and ``sk@-...`` rode the face.
     separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
-                  "\u2015\u2212")
+                  "\u2015\u2212_@#+=~%")
     variants.append("".join(ch for ch in text if ch not in separators))
     for mark in ("-", "_"):
         folded = []
@@ -80,7 +82,11 @@ def _unsafe_text(text: str) -> bool:
     for ch in text:
         if 0xFDD0 <= ord(ch) <= 0xFDEF or (ord(ch) & 0xFFFE) == 0xFFFE:
             return True
-        if unicodedata.category(ch) in ("Cs", "Zl", "Zp"):
+        # Private-use / unassigned / enclosing-mark shadow glyphs
+        # ride no owner text either (owner-check-l).
+        if unicodedata.category(ch) in ("Cs", "Zl", "Zp", "Co", "Cn", "Me"):
+            return True
+        if 0x20D0 <= ord(ch) <= 0x20F0 or 0xFE20 <= ord(ch) <= 0xFE2F:
             return True
         if unicodedata.category(ch) == "Cf" and ch not in ("\u200c", "\u200d"):
             return True
@@ -157,8 +163,19 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
         # person too (owner-check-k; redteam-check-j/m approval
         # prefix set): ``agent/alice`` and ``space:alice``
         # self-approved as ``alice``.
-        squashed = "".join(shadow_fold_text(text).split()).translate(
-            {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
+        # Dot/dash/underscore/space/encoded namespace spellings
+        # and trailing-dot / ADS alias spellings are the same
+        # person too (owner-check-l): ``agent.alice``,
+        # ``agent%3Aalice``, ``alice.`` and ``alice:ads``
+        # self-approved as ``alice``.
+        folded = shadow_fold_text(text)
+        for encoded in ("%3a", "%2f", "%5c", "%7c"):
+            folded = folded.replace(encoded, ":")
+        squashed = re.sub(r"\s+", ":", folded.strip()).translate(
+            {ord(ch): ":" for ch in "/\\|∕⁄╱⧸._-;@#+=~"})
+        squashed = squashed.strip(":")
+        if squashed.endswith(":ads"):
+            squashed = squashed[:-4]
         changed = True
         while changed:
             changed = False
@@ -170,7 +187,7 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
                            "ceo:", "jarvis:", "session:",
                            "device:"):
                 if squashed.startswith(prefix):
-                    squashed = squashed[len(prefix):]
+                    squashed = squashed[len(prefix):].lstrip(":")
                     changed = True
         return squashed
 
@@ -203,11 +220,17 @@ def approvers_or_none(value: Any) -> Optional[FrozenSet[str]]:
         # exact len/items, evil subclass hooks never run (f).
         return None
     out = set()
+    seen = set()
     for item in _exact_items(value, MAX_PRINCIPALS):
         canonical = owner_principal_or_none(item)
         if canonical is None:
             return None
-        out.add(canonical)
+        # Case shadow spellings are one approver (owner-check-l):
+        # alice/ALICE listed as two deciding identities.
+        key = shadow_fold_text(canonical)
+        if key not in seen:
+            seen.add(key)
+            out.add(canonical)
     return frozenset(out)
 
 
@@ -277,8 +300,12 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
         # (owner-check-j), not a second no-identity spelling.
         text = unicodedata.normalize(
             "NFKC", str.__str__(value)).strip().lower()
-        if text.startswith("whatsapp:"):
-            text = text[len("whatsapp:"):].strip()
+        # tel:/wa.me/whatsapp:// spellings are the same sender
+        # (owner-check-l), not a no-identity spelling.
+        for prefix in ("whatsapp://", "whatsapp:", "tel:", "wa.me/"):
+            if text.startswith(prefix):
+                text = text[len(prefix):].strip()
+                break
         # Owner-check-h: unicode/fullwidth digits canonicalized
         # to a shadow "+<arabic digits>" identity that never
         # matched the ASCII whitelist; fold decimal digits to
@@ -290,7 +317,7 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
         # Dot-grouped and ``00`` international spellings are the
         # same sender (owner-check-k): ``+1.555.123.4567`` and
         # ``0015551234567`` read no identity beside ``+1...``.
-        digits = re.sub(r"[\s\-().]", "", folded)
+        digits = re.sub(r"[\s\-()./]", "", folded)
         if digits.startswith("00"):
             digits = "+" + digits[2:]
         match = _WHATSAPP_DIGITS_RE.fullmatch(digits)
@@ -363,7 +390,7 @@ def owner_label(value: Any, max_len: int = 128) -> str:
     into a lookalike identity/status.
     """
     judged = judge_single_line(value, max_len)
-    if not judged or _secret_text(judged):
+    if not judged or _unsafe_text(judged) or _secret_text(judged):
         return ""
     return judged
 
@@ -384,9 +411,12 @@ def owner_subtree(value: Any) -> Tuple[str, ...]:
     seen = set()
     for item in items:
         canonical = principal_or_none(item)
-        if canonical is None or canonical in seen:
+        # Case shadow spellings are one subtree member
+        # (owner-check-l).
+        key = shadow_fold_text(canonical) if canonical else None
+        if canonical is None or key in seen:
             continue
-        seen.add(canonical)
+        seen.add(key)
         out.append(canonical)
         if len(out) >= MAX_PRINCIPALS:
             break
@@ -413,7 +443,9 @@ def owner_warnings(value: Any) -> List[str]:
             # Fullwidth/homoglyph spellings are one warning
             # (owner-check-k), listed once under the first form.
             key = " ".join(shadow_fold_text(judged).split())
-            if judged and key not in seen and not _secret_text(judged):
+            if (judged and key not in seen
+                    and not _unsafe_text(judged)
+                    and not _secret_text(judged)):
                 seen.add(key)
                 out.append(judged)
         if len(out) >= MAX_OWNER_WARNINGS:
