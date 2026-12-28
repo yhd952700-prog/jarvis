@@ -20,7 +20,7 @@ import json
 from types import UnionType
 from typing import Annotated, Any, Union, get_args, get_origin
 
-from .payload_value import clean_label, secret_key, secret_text, strict_json_ok, valid_bound
+from .payload_value import clean_label, has_visible_substance, secret_key, secret_text, strict_json_ok, valid_bound
 from .payload_value import is_unsafe_text as _payload_is_unsafe_text
 
 #: 请求体允许的最大 JSON 嵌套层级（``{}``/``[]`` 各算一层）。
@@ -54,29 +54,75 @@ def scan_json_shape(payload: str) -> None:
 
     这是一个不依赖 ``json.loads`` 的轻量词法扫描：字符串内容（含转义）会被整体跳过，
     因此不会把文本里的括号误判成结构；命中上限时立刻中止，不会把攻击样本完整读完。
+
+    Payload-check-b: duplicate and shadow-duplicate object keys
+    (``{"a":1,"a":2}`` last-wins data loss, fullwidth/camel
+    second identity), giant number tokens (int digit cap /
+    1e400 inf downstream), unpaired surrogate escapes and raw
+    control characters inside strings refuse here instead of
+    riding into loads/storage.
     """
 
     if type(payload) is not str:
         _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+    from .catalog_value import squashed_key
+
     total_commas = 0
     depth = 0
-    #: 每一层容器：[逗号数量, 是否出现过 token]
-    frames: list[list[Any]] = [[0, False, ""]]
+    #: 每一层容器：[逗号数量, 是否出现过 token, 开括号, 键集, 是否等键]
+    frames: list[list[Any]] = [[0, False, "", set(), False]]
     length = len(payload)
     index = 0
     while index < length:
         char = payload[index]
         if char == '"':
-            # 跳过整个字符串字面量（处理 \\" 与 \\\\ 以及 \\uXXXX 内的字符）。
+            start = index
             index += 1
+            closed = False
             while index < length:
                 current = payload[index]
                 if current == "\\":
+                    esc = payload[index + 1:index + 2]
+                    if esc == "u":
+                        hexpart = payload[index + 2:index + 6]
+                        if len(hexpart) == 4 and all(
+                                c in "0123456789abcdefABCDEF"
+                                for c in hexpart):
+                            code = int(hexpart, 16)
+                            if 0xD800 <= code <= 0xDBFF:
+                                nxt = payload[index + 6:index + 12]
+                                paired = len(nxt) == 6 \
+                                    and nxt[:2] == "\\u" and all(
+                                        c in "0123456789abcdefABCDEF"
+                                        for c in nxt[2:]) and \
+                                    0xDC00 <= int(nxt[2:], 16) <= 0xDFFF
+                                if not paired:
+                                    _raise_shape(
+                                        "请求体不是合法的 JSON，请检查格式后重试。")
+                                index += 12
+                                continue
+                            if 0xDC00 <= code <= 0xDFFF:
+                                _raise_shape(
+                                    "请求体不是合法的 JSON，请检查格式后重试。")
                     index += 2
                     continue
                 if current == '"':
+                    closed = True
                     break
+                if ord(current) < 0x20:
+                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
                 index += 1
+            if closed and frames[-1][2] == "{" and frames[-1][4]:
+                try:
+                    key = json.loads(payload[start:index + 1])
+                except ValueError:
+                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+                squashed = squashed_key(key)
+                if squashed and squashed in frames[-1][3]:
+                    _raise_shape(
+                        "请求中存在重复字段，请检查后重试。")
+                frames[-1][3].add(squashed)
+                frames[-1][4] = False
             frames[-1][1] = True
         elif char in "{[":
             frames[-1][1] = True
@@ -85,11 +131,11 @@ def scan_json_shape(payload: str) -> None:
                 _raise_shape(
                     f"请求嵌套层级过深，最多允许 {MAX_JSON_DEPTH} 层；请拆分后再试。"
                 )
-            frames.append([0, False, char])
+            frames.append([0, False, char, set(), char == "{"])
         elif char in "}]":
             if depth <= 0 or len(frames) <= 1:
                 _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
-            commas, saw_token, opener = frames.pop()
+            commas, saw_token, opener = frames.pop()[:3]
             if (opener == "{") != (char == "}"):
                 _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
             elements = commas + 1 if saw_token else 0
@@ -113,14 +159,44 @@ def scan_json_shape(payload: str) -> None:
                 _raise_shape(
                     f"请求中单个容器元素过多，最多允许 {MAX_JSON_ELEMENTS} 个；请分批提交。"
                 )
+            if frames[-1][2] == "{":
+                frames[-1][4] = True
         elif char in " \t\r\n":
             pass
+        elif char == "-" or char.isdigit():
+            end = index
+            while end < length and payload[end] in "+-0123456789.eE":
+                end += 1
+            token = payload[index:end]
+            digits = sum(c.isdigit() for c in token)
+            exponent = 0
+            for marker in ("e", "E"):
+                if marker in token:
+                    tail = token.rsplit(marker, 1)[-1]
+                    if tail.lstrip("+-").isdigit() \
+                            and len(tail.lstrip("+-")) <= 6:
+                        exponent = int(tail)
+                    elif tail.lstrip("+-").isdigit():
+                        exponent = 10 ** 7
+                    break
+            overflow = False
+            if digits <= 4300 and any(c in token for c in ".eE"):
+                try:
+                    overflow = float(token) in (
+                        float("inf"), float("-inf"))
+                except ValueError:
+                    overflow = False
+            if digits > 4300 or abs(exponent) > 400 or overflow:
+                _raise_shape(
+                    "请求中数字过大，请检查后重试。")
+            frames[-1][1] = True
+            index = end - 1
         else:
             frames[-1][1] = True
         index += 1
 
     # 未闭合的容器交给 json.loads 报格式错误，这里只做最后一道元素数量兜底。
-    commas, saw_token, _opener = frames[0]
+    commas, saw_token, _opener = frames[0][:3]
     if (commas + 1 if saw_token else 0) > MAX_JSON_ELEMENTS:
         _raise_shape(
             f"请求中元素过多，最多允许 {MAX_JSON_ELEMENTS} 个；请分批提交。"
@@ -204,12 +280,14 @@ def ensure_json_serializable(value: Any, field_label: str = "该字段") -> None
 
     field_label = clean_label(field_label) \
         if type(field_label) is str else "该字段"
-    if not _exact_json_shape(value) or not strict_json_ok(value):
+    if not _exact_json_shape(value):
         raise JsonShapeError(f"{field_label}包含无法序列化的内容（键须为文本、数字须有限）。")
     if _exceeds_depth(value, MAX_JSON_DEPTH):
         raise JsonShapeError(
             f"{field_label}嵌套层级过深，最多允许 {MAX_JSON_DEPTH} 层；请拆分后再试。"
         )
+    if not strict_json_ok(value):
+        raise JsonShapeError(f"{field_label}包含无法序列化的内容（键须为文本、数字须有限）。")
     try:
         json.dumps(value, ensure_ascii=False, allow_nan=False)
     except (RecursionError, ValueError, TypeError) as exc:  # pragma: no cover - 兜底分支
@@ -261,7 +339,7 @@ def normalize_required_text(
     if max_chars is not None and min_chars > max_chars:
         raise ValueError("min_chars 不能大于 max_chars")
     reject_unsafe_text(value, field_label)
-    if len(value.strip()) < min_chars:
+    if len(value.strip()) < min_chars or not has_visible_substance(value):
         raise UnsafeTextError(f"{field_label}不能为空，请填写有效内容。")
     if max_chars is not None and len(value) > max_chars:
         raise UnsafeTextError(
@@ -291,7 +369,7 @@ def normalize_required_name(
     for char in value:
         if char in ("\n", "\r", "\t"):
             raise UnsafeTextError(f"{field_label}不能包含换行或制表符，请检查后重试。")
-    if not value.strip():
+    if not value.strip() or not has_visible_substance(value):
         raise UnsafeTextError(f"{field_label}不能为空，请填写有效内容。")
     if max_chars is not None and len(value) > max_chars:
         raise UnsafeTextError(
@@ -301,25 +379,10 @@ def normalize_required_name(
 
 
 def _trim_secret_key(key: Any) -> bool:
-    """Secret key incl. shadow spelling (guard-check-b).
-
-    Fullwidth ``api_key`` beside the exact key rode the
-    error echo unmasked; squashed judgement delegates to
-    catalog authority, no local fold copy.
-    """
-    if secret_key(key):
-        return True
-    if type(key) is not str:
-        return False
-    from .catalog_value import squashed_key
-    squashed = squashed_key(key)
-    known = {"token", "secret", "password", "passwd", "apikey",
-             "authorization", "cookie", "approvalid",
-             "credential", "privatekey", "auth", "bearer",
-             "jwt", "session", "csrf", "xsrf"}
-    return squashed in known or squashed.endswith(
-        ("token", "secret", "password", "apikey",
-         "authorization", "credential", "privatekey"))
+    """Secret key incl. shadow spelling; sole judgement is
+    payload_value.secret_key (local known-set copy deleted,
+    payload-check-b)."""
+    return secret_key(key)
 
 
 def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0) -> Any:
@@ -331,15 +394,18 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
     ints judged by bit length (str() itself crashed past
     the digit cap), inf/-0.0 never ride the echo.
     """
-    if not valid_bound(max_text):
-        max_text = 96
-    if not valid_bound(max_items):
-        max_items = 8
+    if not valid_bound(max_text) or max_text > 100000:
+        max_text = 96 if not valid_bound(max_text) else 100000
+    if not valid_bound(max_items) or max_items > 1000:
+        max_items = 8 if not valid_bound(max_items) else 1000
     if not valid_bound(_depth):
         _depth = 0
     if type(value) is str:
         from .distill_value import secret_shaped
-        probe = value[:20000]
+        # Probe the whole echoed span (payload-check-b: a
+        # secret past the old 20000-char probe rode when a
+        # caller raised max_text).
+        probe = value[:max_text + 4096]
         if secret_text(probe) or secret_shaped(probe) \
                 or _payload_is_unsafe_text(probe):
             return "***"
@@ -369,6 +435,7 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
         return {
             (key if type(key) is str
              and not _payload_is_unsafe_text(key)
+             and not secret_text(key)
              else f"…{index}"): (
                 "***" if _trim_secret_key(key) else trim_for_error(
                     item, max_text=max_text, max_items=max_items, _depth=_depth + 1
@@ -571,6 +638,18 @@ def normalize_optional_space_id(space_id: Any) -> str | None:
         return None
     if type(space_id) is not str or not space_id.strip() \
             or space_id != space_id.strip() \
-            or _payload_is_unsafe_text(space_id):
+            or _payload_is_unsafe_text(space_id) \
+            or any(ch in space_id for ch in ";|<>?#,"):
+        raise ValueError("space_id must be a non-empty string or None")
+    # Second-identity spellings (payload-check-b): encoded/
+    # wrapped/traversal/namespace/reserved space ids posed
+    # beside the bare id; shape delegates to the principal
+    # authority, no local copy.
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        reserved_principal_identity)
+    if identity_shape_refused(space_id) \
+            or identity_edge_refused(space_id) \
+            or reserved_principal_identity(space_id):
         raise ValueError("space_id must be a non-empty string or None")
     return space_id.strip()
