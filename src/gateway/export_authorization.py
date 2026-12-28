@@ -81,6 +81,8 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     A garbage ``scope_type`` must never fall through to the
     export consumer's else-branch as ``knowledge_all``.
     """
+    if type(raw) is not dict:
+        return None
     grant_id = token_or_none(raw.get("grant_id"), 256)
     owner = token_or_none(raw.get("owner"), 256)
     grantee = token_or_none(raw.get("grantee"), 256)
@@ -89,7 +91,11 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             or owner == grantee or type(scope_type) is not str \
             or scope_type not in GRANT_SCOPES:
         return None
-    document_id = raw.get("document_id") or ""
+    document_id = raw.get("document_id")
+    if document_id is None:
+        document_id = ""
+    if type(document_id) is not str:
+        return None
     if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
         document_id = single_line_or_none(document_id, 500)
         if document_id is None:
@@ -112,8 +118,14 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         _current = _current.replace(tzinfo=timezone.utc)
     if created > _current + timedelta(days=1):
         return None
-    expires_at = raw.get("expires_at") or ""
-    revoked_at = raw.get("revoked_at") or ""
+    expires_at = raw.get("expires_at")
+    revoked_at = raw.get("revoked_at")
+    if expires_at is None:
+        expires_at = ""
+    if revoked_at is None:
+        revoked_at = ""
+    if type(expires_at) is not str or type(revoked_at) is not str:
+        return None
     for stamp in (expires_at, revoked_at):
         if stamp:
             if single_line_or_none(stamp, 128) is None:
@@ -126,7 +138,8 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 parsed = parsed.replace(tzinfo=timezone.utc)
             if parsed < created:
                 return None
-    note = text_or_none(raw.get("note") or "", 500)
+    note_raw = raw.get("note")
+    note = text_or_none("" if note_raw is None else note_raw, 500)
     if note is None:
         return None
     return {

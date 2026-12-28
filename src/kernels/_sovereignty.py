@@ -84,7 +84,7 @@ from src.common.capability_value import (
     MAX_GRANTS, actions_or_none, finite_epoch_or_none,
     single_line_or_none, text_or_none, token_or_none, true_flag,
     ttl_or_none)
-from typing import Dict, FrozenSet, Iterable, List, Optional
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 
 logger = logging.getLogger("jarvis.kernel.sovereignty")
 
@@ -228,7 +228,7 @@ class SovereigntyGrant:
     @property
     def is_wildcard(self) -> bool:
         """True when this grant covers every target."""
-        return self.target == WILDCARD_TARGET
+        return type(self.target) is str and self.target == WILDCARD_TARGET
 
     def covers_target(self, target: str) -> bool:
         """True iff this grant authorises action on ``target``.
@@ -238,14 +238,19 @@ class SovereigntyGrant:
         bug where a broader string than intended passes, so it is not offered.
         """
         judged = single_line_or_none(target, 512)
-        return judged is not None and (
-            self.is_wildcard or self.target == judged)
+        own = single_line_or_none(self.target, 512) \
+            if type(self.target) is str else None
+        return judged is not None and own is not None and (
+            own == WILDCARD_TARGET or own == judged)
 
     def is_expired(self, now: Optional[float] = None) -> bool:
         """True once the grant's TTL has elapsed."""
         judged_now = finite_epoch_or_none(now) if now is not None else None
+        expires = finite_epoch_or_none(self.expires_at)
+        if expires is None:
+            return True
         return epoch_expired(
-            self.expires_at,
+            expires,
             now=judged_now if judged_now is not None else time.time())
 
     @property
@@ -260,7 +265,10 @@ class SovereigntyGrant:
     def remaining_seconds(self, now: Optional[float] = None) -> float:
         """Seconds left before expiry (0.0 once expired)."""
         judged_now = finite_epoch_or_none(now) if now is not None else None
-        return max(0.0, self.expires_at - (
+        expires = finite_epoch_or_none(self.expires_at)
+        if expires is None:
+            return 0.0
+        return max(0.0, expires - (
             judged_now if judged_now is not None else time.time()))
 
     def to_dict(self) -> Dict[str, object]:
@@ -305,10 +313,35 @@ def get_active_sovereignty() -> Optional[ActiveSovereignty]:
 
 
 def set_active_sovereignty(sov: Optional[ActiveSovereignty]) -> None:
-    """Set (or clear, with ``None``) the active delegation for this context."""
-    if sov is not None and not isinstance(sov, ActiveSovereignty):
+    """Set (or clear, with ``None``) the active delegation for this context.
+
+    Exact type + judged fields (check c): a subclass or a garbage
+    grant_id/target/granted_at must never become the active
+    delegation adjudication reads.
+    """
+    if sov is None:
+        _active.set(None)
+        return
+    if type(sov) is not ActiveSovereignty:
         raise ValueError("active sovereignty must be ActiveSovereignty")
-    _active.set(sov)
+    principal = "" if sov.principal == "" else token_or_none(
+        sov.principal, 256)
+    actions = actions_or_none(sov.actions)
+    granted = finite_epoch_or_none(sov.granted_at)
+    grant_id = None if sov.grant_id is None else token_or_none(
+        sov.grant_id, 256)
+    target = None if sov.target is None else single_line_or_none(
+        sov.target, 512)
+    reason = text_or_none(sov.reason, 2000)
+    if principal is None or not actions or granted is None \
+            or (sov.grant_id is not None and grant_id is None) \
+            or (sov.target is not None
+                and (target is None or target == WILDCARD_TARGET)) \
+            or reason is None:
+        raise ValueError("active sovereignty fields are not judged")
+    _active.set(ActiveSovereignty(
+        principal=principal, actions=actions, granted_at=granted,
+        grant_id=grant_id, target=target, reason=reason))
 
 
 def clear_active_sovereignty() -> None:
@@ -413,7 +446,45 @@ class human_sovereign:
 # --------------------------------------------------------------------------- #
 
 _grants: Dict[str, SovereigntyGrant] = {}
+# Integrity seals (check c): fingerprint as issued/revoked.  A
+# hand-inserted or tampered stored grant (target widened to the
+# wildcard, expiry stretched) no longer matches and reads as
+# absent, never as authority.
+_grant_seals: Dict[str, tuple] = {}
 _grants_lock = threading.RLock()
+
+
+def _grant_fingerprint(grant: SovereigntyGrant) -> tuple:
+    return (grant.grant_id, grant.principal, grant.actions,
+            grant.target, grant.reason, grant.issued_by,
+            grant.granted_at, grant.expires_at, grant.revoked_at,
+            grant.revoke_reason)
+
+
+def _sealed_grant(grant_id: Any) -> Optional[SovereigntyGrant]:
+    """Stored grant iff exact, re-judged and seal-matching."""
+    judged_id = token_or_none(grant_id, 256)
+    if judged_id is None or type(_grants) is not dict \
+            or type(_grant_seals) is not dict:
+        return None
+    grant = _grants.get(judged_id)
+    if type(grant) is not SovereigntyGrant:
+        return None
+    try:
+        judged = SovereigntyGrant(
+            grant_id=grant.grant_id, principal=grant.principal,
+            actions=grant.actions, target=grant.target,
+            reason=grant.reason, issued_by=grant.issued_by,
+            granted_at=grant.granted_at, expires_at=grant.expires_at,
+            revoked_at=grant.revoked_at,
+            revoke_reason=grant.revoke_reason)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if judged.grant_id != judged_id:
+        return None
+    if _grant_seals.get(judged_id) != _grant_fingerprint(judged):
+        return None
+    return judged
 
 
 def _audit(outcome: str, principal: str, details: Dict[str, object]) -> None:
@@ -609,14 +680,20 @@ def issue_grant(
         expires_at=now + ttl,
     )
     with _grants_lock:
+        if type(_grants) is not dict or type(_grant_seals) is not dict:
+            raise ValueError("sovereignty grant registry is corrupt")
         if len(_grants) >= MAX_GRANTS:
             # Prune dead grants first; live authority is never evicted.
-            dead = [gid for gid, g in _grants.items() if not g.is_active()]
+            dead = [gid for gid in list(_grants)[:MAX_GRANTS]
+                    if (sealed := _sealed_grant(gid)) is None
+                    or not sealed.is_active()]
             for gid in dead:
-                del _grants[gid]
+                _grants.pop(gid, None)
+                _grant_seals.pop(gid, None)
         if len(_grants) >= MAX_GRANTS:
             raise ValueError("sovereignty grant registry is full")
         _grants[grant.grant_id] = grant
+        _grant_seals[grant.grant_id] = _grant_fingerprint(grant)
 
     _audit(
         "granted",
@@ -656,7 +733,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
     if revoked_by and judged_by is None:
         raise ValueError("revoked_by must be a bounded token")
     with _grants_lock:
-        grant = _grants.get(judged_id) if judged_id is not None else None
+        grant = _sealed_grant(judged_id)
         if grant is None:
             raise KeyError("unknown sovereignty grant")
         if grant.is_revoked:
@@ -677,6 +754,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
             revoke_reason=judged_reason,
         )
         _grants[judged_id] = revoked
+        _grant_seals[judged_id] = _grant_fingerprint(revoked)
 
     _audit(
         "revoked",
@@ -696,11 +774,8 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
 
 def get_grant(grant_id: str) -> Optional[SovereigntyGrant]:
     """Return the grant with ``grant_id`` (even if expired/revoked), or ``None``."""
-    judged_id = token_or_none(grant_id, 256)
-    if judged_id is None:
-        return None
     with _grants_lock:
-        return _grants.get(judged_id)
+        return _sealed_grant(grant_id)
 
 
 def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
@@ -731,7 +806,12 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
     wanted = normalize_principal(principal).strip()
     revoked = 0
     with _grants_lock:
-        for grant_id, grant in list(_grants.items()):
+        if type(_grants) is not dict:
+            return 0
+        for grant_id in list(_grants)[:MAX_GRANTS]:
+            grant = _sealed_grant(grant_id)
+            if grant is None:
+                continue
             if normalize_principal(grant.principal).strip() != wanted:
                 continue
             if not grant.is_active():
@@ -750,6 +830,8 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
                 revoked_at=time.time(),
                 revoke_reason=judged_reason or "principal suspended",
             )
+            _grant_seals[grant_id] = _grant_fingerprint(
+                _grants[grant_id])
             revoked += 1
     if revoked:
         _audit(
@@ -771,7 +853,10 @@ def list_grants(
     """List grants, newest first. Expired/revoked ones are hidden by default."""
     now = time.time()
     with _grants_lock:
-        grants = list(_grants.values())
+        if type(_grants) is not dict:
+            return []
+        grants = [g for gid in list(_grants)[:MAX_GRANTS]
+                  if (g := _sealed_grant(gid)) is not None]
     if not true_flag(include_expired):
         grants = [g for g in grants if not g.is_expired(now)]
     if not true_flag(include_revoked):
@@ -801,7 +886,7 @@ def grant_window(grant: SovereigntyGrant, *, target: str) -> human_sovereign:
             the grant. A ``PermissionError`` subclass, so the refusal reads as
             "denied", not as an internal fault.
     """
-    if not isinstance(grant, SovereigntyGrant):
+    if type(grant) is not SovereigntyGrant:
         raise ValueError("grant_window requires a SovereigntyGrant")
     # The registry copy is authoritative: a hand-built or tampered
     # grant object that was never issued (or was revoked since)
@@ -852,4 +937,7 @@ def grant_window(grant: SovereigntyGrant, *, target: str) -> human_sovereign:
 def clear_grants() -> None:
     """Drop all grants from the in-process registry (test/teardown helper)."""
     with _grants_lock:
-        _grants.clear()
+        if type(_grants) is dict:
+            _grants.clear()
+        if type(_grant_seals) is dict:
+            _grant_seals.clear()

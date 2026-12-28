@@ -154,8 +154,14 @@ class CapabilityEntry:
         解析委托 packaging.Version（src 唯一版本权威）；任一侧不可解析
         不兼容（fail-closed，与旧手写 split/int 语义一致）。
         """
+        if type(other) is not CapabilityEntry:
+            return False
+        mine = token_or_none(self.version, 256)
+        theirs = token_or_none(other.version, 256)
+        if mine is None or theirs is None:
+            return False
         try:
-            return Version(self.version).major == Version(other.version).major
+            return Version(mine).major == Version(theirs).major
         except (InvalidVersion, AttributeError, TypeError):
             return False
 
@@ -244,9 +250,16 @@ class CapabilityRegistry(Kernel):
             return None
         if judged.full_id != key:
             return None
+        if type(self._seals) is not dict:
+            return None
         if self._seals.get(key) != self._fingerprint(judged):
             return None
         return judged
+
+    def _stored(self, key: Any) -> Any:
+        if type(key) is not str or type(self._capabilities) is not dict:
+            return None
+        return self._capabilities.get(key)
 
     def _valid_entries(self):
         if type(self._capabilities) is not dict:
@@ -259,23 +272,40 @@ class CapabilityRegistry(Kernel):
     def _index_remove(self, key: str, cap: CapabilityEntry) -> None:
         for index, name in ((self._by_namespace, cap.namespace),
                             (self._by_owner, cap.owner)):
+            if type(index) is not dict:
+                continue
             bucket = index.get(name)
-            if bucket is not None:
+            if type(bucket) is set:
                 bucket.discard(key)
                 if not bucket:
                     del index[name]
+        if type(self._by_tag) is not dict:
+            return
         for tag in cap.tags:
             bucket = self._by_tag.get(tag)
-            if bucket is not None:
+            if type(bucket) is set:
                 bucket.discard(key)
                 if not bucket:
                     del self._by_tag[tag]
 
     def _index_add(self, key: str, cap: CapabilityEntry) -> None:
-        self._by_namespace.setdefault(cap.namespace, set()).add(key)
-        self._by_owner.setdefault(cap.owner, set()).add(key)
+        for index, name in ((self._by_namespace, cap.namespace),
+                            (self._by_owner, cap.owner)):
+            if type(index) is not dict:
+                continue
+            bucket = index.get(name)
+            if type(bucket) is not set:
+                bucket = set()
+                index[name] = bucket
+            bucket.add(key)
+        if type(self._by_tag) is not dict:
+            return
         for tag in cap.tags:
-            self._by_tag.setdefault(tag, set()).add(key)
+            bucket = self._by_tag.get(tag)
+            if type(bucket) is not set:
+                bucket = set()
+                self._by_tag[tag] = bucket
+            bucket.add(key)
 
     @kernel_action("capability.register")
     def register(self, capability: CapabilityEntry) -> bool:
@@ -288,7 +318,17 @@ class CapabilityRegistry(Kernel):
         """
         judged = self._judged(capability)
         key = judged.full_id
-        existing = self._sealed_entry(key, self._capabilities.get(key))
+        if type(self._capabilities) is not dict \
+                or type(self._seals) is not dict:
+            raise ValueError("capability registry storage is corrupt")
+        existing = self._sealed_entry(key, self._stored(key))
+        if existing is None and key in self._capabilities:
+            # Tampered stored row (check c): re-registering over it
+            # must never widen scope / transfer owner / resurrect
+            # status by treating the row as absent.
+            raise ValueError(
+                "stored capability failed integrity check; "
+                "refusing to overwrite")
         if existing is not None:
             if judged.scope is not existing.scope:
                 raise ValueError(
@@ -322,7 +362,7 @@ class CapabilityRegistry(Kernel):
             if ver is None:
                 return None
             key = f"{ns}.{cid}@v{ver}"
-            return self._sealed_entry(key, self._capabilities.get(key))
+            return self._sealed_entry(key, self._stored(key))
         candidates = [
             cap for _key, cap in self._valid_entries()
             if cap.id == cid and cap.namespace == ns
@@ -503,7 +543,7 @@ class CapabilityRegistry(Kernel):
             if replacement is None or replacement.full_id == cap.full_id:
                 return False
             alias = replacement.full_id
-        stored = self._capabilities.get(cap.full_id)
+        stored = self._stored(cap.full_id)
         if self._sealed_entry(cap.full_id, stored) is None:
             return False
         stored.status = CapabilityStatus.DEPRECATED
@@ -521,7 +561,7 @@ class CapabilityRegistry(Kernel):
         cap = self._find_latest_any(capability_id, namespace)
         if cap is None or cap.status is CapabilityStatus.RETIRED:
             return False
-        stored = self._capabilities.get(cap.full_id)
+        stored = self._stored(cap.full_id)
         if self._sealed_entry(cap.full_id, stored) is None:
             return False
         stored.status = CapabilityStatus.RETIRED
@@ -541,7 +581,7 @@ class CapabilityRegistry(Kernel):
             return []
         out = []
         for key in bucket:
-            cap = self._sealed_entry(key, self._capabilities.get(key))
+            cap = self._sealed_entry(key, self._stored(key))
             if cap is None:
                 continue
             # Stale-index guard: the entry itself must still match.
@@ -570,13 +610,17 @@ class CapabilityRegistry(Kernel):
         judged = token_or_none(full_id, 512)
         if judged is None or type(self._deprecated_aliases) is not dict:
             return None
+        if type(self._alias_seals) is not dict:
+            return None
         alias = token_or_none(self._deprecated_aliases.get(judged), 512)
         if alias is None or self._alias_seals.get(judged) != alias:
             return None
         return alias
 
     def count(self) -> int:
-        return len(self._capabilities)
+        if type(self._capabilities) is not dict:
+            return 0
+        return min(len(self._capabilities), MAX_CAPABILITIES)
 
     def count_active(self) -> int:
         return sum(1 for _k, c in self._valid_entries()

@@ -31,6 +31,14 @@ from .shell_value import (
 
 MAX_TOKEN_CHARS = 256
 MAX_TEXT_CHARS = 2000
+# Ceilings for caller-supplied caps (check c): an evil/huge/inf cap
+# silently widened every bound below it.
+MAX_SINGLE_LINE_CHARS = 8192
+MAX_TOKEN_CAP_CHARS = 4096
+MAX_TEXT_CAP_CHARS = 64 * 1024 * 1024
+MAX_EPOCH = 253402300799.0  # 9999-12-31 UTC (timestamp_value)
+MAX_TTL_CAP_SECONDS = 365 * 86400.0 * 1000.0  # duration-ms face
+MAX_DAYS_CAP = 3650
 MAX_ITEMS = 128
 MAX_CAPABILITIES = 10000
 MAX_GRANTS = 10000
@@ -45,6 +53,21 @@ __all__ = [
 ]
 
 
+def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
+    if type(value) is not int or not 1 <= value <= ceiling:
+        return None
+    return value
+
+
+def _bad_line_text(text: str) -> bool:
+    import unicodedata
+
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text) or any(
+        unicodedata.category(ch) == "Cf" for ch in text)
+
+
 def true_flag(value: Any) -> bool:
     """Only a real JSON True opens a grant / includes revoked rows."""
     return value is True
@@ -53,13 +76,16 @@ def true_flag(value: Any) -> bool:
 def single_line_or_none(value: Any,
                         max_chars: int = 512) -> Optional[str]:
     """Bounded single-line text (targets, document ids), or None."""
-    if type(value) is not str:
+    cap = _judged_cap(max_chars, MAX_SINGLE_LINE_CHARS)
+    if cap is None or type(value) is not str or len(value) > cap + 64:
         return None
     text = value.strip()
-    if not text or len(text) > max_chars:
+    if not text or len(text) > cap:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7f
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+        return None
+    if _bad_line_text(text):
         return None
     return text
 
@@ -67,9 +93,12 @@ def single_line_or_none(value: Any,
 def text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
                  *, allow_empty: bool = True) -> Optional[str]:
     """Bounded free text (name/description/reason/note), or None."""
+    cap = _judged_cap(max_chars, MAX_TEXT_CAP_CHARS)
+    if cap is None or type(allow_empty) is not bool:
+        return None
     if value is None:
         return "" if allow_empty else None
-    if type(value) is not str or len(value) > max_chars \
+    if type(value) is not str or len(value) > cap \
             or "\x00" in value \
             or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
@@ -126,30 +155,47 @@ def finite_epoch_or_none(value: Any) -> Optional[float]:
         return None
     from .timestamp_value import judged_finite_number
 
-    return judged_finite_number(value)
+    number = judged_finite_number(value)
+    if number is None or not 0.0 <= number <= MAX_EPOCH:
+        return None
+    return number
 
 
 def ttl_or_none(value: Any, max_seconds: float) -> Optional[float]:
     """Grant TTL: finite number in (0, max]; bool/string refused."""
-    number = finite_epoch_or_none(value)
-    if number is None or number <= 0 or number > max_seconds:
+    if type(max_seconds) not in (int, float):
+        return None
+    from .timestamp_value import judged_finite_number
+
+    cap = judged_finite_number(max_seconds)
+    if cap is None or not 0 < cap <= MAX_TTL_CAP_SECONDS:
+        return None
+    if type(value) not in (int, float):
+        return None
+    number = judged_finite_number(value)
+    if number is None or number <= 0 or number > cap:
         return None
     return number
 
 
 def days_or_none(value: Any, max_days: int = 3650) -> Optional[int]:
     """Whole-day expiry: strict int in [1, max]; bool/float refused."""
-    if type(value) is not int:
+    cap = _judged_cap(max_days, MAX_DAYS_CAP)
+    if cap is None or type(value) is not int:
         return None
-    return value if 1 <= value <= max_days else None
+    return value if 1 <= value <= cap else None
 
 
 def token_or_none(value: Any,
                   max_chars: int = 128) -> Optional[str]:
     """Exact-text token: subclass hooks never run (check b)."""
-    if type(value) is not str:
+    cap = _judged_cap(max_chars, MAX_TOKEN_CAP_CHARS)
+    if cap is None or type(value) is not str or len(value) > cap + 64:
         return None
-    return _shell_token_or_none(value, max_chars)
+    judged = _shell_token_or_none(value, cap)
+    if judged is None or _bad_line_text(judged):
+        return None
+    return judged
 
 
 def description_text_or_none(value: Any) -> Optional[str]:
