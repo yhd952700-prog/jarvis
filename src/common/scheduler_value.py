@@ -62,14 +62,65 @@ def _is_invisible(ch: str) -> bool:
         or "\U000e0000" <= ch <= "\U000e007f"
 
 
+def _is_noncharacter(ch: str) -> bool:
+    return "\ufdd0" <= ch <= "\ufdef" or ch in ("\ufffe", "\uffff") \
+        or (ord(ch) & 0xFFFE) == 0xFFFE and ord(ch) > 0xFFFF
+
+
+def _canonical(text: str) -> str:
+    """NFC + Zs-folded identity spelling; shadow spellings
+    (NFD/NBSP/ideographic space) are one identity."""
+    import unicodedata
+
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    return " ".join(folded.split())
+
+
+def _split_secret(text: str) -> bool:
+    """Secret split by space/Zs/invisible insertion still secret."""
+    import unicodedata
+
+    stripped = "".join(
+        ch for ch in text if not _is_invisible(ch))
+    if stripped == text and not any(
+            ch.isspace() or unicodedata.category(ch) == "Zs"
+            for ch in text):
+        return False
+    from src.common.redaction import contains_secret
+
+    tokens = stripped.split()
+    if len(tokens) <= 1:
+        compact = tokens[0] if tokens else ""
+        return _secret_shaped(compact) or contains_secret(compact)
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            if _secret_shaped(joined) or contains_secret(joined):
+                return True
+    return False
+
+
+def _has_visible_base(text: str) -> bool:
+    import unicodedata
+
+    return any(
+        unicodedata.category(ch)[0] in "LNSP"
+        and not _is_noncharacter(ch) for ch in text)
+
+
 def _clean_display(text: str, limit: int) -> str:
     """Bounded display text: secret-shaped reads empty,
     invisible format chars stripped, window before scan."""
     window = text[:limit + 1024]
-    if _secret_shaped(window):
+    if _secret_shaped(window) or _split_secret(window):
         return ""
-    cleaned = "".join(ch for ch in window if not _is_invisible(ch))
-    return cleaned.strip()[:limit]
+    cleaned = "".join(
+        ch for ch in window
+        if not _is_invisible(ch) and not _is_noncharacter(ch))
+    return _canonical(cleaned)[:limit]
 
 
 def _judged_default_seconds(default: Any, maximum: float) -> float:
@@ -113,8 +164,20 @@ def enabled_flag(value: Any) -> bool:
 
 
 def label_or_empty(value: Any) -> str:
-    """身份/键/事件名：有界单行真文本，垃圾读空。"""
-    return workflow_label_or_none(value) or ""
+    """身份/键/事件名：有界单行真文本，垃圾读空。
+
+    schedule-check-g: canonical NFC/Zs identity, noncharacter /
+    pure-combining / pure-joiner / split-secret identities read
+    empty; ZWNJ/ZWJ names with a visible base stay legitimate.
+    """
+    judged = workflow_label_or_none(value)
+    if not judged:
+        return ""
+    if any(_is_noncharacter(ch) for ch in judged) \
+            or not _has_visible_base(judged) \
+            or _split_secret(judged):
+        return ""
+    return _canonical(judged)
 
 
 def filter_matches(config: Any, payload: Any) -> bool:
@@ -122,7 +185,9 @@ def filter_matches(config: Any, payload: Any) -> bool:
     过滤值只认 exact 标量，secret 形期望/实际不匹配。
 
     无 filters 照旧全匹配；evil 子类钩子永不跑，容器/secret
-    repr 冒充不了过滤值。
+    repr 冒充不了过滤值。schedule-check-g: canonical shadow
+    keys match one identity, type-confused values (1 vs "1",
+    True vs 1) never match, split secrets never match.
     """
     if type(config) is not dict or type(payload) is not dict:
         return False
@@ -133,12 +198,16 @@ def filter_matches(config: Any, payload: Any) -> bool:
         return False
     from src.common.redaction import contains_secret
 
-    for key, expected in dict.items(filters):
-        if type(key) is not str or not key or len(key) > 256 \
-                or contains_secret(key) or _secret_shaped(key) \
-                or any(_is_invisible(ch) for ch in key):
+    actual_by_key = {}
+    for raw_key, raw_value in list(dict.items(payload))[:256]:
+        key = label_or_empty(raw_key)
+        if key and key not in actual_by_key:
+            actual_by_key[key] = raw_value
+    for raw_key, expected in dict.items(filters):
+        key = label_or_empty(raw_key)
+        if not key or len(key) > 256 or key not in actual_by_key:
             return False
-        actual = dict.get(payload, key)
+        actual = actual_by_key[key]
         for value in (expected, actual):
             if type(value) not in (str, int, float, bool):
                 return False
@@ -148,9 +217,19 @@ def filter_matches(config: Any, payload: Any) -> bool:
                 return False
             if type(value) is str and (
                     len(value) > 4096 or contains_secret(value)
-                    or _secret_shaped(value)):
+                    or _secret_shaped(value) or _split_secret(value)
+                    or any(_is_noncharacter(ch) for ch in value)):
                 return False
-        if str(actual) != str(expected):
+        if type(expected) is bool or type(actual) is bool:
+            if type(expected) is not type(actual) \
+                    or expected is not actual:
+                return False
+        elif type(expected) is str and type(actual) is str:
+            if _canonical(expected) != _canonical(actual):
+                return False
+        elif str(actual) != str(expected):
+            # Judged loose scalar contract ("1" matches 1);
+            # bool above stays exact, never "True".
             return False
     return True
 
@@ -182,12 +261,19 @@ def job_limit(value: Any, default: int = 100) -> int:
 
 
 def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
+    """Recognizable shadow spelling (invisible suffix, case)
+    reads the true canonical status, never a phantom state."""
     if value is None:
         return None
-    if type(value) is str and type(statuses) in (list, tuple) \
-            and any(type(item) is str and item == value
-                    for item in statuses[:64]):
-        return value
+    if type(value) is not str or type(statuses) not in (list, tuple):
+        return None
+    cleaned = "".join(
+        ch for ch in value
+        if not _is_invisible(ch) and not _is_noncharacter(ch))
+    folded = _canonical(cleaned).casefold()
+    for item in statuses[:64]:
+        if type(item) is str and _canonical(item).casefold() == folded:
+            return item
     return None
 
 
@@ -233,12 +319,68 @@ def _text_or_none(value: Any) -> Optional[str]:
 
 def _audit_text_or_none(value: Any) -> Optional[str]:
     text = workflow_text_or_none(value)
-    if not text or _secret_shaped(text[:8192]):
+    if not text or _secret_shaped(text[:8192]) \
+            or _split_secret(text[:8192]):
         return None
     cleaned = "".join(
         ch for ch in text if ch in ("\n", "\t")
-        or not _is_invisible(ch))
+        or (not _is_invisible(ch) and not _is_noncharacter(ch)))
     return cleaned or None
+
+
+def _stamp_or_none(value: Any, *, future_ok: bool) -> Optional[str]:
+    """Stored stamp: real ISO date/datetime, sane years;
+    fake/future (where not allowed) reads None."""
+    if type(value) is not str or not value or len(value) > 64:
+        return None
+    text = value.strip()
+    if text != value or any(
+            _is_invisible(ch) or _is_noncharacter(ch) for ch in text):
+        return None
+    from datetime import date, datetime, timezone
+
+    try:
+        if len(text) == 10:
+            parsed_date = date.fromisoformat(text)
+            if not 2000 <= parsed_date.year <= 2100:
+                return None
+            if not future_ok and parsed_date > datetime.now(
+                    timezone.utc).date():
+                return None
+            return parsed_date.isoformat()
+        parsed = datetime.fromisoformat(
+            text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    if not 2000 <= parsed.year <= 2100:
+        return None
+    if not future_ok:
+        aware = parsed if parsed.tzinfo is not None else parsed.replace(
+            tzinfo=timezone.utc)
+        try:
+            if aware.timestamp() > datetime.now(
+                    timezone.utc).timestamp() + 300:
+                return None
+        except (OverflowError, OSError, ValueError):
+            return None
+    return text
+
+
+def _stamp_moment(text: Optional[str]) -> Any:
+    if not text:
+        return None
+    from datetime import datetime, timezone
+
+    try:
+        if len(text) == 10:
+            return datetime.fromisoformat(text).replace(
+                tzinfo=timezone.utc)
+        parsed = datetime.fromisoformat(
+            text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(
+        tzinfo=timezone.utc)
 
 
 def job_fields_or_none(row: Any) -> Optional[dict]:
@@ -257,20 +399,38 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
     timeout = clean_seconds(
         row[14], minimum=0.0, exclusive_minimum=True,
         maximum=MAX_JOB_TIMEOUT) if row[14] is not None else None
+    max_attempts = count_or_zero(row[7], cap=1000)
+    attempts = count_or_zero(row[6])
+    if max_attempts:
+        attempts = min(attempts, max_attempts)
+    created_at = _stamp_or_none(row[10], future_ok=False) or ""
+    completed_at = _stamp_or_none(row[11], future_ok=False)
+    dead_lettered_at = _stamp_or_none(row[12], future_ok=False)
+    created_moment = _stamp_moment(created_at)
+    for stamp_name in ("completed_at", "dead_lettered_at"):
+        stamp = completed_at if stamp_name == "completed_at" \
+            else dead_lettered_at
+        moment = _stamp_moment(stamp)
+        if moment is not None and created_moment is not None \
+                and moment < created_moment:
+            if stamp_name == "completed_at":
+                completed_at = None
+            else:
+                dead_lettered_at = None
     return {
         "id": job_id,
         "job_key": label_or_empty(row[1]),
         "job_name": label_or_empty(row[2]),
         "payload": _json_obj_or_empty(row[3]),
         "status": label_or_empty(row[4]),
-        "run_at": label_or_empty(row[5]),
-        "attempts": count_or_zero(row[6]),
-        "max_attempts": count_or_zero(row[7]),
+        "run_at": _stamp_or_none(row[5], future_ok=True) or "",
+        "attempts": attempts,
+        "max_attempts": max_attempts,
         "last_error": _audit_text_or_none(row[8]),
         "result": _json_value_or_none(row[9]),
-        "created_at": label_or_empty(row[10]),
-        "completed_at": _text_or_none(row[11]),
-        "dead_lettered_at": _text_or_none(row[12]),
+        "created_at": created_at,
+        "completed_at": completed_at,
+        "dead_lettered_at": dead_lettered_at,
         "concurrency_key": _text_or_none(row[13]),
         "timeout_seconds": timeout,
         "reentrant": enabled_flag(row[15]),
@@ -405,9 +565,25 @@ def event_id_or_none(value: Any) -> Any:
 
 
 def datetime_or_none(value: Any) -> Any:
-    from datetime import datetime
+    """Exact datetime, sane years, plain copy; evil tzinfo
+    hooks normalised to UTC, never run downstream."""
+    from datetime import datetime, timezone
 
-    return value if type(value) is datetime else None
+    if type(value) is not datetime \
+            or not 2000 <= value.year <= 2100:
+        return None
+    plain = datetime(value.year, value.month, value.day,
+                     value.hour, value.minute, value.second,
+                     value.microsecond, tzinfo=value.tzinfo,
+                     fold=value.fold)
+    if plain.tzinfo is None:
+        return plain
+    try:
+        if plain.utcoffset() is None:
+            return plain.replace(tzinfo=None)
+        return plain.astimezone(timezone.utc)
+    except Exception:  # noqa: BLE001 - judged shape
+        return None
 
 
 def job_id_or_none(value: Any) -> Any:
@@ -446,13 +622,16 @@ def queue_dict(value: Any) -> dict:
     """Queue presentation: judged counts/priorities, no secret keys."""
     if type(value) is not dict:
         return {}
+    max_queue = count_or_zero(dict.get(value, "max_queue"), cap=10 ** 9)
+    reserve = count_or_zero(
+        dict.get(value, "critical_reserve"), cap=10 ** 9)
+    if max_queue:
+        reserve = min(reserve, max_queue)
     return {
         "by_priority": stats_dict(dict.get(value, "by_priority")),
         "active": count_or_zero(dict.get(value, "active"), cap=10 ** 9),
-        "max_queue": count_or_zero(
-            dict.get(value, "max_queue"), cap=10 ** 9),
-        "critical_reserve": count_or_zero(
-            dict.get(value, "critical_reserve"), cap=10 ** 9),
+        "max_queue": max_queue,
+        "critical_reserve": reserve,
     }
 
 
@@ -460,7 +639,7 @@ def due_epoch_or_none(value: Any) -> Optional[float]:
     """Followup due: real finite epoch in sane range only;
     bool/str/container/negative/astronomical read None."""
     judged = _finite_number(value)
-    if judged is None or not 0 < judged <= MAX_DUE_EPOCH:
+    if judged is None or not 946684800 <= judged <= MAX_DUE_EPOCH:
         return None
     return judged
 
@@ -526,11 +705,19 @@ def claimed_job_rows(value: Any, slots: Any) -> list:
     if limit <= 0:
         return []
     rows = []
+    seen_ids = set()
     for row in value[:MAX_CLAIMED_JOBS * 10]:
-        if type(row) is dict:
-            rows.append(row)
-            if len(rows) >= limit:
-                break
+        if type(row) is not dict:
+            continue
+        row_id = event_id_or_none(dict.get(row, "id"))
+        if row_id is not None:
+            marker = (type(row_id).__name__, str(row_id))
+            if marker in seen_ids:
+                continue
+            seen_ids.add(marker)
+        rows.append(row)
+        if len(rows) >= limit:
+            break
     return rows
 
 
@@ -546,8 +733,21 @@ def trigger_rows(value: Any) -> list:
     a bare string/dict/evil list never iterates as triggers."""
     if type(value) not in (list, tuple):
         return []
-    return [row for row in value[:MAX_TRIGGER_ROWS]
-            if type(row) is dict]
+    rows = []
+    seen_keys = set()
+    for row in value[:MAX_TRIGGER_ROWS]:
+        if type(row) is not dict:
+            continue
+        marker = label_or_empty(dict.get(row, "trigger_key"))
+        if not marker:
+            row_id = event_id_or_none(dict.get(row, "id"))
+            marker = "" if row_id is None else f"id:{row_id}"
+        if marker:
+            if marker in seen_keys:
+                continue
+            seen_keys.add(marker)
+        rows.append(row)
+    return rows
 
 
 def judged_payload_dict(value: Any) -> dict:
@@ -567,9 +767,14 @@ def expired_run_ids(value: Any) -> list:
     container/secret garbage reads empty."""
     if type(value) not in (list, tuple):
         return []
-    return [label for label in
-            (label_or_empty(item) for item in value[:MAX_TRIGGER_ROWS])
-            if label]
+    out = []
+    seen = set()
+    for item in value[:MAX_TRIGGER_ROWS]:
+        label = label_or_empty(item)
+        if label and label not in seen:
+            seen.add(label)
+            out.append(label)
+    return out
 
 
 # --- schedule-check-e: system-job payload / natural outcome ---
@@ -656,12 +861,58 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
             return None
     aliases = {"@hourly", "@daily", "@midnight", "@weekly",
                "@monthly", "@yearly", "@annually"}
-    if cron not in aliases:
-        fields = cron.split(" ")
-        if len(fields) not in (5, 6) or any(not field for field in fields):
-            return None
-        allowed = set(
-            "0123456789*/,-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-        if any(ch not in allowed for field in fields for ch in field):
-            return None
+    if cron not in aliases and not _cron_fields_ok(cron):
+        return None
     return {"cron": cron, "description": description}
+
+
+def _cron_fields_ok(cron: str) -> bool:
+    """Real cron fields: ranges/names/steps in bounds;
+    garbage words and 99-fields never schedule."""
+    fields = cron.split(" ")
+    if len(fields) == 5:
+        bounds = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
+        names = [None, None, None,
+                 {name: index + 1 for index, name in enumerate(
+                     ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                      "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"))},
+                 {name: index for index, name in enumerate(
+                     ("SUN", "MON", "TUE", "WED", "THU", "FRI",
+                      "SAT"))}]
+    elif len(fields) == 6:
+        bounds = [(0, 59), (0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
+        names = [None, None, None, None,
+                 {name: index + 1 for index, name in enumerate(
+                     ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                      "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"))},
+                 {name: index for index, name in enumerate(
+                     ("SUN", "MON", "TUE", "WED", "THU", "FRI",
+                      "SAT"))}]
+    else:
+        return False
+    for field, (low, high), name_map in zip(fields, bounds, names):
+        if not field:
+            return False
+        for part in field.split(","):
+            if not part:
+                return False
+            base, slash, step = part.partition("/")
+            if slash:
+                if not step.isdigit() or not 1 <= int(step) <= high:
+                    return False
+            if base == "*":
+                continue
+            start, dash, end = base.partition("-")
+            values = []
+            for token in (start, end) if dash else (start,):
+                if name_map and token.upper() in name_map:
+                    values.append(name_map[token.upper()])
+                elif token.isdigit() and len(token) <= 2:
+                    values.append(int(token))
+                else:
+                    return False
+            if any(not low <= item <= high for item in values):
+                return False
+            if dash and values[0] > values[1]:
+                return False
+    return True
