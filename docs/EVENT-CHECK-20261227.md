@@ -139,3 +139,23 @@ event a–e 回归 26 passed（--noconftest 标注，AUDIT_DB_PATH 临时目录�
 存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
 部署注意：全角事件身份今后规范为一身份，同形/填充/保留/拆分 secret
 拒绝，影子 scope/priority 读真值。
+
+## 续批 f（2026-12-28）
+残留形状：evil int 子类比较钩子崩 history/counter/dead-letter
+判定；evil datetime 子类 astimezone 崩、9999 年时间戳骑行；
+evil Enum value 钩子崩 scope；归属命名空间/Windows 别名/斜杠/
+ADS/编码拼写第二身份（agent:alice 与 alice 并存）；metadata
+敏感同义词（pwd/cvv/signature/signing_key）与分隔变体
+（api.key/a_p_i_key）照骑、大小写重复键并存、嵌套容器 secret
+键原样骑行；payload 敏感/控制符键与 -0.0 骑行；摘要拆分
+secret（s.k-…）未掩。判定仍归唯一权威
+`src/common/event_value.py`，归属身份委托
+`principal_names.principal_or_none`（human:alice 归一 alice，
+café/中文/task-123 保留），不另立副本。守卫
+`tests/test_event_check_f_20261228.py` 红 5 后绿 5；event a–f
+回归 31 passed（--noconftest 高载标注，AUDIT_DB_PATH 临时
+目录，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏
+树未跑如实。存量坏行不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。部署注意：命名空间/别名归属身份今后拒绝，
+metadata/payload 敏感同义词与嵌套 secret 键今后剥离，
+evil 子类与 2100 后时间戳读无信号。

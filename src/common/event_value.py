@@ -69,7 +69,18 @@ def attribution_id(raw: Any) -> Optional[str]:
         if abs(raw) > 10 ** 18:
             return None
         raw = str(raw)
-    return event_label(raw, MAX_ID)
+    if type(raw) is str and raw.casefold().startswith("human:"):
+        raw = raw[6:]
+    label = event_label(raw, MAX_ID)
+    if label is None or "%" in label or "::" in label \
+            or label.startswith(":") or label.endswith(":") \
+            or ":$" in label or label.casefold().endswith(":ads"):
+        return None
+    # event-check-f: namespace/Windows/slash spellings were a
+    # second attribution identity beside the bare one; identity
+    # judgement delegates principal_names (human:alice -> alice).
+    from src.common.principal_names import principal_or_none
+    return principal_or_none(label)
 
 
 def only_true(raw: Any) -> bool:
@@ -85,7 +96,10 @@ def _enum_spelling(raw: Any) -> Optional[str]:
     """
     from enum import Enum
     if isinstance(raw, Enum):
-        raw = raw.value
+        try:
+            raw = raw.value
+        except Exception:
+            return None
     label = event_label(raw, 32)
     return label
 
@@ -111,10 +125,25 @@ def priority_or_normal(raw: Any) -> str:
 
 
 _SENSITIVE_KEYS = frozenset({
-    "api_key", "apikey", "secret", "token", "password", "passwd",
+    "apikey", "secret", "token", "password", "passwd", "pwd",
     "credential", "credentials", "authorization", "auth", "key",
-    "private_key", "access_token", "refresh_token",
+    "privatekey", "accesstoken", "refreshtoken", "cvv", "cvc",
+    "signature", "signingkey", "encryptionkey", "masterkey",
+    "recoverycode", "backupcode", "csrf", "sessionid", "cookie",
 })
+
+
+def _sensitive_key(name: str) -> bool:
+    squashed = "".join(
+        ch for ch in name.casefold() if ch.isalnum())
+    return squashed in _SENSITIVE_KEYS
+
+
+def _split_secret(text: str) -> bool:
+    import re
+    return bool(re.search(
+        r"(?i)(?:s[.\-_/]k|gh[poprs][.\-_/]|sk[.\-_/])"
+        r"[-A-Za-z0-9_]{8,}", text))
 
 
 def metadata_or_empty(raw: Any) -> dict:
@@ -132,19 +161,24 @@ def metadata_or_empty(raw: Any) -> dict:
         name = event_label(key, MAX_ID)
         if name is None:
             continue
-        folded = name.casefold().replace("-", "_").replace(" ", "_")
-        if folded in _SENSITIVE_KEYS:
+        if _sensitive_key(name):
             continue
-        if type(value) is str and event_label(value, 4096) is None \
-                and value.strip():
+        if type(value) is str and value.strip() and (
+                event_label(value, 4096) is None
+                or _split_secret(value)):
             continue
-        if name in out:
-            conflicts.add(name)
+        folded = name.casefold()
+        if folded in out:
+            conflicts.add(folded)
             continue
-        out[name] = value
-    for name in conflicts:
-        out.pop(name, None)
-    return out
+        # Nested containers judged too: a secret key one level
+        # down rode verbatim before (event-check-f).
+        out[folded] = (name, bounded_event_payload(value)
+                       if type(value) in (dict, list, tuple)
+                       else value)
+    for folded in conflicts:
+        out.pop(folded, None)
+    return {name: value for name, value in out.values()}
 
 
 def tags_or_empty(raw: Any) -> set:
@@ -156,7 +190,7 @@ def tags_or_empty(raw: Any) -> set:
 
 def timestamp_or_none(raw: Any) -> Optional[datetime]:
     """真 datetime 归一 naive UTC（与 utc_now 口径一致）。"""
-    if not isinstance(raw, datetime):
+    if type(raw) is not datetime or raw.year > 2100:
         return None
     if raw.tzinfo is not None:
         return raw.astimezone(timezone.utc).replace(tzinfo=None)
@@ -165,13 +199,13 @@ def timestamp_or_none(raw: Any) -> Optional[datetime]:
 
 def history_limit(raw: Any) -> int:
     """history limit：真 int 钳 [0, MAX_HISTORY]，垃圾读 0 不全量。"""
-    if isinstance(raw, bool) or not isinstance(raw, int):
+    if type(raw) is not int:
         return 0
     return max(0, min(raw, MAX_HISTORY))
 
 
 def max_history_or_default(raw: Any) -> int:
-    if isinstance(raw, bool) or not isinstance(raw, int):
+    if type(raw) is not int:
         return DEFAULT_HISTORY
     return max(1, min(raw, MAX_HISTORY))
 
@@ -210,13 +244,13 @@ def pin_key(raw: Any) -> Optional[str]:
 
 def counter_or_zero(raw: Any) -> int:
     """计数器（seq/evicted）：真 int 非负有界，垃圾读 0 不骑行。"""
-    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+    if type(raw) is not int or raw < 0:
         return 0
     return min(raw, MAX_CURSOR_SEQ)
 
 
 def max_dead_letters_or_default(raw: Any) -> int:
-    if isinstance(raw, bool) or not isinstance(raw, int):
+    if type(raw) is not int:
         return DEFAULT_DEAD_LETTERS
     return max(1, min(raw, MAX_DEAD_LETTERS))
 
@@ -299,15 +333,22 @@ def bounded_event_payload(value: Any) -> Any:
         if kind is int:
             return node if abs(node) <= 10 ** 18 else "[truncated]"
         if kind is float:
-            return node if node == node and abs(node) != float("inf") \
-                else "[truncated]"
+            if node != node or abs(node) == float("inf"):
+                return "[truncated]"
+            return 0.0 if node == 0 else node
         if kind is str:
+            if _split_secret(node):
+                return "[redacted]"
             return node[:MAX_PAYLOAD_TEXT]
         if kind is dict:
             out = {}
             for key, item in list(node.items())[:MAX_PAYLOAD_ITEMS]:
-                name = key[:MAX_ID] if type(key) is str \
-                    else "[non-string key]"
+                if type(key) is not str:
+                    out["[non-string key]"] = walk(item, depth + 1)
+                    continue
+                name = event_label(key, MAX_ID)
+                if name is None or _sensitive_key(name):
+                    continue
                 out[name] = walk(item, depth + 1)
             return out
         if kind in (list, tuple):
@@ -332,5 +373,9 @@ def summary_text_or_empty(raw: Any) -> str:
     """Bounded redacted summary text (secret forms masked)."""
     if type(raw) is not str:
         return ""
+    import re
     from src.common.redaction import redact_text
-    return redact_text(raw)[:MAX_SUMMARY_TEXT]
+    masked = re.sub(
+        r"(?i)(?:s[.\-_/]k|gh[poprs][.\-_/]|sk[.\-_/])"
+        r"[-A-Za-z0-9_]{8,}", "[redacted]", raw)
+    return redact_text(masked)[:MAX_SUMMARY_TEXT]
