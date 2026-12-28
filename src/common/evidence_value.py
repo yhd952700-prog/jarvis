@@ -23,6 +23,15 @@ stamps and reserved identities refuse, garbage prefixes do not
 mask real rows (bounded scan), duplicate judged ids dedupe.
 Shadow folding delegates to principal_names, split-secret and
 shadow-field judgement delegate to audit_value; no second table.
+
+Evidence-check-d 20261227: value-in-excerpt is boundary-judged
+(100 inside 1000 never supports), ancient fetched stamps and
+private/loopback source URLs never read valid, garbage URL/
+stance/kind fail closed, Windows-alias file paths refuse,
+same-value conflict groups and ghost source_ids never fabricate
+a conflict, stamp consistency compares parsed instants (not
+strings), shadow labels/duplicates fold to one identity, and
+verdict indices/counts are exact ints (bool never rides).
 """
 from __future__ import annotations
 
@@ -198,9 +207,25 @@ def stamp_or_empty(value: Any, *, fetched: bool = False,
         parsed = parsed.replace(tzinfo=timezone.utc)
     if parsed > datetime.now(timezone.utc) + timedelta(days=1):
         return ""
-    if modern and parsed.year < 1970:
+    if (modern or fetched) and parsed.year < 1970:
         return ""
     return text
+
+
+def _stamp_dt(value: Any) -> Optional[datetime]:
+    """Parsed instant of a judged stamp, for consistency checks."""
+    text = stamp_or_empty(value)
+    if not text:
+        return None
+    candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) \
+        else text
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def claim_value_or_none(value: Any) -> Optional[str]:
@@ -226,6 +251,49 @@ def norm_claim_text(value: Any) -> str:
         judged = value if type(value) is str else ""
     judged = unicodedata.normalize("NFKC", judged)
     return re.sub(r"\s+", "", judged).strip().casefold().replace(",", "")
+
+
+def value_in_excerpt(value: Any, excerpt: Any) -> bool:
+    """Boundary-judged verbatim value presence (sole authority).
+
+    A plain substring read ``100`` inside ``1000`` (and ``cat``
+    inside ``category``) as supported evidence. An occurrence
+    whose ASCII alphanumeric edge touches another alphanumeric
+    (or a sign/decimal point before a number) is a different
+    value, never this one; CJK edges keep substring reading.
+    """
+    def _norm(item: Any) -> str:
+        judged = claim_value_or_none(item)
+        if judged is None:
+            judged = item if type(item) is str else ""
+        text = unicodedata.normalize("NFKC", judged).casefold()
+        text = re.sub(r"(?<=\d)[,\s](?=\d)", "", text)
+        return re.sub(r"\s+", " ", text).strip()
+
+    needle = _norm(value)
+    haystack = _norm(excerpt)
+    if not needle or not haystack:
+        return False
+    start = 0
+    while True:
+        index = haystack.find(needle, start)
+        if index < 0:
+            return False
+        before = haystack[index - 1] if index else ""
+        after_index = index + len(needle)
+        after = haystack[after_index] if after_index < len(haystack) \
+            else ""
+        def _edge_bad(edge: str, neighbour: str, sign: bool) -> bool:
+            if not neighbour or not edge.isascii() \
+                    or not edge.isalnum():
+                return False
+            if neighbour.isascii() and neighbour.isalnum():
+                return True
+            return sign and edge.isdigit() and neighbour in "+-."
+        if not _edge_bad(needle[0], before, True) \
+                and not _edge_bad(needle[-1], after, False):
+            return True
+        start = index + 1
 
 
 def dict_rows(value: Any, cap: int) -> List[Dict[str, Any]]:
@@ -287,18 +355,34 @@ def valid_http_url(value: Any) -> bool:
         parsed = parse_absolute_url(url, allowed_schemes=("http", "https"))
     except UrlParseError:
         return False
-    return not parsed.has_userinfo
+    if parsed.has_userinfo:
+        return False
+    # A loopback/private/metadata source is not public evidence
+    # (host classification delegates to discovery sole authority;
+    # DNS resolution stays net_guard's judgement at fetch time).
+    from src.common.discovery_value import host_class_or_none
+
+    return host_class_or_none(url) == "public"
 
 
 def safe_file_path_or_empty(value: Any) -> str:
     """Relative evidence file path only: no absolute/drive/
     backslash/traversal/empty segment ever reads as evidence."""
-    text = text_or_empty(value, 1024, single_line=True)
+    raw_text = text_or_empty(value, 1024, single_line=True)
+    if any(ch in raw_text for ch in "／＼"):
+        return ""
+    text = unicodedata.normalize("NFKC", raw_text)
     if not text or "\\" in text or text.startswith(("/", "~")) \
             or re.match(r"^[A-Za-z]:", text):
         return ""
+    from src.common.audit_value import _shadow_spelling
+    from src.common.path_value import alias_component_or_none
+
     parts = text.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in ("", ".", "..")
+           or alias_component_or_none(part) is None
+           or not _has_substance(part) or _shadow_spelling(part)
+           for part in parts):
         return ""
     return text
 
@@ -312,7 +396,9 @@ def source_valid(source: Dict[str, Any]) -> bool:
         return False
     if not stamp_or_empty(dict.get(source, "fetched_at"), fetched=True):
         return False
-    kind = _vocab(dict.get(source, "kind"), SOURCE_KINDS, "web")
+    kind = _vocab(dict.get(source, "kind"), SOURCE_KINDS, "")
+    if kind not in SOURCE_KINDS:
+        return False
     if kind == "file":
         return bool(safe_file_path_or_empty(
             dict.get(source, "file_path")))
@@ -331,22 +417,35 @@ def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         "screenshot_url", "provider", "extract_method"))
     if row is None:
         return None
-    kind = _vocab(dict.get(row, "kind"), SOURCE_KINDS, "web")
+    raw_kind = dict.get(row, "kind")
+    kind = _vocab(raw_kind, SOURCE_KINDS,
+                  "web" if raw_kind in (None, "") else "")
     tier = _vocab(dict.get(row, "trust_tier"), TRUST_TIERS, "unknown")
-    stance = _vocab(dict.get(row, "stance"), STANCES, "neutral")
+    raw_stance = dict.get(row, "stance")
+    # Present-but-garbage stance fails closed as contradicting:
+    # reading it neutral counted it as supporting evidence.
+    stance = _vocab(raw_stance, STANCES,
+                    "neutral" if raw_stance in (None, "")
+                    else "contradicts")
     sha = unicodedata.normalize(
         "NFKC", text_or_empty(dict.get(row, "sha256"), 128,
                               single_line=True)).lower()
     screenshot = text_or_empty(dict.get(row, "screenshot_url"),
                                MAX_URL, single_line=True)
+    from src.common.audit_value import _shadow_spelling
+
+    def _label(value: Any, limit: int) -> str:
+        text = unicodedata.normalize("NFKC", text_or_empty(
+            value, limit, single_line=True))
+        return "" if _shadow_spelling(text) else text
+
+    url = text_or_empty(dict.get(row, "url"), MAX_URL,
+                        single_line=True)
     judged = {
         "source_id": id_or_empty(dict.get(row, "source_id")),
-        "title": text_or_empty(dict.get(row, "title"), MAX_TITLE,
-                               single_line=True),
-        "url": text_or_empty(dict.get(row, "url"), MAX_URL,
-                             single_line=True),
-        "publisher": text_or_empty(dict.get(row, "publisher"), 200,
-                                   single_line=True),
+        "title": _label(dict.get(row, "title"), MAX_TITLE),
+        "url": url if valid_http_url(url) else "",
+        "publisher": _label(dict.get(row, "publisher"), 200),
         "excerpt": text_or_empty(dict.get(row, "excerpt"), MAX_EXCERPT),
         "fetched_at": stamp_or_empty(dict.get(row, "fetched_at"),
                                      fetched=True),
@@ -361,11 +460,14 @@ def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         "sha256": sha if _SHA_RE.match(sha) else "",
         "screenshot_url": screenshot if valid_http_url(screenshot)
         else "",
-        "provider": text_or_empty(dict.get(row, "provider"), 128,
-                                  single_line=True),
-        "extract_method": text_or_empty(
-            dict.get(row, "extract_method"), 128, single_line=True),
+        "provider": _label(dict.get(row, "provider"), 128),
+        "extract_method": _label(dict.get(row, "extract_method"), 128),
     }
+    fetched_dt = _stamp_dt(judged["fetched_at"])
+    published_dt = _stamp_dt(judged["published_at"])
+    if fetched_dt and published_dt \
+            and published_dt > fetched_dt + timedelta(days=1):
+        judged["published_at"] = ""
     judged["valid"] = source_valid(judged)
     return judged
 
@@ -380,7 +482,7 @@ def _judged_sources(value: Any) -> List[Dict[str, Any]]:
             continue
         key = (judged["source_id"] or judged["url"]
                or judged["file_path"] or judged["screenshot_url"],
-               judged["excerpt"])
+               norm_claim_text(judged["excerpt"]))
         if key in seen:
             continue
         seen.add(key)
@@ -397,9 +499,8 @@ def _claim_status_consistent(claim: Dict[str, Any]) -> str:
     if status in ("supported", "conflict") and not valid:
         return "not_found"
     if status == "supported" and claim["value"]:
-        needle = norm_claim_text(claim["value"])
-        if not needle or not any(
-                needle in norm_claim_text(s["excerpt"]) for s in valid):
+        if not any(value_in_excerpt(claim["value"], s["excerpt"])
+                   for s in valid):
             return "not_found"
     return status
 
@@ -432,18 +533,35 @@ def _conflict_rows(value: Any, claims: List[Dict[str, Any]]
             if not claim_ids:
                 continue
             sources = _judged_sources(dict.get(entry, "sources"))
+            known_sources = {s["source_id"] for s in sources}
+            for cid in claim_ids:
+                known_sources.update(
+                    s["source_id"] for s in by_id[cid]["sources"])
             source_ids = [i for i in (
                 id_or_empty(x) for x in
                 (dict.get(entry, "source_ids")
                  if type(dict.get(entry, "source_ids")) in (list, tuple)
-                 else [])[:10000]) if i]
+                 else [])[:10000]) if i and i in known_sources]
             source_ids = list(dict.fromkeys(source_ids))[:MAX_SOURCES]
-            entries.append({
-                "value": claim_value_or_none(dict.get(entry, "value")),
-                "claim_ids": claim_ids,
-                "source_ids": source_ids,
-                "sources": sources,
-            })
+            value = claim_value_or_none(dict.get(entry, "value"))
+            if value is None:
+                continue
+            for existing in entries:
+                if norm_claim_text(existing["value"]) \
+                        == norm_claim_text(value):
+                    existing["claim_ids"] = list(dict.fromkeys(
+                        existing["claim_ids"] + claim_ids))
+                    existing["source_ids"] = list(dict.fromkeys(
+                        existing["source_ids"] + source_ids)
+                    )[:MAX_SOURCES]
+                    break
+            else:
+                entries.append({
+                    "value": value,
+                    "claim_ids": claim_ids,
+                    "source_ids": source_ids,
+                    "sources": sources,
+                })
         if len(entries) >= 2:
             seen_topics.add(topic)
             out.append({"topic": topic, "status": "conflict",
@@ -467,7 +585,7 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     space = space_or_empty(dict.get(row, "space_id"))
     if not run_id or not space:
         return None
-    claims, seen_claims = [], set()
+    claims, seen_claims, seen_claim_rows = [], set(), set()
     for raw_claim in _scan_rows(dict.get(row, "claims")):
         claim = _shadow_fields(raw_claim, (
             "claim_id", "text", "topic", "value", "status",
@@ -494,6 +612,12 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
             if judged["claim_id"] in seen_claims:
                 continue
             seen_claims.add(judged["claim_id"])
+        row_key = (norm_claim_text(judged["topic"]),
+                   norm_claim_text(judged["text"]),
+                   norm_claim_text(judged["value"] or ""))
+        if row_key[1] and row_key in seen_claim_rows:
+            continue
+        seen_claim_rows.add(row_key)
         judged["status"] = _claim_status_consistent(judged)
         claims.append(judged)
         if len(claims) >= MAX_CLAIMS:
@@ -505,6 +629,9 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         if claim["status"] == "conflict" \
                 and claim["claim_id"] not in grouped:
             claim["status"] = "unverified"
+        elif claim["status"] == "supported" \
+                and claim["claim_id"] in grouped:
+            claim["status"] = "conflict"
     counts = {s: sum(1 for c in claims if c["status"] == s)
               for s in CLAIM_STATUSES}
     stored_status = _vocab(dict.get(row, "status"),
@@ -523,7 +650,8 @@ def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
         status = "unverified"
     created = stamp_or_empty(dict.get(row, "created_at"), modern=True)
     checked = stamp_or_empty(dict.get(row, "checked_at"), modern=True)
-    if created and checked and checked < created:
+    created_dt, checked_dt = _stamp_dt(created), _stamp_dt(checked)
+    if created_dt and checked_dt and checked_dt < created_dt:
         checked = ""
     return {
         "run_id": run_id,
@@ -701,7 +829,9 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
                  if s["valid"] is True and s["stance"] != "contradicts"]
         if type(status) is not str or status not in CLAIM_STATUSES \
                 or type(guard) is not str or guard not in GUARD_KINDS \
-                or type(indices) is not list or indices != valid:
+                or type(indices) is not list \
+                or any(not _exact_int(i) for i in indices) \
+                or indices != valid:
             return None
         if not valid:
             expected = ("not_found", "no_valid_evidence")
@@ -762,7 +892,8 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
         return None
     counts = dict.get(verdict, "counts")
     if not _exact_keys(counts, CLAIM_STATUSES) \
-            or any(dict.get(counts, s) != statuses.count(s)
+            or any(not _exact_int(dict.get(counts, s))
+                   or dict.get(counts, s) != statuses.count(s)
                    for s in CLAIM_STATUSES):
         return None
     if groups:

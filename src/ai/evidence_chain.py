@@ -175,6 +175,8 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
     if type(raw) is not dict:
         raw = {}
     url = evv.text_or_empty(raw.get("url"), evv.MAX_URL, single_line=True)
+    if url and not evv.valid_http_url(url):
+        url = ""
     excerpt = re.sub(r"\s+", " ",
                      evv.text_or_empty(
                          raw.get("excerpt") or raw.get("snippet"),
@@ -182,7 +184,7 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
     kind = evv.text_or_empty(raw.get("kind"), 32, single_line=True).lower() \
         or "web"
     if kind not in SOURCE_KINDS:
-        kind = "web"
+        kind = ""
     provider = evv.text_or_empty(raw.get("provider"), 128, single_line=True)
     tier = evv.text_or_empty(
         raw.get("trust_tier"), 32, single_line=True).lower()
@@ -191,7 +193,7 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
     stance = evv.text_or_empty(
         raw.get("stance"), 32, single_line=True).lower() or "supports"
     if stance not in STANCES:
-        stance = "neutral"
+        stance = "contradicts"
     sha = evv.text_or_empty(raw.get("sha256"), 128, single_line=True).lower()
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         sha = hashlib.sha256(
@@ -291,8 +293,8 @@ def _claim_facts(claims):
                 "valid": s.get("valid") is True,
                 "stance": evv.text_or_empty(s.get("stance"), 32,
                                             single_line=True),
-                "excerpt_contains_value": bool(
-                    value and value in _norm_value(s.get("excerpt"))),
+                "excerpt_contains_value": evv.value_in_excerpt(
+                    claim.get("value"), s.get("excerpt")),
             } for s in evv.dict_rows(claim.get("sources"),
                                      evv.MAX_SOURCES)],
         })
