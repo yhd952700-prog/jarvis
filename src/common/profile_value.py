@@ -92,6 +92,16 @@ def _unsafe_char(text: str, index: int) -> bool:
         return True
     if char == "\u034f" or char in _INVISIBLE_FILLERS:
         return True
+    # PUA/unassigned/enclosing glyphs and a word-leading
+    # combining mark are invisible shadow padding
+    # (avatar-check-f; principal parity).  Internal marks
+    # after a letter (cafe\u0301 pre-NFC, Hebrew points) keep.
+    if unicodedata.category(char) in ("Co", "Cn", "Me") \
+            or "\u20d0" <= char <= "\u20f0":
+        return True
+    if unicodedata.category(char) == "Mn" and (
+            index == 0 or text[index - 1] in " \n\t"):
+        return True
     if 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
         # Noncharacters are not for interchange; they rode
         # display/prompt faces verbatim (profile-check-d).
@@ -146,18 +156,28 @@ def _secret_shaped(text: str) -> bool:
     """
     if secret_shaped_text(text):
         return True
-    compact = re.sub(r"[.|_]+", "", text)
-    return compact != text and secret_shaped_text(compact)
+    # Separator-split spellings (avatar-check-f): s_k-/sk@-/
+    # ghp/. fold back to the plain secret.
+    for variant in (
+            re.sub(r"[.|_@#+=~%\u00b7/]+", "", text),
+            re.sub(r"[.|_@#+=~%\u00b7/]+", "-", text),
+            re.sub(r"[.|_@#+=~%\u00b7/]+", "_", text)):
+        if variant != text and secret_shaped_text(variant):
+            return True
+    return False
 
 
 def _reserved_identity(text: str) -> bool:
-    """Reserved principal spellings are not Bot identities (e):
-    ``role:``/``principal:``/``human:`` prefixes and the
-    legacy/unassigned markers, shadow spellings included."""
-    squashed = "".join(shadow_fold_text(text).split())
-    return squashed in ("global_legacy", "__unassigned__") \
-        or squashed.startswith(
-            ("role:", "principal:", "human:"))
+    """Reserved/namespace spellings are not Bot identities:
+    judgement delegates to the one principal authority
+    (avatar-check-f: agent:/bot:/space:/null/... beside the
+    bare identity; the local three-prefix copy is deleted).
+    Windows alias stems delegate to the path authority."""
+    from .path_value import _windows_alias_stem
+    from .principal_names import reserved_principal_identity
+    return reserved_principal_identity(text) \
+        or _windows_alias_stem(text) \
+        or "/" in text or "\\" in text or text.endswith(".")
 
 
 def _mixed_homoglyph(text: str) -> bool:
@@ -451,7 +471,6 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", segment)
         if not unicodedata.category(ch).startswith("M")).casefold()
-    squashed = "".join(shadow_fold_text(segment).split())
     if len(segment) > 128 or segment in (".", "..") \
             or alias_component_or_none(segment) is None \
             or _secret_shaped(segment) \
@@ -462,8 +481,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
             or any(ch in "\u2800\u3164\uffa0\u115f\u1160\ufffc"
                    "\u17b4\u17b5" for ch in segment) \
             or shadow_fold_text(segment) != demarked \
-            or squashed in ("global_legacy", "__unassigned__") \
-            or squashed.startswith(("role:", "principal:", "human:")) \
+            or _reserved_identity(segment) \
             or any(_unsafe_char(segment, i)
                    for i in range(len(segment))):
         return ""

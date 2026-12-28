@@ -17,6 +17,7 @@ always persist them.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from typing import Any
 
@@ -132,6 +133,54 @@ def _has_control(text: str) -> bool:
         for ch in text)
 
 
+def _shadow_glyph(text: str) -> bool:
+    """PUA/unassigned/enclosing glyphs and a leading combining
+    mark are invisible shadow padding (f; principal parity)."""
+    stripped = text.lstrip()
+    if stripped and unicodedata.category(stripped[0]) in (
+            "Mn", "Me"):
+        return True
+    return any(
+        unicodedata.category(ch) in ("Co", "Cn", "Me")
+        or "\u20d0" <= ch <= "\u20f0"
+        for ch in text)
+
+
+def _encoded_shadow(text: str) -> bool:
+    """Percent-encoded separator/namespace spelling (f):
+    ``alice%3aads`` / ``%2e%2e%2falice`` / double-encoded
+    forms are the decoded identity beside the bare one;
+    a bare percent (``100% coverage``) keeps."""
+    decoded = text
+    for _ in range(3):
+        nxt = re.sub(
+            r"%([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if decoded == text:
+        return False
+    if any(ch in decoded for ch in "/\\:\x00"):
+        return True
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    return reserved_principal_identity(decoded) \
+        or decoded.strip() in (".", "..")
+
+
+def _colon_shadow(text: str) -> bool:
+    """ADS/device-stream colon spellings (f): edge/double
+    colon, ``::$DATA`` and colon-space are a second identity;
+    ``llama3:8b`` / ``read:docs`` keep (consent parity)."""
+    if (text.startswith(":") or text.endswith(":")
+            or "::" in text or ": " in text or " :" in text):
+        return True
+    from src.common.path_value import _windows_alias_stem
+    return ":" in text and _windows_alias_stem(
+        text.split(":", 1)[0])
+
+
 def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
@@ -140,31 +189,47 @@ def _secret_shaped(text: str) -> bool:
     # compacts back to the plain secret; adjacent-token windows
     # keep the boundary.  Prescreened to secret fragments so
     # benign detail text stays linear (mascot-check-d).
-    lowered = text.lower()
+    # Prescreen on the separator-compacted spelling too:
+    # s_k-/s.k- carry no contiguous "sk" fragment (f).
+    lowered = re.sub(r"[/|:;,._@#+=~%\u00b7\s]+", "",
+                     text.lower())
     if not any(fragment in lowered for fragment in (
-            "sk-", "ghp_", "gho_", "github_pat_", "akia", "aiza",
+            "sk", "ghp", "gho", "github", "akia", "aiza",
             "eyj", "xox", "bearer", "password", "passwd", "secret",
             "credential", "private", "api_key", "api-key",
             "apikey")):
         return False
 
-    def compact_of(part: str) -> str:
-        return "".join(
+    # Separator-split spellings (f): s_k-/sk@-/s.k-/ghp/. compact
+    # or fold back to the plain secret; judgement delegates to
+    # the session authority on every folded spelling.
+    separators = "/|:;,._@#+=~%\u00b7"
+
+    def variants_of(part: str):
+        cleaned = "".join(
             ch for ch in part
-            if not ch.isspace() and ch not in "/|:;,"
-            and not _is_invisible(ch)
+            if not _is_invisible(ch)
             and unicodedata.category(ch) != "Mn")
+        yield "".join(
+            ch for ch in cleaned
+            if not ch.isspace() and ch not in separators)
+        for fold in ("-", "_"):
+            yield re.sub(
+                "[" + re.escape(separators) + r"\s]+", fold,
+                cleaned)
 
     tokens = text.split()
     for start in range(len(tokens)):
         joined = ""
         for token in tokens[start:start + 4]:
             joined += token
-            compact = compact_of(joined)
-            if compact != joined and secret_shaped_text(compact):
-                return True
-    compact = compact_of(text)
-    return compact != text and secret_shaped_text(compact)
+            for variant in variants_of(joined):
+                if variant != joined \
+                        and secret_shaped_text(variant):
+                    return True
+    return any(
+        variant != text and secret_shaped_text(variant)
+        for variant in variants_of(text))
 
 
 def _judged_cap(cap: Any) -> int | None:
@@ -189,15 +254,23 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
             or not _has_substance(text)
             or any(ch in _FILLERS for ch in text)
             or _homoglyph_shadow(text)
+            or _shadow_glyph(text)
+            or _encoded_shadow(text)
+            or _colon_shadow(text)
+            or "/" in text or "\\" in text
+            or text.endswith(".")
             or _secret_shaped(text)):
         return None
-    # Reserved namespace spellings (incl. shadow/fullwidth and
-    # space-split forms) never pose as an agent/avatar id.
-    from src.common.principal_names import shadow_fold_text
-    squashed = "".join(shadow_fold_text(text).split())
-    if squashed in ("global_legacy", "__unassigned__") \
-            or squashed.startswith(
-                ("role:", "principal:", "human:")):
+    # Reserved/namespace spellings never pose as an
+    # agent/avatar id (f): judgement delegates to the one
+    # principal authority (agent:/bot:/space:/null/...),
+    # Windows alias stems to the path authority (CON/nul/
+    # COM1/con.txt beside the bare identity).
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    if reserved_principal_identity(text) \
+            or _windows_alias_stem(text):
         return None
     return text
 
@@ -259,7 +332,8 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     if type(value) is not str or judged_cap is None:
         return ""
     window = value[:judged_cap + 1024]
-    if _secret_shaped(window) or _has_control(
+    if _shadow_glyph(window) or _secret_shaped(window) \
+            or _has_control(
             window.replace("\n", "").replace("\t", "")):
         return ""
     text = _canonical("".join(
@@ -314,6 +388,7 @@ def _json_value_or_none(value: Any, depth: int,
     if type(value) is str:
         budget[1] -= len(value)
         if (budget[1] < 0 or len(value) > _MAX_PAYLOAD_STR
+                or _shadow_glyph(value)
                 or _has_control(
                     value.replace("\n", "").replace("\t", ""))
                 or _secret_shaped(value)):
@@ -511,6 +586,8 @@ def persist_path_or_none(value: Any) -> str | None:
         # and filler/pure-punctuation segments name one db
         # under a second visual spelling.
         if (unicodedata.normalize("NFKC", segment) != segment
+                or _shadow_glyph(segment)
+                or _encoded_shadow(segment)
                 or any(ch in _FILLERS for ch in segment)
                 or not _has_substance(segment)
                 or _homoglyph_shadow(segment)):
