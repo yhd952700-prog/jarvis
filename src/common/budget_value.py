@@ -62,6 +62,58 @@ def _unsafe_text(text: str) -> bool:
                for ch in text)
 
 
+def _filler_or_noncharacter(text: str) -> bool:
+    from src.common.path_value import filler_or_noncharacter
+
+    return filler_or_noncharacter(text)
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    from src.common.path_value import mixed_homoglyph
+
+    return mixed_homoglyph(text)
+
+
+def _split_secret(text: str) -> bool:
+    from src.common.path_value import _split_secret_shape
+
+    return _split_secret_shape(text)
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So"
+               for ch in text)
+
+
+def _canonical_text(text: str) -> str:
+    """One identity spelling: NFKC + Zs folding + collapse.
+
+    Fullwidth/NFD/NBSP/multi-space spellings were second
+    budget identities beside the canonical one
+    (budget-check-h); judgement/display now share this.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in folded)
+    return " ".join(folded.split())
+
+
+def _shadow_unsafe(text: str) -> bool:
+    return (_unsafe_text(text)
+            or _filler_or_noncharacter(text)
+            or _mixed_homoglyph(text))
+
+
+def _reserved_identity(text: str) -> bool:
+    from src.common.principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(text).split())
+    return squashed in ("global_legacy", "__unassigned__") or \
+        squashed.startswith(("role:", "principal:", "human:"))
+
+
 def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
     if type(value) is not int or not 1 <= value <= ceiling:
         return None
@@ -189,7 +241,7 @@ def cost_limit_or_none(value: Any) -> Optional[float]:
     number = float(raw)
     if not math.isfinite(number) or not 0 <= number <= MAX_BUDGET_COST:
         raise ValueError("cost limit must be a number in range")
-    return number
+    return number + 0.0
 
 
 def warn_ratio_or_none(value: Any) -> Optional[float]:
@@ -201,14 +253,21 @@ def warn_ratio_or_none(value: Any) -> Optional[float]:
     number = float(raw)
     if not 0 < number < 1:
         raise ValueError("warn ratio must be inside (0, 1)")
-    return number
+    return number + 0.0
 
 
 def period_or_none(value: Any) -> Optional[str]:
-    """day/week/month, case/space normalised, else None."""
+    """day/week/month, case/space normalised, else None.
+
+    Shadow spellings (fullwidth/homoglyph/zero-width) read
+    the true period, never garbage beside it
+    (budget-check-h).
+    """
     if type(value) is not str or len(value) > 64:
         return None
-    period = unicodedata.normalize("NFC", value.strip().lower())
+    from src.common.principal_names import shadow_fold_text
+
+    period = " ".join(shadow_fold_text(value).split())
     return period if period in BUDGET_PERIODS else None
 
 
@@ -224,10 +283,13 @@ def task_id_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 4096:
         return None
-    tid = unicodedata.normalize("NFC", value.strip())
+    if _shadow_unsafe(value):
+        return None
+    tid = _canonical_text(value)
     if not tid or len(tid) > MAX_TASK_ID_CHARS:
         return None
-    if _unsafe_text(tid) or _secret_shaped(tid):
+    if not _has_substance(tid) or _reserved_identity(tid) \
+            or _split_secret(tid):
         return None
     return tid
 
@@ -255,8 +317,13 @@ def _clean_text(value: Any, maximum: int) -> Optional[str]:
         return None
     if len(value) > MAX_TEXT_INPUT_CHARS:
         return None
-    text = " ".join(value.split())
-    if _unsafe_text(text) or _secret_shaped(text):
+    if _filler_or_noncharacter(value) or _mixed_homoglyph(value):
+        return None
+    text = _canonical_text(value)
+    if not text:
+        return ""
+    if _unsafe_text(text) or not _has_substance(text) \
+            or _split_secret(text):
         return None
     return text[:cap]
 
@@ -291,10 +358,10 @@ def release_grant(extra_cost: Any, extra_calls: Any,
             raise ValueError("reason must be text")
         text = cleaned
     try:
-        grant = {"extra_cost": float(verdict["extra_cost"]),
+        grant = {"extra_cost": float(verdict["extra_cost"]) + 0.0,
                  "extra_calls": int(verdict["extra_calls"]),
                  "extra_tokens": int(verdict["extra_tokens"]),
-                 "hours": float(verdict["hours"]),
+                 "hours": float(verdict["hours"]) + 0.0,
                  "reason": text}
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError(
@@ -324,9 +391,24 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
               "extra_cost": 0.0}
     if type(releases) not in (list, tuple):
         return totals
-    rows = [{key: _fact(row.get(key)) for key in totals}
-            for row in releases[:MAX_RELEASE_ROWS]
-            if type(row) is dict]
+    # Shadow field spellings are the same fields, and a
+    # garbage prefix must not mask real releases past the
+    # row cap: bounded scan, judged-row cap unchanged,
+    # exact+shadow conflict fails closed (budget-check-h).
+    from src.common.audit_value import _shadow_fields
+
+    rows = []
+    for row in releases[:100_000]:
+        if type(row) is not dict:
+            continue
+        fields = _shadow_fields(row, totals)
+        if fields is None:
+            return totals
+        if not fields:
+            continue
+        rows.append({key: _fact(fields.get(key)) for key in totals})
+        if len(rows) >= MAX_RELEASE_ROWS:
+            break
     verdict = _judge("stored_extra", {"rows": rows})
     if not verdict:
         return totals
@@ -351,7 +433,7 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
             judged[key] = float(cap) if value > 0 else 0.0
             continue
         number = float(value)
-        judged[key] = (min(max(number, 0.0), float(cap))
+        judged[key] = (min(max(number, 0.0), float(cap)) + 0.0
                        if math.isfinite(number) else 0.0)
     return judged
 
@@ -402,7 +484,7 @@ def amount_or_none(value: Any) -> Optional[float]:
     if type(value) is int and value.bit_length() > 63:
         return None
     number = float(value)
-    return number if math.isfinite(number) else None
+    return number + 0.0 if math.isfinite(number) else None
 
 
 def reservation_id_or_none(value: Any) -> Optional[str]:
@@ -411,9 +493,17 @@ def reservation_id_or_none(value: Any) -> Optional[str]:
 
 
 def verdict_accepted(verdict: Any) -> bool:
-    """Only a true True accepts; "false" used to reserve."""
-    return type(verdict) is dict and (
-        verdict.get("accepted") is True)
+    """Only a true True accepts; "false" used to reserve.
+
+    A shadow ``accepted`` spelling is that field; an
+    exact+shadow conflict fails closed (budget-check-h).
+    """
+    if type(verdict) is not dict:
+        return False
+    from src.common.audit_value import _shadow_fields
+
+    fields = _shadow_fields(verdict, {"accepted"})
+    return fields is not None and fields.get("accepted") is True
 
 
 def decoded_number_or_none(fact: Any) -> Optional[float]:
@@ -429,13 +519,13 @@ def decoded_number_or_none(fact: Any) -> Optional[float]:
     value = fact.get("value")
     if type(value) is str:
         return {"nan": float("nan"), "inf": float("inf"),
-                "-inf": float("-inf"), "-0": -0.0}.get(value)
+                "-inf": float("-inf"), "-0": 0.0}.get(value)
     if type(value) not in (int, float):
         return None
     if type(value) is int and value.bit_length() > 63:
         return None
     number = float(value)
-    return number if math.isfinite(number) else None
+    return number + 0.0 if math.isfinite(number) else None
 
 
 def judged_budget_params(value: Any):
@@ -473,10 +563,12 @@ def budget_verdict_or_none(value: Any):
                 raise ValueError
             return item
         if type(item) is float:
-            return item
+            if not math.isfinite(item) or abs(item) > 1e15:
+                raise ValueError
+            return item + 0.0
         if type(item) is str:
-            if len(item) > 4096 or _unsafe_text(item) \
-                    or _secret_shaped(item):
+            if len(item) > 4096 or _shadow_unsafe(item) \
+                    or _split_secret(item):
                 raise ValueError
             return item
         if type(item) in (list, tuple):
@@ -489,9 +581,15 @@ def budget_verdict_or_none(value: Any):
             out = {}
             for key, val in item.items():
                 if type(key) is not str or len(key) > 256 \
-                        or _unsafe_text(key) or _secret_shaped(key):
+                        or _shadow_unsafe(key) or _split_secret(key):
                     raise ValueError
-                out[key] = snapshot(val, depth + 1)
+                # Shadow duplicate keys (a / fullwidth a) are
+                # one field, never two (budget-check-h).
+                name = _canonical_text(key)
+                if not name or not _has_substance(name) \
+                        or name in out:
+                    raise ValueError
+                out[name] = snapshot(val, depth + 1)
             return out
         raise ValueError
 
@@ -547,27 +645,61 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
     """
     if type(row) is not dict:
         return None
-    expires = text_or_empty(row.get("expires_at"), 64)
-    if not expires:
+    # Shadow field spellings are the same fields; an
+    # exact+shadow conflict refuses the row, and fake
+    # timestamps never present as a release
+    # (budget-check-h).
+    from src.common.audit_value import _shadow_fields
+
+    fields = _shadow_fields(row, {
+        "extra_cost", "extra_calls", "extra_tokens", "reason",
+        "granted_at", "expires_at", "id"})
+    if fields is None:
         return None
 
+    def _stamp(value: Any):
+        text = text_or_empty(value, 64)
+        if not text:
+            return "", None
+        from datetime import datetime, timezone
+
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return "", None
+        if parsed.year < 2000:
+            return "", None
+        instant = parsed
+        if instant.tzinfo is not None:
+            instant = instant.astimezone(timezone.utc) \
+                .replace(tzinfo=None)
+        return text, instant
+
+    expires, expires_at = _stamp(fields.get("expires_at"))
+    if not expires:
+        return None
+    granted, granted_at = _stamp(fields.get("granted_at"))
+    if granted_at is not None and granted_at > expires_at:
+        granted = ""
+
     def _extra(key: str, cap: float) -> float:
-        value = row.get(key)
+        value = fields.get(key)
         if type(value) is int:
             return float(min(max(value, 0), int(cap)))
         if type(value) is not float or not math.isfinite(value):
             return 0.0
-        return min(max(value, 0.0), cap)
+        return min(max(value, 0.0), cap) + 0.0
 
     judged = {
         "extra_cost": _extra("extra_cost", MAX_BUDGET_COST),
         "extra_calls": int(_extra("extra_calls", MAX_BUDGET_CALLS)),
         "extra_tokens": int(_extra("extra_tokens", MAX_BUDGET_TOKENS)),
-        "reason": text_or_empty(row.get("reason"), MAX_RELEASE_REASON_CHARS),
-        "granted_at": text_or_empty(row.get("granted_at"), 64),
+        "reason": text_or_empty(fields.get("reason"),
+                                MAX_RELEASE_REASON_CHARS),
+        "granted_at": granted,
         "expires_at": expires,
     }
-    row_id = text_or_empty(row.get("id"), 128)
+    row_id = text_or_empty(fields.get("id"), 128)
     if row_id:
         judged["id"] = row_id
     return judged
@@ -592,7 +724,7 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
         return None
     if len(store_path) > 4096 or len(backup_path) > 4096:
         return None
-    if _unsafe_text(store_path) or _unsafe_text(backup_path):
+    if _shadow_unsafe(store_path) or _shadow_unsafe(backup_path):
         return None
     store_abs = os.path.abspath(store_path)
     backup_abs = os.path.abspath(backup_path)
@@ -600,6 +732,15 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
         return None
     prefix = os.path.basename(store_abs) + ".bak-"
     if not os.path.basename(backup_abs).startswith(prefix):
+        return None
+    suffix = os.path.basename(backup_abs)[len(prefix):]
+    from src.common.principal_names import shadow_fold_text
+
+    if not _has_substance(suffix) or _split_secret(suffix) \
+            or shadow_fold_text(suffix).split(".")[0] in (
+                "con", "prn", "aux", "nul",
+                *(f"com{n}" for n in range(1, 10)),
+                *(f"lpt{n}" for n in range(1, 10))):
         return None
     if os.path.islink(backup_abs) or not os.path.isfile(backup_abs):
         return None

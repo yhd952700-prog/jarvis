@@ -1183,10 +1183,15 @@ def _clean_releases(releases: Any) -> List[Dict[str, Any]]:
     if not isinstance(releases, (list, tuple)):
         return []
     out = []
-    for raw in list(releases)[:MAX_RELEASE_ROWS]:
+    # Garbage prefix rows must not mask real releases past
+    # the row cap: bounded scan, output cap unchanged
+    # (budget-check-h).
+    for raw in list(releases)[:100_000]:
         row = judged_release_row(raw)
         if row is not None:
             out.append(row)
+            if len(out) >= MAX_RELEASE_ROWS:
+                break
     return out
 
 
@@ -1195,7 +1200,9 @@ def _active_releases(releases: Any) -> List[Dict[str, Any]]:
     out = []
     if not isinstance(releases, (list, tuple)):
         return out
-    for raw in list(releases)[:MAX_RELEASE_ROWS]:
+    for raw in list(releases)[:100_000]:
+        if len(out) >= MAX_RELEASE_ROWS:
+            break
         r = judged_release_row(raw)
         if r is None:
             continue
