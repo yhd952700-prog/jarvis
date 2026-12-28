@@ -26,7 +26,7 @@
 - [x] 018 选中文字品牌色（b125核销: ::selection amber+on-accent守卫test_beauty6_b125_residual）
 - [x] 019 键盘焦点圈（b125核销: :focus-visible 2px focus-ring守卫test_beauty6_b125_residual）
 - [x] 020 开关顺滑（b138核销: jc-switch拇指left/width过渡+按下变宽+reduced-motion关过渡+守卫test_beauty6_b138_residual）
-- [ ] 021 下拉动画、打勾、可搜
+- [x] 021 下拉动画、打勾、可搜
 - [x] 022 进度条（b135核销: .bar-fill宽度过渡+原生progress品牌色圆角+reduced-motion关过渡+守卫test_beauty6_b135_residual）
 - [x] 023 数字角标99+（b143核销: 数字角标超99读99+全数留title+守卫test_beauty6_b143_residual）
 - [x] 024 标签小片
