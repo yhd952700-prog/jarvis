@@ -2057,6 +2057,10 @@ details.jc-adv>summary::after{font-size:calc(var(--fs-20)*1.2);color:var(--ink2)
 .jc-switch.on::before{opacity:.3}
 .jc-cal .fc-day-today{box-shadow:inset 0 0 0 2px var(--amber-strong)}
 @media(max-width:640px){.jc-apps-pills{mask-image:linear-gradient(90deg,black 86%,transparent);-webkit-mask-image:linear-gradient(90deg,black 86%,transparent)}#phWorkWrap .work-tabs{justify-content:space-between}#phWorkWrap .empty-state{min-height:440px}}
+/*beauty6-b105*/
+@media(min-width:641px){body.no-emp:not(.mobile) .empty-create{min-height:min(640px,calc(100dvh - 120px));width:min(960px,calc(100% - 48px));gap:var(--sp-5);justify-content:space-evenly}body.no-emp:not(.mobile) .empty-steps{width:min(760px,100%)}#orgWrap .org-empty-guide{min-height:440px}#workWrap .work-tabs .chip{flex:1}body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note b{display:none}}
+.jc-connect-actions .jc-connect-go:disabled{color:var(--ink3);opacity:.7;border-style:dashed}
+@media(max-width:640px){.jc-apps-pills{mask-image:linear-gradient(90deg,black 91%,transparent);-webkit-mask-image:linear-gradient(90deg,black 91%,transparent)}#phWorkWrap{padding-bottom:88px}#phWorkWrap .empty-state{min-height:400px}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2734,14 +2738,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
 
 
-  /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
-     enhancer。替代散落的 document click 监听、render* 包装链、
-     window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler、
-     stopImmediatePropagation 同样停剩余、单 handler
-     异常隔离并 console.error（不吞）。属性动作分发已于第八批
-     residual 整删（最后一个壳按钮并入 JC_SHELL_ACTIONS 单 dispatch，
-     无渲染面再产出属性动作，机制与参数编码助手一并退役）。 ===== */
+  /* F-05/F-06 治理注册表:点击分发/渲染钩子/enhancer,语义对齐原生,异常隔离不吞 */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
@@ -8604,13 +8601,7 @@ window.jcLiveUpdates=function(){
   function(){return window.JarvisAdapter},
   {shouldPause:function(e){var gw=window.JarvisAdapter&&JarvisAdapter.gatewayReconnect;
     return !!(gw&&gw.shouldPause(e))}})};
-/* 五家前端融合第四批片B：组织架构/Living 舞台/导航/空间列表/保险库
-   条目由 React org-stage island 渲染（frontend/src/workbench/
-   org-stage-island.tsx；组织布局/连线/层级判定唯一权威在同目录
-   org-layout.ts，Paperclip layout.ts+agents.ts 判定移植 MIT，
-   宿主只传员工快照；OpenMausBot room 形态 Apache-2.0）。状态权威仍 adapter/store，
-   island 只渲染结构化快照发意图；事件仍 live-updates 单层，
-   sidecar 契约点 = 既有 adapter 通道，不新增前端通道。 */
+/* 组织/Living:org-stage island(Paperclip MIT+OpenMausBot Apache-2.0),宿主只传快照 */
 /* 接口338 F簇宿主分发：四岛管理面板动作经此显式分发到 JarvisAdapter
    真方法；未连接后端诚实报错，不假成功。 */
 const JC_F_ACTIONS={
@@ -12660,13 +12651,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("apps",api);
 })();
 </script>
 <script>
-/* 模块9 Skills/工具/MCP（五家融合第三批片B）：渲染唯一走 React
-   skills-island（frontend/src/workbench/skills-island.tsx，Hermes
-   capabilities MIT + Rakazo plugins Apache-2.0 形态）；本模块只持有
-   状态/加载/动作，结构化快照 + 意图 bridge。真源=/v1/skills+
-   /v1/skills/chat-tools+/v1/skills/library+/v1/mcp/servers 单通道；
-   test passed=null 显无法验证；available=false 无开关；MCP 未绑定
-   机主专用；高危/C 档启用须确认复述风险。 */
+/* 模块9 Skills/工具/MCP:skills-island(Hermes MIT+Rakazo Apache-2.0),真源/v1/skills等单通道 */
 (function(){
 "use strict";
 var RISK={low:"低风险",medium:"中风险",high:"高风险",unknown:"风险未知"};

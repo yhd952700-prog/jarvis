@@ -468,14 +468,7 @@
   }
 
 
-  /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
-     enhancer。替代散落的 document click 监听、render* 包装链、
-     window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler、
-     stopImmediatePropagation 同样停剩余、单 handler
-     异常隔离并 console.error（不吞）。属性动作分发已于第八批
-     residual 整删（最后一个壳按钮并入 JC_SHELL_ACTIONS 单 dispatch，
-     无渲染面再产出属性动作，机制与参数编码助手一并退役）。 ===== */
+  /* F-05/F-06 治理注册表:点击分发/渲染钩子/enhancer,语义对齐原生,异常隔离不吞 */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
