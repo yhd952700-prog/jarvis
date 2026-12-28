@@ -14,7 +14,8 @@ from __future__ import annotations
 from src.common.replay_value import (
     clean_count_or_zero, clean_label, clean_replay_params,
     clean_timestamp, identity_or_none, judged_limit_or_none,
-    judged_result, judged_reversibility, judged_sha256,
+    judged_errors, judged_result, judged_reversibility,
+    judged_sha256,
     judged_str_tuple, judged_warnings, verdict_flag,
 )
 from src.common.hash_chain import sha256_text as _sha256_text
@@ -84,12 +85,7 @@ class ReplayStep:
         object.__setattr__(
             self, "outcomes", judged_str_tuple(self.outcomes))
         object.__setattr__(
-            self, "errors", tuple(
-                sha for sha in (
-                    judged_sha256(e) for e in (
-                        self.errors if isinstance(
-                            self.errors, (list, tuple)) else ()))
-                if sha))
+            self, "errors", judged_errors(self.errors))
         object.__setattr__(
             self, "result", judged_result(self.result))
         object.__setattr__(
@@ -116,15 +112,20 @@ class ReplayStep:
             "params": clean_replay_params(self.params),
             "stages": list(judged_str_tuple(self.stages)),
             "outcomes": list(judged_str_tuple(self.outcomes)),
-            "errors": [sha for sha in (
-                judged_sha256(e) for e in (
-                    self.errors if isinstance(
-                        self.errors, (list, tuple)) else ()))
-                       if sha],
+            "errors": list(judged_errors(self.errors)),
             "result": judged_result(self.result),
             "first_seen_at": clean_timestamp(self.first_seen_at),
             "last_seen_at": clean_timestamp(self.last_seen_at),
         }
+
+
+def _judged_steps(value: Any) -> List[ReplayStep]:
+    # Exact type only: a tampered subclass property must never
+    # run on the derive/read face; bounded scan.
+    if type(value) not in (list, tuple):
+        return []
+    return [step for step in value[:10000]
+            if type(step) is ReplayStep]
 
 
 @dataclass
@@ -151,11 +152,7 @@ class SessionReplay:
         self.chain_verified = verdict_flag(self.chain_verified)
         self.events = clean_count_or_zero(self.events)
         self.truncated = verdict_flag(self.truncated)
-        self.steps = [
-            step for step in (
-                self.steps if isinstance(
-                    self.steps, (list, tuple)) else ())
-            if isinstance(step, ReplayStep)]
+        self.steps = _judged_steps(self.steps)
         self.warnings = judged_warnings(self.warnings)
         self.first_seen_at = (
             clean_timestamp(self.first_seen_at)
@@ -167,10 +164,7 @@ class SessionReplay:
             and clean_timestamp(self.last_seen_at) > 0 else None)
 
     def _clean_steps(self) -> List[ReplayStep]:
-        return [step for step in (
-            self.steps if isinstance(
-                self.steps, (list, tuple)) else ())
-                if isinstance(step, ReplayStep)]
+        return _judged_steps(self.steps)
 
     def _outcomes(self) -> List[str]:
         return [

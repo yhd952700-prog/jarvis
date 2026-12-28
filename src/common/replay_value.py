@@ -15,6 +15,13 @@ a container task id and rode container event fields (and
 crashed on garbage verdict steps).  Read faces clean;
 generic judgement delegates to automation/memory/action
 authorities, sensitive-key stripping to memory_value.
+
+replay-check-b: evil-eq result/reversibility counted as every
+outcome (fake frozen), evil dict forged a sha, evil int verdict
+index escaped its range, evil float metric read finite, giant
+int metric crashed, history/errors/steps were unbounded, and a
+tampered ReplayStep subclass property crashed derive echoing.
+Exact types only, canonical literals, bounded scans.
 """
 from __future__ import annotations
 
@@ -32,7 +39,8 @@ __all__ = [
     "clean_count_or_zero", "clean_label", "clean_replay_params",
     "clean_timestamp", "identity_or_none", "judged_history",
     "judged_limit_or_none", "judged_metric_or_none",
-    "judged_result", "judged_reversibility", "judged_sha256",
+    "judged_errors", "judged_result", "judged_reversibility",
+    "judged_sha256",
     "judged_str_tuple", "judged_verdict_steps",
     "judged_warnings", "verdict_flag",
 ]
@@ -43,32 +51,55 @@ _RESULTS = ("pending", "rejected", "executed", "failed",
 
 
 def judged_sha256(value: Any) -> Optional[str]:
-    if isinstance(value, dict):
+    if type(value) is dict:
         value = value.get("sha256")
-    if isinstance(value, str) and _SHA256.match(value):
+    if type(value) is str and _SHA256.match(value):
         return value
     return None
 
 
 def judged_result(value: Any) -> str:
-    return value if value in _RESULTS else "pending"
+    if type(value) is not str:
+        return "pending"
+    for result in _RESULTS:
+        if value == result:
+            return result
+    return "pending"
 
 
 def judged_reversibility(value: Any) -> Optional[str]:
-    return value if value in ("reversible", "irreversible") else None
+    if type(value) is not str:
+        return None
+    for item in ("reversible", "irreversible"):
+        if value == item:
+            return item
+    return None
+
+
+def _cap(value: Any, default: int, high: int) -> int:
+    if type(value) is not int:
+        return default
+    return max(0, min(high, value))
 
 
 def judged_str_tuple(value: Any, cap: int = 256) -> Tuple[str, ...]:
     """Bare strings never split; garbage items drop."""
-    if isinstance(value, (str, bytes)) or not isinstance(
-            value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
     out = []
-    for item in value[:cap]:
+    for item in value[:_cap(cap, 256, 10000)]:
         label = clean_label(item, 64)
         if label:
             out.append(label)
     return tuple(out)
+
+
+def judged_errors(value: Any) -> Tuple[str, ...]:
+    if type(value) not in (list, tuple):
+        return ()
+    return tuple(
+        sha for sha in (judged_sha256(e) for e in value[:256])
+        if sha)
 
 
 def judged_warnings(value: Any) -> List[str]:
@@ -76,7 +107,7 @@ def judged_warnings(value: Any) -> List[str]:
 
 
 def clean_replay_params(value: Any) -> Dict[str, Any]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     try:
         return clean_context(value)
@@ -86,28 +117,27 @@ def clean_replay_params(value: Any) -> Dict[str, Any]:
 
 def judged_limit_or_none(value: Any,
                          cap: int = 100000) -> Optional[int]:
-    if value is None:
+    if value is None or type(value) is not int:
         return None
     count = clean_count_or_zero(value)
-    # garbage/bool/float/str read 0 in clean_count; only a
-    # true positive int is a real limit, else no limit.
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return min(cap, count) if count > 0 else None
+    return min(_cap(cap, 100000, 1000000), count) \
+        if count > 0 else None
 
 
 def judged_history(value: Any) -> List[Any]:
-    """Bare-string history is not a row list."""
-    if isinstance(value, (list, tuple)):
-        return list(value)
+    """Bare-string history is not a row list; bounded scan."""
+    if type(value) in (list, tuple):
+        return list(value[:10000])
     return []
 
 
 def judged_metric_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -115,17 +145,15 @@ def judged_verdict_steps(
         value: Any, rows: int) -> List[Tuple[int, int]]:
     """(step, index) pairs from a verdict; garbage drops,
     out-of-range index never crashes the read face."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or type(rows) is not int:
         return []
     out: List[Tuple[int, int]] = []
     for kept in value[:10000]:
-        if not isinstance(kept, dict):
+        if type(kept) is not dict:
             continue
         step = kept.get("step")
         index = kept.get("index")
-        if isinstance(step, bool) or not isinstance(step, int):
-            continue
-        if isinstance(index, bool) or not isinstance(index, int):
+        if type(step) is not int or type(index) is not int:
             continue
         if not 0 <= index < rows:
             continue
