@@ -57,11 +57,16 @@ class TranslateResult:
         # container text/languages/model rode out as facts.
         from src.common.translate_value import (
             translated_text_or_none,
+            translate_model_or_none,
             translate_source_or_none,
             translate_target_or_none,
         )
 
-        if translated_text_or_none(self.text) != self.text:
+        # Exact text/tier/model (translate-check-e): evil-eq
+        # tier read garbage as model-gateway, evil model encode
+        # hooks crashed, bidi/secret model names rode out.
+        if type(self.text) is not str or \
+                translated_text_or_none(self.text) != self.text:
             raise ValueError("译文须是真文字。")
         source = translate_source_or_none(self.source_language)
         target = translate_target_or_none(self.target_language)
@@ -69,14 +74,11 @@ class TranslateResult:
             raise ValueError("语种须是语言代码。")
         object.__setattr__(self, "source_language", source)
         object.__setattr__(self, "target_language", target)
-        if self.tier != "model-gateway":
+        if type(self.tier) is not str \
+                or self.tier != "model-gateway":
             raise ValueError("翻译档位不合法。")
-        if not isinstance(self.model, str) or len(self.model) > 200:
+        if translate_model_or_none(self.model) is None:
             raise ValueError("模型名须是真文字。")
-        try:
-            self.model.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("模型名须是真文字。") from None
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -302,16 +304,16 @@ def translate_segments(
     # 2026-12-26): a bare string iterated per character and
     # crashed, garbage timing/speaker/text rode into the result,
     # and the batch was unbounded provider calls.
-    import math
-
     from src.common.translate_value import (
         MAX_TRANSLATE_SEGMENTS,
+        translate_segment_bounds_or_none,
+        translate_speaker_or_none,
         translate_text_or_none,
     )
 
     if segments is None:
         segments = []
-    if not isinstance(segments, (list, tuple)) \
+    if type(segments) not in (list, tuple) \
             or len(segments) > MAX_TRANSLATE_SEGMENTS:
         raise ValueError("字幕段须是列表且不超上限。")
     judged = []
@@ -322,18 +324,17 @@ def translate_segments(
             speaker = getattr(seg, "speaker", None)
         except Exception:
             raise ValueError("字幕段形状不合法。") from None
-        if isinstance(start, bool) or isinstance(end, bool) \
-                or not isinstance(start, (int, float)) \
-                or not isinstance(end, (int, float)) \
-                or not math.isfinite(start) or not math.isfinite(end) \
-                or not 0 <= start <= end \
-                or translate_text_or_none(seg_text) is None \
-                or not seg_text.strip():
+        # Bounds/speaker/text judged by translate_value
+        # (translate-check-e): giant ints crashed float(),
+        # evil hooks crashed comparison/strip, 1e308 ends and
+        # huge speaker indices rode into subtitles.
+        bounds = translate_segment_bounds_or_none(start, end)
+        plain_text = translate_text_or_none(seg_text)
+        if bounds is None or plain_text is None \
+                or not plain_text.strip():
             raise ValueError("字幕段形状不合法。")
-        if isinstance(speaker, bool) or not isinstance(speaker, int) \
-                or speaker < 0:
-            speaker = None
-        judged.append((float(start), float(end), seg_text, speaker))
+        judged.append((bounds[0], bounds[1], plain_text,
+                       translate_speaker_or_none(speaker)))
     translated_segments = []
     for start, end, seg_text, speaker in judged:
         result = translate_text(

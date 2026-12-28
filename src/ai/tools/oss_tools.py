@@ -392,34 +392,27 @@ def translate_argos(text: str = "", from_code: str = "zh",
     # pack uninstalled, and same-language identity could read
     # as a translation. Surrogate text cannot be encoded.
     from src.common.translate_value import (
+        same_translate_language,
         supported_translate_language_or_none,
         translated_text_or_none,
         translate_target_or_none,
         translate_text_or_none,
     )
 
-    if translate_text_or_none(text) is None or not text.strip():
+    # Judged plain text only (translate-check-e): evil str
+    # strip hooks crashed before the try, and the raw subclass
+    # rode into the provider.
+    judged_text = translate_text_or_none(text)
+    if judged_text is None or not judged_text.strip():
         return _fail("failed", "给一段文字（5000 字内）才能翻译。")
     from_tag = translate_target_or_none(from_code)
     to_tag = translate_target_or_none(to_code)
     if from_tag is None or to_tag is None:
         return _fail("failed", "语言代码不合法（如 zh、en）。")
-    # Same-language by primary refused zh-CN -> zh-TW, a real
-    # script translation (translate-check-c 2026-12-28).
-
-    def _zh_traditional(tag):
-        parts = [part.upper() for part in tag.split("-")[1:]]
-        if "HANT" in parts:
-            return True
-        if "HANS" in parts:
-            return False
-        return bool(parts) and parts[0] in ("TW", "HK", "MO")
-
-    if from_tag == to_tag or (
-            from_tag.split("-", 1)[0] == to_tag.split("-", 1)[0]
-            and not (from_tag.split("-", 1)[0] == "zh"
-                     and _zh_traditional(from_tag)
-                     != _zh_traditional(to_tag))):
+    # Same-language judged by translate_value sole authority
+    # (translate-check-e): the local zh-script copy was a
+    # second judgement and read sr-Latn -> sr-Cyrl identity.
+    if same_translate_language(from_tag, to_tag):
         return _fail("failed", "源语言和目标语言相同，不用翻译。")
     try:
         import argostranslate.translate as _argos
@@ -428,10 +421,16 @@ def translate_argos(text: str = "", from_code: str = "zh",
                      "本机未装 Argos Translate，装好后可离线翻译。")
     try:
         installed = _argos.get_installed_languages()
+        # Installed codes normalized by the tag authority,
+        # first declaration wins (translate-check-e):
+        # "ZH-CN"/"en_US" packs read uninstalled, shadow
+        # duplicates silently overwrote.
+        from src.common.locale_value import language_tag_or_none
+
         by_code = {}
         for lang in installed or []:
-            code = getattr(lang, "code", None)
-            if isinstance(code, str) and code:
+            code = language_tag_or_none(getattr(lang, "code", None))
+            if code is not None and code not in by_code:
                 by_code[code] = lang
         from_resolved = supported_translate_language_or_none(
             from_tag, by_code)
@@ -445,7 +444,8 @@ def translate_argos(text: str = "", from_code: str = "zh",
         if translation is None:
             return _fail("unavailable",
                          "该语言包未装，装好后可离线翻译（不自动下载）。")
-        out = translated_text_or_none(translation.translate(text))
+        out = translated_text_or_none(
+            translation.translate(judged_text))
     except Exception:
         return _fail("failed", "Argos 翻译失败。")
     if out is None:

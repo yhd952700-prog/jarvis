@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 SKILL = "general-translate"
 VERSION = "1.0.0"
@@ -43,6 +44,56 @@ _EN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 # bound defined by this package, not a linguistic fact.
 _RATIO_LOW = 0.4
 _RATIO_HIGH = 3.5
+
+# Bounds/tag shape mirror src.common.translate_value caps
+# (translate-check-e 2026-12-28): unbounded source/draft/
+# glossary and garbage/auto target tags rode through this
+# standalone script. Pure stdlib, no src import (skill
+# runner contract), so the caps are restated, not re-judged
+# differently.
+_MAX_TEXT_CHARS = 50000
+_MAX_GLOSSARY_ITEMS = 1000
+_MAX_GLOSSARY_TERM_CHARS = 500
+_TAG_RE = re.compile(
+    r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*")
+_RESERVED_PRIMARIES = {"und", "zxx", "mul", "mis", "non", "auto"}
+
+
+def _tag_or_none(value):
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    tag = unicodedata.normalize("NFKC", value).strip()
+    if not _TAG_RE.fullmatch(tag):
+        return None
+    parts = re.split(r"[-_]", tag)
+    primary = parts[0].lower()
+    if primary in _RESERVED_PRIMARIES or (
+            len(primary) == 3 and "qaa" <= primary <= "qtz"):
+        return None
+    normalized = [primary]
+    for part in parts[1:]:
+        if len(part) == 2 and part.isalpha():
+            normalized.append(part.upper())
+        elif len(part) == 4 and part.isalpha():
+            normalized.append(part.title())
+        else:
+            normalized.append(part.lower())
+    return "-".join(normalized)
+
+
+def _text_ok(value):
+    if not isinstance(value, str) or len(value) > _MAX_TEXT_CHARS:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    if value and unicodedata.category(value[0]).startswith("M"):
+        return False
+    return all(
+        ch in "\n\t\r\u200c\u200d"
+        or unicodedata.category(ch) not in ("Cc", "Cf", "Co")
+        for ch in value)
 
 
 def detect_lang(text: str) -> str:
@@ -72,13 +123,22 @@ def split_segments(text: str) -> list[str]:
 def glossary_hits(text: str, glossary: list) -> list[dict]:
     """Glossary entries whose term occurs in the source text."""
     hits = []
-    for entry in glossary:
+    seen = set()
+    for entry in glossary[:_MAX_GLOSSARY_ITEMS]:
         if not isinstance(entry, dict):
             continue
-        term = str(entry.get("term") or "")
-        translation = str(entry.get("translation") or "")
-        if not term or not translation:
+        term = entry.get("term")
+        translation = entry.get("translation")
+        # Exact bounded text only: containers were str()-repr'd
+        # into glossary hits (token fields riding).
+        if not isinstance(term, str) \
+                or not isinstance(translation, str) \
+                or not term or not translation \
+                or len(term) > _MAX_GLOSSARY_TERM_CHARS \
+                or len(translation) > _MAX_GLOSSARY_TERM_CHARS \
+                or term in seen:
             continue
+        seen.add(term)
         count = text.count(term)
         if count:
             hits.append({"term": term, "translation": translation,
@@ -185,35 +245,51 @@ def _fail(message: str) -> int:
 
 
 def main() -> int:
+    def _no_dup(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate key")
+            obj[key] = value
+        return obj
+
     try:
-        params = json.loads(os.environ.get("JARVIS_SKILL_PARAMS") or "{}")
-    except json.JSONDecodeError as exc:
+        params = json.loads(
+            os.environ.get("JARVIS_SKILL_PARAMS") or "{}",
+            object_pairs_hook=_no_dup)
+    except (json.JSONDecodeError, ValueError) as exc:
         return _fail(f"参数不是合法 JSON：{exc}")
     if not isinstance(params, dict):
         return _fail("参数须为 JSON 对象。")
     source_text = params.get("source_text")
     if source_text is None:
         return _fail("source_text 缺失。")
-    if not isinstance(source_text, str):
-        return _fail("source_text 须为字符串。")
-    target_lang = params.get("target_lang")
-    if not isinstance(target_lang, str) or not target_lang.strip():
-        return _fail("target_lang 缺失或为空。")
-    source_lang = params.get("source_lang")
-    if source_lang is not None and (
-            not isinstance(source_lang, str) or not source_lang.strip()):
-        return _fail("source_lang 须为非空字符串。")
+    if not _text_ok(source_text):
+        return _fail("source_text 须为有界真文字。")
+    target_lang = _tag_or_none(params.get("target_lang"))
+    if target_lang is None:
+        return _fail("target_lang 须是语言代码（如 zh-CN / en）。")
+    raw_source = params.get("source_lang")
+    if raw_source is None or (
+            isinstance(raw_source, str)
+            and unicodedata.normalize(
+                "NFKC", raw_source).strip().lower() == "auto"):
+        source_lang = None
+    else:
+        source_lang = _tag_or_none(raw_source)
+        if source_lang is None:
+            return _fail("source_lang 须是语言代码或 auto。")
     glossary = params.get("glossary")
     if glossary is None:
         glossary = []
-    if not isinstance(glossary, list):
-        return _fail("glossary 须为列表。")
+    if not isinstance(glossary, list) \
+            or len(glossary) > _MAX_GLOSSARY_ITEMS:
+        return _fail("glossary 须为有界列表。")
     draft = params.get("draft")
-    if draft is not None and not isinstance(draft, str):
-        return _fail("draft 须为字符串。")
+    if draft is not None and not _text_ok(draft):
+        return _fail("draft 须为有界真文字。")
 
-    detected = (source_lang.strip() if source_lang
-                else detect_lang(source_text))
+    detected = source_lang or detect_lang(source_text)
     segments = split_segments(source_text)
     hits = glossary_hits(source_text, glossary)
     result = {
@@ -221,7 +297,7 @@ def main() -> int:
         "version": VERSION,
         "source_lang": detected,
         "detected_lang": detected,
-        "target_lang": target_lang.strip(),
+        "target_lang": target_lang,
         "segments": segments,
         "glossary_hits": hits,
         "needs_model": draft is None,
