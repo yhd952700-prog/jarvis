@@ -69,6 +69,18 @@ def _noncharacter(ch: str) -> bool:
         or (ord(ch) & 0xFFFE) == 0xFFFE
 
 
+def _shadow_glyph(text: str) -> bool:
+    """Private-use / unassigned codepoints are shadow glyphs.
+
+    They render as whatever a local font invents (or nothing),
+    so ``alice`` + PUA is a second visual identity beside the
+    bare name (consent-check-h 20261228; catalog/plugin/voice
+    label authorities already refuse Co/Cn).
+    """
+    return any(unicodedata.category(ch) in ("Co", "Cn")
+               for ch in text)
+
+
 # Shadow judgement fold delegates to the one authority in
 # principal_names (principal-check-h deleted the
 # grant-check-g table copy).
@@ -102,14 +114,43 @@ def _split_secret(text: str) -> bool:
                    for n in (2, 3, 4) if i + n <= len(tokens)]
     # Separator-split spellings judge the same (grant-check-g):
     # ``sk-/ <token>`` / ``sk-|<token>`` / ``sk-: <token>`` rode
-    # reason/evidence/id past the space-join scan.
-    stripped = ["".join(ch for ch in token if ch not in "/|:")
-                for token in tokens]
-    candidates += [token for token, orig in zip(stripped, tokens)
-                   if token != orig]
-    candidates += ["".join(stripped[i:i + n])
-                   for i in range(len(stripped))
-                   for n in (2, 3, 4) if i + n <= len(stripped)]
+    # reason/evidence/id past the space-join scan.  Dot/middle-dot
+    # and underscore splits are the same secret too
+    # (consent-check-h 20261228: ``sk-.``/``s.k-``/``sk_-``/
+    # ``ghp/.`` spellings rode identity/reason/evidence): deleting
+    # the separators or folding them to ``-``/``_`` all judge.
+    soft = "/|:.·"
+    hard = soft + "_-"
+    variants = [
+        ["".join(ch for ch in token if ch not in soft)
+         for token in tokens],
+        ["".join(ch for ch in token if ch not in hard)
+         for token in tokens],
+        ["".join("-" if ch in soft else ch for ch in token)
+         for token in tokens],
+        ["".join("_" if ch in soft else ch for ch in token)
+         for token in tokens],
+        ["".join("-" if ch in hard else ch for ch in token)
+         for token in tokens],
+        ["".join("_" if ch in hard else ch for ch in token)
+         for token in tokens],
+    ]
+    # A run of separators is one separator (``ghp/.`` + token
+    # folds to the ``ghp_`` spelling, consent-check-h).
+    import re
+
+    for chars in (soft, hard):
+        pattern = re.compile("[" + re.escape(chars) + "]+")
+        variants.append([pattern.sub("-", token)
+                         for token in tokens])
+        variants.append([pattern.sub("_", token)
+                         for token in tokens])
+    for variant in variants:
+        candidates += [token for token, orig in zip(variant, tokens)
+                       if token != orig]
+        candidates += ["".join(variant[i:i + n])
+                       for i in range(len(variant))
+                       for n in (2, 3, 4) if i + n <= len(variant)]
     return any(contains_secret(candidate) for candidate in candidates)
 
 
@@ -176,9 +217,20 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # suffixes -- approval authority already refused both while
     # grant faces accepted them (grant-check-i2 20261228).
     from .approval_value import _invisible, _reserved_identity
+    from .path_value import _windows_alias_stem
 
+    # Windows device stems / trailing-dot / slash-path spellings
+    # are second identities beside the bare name -- a withdrawal
+    # for alice never reached the ``alice.`` grant and ``CON``
+    # rode scope/map/stored lists as a principal
+    # (consent-check-h 20261228; approval/budget/voice/member
+    # faces already refuse them).  Version dots (``1.0``), model
+    # colons (``llama3:8b``) and spaced purposes keep.
     if homoglyph or _reserved_identity(canonical) \
-            or _invisible(canonical):
+            or _invisible(canonical) or _shadow_glyph(canonical) \
+            or _windows_alias_stem(canonical) \
+            or canonical.endswith(".") \
+            or "/" in canonical or "\\" in canonical:
         return None
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"
@@ -252,13 +304,18 @@ def consent_epoch_or_none(value: Any) -> Optional[float]:
     (consent-check-c 20261227); ``None`` (unset) is the caller's
     to distinguish from garbage.
     """
+    # 2100-01-01 cap, the house epoch band (approval/budget/
+    # action authorities): a stored expiry in year 9999 read as
+    # never-expire and bypassed the 100-year consent lifetime
+    # cap (consent-check-h 20261228); garbage expiry reads
+    # expired at the caller, never active.
     if type(value) not in (int, float):
         return None
-    if type(value) is int and not 0 <= value <= 253402300799:
+    if type(value) is int and not 0 <= value <= 4102444800:
         return None
     number = float(value)
     if not math.isfinite(number) or number < 0 \
-            or number > 253402300799:
+            or number > 4102444800:
         return None
     return number + 0.0  # -0.0 reads canonical 0.0 (check f)
 
@@ -381,7 +438,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     # or a noncharacter still rode it (consent-check-f).
     judged = audit_text_or_none(value, 2000)
     if judged is None or any(_noncharacter(ch) for ch in judged) \
-            or _split_secret(judged):
+            or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
 
@@ -414,7 +471,7 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     # A space-split secret / noncharacter is garbage evidence too
     # (consent-check-f 20261227).
     if any(_noncharacter(ch) for ch in judged) \
-            or _split_secret(judged):
+            or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
 
