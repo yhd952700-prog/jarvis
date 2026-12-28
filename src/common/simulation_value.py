@@ -30,11 +30,23 @@ def text_or_none(value: Any) -> Optional[str]:
     # ordinary multiline prompt whitespace stays legal.
     if type(value) is not str or len(value) > MAX_TEXT:
         return None
+    # simulation-check-d: empty/whitespace-only text read as a
+    # successful simulated echo/embedding, and bidi/ZWSP/PUA/
+    # noncharacter dressing rode the echo invisible. Emoji
+    # ZWJ/ZWNJ and variation selectors stay legal.
+    if not value.strip():
+        return None
     import unicodedata
     for ch in value:
-        if ch in ("\n", "\r", "\t"):
+        if ch in ("\n", "\r", "\t", "\u200c", "\u200d"):
             continue
-        if unicodedata.category(ch) in ("Cc", "Cs"):
+        code = ord(ch)
+        if code == 0x034F or 0xE0100 <= code <= 0xE01EF \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            return None
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Co", "Cs", "Zl", "Zp"):
             return None
     return value
 
@@ -49,11 +61,32 @@ def last_content_or_none(messages: Any) -> Optional[str]:
     # and a missing content read as an empty successful echo;
     # every message is judged, content must be present text.
     content = None
+    total = 0
     for message in messages:
-        if type(message) is not dict or "content" not in message:
+        # simulation-check-d: garbage/shadow role and extra
+        # (secret-named) keys were silently ignored beside the
+        # judged content, and 256 x 100k message text rode
+        # unbounded while embedding texts were total-capped.
+        if type(message) is not dict or "content" not in message \
+                or any(type(key) is not str for key in message) \
+                or not set(message) <= {"role", "content", "name"}:
+            return None
+        role = message.get("role")
+        if role is not None and not (
+                type(role) is str and role in (
+                    "system", "developer", "user", "assistant",
+                    "tool")):
+            return None
+        name = message.get("name")
+        if name is not None and (
+                text_or_none(name) is None or len(name) > 128
+                or any(ch.isspace() for ch in name)):
             return None
         content = text_or_none(message["content"])
         if content is None:
+            return None
+        total += len(content)
+        if total > MAX_TOTAL_TEXT:
             return None
     return content
 
@@ -226,7 +259,14 @@ def _contains_secret_joined(text: str) -> bool:
     invisible insertions removed first.
     """
     import unicodedata
+    from .distill_value import secret_shaped
     from .redaction import contains_secret
+    # simulation-check-d: punctuation/entity/percent-split
+    # secret (s,k-... / &#115;k-...) rode chaos detail/
+    # evidence/error into the ledger; distill is the split
+    # secret sole authority, not a local copy.
+    if secret_shaped(text):
+        return True
     cleaned = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in unicodedata.normalize("NFD", text)
@@ -356,6 +396,34 @@ def chaos_verdict_or_none(value: Any, method: Any,
             or any(type(key) is not str for key in params):
         return None
     if value.get("error") is not None or value.get("code") is not None:
+        return None
+    # simulation-check-d: extra/shadow fact params beside the
+    # staged facts were silently ignored; staged facts are
+    # exactly the producer key set per method, bool facts exact.
+    _fact_keys = {
+        "spawn_ready": {"ready_present"},
+        "process_count": {"before", "after"},
+        "network_outage": {"error_present", "queue_preserved"},
+        "network_recovered": {"ok_is_true"},
+        "disk": {"classified", "intact"},
+        "db_busy": {"busy"},
+        "db_recovered": {"rows", "integrity_ok"},
+        "scenario": {"failed", "detail_present", "error_len",
+                     "elapsed_ms"},
+        "report": {"statuses"},
+    }
+    if method not in _fact_keys or set(params) != _fact_keys[method]:
+        return None
+    _bool_facts = {
+        "spawn_ready": ("ready_present",),
+        "network_outage": ("error_present", "queue_preserved"),
+        "network_recovered": ("ok_is_true",),
+        "disk": ("classified", "intact"),
+        "db_busy": ("busy",),
+        "db_recovered": ("integrity_ok",),
+    }.get(method, ())
+    if any(type(params.get(key)) is not bool
+           for key in _bool_facts):
         return None
     if method in _CHAOS_FAILURES:
         expected = _expected_failure(method, params)
@@ -526,6 +594,7 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         return None
     from .payload_value import secret_key
     out = {}
+    seen = set()
     for key, item in value.items():
         clean_key = _chaos_text(key, 64, identity=True)
         # drill-check-c: canonical duplicate keys ("a"/"a ",
@@ -534,7 +603,13 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # chaos-check-c: shadow secret keys ("api\u200dkey",
         # "api key", accented) bypassed the exact secret-key
         # scan; the compact key is scanned as well.
-        if clean_key is None or clean_key in out \
+        # simulation-check-d: shadow duplicate keys ("a" beside
+        # fullwidth-a or a+ZWJ) were two evidence identities.
+        import unicodedata as _ud
+        canon = _compact_text(
+            _ud.normalize("NFKC", clean_key)).casefold() \
+            if clean_key is not None else None
+        if clean_key is None or clean_key in out or canon in seen \
                 or secret_key(clean_key) or secret_key(
                     _compact_text(clean_key).replace(
                         "_", "").replace("-", "").replace(".", "")):
@@ -545,12 +620,14 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
             out[clean_key] = item
         elif type(item) is float and math.isfinite(item) \
                 and abs(item) <= 10 ** 9:
-            out[clean_key] = item
+            # simulation-check-d: -0.0 rode the judged copy.
+            out[clean_key] = 0.0 if item == 0 else item
         else:
             clean_item = _chaos_text(item, 512)
             if clean_item is None:
                 return None
             out[clean_key] = clean_item
+        seen.add(canon)
     return out
 
 
@@ -740,10 +817,17 @@ def judged_chaos_history(value: Any) -> list:
     # selection is by finished_at (later position wins a tie).
     from datetime import datetime
     by_id = {}
-    for row in value[-1000:]:
+    # simulation-check-d: the last-1000 slice let 1001 garbage
+    # suffix rows hide every valid drill; scan backwards,
+    # bounded, collecting judged rows to a cap instead.
+    collected = 0
+    for row in reversed(value[-100_000:]):
+        if collected >= 100:
+            break
         judged = chaos_report_or_none(row)
         if judged is None:
             continue
+        collected += 1
         existing = by_id.get(judged["drill_id"])
         if existing is None or datetime.fromisoformat(
                 judged["finished_at"]) >= datetime.fromisoformat(
