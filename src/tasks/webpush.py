@@ -244,10 +244,23 @@ def _b64url(data: bytes) -> str:
 
 
 def _b64url_decode(text: str) -> bytes:
-    if type(text) is not str or len(text) > 1024:
+    # Canonical unpadded base64url only: whitespace/padded
+    # spellings were second identities of the same bytes
+    # (vapid-check b); the judged auth key is already in
+    # this form.
+    import re
+
+    if type(text) is not str or not text or len(text) > 1024 \
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
         raise ValueError("base64url 文本不合法。")
     pad = "=" * (-len(text) % 4)
-    return b64_decode_urlsafe(text + pad)
+    try:
+        raw = b64_decode_urlsafe(text + pad)
+    except Exception as exc:
+        raise ValueError("base64url 文本不合法。") from exc
+    if _b64url(raw) != text:
+        raise ValueError("base64url 文本不合法。")
+    return raw
 
 
 def push_dir() -> Path:
@@ -274,6 +287,12 @@ def _judged_push_dir() -> Path:
     directory = push_dir()
     if directory.is_symlink():
         raise ValueError("推送数据目录是符号链接，拒绝使用。")
+    if directory.exists() and not directory.is_dir():
+        # A regular file squatting on the push dir crashed
+        # vapid_public_key with FileExistsError instead of
+        # the neutral ValueError every caller handles
+        # (vapid-check b).
+        raise ValueError("推送数据目录不是目录，推送不可用。")
     return directory
 
 
@@ -315,6 +334,18 @@ def _load_private_key_file(path: Path):
             os.close(fd)
         if len(raw_key) > 16384:
             raise ValueError("oversized")
+        # Exactly one PEM block: trailing junk and a second
+        # key block were silently ignored, so the file on
+        # disk was not the key actually in use
+        # (vapid-check b).
+        import re as _re
+
+        if _re.fullmatch(
+                rb"-----BEGIN (?:EC )?PRIVATE KEY-----\r?\n"
+                rb"(?:[A-Za-z0-9+/=]{1,64}\r?\n)+"
+                rb"-----END (?:EC )?PRIVATE KEY-----\r?\n?",
+                raw_key) is None:
+            raise ValueError("not a single PEM block")
         key = serialization.load_pem_private_key(raw_key, password=None)
     except Exception as exc:  # noqa: BLE001 - 损坏密钥明说不崩
         raise ValueError(
@@ -335,7 +366,10 @@ def _load_or_create_private_key():
     path = _key_path()
     if path.is_file() or path.is_symlink():
         return _load_private_key_file(path)
-    _judged_push_dir().mkdir(parents=True, exist_ok=True)
+    try:
+        _judged_push_dir().mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError("推送数据目录不可创建，推送不可用。") from exc
     _judged_push_dir()
     key = ec.generate_private_key(ec.SECP256R1())
     from cryptography.hazmat.primitives import serialization
@@ -387,7 +421,10 @@ def _vapid_authorization(audience: str) -> str:
     """
     from py_vapid import Vapid
 
-    from src.common.notify_value import vapid_audience_or_none
+    from src.common.notify_value import (
+        vapid_audience_or_none,
+        vapid_authorization_or_none,
+    )
 
     judged_audience = vapid_audience_or_none(audience)
     if judged_audience is None:
@@ -399,7 +436,15 @@ def _vapid_authorization(audience: str) -> str:
             "sub": vapid_subject(),
         }
     )
-    return str(headers["Authorization"])
+    # The signed header is re-judged before it can ride:
+    # a signer shape drift must fail here, not at the push
+    # service with a token for the wrong audience
+    # (vapid-check b).
+    judged = vapid_authorization_or_none(
+        headers.get("Authorization"), judged_audience)
+    if judged is None:
+        raise ValueError("VAPID 签名结果不合法，拒绝发送。")
+    return judged
 
 
 # --------------------------------------------------------------------------- #
@@ -791,12 +836,21 @@ def _default_poster(url: str, body: bytes, headers: Dict[str, str]) -> int:
         judged_push_headers_or_none,
         push_ciphertext_or_none,
         push_post_url_or_none,
+        vapid_authorization_or_none,
     )
 
     clean_url = push_post_url_or_none(url)
     clean_body = push_ciphertext_or_none(body)
     clean_headers = judged_push_headers_or_none(headers)
     if clean_url is None or clean_body is None or clean_headers is None:
+        raise ValueError("推送发送入参不合法。")
+    # The Authorization must be a VAPID token for this
+    # endpoint's own audience: a token signed for one push
+    # service replayed to another, garbage and bearer
+    # secrets all rode verbatim (vapid-check b).
+    origin = parse_absolute_url(clean_url).origin
+    if vapid_authorization_or_none(
+            clean_headers.get("Authorization"), origin) is None:
         raise ValueError("推送发送入参不合法。")
     url, body, headers = clean_url, clean_body, clean_headers
 

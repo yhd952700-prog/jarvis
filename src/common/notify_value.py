@@ -400,22 +400,50 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
             or unicodedata.normalize("NFKC", text) != text \
             or _text_unsafe(text) or _label(text, 512) != text:
         return None
-    if text.startswith("mailto:"):
+    # Canonical subject only (vapid-check b): MAILTO: was
+    # re-prefixed into mailto:MAILTO:..., a mailto query and
+    # an IP-literal/bad-label domain rode into the signed
+    # claim, and an https subject could name localhost./an
+    # IP/underscore/single-label host no push service can
+    # contact. Scheme/host case and a trailing host dot fold
+    # to one spelling; the domain labels must be real.
+    lowered = text.lower()
+    if lowered.startswith("mailto:"):
         address = text[len("mailto:"):]
-        return text if _EMAIL.match(address) else None
-    if text.startswith("https://"):
+    elif lowered.startswith("https://"):
         from src.common.url_parse import UrlParseError, parse_absolute_url
 
         try:
             parsed = parse_absolute_url(text, allowed_schemes=("https",))
         except UrlParseError:
             return None
-        if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
+        host = parsed.host_ascii.rstrip(".")
+        if parsed.has_userinfo or parsed.has_fragment or parsed.is_ip \
+                or not host or "_" in host or "." not in host \
+                or host == "localhost" or host.endswith(".localhost"):
             return None
-        return text
-    if _EMAIL.match(text):
-        return f"mailto:{text}"
-    return None
+        canonical = parsed.normalized
+        dotted = f"https://{parsed.host_ascii}."
+        if canonical.startswith(dotted):
+            canonical = f"https://{host}" + canonical[len(dotted):]
+        return canonical
+    else:
+        address = text
+    local, sep, domain = address.partition("@")
+    if not sep or "@" in domain or not local or len(local) > 64 \
+            or local.startswith(".") or local.endswith(".") \
+            or ".." in local \
+            or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+", local) \
+            or "?" in address or "#" in address:
+        return None
+    domain = domain.rstrip(".").lower()
+    labels = domain.split(".")
+    if len(labels) < 2 or any(
+            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                             label)
+            for label in labels):
+        return None
+    return f"mailto:{local}@{domain}"
 
 
 def push_identity_or_none(value: Any) -> Optional[str]:
@@ -965,30 +993,144 @@ def push_auth_key_or_none(value: Any) -> Optional[str]:
     return _canonical_b64url(raw)
 
 
+_PUSH_HEADER_NAMES = {
+    "authorization": "Authorization",
+    "content-encoding": "Content-Encoding",
+    "content-type": "Content-Type",
+    "ttl": "TTL",
+    "urgency": "Urgency",
+    "topic": "Topic",
+}
+#: RFC 8030 TTL ceiling: four weeks.
+PUSH_TTL_MAX = 2419200
+
+
 def judged_push_headers_or_none(headers: Any) -> Optional[dict]:
-    """Exact header dict, token keys, no CRLF/control values."""
+    """Exact judged push headers, canonical names, else None.
+
+    Shape alone let a secret-bearing extra header, a negative
+    or garbage TTL, an identity Content-Encoding, a secret
+    Topic and a garbage Urgency ride to the push service
+    (vapid-check b). Only the headers the send path itself
+    sets are judged, each to its wire semantics; the
+    Authorization value is judged against the endpoint
+    audience by ``vapid_authorization_or_none``.
+    """
     if type(headers) is not dict or len(headers) > 16:
         return None
     out = {}
-    seen = set()
     for key, val in headers.items():
         if type(key) is not str or type(val) is not str \
-                or not re.fullmatch(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", key) \
                 or len(val) > 4096:
             return None
+        name = _PUSH_HEADER_NAMES.get(key.lower())
         # Header names are case-insensitive: Authorization and
         # authorization both rode to the wire as two headers.
         # Padded/non-ASCII values are re-read differently by
         # the HTTP stack than judged here (endpoint-check c).
-        if key.lower() in seen or val != val.strip(" \t") \
+        if name is None or name in out or val != val.strip(" \t") \
                 or any(ord(c) > 0x7E for c in val):
             return None
         if any(unicodedata.category(c) in ("Cc", "Cs", "Cf")
                for c in val):
             return None
-        seen.add(key.lower())
-        out[key] = val
+        if name == "Content-Encoding":
+            if val.lower() != "aes128gcm":
+                return None
+            val = "aes128gcm"
+        elif name == "Content-Type":
+            if val.lower() != "application/octet-stream":
+                return None
+            val = "application/octet-stream"
+        elif name == "TTL":
+            if not re.fullmatch(r"0|[1-9][0-9]*", val) \
+                    or int(val) > PUSH_TTL_MAX:
+                return None
+        elif name == "Urgency":
+            if val.lower() not in ("very-low", "low", "normal", "high"):
+                return None
+            val = val.lower()
+        elif name == "Topic":
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", val) \
+                    or _secret_shaped(val):
+                return None
+        out[name] = val
     return out
+
+
+def _canonical_b64url_part_or_none(part: str) -> Optional[bytes]:
+    if not part or len(part) > 2048 \
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", part):
+        return None
+    import base64
+
+    try:
+        raw = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+    except Exception:  # noqa: BLE001 - undecodable is garbage
+        return None
+    if _canonical_b64url(raw) != part:
+        return None
+    return raw
+
+
+def vapid_authorization_or_none(value: Any,
+                                audience: Any) -> Optional[str]:
+    """Judged VAPID Authorization for one audience, else None.
+
+    The poster forwarded any Authorization verbatim: a JWT
+    signed for FCM replayed to Mozilla, garbage and bearer
+    secrets all rode to the push service (vapid-check b).
+    Only ``vapid t=<ES256 JWT>, k=<P-256 point>`` whose aud
+    is exactly this endpoint's judged origin, exp is inside
+    the RFC 8292 24h window and sub is a judged subject may
+    ride. Signature verification stays with the push service
+    (py-vapid remains the signing authority); this stops a
+    token ever being sent to the wrong audience.
+    """
+    judged_audience = vapid_audience_or_none(audience)
+    if type(value) is not str or len(value) > 4096 \
+            or judged_audience is None:
+        return None
+    match = re.fullmatch(
+        r"vapid t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+), "
+        r"k=([A-Za-z0-9_-]+)", value)
+    if match is None:
+        return None
+    token, public = match.groups()
+    raw_public = _canonical_b64url_part_or_none(public)
+    if raw_public is None or _p256_point_or_none(raw_public) is None:
+        return None
+    from src.common.atomic_value import strict_json_loads
+
+    parts = token.split(".")
+    decoded = [_canonical_b64url_part_or_none(part) for part in parts]
+    if any(raw is None for raw in decoded) or len(decoded[2]) != 64:
+        return None
+    try:
+        header_text = decoded[0].decode("utf-8")
+        claims_text = decoded[1].decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    ok_header, header = strict_json_loads(header_text)
+    ok_claims, claims = strict_json_loads(claims_text)
+    if not ok_header or not ok_claims or type(header) is not dict \
+            or type(claims) is not dict \
+            or header != {"typ": "JWT", "alg": "ES256"}:
+        return None
+    if set(claims) - {"aud", "exp", "sub", "iat"}:
+        return None
+    import time
+
+    now = int(time.time())
+    exp = claims.get("exp")
+    iat = claims.get("iat")
+    if claims.get("aud") != judged_audience \
+            or type(exp) is not int or not now < exp <= now + 24 * 3600 \
+            or (iat is not None
+                and (type(iat) is not int or not now - 24 * 3600 <= iat <= now)) \
+            or vapid_subject_or_none(claims.get("sub")) != claims.get("sub"):
+        return None
+    return value
 
 
 def push_post_url_or_none(value: Any) -> Optional[str]:

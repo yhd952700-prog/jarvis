@@ -112,9 +112,13 @@ def test_default_poster_judged(push, monkeypatch):
     monkeypatch.setattr(
         hc, "http_request",
         lambda *a, **k: seen.update(a=a, k=k) or Resp())
+    # vapid-check b: the poster only forwards a VAPID token
+    # judged for this endpoint's audience; the old garbage
+    # t=x/k=y fixture is exactly what now refuses.
     assert push._default_poster(
         "https://fcm.googleapis.com/x", b"body",
-        {"Authorization": "vapid t=x, k=y"}) == 201
+        {"Authorization": push._vapid_authorization(
+            "https://fcm.googleapis.com")}) == 201
     for url, body, headers in (
             (SECRET, b"body", {}),
             ("http://fcm.googleapis.com/x", b"body", {}),
