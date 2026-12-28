@@ -34,13 +34,15 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
+from urllib.parse import quote
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from ..common.context_value import (
     MAX_ITEM_CHARS, MAX_KEY_CHARS, judged_epoch,
-    judged_limit, judged_principal_id, judged_profile_value,
-    judged_text_or_none, loads_or_none, render_profile_value,
+    judged_identity_or_none, judged_limit, judged_principal_id,
+    judged_profile_value, judged_source, judged_text_or_none,
+    loads_or_none, render_profile_value, require_identity,
     require_principal_id, require_text,
 )
 from ..common.data_paths import resolve_store_path
@@ -94,6 +96,14 @@ def _default_db_path() -> str:
 
 DEFAULT_DB_PATH = _default_db_path()
 
+# Stock-row scan bound: garbage/shadow rows before the real
+# entries shadowed them past a plain LIMIT 1000
+# (personal-check); scan past cheap garbage, output cap same.
+_SCAN_ROWS = 100_000
+_OUTPUT_CAP = 1000
+_LIST_KINDS = frozenset({"interest", "expertise", "behavior"})
+_PENDING_STATUSES = frozenset({"pending", "approved", "rejected"})
+
 
 @dataclass
 class Preference:
@@ -115,9 +125,9 @@ class Preference:
         # sorting or JSON output (NaN/Inf/>1). New writes are rejected
         # in set_preference before they reach here.
         self.confidence = ratio_or_default(self.confidence, 0.5)
-        self.key = judged_text_or_none(self.key, MAX_KEY_CHARS) or ""
+        self.key = judged_identity_or_none(self.key, MAX_KEY_CHARS) or ""
         self.value = judged_profile_value(self.value)
-        self.source = judged_text_or_none(self.source, 64) or "explicit"
+        self.source = judged_source(self.source)
         self.updated_at = judged_epoch(self.updated_at)
         self.kernel_synced = self.kernel_synced is True
 
@@ -125,10 +135,10 @@ class Preference:
         # Re-judge at render: post-construction mutation put
         # secret/NaN fields straight back on the wire (c).
         return {
-            "key": judged_text_or_none(self.key, MAX_KEY_CHARS) or "",
+            "key": judged_identity_or_none(self.key, MAX_KEY_CHARS) or "",
             "value": judged_profile_value(self.value),
             "confidence": ratio_or_default(self.confidence, 0.5),
-            "source": judged_text_or_none(self.source, 64) or "explicit",
+            "source": judged_source(self.source),
             "updated_at": judged_epoch(self.updated_at),
             "kernel_synced": self.kernel_synced is True,
         }
@@ -153,19 +163,19 @@ class UserProfile:
         prefs = {}
         if isinstance(self.preferences, dict):
             for k, v in list(dict.items(self.preferences))[:1000]:
-                key = judged_text_or_none(k, MAX_KEY_CHARS)
+                key = judged_identity_or_none(k, MAX_KEY_CHARS)
                 if key and key not in prefs and isinstance(v, Preference):
                     prefs[key] = v.to_dict()
         facts = {}
         if isinstance(self.facts, dict):
             for k, v in list(dict.items(self.facts))[:1000]:
-                key = judged_text_or_none(k, MAX_KEY_CHARS)
+                key = judged_identity_or_none(k, MAX_KEY_CHARS)
                 if key and key not in facts:
                     facts[key] = judged_profile_value(v)
         rels = {}
         if isinstance(self.relationships, dict):
             for k, v in list(dict.items(self.relationships))[:1000]:
-                who = judged_text_or_none(k, MAX_ITEM_CHARS)
+                who = judged_identity_or_none(k, MAX_ITEM_CHARS)
                 rel = judged_text_or_none(v, MAX_ITEM_CHARS)
                 if who and rel and who not in rels:
                     rels[who] = rel
@@ -185,7 +195,7 @@ class UserProfile:
         created = judged_epoch(self.created_at)
         return {
             "principal_id": judged_principal_id(self.principal_id),
-            "display_name": judged_text_or_none(
+            "display_name": judged_identity_or_none(
                 self.display_name, MAX_ITEM_CHARS),
             "preferences": prefs,
             "facts": facts,
@@ -290,7 +300,23 @@ class PersonalContextManager:
             self._memory_kernel = get_memory_kernel()
         return self._memory_kernel
 
-    def _sync_to_memory(self, principal_id: str, key: str, value: Any) -> bool:
+    # Kernel key segments are quoted: a colon principal
+    # (``alice:bob``) beside ``alice`` made clear()'s prefix
+    # delete the other principal's kernel copies, and a colon
+    # key collided across the kind boundary (personal-check).
+    # Plain ids keep the historical ``profile:u1:fact:city``
+    # spelling; exact delete also tries the legacy spelling.
+    @staticmethod
+    def _kernel_key(principal_id: str, kind: str, key: str) -> str:
+        return (f"profile:{quote(principal_id, safe='-._~')}:"
+                f"{kind}:{quote(key, safe='-._~')}")
+
+    @staticmethod
+    def _kernel_prefix(principal_id: str) -> str:
+        return f"profile:{quote(principal_id, safe='-._~')}:"
+
+    def _sync_to_memory(self, principal_id: str, kind: str,
+                        key: str, value: Any) -> bool:
         """写穿下沉到 memory kernel，并把结果回给调用方（MEM-011）。
 
         写穿失败不再静默：返回 ``False`` 并记 warning，调用方可在回执/审计里
@@ -304,7 +330,7 @@ class PersonalContextManager:
             # global_legacy 桶：不进任何 Space、带 Space 会话读不到，
             # 登记后 30 天可认领（B-11）。画像权威仍是本模块 SQLite。
             self._memory().store(
-                key=f"profile:{principal_id}:{key}",
+                key=self._kernel_key(principal_id, kind, key),
                 value=value,
                 tier=MemoryTier.PERSISTENT,
                 scope=MemoryScope.L1,
@@ -339,8 +365,8 @@ class PersonalContextManager:
         if clean_confidence is None:
             raise ValueError("confidence must be a finite ratio in [0, 1]")
         principal_id = require_principal_id(principal_id)
-        key = require_text(key, MAX_KEY_CHARS, "key")
-        source = judged_text_or_none(source, 64) or "explicit"
+        key = require_identity(key, MAX_KEY_CHARS, "key")
+        source = judged_source(source)
         value = judged_profile_value(value)
         now = time.time()
         pref = Preference(key=key, value=value, confidence=clean_confidence,
@@ -354,7 +380,7 @@ class PersonalContextManager:
                  clean_confidence, source, now),
             )
             self._conn.commit()
-        synced = self._sync_to_memory(principal_id, f"preference:{key}", value)
+        synced = self._sync_to_memory(principal_id, "preference", key, value)
         pref.kernel_synced = synced
         return pref
 
@@ -364,27 +390,28 @@ class PersonalContextManager:
         profile-check-b: garbage principal/key reads None (container
         used to crash sqlite binding on the read face)."""
         principal_id = judged_principal_id(principal_id) or None
-        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        key = judged_identity_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return None
+        # Stock shadow-spelling rows match their canonical key;
+        # first canonical row wins (personal-check).
         with self._lock:
-            row = self._conn.execute(
+            rows = self._conn.execute(
                 "SELECT key, value_json, confidence, source, updated_at "
-                "FROM profile_preferences WHERE principal_id = ? AND key = ?",
-                (principal_id, key),
-            ).fetchone()
-        if row is None:
-            return None
-        value, ok = loads_or_none(row[1])
-        if not ok:
-            return None
-        return Preference(
-            key=row[0],
-            value=value,
-            confidence=row[2],
-            source=row[3],
-            updated_at=row[4],
-        )
+                "FROM profile_preferences WHERE principal_id = ? "
+                "ORDER BY key LIMIT ?",
+                (principal_id, _SCAN_ROWS),
+            ).fetchall()
+        for row in rows:
+            if judged_identity_or_none(row[0], MAX_KEY_CHARS) != key:
+                continue
+            value, ok = loads_or_none(row[1])
+            if not ok:
+                return None
+            return Preference(
+                key=key, value=value, confidence=row[2],
+                source=row[3], updated_at=row[4])
+        return None
 
     def get_all_preferences(self, principal_id: str) -> Dict[str, Preference]:
         """返回该主体全部偏好（按 key 排序）。垃圾主体读空。"""
@@ -394,14 +421,19 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json, confidence, source, updated_at "
-                "FROM profile_preferences WHERE principal_id = ? ORDER BY key LIMIT 1000",
-                (principal_id,),
+                "FROM profile_preferences WHERE principal_id = ? "
+                "ORDER BY key LIMIT ?",
+                (principal_id, _SCAN_ROWS),
             ).fetchall()
         out: Dict[str, Preference] = {}
         for r in rows:
-            key = judged_text_or_none(r[0], MAX_KEY_CHARS)
+            if len(out) >= _OUTPUT_CAP:
+                break
+            key = judged_identity_or_none(r[0], MAX_KEY_CHARS)
+            if not key or key in out:
+                continue
             value, ok = loads_or_none(r[1])
-            if key and ok:
+            if ok:
                 out[key] = Preference(key=key, value=value, confidence=r[2],
                                       source=r[3], updated_at=r[4])
         return out
@@ -423,8 +455,8 @@ class PersonalContextManager:
         在回执里标 ``kernel_synced=false``。
         """
         principal_id = require_principal_id(principal_id)
-        key = require_text(key, MAX_KEY_CHARS, "key")
-        source = judged_text_or_none(source, 64) or "explicit"
+        key = require_identity(key, MAX_KEY_CHARS, "key")
+        source = judged_source(source)
         value = judged_profile_value(value)
         now = time.time()
         with self._lock:
@@ -435,7 +467,7 @@ class PersonalContextManager:
                  source, now),
             )
             self._conn.commit()
-        return self._sync_to_memory(principal_id, f"fact:{key}", value)
+        return self._sync_to_memory(principal_id, "fact", key, value)
 
     def get_facts(self, principal_id: str) -> Dict[str, Any]:
         """返回该主体全部事实。垃圾主体读空。"""
@@ -445,32 +477,39 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json FROM profile_facts "
-                "WHERE principal_id = ? ORDER BY key LIMIT 1000",
-                (principal_id,),
+                "WHERE principal_id = ? ORDER BY key LIMIT ?",
+                (principal_id, _SCAN_ROWS),
             ).fetchall()
         out: Dict[str, Any] = {}
         for r in rows:
-            key = judged_text_or_none(r[0], MAX_KEY_CHARS)
+            if len(out) >= _OUTPUT_CAP:
+                break
+            key = judged_identity_or_none(r[0], MAX_KEY_CHARS)
+            if not key or key in out:
+                continue
             value, ok = loads_or_none(r[1])
-            if key and ok:
+            if ok:
                 out[key] = judged_profile_value(value)
         return out
 
     def get_fact(self, principal_id: str, key: str) -> Optional[Any]:
         """读取单条事实。垃圾主体/key 读 None。"""
         principal_id = judged_principal_id(principal_id) or None
-        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        key = judged_identity_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return None
         with self._lock:
-            row = self._conn.execute(
-                "SELECT value_json FROM profile_facts WHERE principal_id = ? AND key = ?",
-                (principal_id, key),
-            ).fetchone()
-        if row is None:
-            return None
-        value, ok = loads_or_none(row[0])
-        return judged_profile_value(value) if ok else None
+            rows = self._conn.execute(
+                "SELECT key, value_json FROM profile_facts "
+                "WHERE principal_id = ? ORDER BY key LIMIT ?",
+                (principal_id, _SCAN_ROWS),
+            ).fetchall()
+        for row in rows:
+            if judged_identity_or_none(row[0], MAX_KEY_CHARS) != key:
+                continue
+            value, ok = loads_or_none(row[1])
+            return judged_profile_value(value) if ok else None
+        return None
 
     def delete_fact(
         self, principal_id: str, key: str, *, requested_by: Optional[str] = None
@@ -516,22 +555,29 @@ class PersonalContextManager:
                 kind not in ("fact", "preference"):
             return False
         principal_id = judged_principal_id(principal_id) or None
-        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        key = judged_identity_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return False
         requested_by = judged_principal_id(requested_by) or None
         with self._lock:
-            cursor = self._conn.execute(
-                f"DELETE FROM {table} WHERE principal_id = ? AND key = ?",
-                (principal_id, key),
-            )
-            if not cursor.rowcount:
-                # DELETE 已隐式开启事务，回滚掉以免留下空事务占用写锁。
-                self._conn.rollback()
+            # Stock shadow-spelling rows delete by canonical key
+            # too, or the shadow copy survives deletion.
+            raw_keys = [r[0] for r in self._conn.execute(
+                f"SELECT key FROM {table} WHERE principal_id = ? "
+                "ORDER BY key LIMIT ?",
+                (principal_id, _SCAN_ROWS)).fetchall()
+                if judged_identity_or_none(r[0], MAX_KEY_CHARS) == key]
+            if not raw_keys:
                 return False
+            for raw_key in raw_keys:
+                self._conn.execute(
+                    f"DELETE FROM {table} "
+                    "WHERE principal_id = ? AND key = ?",
+                    (principal_id, raw_key),
+                )
             try:
                 self._delete_kernel_key(
-                    f"profile:{principal_id}:{kind}:{key}",
+                    principal_id, kind, key,
                     requested_by=requested_by,
                 )
             except Exception:
@@ -559,15 +605,23 @@ class PersonalContextManager:
             raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
 
     def _delete_kernel_key(
-        self, key: str, *, requested_by: Optional[str] = None
+        self, principal_id: str, kind: str, key: str,
+        *, requested_by: Optional[str] = None
     ) -> int:
         """精确删穿内核单条 key（删除单条事实/偏好必须用它）。
 
         前缀删会把同前缀的兄弟 key 一起删掉（``...:fact:city`` 命中
         ``...:fact:city_code``），对用户是静默丢数据，所以单条删除走精确匹配。
+        编码拼写与历史拼写不同时两路精确删（历史拼写精确删不跨主体）。
         """
-        return self._delete_kernel(
-            "delete_by_key", key, requested_by=requested_by)
+        encoded = self._kernel_key(principal_id, kind, key)
+        deleted = self._delete_kernel(
+            "delete_by_key", encoded, requested_by=requested_by)
+        legacy = f"profile:{principal_id}:{kind}:{key}"
+        if legacy != encoded:
+            deleted += self._delete_kernel(
+                "delete_by_key", legacy, requested_by=requested_by)
+        return deleted
 
     def _delete_kernel_prefix(
         self, prefix: str, *, requested_by: Optional[str] = None
@@ -592,8 +646,8 @@ class PersonalContextManager:
     ) -> Dict[str, Any]:
         """把模型提议的事实写进待审区，不直接进入长期记忆。"""
         principal_id = require_principal_id(principal_id)
-        key = require_text(key, MAX_KEY_CHARS, "key")
-        source = judged_text_or_none(source, 64) or "assistant"
+        key = require_identity(key, MAX_KEY_CHARS, "key")
+        source = judged_source(source, "assistant")
         value = judged_profile_value(value)
         pending_id = uuid.uuid4().hex
         now = time.time()
@@ -625,28 +679,35 @@ class PersonalContextManager:
     ) -> List[Dict[str, Any]]:
         principal_id = judged_principal_id(principal_id) or None
         status = judged_text_or_none(status, 32)
-        if not principal_id or not status:
+        if not principal_id or status not in _PENDING_STATUSES:
             return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, key, value_json, source, created_at, status "
                 "FROM profile_pending_facts "
-                "WHERE principal_id = ? AND status = ? ORDER BY created_at LIMIT 1000",
-                (principal_id, status),
+                "WHERE principal_id = ? ORDER BY created_at LIMIT ?",
+                (principal_id, _SCAN_ROWS),
             ).fetchall()
         out = []
         for row in rows:
+            if len(out) >= _OUTPUT_CAP:
+                break
+            # Stock shadow status/id/key rows read as their
+            # canonical selves, never invisible (personal-check).
+            if judged_text_or_none(row[5], 32) != status:
+                continue
+            item_id = judged_identity_or_none(row[0], 128)
+            key = judged_identity_or_none(row[1], MAX_KEY_CHARS)
             value, ok = loads_or_none(row[2])
-            key = judged_text_or_none(row[1], MAX_KEY_CHARS)
-            if not ok or not key:
+            if not ok or not key or not item_id:
                 continue
             out.append({
-                "id": judged_text_or_none(row[0], 128) or "",
+                "id": item_id,
                 "key": key,
                 "value": judged_profile_value(value),
-                "source": judged_text_or_none(row[3], 64) or "assistant",
+                "source": judged_source(row[3], "assistant"),
                 "created_at": judged_epoch(row[4]),
-                "status": judged_text_or_none(row[5], 32) or "pending",
+                "status": status,
             })
         return out
 
@@ -655,29 +716,35 @@ class PersonalContextManager:
         # it -- a bad-JSON/key row used to be marked approved/rejected
         # first, then read as "not found" with the fact never recorded.
         principal_id = judged_principal_id(principal_id) or None
-        pending_id = judged_text_or_none(pending_id, 128)
+        pending_id = judged_identity_or_none(pending_id, 128)
         if not principal_id or not pending_id or \
                 status not in ("approved", "rejected"):
             return None
         with self._lock:
-            row = self._conn.execute(
-                "SELECT id, key, value_json, status FROM profile_pending_facts "
-                "WHERE id = ? AND principal_id = ?",
-                (pending_id, principal_id),
-            ).fetchone()
-            if row is None or row[3] != "pending":
+            rows = self._conn.execute(
+                "SELECT id, key, value_json, status "
+                "FROM profile_pending_facts WHERE principal_id = ? "
+                "ORDER BY created_at LIMIT ?",
+                (principal_id, _SCAN_ROWS),
+            ).fetchall()
+            row = next(
+                (r for r in rows
+                 if judged_identity_or_none(r[0], 128) == pending_id),
+                None)
+            if row is None or judged_text_or_none(row[3], 32) != "pending":
                 return None
-            item_id = judged_text_or_none(row[0], 128)
-            key = judged_text_or_none(row[1], MAX_KEY_CHARS)
+            item_id = judged_identity_or_none(row[0], 128)
+            key = judged_identity_or_none(row[1], MAX_KEY_CHARS)
             value, ok = loads_or_none(row[2])
             if not item_id or not key or not ok:
                 return None
             self._conn.execute(
-                "UPDATE profile_pending_facts SET status = ? WHERE id = ?",
-                (status, pending_id),
+                "UPDATE profile_pending_facts SET status = ? "
+                "WHERE id = ? AND principal_id = ?",
+                (status, row[0], principal_id),
             )
             self._conn.commit()
-        return {"id": item_id, "key": key,
+        return {"id": item_id, "key": key, "_raw_id": row[0],
                 "value": judged_profile_value(value)}
 
     def approve_pending_fact(self, principal_id: str, pending_id: str) -> Optional[Dict[str, Any]]:
@@ -685,6 +752,7 @@ class PersonalContextManager:
         item = self._resolve_pending(principal_id, pending_id, "approved")
         if item is None:
             return None
+        raw_id = item.pop("_raw_id", item["id"])
         try:
             self.record_fact(principal_id, item["key"], item["value"],
                              source="confirmed")
@@ -696,7 +764,7 @@ class PersonalContextManager:
                 self._conn.execute(
                     "UPDATE profile_pending_facts SET status = 'pending' "
                     "WHERE id = ? AND status = 'approved'",
-                    (item["id"],),
+                    (raw_id,),
                 )
                 self._conn.commit()
             raise
@@ -706,6 +774,7 @@ class PersonalContextManager:
         item = self._resolve_pending(principal_id, pending_id, "rejected")
         if item is None:
             return None
+        item.pop("_raw_id", None)
         return {**item, "status": "rejected"}
 
     # ------------------------------------------------------------------ #
@@ -722,11 +791,18 @@ class PersonalContextManager:
 
     def _add_list_item(self, principal_id: str, kind: str, item: str) -> None:
         principal_id = require_principal_id(principal_id)
-        kind = require_text(kind, 32, "kind")
+        kind = judged_text_or_none(kind, 32)
+        if kind not in _LIST_KINDS:
+            raise ValueError("invalid kind")
         if isinstance(item, str):
-            # Exact copy first: evil strip hooks threw (c);
-            # truncation contract for long items is kept.
-            item = str.__str__(item).strip()[:MAX_ITEM_CHARS]
+            # Exact copy + raw bound first: evil strip hooks
+            # threw (c) and megabyte padding was strip-scanned
+            # unbounded (personal-check); truncation contract
+            # for long items within the bound is kept.
+            text = str.__str__(item)
+            if type(text) is not str or len(text) > 100_000:
+                raise ValueError("invalid item")
+            item = text.strip()[:MAX_ITEM_CHARS]
         item = require_text(item, MAX_ITEM_CHARS, "item")
         with self._lock:
             self._conn.execute(
@@ -738,25 +814,29 @@ class PersonalContextManager:
     def _list_items(self, principal_id: str, kind: str) -> List[str]:
         principal_id = judged_principal_id(principal_id) or None
         kind = judged_text_or_none(kind, 32)
-        if not principal_id or not kind:
+        if not principal_id or kind not in _LIST_KINDS:
             return []
         with self._lock:
             rows = self._conn.execute(
-                "SELECT item FROM profile_lists WHERE principal_id = ? AND kind = ? "
-                "ORDER BY item LIMIT 1000",
-                (principal_id, kind),
+                "SELECT kind, item FROM profile_lists "
+                "WHERE principal_id = ? ORDER BY item LIMIT ?",
+                (principal_id, _SCAN_ROWS),
             ).fetchall()
         out = []
         for r in rows:
-            judged = judged_text_or_none(r[0], MAX_ITEM_CHARS)
-            if judged:
+            if len(out) >= _OUTPUT_CAP:
+                break
+            if judged_text_or_none(r[0], 32) != kind:
+                continue
+            judged = judged_text_or_none(r[1], MAX_ITEM_CHARS)
+            if judged and judged not in out:
                 out.append(judged)
         return out
 
     def add_relationship(self, principal_id: str, who: str, relation: str) -> None:
         """记录一条关系上下文（who → relation）。"""
         principal_id = require_principal_id(principal_id)
-        who = require_text(who, MAX_ITEM_CHARS, "who")
+        who = require_identity(who, MAX_ITEM_CHARS, "who")
         relation = require_text(relation, MAX_ITEM_CHARS, "relation")
         with self._lock:
             self._conn.execute(
@@ -773,20 +853,22 @@ class PersonalContextManager:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT who, relation FROM profile_relationships "
-                "WHERE principal_id = ? ORDER BY who LIMIT 1000",
-                (principal_id,),
+                "WHERE principal_id = ? ORDER BY who LIMIT ?",
+                (principal_id, _SCAN_ROWS),
             ).fetchall()
         out = {}
         for r in rows:
-            who = judged_text_or_none(r[0], MAX_ITEM_CHARS)
+            if len(out) >= _OUTPUT_CAP:
+                break
+            who = judged_identity_or_none(r[0], MAX_ITEM_CHARS)
             rel = judged_text_or_none(r[1], MAX_ITEM_CHARS)
-            if who and rel:
+            if who and rel and who not in out:
                 out[who] = rel
         return out
 
     def set_display_name(self, principal_id: str, name: str) -> None:
         principal_id = require_principal_id(principal_id)
-        name = require_text(name, MAX_ITEM_CHARS, "name")
+        name = require_identity(name, MAX_ITEM_CHARS, "name")
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO profile_meta (principal_id, key, value_json) "
@@ -807,7 +889,7 @@ class PersonalContextManager:
         if row is None:
             return None
         value, ok = loads_or_none(row[0])
-        return judged_text_or_none(value, MAX_ITEM_CHARS) if ok else None
+        return judged_identity_or_none(value, MAX_ITEM_CHARS) if ok else None
 
     # ------------------------------------------------------------------ #
     # 聚合：Profile / Summarize / Suggest
@@ -857,14 +939,14 @@ class PersonalContextManager:
         if profile.display_name:
             parts.append(f"称呼：{profile.display_name}")
 
-        if profile.facts:
+        if profile.facts and max_items:
             facts = "；".join(
                 f"{k}={render_profile_value(v)}"
                 for k, v in list(profile.facts.items())[:max_items]
             )
             parts.append(f"背景：{facts}")
 
-        if profile.preferences:
+        if profile.preferences and max_items:
             prefs = sorted(
                 profile.preferences.values(),
                 key=lambda p: (-p.confidence, p.key),
@@ -873,20 +955,25 @@ class PersonalContextManager:
                 f"{p.key}={render_profile_value(p.value)}" for p in prefs))
 
         tags: List[str] = []
-        if profile.expertise:
+        if profile.expertise and max_items:
             tags.append("专长：" + "、".join(profile.expertise[:max_items]))
-        if profile.interests:
+        if profile.interests and max_items:
             tags.append("关注：" + "、".join(profile.interests[:max_items]))
         if tags:
             parts.append("；".join(tags))
 
-        if profile.relationships:
+        if profile.relationships and max_items:
             rels = "；".join(
                 f"{w}:{r}" for w, r in list(profile.relationships.items())[:max_items]
             )
             parts.append(f"关系：{rels}")
 
         if not parts:
+            if profile.facts or profile.preferences \
+                    or profile.interests or profile.expertise \
+                    or profile.relationships \
+                    or profile.behavior_patterns:
+                return ""
             who = judged_principal_id(principal_id) or "用户"
             return f"（{who} 暂无个人画像）"
         return "；".join(parts)
@@ -960,7 +1047,8 @@ class PersonalContextManager:
                     (principal_id,),
                 )
                 kernel_deleted = self._delete_kernel_prefix(
-                    f"profile:{principal_id}:", requested_by=requested_by
+                    self._kernel_prefix(principal_id),
+                    requested_by=requested_by
                 )
                 self._conn.commit()
             except Exception:
@@ -969,42 +1057,75 @@ class PersonalContextManager:
         return kernel_deleted
 
     def stats(self, principal_id: Optional[str] = None) -> Dict[str, Any]:
-        """返回画像存储统计（给定 principal 时只看该主体）。"""
+        """返回画像存储统计（给定 principal 时只看该主体）。
+
+        只计判定有效的规范条目：垃圾/影子重复行此前照计，
+        统计把不存在的画像报成存在（personal-check）。扫描有界。
+        """
         if principal_id is not None:
             principal_id = judged_principal_id(principal_id) or None
             if not principal_id:
                 return {"preferences": 0, "facts": 0,
                         "list_items": 0, "relationships": 0}
+        where = "WHERE principal_id = ?" if principal_id else ""
+        params = (principal_id, _SCAN_ROWS) if principal_id \
+            else (_SCAN_ROWS,)
         with self._lock:
-            if principal_id is not None:
-                n_prefs = self._conn.execute(
-                    "SELECT COUNT(*) FROM profile_preferences WHERE principal_id = ?",
-                    (principal_id,),
-                ).fetchone()[0]
-                n_facts = self._conn.execute(
-                    "SELECT COUNT(*) FROM profile_facts WHERE principal_id = ?",
-                    (principal_id,),
-                ).fetchone()[0]
-                n_lists = self._conn.execute(
-                    "SELECT COUNT(*) FROM profile_lists WHERE principal_id = ?",
-                    (principal_id,),
-                ).fetchone()[0]
-                n_rels = self._conn.execute(
-                    "SELECT COUNT(*) FROM profile_relationships WHERE principal_id = ?",
-                    (principal_id,),
-                ).fetchone()[0]
-            else:
-                n_prefs = self._conn.execute("SELECT COUNT(*) FROM profile_preferences").fetchone()[0]
-                n_facts = self._conn.execute("SELECT COUNT(*) FROM profile_facts").fetchone()[0]
-                n_lists = self._conn.execute("SELECT COUNT(*) FROM profile_lists").fetchone()[0]
-                n_rels = self._conn.execute("SELECT COUNT(*) FROM profile_relationships").fetchone()[0]
-        return {
-            "preferences": n_prefs,
-            "facts": n_facts,
-            "list_items": n_lists,
-            "relationships": n_rels,
-        }
+            pref_rows = self._conn.execute(
+                "SELECT principal_id, key, value_json "
+                f"FROM profile_preferences {where} LIMIT ?",
+                params).fetchall()
+            fact_rows = self._conn.execute(
+                "SELECT principal_id, key, value_json "
+                f"FROM profile_facts {where} LIMIT ?",
+                params).fetchall()
+            list_rows = self._conn.execute(
+                "SELECT principal_id, kind, item "
+                f"FROM profile_lists {where} LIMIT ?",
+                params).fetchall()
+            rel_rows = self._conn.execute(
+                "SELECT principal_id, who, relation "
+                f"FROM profile_relationships {where} LIMIT ?",
+                params).fetchall()
 
+        def keyed(rows):
+            seen = set()
+            for pid, key, raw in rows:
+                owner = judged_principal_id(pid)
+                judged = judged_identity_or_none(key, MAX_KEY_CHARS)
+                if not owner or not judged:
+                    continue
+                if principal_id and owner != principal_id:
+                    continue
+                if (owner, judged) in seen:
+                    continue
+                _value, ok = loads_or_none(raw)
+                if ok:
+                    seen.add((owner, judged))
+            return len(seen)
+
+        seen_lists = set()
+        for pid, kind, item in list_rows:
+            owner = judged_principal_id(pid)
+            judged_kind = judged_text_or_none(kind, 32)
+            judged = judged_text_or_none(item, MAX_ITEM_CHARS)
+            if owner and judged and judged_kind in _LIST_KINDS \
+                    and (not principal_id or owner == principal_id):
+                seen_lists.add((owner, judged_kind, judged))
+        seen_rels = set()
+        for pid, who, relation in rel_rows:
+            owner = judged_principal_id(pid)
+            judged_who = judged_identity_or_none(who, MAX_ITEM_CHARS)
+            if owner and judged_who \
+                    and judged_text_or_none(relation, MAX_ITEM_CHARS) \
+                    and (not principal_id or owner == principal_id):
+                seen_rels.add((owner, judged_who))
+        return {
+            "preferences": keyed(pref_rows),
+            "facts": keyed(fact_rows),
+            "list_items": len(seen_lists),
+            "relationships": len(seen_rels),
+        }
 
 # ---------------------------------------------------------------------- #
 # 全局单例

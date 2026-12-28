@@ -43,6 +43,12 @@ wrong channel, fullwidth-duplicate profile keys
 second-won, passphrase/pin/jwt/seed/mnemonic keys rode,
 evil keys ran eq hooks, -0.0/1e308 rode rendering, and
 giant/evil original timestamps crashed the TTL check.
+
+Personal-check 2026-12-27: reserved spellings stored as
+key/who/display identities, joiner-suffix and Mongolian-VS
+shadow principals, separator-split secret keys, garbage
+source provenance, and stock shadow key/kind/status rows
+invisible or unresolvable in the personal profile.
 """
 from __future__ import annotations
 
@@ -66,7 +72,25 @@ MAX_DEVICE_CHARS = 64
 _CHANNELS = frozenset({"local", "lan"})
 
 
-_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
+    "\u180b\u180c\u180d\u180f")
+
+
+def _joiner_shadow(text: str) -> bool:
+    # A joiner only shapes between two letters/symbols
+    # (Persian ZWNJ, emoji ZWJ); an edge or punct-adjacent
+    # joiner is an invisible shadow suffix/prefix splitting
+    # one identity in two (personal-check).
+    for index, ch in enumerate(text):
+        if ch not in ("\u200c", "\u200d"):
+            continue
+        neighbours = text[index - 1:index] + text[index + 1:index + 2]
+        if len(neighbours) != 2 or not all(
+                unicodedata.category(c)[0] in "LS"
+                for c in neighbours):
+            return True
+    return False
 
 
 def _invisible_identity(text: str) -> bool:
@@ -129,7 +153,14 @@ def _secret_shaped(text: str) -> bool:
     # secret (e); judgement delegates to the session
     # authority on both spellings, no second pattern copy.
     compact = re.sub(r"[.|_]+", "", text)
-    return compact != text and secret_shaped_text(compact)
+    if compact != text and secret_shaped_text(compact):
+        return True
+    # Separator inside the prefix itself (``s-k-<token>``)
+    # compacts to no known prefix; it is the same secret
+    # (personal-check).
+    return bool(re.search(
+        r"(?i)(?:\bs[.|_-]k[.|_-]|\bg[.|_-]h[.|_-][po][.|_-])"
+        r"[A-Za-z0-9]{16,}", text))
 
 
 def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
@@ -156,7 +187,8 @@ def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
     # are one identity, not two shadow rows (d/e).
     canonical = _canonical_identity(judged)
     if not canonical or len(canonical) > limit \
-            or not _has_substance(canonical):
+            or not _has_substance(canonical) \
+            or _joiner_shadow(canonical):
         return None
     return canonical
 
@@ -166,6 +198,38 @@ def require_text(value: Any, limit: int, what: str) -> str:
     if judged is None:
         raise ValueError(f"invalid {what}")
     return judged
+
+
+def judged_identity_or_none(value: Any, limit: int) -> Optional[str]:
+    """Identity-face text: reserved spellings are not a key,
+    who, display name or pending id beside the real identity
+    (personal-check); descriptive text keeps judged_text."""
+    judged = judged_text_or_none(value, limit)
+    if judged is None or _reserved_identity(judged):
+        return None
+    return judged
+
+
+def require_identity(value: Any, limit: int, what: str) -> str:
+    judged = judged_identity_or_none(value, limit)
+    if judged is None:
+        raise ValueError(f"invalid {what}")
+    return judged
+
+
+_SOURCES = frozenset({"explicit", "inferred", "assistant", "confirmed"})
+
+
+def judged_source(value: Any, default: str = "explicit") -> str:
+    """Profile provenance vocabulary; garbage/shadow source
+    read as real provenance (personal-check). Shadow
+    spellings of a true source read that source."""
+    fallback = default if default in _SOURCES else "explicit"
+    judged = judged_text_or_none(value, 64)
+    if judged is None:
+        return fallback
+    folded = _squashed_shadow(judged)
+    return folded if folded in _SOURCES else fallback
 
 
 def judged_principal_id(value: Any) -> str:
@@ -190,6 +254,7 @@ def judged_principal_id(value: Any) -> str:
     if _invisible_identity(canonical) \
             or _reserved_identity(canonical) \
             or _mixed_homoglyph(canonical) \
+            or _joiner_shadow(canonical) \
             or not _has_substance(canonical):
         return ""
     if _secret_shaped(canonical):
@@ -432,7 +497,8 @@ def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
     if not text or len(text) > limit or _secret_shaped(text):
         return ""
     if _invisible_identity(text) or _reserved_identity(text) \
-            or _mixed_homoglyph(text) or not _has_substance(text):
+            or _mixed_homoglyph(text) or _joiner_shadow(text) \
+            or not _has_substance(text):
         return ""
     return text
 
