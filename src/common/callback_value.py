@@ -232,11 +232,71 @@ def webhook_url_or_none(value: Any) -> Optional[str]:
             return None
         if not address.is_global:
             return None
+        # callback-check-d: NAT64/SIIT/mapped forms embedding a
+        # non-global IPv4 (metadata/loopback) read global at the
+        # outer address; embedded judgement delegates to the
+        # admin/egress authority, never a second copy here.
+        from src.common.admin_value import embedded_ipv4_addresses
+
+        if any(not embedded.is_global
+               for embedded in embedded_ipv4_addresses(address)):
+            return None
+    else:
+        # callback-check-d: literal private IPs were refused but
+        # internal hostname spellings (localhost/*.localhost,
+        # single-label, .local/.internal/.home.arpa/.onion ...)
+        # rode into the delivery store; the channel wrapper
+        # already refused a subset. One judgement at the base
+        # authority, delegated to the egress hostname authority.
+        from src.common.admin_value import internal_hostname_shape
+
+        if internal_hostname_shape(parsed.host_ascii):
+            return None
     # Canonical scheme/host one identity; path case preserved.
     rest = text.split("://", 1)[1]
     cuts = [i for i in (rest.find("/"), rest.find("?")) if i >= 0]
     tail = rest[min(cuts):] if cuts else ""
+    if _url_tail_shadow(tail):
+        return None
     return f"{parsed.origin}{tail}"
+
+
+def _url_tail_shadow(tail: str) -> bool:
+    """Path/query shadow shapes: glyphs, dot segments, shadow keys.
+
+    callback-check-d: ZWSP/PUA/unassigned/tag glyphs (raw or
+    percent-encoded) rode path/query as a second identity the
+    receiver/log presents differently; dot segments (raw or
+    encoded) normalize differently downstream; query keys that
+    only collide after NFKC/percent decoding (``a`` vs fullwidth
+    or ``%61``) split the signature surface from the receiver.
+    Exact repeated params, case-distinct keys, cafe/CJK/ZWJ
+    emoji paths stay legitimate.
+    """
+    from urllib.parse import unquote_to_bytes
+
+    decoded = unquote_to_bytes(tail).decode("utf-8", "replace")
+    for ch in decoded:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn",
+                                         "Zl", "Zp"):
+            return True
+    path, _, query = tail.partition("?")
+    for segment in path.split("/"):
+        plain = unquote_to_bytes(segment).decode("utf-8", "replace")
+        if plain in (".", ".."):
+            return True
+    seen: Dict[str, str] = {}
+    for pair in query.split("&") if query else ():
+        raw_key = pair.split("=", 1)[0]
+        key = unquote_to_bytes(
+            raw_key.replace("+", " ")).decode("utf-8", "replace")
+        norm = unicodedata.normalize("NFKC", key).strip()
+        if norm in seen and seen[norm] != raw_key:
+            return True
+        seen[norm] = raw_key
+    return False
 
 
 def webhook_payload_text_or_none(value: Any) -> Optional[str]:
