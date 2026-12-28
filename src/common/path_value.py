@@ -22,6 +22,12 @@ glob-check-b: invisible/control/secret glob shapes refuse (the
 caller reads them protected), and a literal cleanup name must be
 one component -- a slash/traversal name built a pattern that left
 its directory.
+
+glob-check-c: fullwidth/NBSP shadow spellings bypassed protected
+matching, mixed homoglyph/filler/noncharacter shapes read
+unprotected, and separator-split secrets rode glob text and
+literal cleanup names.  Shadow shapes refuse here; spelling
+canonicalisation lives in path_glob.
 """
 from __future__ import annotations
 
@@ -55,6 +61,54 @@ _MAX_COMPONENT_BYTES = 255
 _RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL"} | {
     f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
 _ILLEGAL_COMPONENT = frozenset('<>:"|?*')
+_WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def filler_or_noncharacter(text: str) -> bool:
+    """Invisible filler/noncharacter splits one visual identity."""
+    from .principal_names import _INVISIBLE_FILLERS
+
+    return any(
+        ch in _INVISIBLE_FILLERS
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+        for ch in text)
+
+
+def mixed_homoglyph(text: str) -> bool:
+    """Homoglyph inside an ASCII-letter word run (``аdmin``).
+
+    Pure non-Latin runs keep (``Москва.txt`` is a real name);
+    only a run mixing ASCII letters with lookalikes is a
+    shadow spelling of another identity.  Shadow folding
+    delegates ``principal_names.shadow_fold_text``.
+    """
+    from .principal_names import shadow_fold_text
+
+    for run in _WORD_RUN.findall(text):
+        if not any(ch.isascii() and ch.isalpha() for ch in run):
+            continue
+        demarked = "".join(
+            ch for ch in unicodedata.normalize("NFKD", run)
+            if not unicodedata.category(ch).startswith("M")
+            and ch not in ("\u200c", "\u200d")).casefold()
+        if shadow_fold_text(run) != demarked:
+            return True
+    return False
+
+
+def _split_secret_shape(text: str) -> bool:
+    """Separator-split secret is the same secret (glob-check-c)."""
+    from .audit_value import _split_secret
+    from .session_value import secret_shaped_text
+
+    if _split_secret(text):
+        return True
+    compact = "".join(
+        ch for ch in text
+        if ch not in "./|:_ \t"
+        and not unicodedata.category(ch).startswith("M"))
+    return secret_shaped_text(compact)
 
 
 def _invisible(text: str) -> bool:
@@ -165,7 +219,9 @@ def _glob_text_or_none(value: Any, limit: int) -> Optional[str]:
     from .session_value import secret_shaped_text
 
     text = _exact_text(value, limit)
-    if text is None or _invisible(text) or secret_shaped_text(text):
+    if text is None or _invisible(text) or secret_shaped_text(text) \
+            or filler_or_noncharacter(text) or mixed_homoglyph(text) \
+            or _split_secret_shape(text):
         return None
     return text
 
@@ -196,12 +252,18 @@ def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
     # Windows alias or leaves the directory the caller globs in.
     literal = alias_component_or_none(name)
     if literal is not None and (secret_shaped_text(literal)
-                                or _invisible(literal)):
+                                or _invisible(literal)
+                                or filler_or_noncharacter(literal)
+                                or mixed_homoglyph(literal)
+                                or _split_secret_shape(literal)):
         literal = None
     suffix = _exact_text(tail, _MAX_PATTERN_CHARS)
     if literal is None or suffix is None or "/" in suffix \
             or "\\" in suffix or _invisible(suffix) \
-            or secret_shaped_text(suffix):
+            or secret_shaped_text(suffix) \
+            or filler_or_noncharacter(suffix) \
+            or mixed_homoglyph(suffix) \
+            or _split_secret_shape(suffix):
         return None
     return _glob.escape(literal) + suffix
 

@@ -40,8 +40,13 @@ import re
 import unicodedata
 from typing import Any, Optional, Tuple
 
-from src.common.path_value import glob_pattern_or_none, glob_relpath_or_none
-from src.common.principal_names import _INVISIBLE_FILLERS, shadow_fold_text
+from src.common.path_value import (
+    filler_or_noncharacter as _filler_or_noncharacter,
+    glob_pattern_or_none,
+    glob_relpath_or_none,
+    mixed_homoglyph as _mixed_homoglyph,
+)
+from src.common.principal_names import shadow_fold_text
 
 __all__ = [
     "archive_relpath_or_none",
@@ -72,31 +77,8 @@ _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 _MULTI_SPACE = re.compile(r" {2,}")
 
 
-def _filler_or_noncharacter(text: str) -> bool:
-    return any(
-        ch in _INVISIBLE_FILLERS
-        or 0xFDD0 <= ord(ch) <= 0xFDEF
-        or (ord(ch) & 0xFFFE) == 0xFFFE
-        for ch in text)
 
 
-def _mixed_homoglyph(text: str) -> bool:
-    """Homoglyph inside an ASCII-letter word run (``аdmin``).
-
-    Pure non-Latin runs keep (``Москва.txt`` is a real name);
-    only a run mixing ASCII letters with lookalikes is a
-    shadow spelling of another identity.
-    """
-    for run in _WORD_RUN.findall(text):
-        if not any(ch.isascii() and ch.isalpha() for ch in run):
-            continue
-        demarked = "".join(
-            ch for ch in unicodedata.normalize("NFKD", run)
-            if not unicodedata.category(ch).startswith("M")
-            and ch not in ("\u200c", "\u200d")).casefold()
-        if shadow_fold_text(run) != demarked:
-            return True
-    return False
 
 
 def _has_substance(text: str) -> bool:

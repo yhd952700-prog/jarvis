@@ -60,8 +60,14 @@ def _load_wcmatch_glob():
 
 
 def _normalise(text: str) -> str:
-    # NFC both sides: NFD/NFC spellings name one visual file.
-    text = unicodedata.normalize("NFC", text.strip()).replace("\\", "/")
+    # NFKC both sides (glob-check-c): fullwidth spellings and
+    # fullwidth separators/metachars name the same file/pattern
+    # as the canonical spelling; Zs folds to a plain space so
+    # an NBSP-edged segment hits the Windows alias rule.
+    text = unicodedata.normalize("NFKC", text.strip())
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text).replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
     return text.strip("/")
@@ -152,6 +158,12 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
             continue
         if any(
             wcmatch_glob.globmatch(ancestor, pat, flags=flags)
+            for ancestor in ancestors
+        ):
+            return True
+        # ``data/**`` protects ``data`` itself, not only below it.
+        if pat.endswith("/**") and any(
+            wcmatch_glob.globmatch(ancestor, pat[:-3], flags=flags)
             for ancestor in ancestors
         ):
             return True
