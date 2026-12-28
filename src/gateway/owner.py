@@ -91,6 +91,15 @@ CODE_OWNER_REQUIRED = "OWNER_ACCESS_DENIED"
 CODE_OWNER_PROTECTED = "OWNER_PROTECTED"
 
 
+def _safe_attr(obj, name):
+    """Attribute read that never propagates a tampered property
+    hook crash/secret (owner-check-f); garbage reads None."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def require_owner(
     context: AccountContext = Depends(require_account_principal),
 ) -> AccountContext:
@@ -102,9 +111,9 @@ def require_owner(
     """
     # owner-check-c: only the true bool root flag grants; a tampered
     # is_root="false"/container read truthy and cleared the gate.
-    if owner_flag(getattr(context, "is_root", None)):
+    if owner_flag(_safe_attr(context, "is_root")):
         return context
-    actor = owner_principal_or_none(getattr(context, "principal", None)) or ""
+    actor = owner_principal_or_none(_safe_attr(context, "principal")) or ""
     try:
         get_identity_manager().record_event(
             action="owner.access.denied",
@@ -138,6 +147,7 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
         nodes = {}
     if not isinstance(nodes, dict):
         nodes = {}
+    nodes_empty = dict.__len__(nodes) == 0
     try:
         root = manager.account_root()
     except Exception:  # noqa: BLE001
@@ -146,20 +156,20 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
     try:
         described = manager.describe_identity_namespaces()
         if isinstance(described, dict):
-            warnings = owner_warnings(described.get("account_warnings"))
+            warnings = owner_warnings(dict.get(described, "account_warnings"))
     except Exception:  # noqa: BLE001 - 告警读不到不影响"谁是 Owner"的结论
         warnings = []
     root_principal = owner_principal_or_none(
-        getattr(root, "principal", None)) if root is not None else None
+        _safe_attr(root, "principal")) if root is not None else None
     if root is None or root_principal is None:
         return {
             "owner_principal": None,
             "origin": "none",
             "migration_notes": warnings,
         }
-    if owner_label(getattr(root, "source", ""), 64) == "migration":
+    if owner_label(_safe_attr(root, "source") or "", 64) == "migration":
         origin = "legacy_migration"
-    elif not nodes:
+    elif nodes_empty:
         origin = "standalone_single_user"
     else:
         origin = "first_registration"
@@ -167,7 +177,7 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
         "owner_principal": root_principal,
         "origin": origin,
         "owner_created_at": owner_label(
-            getattr(root, "created_at", None), 64) or None,
+            _safe_attr(root, "created_at"), 64) or None,
         "migration_notes": warnings,
     }
 
@@ -175,7 +185,7 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
 def _member_entry(node: _accounts.AccountNode) -> Dict[str, Any]:
     """Owner 视角的成员条目：不含 parent/depth/root 等结构字段。"""
     entry = _accounts.public_member(node)
-    entry["is_owner"] = owner_flag(getattr(node, "is_root", None))
+    entry["is_owner"] = owner_flag(_safe_attr(node, "is_root"))
     return entry
 
 
@@ -219,10 +229,10 @@ def _goals_snapshot(context: AccountContext) -> List[Dict[str, Any]]:
         manager = AIStateManager()
         viewer = GoalViewer(
             principal=owner_principal_or_none(
-                getattr(context, "principal", None)) or "",
-            subtree=owner_subtree(getattr(context, "subtree", None)),
+                _safe_attr(context, "principal")) or "",
+            subtree=owner_subtree(_safe_attr(context, "subtree")),
             is_root=True,
-            standalone=owner_flag(getattr(context, "standalone", None)),
+            standalone=owner_flag(_safe_attr(context, "standalone")),
         )
         with manager._goal_lock:
             goals = [dict(goal) for goal in list(manager._goals.values())[:MAX_SNAPSHOT_GOALS]
@@ -295,13 +305,13 @@ def owner_me(context: AccountContext = Depends(require_owner)) -> Dict[str, Any]
     """当前登录者是否为 Owner，以及 Owner 是谁、怎么来的。"""
     manager = get_identity_manager()
     origin = describe_owner_origin(manager)
-    subtree = owner_subtree(getattr(context, "subtree", None))
+    subtree = owner_subtree(_safe_attr(context, "subtree"))
     return {
         **origin,
         "is_owner": True,
         "principal": owner_principal_or_none(
-            getattr(context, "principal", None)) or "",
-        "standalone": owner_flag(getattr(context, "standalone", None)),
+            _safe_attr(context, "principal")) or "",
+        "standalone": owner_flag(_safe_attr(context, "standalone")),
         "member_count": max(0, len(subtree) - 1),
     }
 
@@ -320,7 +330,7 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
         raw_nodes = manager.account_nodes()
     except Exception:  # noqa: BLE001
         raw_nodes = {}
-    node_list = list(raw_nodes.values())[:1000] if isinstance(
+    node_list = list(dict.values(raw_nodes))[:1000] if isinstance(
         raw_nodes, dict) else []
     members = [_member_entry(node) for node in node_list]
     members.sort(key=lambda entry: entry["principal"])
@@ -342,8 +352,8 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
         owner = owner_label(goal.get("owner_account_id")) or "unknown"
         tasks_by_owner[owner] = tasks_by_owner.get(owner, 0) + _task_len(goal)
     principal = owner_principal_or_none(
-        getattr(context, "principal", None)) or ""
-    subtree = owner_subtree(getattr(context, "subtree", None))
+        _safe_attr(context, "principal")) or ""
+    subtree = owner_subtree(_safe_attr(context, "subtree"))
     usage: Dict[str, Any] = {"checked": False, "reason": "用量库暂时读不到"}
     try:
         from .account_usage import usage_summary
@@ -394,7 +404,7 @@ def owner_tasks(context: AccountContext = Depends(require_owner)) -> Dict[str, A
         goals = []
     goals = [goal for goal in goals if isinstance(goal, dict)][:1000]
     principal = owner_principal_or_none(
-        getattr(context, "principal", None)) or ""
+        _safe_attr(context, "principal")) or ""
     # Owner 读全部任务记一条审计（"谁看了什么"）；读失败不影响本次返回。
     _audit_owner(
         "owner.tasks.read", principal, principal, "allowed", {}
@@ -430,7 +440,7 @@ def owner_audit(
     # owner-check-c: a bare-string subtree substring-matched the
     # requested principal and character-split into the scope;
     # tampered event rows crashed / secret keys rode.
-    subtree = owner_subtree(getattr(context, "subtree", None))
+    subtree = owner_subtree(_safe_attr(context, "subtree"))
     judged_principal = owner_principal_or_none(principal) if principal else None
     if principal and (judged_principal is None
                       or judged_principal not in subtree):
@@ -470,7 +480,7 @@ def owner_audit(
             judged["is_self"] = (
                 owner_principal_or_none(raw.get("principal_id"))
                 == owner_principal_or_none(
-                    getattr(context, "principal", None))
+                    _safe_attr(context, "principal"))
                 and owner_principal_or_none(raw.get("principal_id")) is not None
             )
             events.append(judged)
@@ -501,7 +511,7 @@ def _refuse_owner_target(context: AccountContext, target: str, action: str) -> N
     """针对 Owner 本人的改动：403 + 审计，不走到内核。"""
     _audit_owner(
         action,
-        getattr(context, "principal", None),
+        _safe_attr(context, "principal"),
         target,
         "denied",
         {"error_code": CODE_OWNER_PROTECTED.lower()},

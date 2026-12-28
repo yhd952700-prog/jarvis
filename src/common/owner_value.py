@@ -11,6 +11,7 @@ so stock ``None`` became whitelist member ``"None"``.
 """
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Any, FrozenSet, List, Optional, Tuple
 
@@ -26,6 +27,39 @@ HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
 _TELEGRAM_SENDER_RE = re.compile(r"[A-Za-z0-9_@.\-]{1,64}")
 _WHATSAPP_DIGITS_RE = re.compile(r"\+?(\d{7,15})")
+
+
+#: Scan bound for read-face collections: invalid entries past this
+#: are never walked (owner-check-f unbounded invalid iteration).
+MAX_OWNER_SCAN = 10000
+
+
+def _exact_items(value, cap):
+    """Exact-copy items of a list/tuple/set/frozenset, hooks never run.
+
+    Evil subclass __len__/__iter__ lied about size and yielded 5000
+    approvers / secret warnings (owner-check-f).  Returns None for
+    non-collections; at most ``cap`` items."""
+    if isinstance(value, list):
+        return list.__getitem__(value, slice(cap))
+    if isinstance(value, tuple):
+        return list(tuple.__getitem__(value, slice(cap)))
+    if isinstance(value, (set, frozenset)):
+        base = set if isinstance(value, set) else frozenset
+        return list(itertools.islice(base.__iter__(value), cap))
+    return None
+
+
+def _exact_len(value):
+    if isinstance(value, list):
+        return list.__len__(value)
+    if isinstance(value, tuple):
+        return tuple.__len__(value)
+    if isinstance(value, set):
+        return set.__len__(value)
+    if isinstance(value, frozenset):
+        return frozenset.__len__(value)
+    return None
 
 
 def owner_principal_or_none(value: Any) -> Optional[str]:
@@ -76,14 +110,16 @@ def approvers_or_none(value: Any) -> Optional[FrozenSet[str]]:
     """
     if value is None:
         return frozenset()
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    size = _exact_len(value)
+    if size is None:
         return None
-    if len(value) > MAX_PRINCIPALS:
+    if size > MAX_PRINCIPALS:
         # Uncapped approvers (5000 probed) vs every other principal
-        # collection capped at MAX_PRINCIPALS (owner-check-d).
+        # collection capped at MAX_PRINCIPALS (owner-check-d);
+        # exact len/items, evil subclass hooks never run (f).
         return None
     out = set()
-    for item in value:
+    for item in _exact_items(value, MAX_PRINCIPALS):
         canonical = owner_principal_or_none(item)
         if canonical is None:
             return None
@@ -100,7 +136,7 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
     binding, whitelist adds and inbound senders compare equal.
     Other channels have no wired owner identity -> None.
     """
-    key = channel.strip().lower() if isinstance(channel, str) else ""
+    key = str.__str__(channel).strip().lower() if isinstance(channel, str) else ""
     if key == "telegram":
         if isinstance(value, bool):
             return None
@@ -108,18 +144,22 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             # Bounded chat id: 0 is no sender, and an unbounded int
             # crashed str() past the int-max-str-digits limit
             # (owner-check-d).  Real ids fit well inside 10**19.
-            if value == 0 or abs(value) >= 10 ** 19:
+            try:
+                exact = int(int.__str__(value))
+            except ValueError:
                 return None
-            return str(value)
+            if exact == 0 or abs(exact) >= 10 ** 19:
+                return None
+            return str(exact)
         if isinstance(value, str):
-            text = value.strip()
+            text = str.__str__(value).strip()
             if _TELEGRAM_SENDER_RE.fullmatch(text):
                 return text
         return None
     if key == "whatsapp":
         if not isinstance(value, str):
             return None
-        text = value.strip().lower()
+        text = str.__str__(value).strip().lower()
         if text.startswith("whatsapp:"):
             text = text[len("whatsapp:"):].strip()
         digits = re.sub(r"[\s\-()]", "", text)
@@ -148,7 +188,7 @@ def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
         return ""
     if type(max_len) is not int or not 0 < max_len <= 100000:
         max_len = 200
-    text = " ".join(value.split())
+    text = " ".join(str.__str__(value).split())
     return text[:max_len]
 
 
@@ -189,11 +229,12 @@ def owner_subtree(value: Any) -> Tuple[str, ...]:
     (owner-check-c).  Invalid entries drop, duplicates collapse,
     order is preserved, capped at MAX_PRINCIPALS.
     """
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    items = _exact_items(value, MAX_OWNER_SCAN)
+    if items is None:
         return ()
     out: List[str] = []
     seen = set()
-    for item in value:
+    for item in items:
         canonical = principal_or_none(item)
         if canonical is None or canonical in seen:
             continue
@@ -214,7 +255,7 @@ def owner_warnings(value: Any) -> List[str]:
     if not isinstance(value, (list, tuple)):
         return []
     out: List[str] = []
-    for item in value:
+    for item in _exact_items(value, MAX_OWNER_SCAN):
         judged = judge_single_line(item, MAX_OWNER_WARNING_CHARS)
         if judged:
             out.append(judged)
