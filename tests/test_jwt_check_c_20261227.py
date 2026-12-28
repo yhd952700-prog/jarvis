@@ -52,6 +52,13 @@ def test_metadata_sensitive_canonical_and_dag():
         "note": "hi\u034fthere", "kind": "human"})
     assert cleaned == {"author": "alice", "a": "1",
                        "café": "3", "kind": "human"}
+    # Gateway login metadata must mint: auth_method is a
+    # descriptive compound, not a credential (ci31 root).
+    assert metadata_or_raise(
+        {"kind": "human", "auth_method": "password",
+         "account_epoch": 1})["auth_method"] == "password"
+    assert metadata_clean({"auth_token": "x",
+                           "session_id": "y"}) == {}
     dag = {"x": "y" * 100}
     for _ in range(6):
         dag = {"a": dag, "b": dag, "c": dag, "d": dag}

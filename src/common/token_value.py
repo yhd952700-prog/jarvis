@@ -325,6 +325,15 @@ def _sensitive_metadata_key(key: str) -> bool:
                 camel.append(seg[start:i].lower())
                 start = i
         camel.append(seg[start:].lower())
+    # Descriptive compound names carry no credential value:
+    # the gateway mints metadata {"auth_method": "password"}
+    # on every login, and the bare-segment rule killed all
+    # token issuance (ci31).  Only an exact descriptive
+    # suffix is exempt; auth_token/session_id stay sensitive.
+    if camel in (["auth", "method"], ["auth", "type"],
+                 ["auth", "source"], ["auth", "status"],
+                 ["auth", "provider"], ["session", "status"]):
+        return False
     return any(seg in _SENSITIVE_METADATA_SEGMENTS for seg in camel)
 
 
