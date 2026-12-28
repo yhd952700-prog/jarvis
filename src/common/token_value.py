@@ -157,6 +157,11 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
     if not body or len(token) - len(body) > 2 \
             or any(ch not in _BEARER_TOKEN_CHARS for ch in body):
         return None
+    # Punctuation-only ("..", "-._~") is charset-valid but no
+    # credential; it shadowed a valid token in the next header
+    # exactly like "!!!" did (bearer-check-d).
+    if not any(ch.isalnum() for ch in body):
+        return None
     return token
 
 
@@ -240,10 +245,19 @@ def _placeholder_secret(token: str) -> bool:
     # A weak word repeated / padded to length is still the weak
     # word; a random secret merely containing one once is not
     # refused unless the word dominates the value.
-    return any(lowered.count(word) >= 2
-               or (word in lowered
-                   and len(word) * 2 >= len(lowered))
-               for word in _WEAK_SECRET_WORDS)
+    if any(lowered.count(word) >= 2
+           or (word in lowered
+               and len(word) * 2 >= len(lowered))
+           for word in _WEAK_SECRET_WORDS):
+        return True
+    # Weak word + digit/punct tail met the floor ("letmein" +
+    # 9 digits, "admin" + 11 digits) and leetspeak hid it
+    # ("p@ssw0rd..." ): strip the tail, un-leet, compare the
+    # core (bearer-check-d).
+    core = lowered.rstrip("0123456789!@#$%^&*._-").translate(
+        str.maketrans({"@": "a", "0": "o", "1": "i", "3": "e",
+                       "$": "s", "5": "s", "7": "t"}))
+    return core in _WEAK_SECRET_WORDS
 
 
 def claim_list_or_raise(value: Any, name: str) -> List[str]:

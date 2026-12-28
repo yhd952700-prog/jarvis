@@ -422,14 +422,19 @@ def _stream_context(request: Request) -> AccountContext:
     两条路都过 policy.require_bearer_payload 唯一校验 +
     require_account_principal，无令牌/假令牌一律 401。
     """
+    from src.common.token_value import bearer_token_or_none
     from src.gateway.policy import require_bearer_payload
 
     query_token = str(request.query_params.get("token") or "").strip()
+    authorization = request.headers.get("authorization")
+    # Garbage Authorization must not shadow the ?token= fallback
+    # (bearer-check-d, same fall-through as policy extract).
+    if bearer_token_or_none(authorization) is None and query_token:
+        authorization = "Bearer %s" % query_token
     payload = require_bearer_payload(
         request.headers.get("x-jarvis-token"),
         request.headers.get("x-liuhao-token"),
-        request.headers.get("authorization")
-        or ("Bearer %s" % query_token if query_token else None),
+        authorization,
     )
     return require_account_principal(payload=payload)
 

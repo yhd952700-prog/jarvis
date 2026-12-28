@@ -2749,12 +2749,18 @@ def _ws_viewer(websocket: WebSocket):
     from .policy import _human_claims, require_bearer_payload
 
     query_token = str(websocket.query_params.get("token") or "").strip()
+    authorization = websocket.headers.get("authorization")
+    # Garbage Authorization must not shadow the ?token= fallback
+    # (bearer-check-d, same fall-through as policy extract).
+    from ..common.token_value import bearer_token_or_none
+
+    if bearer_token_or_none(authorization) is None and query_token:
+        authorization = f"Bearer {query_token}"
     try:
         payload = require_bearer_payload(
             websocket.headers.get("x-jarvis-token"),
             websocket.headers.get("x-liuhao-token"),
-            websocket.headers.get("authorization")
-            or (f"Bearer {query_token}" if query_token else None),
+            authorization,
         )
         _human_claims(payload)
         return require_account_principal(payload)
