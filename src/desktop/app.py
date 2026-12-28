@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import logging
 import os
@@ -273,7 +272,15 @@ def single_instance_name(data_dir: Any) -> str:
     用数据目录而不是程序目录做键：测试/多实例并存时各自独立数据目录，互不
     抢占；同一份用户数据则严格单实例，避免两个壳同时启动/停止同一个网关。
     """
-    digest = hashlib.sha1(str(data_dir).lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
+    # mutex-check-c: separator/dot/trailing-slash spellings of
+    # one data directory minted different named mutexes (two
+    # shells, one data dir); garbage digested its repr.  The
+    # mutex authority canonicalises, garbage refuses.
+    from src.common.mutex_value import mutex_instance_digest
+
+    digest = mutex_instance_digest(data_dir)
+    if digest is None:
+        raise ValueError("invalid data directory")
     return f"Local\\JarvisDesktopShell_{digest}"
 
 

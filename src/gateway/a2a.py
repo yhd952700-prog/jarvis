@@ -66,9 +66,10 @@ from src.common import semaphore_value as _sv
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
     subject_or_none, token_text_or_none)
+from src.common.mutex_value import mutex_path_key_or_none
 from src.common.queue_value import (
     clean_queue_audience, judged_queue_id, judged_queue_maxsize,
-    judged_queue_path, judged_queue_space_ids, judged_queue_text,
+    judged_queue_space_ids, judged_queue_text,
     judged_queue_timeout)
 from src.common.dispatch_value import (
     clean_dispatch_item, clean_overflow, judged_cap,
@@ -1303,15 +1304,44 @@ class FileWriteQueue:
         self.timeout_seconds = judged_queue_timeout(
             timeout_seconds, FILE_WRITE_TIMEOUT_SECONDS)
         self._guard = threading.Lock()
-        self._locks: Dict[str, threading.Lock] = {}
+        # mutex-check-c: entries are [lock, refs].  Evicting an
+        # unlocked entry while a new writer had fetched the lock
+        # but not yet waited on it split one file into two locks
+        # and both wrote at once; a reference is taken under the
+        # guard before the lock is ever waited on, and the entry
+        # dies only when the last reference leaves.
+        self._locks: Dict[str, list] = {}
         self._waiting: Dict[str, int] = {}
 
     def _lock_for(self, path: str) -> threading.Lock:
+        judged = mutex_path_key_or_none(path)
+        if judged is None:
+            raise ValueError("invalid file lock path")
         with self._guard:
-            return self._locks.setdefault(path, threading.Lock())
+            entry = self._locks.get(judged)
+            if not (type(entry) is list and len(entry) == 2
+                    and type(entry[0]) is type(threading.Lock())
+                    and type(entry[1]) is int and entry[1] >= 0):
+                entry = [threading.Lock(), 0]
+                self._locks[judged] = entry
+            entry[1] += 1
+            return entry[0]
+
+    def _release_ref(self, path: str, lock: threading.Lock) -> None:
+        judged = mutex_path_key_or_none(path)
+        if judged is None:
+            return
+        with self._guard:
+            entry = self._locks.get(judged)
+            if type(entry) is list and len(entry) == 2 \
+                    and entry[0] is lock and type(entry[1]) is int:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    self._locks.pop(judged, None)
+                    self._waiting.pop(judged, None)
 
     def waiting_count(self, path: str) -> int:
-        judged = judged_queue_path(path)
+        judged = mutex_path_key_or_none(path)
         if not judged:
             return 0
         with self._guard:
@@ -1320,54 +1350,49 @@ class FileWriteQueue:
     def write_queued(self, path: str, writer: Callable[[], Any], *,
                      owner: str = "") -> Dict[str, Any]:
         """排队写一次。返回 {ok, waited_seconds, message}；超时返回 ok=False。"""
-        judged_path = judged_queue_path(path)
+        # mutex-check-c: spelling variants of one file are one
+        # lock (mutex authority canonicalises), overlong paths
+        # refuse instead of truncating into another file's lock.
+        judged_path = mutex_path_key_or_none(path)
         if not judged_path or not callable(writer):
             return {"ok": False, "waited_seconds": 0.0,
                     "message": "文件路径或写入动作不合法，没有写入。"}
         lock = self._lock_for(judged_path)
-        with self._guard:
-            self._waiting[judged_path] = self._waiting.get(judged_path, 0) + 1
-        started = time.monotonic()
         try:
-            acquired = lock.acquire(timeout=self.timeout_seconds)
-        finally:
             with self._guard:
-                remaining = self._waiting.get(judged_path, 0) - 1
-                if remaining > 0:
-                    self._waiting[judged_path] = remaining
-                else:
-                    self._waiting.pop(judged_path, None)
-        if not acquired:
-            self._evict_idle(judged_path, lock)
-            return {
-                "ok": False,
-                "waited_seconds": round(time.monotonic() - started, 1),
-                "message": (
-                    f"有人正在改这个文件，等了 {int(self.timeout_seconds)} 秒还没轮到你，"
-                    "先别改，稍后再试——你的改动没有被覆盖，也没有丢。"
-                ),
-            }
-        try:
-            result = writer()
-            return {
-                "ok": True,
-                "waited_seconds": round(time.monotonic() - started, 1),
-                "result": result,
-                "message": "写好了，排在你后面的已经可以接着写了。",
-            }
+                self._waiting[judged_path] = \
+                    self._waiting.get(judged_path, 0) + 1
+            started = time.monotonic()
+            try:
+                acquired = lock.acquire(timeout=self.timeout_seconds)
+            finally:
+                with self._guard:
+                    remaining = self._waiting.get(judged_path, 0) - 1
+                    if remaining > 0:
+                        self._waiting[judged_path] = remaining
+                    else:
+                        self._waiting.pop(judged_path, None)
+            if not acquired:
+                return {
+                    "ok": False,
+                    "waited_seconds": round(time.monotonic() - started, 1),
+                    "message": (
+                        f"有人正在改这个文件，等了 {int(self.timeout_seconds)} 秒还没轮到你，"
+                        "先别改，稍后再试——你的改动没有被覆盖，也没有丢。"
+                    ),
+                }
+            try:
+                result = writer()
+                return {
+                    "ok": True,
+                    "waited_seconds": round(time.monotonic() - started, 1),
+                    "result": result,
+                    "message": "写好了，排在你后面的已经可以接着写了。",
+                }
+            finally:
+                lock.release()
         finally:
-            lock.release()
-            self._evict_idle(judged_path, lock)
-
-    def _evict_idle(self, path: str, lock: threading.Lock) -> None:
-        # Keyed locks must not accumulate per distinct path forever.
-        # Evict only when nobody waits and this is still the current
-        # lock; a waiter holds its own reference and keeps exclusion.
-        with self._guard:
-            if self._waiting.get(path, 0) == 0 and self._locks.get(path) is lock \
-                    and not lock.locked():
-                self._locks.pop(path, None)
-                self._waiting.pop(path, None)
+            self._release_ref(judged_path, lock)
 
 
 FILE_WRITE_QUEUE = FileWriteQueue()

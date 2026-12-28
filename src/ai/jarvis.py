@@ -149,7 +149,10 @@ _log = logging.getLogger(__name__)
 #: 同步 SQLite 写入，实测占一次冷会话构造的绝大部分时间。工具表一旦构造完成
 #: 只读执行（``ToolRegistry.execute`` 不改状态），因此同一主体共享一份是安全的。
 _TOOL_CACHE_LOCK = threading.Lock()
-_TOOL_BUILD_LOCKS: Dict[str, threading.Lock] = {}
+# mutex-check-c: entries are [lock, refs]; removing while a
+# waiter held the lock let a third thread mint a second build
+# lock after a failed first build (concurrent duplicate build).
+_TOOL_BUILD_LOCKS: Dict[str, list] = {}
 #: 容量上限：按画像主体缓存，条数必须与账号数同阶而不能随请求数增长。
 #: 超限按 LRU 淘汰（被淘汰的条目只影响下一次冷构造，不影响已持有它的会话）。
 _TOOL_CACHE_MAX_DEFAULT = 64
@@ -220,7 +223,14 @@ def _shared_tools(profile_principal: str) -> "tuple[List[Any], str, ToolRegistry
         if entry is not None:
             _TOOL_CACHE.move_to_end(profile_principal)
             return entry
-        build_lock = _TOOL_BUILD_LOCKS.setdefault(profile_principal, threading.Lock())
+        lock_entry = _TOOL_BUILD_LOCKS.get(profile_principal)
+        if not (type(lock_entry) is list and len(lock_entry) == 2
+                and type(lock_entry[0]) is type(threading.Lock())
+                and type(lock_entry[1]) is int and lock_entry[1] >= 0):
+            lock_entry = [threading.Lock(), 0]
+            _TOOL_BUILD_LOCKS[profile_principal] = lock_entry
+        lock_entry[1] += 1
+        build_lock = lock_entry[0]
     with build_lock:
         try:
             with _TOOL_CACHE_LOCK:
@@ -244,11 +254,14 @@ def _shared_tools(profile_principal: str) -> "tuple[List[Any], str, ToolRegistry
                     _TOOL_CACHE[profile_principal] = entry
             return entry
         finally:
-            # 只在仍是当前这把锁时移除：等待者已持有引用，醒来后会命中缓存，
-            # 因此不会出现同一主体并发构建两份。
             with _TOOL_CACHE_LOCK:
-                if _TOOL_BUILD_LOCKS.get(profile_principal) is build_lock:
-                    _TOOL_BUILD_LOCKS.pop(profile_principal, None)
+                lock_entry = _TOOL_BUILD_LOCKS.get(profile_principal)
+                if type(lock_entry) is list and len(lock_entry) == 2 \
+                        and lock_entry[0] is build_lock \
+                        and type(lock_entry[1]) is int:
+                    lock_entry[1] -= 1
+                    if lock_entry[1] <= 0:
+                        _TOOL_BUILD_LOCKS.pop(profile_principal, None)
 
 
 def invalidate_tool_cache() -> None:

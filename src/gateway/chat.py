@@ -343,7 +343,11 @@ _session_last_used: Dict[str, float] = {}
 _sessions_lock = threading.Lock()
 # 冷会话构造锁按会话粒度：``JarvisAssistant(...)``（历史加载 + 工具生命周期）
 # 在全局锁**外**执行，不同会话可并发冷启动；同一会话仍严格只构造一次。
-_session_build_locks: Dict[str, threading.Lock] = {}
+# mutex-check-c: entries are [lock, refs] -- removing the entry
+# while a waiter held the lock let a third thread mint a second
+# build lock and construct the same session concurrently after
+# a failed first build.  The entry dies with the last reference.
+_session_build_locks: Dict[str, list] = {}
 
 
 def _max_sessions() -> int:
@@ -643,7 +647,14 @@ def get_assistant(
             _session_last_used[key] = time.monotonic()
             build_lock = None
         else:
-            build_lock = _session_build_locks.setdefault(key, threading.Lock())
+            entry = _session_build_locks.get(key)
+            if not (type(entry) is list and len(entry) == 2
+                    and type(entry[0]) is type(threading.Lock())
+                    and type(entry[1]) is int and entry[1] >= 0):
+                entry = [threading.Lock(), 0]
+                _session_build_locks[key] = entry
+            entry[1] += 1
+            build_lock = entry[0]
     if assistant is not None:
         assistant.set_provider(provider)
         assistant.agent_id = _workbench_bot_id(session_id) or "jarvis"
@@ -696,11 +707,14 @@ def get_assistant(
             else:
                 _session_last_used[key] = time.monotonic()
     finally:
-        # 只在仍是当前这把锁时移除：正在等待的线程已持有引用，醒来后会命中
-        # 缓存，因此不会出现同一会话并发构造两份。
         with _sessions_lock:
-            if _session_build_locks.get(key) is build_lock:
-                _session_build_locks.pop(key, None)
+            entry = _session_build_locks.get(key)
+            if type(entry) is list and len(entry) == 2 \
+                    and entry[0] is build_lock \
+                    and type(entry[1]) is int:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    _session_build_locks.pop(key, None)
 
     if not built_here:
         # 等待期间别人已构造完成（或极端重试竞争下自己这份被丢弃）：复用现有

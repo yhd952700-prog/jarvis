@@ -8,8 +8,12 @@ delegating text/root shapes to lock_value.
 from __future__ import annotations
 
 import hashlib
+import os
+import posixpath
 import re
 import threading
+import unicodedata
+from pathlib import Path
 from typing import Any, Optional
 
 from .lock_value import lock_root_or_none
@@ -17,22 +21,48 @@ from .lock_value import lock_root_or_none
 __all__ = [
     "mutex_key_or_none", "mutex_stem_or_none", "mutex_name_stem",
     "mutex_root_or_none", "is_real_lock", "clean_key_part",
+    "mutex_path_key_or_none", "mutex_instance_digest",
 ]
 
 _STEM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
 _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 
 
-def mutex_key_or_none(value: Any) -> Optional[str]:
-    """Keyed-lock identity: non-empty single-line text, stripped spelling.
+def _secret_shaped(text: str) -> bool:
+    """Exact or separator-split secret (grant authority judges splits)."""
+    from .grant_value import _split_secret
+    from .redaction import contains_secret
 
-    Overlong keys are rejected, never truncated: truncation made two
-    distinct long ids sharing a 256-char prefix collide on one lock.
+    return contains_secret(text) or _split_secret(text)
+
+
+def _shadow_shaped(text: str) -> bool:
+    from .approval_value import _invisible
+    from .grant_value import _encoded_shadow, _leading_mark, _shadow_glyph
+
+    return (_invisible(text) or _shadow_glyph(text)
+            or _leading_mark(text) or _encoded_shadow(text))
+
+
+def mutex_key_or_none(value: Any) -> Optional[str]:
+    """Keyed-lock identity, judged by the grant identity authority.
+
+    mutex-check-c: fullwidth/human: spellings split one bot/run/
+    principal into two locks (exclusion silently off), while
+    namespace/ADS/percent-encoded/shadow/secret spellings rode as
+    second identities beside the bare name.  The grant authority
+    already folds/refuses every one of those shapes; edge
+    punctuation and double dots are label shadows on top.
+    Overlong keys are rejected, never truncated: truncation made
+    two distinct long ids sharing a prefix collide on one lock.
     """
-    if type(value) is not str or "\x00" in value or len(value) > 4096:
+    from .grant_value import grant_id_or_none
+
+    judged = grant_id_or_none(value)
+    if judged is None or ".." in judged:
         return None
-    judged = " ".join(value.split())
-    if not judged or len(judged) > 256:
+    if not (judged[0].isalnum() or judged[0] == "_") \
+            or not (judged[-1].isalnum() or judged[-1] == "_"):
         return None
     return judged
 
@@ -44,12 +74,24 @@ def mutex_stem_or_none(value: Any) -> Optional[str]:
         return None
     if value.split(".")[0].upper() in _WINDOWS_RESERVED:
         return None
+    # A secret-shaped stem rides verbatim into the lock filename.
+    if _secret_shaped(value):
+        return None
     return value
 
 
 def mutex_name_stem(name: Any) -> Optional[str]:
-    """Lease name -> filename stem; digest always survives truncation."""
+    """Lease name -> filename stem; digest always survives truncation.
+
+    mutex-check-c: a secret-shaped lease name rode verbatim into
+    the lock filename, and a fullwidth spelling minted a second
+    lock file for the same lease.  Secret/shadow names refuse;
+    the name folds NFKC before digesting, one identity one stem.
+    """
     if type(name) is not str or len(name) > 4096 or not name.strip():
+        return None
+    name = unicodedata.normalize("NFKC", name)
+    if _secret_shaped(name) or _shadow_shaped(name):
         return None
     try:
         digest = hashlib.sha1(
@@ -62,6 +104,7 @@ def mutex_name_stem(name: Any) -> Optional[str]:
     if stem.split("-")[0].upper() in _WINDOWS_RESERVED:
         stem = f"_{stem}"
     return stem
+
 
 
 _WINDOWS_RESERVED = frozenset(
@@ -79,7 +122,60 @@ def is_real_lock(value: Any) -> bool:
 
 
 def clean_key_part(value: Any) -> Optional[str]:
-    """Composite-key part: text only, separator NUL never rides in."""
-    if type(value) is not str or len(value) > 1024:
+    """Composite-key part: judged text, separator never rides in.
+
+    mutex-check-c: NUL was stripped, merging ``a\\x00b`` with
+    ``ab`` and letting a session id forge the owner segment;
+    shadow/encoded/secret spellings split one session into two
+    histories or rode the stored key.  Fullwidth folds to the
+    one spelling; garbage refuses (callers fail closed).
+    """
+    if type(value) is not str or len(value) > 1024 or "\x00" in value:
         return None
-    return value.replace("\x00", "")
+    judged = " ".join(unicodedata.normalize("NFKC", value).split())
+    if not judged or _secret_shaped(judged) or _shadow_shaped(judged):
+        return None
+    return judged
+
+
+def mutex_path_key_or_none(value: Any) -> Optional[str]:
+    """File-lock identity: one canonical path spelling per file.
+
+    mutex-check-c: ``/tmp/x/a.txt`` and ``/tmp/x/./a.txt`` (and
+    relative vs absolute spellings) took different write locks,
+    so two writers overwrote each other; overlong paths were
+    truncated into collisions.  Canonical absolute normpath,
+    normcase for the host filesystem, bounded, never truncated.
+    """
+    if type(value) is not str or not value.strip() \
+            or len(value) > 4096 or "\x00" in value:
+        return None
+    try:
+        canonical = os.path.abspath(os.path.expanduser(value.strip()))
+    except (OSError, ValueError):
+        return None
+    return os.path.normcase(canonical)
+
+
+def mutex_instance_digest(value: Any) -> Optional[str]:
+    """Single-instance mutex digest for a data directory.
+
+    mutex-check-c: ``C:\\Users\\Alice\\Data``, the forward-slash
+    and trailing-slash spellings each minted a different named
+    mutex, so two desktop shells drove one data directory; a
+    garbage directory digested its repr (address included).
+    Separator/dot/case spellings are one directory, one digest;
+    garbage refuses instead of minting a mutex.
+    """
+    if isinstance(value, Path) and type(value).__module__ == "pathlib":
+        text = str(value)
+    elif type(value) is str:
+        text = value
+    else:
+        return None
+    text = text.strip().replace("\\", "/")
+    if not text or len(text) > 4096 or "\x00" in text:
+        return None
+    canonical = posixpath.normpath(text).casefold()
+    return hashlib.sha1(
+        canonical.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]

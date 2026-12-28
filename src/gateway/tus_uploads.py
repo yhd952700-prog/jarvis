@@ -46,6 +46,7 @@ membership（中途被移出 Space 即 404），会话再绑 principal 本人。
 from __future__ import annotations
 
 import binascii
+import contextlib
 import json
 import logging
 import os
@@ -93,7 +94,10 @@ _TUS_TTL_SECONDS = 24 * 3600
 
 #: per-upload 进程内锁：并发 PATCH/DELETE/完成串行，offset 判定与
 #: 追加之间无竞态窗口。
-_locks: Dict[str, threading.Lock] = {}
+# mutex-check-c: entries are [lock, refs]; evicting/discarding an
+# unlocked entry while a request had fetched the lock but not yet
+# acquired it split one upload into two locks (concurrent PATCH).
+_locks: Dict[str, list] = {}
 _locks_guard = threading.Lock()
 
 
@@ -103,21 +107,51 @@ _LOCKS_CAP = 512
 def _lock_for(upload_id: str) -> threading.Lock:
     # lock-check-c: container ids crashed unhashable, and the table
     # grew unbounded per upload id. Judge the id shape and evict
-    # idle (unlocked) entries past the cap; a held lock is never
-    # evicted, so mutual exclusion for in-flight uploads holds.
-    if judged_upload_id(upload_id) is None:
+    # idle (unreferenced) entries past the cap; a referenced lock
+    # is never evicted, so exclusion for in-flight uploads holds.
+    judged = judged_upload_id(upload_id)
+    if judged is None:
         raise ValueError("invalid upload id")
     with _locks_guard:
-        lock = _locks.get(upload_id)
-        if lock is None:
+        entry = _locks.get(judged)
+        if not (type(entry) is list and len(entry) == 2
+                and type(entry[0]) is type(threading.Lock())
+                and type(entry[1]) is int and entry[1] >= 0):
             if len(_locks) >= _LOCKS_CAP:
                 for key in list(_locks):
                     if len(_locks) < _LOCKS_CAP:
                         break
-                    if not _locks[key].locked():
+                    old = _locks[key]
+                    if not (type(old) is list and len(old) == 2
+                            and type(old[1]) is int and old[1] > 0):
                         del _locks[key]
-            lock = _locks[upload_id] = threading.Lock()
-        return lock
+            entry = [threading.Lock(), 0]
+            _locks[judged] = entry
+        entry[1] += 1
+        return entry[0]
+
+
+def _release_lock(upload_id: str, lock: threading.Lock) -> None:
+    judged = judged_upload_id(upload_id)
+    if judged is None:
+        return
+    with _locks_guard:
+        entry = _locks.get(judged)
+        if type(entry) is list and len(entry) == 2 \
+                and entry[0] is lock and type(entry[1]) is int:
+            entry[1] -= 1
+            if entry[1] <= 0:
+                _locks.pop(judged, None)
+
+
+@contextlib.contextmanager
+def _upload_lock(upload_id: str):
+    lock = _lock_for(upload_id)
+    try:
+        with lock:
+            yield lock
+    finally:
+        _release_lock(upload_id, lock)
 
 
 def _tus_dir() -> str:
@@ -238,7 +272,10 @@ def _discard(upload_id: str) -> None:
         except OSError:
             pass
     with _locks_guard:
-        _locks.pop(upload_id, None)
+        entry = _locks.get(upload_id)
+        if not (type(entry) is list and len(entry) == 2
+                and type(entry[1]) is int and entry[1] > 0):
+            _locks.pop(upload_id, None)
 
 
 def _offset_of(upload_id: str) -> Optional[int]:
@@ -344,13 +381,13 @@ def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
         record = _load_record(upload_id)
         if record is None:
             # 损坏记录连同分片一并回收，不留孤儿占盘。
-            with _lock_for(upload_id):
+            with _upload_lock(upload_id):
                 _discard(upload_id)
             if not os.path.exists(_record_path(upload_id)):
                 removed += 1
             continue
         if epoch_expired(record.get("expires_at") or 0, now=now):
-            with _lock_for(upload_id):
+            with _upload_lock(upload_id):
                 _discard(upload_id)
             if not os.path.exists(_record_path(upload_id)):
                 removed += 1
@@ -366,7 +403,7 @@ def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
             continue
         if age <= _TUS_TTL_SECONDS:
             continue
-        with _lock_for(upload_id):
+        with _upload_lock(upload_id):
             # A record may have landed while we waited for the lock.
             if _load_record(upload_id) is not None:
                 continue
@@ -507,7 +544,7 @@ def tus_create(
         pass
     _save_record(record)
     if length == 0:
-        with _lock_for(upload_id):
+        with _upload_lock(upload_id):
             _finalize(context, record, abs_path)
     return Response(status_code=201, headers=_tus_headers({
         "Location": f"/v1/files/tus/{upload_id}",
@@ -525,7 +562,7 @@ def tus_head(
     _check_version(request)
     if judged_upload_id(upload_id) is None:
         raise files_mod._neutral_not_found()
-    with _lock_for(upload_id):
+    with _upload_lock(upload_id):
         record, _ = _owned_record(context, upload_id)
         _check_not_expired(record)
         offset = judged_part_offset(_offset_of(upload_id), record["length"])
@@ -592,7 +629,7 @@ async def tus_patch(
     # concurrent PATCH on the same session), then re-check under the
     # lock before writing: a racing PATCH that landed meanwhile makes
     # this one a 409 with nothing written, as before.
-    with _lock_for(upload_id):
+    with _upload_lock(upload_id):
         record, _ = _owned_record(context, upload_id)
         _check_not_expired(record)
         current = judged_part_offset(_offset_of(upload_id), record["length"])
@@ -611,7 +648,7 @@ async def tus_patch(
             status_code=413,
             detail="chunk exceeds Upload-Length",
             headers=_tus_headers({"Upload-Offset": str(current)}))
-    with _lock_for(upload_id):
+    with _upload_lock(upload_id):
         record, abs_path = _owned_record(context, upload_id)
         _check_not_expired(record)
         current = judged_part_offset(_offset_of(upload_id), record["length"])
@@ -650,7 +687,7 @@ def tus_delete(
     _check_version(request)
     if judged_upload_id(upload_id) is None:
         raise files_mod._neutral_not_found()
-    with _lock_for(upload_id):
+    with _upload_lock(upload_id):
         record, _ = _owned_record(context, upload_id)
         _discard(record["id"])
     return Response(status_code=204, headers=_tus_headers())
