@@ -80,9 +80,20 @@ def device_now(value: Any) -> float:
     return now_or_default(value)
 
 
+_HEX_DIGEST_RE = re.compile(r"[0-9a-fA-F]{64}")
+
+
 def secret_hash_or_raise(value: Any) -> str:
     """Stored secret hash: bounded whitespace-free text only
-    (hash_value mints sha256 hex), never a container."""
+    (hash_value mints sha256 hex), never a container.
+
+    A canonical hex digest is judged by shape, not by the
+    generic secret scan (ci36): a sha256 hexdigest starting
+    ``00`` matches a vendor-token pattern, so ~1/256 of
+    genuine pairing hashes were refused at claim time.
+    """
+    if type(value) is str and _HEX_DIGEST_RE.fullmatch(value):
+        return value
     if type(value) is not str or not _HASH_RE.fullmatch(value) \
             or any(ch in _BIDI or ord(ch) < 32 or ord(ch) == 127
                    for ch in value) or _shadow_glyph(value) \

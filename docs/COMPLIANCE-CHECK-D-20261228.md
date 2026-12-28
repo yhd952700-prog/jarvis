@@ -1,7 +1,7 @@
 # COMPLIANCE-CHECK-D 2026-12-28
 
 范围：合规残留影子/隐形/命名空间/一致性形状。compliance
-首批（GDPR/SOC2/ISO）、b（HIPAA/PCI）、c（registry exact/
+首批（GDPR/SOC2/ISO）、b（HIPAA/PCI）（HUMAN DECISION REQUIRED：未认证，非合规声明）、c（registry exact/
 secret/无界）、gdpr a–f 已判定面未重做；探针只临时目录
 先实证全中。判定仍归唯一权威
 `src/common/compliance_value.py`，影子折叠委托

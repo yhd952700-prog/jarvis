@@ -530,6 +530,11 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
 
 
 def api_key_hash_or_none(value: Any) -> Optional[str]:
+    # Canonical hex digest judged by shape, not secret scan
+    # (ci36): sha256 hex starting ``00`` trips a vendor-token
+    # pattern, refusing ~1/256 of freshly minted keys at save.
+    if type(value) is str and re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        return value
     # Canonical identity label: pure-punctuation / joiner-shadow
     # spellings are not a hash (auth-check-e).
     return _canonical_label(value, 256)

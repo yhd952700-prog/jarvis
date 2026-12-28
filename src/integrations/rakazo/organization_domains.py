@@ -26,6 +26,7 @@ from src.common.env_parse import env_flag
 from src.common.org_value import (
     org_domain_input,
     org_domain_list,
+    org_domain_raw_input,
     org_email_input,
     org_matches,
     org_space_input,
@@ -79,7 +80,7 @@ def normalize_allowed_domain(
     core's; ``space_id`` is the caller's Space (empty = explicitly
     unbound, global_legacy envelope bucket)."""
     _require_enabled()
-    judged = org_domain_input(raw)
+    judged = org_domain_raw_input(raw)
     if judged is None:
         return None
     space = org_space_input(space_id)
@@ -91,7 +92,9 @@ def normalize_allowed_domain(
         {"domain": judged, "space_id": space},
     )
     domain = result.get("domain") if isinstance(result, dict) else None
-    return org_domain_input(domain)
+    # Core verdict must already be canonical; a trailing-dot or
+    # upper-case echo is a compromised core, not a domain.
+    return domain if org_domain_input(domain) == domain else None
 
 
 def email_matches_allowed_domains(

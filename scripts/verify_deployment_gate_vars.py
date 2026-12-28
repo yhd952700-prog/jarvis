@@ -387,6 +387,27 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_VOICE_OPENAI_BASE_URL": (
+        "optional cloud-voice endpoint override "
+        "(src/voice/providers.py _cloud_config). Unset/junk reads "
+        "empty and cloud voice honestly reports unconfigured; "
+        "absence never enables a cloud call "
+        "(CI 52339419429 Guardrails Extended)."
+    ),
+    "JARVIS_VOICE_STT_MODEL": (
+        "optional cloud STT model override "
+        "(src/voice/providers.py _cloud_config). Unset/junk falls "
+        "back to the documented whisper-1 default, used only when "
+        "cloud voice is explicitly configured "
+        "(CI 52339419429 Guardrails Extended)."
+    ),
+    "JARVIS_VOICE_TTS_MODEL": (
+        "optional cloud TTS model override "
+        "(src/voice/providers.py _cloud_config). Unset/junk falls "
+        "back to the documented tts-1 default, used only when "
+        "cloud voice is explicitly configured "
+        "(CI 52339419429 Guardrails Extended)."
+    ),
     "JARVIS_AUTHORITY_MODE": (
         "authority mode override (src/security/authority_mode.py). "
         "Unset/invalid reads standard mode (fail-safe: existing "

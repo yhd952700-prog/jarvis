@@ -202,7 +202,6 @@ def _judged_file(raw: Any, limit: int) -> Optional[Path]:
     return path
 
 
-
 def _pem_only(data: bytes, kinds: frozenset) -> Optional[list]:
     """PEM blocks of allowed kinds and nothing else but whitespace."""
     blocks = _PEM_BLOCK_RE.findall(data)

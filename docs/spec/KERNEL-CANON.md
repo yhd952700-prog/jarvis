@@ -62,19 +62,21 @@
 | 4 | **capability** | `src/kernels/capability/` | 972 | 972 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
 | 6 | **execution** | `src/kernels/execution/` | 3584 | 6176 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
-| 7 | **resource** | `src/kernels/resource/` | 881 | 881 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
+| 7 | **resource** | `src/kernels/resource/` | 884 | 884 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
 | 8 | **event** | `src/kernels/event/` | 838 | 965 | §112 | 统一事件总线、correlation ID、死信重试 |
 | 9 | **network** | `src/kernels/network/` | 1221 | 1221 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 779 | 779 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 980 | 980 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 949 | 1221 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 6248 | 12058 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 13 | **audit** | `src/kernels/audit/` | 6248 | 12060 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
 | 14 | **plugin** | `src/kernels/plugin/` | 1720 | 1720 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：25,149 行（`__init__.py`）/ 全包 `.py` 39,130 行。**
+**14 个注册内核合计：25,152 行（`__init__.py`）/ 全包 `.py` 39,135 行。**
 连同非注册的 `retention/`：`src/kernels/` 全树 = 25,148 / 40,643 行。
 
+> **2026-12-28 复算（ci36-backend，CI 52339419429）**：`resource` 881→884 / 881→884、`audit` 全包 12,058→12,060；合计 25,152 / 39,135。代码变动，口径不变。
+>
 > **2026-12-28 复算（ci34-misc，CI 52300609114）**：`identity` 3,481→3,490 / 7,184→7,198、`resource` 809→881；合计 25,149 / 39,130。代码变动，口径不变。
 >
 > **2026-12-28 复算（ci31-misc，CI 52255416017）**：`execution` 3,583→3,584 / 6,175→6,176（HEAD 实测 3,585/6,177，lint 去一空行）、`network` 1,215→1,221、`plugin` 1,717→1,720；合计 25,068 / 39,044。代码变动，口径不变。

@@ -154,14 +154,15 @@ def signature_text_or_none(value: Any,
     then re-encode is identity)."""
     if type(value) is not str or not value or len(value) > cap:
         return None
-    import base64
-    import binascii
+    # Decode/encode via the base64 sole authority (ci36:
+    # direct b64decode outside it is an encoding-sweep red).
+    from src.common.base64_codec import b64_decode, b64_encode
 
     try:
-        raw = base64.b64decode(value, validate=True)
-    except (binascii.Error, ValueError):
+        raw = b64_decode(value)
+    except (ValueError, TypeError):
         return None
-    if not raw or base64.b64encode(raw).decode("ascii") != value:
+    if not raw or b64_encode(raw) != value:
         return None
     return value
 

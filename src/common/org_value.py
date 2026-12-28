@@ -188,6 +188,29 @@ def org_domain_input(value: Any) -> Optional[str]:
     return domain
 
 
+def org_domain_raw_input(value: Any) -> Optional[str]:
+    """Raw domain for the upstream normalize judgement (ci36).
+
+    ``org_domain_input`` canonicalises (trailing dot folded,
+    leading ``@`` refused), which silently overrode the Rakazo
+    core contract: normalize drops one leading ``@`` and
+    refuses a trailing dot.  This face only safety-screens
+    (shadow/homoglyph/secret, single line, bounded) and folds
+    fullwidth spelling to the one domain; the ``@``/trailing
+    dot/hostname judgement stays with the TS core.
+    """
+    if type(value) is not str or len(value) > 317:
+        return None
+    judged = judge_single_line(value, 253)
+    if not judged or any(ch.isspace() for ch in judged):
+        return None
+    folded = unicodedata.normalize("NFKC", judged)
+    if _shadow_text(folded) or mixed_homoglyph(folded) \
+            or _split_secret(folded):
+        return None
+    return folded
+
+
 def org_email_input(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 384:
         return None

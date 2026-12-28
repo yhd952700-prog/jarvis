@@ -380,8 +380,8 @@ def list_entries(*, space_id: str, since: Optional[str] = None,
             # silently dropped it from the period
             # (tax-check C).
             "date": ledger_date_or_none(entry["date"]),
-            "memo": memo if memo and not _secret_shaped(memo)
-                    else "",
+            "memo": (memo if memo and not _secret_shaped(memo)
+                     else ""),
             "lines": [{"account": line.get("account"),
                        "amount": line.get("amount")}
                       for line in entry["lines"]]}

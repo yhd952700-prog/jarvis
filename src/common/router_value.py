@@ -746,9 +746,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 # as text; undecodable holds local (fail-closed).
                 if len(node) > 4096:
                     return True
-                # nosemgrep: jarvis-swallow-exception-return-success
                 # True here means "sensitive, hold local"
                 # (fail-closed), not a success report.
+                # nosemgrep: jarvis-swallow-exception-return-success
                 try:
                     node = bytes(node).decode("utf-8")
                 except Exception:
@@ -807,9 +807,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         if (id(node), True) in seen:
             continue
         seen.add((id(node), True))
-        # nosemgrep: jarvis-swallow-exception-return-success
         # True here means "sensitive, hold local"
         # (fail-closed), not a success report.
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             items = list(dict.items(node))
         except Exception:

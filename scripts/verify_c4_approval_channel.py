@@ -595,7 +595,13 @@ def main() -> int:
         # 3. grant mechanics
         grant = sov.issue_grant(human.id, ["capability.retire"], reason="mechanics", target=_TARGET)
         check("grant is active on issue", grant.is_active() and not grant.is_expired())
-        check("grant retrievable by id", sov.get_grant(grant.grant_id) is grant)
+        # get_grant returns the re-judged sealed copy, not the
+        # issued object (grant-check seal); retrievable means
+        # equal grant, same id.
+        _fetched = sov.get_grant(grant.grant_id)
+        check("grant retrievable by id",
+              _fetched is not None and _fetched == grant
+              and _fetched.grant_id == grant.grant_id)
         check("grant appears in listing",
               grant.grant_id in [g.grant_id for g in sov.list_grants()])
         check("grant to_dict has actions+remaining",

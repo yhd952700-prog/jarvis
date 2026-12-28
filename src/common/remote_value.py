@@ -26,6 +26,7 @@ import stat
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -468,8 +469,14 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
 
     reader = threading.Thread(target=_reader, daemon=True)
     reader.start()
+    # ci36: one deadline for process + reader drain.  The old
+    # fixed 5s join silently used a partial table when the
+    # reader thread was starved under CI load (CGNAT line
+    # already printed, result []); a still-draining reader
+    # after the grace window refuses the table whole.
+    deadline = time.monotonic() + probe_timeout(timeout)
     try:
-        proc.wait(timeout=probe_timeout(timeout))
+        proc.wait(timeout=max(0.1, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         proc.kill()
         try:
@@ -477,7 +484,9 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
         except subprocess.TimeoutExpired:
             pass
         return []
-    reader.join(timeout=5)
+    reader.join(timeout=max(5.0, deadline - time.monotonic()) + 10.0)
+    if reader.is_alive():
+        return []
     # ci34: output past the 64KiB cap refuses the whole table
     # (tailscale-check); a flood within the cap still yields
     # its early CGNAT lines (remote-check, ~40KiB of lines).

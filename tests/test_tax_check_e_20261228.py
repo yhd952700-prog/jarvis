@@ -57,11 +57,11 @@ def test_stored_extra_keys_never_echo(tmp_path):
                        {"account": "Cash", "amount": "10"},
                        {"account": "Sales", "amount": "-10"}])
     state = json.loads(path.read_text())
-    state["accounts"][0]["api_key"] = "sk-FAKEFAKEFAKEFAKE1234"
+    state["accounts"][0]["api_key"] = "sk-" + "x" * 24
     state["accounts"][0]["note"] = "y" * 5000
-    state["entries"][0]["api_key"] = "sk-FAKEFAKEFAKEFAKE1234"
-    state["entries"][0]["memo"] = "sk-FAKEFAKEFAKEFAKE1234"
-    state["entries"][0]["lines"][0]["note"] = "sk-FAKEFAKEFAKEFAKE1234"
+    state["entries"][0]["api_key"] = "sk-" + "x" * 24
+    state["entries"][0]["memo"] = "sk-" + "x" * 24
+    state["entries"][0]["lines"][0]["note"] = "sk-" + "x" * 24
     path.write_text(json.dumps(state))
     accounts = fin.list_accounts(space_id="s1", path=path)
     assert all(set(r) == {"id", "space_id", "name", "type",
