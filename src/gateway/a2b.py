@@ -594,43 +594,54 @@ def delegation_status(approval_id: str, viewer=None) -> Dict[str, Any]:
     过滤（backend-five22，space_guard 单权威）：祖先非成员/他人
     猜 approval_id 只得中性 not_found；内部无 viewer 调用不变。"""
     from .decision_approval import decision_status
+    from src.common.human_value import (
+        judged_id, viewer_is_root, viewer_principal, viewer_subtree)
+    from ..common.principal_names import normalize_principal
 
-    approval = decision_status(approval_id)
-    from src.common.human_value import viewer_is_root, viewer_principal
-    from ..common.principal_names import (
-        normalize_principal, principals_or_empty)
+    # Human-check-c: garbage/secret-shaped ids never echo back.
+    approval_clean = judged_id(approval_id)
+    if approval_clean is None:
+        return {"approval_id": "", "status": "not_found",
+                "message": "没有这条分派审批。"}
+    approval = decision_status(approval_clean)
     if approval is not None and viewer is not None \
             and not viewer_is_root(viewer):
         from .space_guard import (agent_space_member_ok,
                                   entity_space_member_ok)
 
         principal = normalize_principal(viewer_principal(viewer))
-        subtree = principals_or_empty(getattr(viewer, "subtree", ()))
-        owner = normalize_principal(approval.get("owner_account_id"))
+        subtree = viewer_subtree(viewer)
+        owner = normalize_principal(
+            dict.get(approval, "owner_account_id")
+            if type(approval) is dict else None)
+        delegations = load_state().get("delegations")
+        from itertools import islice
         record = next(
-            (r for r in load_state().get("delegations") or []
-             if isinstance(r, dict)
-             and str(r.get("approval_id") or "") == str(approval_id)),
-            {})
+            (r for r in islice(delegations, 10000)
+             if type(r) is dict
+             and judged_id(dict.get(r, "approval_id")) == approval_clean),
+            {}) if type(delegations) is list else {}
         if owner not in subtree \
                 or not entity_space_member_ok(
-                    principal, approval.get("space_id")) \
+                    principal, dict.get(approval, "space_id")
+                    if type(approval) is dict else None) \
                 or not agent_space_member_ok(
-                    principal, record.get("from_bot") or "") \
+                    principal, dict.get(record, "from_bot") or "") \
                 or not agent_space_member_ok(
-                    principal, record.get("to_bot") or ""):
+                    principal, dict.get(record, "to_bot") or ""):
             approval = None
-    if approval is None:
-        return {"approval_id": str(approval_id), "status": "not_found",
+    if type(approval) is not dict:
+        return {"approval_id": approval_clean, "status": "not_found",
                 "message": "没有这条分派审批。"}
-    return {"approval_id": str(approval_id),
-            "status": str(approval.get("status") or ""),
-            "operation": str(approval.get("operation") or ""),
+    status = judged_id(dict.get(approval, "status")) or ""
+    return {"approval_id": approval_clean,
+            "status": status,
+            "operation": judged_id(dict.get(approval, "operation")) or "",
             "message": {"pending": "还在等 Hughes 点确认，通过了才真正派下去。",
                         "approved": "已经通过，可以派下去了。",
                         "rejected": "被拒绝了，这次不派。",
                         "expired": "过期了，没批就作废了，这次不派。"}.get(
-                            str(approval.get("status") or ""), "状态未知。")}
+                            status, "状态未知。")}
 
 
 # ---------------------------------------------------------------------------
@@ -655,7 +666,7 @@ def request_human_decision(
     """
     from .decision_approval import TEAM_DEF_ID, create_decision_approval
     from src.common.human_value import (
-        judged_context, judged_id, judged_optional_id,
+        MAX_HUMAN_WAITS, judged_context, judged_id, judged_optional_id,
         judged_optional_participant_id, judged_question)
 
     # Human-check 20261227: judge every shape before any approval
@@ -675,6 +686,10 @@ def request_human_decision(
     who = person_clean or owner_clean
     if not who:
         raise ValueError("要问谁不能为空")
+    existing_waits = load_state().get("human_waits")
+    if type(existing_waits) is dict and task_clean not in existing_waits \
+            and len(existing_waits) >= MAX_HUMAN_WAITS:
+        raise ValueError("等你拍板的任务已满，暂时记不下新的。")
     created = create_decision_approval(
         title=f"要人拍板：{question_clean[:80]}",
         operation="team.decision",
@@ -693,9 +708,13 @@ def request_human_decision(
                       **({"bot_id": bot_clean} if bot_clean else {})},
     )
     approval_id = judged_optional_id(
-        created.get("approval_id") if type(created) is dict else None)
+        dict.get(created, "approval_id") if type(created) is dict else None)
     run_id = judged_optional_id(
-        created.get("run_id") if type(created) is dict else None)
+        dict.get(created, "run_id") if type(created) is dict else None)
+    if not approval_id or not run_id:
+        # A wait with no judged approval/run id would read
+        # "等你确认" forever with nothing to decide (fake wait).
+        raise ValueError("要人拍板的审批没建起来")
     record = {"task_id": task_clean, "question": question_clean,
               "context": context_clean, "person": who,
               "approval_id": approval_id or "", "run_id": run_id or "",
@@ -705,6 +724,8 @@ def request_human_decision(
     if type(waits) is not dict:
         waits = {}
         state["human_waits"] = waits
+    if task_clean not in waits and len(waits) >= MAX_HUMAN_WAITS:
+        raise ValueError("等你拍板的任务已满，暂时记不下新的。")
     waits[task_clean] = record
     save_state(state)
     emit_task_event(task_clean, "waiting_human", status="等你确认",
@@ -741,7 +762,7 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
 
         person = normalize_principal(record["person"])
         principal = normalize_principal(viewer_principal(viewer))
-        if person and person != principal:
+        if not person or person != principal:
             return empty
         try:
             from .space_guard import entity_space_member_ok
@@ -759,8 +780,8 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
     if type(approval) is not dict:
         return {**record, "status": "等你确认",
                 "message": "还在等你拍板（审批记录找不到了，先按“在等”算，别自己猜着干）。"}
-    raw_status = approval.get("status")
-    status = raw_status if raw_status in (
+    raw_status = dict.get(approval, "status")
+    status = raw_status if type(raw_status) is str and raw_status in (
         "pending", "approved", "rejected", "expired") else ""
     label = {"pending": "等你确认", "approved": "已批复，可继续",
              "rejected": "被拒绝了", "expired": "过期了，没批就作废了"}.get(
@@ -793,7 +814,8 @@ def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
             is_root=principal_is_root(owner_clean) is True)
     from ..common.principal_names import normalize_principal
 
-    keys = sorted(k for k in list(waits)[:10000]
+    from itertools import islice
+    keys = sorted(k for k in islice(waits, 10000)
                   if judged_id(k) == k)[:1000]
     items = [human_wait_status(task_id, viewer=viewer)
              for task_id in keys]
@@ -801,8 +823,7 @@ def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
         owner_norm = normalize_principal(owner_clean)
         items = [w for w in items
                  if w.get("status") != "not_waiting"
-                 and (not normalize_principal(w.get("person"))
-                      or normalize_principal(w.get("person")) == owner_norm)]
+                 and normalize_principal(w.get("person")) == owner_norm]
     return items
 
 
@@ -813,11 +834,28 @@ def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
 def _log_operation(kind: str, label: str, attempt: int, ok: bool, detail: str) -> None:
     """每步操作留一条记录（最近 200 条）：什么时候、哪一步、成没成、为什么。"""
     try:
+        # Human-check-c: judge the write face too; containers and
+        # secret shapes must not stringify into the state file, and
+        # ok="false" must never land as a fake success.
+        from src.common.human_value import judged_id, judged_text
+        kind_clean = judged_id(kind)
+        if kind_clean is None:
+            return
+        label_clean = judged_text(label, 200)
+        detail_clean = judged_text(detail, 500)
         state = load_state()
-        log = state.setdefault("op_log", [])
-        log.append({"at": _now_iso(), "kind": str(kind), "label": str(label)[:200],
-                    "attempt": int(attempt), "ok": bool(ok), "detail": str(detail)[:500]})
-        del log[: max(0, len(log) - 200)]
+        log = state.get("op_log")
+        if type(log) is not list:
+            log = []
+            state["op_log"] = log
+        log.append({"at": _now_iso(), "kind": kind_clean,
+                    "label": label_clean or "",
+                    "attempt": attempt if type(attempt) is int
+                    and 0 <= attempt <= 1000 else 0,
+                    "ok": ok if type(ok) is bool else False,
+                    "detail": detail_clean or ""})
+        if len(log) > 200:
+            del log[: len(log) - 200]
         save_state(state)
     except Exception:  # noqa: BLE001 - 日志写失败不影响操作本身
         logger.warning("a2b op log failed", exc_info=True)
@@ -884,7 +922,12 @@ def run_reliable_operation(
             if not retry_on_timeout:
                 break
         except Exception as exc:  # noqa: BLE001 - 失败要记下来再决定要不要重试
-            last_error = str(exc) or type(exc).__name__
+            # Exception text may carry secret shapes; only judged
+            # bounded text rides into the log/result/message.
+            from src.common.human_value import judged_text
+            raw_error = str(exc) or type(exc).__name__
+            last_error = judged_text(raw_error[:500], 500) \
+                or f"{type(exc).__name__}（详情已隐藏）"
             _log_operation(kind, label, attempt, False, last_error)
         finally:
             # wait=False: a timed-out attempt must return at the
@@ -930,23 +973,35 @@ def verify_approval_before_action(
     不重写认证/权限/审计核心。
     """
     from src.workflow.store import get_workflow_store
+    from src.common.human_value import (
+        judged_id, judged_optional_participant_id, judged_responsible)
 
+    # Human-check-c: containers/secret shapes never stringify
+    # into the check record, state file, or log line.
+    approval_clean = judged_id(approval_id) or ""
+    operation_clean = judged_id(operation) or ""
+    actor_clean = judged_optional_participant_id(actor) or ""
     store = get_workflow_store()
-    checked = [f"审批表 workflow_approvals：查 approval_id={approval_id}",
-               f"期望操作：{operation}"]
+    checked = [f"审批表 workflow_approvals：查 approval_id={approval_clean}",
+               f"期望操作：{operation_clean}"]
     verdict = "not_approved"
     conclusion = ""
-    approval = store.get_approval(str(approval_id))
-    if approval is None:
+    approval = store.get_approval(approval_clean) if approval_clean else None
+    if type(approval) is not dict:
         conclusion = "没有这条审批记录：没批过，不能动。"
-    elif str(approval.get("operation") or "") != str(operation):
-        checked.append(f"实际操作：{approval.get('operation') or ''}（与期望的不符）")
+    elif judged_id(dict.get(approval, "operation")) != operation_clean \
+            or not operation_clean:
+        actual = judged_id(dict.get(approval, "operation")) or ""
+        checked.append(f"实际操作：{actual}（与期望的不符）")
         conclusion = "这条审批是别的操作，不是这件事：不能动。"
     else:
-        status = str(approval.get("status") or "")
+        status = judged_id(dict.get(approval, "status")) or ""
         checked.append(f"审批状态：{status}")
-        checked.append(f"提交人：{approval.get('submitted_by') or ''}；"
-                       f"审批人：{', '.join(approval.get('approvers') or []) or '未指定'}")
+        submitted = judged_optional_participant_id(
+            dict.get(approval, "submitted_by")) or ""
+        approvers = judged_responsible(dict.get(approval, "approvers")) or []
+        checked.append(f"提交人：{submitted}；"
+                       f"审批人：{', '.join(approvers) or '未指定'}")
         # Malformed timestamps fail closed (approval sweep2): a
         # slip whose created/expires cannot be parsed is not proof
         # of a valid approval window.
@@ -959,16 +1014,16 @@ def verify_approval_before_action(
 
             return epoch_or_none(value)
 
-        created = _ts(approval.get("created_at"))
-        if approval.get("created_at") is not None and created is None:
+        created = _ts(dict.get(approval, "created_at"))
+        if dict.get(approval, "created_at") is not None and created is None:
             conclusion = "审批创建时间无法解析：算没批，不能动。"
             expires = None
         else:
             if created:
                 checked.append("创建时间："
                                + datetime.fromtimestamp(created, tz=timezone.utc).isoformat())
-            expires = _ts(approval.get("expires_at"))
-            if approval.get("expires_at") is not None and expires is None:
+            expires = _ts(dict.get(approval, "expires_at"))
+            if dict.get(approval, "expires_at") is not None and expires is None:
                 conclusion = "审批过期时间无法解析：算没批，不能动。"
             elif expires:
                 checked.append("过期时间："
@@ -983,22 +1038,29 @@ def verify_approval_before_action(
         elif expires is not None and time.time() > expires:
             conclusion = "审批虽然显示通过，但已经过了有效期：算没批，不能动。"
         else:
-            run = store.get_run(str(approval.get("run_id") or ""))
-            if run is not None and str(run.get("status") or "") == "cancelled":
+            run_id = judged_id(dict.get(approval, "run_id")) or ""
+            run = store.get_run(run_id) if run_id else None
+            if type(run) is dict \
+                    and judged_id(dict.get(run, "status")) == "cancelled":
                 checked.append("所属工作流 run 已取消")
                 conclusion = "审批所属的流程已经被取消了：算没批，不能动。"
             else:
                 verdict = "approved"
                 conclusion = "核查通过：这件事批过、在有效期内、流程没取消，可以动。"
-    record = {"at": _now_iso(), "approval_id": str(approval_id),
-              "operation": str(operation), "actor": str(actor or ""),
+    record = {"at": _now_iso(), "approval_id": approval_clean,
+              "operation": operation_clean, "actor": actor_clean,
               "verdict": verdict, "checked": checked, "conclusion": conclusion}
     state = load_state()
-    checks = state.setdefault("approval_checks", [])
+    checks = state.get("approval_checks")
+    if type(checks) is not list:
+        checks = []
+        state["approval_checks"] = checks
     checks.append(record)
-    del checks[: max(0, len(checks) - 200)]
+    if len(checks) > 200:
+        del checks[: len(checks) - 200]
     save_state(state)
-    logger.info("a2b approval check %s %s: %s", approval_id, operation, verdict)
+    logger.info("a2b approval check %s %s: %s",
+                approval_clean, operation_clean, verdict)
     return record
 
 
@@ -1024,8 +1086,9 @@ def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
         # 审计面同样按 owner 过滤（backend-five21）：成员只审自己
         # 的通知，他人违规标题/计数不泄漏；root/进程内全集。
         principal = normalize_principal(viewer_principal(viewer))
-        items = [n for n in items if type(n) is dict
-                 and normalize_principal(n.get("owner")) == principal
+        from itertools import islice
+        items = [n for n in islice(items, 10000) if type(n) is dict
+                 and normalize_principal(dict.get(n, "owner")) == principal
                  and principal] if type(items) is list else []
     total, by_kind, violations = clean_notice_audit(items, NOTICE_KINDS)
     return {"total": total, "by_kind": by_kind,
@@ -1073,7 +1136,9 @@ def should_clarify(
     limit = ratio_or_default(
         threshold if threshold is not None else get_clarify_threshold(),
         CLARIFY_DEFAULT_THRESHOLD)
-    body = str(text or "").strip()
+    from src.common.human_value import judged_text
+    judged = judged_text(text, 4000)
+    body = judged.strip() if judged else ""
     if not body:
         return {"needs_clarify": True, "threshold": limit, "confidence": confidence,
                 "question": "刚才那句我没听清，能再说一遍吗？",
