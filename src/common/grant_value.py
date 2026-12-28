@@ -23,16 +23,20 @@ disabled/denied and never match a real grant.
 from __future__ import annotations
 
 import math
-import unicodedata
 from itertools import islice
 from typing import Any, List, Optional, Tuple
 
 from .capability_value import (
-    enum_value_or_none, single_line_or_none, text_or_none, true_flag)
+    audit_text_or_none, enum_value_or_none, single_line_or_none,
+    text_or_none, true_flag)
+from .principal_names import (
+    RESERVED_PRINCIPAL_PREFIX, UNASSIGNED_PRINCIPAL,
+    is_reserved_role_principal, normalize_principal)
 
 MAX_GRANT_ID_CHARS = 256
 MAX_GRANT_ITEMS = 1000
 MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
+MAX_CONSENT_MAP_ITEMS = 10000
 
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
@@ -49,15 +53,32 @@ __all__ = [
 
 
 def grant_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line grant identity (stripped), or None."""
-    return single_line_or_none(value, MAX_GRANT_ID_CHARS)
+    """Bounded single-line grant identity, canonical, or None.
+
+    ``human:`` spellings and NFC/NFD fold to the one principal
+    (``principal_names`` authority) and reserved spellings
+    (``role:`` / ``principal:`` / ``__unassigned__``) never become
+    a grant identity (grant-check-f 20261227: a visible-bot /
+    authorized-user list could carry the Casbin role subject or
+    a shadow spelling of the owner).
+    """
+    judged = single_line_or_none(value, MAX_GRANT_ID_CHARS)
+    if judged is None:
+        return None
+    canonical = normalize_principal(judged)
+    if not canonical or is_reserved_role_principal(canonical) \
+            or canonical == UNASSIGNED_PRINCIPAL \
+            or canonical.casefold().startswith(
+                RESERVED_PRINCIPAL_PREFIX):
+        return None
+    return canonical
 
 
 def actor_or_none(value: Any) -> Optional[str]:
     """Grant actor: empty allowed, garbage refused (never repr)."""
     if value is None or (type(value) is str and value == ""):
         return ""
-    return single_line_or_none(value, MAX_GRANT_ID_CHARS)
+    return grant_id_or_none(value)
 
 
 def grant_ids_or_none(value: Any) -> Optional[List[str]]:
@@ -136,7 +157,9 @@ def consent_map_or_empty(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out = {}
-    for key, flag in value.items():
+    # Bounded scan: a tampered 200k-entry map was judged whole
+    # (~9s of secret scans) on every read (grant-check-f).
+    for key, flag in islice(value.items(), MAX_CONSENT_MAP_ITEMS):
         if flag is not True:
             continue
         judged = grant_id_or_none(key)
@@ -205,13 +228,6 @@ def expires_seconds_or_none(value: Any) -> Optional[float]:
     return number
 
 
-def _bad_audit_text(text: str) -> bool:
-    from .session_value import secret_shaped_text
-
-    return secret_shaped_text(text) or any(
-        unicodedata.category(ch) == "Cf" for ch in text)
-
-
 def grant_reason_or_none(value: Any) -> Optional[str]:
     """Grant/revoke reason: empty allowed, garbage refused.
 
@@ -221,10 +237,10 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     """
     if value is None or (type(value) is str and value == ""):
         return ""
-    judged = text_or_none(value, 2000)
-    if judged is None or _bad_audit_text(judged):
-        return None
-    return judged
+    # Sole audit-text authority (capability_value): the local
+    # Cf-only check let Zl/Zp/CGJ and ESC/BEL controls ride the
+    # audit record (grant-check-f 20261227).
+    return audit_text_or_none(value, 2000)
 
 
 def consent_evidence_or_none(value: Any, max_chars: int, *,
@@ -236,9 +252,16 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     format controls is garbage evidence, never stored or read
     back into consent history (grant-check-e 20261227).
     """
-    judged = text_or_none(value, max_chars,
-                          allow_empty=allow_empty)
-    if judged is None or _bad_audit_text(judged):
+    judged = audit_text_or_none(value, max_chars,
+                                allow_empty=allow_empty)
+    if judged is None:
+        return None
+    # Evidence is single-line: newline/tab forge log lines and a
+    # variation selector is garbage in an IP / user agent
+    # (grant-check-f 20261227).
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f
+           or "\ufe00" <= ch <= "\ufe0f"
+           or "\U000e0100" <= ch <= "\U000e01ef" for ch in judged):
         return None
     return judged
 
