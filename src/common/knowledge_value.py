@@ -15,6 +15,12 @@ unbounded, garbage caps crashed comparisons and giant ints
 crashed float conversion. Exact types only, raw length before
 any scan, secret shape delegated to session_value (redaction
 authority), every container/count bounded.
+
+knowledge-check-h: CGJ/variation-selector shadow identities,
+legitimate ZWNJ/ZWJ rejected, zero tag caps fabricated tags,
+unjudged roster defaults, shallow store copies aliasing the
+registry with secret values riding, unbounded/garbage version
+meta fields, garbage max-chars defaults. Fixed here only.
 """
 from __future__ import annotations
 
@@ -74,6 +80,18 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
     for ch in text:
         if multiline and ch in "\n\t\r":
             continue
+        # ZWNJ/ZWJ are legitimate in names and emoji sequences.
+        if ch in ("\u200c", "\u200d"):
+            continue
+        # CGJ and variation selectors split one visual identity
+        # into shadow identities; VS stays legal in body text
+        # (emoji presentation) but never in a label/identity.
+        if ch == "\u034f":
+            return True
+        if not multiline and (
+                "\ufe00" <= ch <= "\ufe0f"
+                or "\U000e0100" <= ch <= "\U000e01ef"):
+            return True
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
             return True
     return False
@@ -89,6 +107,12 @@ def _judged_cap(cap: Any, default: int, maximum: int) -> Optional[int]:
     if type(cap) is not int or not 0 <= cap <= maximum:
         return None
     return cap
+
+
+def _field_name(what: Any) -> str:
+    """Error field names are judged too: a secret-shaped or evil
+    ``what`` never rides into an exception message."""
+    return _clean_label_text(what, 64) or "field"
 
 
 def _clean_label_text(value: Any, cap: int) -> Optional[str]:
@@ -121,7 +145,7 @@ def scope_text_or_raise(value: Any, what: str) -> str:
         if type(value) is str and len(value) <= _RAW_SLACK \
                 and not value.strip():
             return ""
-        raise ValueError(f"invalid knowledge {what}")
+        raise ValueError(f"invalid knowledge {_field_name(what)}")
     return text
 
 
@@ -133,7 +157,7 @@ def judged_owners(value: Any) -> Optional[tuple]:
     out = []
     for item in value[:1000]:
         text = judged_scope_text(item)
-        if text:
+        if text and text not in out:
             out.append(text)
     return tuple(out)
 
@@ -143,7 +167,7 @@ def judged_label(value: Any, what: str, cap: int = 200) -> str:
     text = _clean_label_text(value, judged_cap) \
         if judged_cap else None
     if text is None:
-        raise ValueError(f"invalid knowledge {what}")
+        raise ValueError(f"invalid knowledge {_field_name(what)}")
     return text
 
 
@@ -176,7 +200,7 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
             return enum_cls(text)
         except Exception:
             pass
-    raise ValueError(f"invalid knowledge {what}")
+    raise ValueError(f"invalid knowledge {_field_name(what)}")
 
 
 def judged_page(value: Any) -> Optional[int]:
@@ -199,10 +223,15 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
         for k, v in list(value.items())[:1000]:
             if budget[0] <= 0:
                 break
-            if type(k) is not str or len(k) > 256 or not k \
+            if type(k) is not str or len(k) > 256 or not k.strip() \
                     or _unsafe(k) or _secret(k) or _sensitive_key(k):
                 continue
-            out[k] = _clean(v, depth + 1, budget)
+            # "a" and " a " are one key; the later row never
+            # silently overwrites the earlier judgement.
+            key = k.strip()
+            if key in out:
+                continue
+            out[key] = _clean(v, depth + 1, budget)
         return out
     if type(value) in (list, tuple):
         return [_clean(v, depth + 1, budget) for v in value[:100]]
@@ -217,7 +246,8 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
     if type(value) is int:
         return value if abs(value) <= 10 ** 15 else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        return value if math.isfinite(value) \
+            and abs(value) <= 10 ** 15 else None
     return None
 
 
@@ -248,13 +278,15 @@ def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
     judged_cap = _judged_cap(cap, 50, 1000)
     judged_chars = _judged_cap(chars, 64, 4096)
     if type(value) not in (list, tuple) \
-            or judged_cap is None or judged_chars is None:
+            or not judged_cap or not judged_chars:
         return []
     out = []
     for item in value[:1000]:
         text = _clean_label_text(item, 4096)
         if text:
-            out.append(text[:judged_chars])
+            tag = text[:judged_chars]
+            if tag and tag not in out:
+                out.append(tag)
         if len(out) >= judged_cap:
             break
     return out
@@ -316,6 +348,8 @@ def judged_qualified_indices(value: Any, total: int) -> list:
 
 
 def _clean_hit_text(value: Any, cap: int) -> str:
+    if cap <= 0:
+        return ""
     text = _exact_text(value, _TEXT_RAW_CAP)
     if text is None or _unsafe(text, multiline=True) \
             or _secret(text):
@@ -409,7 +443,7 @@ def knowledge_error_parts(error: Any, label: str) -> dict:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
+        parts["message"] = f"{_field_name(label)} core refused"
     return parts
 
 
@@ -426,20 +460,29 @@ def judged_roster(value: Any, default: Any = ()) -> list:
     """Roster only as exact text entries; a bare string is ONE
     entry (never substring-matchable), dict/garbage reads the
     judged default, non-text/secret entries dropped, bounded."""
-    if type(value) is str:
-        entry = _clean_label_text(value, 4096)
-        return [entry] if entry else list(default or ())
-    if type(value) in (list, tuple, set, frozenset):
-        items = []
-        for v in list(value)[:10000]:
-            entry = _clean_label_text(v, 4096)
-            if entry:
-                items.append(entry)
-            if len(items) >= 1000:
-                break
-        return items if items else list(default or ())
+    def judged_entries(raw: Any) -> list:
+        # A bare string is ONE entry, never its characters; the
+        # default roster is judged exactly like a live one, so a
+        # secret-shaped default entry never rides either.
+        if type(raw) is str:
+            entry = _clean_label_text(raw, 4096)
+            return [entry] if entry else []
+        if type(raw) in (list, tuple, set, frozenset):
+            items = []
+            for v in list(raw)[:10000]:
+                entry = _clean_label_text(v, 4096)
+                if entry and entry not in items:
+                    items.append(entry)
+                if len(items) >= 1000:
+                    break
+            return items
+        return []
+
+    items = judged_entries(value)
+    if items:
+        return items
     # Garbage shape (dict/container): default None = fail closed.
-    return None if default is None else list(default)
+    return None if default is None else judged_entries(default)
 
 
 def judged_store_copy(store: Any) -> dict:
@@ -447,11 +490,10 @@ def judged_store_copy(store: Any) -> dict:
     evil containers/secret keys never fabricate a store."""
     if type(store) is not dict:
         return {}
-    return {
-        k: v for k, v in list(store.items())[:10000]
-        if type(k) is str and len(k) <= 256 and k
-        and not _unsafe(k) and not _secret(k)
-    }
+    # Deep plain copy under the metadata budgets: a shallow copy
+    # let callers mutate nested registry rows, and secret-shaped
+    # values rode straight out of the registry.
+    return _clean(store, 0, [10000, 100000])
 
 
 # knowledge-check-f: enterprise service residual shapes -- version
@@ -473,9 +515,13 @@ def judged_max_chars(value: Any, default: int = 20000) -> int:
     """Text cap only as exact int in [0, 2_000_000]; a negative
     cap reads 0 (never a negative slice dropping the tail),
     garbage reads the default."""
-    if type(value) is not int:
-        return default
-    return max(0, min(value, 2000000))
+    if type(value) is int:
+        return max(0, min(value, 2000000))
+    # The default is judged too: a garbage/negative/astronomical
+    # default never becomes the cap downstream.
+    if type(default) is int:
+        return max(0, min(default, 2000000))
+    return 20000
 
 
 def judged_visibility_or_private(value: Any, allowed: Any) -> str:
@@ -502,17 +548,37 @@ def clean_version_meta(row: Any) -> dict:
         "document_id": judged_identity_or_empty(
             data.get("document_id")),
         "version": judged_version_or_none(data.get("version")) or 0,
-        "content_hash": judged_text_or_empty(
-            data.get("content_hash")),
+        "content_hash": _clean_label_text(
+            data.get("content_hash"), 256) or "",
         "chunk_count": judged_count_or_zero(data.get("chunk_count")),
-        "origin_filename": judged_text_or_empty(
-            data.get("origin_filename")),
-        "mime": judged_text_or_empty(data.get("mime")),
+        "origin_filename": _clean_label_text(
+            data.get("origin_filename"), 512) or "",
+        "mime": _clean_label_text(data.get("mime"), 128) or "",
         "size_bytes": judged_count_or_zero(
             data.get("size_bytes"), cap=10 ** 15),
-        "text_source": judged_text_or_empty(data.get("text_source")),
-        "note": judged_text_or_empty(data.get("note")),
+        "text_source": _clean_label_text(
+            data.get("text_source"), 128) or "",
+        "note": judged_text_or_empty(data.get("note"))[:2000],
         "created_by": judged_identity_or_empty(data.get("created_by")),
-        "created_at": judged_text_or_empty(data.get("created_at"))
-        or None,
+        "created_at": _judged_created_at(data.get("created_at")),
     }
+
+
+def _judged_created_at(value: Any) -> Optional[str]:
+    """Stored timestamps only as real past ISO text; a tampered
+    ``banana``/future date never rides as a creation time."""
+    text = _clean_label_text(value, 64)
+    if text is None:
+        return None
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        parsed = datetime.fromisoformat(
+            text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
+        return None
+    return text
