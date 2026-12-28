@@ -450,12 +450,17 @@ def _assess(kind: str, payload: Dict[str, Any],
         if kind == "intrusion":
             return plat.intrusion_detection(events, space_id=space_id)
         if kind == "vuln_report":
+            source = payload.get("source")
             return sup.parse_vuln_report(
                 payload.get("report"),
-                source=str(payload.get("source") or "osv")[:32])
+                source="osv" if source is None else source)
         if kind == "lockfile":
-            return sup.audit_lockfile(
-                str(payload.get("text") or "")[:_MAX_TEXT])
+            text = payload.get("text")
+            if type(text) is str and len(text) > _MAX_TEXT:
+                # Truncating would hide unpinned tail lines and
+                # fake a passing gate; refuse instead.
+                raise _bad("lockfile text 过长")
+            return sup.audit_lockfile(text)
         if kind == "sbom":
             return sup.sbom_check(payload.get("sbom"))
     except HTTPException:
