@@ -66,6 +66,12 @@ def _identity(v: Any) -> Optional[str]:
     if squashed in _RESERVED_IDENTITIES or squashed.startswith(
             ("role:", "principal:")):
         return None
+    # Traversal identity (model-check-h): ../alice, a\\b and
+    # a//b posed beside the bare id while provider/model
+    # slash ids (openai/gpt-4) are legitimate single segments.
+    if "\\" in x or any(seg in ("", ".", "..")
+                          for seg in x.split("/")):
+        return None
     return x
 
 
@@ -155,10 +161,13 @@ def model_tags_or_empty(v: Any) -> list:
         return [x] if x else []
     if type(v) not in (list, tuple, set):
         return []
-    out = []
+    out, seen = [], set()
     for item in islice(iter(v), 100):
         x = _label(item, 200)
-        if x and x not in out:
+        # Case-shadow duplicate (model-check-h): Vision/VISION
+        # each carried a copy; first spelling wins.
+        if x and x.casefold() not in seen:
+            seen.add(x.casefold())
             out.append(x)
     return out
 
@@ -166,7 +175,7 @@ def model_tags_or_empty(v: Any) -> list:
 def model_benchmarks_or_empty(v: Any) -> dict:
     if type(v) is not dict:
         return {}
-    out = {}
+    out, seen = {}, set()
     for k, i in islice(iter(v.items()), 100):
         x = _label(k, 200)
         if not x or type(i) not in (int, float):
@@ -177,7 +186,9 @@ def model_benchmarks_or_empty(v: Any) -> dict:
         # overwrite a score); benchmark scores are nonnegative
         # and bounded (model-check-g: -0.0 normalized, an
         # astronomical score must not win best-model forever).
-        if math.isfinite(i) and 0 <= i <= 10 ** 12 and x not in out:
+        if math.isfinite(i) and 0 <= i <= 10 ** 12 \
+                and x.casefold() not in seen:
+            seen.add(x.casefold())
             out[x] = float(i) + 0.0
     return out
 
@@ -215,16 +226,41 @@ def judged_model_params(value: Any) -> Optional[dict]:
     while stack:
         node = stack.pop()
         if type(node) is str:
-            compact = "".join(
-                ch for ch in node
-                if unicodedata.category(ch) != "Zs")
+            # Separator-split secret (model-check-h): s.k- /
+            # s@k- / ghp/. rode into IPC when only spaces were
+            # compacted; same separator set as catalog labels.
+            separators = " |./:\\·•・@#_+=~\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+            compact = "".join(ch for ch in node
+                              if ch not in separators
+                              and unicodedata.category(ch) != "Zs")
+
+            def _folded(mark: str) -> str:
+                out = []
+                for ch in node:
+                    if ch in separators:
+                        if not out or out[-1] != mark:
+                            out.append(mark)
+                    else:
+                        out.append(ch)
+                return "".join(out)
+
+            if node and unicodedata.category(node[0]).startswith("M"):
+                return None
             if secret_shaped_text(node) \
-                    or secret_shaped_text(compact) or any(
+                    or secret_shaped_text(compact) \
+                    or secret_shaped_text(_folded("-")) \
+                    or secret_shaped_text(_folded("_")) or any(
                     unicodedata.category(ch).startswith("C")
                     or unicodedata.category(ch) in ("Zl", "Zp")
                     for ch in node):
                 return None
         elif type(node) is dict:
+            # Shadow duplicate keys (model-check-h): a/A both
+            # rode, one silently winning downstream.
+            folded = [k.casefold() if type(k) is str else None
+                      for k in node]
+            if len(set(folded)) != len(folded):
+                return None
             stack.extend(node.keys())
             stack.extend(node.values())
         elif type(node) is list:
@@ -534,6 +570,8 @@ def discovery_timeout_or_none(fact: Any, staged: Any) -> Optional[float]:
             type(staged) is int and staged.bit_length() > 1024) \
             or not math.isfinite(staged):
         return None
+    if float(staged) <= 0:
+        return None  # negative/zero timeout is no timeout
     want = min(float(staged), 20.0)
     if type(fact) is not dict or set(fact) != {"kind", "value"} \
             or type(fact["kind"]) is not str \

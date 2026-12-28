@@ -182,6 +182,16 @@ class GatewayRegisteredModel:
         if not isinstance(created, datetime) \
                 or not isinstance(seen, datetime):
             return None
+        # Tampered timestamps (model-check-h): future/ancient/
+        # seen-before-created/naive stamps rode to_dict while
+        # from_dict refused them; re-judge through the one
+        # datetime authority.
+        if created.tzinfo is None or seen.tzinfo is None:
+            return None
+        created = model_datetime_or_none(created.isoformat())
+        seen = model_datetime_or_none(seen.isoformat())
+        if created is None or seen is None or seen < created:
+            return None
         return {
             "model_id": model_id,
             "provider": provider,
