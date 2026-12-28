@@ -64,9 +64,16 @@ def _split_secret(value: str) -> bool:
     if demarked != value and contains_secret(demarked):
         return True
     tokens = value.split()
-    return len(tokens) >= 2 and any(
-        contains_secret("".join(tokens[i:i + 4]))
-        for i in range(len(tokens)))
+    if len(tokens) >= 2 and any(
+            contains_secret("".join(tokens[i:i + 4]))
+            for i in range(len(tokens))):
+        return True
+    # Chat check f: separator-split spellings (``s.k-`` /
+    # ``s@k-`` / ``sk_-`` / ``ghp/.`` + token) rode titles and
+    # idempotency keys past the whitespace join; judgement
+    # delegates to the grant split-secret authority.
+    from .grant_value import _split_secret as _grant_split
+    return _grant_split(value)
 
 
 def _exact_view(record: Any) -> Dict[str, Any]:
@@ -77,11 +84,23 @@ def _exact_view(record: Any) -> Dict[str, Any]:
             if type(key) is str}
 
 
+def _shadow_token(value: Any, allowed) -> str:
+    # Chat check f: fullwidth/Cf shadow spellings read as
+    # garbage -- a tampered ``ｅｒｒｏｒ`` status read back
+    # ``completed`` (fabricated success) and a fullwidth role
+    # was refused while the shared face folded it.  Canonical
+    # token reads its true value, unknown still refuses.
+    if type(value) is not str or len(value) > 64:
+        return ""
+    token = unicodedata.normalize("NFKC", value)
+    token = "".join(
+        char for char in token
+        if unicodedata.category(char) != "Cf").strip().casefold()
+    return token if token in allowed else ""
+
+
 def chat_role_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    role = value.strip().lower()
-    return role if role in CHAT_ROLES else None
+    return _shadow_token(value, CHAT_ROLES) or None
 
 
 def chat_status_or_none(value: Any) -> Optional[str]:
@@ -90,10 +109,9 @@ def chat_status_or_none(value: Any) -> Optional[str]:
         return "completed"
     if type(value) is not str:
         return None
-    status = value.strip().lower()
-    if not status:
+    if not value.strip():
         return "completed"
-    return status if status in CHAT_STATUSES else None
+    return _shadow_token(value, CHAT_STATUSES) or None
 
 
 def chat_turn_or_none(value: Any) -> Optional[int]:
@@ -110,8 +128,13 @@ def chat_content_or_none(value: Any) -> Optional[str]:
     # Empty assistant partials are legitimate; draft body keeps
     # newline/tab and refuses controls/surrogates/format chars.
     # Judgement only -- stored text keeps its own spacing.
+    # Chat check f: PUA / line-separator / CGJ rode content
+    # into model context (invisible second spelling of the
+    # same turn); emoji variation selectors keep.
     if draft_body_or_none(value) is None or any(
-            _noncharacter(char) for char in value):
+            _noncharacter(char) or ord(char) == 0x034F
+            or unicodedata.category(char) in ("Co", "Zl", "Zp")
+            for char in value):
         return None
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -131,9 +154,20 @@ def chat_principal_or_none(value: Any) -> Optional[str]:
         unicodedata.normalize("NFC", value))
     if not label:
         return None
-    squashed = label.casefold()
-    if squashed in ("global_legacy", "__unassigned__") or \
-            squashed.startswith(("role:", "principal:")):
+    # Chat check f: ``human:alice`` split one history from
+    # ``alice`` (owner face already folds it), and namespace /
+    # ADS identities (``agent:alice`` / ``alice:ads``) posed
+    # beside the bare principal.  Fold human:, refuse the
+    # rest via the principal/grant authorities.
+    while label[:6].casefold() == "human:":
+        label = label[6:].strip()
+        if not label:
+            return None
+    from .grant_value import _colon_shadow, _encoded_shadow
+    from .principal_names import reserved_principal_identity
+    if reserved_principal_identity(label) \
+            or _colon_shadow(label) or _encoded_shadow(label) \
+            or label.casefold().endswith((":ads", ":$data")):
         return None
     return label
 
@@ -149,7 +183,7 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
     # NBSP/NFD spellings listed one title/id twice; a split
     # secret ("sk- <token>") bypassed the exact scan.
     if any(_noncharacter(char) or ord(char) == 0x034F
-           or unicodedata.category(char) in ("Zl", "Zp")
+           or unicodedata.category(char) in ("Zl", "Zp", "Co")
            for char in label):
         return None
     label = _canonical_label(label)
@@ -191,7 +225,8 @@ def stored_content(value: Any) -> str:
         if char in "\n\t" or not (
             ord(char) < 32 or ord(char) == 127
             or 0xD800 <= ord(char) <= 0xDFFF
-            or _noncharacter(char)
+            or _noncharacter(char) or ord(char) == 0x034F
+            or unicodedata.category(char) in ("Co", "Zl", "Zp")
             or (unicodedata.category(char) == "Cf"
                 and char not in "\u200c\u200d")))
 
@@ -348,8 +383,10 @@ def chat_attachments_or_none(
     judged: List[Dict[str, Any]] = []
     for item in list(value):
         clean = _judged_attachment(item)
-        if clean is None or clean["path"] in {
-                entry["path"] for entry in judged}:
+        # Chat check f: case-shadow paths (a.txt/A.TXT) are
+        # one file on Windows/macOS, never two attachments.
+        if clean is None or clean["path"].casefold() in {
+                entry["path"].casefold() for entry in judged}:
             return None
         judged.append(clean)
     return judged
@@ -384,8 +421,8 @@ def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
     cleaned: List[Dict[str, Any]] = []
     for item in parsed[:CHAT_ATTACHMENTS_MAX]:
         clean = _judged_attachment(item)
-        if clean is not None and clean["path"] not in {
-                entry["path"] for entry in cleaned}:
+        if clean is not None and clean["path"].casefold() not in {
+                entry["path"].casefold() for entry in cleaned}:
             cleaned.append(clean)
     return cleaned
 
@@ -553,10 +590,38 @@ def shared_thread_id_or_none(value: Any) -> Optional[str]:
     if not label or label.casefold() in (
             "global_legacy", "__unassigned__"):
         return None
+    # Chat check f: namespace/ADS thread ids listed beside
+    # the generated shared-<hex> shape get could never reach.
+    from .grant_value import _colon_shadow, _encoded_shadow
+    from .principal_names import reserved_principal_identity
+    if reserved_principal_identity(label) \
+            or _colon_shadow(label) or _encoded_shadow(label) \
+            or label.casefold().endswith((":ads", ":$data")):
+        return None
     return label
 
 
 SHARED_UNASSIGNED_OWNER = "__unassigned__"
+
+
+def _shared_identity_shadow(clean: str) -> bool:
+    # Chat check f: namespace (agent:/bot:), ADS, encoded,
+    # traversal, Windows-device and PUA spellings posed as a
+    # second participant/owner beside the bare name; the
+    # participant authority only refused role:/principal:.
+    from .grant_value import _colon_shadow, _encoded_shadow
+    from .path_value import _windows_alias_stem
+    from .principal_names import reserved_principal_identity
+    if reserved_principal_identity(clean) \
+            or _colon_shadow(clean) or _encoded_shadow(clean) \
+            or clean.casefold().endswith((":ads", ":$data")):
+        return True
+    if any(unicodedata.category(char) == "Co" for char in clean):
+        return True
+    parts = clean.replace("\\", "/").split("/")
+    if ".." in parts:
+        return True
+    return _windows_alias_stem(clean)
 
 
 def _shared_substance(clean: str) -> bool:
@@ -584,7 +649,9 @@ def shared_owner_or_none(value: Any) -> Optional[str]:
     # the human_value sole authority, principal cap kept.
     from .human_value import judged_participant_id
     owner = judged_participant_id(value)
-    if not owner or len(owner) > 128 or not _shared_substance(owner):
+    if not owner or len(owner) > 128 \
+            or not _shared_substance(owner) \
+            or _shared_identity_shadow(owner):
         return None
     return owner
 
@@ -624,7 +691,8 @@ def shared_bot_name_or_none(value: Any) -> Optional[str]:
     from .human_value import judged_participant_id
     clean = judged_participant_id(value)
     if not clean or len(clean) > SHARED_BOT_MAX_CHARS \
-            or not _shared_substance(clean):
+            or not _shared_substance(clean) \
+            or _shared_identity_shadow(clean):
         return None
     # ci35/thread-c: a bot name is a display name -- the
     # fullwidth spelling is the name as chosen, not a shadow
@@ -726,16 +794,9 @@ def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
 
 
 def _shared_token(value: Any, allowed) -> str:
-    # Thread check c: shadow spellings (event+ZWSP, EVENT,
-    # fullwidth) read as message/empty instead of the true
-    # kind/role; canonical token reads its true value.
-    if type(value) is not str or len(value) > 64:
-        return ""
-    token = unicodedata.normalize("NFKC", value)
-    token = "".join(
-        char for char in token
-        if unicodedata.category(char) != "Cf").strip().casefold()
-    return token if token in allowed else ""
+    # Thread check c / chat check f: one shadow-token
+    # authority for role/status/kind spellings.
+    return _shadow_token(value, allowed)
 
 
 def stored_shared_message(

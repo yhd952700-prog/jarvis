@@ -41,7 +41,9 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
         code = ord(char)
         if code < 32 or code == 127 or 0xD800 <= code <= 0xDFFF:
             return None
-        if unicodedata.category(char) in ("Cf", "Cc", "Zl", "Zp"):
+        # Chat check f: PUA is an invisible filename spelling.
+        if unicodedata.category(char) in (
+                "Cf", "Cc", "Zl", "Zp", "Co"):
             return None
         # Chat check e: noncharacters/CGJ are invisible in a
         # filename and split one visual path into two.
@@ -95,6 +97,16 @@ def attachment_path_or_none(value: Any) -> Optional[str]:
     if any(_reserved_segment(part) for part in parts
            if part not in ("", ".")):
         return None
+    # Chat check f: percent-encoded traversal/separator
+    # (``%2e%2e/`` / ``a%2fb``) and trailing-dot segments
+    # (``dir./`` / ``a.txt.`` -- Windows strips the dot, a
+    # second spelling of the same file) rode stored paths.
+    from .grant_value import _encoded_shadow
+    if _encoded_shadow(path):
+        return None
+    if any(part.endswith(".") for part in parts
+           if part not in ("", ".")):
+        return None
     if _secret_shaped(path):
         return None
     return path
@@ -108,7 +120,10 @@ def attachment_name_or_none(value: Any) -> Optional[str]:
         return None
     if name in (".", "..") or "/" in name or "\\" in name:
         return None
-    if _reserved_segment(name):
+    if _reserved_segment(name) or name.endswith("."):
+        return None
+    from .grant_value import _encoded_shadow
+    if _encoded_shadow(name):
         return None
     if _secret_shaped(name):
         return None
@@ -137,7 +152,8 @@ def chat_attachment_paths(value: Any) -> Optional[List[str]]:
         except Exception:  # noqa: BLE001 - evil property hook
             return None
         path = attachment_path_or_none(raw)
-        if path is None or path in paths:
+        if path is None or path.casefold() in {
+                seen.casefold() for seen in paths}:
             return None
         paths.append(path)
     return paths
