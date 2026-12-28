@@ -36,11 +36,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_FILE = REPO_ROOT / "packaging" / "third-party-notices.template.txt"
 REQUIREMENTS_FILE = REPO_ROOT / "requirements.txt"
 
-#: 许可证名里出现这些片段即视为限制性/非宽松许可，构建直接失败。
-RESTRICTIVE_MARKERS = (
-    "AGPL", "GPL-2", "GPL-3", "GPLv2", "GPLv3", "LGPL",
-    "SSPL", "Elastic-2.0", "BSL-1.1", "BUSL", "OpenRAIL", "CC-BY-NC",
-)
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import notice_value  # noqa: E402
+from src.common.atomic_write import atomic_write_text  # noqa: E402
+
+#: 限制性判定唯一权威 src/common/notice_value.py（notice-check-b）：
+#: 子串片段表会漏 plain GPL/BSL/Elastic License 2.0/CC BY-NC/
+#: Proprietary/NOASSERTION，已删除不留双判定。
 
 #: 元数据口径与随包文本不一致、必须按随包文本列示的包。
 LICENSE_OVERRIDES: Dict[str, Tuple[str, str]] = {
@@ -175,16 +178,22 @@ DUAL_ENGINE_MARKERS: Tuple[str, ...] = (
 
 
 class Distribution:
-    __slots__ = ("name", "version", "license", "license_files", "home", "dist_info")
+    __slots__ = ("name", "version", "license", "license_files", "home",
+                 "dist_info", "declared")
 
-    def __init__(self, name: str, version: str, license_: str, license_files: List[str],
-                 home: str, dist_info: str) -> None:
+    def __init__(self, name: str, version: str, license_: str,
+                 license_files: List[str], home: str, dist_info: str,
+                 declared: Tuple[str, ...] = ()) -> None:
         self.name = name
         self.version = version
         self.license = license_
         self.license_files = license_files
         self.home = home
         self.dist_info = dist_info
+        # Every declared license source (expression / License field /
+        # classifiers); restrictive judging reads all of them, the
+        # displayed short form alone must not mask a second source.
+        self.declared = declared or (license_,)
 
 
 def _parse_headers(text: str) -> Dict[str, List[str]]:
@@ -207,17 +216,50 @@ def _parse_headers(text: str) -> Dict[str, List[str]]:
     return headers
 
 
+def _single(headers: Dict[str, List[str]], key: str) -> Optional[str]:
+    values = headers.get(key) or []
+    if len(values) > 1:
+        raise SystemExit(f"METADATA 字段重复，声明无法判定：{key}")
+    return values[0] if values else None
+
+
+def _declared_licenses(headers: Dict[str, List[str]]) -> List[str]:
+    declared: List[str] = []
+    expression = _single(headers, "License-Expression")
+    if expression:
+        declared.append(expression)
+    license_field = _single(headers, "License")
+    if license_field:
+        declared.append(license_field)
+    for classifier in headers.get("Classifier") or []:
+        if classifier.startswith("License ::"):
+            tail = classifier.split(" :: ")[-1].strip()
+            # Legacy trove bucket (e.g. qrcode BSD): not a declaration
+            # when a real source exists; sole source still aborts.
+            if tail == "Other/Proprietary License" and declared:
+                continue
+            declared.append(CLASSIFIER_ALIASES.get(tail, tail))
+    # A copyright line in License is not a license name; ignore it
+    # only when a classifier/expression actually declares the terms.
+    if len(declared) > 1:
+        declared = [d for d in declared
+                    if not d.lower().startswith("copyright")]
+    return declared
+
+
 def _short_license(headers: Dict[str, List[str]]) -> str:
-    expression = (headers.get("License-Expression") or [""])[0].strip()
+    expression = _single(headers, "License-Expression")
     if expression:
         return expression
-    declared = (headers.get("License") or [""])[0].strip()
-    if declared and len(declared) <= 80 and "\n" not in declared:
+    declared = _single(headers, "License")
+    if declared and len(declared) <= 80:
         return declared
     for classifier in headers.get("Classifier") or []:
         if classifier.startswith("License ::"):
             tail = classifier.split(" :: ")[-1].strip()
             return CLASSIFIER_ALIASES.get(tail, tail)
+    if declared:
+        return declared
     return "见随包文本"
 
 
@@ -231,52 +273,89 @@ def _home_page(headers: Dict[str, List[str]]) -> str:
         candidates.append((label.strip().lower(), url.strip()))
     for wanted in preferred:
         for label, url in candidates:
-            if wanted in label:
-                return url
-    if candidates:
-        return candidates[0][1]
-    home = (headers.get("Home-page") or [""])[0].strip()
-    return home
+            if label == wanted:
+                judged = notice_value.judged_home(url)
+                if judged:
+                    return judged
+    for _label, url in candidates:
+        judged = notice_value.judged_home(url)
+        if judged:
+            return judged
+    return notice_value.judged_home(_single(headers, "Home-page") or "")
+
+
+def _is_real_file(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink() \
+        and 0 < path.stat().st_size <= 10_000_000
 
 
 def _license_files(dist_info: Path, site_packages: Path) -> List[str]:
     found: List[str] = []
     licenses_dir = dist_info / "licenses"
-    if licenses_dir.is_dir():
-        for entry in sorted(licenses_dir.rglob("*")):
-            if entry.is_file():
+    if licenses_dir.is_dir() and not licenses_dir.is_symlink():
+        entries = sorted(licenses_dir.rglob("*"))
+        if len(entries) > 1000:
+            raise SystemExit("许可证文本条目无界，声明无法判定")
+        for entry in entries:
+            if entry.is_symlink():
+                continue
+            if _is_real_file(entry):
                 found.append(entry.relative_to(site_packages).as_posix())
     if not found:
         for entry in sorted(dist_info.iterdir()):
-            if entry.is_file() and LICENSE_NAME_PATTERN.match(entry.name):
+            if _is_real_file(entry) and LICENSE_NAME_PATTERN.match(entry.name):
                 found.append(entry.relative_to(site_packages).as_posix())
     return found
 
 
 def collect(site_packages: Path) -> List[Distribution]:
-    if not site_packages.is_dir():
-        raise SystemExit(f"找不到 site-packages：{site_packages}")
+    if not site_packages.is_dir() or site_packages.is_symlink():
+        raise SystemExit("找不到 site-packages（或为符号链接）")
+    entries = sorted(site_packages.iterdir())
+    if len(entries) > 10000:
+        raise SystemExit("site-packages 条目无界，声明无法判定")
     items: List[Distribution] = []
-    for dist_info in sorted(site_packages.iterdir()):
-        if not dist_info.is_dir() or not dist_info.name.endswith(".dist-info"):
+    seen: set = set()
+    for dist_info in entries:
+        if dist_info.name.endswith(".egg-info"):
+            raise SystemExit("site-packages 含 egg-info，声明无法判定")
+        if not dist_info.name.endswith(".dist-info"):
             continue
+        if not dist_info.is_dir() or dist_info.is_symlink():
+            raise SystemExit("dist-info 不是真实目录，声明无法判定")
         metadata = dist_info / "METADATA"
-        if not metadata.is_file():
-            continue
-        headers = _parse_headers(metadata.read_text(encoding="utf-8", errors="replace"))
-        name = (headers.get("Name") or [dist_info.name.split("-")[0]])[0]
-        version = (headers.get("Version") or ["?"])[0]
-        if name.lower() in ("jarvis", "jarvis-ai-os"):
-            continue
+        if not _is_real_file(metadata) \
+                or metadata.stat().st_size > 1_000_000:
+            raise SystemExit("dist-info 缺 METADATA，声明无法判定")
+        try:
+            text = metadata.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise SystemExit("METADATA 无法读取，声明无法判定") from None
+        headers = _parse_headers(text)
+        name = notice_value.judged_name(_single(headers, "Name"))
+        version = notice_value.judged_version(_single(headers, "Version"))
+        if name is None or version is None:
+            raise SystemExit("METADATA 名称/版本无法判定")
+        if notice_value.norm_name(name) == "jarvis-ai-os":
+            continue  # 本产品自身（pyproject 唯一名），非第三方
+        key = notice_value.norm_name(name)
+        if key in seen:
+            raise SystemExit("同名发行包重复，声明无法判定")
+        seen.add(key)
         license_files = _license_files(dist_info, site_packages)
         home = _home_page(headers)
+        declared = _declared_licenses(headers)
         override = LICENSE_OVERRIDES.get(name.lower())
         if override:
             license_, extra = override
-            if (site_packages / extra).is_file() and extra not in license_files:
+            extra_path = site_packages / extra
+            if _is_real_file(extra_path) and extra not in license_files:
                 license_files.insert(0, extra)
+            declared = [license_]
         else:
             license_ = _short_license(headers)
+        if notice_value.judged_license(license_) is None:
+            raise SystemExit("METADATA 许可证无法判定")
         items.append(Distribution(
             name=name,
             version=version,
@@ -284,18 +363,25 @@ def collect(site_packages: Path) -> List[Distribution]:
             license_files=license_files,
             home=home,
             dist_info=dist_info.name,
+            declared=tuple(declared) or (license_,),
         ))
     items.sort(key=lambda item: item.name.lower())
     return items
 
 
 def _cell(value: str) -> str:
-    return value.replace("|", "\\|").strip() or "—"
+    judged = notice_value.judged_license(value)
+    if judged is None:
+        raise SystemExit("声明表格单元格无法判定")
+    return judged
 
 
 def _license_cell(dist: Distribution) -> str:
     if not dist.license_files:
         return "见随包文本"
+    for path in dist.license_files:
+        if notice_value.judged_license(path) is None or " " in path:
+            raise SystemExit("许可证文本路径无法判定")
     shown = dist.license_files[:3]
     text = "<br>".join(f"`{path}`" for path in shown)
     if len(dist.license_files) > len(shown):
@@ -309,6 +395,10 @@ def render_table(items: Iterable[Distribution]) -> str:
         "|---|---|---|---|---|---|---|",
     ]
     for index, dist in enumerate(items, 1):
+        if notice_value.judged_name(dist.name) is None \
+                or notice_value.judged_version(dist.version) is None \
+                or (dist.home and not notice_value.judged_home(dist.home)):
+            raise SystemExit("声明表格行无法判定")
         status = "已验证" if dist.license_files else "未找到随包文本"
         lines.append(
             "| {index} | {name} | {version} | {license} | {files} | {home} | {status} |".format(
@@ -336,18 +426,13 @@ def _normalize(name: str) -> str:
 
 
 def _requirements_pins() -> Dict[str, str]:
-    pins: Dict[str, str] = {}
-    if not REQUIREMENTS_FILE.is_file():
-        return pins
-    for line in REQUIREMENTS_FILE.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "==" not in line:
-            continue
-        name, version = line.split("==", 1)
-        # ``pywin32==311 ; sys_platform == 'win32'`` —— 环境标记不属于版本号。
-        version = version.split(";", 1)[0].strip()
-        pins[_normalize(name)] = version
-    return pins
+    if not REQUIREMENTS_FILE.is_file() or REQUIREMENTS_FILE.is_symlink():
+        raise SystemExit("requirements.txt 缺失，版本口径无法判定")
+    try:
+        return notice_value.judged_pins(
+            REQUIREMENTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        raise SystemExit("requirements.txt 钉版无法判定") from None
 
 
 def render_version_note(items: List[Distribution]) -> str:
@@ -380,16 +465,18 @@ def render_version_note(items: List[Distribution]) -> str:
 def _restrictive_hits(items: List[Distribution]) -> List[str]:
     hits: List[str] = []
     for dist in items:
-        for marker in RESTRICTIVE_MARKERS:
-            if marker.lower() in dist.license.lower():
-                hits.append(f"{dist.name} {dist.version}（{dist.license}）")
-                break
+        if any(notice_value.restrictive_license(declared)
+               for declared in dist.declared):
+            hits.append(f"{dist.name} {dist.version}（{dist.license}）")
     return hits
 
 
 def _runtime_component_count(template: str) -> int:
     """第 3 节表格的行数 —— 与模板同源，避免手写计数再次漂移。"""
-    section = template.split("## 3.", 1)[1].split("## 4.", 1)[0]
+    parts = template.split("## 3.", 1)
+    if len(parts) != 2 or "## 4." not in parts[1]:
+        raise SystemExit("模板缺少第 3/4 节，声明无法判定")
+    section = parts[1].split("## 4.", 1)[0]
     return sum(1 for line in section.splitlines() if re.match(r"^\|\s*\d+\s*\|", line))
 
 
@@ -412,14 +499,21 @@ def _validate(text: str, app_dir: Path, items: List[Distribution]) -> None:
     problems: List[str] = []
     if "{{" in text or "}}" in text:
         problems.append("模板仍有未替换的占位符")
+    seen_inodes: set = set()
     for name in REQUIRED_LICENSE_FILES:
         path = app_dir / "licenses" / name
-        if not path.is_file():
+        if not path.is_file() or path.is_symlink():
             problems.append(f"缺少许可证文本：licenses/{name}")
         elif path.stat().st_size < REQUIRED_LICENSE_MIN_BYTES:
             problems.append(
                 f"许可证文本过短（{path.stat().st_size} 字节）：licenses/{name}"
             )
+        else:
+            stat = path.stat()
+            inode = (stat.st_dev, stat.st_ino)
+            if inode in seen_inodes:
+                problems.append(f"许可证文本重复同一文件：licenses/{name}")
+            seen_inodes.add(inode)
     for dist in items:
         if not dist.license_files:
             problems.append(f"发行包无随包许可证文本：{dist.name} {dist.version}")
@@ -437,6 +531,9 @@ def _validate(text: str, app_dir: Path, items: List[Distribution]) -> None:
 
 
 def render(app_dir: Path) -> str:
+    if not _is_real_file(TEMPLATE_FILE) \
+            or TEMPLATE_FILE.stat().st_size > 4_000_000:
+        raise SystemExit("声明模板缺失或无界")
     template = TEMPLATE_FILE.read_text(encoding="utf-8")
     site_packages = app_dir / "runtime" / "Lib" / "site-packages"
     items = collect(site_packages)
@@ -456,14 +553,20 @@ def render(app_dir: Path) -> str:
 def write(app_dir: Path, out: Optional[Path] = None) -> Path:
     text = render(app_dir)
     target = out or (app_dir / "THIRD-PARTY-NOTICES.txt")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8", newline="\n")
+    atomic_write_text(target, text)
     return target
 
 
 def check(app_dir: Path, path: Path) -> int:
     expected = render(app_dir)
-    actual = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if path.is_file() and not path.is_symlink() \
+            and path.stat().st_size <= 16_000_000:
+        try:
+            actual = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            actual = ""
+    else:
+        actual = ""
     if actual == expected:
         print(f"[ok] {path} 与 payload 实装一致")
         return 0
@@ -471,7 +574,8 @@ def check(app_dir: Path, path: Path) -> int:
     actual_lines = actual.splitlines()
     for number, (left, right) in enumerate(zip(expected_lines, actual_lines), 1):
         if left != right:
-            print(f"[FAIL] 第 {number} 行不一致：\n  期望: {left}\n  实际: {right}")
+            # 行内容可能含元数据原文，只报行号不回吐。
+            print(f"[FAIL] 第 {number} 行不一致")
             break
     else:
         print(

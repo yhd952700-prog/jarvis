@@ -194,12 +194,12 @@ def _project_version() -> str:
 
 
 def _dist_has_license_text(dist_info: Path) -> bool:
-    """dist-info 是否带随包许可证文本（与 third_party_notices._license_files 同口径）。"""
-    pattern = re.compile(r"^(licen[cs]e|copying|notice)", re.IGNORECASE)
-    licenses_dir = dist_info / "licenses"
-    if licenses_dir.is_dir() and any(p.is_file() for p in licenses_dir.rglob("*")):
-        return True
-    return any(p.is_file() and pattern.match(p.name) for p in dist_info.iterdir())
+    """dist-info 是否带随包许可证文本（委托 third_party_notices 同一判定：
+    空文件/符号链接不算已验证文本，notice-check-b）。"""
+    import third_party_notices  # noqa: PLC0415  同目录脚本模块
+
+    return bool(third_party_notices._license_files(
+        dist_info, dist_info.parent))
 
 
 def _dist_name_version(dist_info: Path) -> Tuple[str, str]:
