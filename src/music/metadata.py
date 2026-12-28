@@ -26,10 +26,15 @@ from pathlib import Path
 from typing import Any
 
 from src.common.audio_value import (
+    MAX_AUDIO_ID_CHARS,
+    audio_action_or_raise,
     audio_duration_or_none,
+    audio_duration_text_or_none,
     audio_path_or_raise,
     audio_positive_int_or_none,
     audio_text_or_raise,
+    audio_text_read_clean,
+    audio_verdict_or_raise,
     read_id3_tag_bytes,
 )
 
@@ -47,16 +52,19 @@ class AudioMetadata:
     def __post_init__(self) -> None:
         # Direct-construction garbage judged by audio_value
         # (audio-check 2026-12-26); parsed values already fit.
-        self.format = audio_text_or_raise(self.format, "format")
+        self.format = audio_text_or_raise(
+            self.format, "format", MAX_AUDIO_ID_CHARS)
+        if not self.format.strip():
+            raise ValueError("format must be text")
         self.title = audio_text_or_raise(self.title, "title")
         self.artist = audio_text_or_raise(self.artist, "artist")
         self.album = audio_text_or_raise(self.album, "album")
         self.duration_seconds = audio_duration_or_none(
             self.duration_seconds, max_seconds=None)
         self.channels = audio_positive_int_or_none(
-            self.channels, "channels")
+            self.channels, "channels", 1024)
         self.sample_rate = audio_positive_int_or_none(
-            self.sample_rate, "sample_rate")
+            self.sample_rate, "sample_rate", 768_000)
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -67,26 +75,39 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     )
 
     try:
-        return judge(method, GLOBAL_SPACE, params)
+        return audio_verdict_or_raise(
+            judge(method, GLOBAL_SPACE, params))
     except AudioMetadataRefusalError as exc:
         raise _refill_error(exc, params) from None
 
 
 def _refill_error(exc: Any, params: dict[str, Any]) -> Exception:
-    reason = exc.reason
-    verdict = dict(exc.params)
+    # Exact refill shapes (audio-check-b): evil reason/params/
+    # type names never ride into error text.
+    reason = exc.reason if type(
+        getattr(exc, "reason", None)) is str else ""
+    raw_params = getattr(exc, "params", None)
+    verdict = raw_params if type(raw_params) is dict else {}
     if reason == "unsupported_major":
         major = verdict.get("major")
-        if major is None:
+        if type(major) is not int or not 0 <= major <= 99:
+            major = None
             tail = str(exc).rsplit("major=", 1)
-            if len(tail) == 2 and tail[1].isdigit():
+            if len(tail) == 2 and tail[1].isdigit() \
+                    and len(tail[1]) <= 2:
                 major = int(tail[1])
         return ValueError(f"unsupported ID3v2.{major} tag")
     if reason == "type_error_div":
+        def _type_name(key: str) -> str:
+            fact = params.get(key) if type(params) is dict else None
+            name = fact.get("type_name") if type(fact) is dict else None
+            return name if name in (
+                "bool", "int", "float", "str", "NoneType",
+                "other") else "other"
         return TypeError(
             "unsupported operand type(s) for /: "
-            f"'{params['frames']['type_name']}' and "
-            f"'{params['rate']['type_name']}'")
+            f"'{_type_name('frames')}' and "
+            f"'{_type_name('rate')}'")
     if reason == "overflow_convert":
         return OverflowError("int too large to convert to float")
     if reason == "overflow_division":
@@ -100,25 +121,34 @@ def _refill_error(exc: Any, params: dict[str, Any]) -> Exception:
         AudioMetadataRefusalError,
     )
 
+    safe_reason = reason if reason and len(reason) <= 64 \
+        and all(c.islower() or c == "_" for c in reason) \
+        else "refused"
     return AudioMetadataRefusalError(
-        reason, f"audio metadata core refused: {reason}", verdict)
+        safe_reason,
+        f"audio metadata core refused: {safe_reason}", {})
 
 
 def _num_fact(value: Any) -> dict[str, Any]:
-    if isinstance(value, bool):
+    # Exact types only (audio-check-b): evil numeric subclasses
+    # fabricated facts, giant ints sent unbounded hex over IPC
+    # and secret-shaped class names rode as type_name.
+    if type(value) is bool:
         return {"kind": "bool", "text": hex(int(value)),
-                "type_name": type(value).__name__}
-    if isinstance(value, int):
-        return {"kind": "int", "text": hex(value),
-                "type_name": type(value).__name__}
-    if isinstance(value, float):
+                "type_name": "bool"}
+    if type(value) is int:
+        bounded = value if value.bit_length() <= 1024 else (
+            (1 << 1024) if value > 0 else -(1 << 1024))
+        return {"kind": "int", "text": hex(bounded),
+                "type_name": "int"}
+    if type(value) is float:
         return {"kind": "float", "text": float.__repr__(value),
-                "type_name": type(value).__name__}
-    if isinstance(value, str):
-        return {"kind": "str", "type_name": type(value).__name__}
+                "type_name": "float"}
+    if type(value) is str:
+        return {"kind": "str", "type_name": "str"}
     if value is None:
         return {"kind": "none", "type_name": "NoneType"}
-    return {"kind": "other", "type_name": type(value).__name__}
+    return {"kind": "other", "type_name": "other"}
 
 
 def _parse_wav(path: Path) -> AudioMetadata:
@@ -133,12 +163,10 @@ def _parse_wav(path: Path) -> AudioMetadata:
             })
             channels = wf.getnchannels()
             _judge("wav_final", {"channels": _num_fact(channels)})
-            duration_text = verdict["duration_text"]
             return AudioMetadata(
                 format="wav",
-                duration_seconds=(
-                    None if duration_text is None
-                    else float(duration_text)),
+                duration_seconds=audio_duration_text_or_none(
+                    verdict.get("duration_text")),
                 channels=channels,
                 sample_rate=rate,
             )
@@ -158,11 +186,13 @@ def _parse_mp3_id3v2(path: Path) -> AudioMetadata:
     # memory (audio-check 2026-12-26).
     data = read_id3_tag_bytes(path)
     verdict = _judge("mp3", {"data_bytes": list(data)})
+    # Descriptive refill cleaned (b): secret/huge ID3 text
+    # never rides, a tampered verdict cannot crash refill.
     return AudioMetadata(
-        format=verdict["format"],
-        title=verdict["title"],
-        artist=verdict["artist"],
-        album=verdict["album"],
+        format="mp3",
+        title=audio_text_read_clean(verdict.get("title")),
+        artist=audio_text_read_clean(verdict.get("artist")),
+        album=audio_text_read_clean(verdict.get("album")),
     )
 
 
@@ -177,7 +207,9 @@ def parse_audio_metadata(path: str | Path) -> AudioMetadata:
         suffix = ""
         verdict = _judge("dispatch", {
             "is_file": False, "suffix_lower": None})
-    action = verdict["action"]
+    action = audio_action_or_raise(
+        verdict.get("action"),
+        ("not_found", "wav", "mp3", "unsupported"))
     if action == "not_found":
         raise ValueError(f"audio file not found: {p}")
     if action == "wav":

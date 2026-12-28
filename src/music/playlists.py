@@ -22,10 +22,19 @@ from pathlib import Path
 from typing import List, Optional, Union
 
 from src.common.audio_value import (
+    MAX_AUDIO_ID_CHARS,
+    MAX_AUDIO_PATH_CHARS,
+    MAX_PLAYLIST_POSITION,
+    audio_action_or_raise,
     audio_duration_or_none,
     audio_duration_read_clean,
+    audio_id_or_raise,
+    audio_id_read_clean,
     audio_path_or_raise,
+    audio_position_or_raise,
     audio_text_or_raise,
+    audio_text_read_clean,
+    audio_verdict_or_raise,
 )
 
 
@@ -35,6 +44,15 @@ class Playlist:
     space_id: str
     name: str
     created_at: str
+
+    def __post_init__(self) -> None:
+        # Direct-construction garbage judged (audio-check-b);
+        # stock rows are cleaned before construction instead.
+        self.id = audio_id_or_raise(self.id, "id")
+        self.space_id = audio_id_or_raise(self.space_id, "space_id")
+        self.name = audio_text_or_raise(self.name, "name")
+        self.created_at = audio_text_or_raise(
+            self.created_at, "created_at", MAX_AUDIO_ID_CHARS)
 
 
 @dataclass
@@ -49,21 +67,84 @@ class Track:
     source_path: str = ""
     license_note: str = ""
 
+    def __post_init__(self) -> None:
+        self.id = audio_id_or_raise(self.id, "id")
+        self.playlist_id = audio_id_or_raise(
+            self.playlist_id, "playlist_id")
+        self.space_id = audio_id_or_raise(self.space_id, "space_id")
+        self.title = audio_text_or_raise(self.title, "title")
+        self.artist = audio_text_or_raise(self.artist, "artist")
+        self.album = audio_text_or_raise(self.album, "album")
+        self.duration_seconds = audio_duration_or_none(
+            self.duration_seconds)
+        self.source_path = audio_text_or_raise(
+            self.source_path, "source_path", MAX_AUDIO_PATH_CHARS)
+        self.license_note = audio_text_or_raise(
+            self.license_note, "license_note")
+
+
+def _playlist_from_row(row) -> Optional[Playlist]:
+    # Stock tampered rows cleaned, never rewritten/deleted (b):
+    # garbage identity skips the row, descriptive text cleans.
+    item = dict(row)
+    playlist_id = audio_id_read_clean(item.get("id"))
+    space_id = audio_id_read_clean(item.get("space_id"))
+    if playlist_id is None or space_id is None:
+        return None
+    return Playlist(
+        id=playlist_id, space_id=space_id,
+        name=audio_text_read_clean(item.get("name")),
+        created_at=audio_text_read_clean(
+            item.get("created_at"), MAX_AUDIO_ID_CHARS))
+
+
+def _track_from_row(row) -> Optional[Track]:
+    item = dict(row)
+    track_id = audio_id_read_clean(item.get("id"))
+    playlist_id = audio_id_read_clean(item.get("playlist_id"))
+    space_id = audio_id_read_clean(item.get("space_id"))
+    if track_id is None or playlist_id is None or space_id is None:
+        return None
+    return Track(
+        id=track_id, playlist_id=playlist_id, space_id=space_id,
+        title=audio_text_read_clean(item.get("title")),
+        artist=audio_text_read_clean(item.get("artist")),
+        album=audio_text_read_clean(item.get("album")),
+        duration_seconds=audio_duration_read_clean(
+            item.get("duration_seconds")),
+        source_path=audio_text_read_clean(
+            item.get("source_path"), MAX_AUDIO_PATH_CHARS),
+        license_note=audio_text_read_clean(
+            item.get("license_note")))
+
+
+_PHASE_ACTIONS = {
+    "space": ("ok", "raise_space"),
+    "create": ("create", "raise_space", "raise_name"),
+    "add_track": ("add", "raise_space", "raise_title",
+                  "raise_missing"),
+}
+
 
 def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
     from src.dual_engine import music_playlists_judgement as contract
 
-    return contract.judge(
+    verdict = audio_verdict_or_raise(contract.judge(
         "music_playlists",
         contract.envelope_space_id(cleaned_space),
-        {"phase": phase, **params})
+        {"phase": phase, **params}))
+    allowed = _PHASE_ACTIONS.get(phase)
+    if allowed is not None:
+        # Unknown/evil actions never fall through to a write (b).
+        audio_action_or_raise(verdict.get("action"), allowed)
+    return verdict
 
 
 def _require_space(space_id: str) -> str:
     """Space gate verdict is the TS core's (IPC
     music.playlists); Python only probes the
     stripped length and refills the local text."""
-    cleaned = audio_text_or_raise(space_id, "space_id").strip()
+    cleaned = audio_text_or_raise(space_id, "space_id", MAX_AUDIO_ID_CHARS).strip()
     verdict = _judge(cleaned, "space", {"space_len": len(cleaned)})
     if verdict.get("action") == "raise_space":
         raise ValueError("space_id is required (fail-closed, no global bucket)")
@@ -77,7 +158,11 @@ class PlaylistStore:
         self.path = audio_path_or_raise(path)
         if self.path.is_dir():
             raise ValueError("playlist store path must be a file")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(
+                "playlist store path must be a file") from exc
         with self._connect() as conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS music_playlists (
@@ -110,7 +195,7 @@ class PlaylistStore:
         return conn
 
     def create_playlist(self, space_id: str, name: str) -> Playlist:
-        cleaned = audio_text_or_raise(space_id, "space_id").strip()
+        cleaned = audio_text_or_raise(space_id, "space_id", MAX_AUDIO_ID_CHARS).strip()
         name = audio_text_or_raise(name, "name")
         verdict = _judge(cleaned, "create", {
             "space_len": len(cleaned),
@@ -141,21 +226,22 @@ class PlaylistStore:
                 "SELECT * FROM music_playlists WHERE space_id = ? "
                 "ORDER BY created_at, id", (space_id,),
             ).fetchall()
-        return [Playlist(**dict(row)) for row in rows]
+        return [playlist for row in rows
+                if (playlist := _playlist_from_row(row)) is not None]
 
     def get_playlist(self, space_id: str, playlist_id: str) -> Optional[Playlist]:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM music_playlists WHERE id = ? AND space_id = ?",
                 (playlist_id, space_id),
             ).fetchone()
-        return Playlist(**dict(row)) if row else None
+        return _playlist_from_row(row) if row else None
 
     def delete_playlist(self, space_id: str, playlist_id: str) -> bool:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
         with self._connect() as conn:
             cur = conn.execute(
                 "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -165,12 +251,20 @@ class PlaylistStore:
                 "space_len": len(space_id),
                 "rowcount": int(cur.rowcount),
             })
-            if verdict.get("cascade"):
+            # Verdict must agree with the executor fact (b):
+            # a tampered "false" string used to fake-delete and
+            # cascade; inconsistency raises inside the sqlite
+            # transaction, rolling the delete back.
+            deleted = cur.rowcount > 0
+            if verdict.get("deleted") is not deleted \
+                    or verdict.get("cascade") is not deleted:
+                raise ValueError("playlist delete verdict refused")
+            if deleted:
                 conn.execute(
                     "DELETE FROM music_tracks WHERE playlist_id = ? "
                     "AND space_id = ?", (playlist_id, space_id),
                 )
-            return bool(verdict.get("deleted"))
+            return deleted
 
     def add_track(
         self, space_id: str, playlist_id: str, *, title: str,
@@ -178,12 +272,13 @@ class PlaylistStore:
         duration_seconds: Optional[float] = None,
         source_path: str = "", license_note: str = "",
     ) -> Track:
-        cleaned = audio_text_or_raise(space_id, "space_id").strip()
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
+        cleaned = audio_text_or_raise(space_id, "space_id", MAX_AUDIO_ID_CHARS).strip()
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
         title = audio_text_or_raise(title, "title")
         artist = audio_text_or_raise(artist, "artist")
         album = audio_text_or_raise(album, "album")
-        source_path = audio_text_or_raise(source_path, "source_path")
+        source_path = audio_text_or_raise(
+            source_path, "source_path", MAX_AUDIO_PATH_CHARS)
         license_note = audio_text_or_raise(
             license_note, "license_note")
         duration_seconds = audio_duration_or_none(duration_seconds)
@@ -201,6 +296,10 @@ class PlaylistStore:
                         "SELECT MAX(position) FROM music_tracks "
                         "WHERE playlist_id = ?", (playlist_id,),
                     ).fetchone()[0]
+        if max_position is not None and (
+                type(max_position) is not int
+                or not 0 <= max_position <= MAX_PLAYLIST_POSITION):
+            raise ValueError("playlist position refused")
         verdict = _judge(cleaned, "add_track", {
             "space_len": len(cleaned),
             "title_len": len(title.strip()) if cleaned else 0,
@@ -222,7 +321,12 @@ class PlaylistStore:
             license_note=license_note,
         )
         with self._connect() as conn:
-            position = verdict["position"]
+            position = audio_position_or_raise(
+                verdict.get("position"))
+            expected = 0 if max_position is None \
+                else max_position + 1
+            if position != expected:
+                raise ValueError("playlist position refused")
             conn.execute(
                 "INSERT INTO music_tracks VALUES "
                 "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -234,7 +338,7 @@ class PlaylistStore:
 
     def list_tracks(self, space_id: str, playlist_id: str) -> List[Track]:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, playlist_id, space_id, title, artist, album, "
@@ -242,12 +346,5 @@ class PlaylistStore:
                 "FROM music_tracks WHERE playlist_id = ? AND space_id = ? "
                 "ORDER BY position, id", (playlist_id, space_id),
             ).fetchall()
-        tracks = []
-        for row in rows:
-            item = dict(row)
-            # Legacy garbage durations read as None, never
-            # rewritten (deleting data needs Hughes approval).
-            item["duration_seconds"] = audio_duration_read_clean(
-                item["duration_seconds"])
-            tracks.append(Track(**item))
-        return tracks
+        return [track for row in rows
+                if (track := _track_from_row(row)) is not None]
