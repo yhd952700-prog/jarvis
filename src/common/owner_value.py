@@ -27,7 +27,6 @@ from .profile_value import judge_single_line
 #: principal, not a bot's self-claim).
 HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
-_TELEGRAM_SENDER_RE = re.compile(r"[A-Za-z0-9_@.\-]{1,64}")
 _WHATSAPP_DIGITS_RE = re.compile(r"\+?([0-9]{7,15})")
 
 
@@ -49,6 +48,14 @@ def _secret_text(text: str) -> bool:
     variants.append("".join(
         ch for ch in text
         if not unicodedata.category(ch).startswith("M")))
+    # Separator-split spellings judge the same (owner-check-j;
+    # principal-check-h shape): ``sk-/ <token>`` rode the owner
+    # actor/label/warnings face past the space-join scan.
+    stripped = ["".join(ch for ch in token if ch not in "/|:")
+                for token in tokens]
+    variants += ["".join(stripped[i:i + n])
+                 for i in range(len(stripped))
+                 for n in (1, 2, 3, 4) if i + n <= len(stripped)]
     return any(secret_shaped_text(variant) for variant in variants)
 
 
@@ -123,17 +130,14 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     canonical = principal_or_none(approver)
     if canonical is None:
         return False
-    decider = canonical.casefold()
+    # Shadow spellings are one person for self-approval
+    # (owner-check-j): a Cyrillic-lookalike / joiner-suffixed /
+    # filler-suffixed requester self-approved as ``alice``.
+    decider = "".join(shadow_fold_text(canonical).split())
     if isinstance(requester, str):
-        owner = normalize_principal(requester).casefold()
-        # Redteam-check-b: a legacy shadow-spelled requester row
-        # (аlice / ａｌｉｃｅ) is the same identity as the
-        # canonical approver -- shadow-fold comparison, so the
-        # self-approval gate cannot be spelled around.
-        same = decider == owner or (
-            shadow_fold_text(canonical).strip()
-            == shadow_fold_text(normalize_principal(requester)).strip())
-        if same and decider not in HUMAN_PRINCIPALS:
+        owner = "".join(shadow_fold_text(
+            normalize_principal(requester)).split())
+        if decider == owner and decider not in HUMAN_PRINCIPALS:
             return False
     return True
 
@@ -176,7 +180,11 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
     binding, whitelist adds and inbound senders compare equal.
     Other channels have no wired owner identity -> None.
     """
-    key = str.__str__(channel).strip().lower() if isinstance(channel, str) else ""
+    # Shadow channel spellings select the same judgement
+    # (owner-check-j): fullwidth ``telegram`` read no identity.
+    key = "".join(
+        ch for ch in shadow_fold_text(str.__str__(channel))
+        if ch not in " -_") if isinstance(channel, str) else ""
     if key == "telegram":
         if isinstance(value, bool):
             return None
@@ -193,20 +201,32 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             return str(exact)
         if isinstance(value, str):
             text = str.__str__(value).strip()
-            if text.isascii() and text.isdigit():
-                # Owner-check-h: "0012345" and 12345 were two
-                # whitelist identities for one sender.
+            if re.fullmatch(r"-?[0-9]+", text):
+                # Owner-check-h/j: "0012345"/"-00123"/"-0" and
+                # the plain id were shadow whitelist identities.
                 exact = int(text)
-                if exact == 0 or exact >= 10 ** 19:
+                if exact == 0 or abs(exact) >= 10 ** 19:
                     return None
                 return str(exact)
-            if _TELEGRAM_SENDER_RE.fullmatch(text):
-                return text
+            # ``@alice`` and ``alice`` are one sender; reserved
+            # placeholders / owner names are no sender identity
+            # (owner-check-j).  Real usernames start with a
+            # letter and carry no dot/hyphen.
+            name = text[1:] if text.startswith("@") else text
+            if name.casefold() in (
+                    "null", "none", "undefined", "n/a",
+                    "owner", "human", "hughes"):
+                return None
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
+                return name
         return None
     if key == "whatsapp":
         if not isinstance(value, str):
             return None
-        text = str.__str__(value).strip().lower()
+        # Fullwidth plus/colon/digits are the same sender
+        # (owner-check-j), not a second no-identity spelling.
+        text = unicodedata.normalize(
+            "NFKC", str.__str__(value)).strip().lower()
         if text.startswith("whatsapp:"):
             text = text[len("whatsapp:"):].strip()
         # Owner-check-h: unicode/fullwidth digits canonicalized
@@ -360,12 +380,11 @@ def owner_source_is_migration(value: Any) -> bool:
     raw = str.__str__(value)
     if len(raw) > 256:
         return False
-    folded = unicodedata.normalize("NFKC", raw)
+    # Homoglyph / separator / filler spellings are the same
+    # origin (owner-check-j): ``m\u0456gration`` hid migration.
     folded = "".join(
-        ch for ch in folded
-        if unicodedata.category(ch) != "Cf"
-        and not unicodedata.category(ch).startswith("M"))
-    return folded.strip().casefold() == "migration"
+        ch for ch in shadow_fold_text(raw) if ch not in " -_")
+    return folded == "migration"
 
 
 def owner_created_at(value: Any) -> Optional[str]:
