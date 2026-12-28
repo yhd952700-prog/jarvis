@@ -13,11 +13,17 @@ from typing import Any, Callable
 _MAX_TEXT = 500
 _MAX_ROWS = 50
 _MAX_COUNT = 1_000_000
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _SENSITIVE = {
     "approval_id", "token", "access_token", "refresh_token", "password",
     "secret", "api_key", "authorization", "cookie", "key_fp",
+    "csrf_token", "jwt", "session", "session_id", "private_key",
+    "client_secret", "bearer",
 }
+_MAX_SCAN = 100_000
+_MAX_INT = 1_000_000_000_000
+_INVISIBLE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069"
+    "\ufe00-\ufe0f\ufeff\ue000-\uf8ff]")
 _RESERVED_STAGE = {"name", "elapsed_ms", "delta_ms"}
 _PLUGIN_STATUSES = {
     "idle", "disabled", "pending", "running", "done", "failed",
@@ -25,13 +31,38 @@ _PLUGIN_STATUSES = {
 }
 
 
+def _squashed(key: Any) -> str:
+    """Known-key shadow spelling, delegated to catalog authority."""
+    if type(key) is not str:
+        return ""
+    from src.common.catalog_value import squashed_key
+    return squashed_key(key)
+
+
+_SENSITIVE_SQUASHED = frozenset(
+    "".join(ch for ch in name if ch.isalnum()) for name in _SENSITIVE)
+_RESERVED_SQUASHED = frozenset(
+    "".join(ch for ch in name if ch.isalnum()) for name in _RESERVED_STAGE)
+
+
+def _sensitive_key(key: Any) -> bool:
+    return _squashed(key) in _SENSITIVE_SQUASHED
+
+
 def clean_text(value: Any, *, max_len: int = _MAX_TEXT) -> str | None:
-    if not isinstance(value, str):
+    # Exact str only: evil subclasses never ride; invisible/bidi/PUA
+    # dressing is refused, never stripped into a second identity;
+    # plain/split/encoded secret text is refused (distill authority).
+    if type(value) is not str or _INVISIBLE.search(value):
         return None
-    text = _CONTROL.sub("", value).strip()
+    text = value.strip()
     if not text:
         return None
-    return text[:max_len]
+    text = text[:max_len]
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(text):
+        return None
+    return text
 
 
 def text_or(value: Any, fallback: str = "") -> str:
@@ -39,32 +70,35 @@ def text_or(value: Any, fallback: str = "") -> str:
 
 
 def count_or_zero(value: Any) -> int:
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int):
+    if type(value) is int:
         return min(value, _MAX_COUNT) if value > 0 else 0
-    if isinstance(value, float) and math.isfinite(value) \
-            and value > 0 and value == int(value):
-        return min(int(value), _MAX_COUNT)
+    if type(value) is float and math.isfinite(value) \
+            and 0 < value <= _MAX_COUNT and value == int(value):
+        return int(value)
+    if type(value) is float and math.isfinite(value) and value > _MAX_COUNT:
+        return _MAX_COUNT
     return 0
 
 
+def _bounded_number(value: Any, cap: float) -> float | None:
+    """Exact finite number bounded before float() (giant int safe)."""
+    if type(value) is int:
+        if value < 0:
+            return None
+        return float(min(value, int(cap)))
+    if type(value) is float and math.isfinite(value) and value >= 0:
+        return min(value, cap) + 0.0
+    return None
+
+
 def seconds_or(value: Any, default: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return default
-    return min(number, 86400.0)
+    number = _bounded_number(value, 86400.0)
+    return default if number is None else number
 
 
 def millis_or_zero(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return 0.0
-    return min(number, 86_400_000.0)
+    number = _bounded_number(value, 86_400_000.0)
+    return 0.0 if number is None else number
 
 
 def flag_true(value: Any) -> bool:
@@ -72,11 +106,13 @@ def flag_true(value: Any) -> bool:
 
 
 def clean_errors(value: Any) -> list[dict[str, str]]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     rows: list[dict[str, str]] = []
-    for item in value[:_MAX_ROWS]:
-        if not isinstance(item, dict):
+    for item in value[:_MAX_SCAN]:
+        if len(rows) >= _MAX_ROWS:
+            break
+        if type(item) is not dict:
             continue
         step = clean_text(item.get("step")) or "未知步骤"
         error = clean_text(item.get("error")) or ""
@@ -85,11 +121,13 @@ def clean_errors(value: Any) -> list[dict[str, str]]:
 
 
 def _clean_failures(value: Any, id_key: str) -> list[dict[str, str]]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     rows: list[dict[str, str]] = []
-    for item in value[:_MAX_ROWS]:
-        if not isinstance(item, dict):
+    for item in value[:_MAX_SCAN]:
+        if len(rows) >= _MAX_ROWS:
+            break
+        if type(item) is not dict:
             continue
         rows.append({
             id_key: clean_text(item.get(id_key)) or "",
@@ -100,19 +138,21 @@ def _clean_failures(value: Any, id_key: str) -> list[dict[str, str]]:
 
 def clean_plugins(value: Any) -> dict[str, Any]:
     """插件激活状态清洗：计数只认真数，失败行只留 id+原因文本。"""
-    if not isinstance(value, dict) or not value:
+    if type(value) is not dict or not value:
         return {}
     status = clean_text(value.get("status")) or ""
     if status not in _PLUGIN_STATUSES:
         status = "unknown" if status else ""
     discover_raw = value.get("discover")
     discover: dict[str, Any] = {}
-    if isinstance(discover_raw, dict):
+    if type(discover_raw) is dict:
         failures = []
         raw_failures = discover_raw.get("failures")
-        if isinstance(raw_failures, list):
-            for item in raw_failures[:_MAX_ROWS]:
-                if not isinstance(item, dict):
+        if type(raw_failures) is list:
+            for item in raw_failures[:_MAX_SCAN]:
+                if len(failures) >= _MAX_ROWS:
+                    break
+                if type(item) is not dict:
                     continue
                 failures.append({
                     "plugin": clean_text(item.get("plugin")) or "未知插件",
@@ -138,45 +178,96 @@ def clean_plugins(value: Any) -> dict[str, Any]:
         if key in value:
             cleaned[key] = clean_text(value.get(key))
     if discover:
+        # Counts reconcile upward: a tampered small total beside
+        # larger judged parts never fabricates a smaller fleet.
+        discover["failed"] = max(discover["failed"],
+                                 len(discover["failures"]))
+        discover["discovered"] = max(
+            discover["discovered"],
+            discover["skipped"] + discover["failed"])
         cleaned["discover"] = discover
+    if "failures" in cleaned:
+        cleaned["failed"] = max(cleaned.get("failed", 0),
+                                len(cleaned["failures"]))
+    parts = sum(cleaned.get(key, 0)
+                for key in ("activated", "failed", "pending"))
+    if "total" in cleaned:
+        cleaned["total"] = max(cleaned["total"], parts)
     return cleaned
 
 
 def clean_stage_extra(extra: dict[str, Any]) -> dict[str, Any]:
-    """阶段 extra 只留标量非敏感键，保留键不可覆盖阶段本体。"""
+    """阶段 extra 只留标量非敏感键，保留键不可覆盖阶段本体。
+
+    Shadow spellings of sensitive/reserved keys (apiKey, fullwidth
+    TOKEN, padded token, fullwidth elapsed_ms) are the same key and
+    never ride beside the exact one; garbage entries never consume
+    the judged-entry cap; giant ints and secret text are refused.
+    """
+    if type(extra) is not dict:
+        return {}
     cleaned: dict[str, Any] = {}
-    for key, value in list(extra.items())[:20]:
-        if not isinstance(key, str) or key in _RESERVED_STAGE \
-                or key.lower() in _SENSITIVE:
+    seen: set[str] = set()
+    for key, value in list(extra.items())[:_MAX_SCAN]:
+        if len(cleaned) >= 20:
+            break
+        if type(key) is not str or _INVISIBLE.search(key) \
+                or _squashed(key) in _RESERVED_SQUASHED \
+                or _sensitive_key(key):
             continue
-        if isinstance(value, bool) or value is None:
-            cleaned[key] = value
-        elif isinstance(value, int):
-            cleaned[key] = value
-        elif isinstance(value, float) and math.isfinite(value):
-            cleaned[key] = value
-        elif isinstance(value, str):
-            text = clean_text(value)
-            if text is not None:
-                cleaned[key] = text
+        squashed = _squashed(key)
+        if squashed and squashed in seen:
+            continue
+        judged: Any = None
+        keep = True
+        if type(value) is bool or value is None:
+            judged = value
+        elif type(value) is int and abs(value) <= _MAX_INT:
+            judged = value
+        elif type(value) is float and math.isfinite(value):
+            judged = value + 0.0
+        elif type(value) is str:
+            judged = clean_text(value)
+            keep = judged is not None
+        else:
+            keep = False
+        if keep:
+            cleaned[key] = judged
+            if squashed:
+                seen.add(squashed)
     return cleaned
 
 
 def sanitize_payload(value: Any, redact: Callable[[str], str],
                      _seen: set[int] | None = None,
                      _depth: int = 0) -> Any:
-    """公开启动载荷清洗：脱敏文本、剔敏感键、循环/深嵌套截断。"""
-    if isinstance(value, str):
-        return redact(value)
-    if isinstance(value, bool) or value is None \
-            or isinstance(value, int):
+    """公开启动载荷清洗：脱敏文本、剔敏感键、循环/深嵌套截断。
+
+    Shadow sensitive keys never ride; sensitive/garbage entries
+    never consume the judged-entry cap; giant ints, secret text
+    and evil subclasses are refused; -0.0 reads canonical 0.0.
+    """
+    if type(value) is str:
+        if _INVISIBLE.search(value):
+            return ""
+        from src.common.distill_value import secret_shaped
+        if secret_shaped(value):
+            return ""
+        try:
+            redacted = redact(value)
+        except Exception:
+            return ""
+        return redacted if type(redacted) is str else ""
+    if type(value) is bool or value is None:
         return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
+    if type(value) is int:
+        return value if abs(value) <= _MAX_INT else None
+    if type(value) is float:
+        return value + 0.0 if math.isfinite(value) else None
     if _depth > 8:
         return None
     seen = _seen if _seen is not None else set()
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         if id(value) in seen:
             return []
         seen.add(id(value))
@@ -185,23 +276,35 @@ def sanitize_payload(value: Any, redact: Callable[[str], str],
                     for item in list(value)[:200]]
         finally:
             seen.discard(id(value))
-    if isinstance(value, dict):
+    if type(value) is dict:
         if id(value) in seen:
             return {}
         seen.add(id(value))
         try:
             result: dict[str, Any] = {}
-            for key, item in list(value.items())[:200]:
-                if not isinstance(key, str) or key.lower() in _SENSITIVE:
-                    if key == "key_fp":
-                        result[key] = "<已省略>"
+            seen_keys: set[str] = set()
+            for key, item in list(value.items())[:_MAX_SCAN]:
+                if len(result) >= 200:
+                    break
+                if type(key) is not str or _INVISIBLE.search(key):
                     continue
-                result[key] = sanitize_payload(item, redact, seen,
-                                               _depth + 1)
-            host = result.get("host")
-            if host is not None and host not in (
-                    "127.0.0.1", "::1", "localhost", "0.0.0.0"):
-                result["host"] = "<本机地址>"
+                squashed = _squashed(key)
+                if squashed in _SENSITIVE_SQUASHED:
+                    if squashed == "keyfp" and "key_fp" not in result:
+                        result["key_fp"] = "<已省略>"
+                    continue
+                if squashed and squashed in seen_keys:
+                    continue
+                if squashed == "host" and key != "host":
+                    continue  # shadow host never poses beside exact
+                cleaned_item = sanitize_payload(item, redact, seen,
+                                                _depth + 1)
+                if squashed == "host" and cleaned_item not in (
+                        "127.0.0.1", "::1", "localhost", "0.0.0.0"):
+                    cleaned_item = "<本机地址>"
+                result[key] = cleaned_item
+                if squashed:
+                    seen_keys.add(squashed)
             return result
         finally:
             seen.discard(id(value))
@@ -215,12 +318,12 @@ _MAX_AGE_LIMIT = 10 * 365 * 24 * 3600.0
 
 def judged_epoch(value: Any) -> float | None:
     """真有限 epoch [0, 2100]；垃圾/NaN/inf/串/bool 读 None。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) is int:
+        return float(value) if 0 <= value <= int(_MAX_EPOCH) else None
+    if type(value) is not float or not math.isfinite(value) \
+            or value < 0 or value > _MAX_EPOCH:
         return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0 or number > _MAX_EPOCH:
-        return None
-    return number
+    return value + 0.0
 
 
 def judged_age_limit(value: Any, default: float) -> float:
@@ -229,43 +332,48 @@ def judged_age_limit(value: Any, default: float) -> float:
     NaN/负数此前让 cutoff 读未来/NaN，新目录（含取证沙箱密钥）
     被当过期删掉；垃圾一律回落默认保留期，宁可不删。
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return default
-    return min(number, _MAX_AGE_LIMIT)
+    number = _bounded_number(value, _MAX_AGE_LIMIT)
+    return default if number is None else number
 
 
 def judged_directory(value: Any) -> str | None:
-    """目录只认真文本路径；容器/数字/bool 读 None（不崩、不扫）。"""
-    if isinstance(value, str):
-        return clean_text(value, max_len=4096)
-    # os.PathLike 真路径对象
-    fspath = getattr(value, "__fspath__", None)
-    if callable(fspath):
+    """目录只认真文本路径；容器/数字/bool 读 None（不崩、不扫）。
+
+    Control/newline/bidi/PUA dressing and padded spellings are
+    refused, never stripped into a second directory identity.
+    """
+    text: Any = value
+    if type(text) is not str:
+        fspath = getattr(value, "__fspath__", None)
+        if not callable(fspath):
+            return None
         try:
-            resolved = fspath()
+            text = fspath()
         except Exception:
             return None
-        if isinstance(resolved, str):
-            return clean_text(resolved, max_len=4096)
-    return None
+    if type(text) is not str or not text or len(text) > 4096 \
+            or _INVISIBLE.search(text) or text != text.strip() \
+            or text[0] in "\u00a0\u3000" or text[-1] in "\u00a0\u3000":
+        return None
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(text):
+        return None
+    return text
 
 
 def judged_candidate_limit(value: Any, default: int = 64) -> int:
     """单次候选上限：真 int 钳 [1, 64]，垃圾回落默认。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(1, min(value, 64))
 
 
 def clean_status_payload(value: Any) -> dict[str, Any]:
     """健康/就绪载荷清洗：非 dict 读 unknown，敏感键剔除。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {"status": "unknown"}
     cleaned = sanitize_payload(value, lambda text: clean_text(text) or "")
-    if not isinstance(cleaned, dict) or not cleaned:
+    if type(cleaned) is not dict or not cleaned:
         return {"status": "unknown"}
     status = clean_text(cleaned.get("status"))
     cleaned["status"] = status or "unknown"
@@ -277,5 +385,8 @@ def status_callable_or_none(owner: Any, name: str):
     if owner is None or isinstance(
             owner, (dict, list, tuple, set, str, bytes, int, float, bool)):
         return None
-    method = getattr(owner, name, None)
+    try:
+        method = getattr(owner, name, None)
+    except Exception:
+        return None
     return method if callable(method) else None
