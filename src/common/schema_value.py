@@ -21,7 +21,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-from .catalog_value import label_or_none
+from .catalog_value import label_or_none, shadow_known_key, squashed_key
 from .policy_value import strict_bool
 from .session_value import secret_shaped_text
 
@@ -37,9 +37,26 @@ _UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 
 def _unsafe_text(text: str) -> bool:
-    """Secret-shaped / bidi / surrogate / control text never rides."""
-    return secret_shaped_text(text) or any(
-        unicodedata.category(ch) in _UNSAFE_CATEGORIES for ch in text)
+    """Secret-shaped / bidi / surrogate / control text never rides.
+
+    Split/encoded secret judgement delegates to the distill
+    authority (schema-check-d: ``s,k-...`` / ``&#115;k-...`` /
+    ``%73k-...`` rode const/enum/pattern/operationId past the
+    plain session scan, and const/enum echoes it in errors).
+    Long schema prose scans in overlapping windows so a 64KiB
+    description never burns the split-join scan whole.
+    """
+    if secret_shaped_text(text) or any(
+            unicodedata.category(ch) in _UNSAFE_CATEGORIES
+            for ch in text):
+        return True
+    from .distill_value import secret_shaped
+
+    if len(text) <= 8192:
+        return secret_shaped(text)
+    step = 8192 - 512
+    return any(secret_shaped(text[start:start + 8192])
+               for start in range(0, len(text), step))
 
 
 def _label_or_none(value: Any) -> Optional[str]:
@@ -89,7 +106,8 @@ def finite_or_none(value: Any) -> Optional[float]:
     if type(value) is int and value.bit_length() > 1024:
         return None
     out = float(value)
-    return out if math.isfinite(out) else None
+    # -0.0 reads canonical 0.0 in every judged copy.
+    return out + 0.0 if math.isfinite(out) else None
 
 
 def range_pair_or_none(value: Any) -> Optional[Tuple[Optional[float],
@@ -270,7 +288,7 @@ def _rule_or_none(rules: Any) -> Optional[Dict[str, Any]]:
             if type(item) is str and (len(item) > MAX_ENUM_TEXT
                                       or _unsafe_text(item)):
                 return None
-            copied.append(item)
+            copied.append(item + 0.0 if type(item) is float else item)
         out["enum"] = copied
     return out
 
@@ -304,6 +322,63 @@ def schema_fields_or_none(schema: Any) -> Optional[Dict[str, Dict[str, Any]]]:
 MAX_JSON_SCHEMA_NODES = 4096
 MAX_JSON_SCHEMA_DEPTH = 64
 
+_JSON_SCHEMA_TYPES = {"string", "number", "integer", "boolean",
+                      "object", "array", "null"}
+_JSON_SCHEMA_KEYWORDS = {
+    "$ref", "$defs", "definitions", "$anchor", "$dynamicRef",
+    "$dynamicAnchor", "$id", "$schema", "$vocabulary", "$comment",
+    "type", "enum", "const", "properties", "patternProperties",
+    "additionalProperties", "additionalItems", "propertyNames",
+    "required", "dependentRequired", "dependentSchemas",
+    "dependencies", "unevaluatedProperties", "items", "prefixItems",
+    "contains", "minContains", "maxContains", "unevaluatedItems",
+    "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+    "multipleOf", "minLength", "maxLength", "pattern", "format",
+    "minItems", "maxItems", "uniqueItems", "minProperties",
+    "maxProperties", "title", "description", "default", "examples",
+    "example", "readOnly", "writeOnly", "deprecated",
+    "contentEncoding", "contentMediaType", "contentSchema",
+    "discriminator", "xml", "externalDocs", "nullable",
+}
+_SUBSCHEMA_KEYS = {
+    "additionalProperties", "additionalItems", "unevaluatedProperties",
+    "items", "contains", "propertyNames", "not", "if", "then",
+    "else", "contentSchema", "unevaluatedItems",
+}
+_SCHEMA_LIST_KEYS = {"allOf", "anyOf", "oneOf", "prefixItems"}
+_SCHEMA_MAP_KEYS = {"properties", "patternProperties", "$defs",
+                    "definitions", "dependentSchemas"}
+_NUMBER_KEYS = {"minimum", "maximum", "exclusiveMinimum",
+                "exclusiveMaximum", "multipleOf"}
+_COUNT_KEYS = {"minLength", "maxLength", "minItems", "maxItems",
+               "minProperties", "maxProperties", "minContains",
+               "maxContains"}
+_TEXT_KEYS = {"$ref", "$dynamicRef", "$anchor", "$dynamicAnchor",
+              "$id", "$schema", "$comment", "format", "title",
+              "description", "contentEncoding", "contentMediaType"}
+_BOOL_KEYS = {"readOnly", "writeOnly", "deprecated", "uniqueItems",
+              "nullable"}
+
+
+def _decoded_key(key: str) -> str:
+    """Entity/percent/escape-decoded copy for shadow judgement."""
+    if not any(ch in key for ch in "%&\\"):
+        return key
+    import html
+    from urllib.parse import unquote
+
+    decoded = key
+    for _ in range(3):
+        nxt = re.sub(
+            r"\\u([0-9a-fA-F]{4})",
+            lambda m: chr(int(m.group(1), 16)),
+            unquote(html.unescape(decoded)))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    return decoded
+
 
 def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
     """Judged deep copy of a JSON Schema dict, or None.
@@ -314,8 +389,19 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
     validator library never crashes or fail-opens on them.  Exact
     types only (evil subclass hooks never run); strings are bounded
     in total and secret-shaped/bidi/surrogate text and astronomical
-    ints never ride into the validator or its error echoes.  Keyword
-    semantics stay with the mature jsonschema library.
+    ints never ride into the validator or its error echoes.
+
+    Schema-position judgement (schema-check-d): a shadow spelling
+    of a known keyword (fullwidth ``ｔｙｐｅ``, ``Type``,
+    ``max_length``, ``typ&#101;``) is ignored by the validator
+    library, so the constraint silently dropped and anything
+    passed; garbage keyword values did the same (``properties: []``,
+    ``additionalProperties: "false"``, ``allOf: []``,
+    ``exclusiveMinimum: true``, ``enum: "abc"`` char membership,
+    ``required: "a"`` char iteration).  Both refuse here.
+    Property names and const/default data keys are not keywords
+    and keep; unknown vendor keywords keep.  Keyword semantics
+    otherwise stay with the mature jsonschema library.
     """
     if type(schema) is not dict:
         return None
@@ -330,41 +416,209 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
             raise ValueError
         return text
 
-    def walk(node: Any, depth: int) -> Any:
+    def enter(node: Any, depth: int) -> None:
         nodes[0] += 1
         if nodes[0] > MAX_JSON_SCHEMA_NODES \
                 or depth > MAX_JSON_SCHEMA_DEPTH:
             raise ValueError
-        if type(node) is dict:
+        if type(node) in (dict, list, tuple):
             if id(node) in seen:
                 raise ValueError
             seen.add(id(node))
+
+    def walk_data(node: Any, depth: int) -> Any:
+        enter(node, depth)
+        try:
+            if type(node) is dict:
+                out = {}
+                for key, value in node.items():
+                    if type(key) is not str:
+                        raise ValueError
+                    out[judged_text(key, 512)] = walk_data(
+                        value, depth + 1)
+                return out
+            if type(node) in (list, tuple):
+                return [walk_data(item, depth + 1) for item in node]
+            if type(node) is float and not math.isfinite(node):
+                raise ValueError
+            if type(node) is int and node.bit_length() > 1024:
+                raise ValueError
+            if type(node) is str:
+                return judged_text(node, MAX_JSON_SCHEMA_STRING)
+            if node is None or type(node) in (int, float, bool):
+                return node + 0.0 if type(node) is float else node
+            raise ValueError
+        finally:
+            if type(node) in (dict, list, tuple):
+                seen.discard(id(node))
+
+    def walk_schema_or_bool(node: Any, depth: int) -> Any:
+        if type(node) is bool:
+            enter(node, depth)
+            return node
+        if type(node) is not dict:
+            raise ValueError
+        return walk_schema(node, depth)
+
+    def walk_schema_list(node: Any, depth: int) -> Any:
+        if type(node) not in (list, tuple) or not node:
+            raise ValueError
+        enter(node, depth)
+        try:
+            return [walk_schema_or_bool(item, depth + 1)
+                    for item in node]
+        finally:
+            seen.discard(id(node))
+
+    def walk_schema_map(node: Any, depth: int, patterns: bool) -> Any:
+        if type(node) is not dict:
+            raise ValueError
+        enter(node, depth)
+        try:
             out = {}
             for key, value in node.items():
                 if type(key) is not str:
                     raise ValueError
-                out[judged_text(key, 512)] = walk(value, depth + 1)
-            seen.discard(id(node))
+                judged = judged_text(key, 512)
+                if patterns:
+                    try:
+                        re.compile(judged)
+                    except re.error:
+                        raise ValueError from None
+                out[judged] = walk_schema_or_bool(value, depth + 1)
             return out
-        if type(node) in (list, tuple):
-            if id(node) in seen:
-                raise ValueError
-            seen.add(id(node))
-            out_list = [walk(item, depth + 1) for item in node]
+        finally:
             seen.discard(id(node))
-            return out_list
-        if type(node) is float and not math.isfinite(node):
+
+    def walk_string_list(node: Any, depth: int) -> Any:
+        judged = walk_data(node, depth)
+        if type(judged) is not list \
+                or any(type(item) is not str for item in judged) \
+                or len(set(judged)) != len(judged):
             raise ValueError
-        if type(node) is int and node.bit_length() > 1024:
-            raise ValueError
-        if type(node) is str:
-            return judged_text(node, MAX_JSON_SCHEMA_STRING)
-        if node is None or type(node) in (int, float, bool):
-            return node
-        raise ValueError
+        return judged
+
+    def walk_schema(node: Dict[str, Any], depth: int) -> Any:
+        enter(node, depth)
+        try:
+            out = {}
+            for key, value in node.items():
+                if type(key) is not str:
+                    raise ValueError
+                judged_key = judged_text(key, 512)
+                if judged_key not in _JSON_SCHEMA_KEYWORDS:
+                    decoded = _decoded_key(judged_key)
+                    if decoded in _JSON_SCHEMA_KEYWORDS \
+                            or shadow_known_key(
+                                decoded, _JSON_SCHEMA_KEYWORDS):
+                        raise ValueError
+                if judged_key in _SUBSCHEMA_KEYS:
+                    out[judged_key] = walk_schema_or_bool(
+                        value, depth + 1)
+                elif judged_key in _SCHEMA_LIST_KEYS:
+                    out[judged_key] = walk_schema_list(
+                        value, depth + 1)
+                elif judged_key in _SCHEMA_MAP_KEYS:
+                    out[judged_key] = walk_schema_map(
+                        value, depth + 1,
+                        judged_key == "patternProperties")
+                elif judged_key == "dependentRequired":
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not dict or any(
+                            type(v) is not list
+                            or any(type(i) is not str for i in v)
+                            or len(set(v)) != len(v)
+                            for v in judged.values()):
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key == "dependencies":
+                    if type(value) is not dict:
+                        raise ValueError
+                    enter(value, depth + 1)
+                    try:
+                        deps = {}
+                        for dep_key, dep_value in value.items():
+                            if type(dep_key) is not str:
+                                raise ValueError
+                            dep_judged = judged_text(dep_key, 512)
+                            if type(dep_value) in (list, tuple):
+                                deps[dep_judged] = walk_string_list(
+                                    dep_value, depth + 2)
+                            else:
+                                deps[dep_judged] = \
+                                    walk_schema_or_bool(
+                                        dep_value, depth + 2)
+                        out[judged_key] = deps
+                    finally:
+                        seen.discard(id(value))
+                elif judged_key == "type":
+                    judged = walk_data(value, depth + 1)
+                    names = [judged] if type(judged) is str else judged
+                    if type(names) is not list or not names \
+                            or any(name not in _JSON_SCHEMA_TYPES
+                                   for name in names) \
+                            or len(set(names)) != len(names):
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key == "enum":
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not list or not judged:
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key == "required":
+                    out[judged_key] = walk_string_list(
+                        value, depth + 1)
+                elif judged_key in _NUMBER_KEYS:
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) not in (int, float) \
+                            or finite_or_none(judged) is None \
+                            or (judged_key == "multipleOf"
+                                and judged <= 0):
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key in _COUNT_KEYS:
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not int \
+                            or not 0 <= judged <= MAX_LENGTH_BOUND:
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key == "pattern":
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not str:
+                        raise ValueError
+                    try:
+                        re.compile(judged)
+                    except re.error:
+                        raise ValueError from None
+                    out[judged_key] = judged
+                elif judged_key in _TEXT_KEYS:
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not str:
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key in _BOOL_KEYS:
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not bool:
+                        raise ValueError
+                    out[judged_key] = judged
+                else:
+                    # const/default/examples/discriminator/vendor
+                    # keywords: data, judged for shape/secret only.
+                    out[judged_key] = walk_data(value, depth + 1)
+            for lo_key, hi_key in (("minLength", "maxLength"),
+                                   ("minItems", "maxItems"),
+                                   ("minProperties", "maxProperties"),
+                                   ("minContains", "maxContains"),
+                                   ("minimum", "maximum")):
+                if lo_key in out and hi_key in out \
+                        and out[lo_key] > out[hi_key]:
+                    raise ValueError
+            return out
+        finally:
+            seen.discard(id(node))
 
     try:
-        judged = walk(schema, 0)
+        judged = walk_schema(schema, 0)
     except (ValueError, RecursionError):
         return None
     return judged if type(judged) is dict else None
@@ -400,12 +654,19 @@ def _openapi_path_ok(path: str) -> bool:
     """
     if not path.startswith("/") or _unsafe_text(path):
         return False
-    if any(ch in path for ch in ' \t"\\?#<>'):
+    if any(ch in path for ch in ' \t"\\?#<>`|^'):
         return False
     if "//" in path:
         return False
+    # Encoded traversal is the same traversal (schema-check-d):
+    # ``/%2e%2e/admin`` and ``%2f``/``%5c`` segment smuggling rode
+    # the literal dot-segment check into the generated client.
+    from urllib.parse import unquote
+
     for segment in path.split("/"):
-        if segment in (".", ".."):
+        decoded = unquote(segment)
+        if decoded in (".", "..") \
+                or any(ch in decoded for ch in "/\\\x00"):
             return False
     seen_vars = set()
     index = 0
@@ -432,6 +693,19 @@ def _openapi_path_ok(path: str) -> bool:
     return True
 
 
+def _canonical_openapi_path(path: str) -> str:
+    """Route identity for duplicate judgement only.
+
+    Percent/fullwidth spellings and template variable names are
+    one route (``/users/{id}`` beside ``/users/{userId}`` under
+    the same method is ambiguous); stored text never rewrites.
+    """
+    from urllib.parse import unquote
+
+    folded = unicodedata.normalize("NFKC", unquote(path))
+    return re.sub(r"\{[^}]+\}", "{}", folded)
+
+
 def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
     """Judged ``{path: {method: operationId}}`` from an OpenAPI spec.
 
@@ -452,6 +726,7 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
         return None
     out: Dict[str, Dict[str, str]] = {}
     seen_ids = set()
+    seen_routes = set()
     for path, item in paths.items():
         if type(path) is not str or not path or len(path) > 2048 \
                 or not _openapi_path_ok(path):
@@ -472,12 +747,20 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
                     operation_id = ""
                 if type(operation_id) is not str \
                         or len(operation_id) > 512 \
-                        or _unsafe_text(operation_id):
+                        or _unsafe_text(operation_id) \
+                        or operation_id != operation_id.strip():
                     return None
+                route = (_canonical_openapi_path(path), key)
+                if route in seen_routes:
+                    return None
+                seen_routes.add(route)
                 if operation_id:
-                    if operation_id in seen_ids:
+                    # Shadow spellings are one operation in the
+                    # generated client (getUser beside get-user).
+                    squashed = squashed_key(operation_id)
+                    if not squashed or squashed in seen_ids:
                         return None
-                    seen_ids.add(operation_id)
+                    seen_ids.add(squashed)
                 ops[key] = operation_id
             elif key in ("summary", "description"):
                 if type(value) is not str or len(value) > 4096 \
