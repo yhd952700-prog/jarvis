@@ -26,15 +26,32 @@ from src.common.retry_value import (
     timeout_or_default as _timeout_or_default,
 )
 from src.common.executor_value import (
+    MAX_DESCRIPTION as _MAX_DESCRIPTION,
+    MAX_NAME as _MAX_NAME,
+    MAX_TEXT as _MAX_TEXT,
     action_shape_or_none as _action_shape_or_none,
     attempt_or_zero as _attempt_or_zero,
+    bounded_count_or_default as _bounded_count_or_default,
+    bounded_text_or_empty as _bounded_text_or_empty,
+    clean_mapping_or_empty as _clean_mapping_or_empty,
+    clean_value_or_none as _clean_value_or_none,
+    datetime_or_none as _datetime_or_none,
+    enum_or_default as _enum_or_default,
     error_code_or_none as _error_code_or_none,
     error_text_or_none as _error_text_or_none,
     executor_label_or_empty as _executor_label_or_empty,
     executor_label_or_none as _executor_label_or_none,
+    finite_float_or_none as _finite_float_or_none,
     flag_or_false as _flag_or_false,
+    inputs_or_none as _inputs_or_none,
+    label_list_or_empty as _label_list_or_empty,
+    label_set_or_empty as _label_set_or_empty,
     non_negative_int_or_zero as _non_negative_int_or_zero,
+    optional_label_or_none as _optional_label_or_none,
+    redacted_text_or_empty as _redacted_text_or_empty,
     retryable_or_none as _retryable_or_none,
+    scope_or_none as _scope_or_none,
+    score_or_zero as _score_or_zero,
     success_verdict as _success_verdict,
 )
 from enum import Enum
@@ -75,8 +92,21 @@ EXECUTOR_NOT_WIRED_MESSAGE = (
 
 
 def humanize_executor_error(error: Any) -> str:
-    """把执行器抛出的异常/错误文本转成人能读懂的一句话。"""
-    text = str(error or "").strip()
+    """把执行器抛出的异常/错误文本转成人能读懂的一句话。
+
+    execution-check: containers/evil hooks never str()-ride (secret
+    repr) into the user-visible result; text is bounded + redacted.
+    """
+    if isinstance(error, BaseException):
+        try:
+            raw = str(error)
+        except Exception:
+            return "未知错误"
+    elif isinstance(error, str):
+        raw = error
+    else:
+        return "未知错误"
+    text = _redacted_text_or_empty(raw)
     if not text:
         return "未知错误"
     if "object is not callable" in text:
@@ -92,37 +122,42 @@ def _event_agent_id(goal: Any = None, task: Any = None,
     > action.avatar_agent_id > 真指派（agent_claimed）的
     assigned_agent。合成占位 id（agent_claimed=False）不算归属，
     回 None——适配层无归属丢弃计数，不冒充某位员工在干活。
+    execution-check: only the true boolean True is a claim; metadata
+    must be a real mapping; ids are bounded labels, never repr.
     """
     if goal is not None:
-        metadata = getattr(goal, "metadata", None) or {}
-        for key in ("avatar_agent_id", "agent_id"):
-            value = metadata.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
+        metadata = getattr(goal, "metadata", None)
+        if isinstance(metadata, dict):
+            for key in ("avatar_agent_id", "agent_id"):
+                label = _executor_label_or_none(metadata.get(key))
+                if label:
+                    return label
     if action is not None:
-        value = getattr(action, "avatar_agent_id", None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-        if getattr(action, "agent_claimed", False):
-            value = getattr(action, "assigned_agent", None)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
+        label = _executor_label_or_none(
+            getattr(action, "avatar_agent_id", None))
+        if label:
+            return label
+        if _flag_or_false(getattr(action, "agent_claimed", False)):
+            return _executor_label_or_none(
+                getattr(action, "assigned_agent", None))
         return None
-    if task is not None and getattr(task, "agent_claimed", False):
-        value = getattr(task, "assigned_agent", None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
+    if task is not None and _flag_or_false(
+            getattr(task, "agent_claimed", False)):
+        return _executor_label_or_none(
+            getattr(task, "assigned_agent", None))
     return None
 
 
 def _with_agent(data: Dict[str, Any], agent_id: Optional[str],
                 run_id: Optional[str] = None) -> Dict[str, Any]:
     """给事件 data 补 agent_id/employee_id/run_id（有才补）。"""
-    if agent_id:
-        data["agent_id"] = agent_id
-        data["employee_id"] = agent_id
-    if run_id:
-        data["run_id"] = str(run_id)
+    agent_label = _executor_label_or_none(agent_id)
+    if agent_label:
+        data["agent_id"] = agent_label
+        data["employee_id"] = agent_label
+    run_label = _executor_label_or_none(run_id)
+    if run_label:
+        data["run_id"] = run_label
     return data
 
 
@@ -133,51 +168,60 @@ def task_result_text(value: Any) -> Optional[str]:
     管家页面上，用户看到的是数据结构而不是答案（验收第 5 项明确禁止）。
     这里优先取业务字段，并把检索来源与抓取时间排成可点击的
     ``- 标题: URL`` 行，保证真实链接和时间戳不会淹没在 repr 里。
+    execution-check: secret-named keys drop before rendering, source
+    title/url are bounded labels, evil objects read None (never a
+    crashing str() with secret in the message).
     """
     if value is None:
         return None
     if isinstance(value, str):
-        return value
+        return _bounded_text_or_empty(value, _MAX_TEXT)
     if isinstance(value, dict):
+        cleaned = _clean_mapping_or_empty(value)
         text = ""
         for key in ("result", "summary", "text", "message", "output"):
-            candidate = value.get(key)
+            candidate = cleaned.get(key)
             if isinstance(candidate, str) and candidate.strip():
                 text = candidate.strip()
                 break
         if not text:
             try:
-                text = json.dumps(value, ensure_ascii=False, default=str)
+                text = json.dumps(cleaned, ensure_ascii=False)
             except (TypeError, ValueError):
-                text = str(value)
+                return None
         lines = [text]
-        sources = value.get("sources")
+        sources = cleaned.get("sources")
         if isinstance(sources, list):
             for source in sources[:8]:
                 if not isinstance(source, dict):
                     continue
-                url = source.get("url")
-                if not isinstance(url, str) or not url.strip():
+                url = _bounded_text_or_empty(source.get("url"), 2000).strip()
+                if not url or any(ord(c) < 0x20 for c in url):
                     continue
-                title = source.get("title") or source.get("site") or "来源"
+                title = (_executor_label_or_none(source.get("title"))
+                         or _executor_label_or_none(source.get("site"))
+                         or "来源")
                 lines.append(f"- {title}: {url}")
-        fetched = value.get("fetched_at")
-        if isinstance(fetched, str) and fetched.strip():
-            lines.append(f"抓取时间：{fetched.strip()}")
-        # ACTION-01：重复投递被幂等账本拦下时，回放结果必须让人看得见。
-        # 否则二次执行与否在界面上完全无法区分（都显示同一段结果）。
-        replayed_from = value.get("replayed_from")
-        if isinstance(replayed_from, str) and replayed_from.strip():
+        fetched = _executor_label_or_none(cleaned.get("fetched_at"))
+        if fetched:
+            lines.append(f"抓取时间：{fetched}")
+        replayed_from = _executor_label_or_none(cleaned.get("replayed_from"))
+        if replayed_from:
             lines.append(
-                f"（已复用首次执行结果 {replayed_from.strip()}，未重复执行副作用）"
+                f"（已复用首次执行结果 {replayed_from}，未重复执行副作用）"
             )
-        return "\n".join(lines)
+        return "\n".join(lines)[:_MAX_TEXT]
     if isinstance(value, (list, tuple)):
+        cleaned = _clean_value_or_none(value)
+        if cleaned is None:
+            return None
         try:
-            return json.dumps(value, ensure_ascii=False, default=str)
+            return json.dumps(cleaned, ensure_ascii=False)[:_MAX_TEXT]
         except (TypeError, ValueError):
-            return str(value)
-    return str(value)
+            return None
+    if isinstance(value, (int, float, bool)):
+        return str(value)
+    return None
 
 
 # Seam for real capability execution. The Execution Kernel must not depend on
@@ -351,9 +395,11 @@ _DEDUPE_ADVISORY_TEXT: Dict[str, Dict[str, str]] = {
 
 def _record_dedupe_advisory(code: str, capability_id: str = "") -> Dict[str, Any]:
     """记录一条幂等去重告警；同一 code 只告警一次，occurrences 持续累加。"""
-    texts = _DEDUPE_ADVISORY_TEXT.get(code)
+    texts = (_DEDUPE_ADVISORY_TEXT.get(code)
+             if isinstance(code, str) else None)
     if texts is None:
         return {}
+    capability_id = _executor_label_or_empty(capability_id)
     now = utc_now().isoformat()
     with _DEDUPE_ADVISORY_LOCK:
         item = _DEDUPE_ADVISORIES.get(code)
@@ -376,13 +422,16 @@ def _record_dedupe_advisory(code: str, capability_id: str = "") -> Dict[str, Any
             }
             _DEDUPE_ADVISORIES[code] = item
         else:
-            item["occurrences"] = int(item.get("occurrences") or 0) + 1
+            item["occurrences"] = _non_negative_int_or_zero(
+                item.get("occurrences")) + 1
             item["last_seen_at"] = now
             if capability_id and not item.get("capability"):
                 item["capability"] = capability_id
             if capability_id:
-                caps = item.setdefault("capabilities", [])
-                if capability_id not in caps:
+                caps = item.get("capabilities")
+                if not isinstance(caps, list):
+                    caps = item["capabilities"] = []
+                if capability_id not in caps and len(caps) < 128:
                     caps.append(capability_id)
     if first:
         logger.warning(
@@ -408,12 +457,23 @@ class LedgerGateDecision:
     status: str = ""
     error: str = ""
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "allowed", _flag_or_false(self.allowed))
+        object.__setattr__(
+            self, "advisory_code",
+            _executor_label_or_empty(self.advisory_code))
+        object.__setattr__(
+            self, "status", _executor_label_or_empty(self.status))
+        object.__setattr__(
+            self, "error", _redacted_text_or_empty(self.error))
+
 
 def _hard_side_effect_refusal_error(capability_id: str) -> str:
     """账本缺席时拒绝硬副作用的中文原因（含解决办法，用户可直接照做）。"""
     return (
         "执行引擎没有接入幂等账本（journal），已拒绝执行硬副作用能力"
-        f"「{capability_id}」（外发/外部写/写持久记忆/启动外部可见服务/"
+        f"「{_executor_label_or_empty(capability_id)}」"
+        "（外发/外部写/写持久记忆/启动外部可见服务/"
         "消耗额度），避免重复产生不可撤销后果；解决方式：为执行引擎注入 "
         "ExecutionJournal（构造参数 journal= 或 set_journal()），"
         "或通过网关部署运行（网关默认已接入账本）；"
@@ -433,8 +493,11 @@ def evaluate_ledger_gate(
     返回值只描述闸门决策，不构造 ``ActionResult``：执行内核与 L-Core 各自用
     自己的结果类型承载 ``status`` / ``error``，判定逻辑保持单一来源。
     """
-    if journal_available:
+    # execution-check: only the true boolean True proves a ledger is
+    # wired; "false"/1/containers must never allow a hard side effect.
+    if _flag_or_false(journal_available):
         return LedgerGateDecision(allowed=True)
+    capability_id = _executor_label_or_empty(capability_id)
     if capability_has_hard_side_effects(capability_id):
         _record_dedupe_advisory("hard_side_effect_without_ledger", capability_id)
         return LedgerGateDecision(
@@ -462,7 +525,8 @@ def ledger_unavailable_error(capability_id: str) -> str:
     """账本存在但写不进去时的中文原因（与「没有账本」区分成因）。"""
     return (
         "幂等账本不可写（磁盘只读或权限不足），已拒绝执行不可重入动作"
-        f"「{capability_id}」，避免重复副作用；请修复 journal 写入权限后重试"
+        f"「{_executor_label_or_empty(capability_id)}」，"
+        "避免重复副作用；请修复 journal 写入权限后重试"
     )
 
 
@@ -475,11 +539,19 @@ def replay_from_journal(
     「从未执行」误读成「结果未知」。判定逻辑只有这一份：执行内核与 L-Core
     直路由都从这里取，避免一条路径把「结果未知」当成功回放。
     """
-    prior = journal.idempotent_result(idem_key)
+    key = _executor_label_or_none(idem_key)
+    if journal is None or key is None:
+        return None, True
+    try:
+        prior = journal.idempotent_result(key)
+    except Exception:
+        return None, True
     if isinstance(prior, dict) and isinstance(prior.get("output"), dict):
-        return dict(prior["output"]), False
+        return _clean_mapping_or_empty(prior["output"]), False
     if prior is not None:
-        return {"result": prior}, False
+        cleaned = _clean_value_or_none(prior)
+        if cleaned is not None:
+            return {"result": cleaned}, False
     return None, True
 
 
@@ -500,33 +572,36 @@ def settle_idempotency(
     - 工具**明确**说 ``success: False`` → 释放占坑，允许真重试；
     - 其余（缺 success / 非结构化 / 抛异常）→ 保留占坑。
     """
-    if journal is None or idem_key is None:
+    key = _executor_label_or_none(idem_key)
+    if journal is None or key is None:
         return
-    if timed_out:
+    if _flag_or_false(timed_out):
         return
-    if ok:
+    if _flag_or_false(ok):
         try:
-            payload = output if isinstance(output, dict) else {"result": output}
-            journal.remember_idempotent_result(idem_key, output=payload)
+            payload = (_clean_mapping_or_empty(output)
+                       if isinstance(output, dict)
+                       else {"result": _clean_value_or_none(output)})
+            journal.remember_idempotent_result(key, output=payload)
         except Exception as exc:
             # 写失败（磁盘只读/权限不足）时结果没有落账：占坑仍在，后续重复
             # 投递会按"结果未知"回放而不会重跑，因此不重做副作用；但必须让人看见。
             _record_dedupe_advisory("journal_write_failed")
             logger.warning(
                 "evt=idempotency_remember_failed action_id=%s error=%s",
-                idem_key,
-                exc,
+                key,
+                type(exc).__name__,
             )
         return
     if isinstance(raw, dict) and raw.get("success") is False:
         try:
-            journal.release_idempotency(idem_key)
+            journal.release_idempotency(key)
         except Exception as exc:
             _record_dedupe_advisory("journal_write_failed")
             logger.warning(
                 "evt=idempotency_release_failed action_id=%s error=%s",
-                idem_key,
-                exc,
+                key,
+                type(exc).__name__,
             )
 
 
@@ -651,6 +726,16 @@ class Goal:
     created_at: datetime = field(default_factory=utc_now)
     correlation_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
+    def __post_init__(self) -> None:
+        # execution-check: direct construction is a read surface too.
+        self.id = _executor_label_or_empty(self.id)
+        self.natural_language = _bounded_text_or_empty(
+            self.natural_language, _MAX_TEXT)
+        self.scope = _scope_or_none(self.scope) or "L0"
+        self.metadata = _clean_mapping_or_empty(self.metadata)
+        self.created_at = _datetime_or_none(self.created_at) or utc_now()
+        self.correlation_id = _executor_label_or_empty(self.correlation_id)
+
 
 @dataclass
 class Task:
@@ -693,10 +778,43 @@ class Task:
     def __post_init__(self) -> None:
         # retry-check: garbage retry shapes from snapshots/stock rows
         # must never reach the retry loop or the frontend as-is.
+        # execution-check: the rest of the Task shape likewise --
+        # bare-string dependencies are ONE dependency, garbage status
+        # reads pending (never completed), "false" is not a claim.
+        self.id = _executor_label_or_empty(self.id)
+        self.goal_id = _executor_label_or_empty(self.goal_id)
+        self.name = _bounded_text_or_empty(self.name, _MAX_NAME)
+        self.description = _bounded_text_or_empty(
+            self.description, _MAX_DESCRIPTION)
+        self.capability_id = _executor_label_or_empty(self.capability_id)
+        self.capability_namespace = (
+            _executor_label_or_none(self.capability_namespace) or "kernel")
+        version = _optional_label_or_none(self.capability_version)
+        self.capability_version = version if version else None
+        self.dependencies = _label_list_or_empty(self.dependencies)
+        self.inputs = _inputs_or_none(self.inputs) or {}
+        self.expected_outputs = _inputs_or_none(self.expected_outputs) or {}
+        self.status = _enum_or_default(
+            self.status, TaskStatus, TaskStatus.PENDING)
+        self.scope = _scope_or_none(self.scope) or "L0"
         self.max_retries = _max_retries_or_default(self.max_retries)
         self.retry_count = _retry_count_or_zero(self.retry_count)
         self.attempt_count = _retry_count_or_zero(self.attempt_count)
+        self.error_code = _error_code_or_none(self.error_code)
+        self.retryable = _retryable_or_none(self.retryable)
         self.timeout_seconds = _timeout_or_default(self.timeout_seconds)
+        assigned = _optional_label_or_none(self.assigned_agent)
+        self.assigned_agent = assigned if assigned else None
+        self.agent_claimed = _flag_or_false(self.agent_claimed)
+        if isinstance(self.result, str):
+            self.result = _bounded_text_or_empty(self.result, _MAX_TEXT)
+        elif self.result is not None:
+            self.result = _clean_value_or_none(self.result)
+        error = _redacted_text_or_empty(self.error)
+        self.error = error or None
+        self.started_at = _datetime_or_none(self.started_at)
+        self.completed_at = _datetime_or_none(self.completed_at)
+        self.correlation_id = _executor_label_or_empty(self.correlation_id)
 
 
 @dataclass
@@ -711,19 +829,48 @@ class ExecutionPlan:
     completed_at: Optional[datetime] = None
     correlation_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
+    def __post_init__(self) -> None:
+        # execution-check: garbage plan rows never ride; garbage
+        # status reads draft, never completed.
+        self.id = _executor_label_or_empty(self.id)
+        self.goal_id = _executor_label_or_empty(self.goal_id)
+        self.tasks = ([task for task in list(self.tasks)[:10000]
+                       if isinstance(task, Task)]
+                      if isinstance(self.tasks, (list, tuple)) else [])
+        self.status = _enum_or_default(
+            self.status, PlanStatus, PlanStatus.DRAFT)
+        self.created_at = _datetime_or_none(self.created_at) or utc_now()
+        self.started_at = _datetime_or_none(self.started_at)
+        self.completed_at = _datetime_or_none(self.completed_at)
+        self.correlation_id = _executor_label_or_empty(self.correlation_id)
+
     def get_ready_tasks(self, completed_task_ids: Set[str]) -> List[Task]:
-        """Get tasks whose dependencies are all satisfied."""
+        """Get tasks whose dependencies are all satisfied.
+
+        execution-check: a bare string is ONE completed id, never a
+        substring claim ("dep1x" does not satisfy dependency "dep1").
+        """
+        completed = _label_set_or_empty(completed_task_ids)
         ready = []
-        for task in self.tasks:
-            if task.status != TaskStatus.PENDING:
+        tasks = self.tasks if isinstance(self.tasks, (list, tuple)) else []
+        for task in tasks:
+            if not isinstance(task, Task):
                 continue
-            if all(dep_id in completed_task_ids for dep_id in task.dependencies):
+            if _enum_or_default(task.status, TaskStatus,
+                                TaskStatus.PENDING) != TaskStatus.PENDING:
+                continue
+            dependencies = _label_list_or_empty(task.dependencies)
+            if all(dep_id in completed for dep_id in dependencies):
                 ready.append(task)
         return ready
 
     def get_task(self, task_id: str) -> Optional[Task]:
-        for task in self.tasks:
-            if task.id == task_id:
+        label = _executor_label_or_none(task_id)
+        if label is None:
+            return None
+        tasks = self.tasks if isinstance(self.tasks, (list, tuple)) else []
+        for task in tasks:
+            if isinstance(task, Task) and task.id == label:
                 return task
         return None
 
@@ -804,6 +951,18 @@ class VerificationResult:
     replan_required: bool = False
     escalation_required: bool = False
 
+    def __post_init__(self) -> None:
+        # execution-check: garbage verdict reads UNVERIFIED (never
+        # success), NaN/999 scores never ride into summaries.
+        self.task_id = _executor_label_or_empty(self.task_id)
+        self.result = _enum_or_default(
+            self.result, VerifyResult, VerifyResult.UNVERIFIED)
+        self.score = _score_or_zero(self.score)
+        self.details = _clean_mapping_or_empty(self.details)
+        self.feedback = _redacted_text_or_empty(self.feedback)
+        self.replan_required = _flag_or_false(self.replan_required)
+        self.escalation_required = _flag_or_false(self.escalation_required)
+
 
 @dataclass
 class ExecutionContext:
@@ -830,6 +989,41 @@ class ExecutionContext:
     budget_lock: threading.Lock = field(
         default_factory=threading.Lock, repr=False, compare=False
     )
+
+    def __post_init__(self) -> None:
+        # execution-check: bare strings are ONE id/name, garbage
+        # counts/deadlines never widen the attempt budget.
+        self.completed_tasks = _label_set_or_empty(self.completed_tasks)
+        self.failed_tasks = _label_set_or_empty(self.failed_tasks)
+        self.task_results = (
+            {label: result for key, result in
+             list(self.task_results.items())[:10000]
+             if (label := _executor_label_or_none(key)) is not None
+             and isinstance(result, ActionResult)}
+            if isinstance(self.task_results, dict) else {})
+        self.verification_results = (
+            {label: result for key, result in
+             list(self.verification_results.items())[:10000]
+             if (label := _executor_label_or_none(key)) is not None
+             and isinstance(result, VerificationResult)}
+            if isinstance(self.verification_results, dict) else {})
+        self.checkpoints = (
+            [_clean_mapping_or_empty(item)
+             for item in list(self.checkpoints)[:1000]
+             if isinstance(item, dict)]
+            if isinstance(self.checkpoints, (list, tuple)) else [])
+        execution = _optional_label_or_none(self.execution_id)
+        self.execution_id = execution if execution else None
+        self.deadline_monotonic = _finite_float_or_none(
+            self.deadline_monotonic)
+        self.attempts_used = _bounded_count_or_default(
+            self.attempts_used, 0, 0, 1000000)
+        self.max_total_attempts = _bounded_count_or_default(
+            self.max_total_attempts, 16, 1, 10000)
+        self.explicit_retry_names = _label_set_or_empty(
+            self.explicit_retry_names)
+        if not isinstance(self.budget_lock, type(threading.Lock())):
+            self.budget_lock = threading.Lock()
 
 
 class GoalDecomposer:

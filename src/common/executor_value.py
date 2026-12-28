@@ -177,3 +177,125 @@ def retryable_or_none(value: Any) -> Optional[bool]:
 def flag_or_false(value: Any) -> bool:
     """Only the true boolean True is on."""
     return true_bool(value)
+
+
+# --- execution-check residual faces (2026-12-27) ---------------------
+# Ledger gate / attribution / result text / Goal-Task-Plan shapes.
+# Same rule as above: garbage never bool()-reads as on, a bare string
+# is one entry (never its characters / a substring claim), containers
+# never repr-ride, secret-named keys never ride stored shapes.
+
+import math as _math
+from datetime import datetime as _datetime
+
+from .log_value import judged_jsonable as _judged_jsonable
+from .redaction import contains_secret as _contains_secret
+from .redaction import redact_text as _redact_text_raw
+
+MAX_TEXT = 20000
+MAX_NAME = 500
+MAX_DESCRIPTION = 10000
+MAX_ENTRIES = 10000
+
+
+def _redact_text(text: str) -> str:
+    """Redact only secret-shaped text; benign text stays verbatim.
+
+    redact_text normalises full-width punctuation and masks emails --
+    right for diagnostics, wrong for a user-visible task result
+    ("三条要点：" must not become "三条要点:").
+    """
+    return _redact_text_raw(text) if _contains_secret(text) else text
+
+
+def bounded_text_or_empty(value: Any, cap: int = MAX_TEXT) -> str:
+    """Bounded exact text; containers/evil hooks read empty."""
+    if not isinstance(value, str):
+        return ""
+    return str.__getitem__(value, slice(cap))
+
+
+def redacted_text_or_empty(value: Any, cap: int = MAX_ERROR) -> str:
+    """Bounded redacted text for error/feedback read surfaces."""
+    text = bounded_text_or_empty(value, cap * 4).strip()
+    if not text:
+        return ""
+    return _redact_text(text)[:cap]
+
+
+def clean_mapping_or_empty(value: Any) -> Dict[str, Any]:
+    """Stored metadata/details: secret keys drop, shapes bounded."""
+    if not isinstance(value, dict):
+        return {}
+    cleaned = _judged_jsonable(value, _redact_text)
+    return cleaned if isinstance(cleaned, dict) else {}
+
+
+def clean_value_or_none(value: Any) -> Any:
+    """Replay/result payload: secret keys drop, garbage reads None."""
+    return _judged_jsonable(value, _redact_text)
+
+
+def label_list_or_empty(value: Any) -> list:
+    """Dependency/id list: a bare string is ONE entry, never split."""
+    if isinstance(value, str):
+        label = executor_label_or_none(value)
+        return [label] if label else []
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return []
+    out: list = []
+    for item in list(value)[:MAX_ENTRIES]:
+        label = executor_label_or_none(item)
+        if label and label not in out:
+            out.append(label)
+    return out
+
+
+def label_set_or_empty(value: Any) -> set:
+    return set(label_list_or_empty(value))
+
+
+def enum_or_default(value: Any, enum_cls: Any, default: Any) -> Any:
+    """Exact enum member or exact value text; garbage reads default.
+
+    A stored ``"completed"`` is a real status; ``"bogus"``/containers
+    must never read as a finished/verified state, so callers pass the
+    fail-closed member (pending/draft/unverified) as ``default``.
+    """
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        text = str.__getitem__(value, slice(64)).strip()
+        for member in enum_cls:
+            if member.value == text:
+                return member
+    return default
+
+
+def score_or_zero(value: Any) -> float:
+    """Verification score: finite number clamped to [0, 1], else 0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    number = float.__float__(value) if isinstance(value, float) else float(value)
+    if not _math.isfinite(number):
+        return 0.0
+    return min(1.0, max(0.0, number))
+
+
+def datetime_or_none(value: Any) -> Optional[_datetime]:
+    return value if isinstance(value, _datetime) else None
+
+
+def finite_float_or_none(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float.__float__(value) if isinstance(value, float) else float(value)
+    return number if _math.isfinite(number) else None
+
+
+def bounded_count_or_default(value: Any, default: int,
+                             low: int, high: int) -> int:
+    number = strict_int(value)
+    if number is None or not low <= number <= high:
+        return default
+    return number
