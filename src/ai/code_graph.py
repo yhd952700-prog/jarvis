@@ -377,28 +377,17 @@ def _iterate(raw, errors, tail_key):
     return items, tail_error
 
 
-def _fold(value) -> str:
-    import unicodedata
-    return unicodedata.normalize(
-        "NFKC", str(value)).casefold().strip().rstrip("()")
-
-
-def _fold_id(value) -> str:
-    # Fullwidth id is the same node; case stays distinct.
-    import unicodedata
-    return unicodedata.normalize("NFKC", str(value)).strip()
-
-
 def explain(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
-    from src.common.graph_value import judged_graph_text
+    from src.common.graph_value import (
+        judged_concept_fold, judged_graph_id_key,
+        judged_graph_text)
 
     space_id = _judge_space(space_id)
-    data = _load(space_id, base)
     errors: dict = {}
     judged_concept = judged_graph_text(concept, 4096)
     needle, concept_error = _probe(
-        lambda: _fold(judged_concept) if judged_concept else "",
+        lambda: judged_concept_fold(judged_concept),
         errors, "concept_error")
     facts = {"concept_error": concept_error,
              "concept_nonempty": bool(needle)}
@@ -406,6 +395,7 @@ def explain(space_id: str, concept: str,
     _raise_verdict(verdict, errors,
                    {"concept_required": "concept required"},
                    "concept_gate", facts)
+    data = _load(space_id, base)
 
     nodes_raw, nodes_head_error = _probe(
         lambda: data["nodes"], errors, "nodes_error")
@@ -421,12 +411,17 @@ def explain(space_id: str, concept: str,
                 lambda node=node: node.get("id"), errors, key)
             code = None
             if row_error is None:
-                def code_probe(node_id=node_id):
+                def code_probe(node_id=node_id, index=index):
                     if type(node_id) not in (str, int, float, bool) \
                             and node_id is not None:
                         raise CodeGraphError("node id malformed")
-                    key = _fold_id(node_id) if type(node_id) is str \
-                        else (type(node_id).__name__, node_id)
+                    # concept-check: typed id identity (True/1/
+                    # 1.0 and -0.0/0.0 never conflate); a
+                    # missing id is its own node, never one
+                    # collapsed None node hiding the rest.
+                    key = judged_graph_id_key(node_id)
+                    if key is None:
+                        key = ("row", index)
                     if key not in id_codes:
                         id_codes[key] = len(id_codes)
                     return id_codes[key]
@@ -446,15 +441,17 @@ def explain(space_id: str, concept: str,
     rows = []
     for index, node in enumerate(deduped):
         key = f"match_{index}"
+        # concept-check: exact string label/id only; a
+        # numeric/dict/list label matched through its repr.
         label_match, row_error = _probe(
-            lambda node=node: needle in _fold(
-                node.get("label", "")),
+            lambda node=node: needle in judged_concept_fold(
+                node.get("label")),
             errors, key)
         id_match = None
         if row_error is None and not label_match:
             id_match, row_error = _probe(
-                lambda node=node: needle in _fold(
-                    node.get("id", "")),
+                lambda node=node: needle in judged_concept_fold(
+                    node.get("id")),
                 errors, key)
         rows.append({"index": index, "error": row_error,
                      "label_match": bool(label_match),
@@ -468,8 +465,9 @@ def explain(space_id: str, concept: str,
     matched = [deduped[i] for i in indices]
 
     ids, ids_error = _probe(
-        lambda: {_fold_id(n.get("id")) if type(n.get("id")) is str
-                 else n.get("id") for n in matched},
+        lambda: {key for n in matched
+                 if (key := judged_graph_id_key(
+                     n.get("id"))) is not None},
         errors, "ids_error")
     links_head_error = None
     rows = []
@@ -484,16 +482,14 @@ def explain(space_id: str, concept: str,
             for index, link in enumerate(link_list):
                 key = f"link_{index}"
                 source_in, row_error = _probe(
-                    lambda link=link: _fold_id(link.get("source"))
-                    in ids if type(link.get("source")) is str
-                    else link.get("source") in ids,
+                    lambda link=link: judged_graph_id_key(
+                        link.get("source")) in ids,
                     errors, key)
                 target_in = None
                 if row_error is None and not source_in:
                     target_in, row_error = _probe(
-                        lambda link=link: _fold_id(link.get("target"))
-                        in ids if type(link.get("target")) is str
-                        else link.get("target") in ids,
+                        lambda link=link: judged_graph_id_key(
+                            link.get("target")) in ids,
                         errors, key)
                 rows.append({"index": index, "error": row_error,
                              "source_in": bool(source_in),
@@ -516,24 +512,26 @@ def explain(space_id: str, concept: str,
 def callers(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
     result = explain(space_id, concept, base)
+    from src.common.graph_value import (
+        judged_concept_fold, judged_graph_id_key)
     errors: dict = {}
     ids, ids_error = _probe(
-        lambda: {_fold_id(n.get("id")) if type(n.get("id")) is str
-                 else n.get("id") for n in result["nodes"]},
+        lambda: {key for n in result["nodes"]
+                 if (key := judged_graph_id_key(
+                     n.get("id"))) is not None},
         errors, "ids_error")
     rows = []
     if ids_error is None:
         for index, link in enumerate(result["links"]):
             key = f"caller_{index}"
             target_in, row_error = _probe(
-                lambda link=link: _fold_id(link.get("target"))
-                in ids if type(link.get("target")) is str
-                else link.get("target") in ids,
+                lambda link=link: judged_graph_id_key(
+                    link.get("target")) in ids,
                 errors, key)
             relation_calls = None
             if row_error is None and target_in:
                 relation_calls, row_error = _probe(
-                    lambda link=link: _fold(
+                    lambda link=link: judged_concept_fold(
                         link.get("relation")) == "calls",
                     errors, key)
             rows.append({"index": index, "error": row_error,

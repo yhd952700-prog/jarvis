@@ -19,6 +19,8 @@ __all__ = [
     "graph_verdict_or_none",
     "judged_graph_document",
     "judged_graph_envelope_space",
+    "judged_concept_fold",
+    "judged_graph_id_key",
     "judged_graph_json",
     "judged_graph_method",
     "judged_graph_params",
@@ -92,6 +94,48 @@ def judged_graph_text(value: Any, cap: int = 10000) -> Optional[str]:
     split secrets refuse (delegate memory text authority)."""
     from src.common.memory_value import judged_text_or_none
     return judged_text_or_none(value, cap)
+
+
+def judged_concept_fold(value: Any) -> str:
+    """Concept matching spelling (concept-check 20261228:
+    separator/diacritic/homoglyph/paren spellings of a
+    concept -- ``alpha beta`` / ``mod-alpha`` / ``cafe`` /
+    Cyrillic-а ``alpha`` / ``(alpha)`` -- never matched the
+    node they name, while a separator-only concept read as
+    a real query that found nothing). Judgement delegates
+    to the principal shadow-fold authority (NFKD, homoglyphs,
+    marks dropped); separators/punctuation squash away, so
+    snake_case, camelCase, spaced and hyphenated spellings
+    are one concept. Exact strings only; anything else
+    folds empty. Judgement only, stored text never
+    rewritten."""
+    if type(value) is not str:
+        return ""
+    from src.common.principal_names import shadow_fold_text
+    return "".join(ch for ch in shadow_fold_text(value)
+                   if ch.isalnum())
+
+
+def judged_graph_id_key(value: Any):
+    """Typed node-id identity (concept-check 20261228: link
+    matching used a plain set, so True/1/1.0 were one id
+    and a link to the int node rode into the bool node's
+    explain). String ids keep graph-check-d semantics
+    (fullwidth one node, case distinct); bool/int/float
+    are distinct types. None/garbage has no identity."""
+    if type(value) is str:
+        import unicodedata
+        return ("str", unicodedata.normalize(
+            "NFKC", value).strip())
+    if type(value) is bool:
+        return ("bool", value)
+    if type(value) is int:
+        return ("int", value)
+    if type(value) is float:
+        import math
+        return ("float", value.hex()) if math.isfinite(value) \
+            else None
+    return None
 
 
 def judged_graph_document(value: Any) -> Optional[Dict[str, Any]]:
