@@ -365,6 +365,10 @@ SENSITIVE_MARKS = frozenset({
     "personal_data", "restricted_data", "confidential_data",
     "internal_only", "sensitive_data", "private_data",
     "敏感", "机密", "绝密", "秘密", "隐私",
+    # redteam-check: classification vocabulary that must stay local
+    "highly_confidential", "strictly_confidential", "internal",
+    "do_not_share", "non_public", "proprietary", "trade_secret",
+    "phi", "biometric", "legal_privileged",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -375,69 +379,90 @@ MAX_MODELS = 256
 MAX_AUDIT_KEYS = 64
 
 
+_SENS_SCAN_BUDGET = 4096
+
+
+def _sensitivity_scan(value: Any, mapping: bool) -> bool:
+    """Iterative fail-closed scan (redteam-check).
+
+    Depth/padding must never bury a sensitive declaration past a cap
+    and reroute private data to the cloud: no recursion depth limit,
+    no first-N truncation.  A bounded node budget guards against
+    hostile containers; exhausting it without proving non-sensitive
+    holds the task local (True), never fail-open.  Cycles are visited
+    once.  Dict subclasses are read via unbound dict.items, evil
+    hooks never run.
+    """
+    stack = [(value, mapping)]
+    seen = set()
+    budget = _SENS_SCAN_BUDGET
+    while stack:
+        node, as_mapping = stack.pop()
+        budget -= 1
+        if budget < 0:
+            return True
+        if not as_mapping:
+            if node is True:
+                return True
+            if type(node) is int:
+                if node >= 1:
+                    return True
+                continue
+            if type(node) is float:
+                if node == node and node != float("inf") and node >= 1:
+                    return True
+                continue
+            if type(node) is str:
+                folded = _fold(node).lower().replace("-", "_").replace(" ", "_")
+                if folded in SENSITIVE_MARKS:
+                    return True
+                continue
+            if type(node) in (list, tuple, set, frozenset):
+                if (id(node), False) in seen:
+                    continue
+                seen.add((id(node), False))
+                stack.extend((v, False) for v in node)
+                continue
+            if isinstance(node, dict):
+                stack.append((node, True))
+                continue
+            continue
+        # mapping mode: search sensitivity keys at any nesting
+        if type(node) in (list, tuple, set, frozenset):
+            if (id(node), True) in seen:
+                continue
+            seen.add((id(node), True))
+            stack.extend((v, True) for v in node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        if (id(node), True) in seen:
+            continue
+        seen.add((id(node), True))
+        try:
+            items = list(dict.items(node))
+        except Exception:
+            return True
+        for k, v in items:
+            fk = _fold(k).lower()
+            if fk in _SENSITIVITY_KEYS or fk in ("level", "value"):
+                stack.append((v, False))
+            if isinstance(v, (dict, list, tuple, set, frozenset)):
+                stack.append((v, True))
+    return False
+
+
 def sensitivity_mark(value: Any, _depth: int = 0) -> bool:
     """敏感标记读面：真 True/正数/高敏感词算敏感，假值永不算。
 
-    隐私路由 fail-closed：high/confidential/private 等标记
-    必须留本机，绝不因词表不认而改走云端。容器（list/tuple/
-    {level|value: ...}）任一敏感即敏感；dict 子类经 unbound
-    dict.items 读取，不跑 evil 钩子、也不 fail-open。
+    隐私路由 fail-closed：见 _sensitivity_scan。_depth 仅兼容旧签名。
     """
-    if _depth > 4:
-        return False
-    if value is True:
-        return True
-    if type(value) is int:
-        return value >= 1
-    if type(value) is float:
-        return value == value and value not in (float("inf"),) and value >= 1
-    if type(value) is str:
-        folded = _fold(value).lower().replace("-", "_").replace(" ", "_")
-        return folded in SENSITIVE_MARKS
-    if type(value) in (list, tuple):
-        return any(sensitivity_mark(v, _depth + 1)
-                   for v in list(value)[:64])
-    if isinstance(value, dict):
-        try:
-            items = list(dict.items(value))[:256]
-        except Exception:
-            return False
-        for k, v in items:
-            if _fold(k).lower() in ("level", "value", "sensitivity",
-                                    "classification") \
-                    and sensitivity_mark(v, _depth + 1):
-                return True
-        return sensitivity_from_mapping(value, _depth + 1)
-    return False
+    return _sensitivity_scan(value, mapping=False)
 
 
 def sensitivity_from_mapping(value: Any, _depth: int = 0) -> bool:
-    """metadata/role-card 敏感声明读面：循环/evil mapping 不崩。
-
-    影子重复键任一敏感即敏感（first-wins 会让 low 影子键
-    盖掉 high 真声明 fail-open）；嵌套 list 容器同样下钻。
-    """
-    if _depth > 6:
-        return False
-    if type(value) in (list, tuple):
-        return any(sensitivity_from_mapping(v, _depth + 1)
-                   for v in list(value)[:64])
-    if not isinstance(value, dict):
-        return False
-    try:
-        items = list(dict.items(value))[:256]
-    except Exception:
-        return False
-    for k, v in items:
-        fk = _fold(k).lower()
-        if fk in _SENSITIVITY_KEYS and sensitivity_mark(v, _depth + 1):
-            return True
-        if fk in ("metadata", "profile", "role_card", "bot_card") \
-                and v is not value \
-                and sensitivity_from_mapping(v, _depth + 1):
-            return True
-    return False
-
+    """metadata/role-card 敏感声明读面：任意嵌套下钻，fail-closed。"""
+    return _sensitivity_scan(value, mapping=True)
 
 def model_names(value: Any, *, strict: bool = False) -> tuple:
     """本地模型名单：裸串是一个不逐字拆，垃圾行跳过/拒绝。"""
