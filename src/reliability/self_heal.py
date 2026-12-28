@@ -80,11 +80,15 @@ class SelfHealWatchdog:
             incidents: List[Dict[str, Any]] = []
             components = self.components \
                 if isinstance(self.components, (list, tuple)) else []
+            seen_ids = set()
             for comp in list(components)[:MAX_COMPONENTS]:
                 if not isinstance(comp, Component) \
                         or not callable(comp.probe):
                     continue
-                cid = identity_or(comp.id, "unknown")
+                cid = identity_or(comp.id, "")
+                if not cid or cid in seen_ids:
+                    continue  # one identity, one restart budget
+                seen_ids.add(cid)
                 try:
                     raw = comp.probe()
                     snap = dict(raw) if isinstance(raw, dict) else {}
