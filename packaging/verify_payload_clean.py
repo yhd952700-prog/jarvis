@@ -29,6 +29,11 @@ import sys
 from pathlib import Path
 from typing import List, Tuple
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import installer_value  # noqa: E402
+
 #: 只应在运行期出现的目录名（任何层级命中都算脏）。
 RUNTIME_DIR_NAMES = {"__pycache__", "upgrade-state", "upgrade-backups"}
 
@@ -46,10 +51,12 @@ RUNTIME_SUFFIXES = {
 #: 凭据类文件名（精确匹配）。
 CREDENTIAL_NAMES = {
     "auth_secrets.json", "human_identities.json", "docker.env", ".env",
+    "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json",
+    ".credentials.json", "secrets.json",
 }
 
 #: 凭据类后缀。注意不能一刀切拦 ``.pem``：certifi 等依赖自带 CA 证书包。
-CREDENTIAL_SUFFIXES = {".key"}
+CREDENTIAL_SUFFIXES = {".key", ".pfx", ".p12", ".keystore"}
 
 #: 真实密钥的形态。测试占位符（如 ``sk-e2e-test-key``）不足 20 位，不会误伤。
 #: 前置词边界是必需的：SPDX 许可证 ID ``…sk-linking-protocols-exception`` 这类
@@ -71,7 +78,7 @@ SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/",
 #: 复核，任一路径漏排都在此报专类命中。``runtime/`` 等上游发行
 #: 本体前缀仍按 SECRET_SCAN_SKIP_PREFIXES 豁免（其测试文件另有
 #: site-packages 专查）。
-TEST_SPEC_PATTERN = re.compile(r"\.(?:test|spec)\.[cm]?[tj]sx?$")
+TEST_SPEC_PATTERN = re.compile(r"\.(?:test|spec)\.[cm]?[tj]sx?$", re.I)
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
 #: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
@@ -138,9 +145,12 @@ def _relative(path: Path, root: Path) -> str:
 
 def _scan_secret(path: Path, needle: bytes | None) -> bool:
     try:
-        data = path.read_bytes()
+        with path.open("rb") as fh:
+            data = fh.read(installer_value.MAX_SCAN_BYTES + 1)
     except OSError:
-        return False
+        return True  # unreadable: fail closed, never clean
+    if len(data) > installer_value.MAX_SCAN_BYTES:
+        return True  # oversized unscanned: fail closed
     if SECRET_PATTERN.search(data):
         return True
     return bool(needle and needle in data)
@@ -157,16 +167,23 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
 
     for entry in app_root.rglob("*"):
         rel = _relative(entry, app_root)
+        if entry.is_symlink():
+            problems.append(("符号链接", rel))
+            continue
         if entry.is_dir():
-            if entry.name in RUNTIME_DIR_NAMES:
+            if entry.name.lower() in RUNTIME_DIR_NAMES:
                 problems.append(("运行目录", rel))
             continue
         if not entry.is_file():
+            problems.append(("特殊文件", rel))
             continue
-        if rel.split("/", 1)[0] in RUNTIME_ROOT_DIRS:
+        if rel.split("/", 1)[0].lower() in RUNTIME_ROOT_DIRS:
             problems.append(("运行根目录内的文件", rel))
             continue
-        if entry.name in CREDENTIAL_NAMES or entry.suffix.lower() in CREDENTIAL_SUFFIXES:
+        lower_name = entry.name.lower()
+        if lower_name in CREDENTIAL_NAMES \
+                or lower_name.startswith(".env.") \
+                or entry.suffix.lower() in CREDENTIAL_SUFFIXES:
             problems.append(("凭据文件", rel))
             continue
         if entry.suffix.lower() in RUNTIME_SUFFIXES:
@@ -183,11 +200,11 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
     # ---- 以下三类是「上一版交付被审计出来的真实缺陷」，不是可选建议 ----
 
     # 1) 开发/部署配置模板混进 config/
-    config_dir = app_root / "config"
-    if config_dir.is_dir():
-        for entry in config_dir.iterdir():
-            if entry.is_file() and entry.name in FORBIDDEN_CONFIG_NAMES:
-                problems.append(("禁忌配置模板", _relative(entry, app_root)))
+    for entry in app_root.rglob("*"):
+        if entry.is_file() and not entry.is_symlink() \
+                and entry.name.lower() in FORBIDDEN_CONFIG_NAMES \
+                and _relative(entry, app_root).split("/", 1)[0].lower() == "config":
+            problems.append(("禁忌配置模板", _relative(entry, app_root)))
 
     # 2) 第三方发行包的上游测试文件/目录（只查 site-packages，标准库已按目录跳过）
     site_packages = app_root / "runtime" / "Lib" / "site-packages"
@@ -207,7 +224,9 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
 
     # 3) 必须随包的入口与许可证文本
     for rel in REQUIRED_INSTALL_FILES:
-        if not (app_root / rel).is_file():
+        target = app_root / rel
+        if target.is_symlink() or not target.is_file() \
+                or target.stat().st_size == 0:
             problems.append(("缺少交付内容", rel))
 
     # 3b) 双引擎随包完整性（第九批 C）：此前本门对双引擎只验五件
@@ -226,28 +245,60 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
     # 4) 剪枝清单与实际树必须自洽：清单说删掉的文件不许再出现，守卫必须随包。
     #    老版本安装树没有清单，只在其存在时校验，避免把历史安装判成脏。
     manifest_path = app_root / PRUNE_MANIFEST_NAME
-    if manifest_path.is_file():
+    if manifest_path.is_symlink():
+        problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+    elif manifest_path.is_file():
         import json
 
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            problems.append(("剪枝清单损坏", f"{PRUNE_MANIFEST_NAME}: {exc}"))
-            manifest = {}
-        if isinstance(manifest, dict) and manifest.get("enabled"):
-            for rel in manifest.get("paths") or []:
-                if (app_root / str(rel)).exists():
-                    problems.append(("剪枝清单里的文件仍在树中", str(rel)))
-            for rel in PRUNE_GUARD_FILES:
-                if not (app_root / rel).is_file():
-                    problems.append(("缺少剪枝守卫", rel))
-            if not (manifest.get("modules") or {}):
-                problems.append(("剪枝清单为空", PRUNE_MANIFEST_NAME))
+        def _no_dup(pairs):
+            obj = {}
+            for k, v in pairs:
+                if k in obj:
+                    raise ValueError("duplicate key")
+                obj[k] = v
+            return obj
 
-    licenses_src = Path(__file__).resolve().parents[1] / "licenses"
+        try:
+            raw = manifest_path.read_bytes()
+            if len(raw) > installer_value.MAX_MANIFEST_BYTES:
+                raise ValueError("oversized")
+            manifest = json.loads(raw.decode("utf-8"),
+                                  object_pairs_hook=_no_dup)
+        except (OSError, ValueError, UnicodeDecodeError):
+            problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            manifest = None
+        if manifest is not None and type(manifest) is not dict:
+            problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            manifest = None
+        if type(manifest) is dict:
+            enabled = manifest.get("enabled")
+            paths = manifest.get("paths")
+            modules = manifest.get("modules")
+            if type(enabled) is not bool \
+                    or (enabled and (type(paths) is not list
+                                     or type(modules) is not dict
+                                     or not modules
+                                     or any(type(r) is not str or not r
+                                            or r.startswith(("/", "\\"))
+                                            or ".." in r.split("/")
+                                            for r in paths))):
+                problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            elif enabled:
+                for rel in paths:
+                    if (app_root / rel).exists() \
+                            or (app_root / rel).is_symlink():
+                        problems.append(("剪枝清单里的文件仍在树中", rel))
+                for rel in PRUNE_GUARD_FILES:
+                    if not (app_root / rel).is_file():
+                        problems.append(("缺少剪枝守卫", rel))
+
+    licenses_src = Path(__file__).resolve().parent / "licenses"
     if licenses_src.is_dir():
         for source in sorted(licenses_src.iterdir()):
-            if source.is_file() and not (app_root / "licenses" / source.name).is_file():
+            target = app_root / "licenses" / source.name
+            if source.is_file() and (target.is_symlink()
+                                     or not target.is_file()
+                                     or target.stat().st_size == 0):
                 problems.append(("缺少许可证文本", f"licenses/{source.name}"))
     return problems
 

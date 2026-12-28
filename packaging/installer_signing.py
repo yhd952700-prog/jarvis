@@ -36,6 +36,11 @@ import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import installer_value  # noqa: E402
+
 #: 默认自签证书目录（仓库之外；私钥 mode 600，只引用路径）。
 DEFAULT_SIGN_DIR = Path.home() / "workspace" / "recovery" / "signing-selfsigned"
 DEFAULT_CERT_NAME = "LIUHAO-GLOBAL-CodeSigning.cer"
@@ -51,24 +56,52 @@ class SigningError(Exception):
     """签名/校验失败（流水线必须停，不许降级继续）。"""
 
 
-def cert_path(env: Optional[Dict[str, str]] = None) -> Path:
+def _env_present(env, name) -> bool:
+    if type(env) is dict:
+        return dict.__contains__(env, name)
+    return type(env) is type(os.environ) and name in env
+
+
+def _env_path(env, name, default_name):
     env = os.environ if env is None else env
-    raw = env.get("JARVIS_SIGN_CERT", "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_SIGN_DIR / DEFAULT_CERT_NAME
+    raw = installer_value.env_text(env, name)
+    if raw is None and not _env_present(env, name):
+        return DEFAULT_SIGN_DIR / default_name
+    if raw is None:
+        raise SigningError(f"{name} 形态不合法（失败即停）")
+    raw = raw.strip()
+    return Path(raw).expanduser() if raw else DEFAULT_SIGN_DIR / default_name
+
+
+def cert_path(env: Optional[Dict[str, str]] = None) -> Path:
+    return _env_path(env, "JARVIS_SIGN_CERT", DEFAULT_CERT_NAME)
 
 
 def key_path(env: Optional[Dict[str, str]] = None) -> Path:
-    env = os.environ if env is None else env
-    raw = env.get("JARVIS_SIGN_KEY", "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_SIGN_DIR / DEFAULT_KEY_NAME
+    return _env_path(env, "JARVIS_SIGN_KEY", DEFAULT_KEY_NAME)
 
 
 def tsa_url(env: Optional[Dict[str, str]] = None) -> str:
     """TSA URL；环境变量未设用默认，显式置空表示不打时间戳。"""
     env = os.environ if env is None else env
-    if "JARVIS_SIGN_TSA" not in env:
+    raw = installer_value.env_text(env, "JARVIS_SIGN_TSA")
+    if raw is None and not _env_present(env, "JARVIS_SIGN_TSA"):
         return DEFAULT_TSA
-    return env["JARVIS_SIGN_TSA"].strip()
+    if raw is None:
+        raise SigningError("JARVIS_SIGN_TSA 形态不合法（失败即停）")
+    raw = raw.strip()
+    if raw and installer_value.judged_tsa_url(raw) is None:
+        raise SigningError("JARVIS_SIGN_TSA 必须是无凭据的 http(s) 地址（失败即停）")
+    return raw
+
+
+def _judged_path(value, what: str) -> Path:
+    if type(value) is str and installer_value.exact_text(value) is not None:
+        return Path(value)
+    if isinstance(value, Path) and type(value) in (
+            Path, type(Path())):
+        return value
+    raise SigningError(f"{what}路径形态不合法（失败即停）")
 
 
 def _require_file(path: Path, what: str) -> None:
@@ -92,8 +125,10 @@ def _require_tool(name: str) -> str:
 def _run(cmd: List[str], runner: Optional[Runner] = None) -> Tuple[int, str]:
     run = runner or subprocess.run
     proc = run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    output = (proc.stdout or "") + (proc.stderr or "")
-    return proc.returncode, output
+    output = installer_value.bounded_output(proc.stdout) \
+        + installer_value.bounded_output(proc.stderr)
+    code = proc.returncode if type(proc.returncode) is int else 1
+    return code, output
 
 
 def verify_installer(
@@ -108,13 +143,12 @@ def verify_installer(
     返回验签输出全文（供流水线日志/证据归档）。无签名、签名损坏、证书
     不匹配都走这里失败——「签坏即停」与「无签即停」同一道门。
     """
-    exe = Path(exe)
-    _require_file(exe, "待验签安装器")
-    cert_file = Path(cert) if cert else cert_path(env)
+    exe = _judged_path(exe, "待验签安装器")
+    cert_file = _judged_path(cert, "签名证书") if cert else cert_path(env)
     _require_file(cert_file, "签名证书")
     tool = _require_tool("osslsigncode")
     code, output = _run([tool, "verify", "-CAfile", str(cert_file), "-in", str(exe)], runner)
-    if code != 0 or VERIFY_OK not in output:
+    if code != 0 or not installer_value.verify_ok(output):
         raise SigningError(
             f"验签失败（签坏/无签即停）：{exe}（osslsigncode exit {code}）\n{output.strip()}"
         )
@@ -136,17 +170,19 @@ def sign_installer(
     返回记录 dict（路径/证书/TSA/验签结论），供 probe-manifest 与日志使用；
     不含任何私钥内容。
     """
-    exe = Path(exe)
-    _require_file(exe, "待签名安装器")
-    cert_file = Path(cert) if cert else cert_path(env)
-    key_file = Path(key) if key else key_path(env)
+    exe = _judged_path(exe, "待签名安装器")
+    cert_file = _judged_path(cert, "签名证书") if cert else cert_path(env)
+    key_file = _judged_path(key, "签名私钥") if key else key_path(env)
     _require_file(cert_file, "签名证书")
     _require_file(key_file, "签名私钥")
     tool = _require_tool("osslsigncode")
     tsa = tsa_url(env)
-    out_path = Path(out) if out else exe.with_name(exe.stem + "-signed" + exe.suffix)
-    if out_path.resolve() == exe.resolve():
+    out_path = _judged_path(out, "签名输出") if out else exe.with_name(exe.stem + "-signed" + exe.suffix)
+    if out_path.is_symlink() or any(
+            installer_value.same_path(out_path, other)
+            for other in (exe, cert_file, key_file)):
         raise SigningError("签名输出不能覆盖未签名原件（保留签名前 exe 供可重现比对）")
+    pre_existing = out_path.exists()
 
     cmd = [tool, "sign", "-certs", str(cert_file), "-key", str(key_file),
            "-h", "sha256"]
@@ -155,7 +191,8 @@ def sign_installer(
     cmd += ["-in", str(exe), "-out", str(out_path)]
     code, output = _run(cmd, runner)
     if code != 0 or not out_path.is_file():
-        out_path.unlink(missing_ok=True)
+        if not pre_existing:
+            out_path.unlink(missing_ok=True)
         raise SigningError(
             f"签名失败（失败即停）：{exe} -> {out_path}（osslsigncode exit {code}）\n"
             f"{output.strip()}"
@@ -163,8 +200,9 @@ def sign_installer(
     try:
         verify_output = verify_installer(out_path, cert=cert_file, env=env, runner=runner)
     except SigningError:
-        # 签完验不过的产物绝不留在流水线里冒充已签名。
-        out_path.unlink(missing_ok=True)
+        # 签完验不过的产物绝不留在流水线里冒充已签名（预存文件不删）。
+        if not pre_existing:
+            out_path.unlink(missing_ok=True)
         raise
     return {
         "input": str(exe),

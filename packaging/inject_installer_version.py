@@ -35,6 +35,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import installer_value  # noqa: E402
 
 VERSION_RE = re.compile(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', re.M)
 NSI_DEFINE_RE = re.compile(r'(!define VERSION ")[^"]*(")', re.M)
@@ -55,10 +58,10 @@ def read_app_version(repo_root: Path = REPO_ROOT) -> str:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SystemExit(f"找不到版本号唯一真源：{path}") from exc
-    match = VERSION_RE.search(text)
-    if not match:
+    matches = VERSION_RE.findall(text)
+    if len(matches) != 1 or installer_value.judged_version(matches[0]) is None:
         raise SystemExit(f"无法从 {path} 解析 APP_VERSION（版本号唯一真源缺失）")
-    return match.group(1)
+    return matches[0]
 
 
 def repo_head(repo_root: Path = REPO_ROOT) -> str:
@@ -115,6 +118,8 @@ def check_ps1(text: str) -> list[str]:
 
 def inject_nsi(text: str, version: str) -> str:
     """替换 NSI 顶端唯一的 ``!define VERSION`` 行，并复核全文件无残留写死值。"""
+    if installer_value.judged_version(version) is None:
+        raise SystemExit("NSI 注入失败：版本号形态不合法")
     new_text, count = NSI_DEFINE_RE.subn(rf"\g<1>{version}\g<2>", text, count=1)
     if count != 1:
         raise SystemExit("NSI 注入失败：!define VERSION 声明不是恰好 1 处")
@@ -137,11 +142,9 @@ def validate_upgrade_trust(public_key: str, manifest_url: str) -> None:
         )
     if not public_key:
         return
-    if not UPGRADE_PUBLIC_KEY_RE.match(public_key):
+    if installer_value.judged_public_key(public_key) is None:
         raise SystemExit("upgrade-public-key 必须是单行 base64，不得含空白或引号")
-    if not manifest_url.startswith("https://") or any(
-        ch.isspace() or ch in "\"'`$;" for ch in manifest_url
-    ):
+    if installer_value.judged_https_url(manifest_url) is None:
         raise SystemExit("upgrade-manifest-url 必须是 https 地址，不得含空白或引号")
 
 
@@ -154,11 +157,7 @@ def validate_upgrade_backup_root(backup_root: str) -> None:
     """
     if not backup_root:
         return
-    if (
-        not re.match(r"^[A-Za-z]:\\.+", backup_root)
-        or len(backup_root.rstrip("\\")) <= 3
-        or any(ch in backup_root for ch in '"\'`$\r\n')
-    ):
+    if installer_value.judged_backup_root(backup_root) is None:
         raise SystemExit(
             "upgrade-backup-root 必须是绝对路径且不能是盘根"
             "（例如 D:\\JarvisBackups），不得含引号或 $"
@@ -173,6 +172,10 @@ def inject_ps1(
     """盖章 PS1 的构建溯源、升级信任锚与备份根占位，并复核无残留。"""
     validate_upgrade_trust(upgrade_public_key, upgrade_manifest_url)
     validate_upgrade_backup_root(upgrade_backup_root)
+    if installer_value.judged_head(rebuild_head) is None \
+            or installer_value.judged_head(packaging_head) is None \
+            or installer_value.judged_built_at(built_at) is None:
+        raise SystemExit("PS1 注入失败：构建溯源盖章形态不合法")
     values = {
         "__REBUILD_HEAD__": rebuild_head,
         "__PACKAGING_HEAD__": packaging_head,
@@ -239,6 +242,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--out-dir 与 --check 二选一必填")
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    for src_file, out_name in ((repo_root / "installer" / "jarvis-setup.nsi",
+                                "jarvis-setup.nsi"),
+                               (repo_root / "Install-Jarvis.ps1",
+                                "Install-Jarvis.ps1")):
+        if installer_value.same_path(out_dir / out_name, src_file) \
+                or (out_dir / out_name).is_symlink():
+            raise SystemExit("注入输出不得覆盖仓库源文件或跟随符号链接")
     version = read_app_version(repo_root)
     # git HEAD 只在未显式传头时才取：测试用 tmp 树不是 git 仓库，不应因此失败。
     rebuild_head = args.rebuild_head or repo_head(repo_root)
