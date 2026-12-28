@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from src.common.catalog_value import label_or_none
 from src.common.hub_value import token_or_none
+from src.common.principal_names import shadow_fold_text
 from src.common.redaction import contains_secret
 
 MAX_NAME = 80
@@ -60,7 +61,39 @@ def _secret_shaped(text: str) -> bool:
     # secret-shaped value into URLs, forms, stores or errors.
     # Real access/refresh tokens are judged separately and are
     # the one legitimate secret here.
-    return contains_secret(text)
+    # oauth-check-d: a secret split by spaces/marks is the same
+    # secret; adjacent-token windows rejoin before judging.
+    if contains_secret(text):
+        return True
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M"))
+    if demarked != text and contains_secret(demarked):
+        return True
+    tokens = text.split()
+    for width in (2, 3, 4):
+        for start in range(len(tokens) - width + 1):
+            if contains_secret("".join(tokens[start:start + width])):
+                return True
+    return False
+
+
+def _canonical_identity(text: str) -> Optional[str]:
+    """NFKC identity spelling; homoglyph/filler shadow refused.
+
+    A fullwidth spelling is the same identity (canonicalized),
+    a homoglyph or invisible-filler spelling is a shadow second
+    identity and reads None.  Accented names keep their marks.
+    """
+    canonical = unicodedata.normalize("NFKC", text)
+    if not any(ch.isalnum() for ch in canonical):
+        return None
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", canonical)
+        if not unicodedata.category(ch).startswith("M")).casefold()
+    if shadow_fold_text(canonical) != demarked:
+        return None
+    return canonical
 
 
 def _exact_text(value: Any, high: int) -> Optional[str]:
@@ -89,7 +122,7 @@ def client_id_or_none(value: Any) -> Optional[str]:
     if any(ch.isspace() for ch in text) or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return text
+    return _canonical_identity(text)
 
 
 def secret_ref_or_none(value: Any) -> Optional[str]:
@@ -102,7 +135,7 @@ def secret_ref_or_none(value: Any) -> Optional[str]:
     if any(ch.isspace() for ch in text) or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return text
+    return _canonical_identity(text)
 
 
 def secret_name_or_none(value: Any) -> Optional[str]:
@@ -113,7 +146,7 @@ def secret_name_or_none(value: Any) -> Optional[str]:
     if not text or len(text) > MAX_SECRET_NAME or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return text
+    return _canonical_identity(text)
 
 
 def opaque_or_none(value: Any, high: int) -> Optional[str]:
@@ -142,9 +175,10 @@ def scopes_judged(value: Any) -> Optional[list]:
         if type(scope) is not str or len(scope) > MAX_SCOPE \
                 or not _SCOPE_RE.match(scope) or _secret_shaped(scope):
             return None
-        if scope in out:
+        canonical = _canonical_identity(scope)
+        if canonical is None or canonical in out:
             return None
-        out.append(scope)
+        out.append(canonical)
     return out
 
 
@@ -158,7 +192,10 @@ def extra_params_judged(value: Any) -> Optional[dict]:
     out: dict = {}
     for key, item in value.items():
         judged_key = oauth_label_or_none(key, MAX_EXTRA_KEY)
-        if judged_key is None or judged_key.lower() in RESERVED_AUTHORIZE_PARAMS:
+        if judged_key is not None:
+            judged_key = _canonical_identity(judged_key)
+        if judged_key is None or judged_key in out \
+                or judged_key.lower() in RESERVED_AUTHORIZE_PARAMS:
             return None
         if type(item) is not str or len(item) > MAX_EXTRA_VALUE \
                 or _has_control(item) or _secret_shaped(item):
@@ -170,6 +207,8 @@ def extra_params_judged(value: Any) -> Optional[dict]:
 def timeout_or_none(value: Any) -> Optional[float]:
     """Request timeout: finite seconds within (0, MAX_TIMEOUT]."""
     if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 0 < value <= MAX_TIMEOUT:
         return None
     seconds = float(value)
     if not math.isfinite(seconds) or not 0 < seconds <= MAX_TIMEOUT:
@@ -215,12 +254,19 @@ def token_payload_judged(payload: Any) -> Optional[dict]:
             and len(scope_raw) <= MAX_SCOPE_TEXT \
             and not _has_control(scope_raw) \
             and not _secret_shaped(scope_raw):
-        scope = scope_raw.strip()
+        judged_scopes = []
+        for part in scope_raw.split():
+            canonical = _canonical_identity(part)
+            if canonical is not None and canonical not in judged_scopes:
+                judged_scopes.append(canonical)
+        scope = " ".join(judged_scopes) or None
     refresh_raw = payload.get("refresh_token")
     type_raw = payload.get("token_type")
     token_type = None
     if type(type_raw) is str:
         judged_type = label_or_none(type_raw, 64)
+        if judged_type is not None:
+            judged_type = _canonical_identity(judged_type)
         if judged_type is not None and (
                 judged_type.lower() == "bearer"
                 or not _secret_shaped(judged_type)):
@@ -242,9 +288,12 @@ def declared_list_or_none(value: Any) -> Optional[list]:
     out = []
     for item in value:
         judged = oauth_label_or_none(item, MAX_SCOPE)
+        if judged is not None:
+            judged = _canonical_identity(judged)
         if judged is None:
             return None
-        out.append(judged)
+        if judged not in out:
+            out.append(judged)
     return out
 
 
@@ -256,9 +305,10 @@ def discovery_scopes_cleaned(value: Any) -> list:
     out: list = []
     for item in value[:512]:
         if type(item) is str and len(item) <= MAX_SCOPE \
-                and _SCOPE_RE.match(item) and not _secret_shaped(item) \
-                and item not in out:
-            out.append(item)
+                and _SCOPE_RE.match(item) and not _secret_shaped(item):
+            canonical = _canonical_identity(item)
+            if canonical is not None and canonical not in out:
+                out.append(canonical)
         if len(out) >= 64:
             break
     return out
@@ -287,6 +337,10 @@ def pending_created_or_none(value: Any, now: float) -> Optional[float]:
     """
     if type(value) not in (int, float) or type(now) not in (int, float):
         return None
+    if type(value) is int and not 0 < value <= 253402300799:
+        return None
+    if type(now) is int and not 0 < now <= 253402300799:
+        return None
     created = float(value)
     if not math.isfinite(created) or created <= 0:
         return None
@@ -305,7 +359,70 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     if text is None or text != text.strip() or _has_control(text) \
             or any(ch.isspace() for ch in text) or _secret_shaped(text):
         return None
+    # oauth-check-d: a fullwidth/shadow spelling is a second
+    # endpoint identity, and a percent-encoded secret is the
+    # same secret; both read None, never silently rewritten
+    # (redirect matching is exact at the provider).
+    if unicodedata.normalize("NFKC", text) != text:
+        return None
+    from urllib.parse import unquote
+    decoded = unquote(text)
+    if decoded != text and _secret_shaped(decoded):
+        return None
     return text
+
+
+def _plain_copy_or_none(value: Any, budget: list) -> Optional[Any]:
+    """Bounded plain deep copy; secret/invisible text refused.
+
+    Pending custom/ownership must never alias the caller's dict
+    (post-hoc mutation rewrites the judged record) and never
+    carry a secret-shaped string into provider creation.
+    """
+    budget[0] -= 1
+    if budget[0] < 0:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 15 else None
+    if type(value) is float:
+        if not math.isfinite(value) or abs(value) > 1e15:
+            return None
+        return value + 0.0 if value == 0 else value
+    if type(value) is str:
+        if len(value) > 4096 or _has_control(value) \
+                or _secret_shaped(value):
+            return None
+        return value
+    if type(value) is list:
+        if len(value) > 256:
+            return None
+        out_list = []
+        for item in value:
+            judged = _plain_copy_or_none(item, budget)
+            if judged is None and item is not None:
+                return None
+            out_list.append(judged)
+        return out_list
+    if type(value) is dict:
+        if len(value) > 256:
+            return None
+        out_dict: dict = {}
+        for key, item in value.items():
+            if type(key) is not str or len(key) > 256 \
+                    or _has_control(key) or _secret_shaped(key):
+                return None
+            canonical = _canonical_identity(key) \
+                if any(ch.isalnum() for ch in key) else key
+            if canonical is None or canonical in out_dict:
+                return None
+            judged = _plain_copy_or_none(item, budget)
+            if judged is None and item is not None:
+                return None
+            out_dict[canonical] = judged
+        return out_dict
+    return None
 
 
 def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
@@ -317,8 +434,14 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
     """
     if type(value) is not dict:
         return None
-    created = pending_created_or_none(value.get("created_at"), now)
-    verifier = value.get("verifier")
+    # exact-str keys only: an evil subclass key must never run
+    # its eq hook in a lookup, a shadow key is not the field.
+    fields = {key: item for key, item in value.items()
+              if type(key) is str}
+    if len(fields) != len(value):
+        return None
+    created = pending_created_or_none(fields.get("created_at"), now)
+    verifier = fields.get("verifier")
     if created is None or type(verifier) is not str \
             or not 43 <= len(verifier) <= 128 \
             or any(ch.isspace() for ch in verifier) \
@@ -329,20 +452,31 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
                       ("redirect_uri", MAX_ENDPOINT),
                       ("display_name", 200), ("base_url", MAX_ENDPOINT),
                       ("protocol", 100)):
-        raw = value.get(key)
+        raw = fields.get(key)
         if raw is None:
             out[key] = None
             continue
         if type(raw) is not str or len(raw) > high \
                 or _has_control(raw) or _secret_shaped(raw):
             return None
-        out[key] = raw
-    custom = value.get("custom")
-    if custom is not None and type(custom) is not dict:
-        return None
-    out["custom"] = custom
-    ownership = value.get("ownership")
-    if ownership is not None and type(ownership) is not dict:
-        return None
-    out["ownership"] = ownership
+        if key in ("redirect_uri", "base_url"):
+            judged = endpoint_text_or_none(raw)
+        elif key == "display_name":
+            judged = oauth_label_or_none(raw, high)
+        else:
+            judged = _canonical_identity(raw.strip())
+        if judged is None:
+            return None
+        out[key] = judged
+    for key in ("custom", "ownership"):
+        raw = fields.get(key)
+        if raw is None:
+            out[key] = None
+            continue
+        if type(raw) is not dict:
+            return None
+        judged_copy = _plain_copy_or_none(raw, [4096])
+        if judged_copy is None:
+            return None
+        out[key] = judged_copy
     return out
