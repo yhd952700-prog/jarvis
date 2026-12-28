@@ -94,6 +94,50 @@ def _invisible(text: str, *, body: bool = False) -> bool:
     return False
 
 
+# approval-check-i (h takeover): NFD/fullwidth spellings were
+# second identities beside the canonical one, reserved
+# placeholders (principal:/role:/global_legacy/null/...) and
+# noncharacters / pure-mark / pure-punctuation tokens rode every
+# face, and decision reserved keys only matched exact spelling.
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__"})
+
+
+def _noncharacter(text: str) -> bool:
+    return any(0xFDD0 <= ord(ch) <= 0xFDEF
+               or (ord(ch) & 0xFFFE) == 0xFFFE for ch in text)
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So" for ch in text)
+
+
+def _reserved_identity(text: str) -> bool:
+    from .principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(text).split())
+    return squashed in _RESERVED_IDENTITIES or squashed.startswith(
+        ("role:", "principal:"))
+
+
+def _canonical_token(text: str) -> str:
+    """One identity: NFKC + Zs folding + whitespace collapse."""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", text))
+    return " ".join(folded.split())
+
+
+def _canonical_label(text: str) -> str:
+    """Display/target label: NFC + Zs folding, fullwidth kept."""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    return " ".join(folded.split())
+
+
 def _judged_cap(cap: Any) -> Optional[int]:
     if type(cap) is not int or not 1 <= cap <= MAX_ACTION_CHARS:
         return None
@@ -103,11 +147,12 @@ def _judged_cap(cap: Any) -> Optional[int]:
 def subject_or_none(value: Any) -> Optional[str]:
     """Non-empty single-line subject within cap, or None."""
     if _exact_text(value, MAX_SUBJECT_CHARS) is None \
-            or _invisible(value):
+            or _invisible(value) or _noncharacter(value):
         return None
-    text = draft_label_or_none(value)
+    raw = draft_label_or_none(value)
+    text = _canonical_label(raw) if raw else raw
     if not text or len(text) > MAX_SUBJECT_CHARS or _secret(text) \
-            or _invisible(text):
+            or _invisible(text) or not _has_substance(text):
         return None
     return text
 
@@ -118,9 +163,10 @@ def action_or_none(value: Any) -> Optional[str]:
         return None
     text = draft_body_or_none(value)
     if not text or len(text) > MAX_ACTION_CHARS or _secret(text) \
-            or _invisible(text, body=True):
+            or _invisible(text, body=True) or _noncharacter(text) \
+            or not _has_substance(text):
         return None
-    return text
+    return unicodedata.normalize("NFC", text)
 
 
 def space_id_or_none(value: Any) -> Optional[str]:
@@ -132,13 +178,16 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
     if _exact_text(value, MAX_SPACE_ID_CHARS) is None \
-            or _invisible(value):
+            or _invisible(value) or _noncharacter(value):
         return None
-    text = draft_label_or_none(value)
+    raw = draft_label_or_none(value)
+    text = _canonical_token(raw) if raw else raw
     if text is None or len(text) > MAX_SPACE_ID_CHARS or _secret(text) \
             or _invisible(text):
         return None
-    if any(ch.isspace() for ch in text):
+    if text and (any(ch.isspace() for ch in text)
+                 or _reserved_identity(text)
+                 or not _has_substance(text)):
         return None
     return text
 
@@ -146,10 +195,12 @@ def space_id_or_none(value: Any) -> Optional[str]:
 def approval_id_or_none(value: Any) -> Optional[str]:
     """Approval id token, or None (bad ids read as missing)."""
     if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None \
-            or _invisible(value):
+            or _invisible(value) or _noncharacter(value):
         return None
-    text = value.strip()
-    if not _ID_RE.fullmatch(text) or _secret(text) or _invisible(text):
+    text = _canonical_token(value)
+    if not _ID_RE.fullmatch(text) or _secret(text) \
+            or _invisible(text) or _reserved_identity(text) \
+            or not _has_substance(text):
         return None
     return text
 
@@ -158,7 +209,7 @@ def risk_level_or_none(value: Any) -> Optional[str]:
     """Canonical risk level, or None for unknown/garbage."""
     if _exact_text(value, 64) is None:
         return None
-    level = value.strip().upper()
+    level = _canonical_token(value).upper()
     return level if level in RISK_LEVELS else None
 
 
@@ -175,7 +226,7 @@ def status_or_none(value: Any) -> Optional[str]:
     """Canonical approval status, or None for unknown/garbage."""
     if _exact_text(value, 64) is None:
         return None
-    status = value.strip().lower()
+    status = _canonical_token(value).lower()
     return status if status in STATUSES else None
 
 
@@ -197,7 +248,8 @@ def clean_stored_subject(value: Any) -> str:
         return ""
     text = clean_draft_label(value[:MAX_SUBJECT_CHARS * 4],
                              MAX_SUBJECT_CHARS)
-    return "" if _secret(text) or _invisible(text) else text
+    return "" if _secret(text) or _invisible(text) \
+        or _noncharacter(text) else text
 
 
 def clean_stored_action(value: Any) -> str:
@@ -206,7 +258,8 @@ def clean_stored_action(value: Any) -> str:
         return ""
     text = clean_draft_body(value[:MAX_ACTION_CHARS * 4],
                             MAX_ACTION_CHARS)
-    return "" if _secret(text) or _invisible(text, body=True) else text
+    return "" if _secret(text) or _invisible(text, body=True) \
+        or _noncharacter(text) else text
 
 
 #: Desktop approval-binding record caps (approval-check-c).
@@ -237,9 +290,13 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
         raw = dict.get(value, name, "")
         if _exact_text(raw, cap) is None:
             return None
-        text = raw.strip()
+        text = _canonical_token(raw)
         if len(text) > cap or _secret(text) or _invisible(text) \
+                or _noncharacter(text) \
                 or any(ch.isspace() for ch in text):
+            return None
+        if text and (_reserved_identity(text)
+                     or not _has_substance(text)):
             return None
         if not text and not allow_empty:
             return None
@@ -274,6 +331,7 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
         return None
     if "consumed_at" in out and (
             not out["consumed"] or out["consumed_at"] > now
+            or out["consumed_at"] > out["expires_at"]
             or (created_at is not None
                 and out["consumed_at"] < created_at)):
         return None
@@ -298,7 +356,7 @@ def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS,
         return ""
     text = clean_draft_label(value[:judged * 4], judged)
     return "" if _secret(text) or _invisible(
-        text, body=body_vs) else text
+        text, body=body_vs) or _noncharacter(text) else text
 
 
 def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
@@ -307,7 +365,8 @@ def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
     if judged is None or type(value) is not str:
         return ""
     text = clean_draft_body(value[:judged * 4], judged)
-    return "" if _secret(text) or _invisible(text, body=True) else text
+    return "" if _secret(text) or _invisible(text, body=True) \
+        or _noncharacter(text) else text
 
 
 def identity_or_invalid(value: Any) -> str:
@@ -321,11 +380,13 @@ def identity_or_invalid(value: Any) -> str:
     if value is None or (type(value) is str and value == ""):
         return ""
     if _exact_text(value, MAX_IDENTITY_CHARS) is None \
-            or _invisible(value):
+            or _invisible(value) or _noncharacter(value):
         return INVALID_IDENTITY
-    text = draft_label_or_none(value)
+    raw = draft_label_or_none(value)
+    text = _canonical_token(raw) if raw else raw
     if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text) \
-            or _invisible(text):
+            or _invisible(text) or _reserved_identity(text) \
+            or not _has_substance(text):
         return INVALID_IDENTITY
     if any(ch.isspace() for ch in text):
         return INVALID_IDENTITY
@@ -350,9 +411,10 @@ def targets_or_none(value: Any) -> Optional[list]:
     out = []
     for item in items:
         if _exact_text(item, MAX_TARGET_CHARS) is None \
-                or _invisible(item):
+                or _invisible(item) or _noncharacter(item):
             return None
-        text = draft_label_or_none(item)
+        raw = draft_label_or_none(item)
+        text = _canonical_label(raw) if raw else raw
         if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
                 or _invisible(text):
             return None
@@ -429,7 +491,17 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
             if name in ("rule_id", "fingerprint"):
                 return None
             raw = ""
-        out[name] = text_or_empty(raw, cap)
+        if name in ("rule_id", "fingerprint"):
+            # Over-cap identity truncating into a shorter rule
+            # could match another rule; refuse, never truncate.
+            if len(raw.strip()) > cap or _noncharacter(raw):
+                return None
+            out[name] = _canonical_token(raw)
+            if out[name] and (_reserved_identity(out[name])
+                              or not _has_substance(out[name])):
+                return None
+        else:
+            out[name] = text_or_empty(raw, cap)
     if not out["rule_id"] or not out["fingerprint"]:
         return None
     targets = dict.get(value, "targets") or []
@@ -438,8 +510,9 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     if type(targets) not in (list, tuple):
         targets = []
     out["targets"] = sorted({
-        t for t in (text_or_empty(i, MAX_TARGET_CHARS)
-                    for i in list(targets)[:MAX_TARGETS]) if t})
+        _canonical_label(t) for t in (
+            text_or_empty(i, MAX_TARGET_CHARS)
+            for i in list(targets)[:MAX_TARGETS]) if t})
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
             dict.get(value, "space_id"))
@@ -456,7 +529,7 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         else:
             amount = float(cap)
             out["amount_cap"] = (
-                amount if math.isfinite(amount)
+                amount + 0.0 if math.isfinite(amount)
                 and 0 <= amount <= 10**18 else INVALID_IDENTITY)
     created = epoch_or_none(dict.get(value, "created_at"))
     if created is not None and created <= time.time() + 300:
@@ -509,12 +582,18 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         return False
 
     out: dict = {}
+    seen_keys: set = set()
     for key, item in dict.items(value):
         if type(key) is not str or not key or len(key) > 64:
             return None
-        if key in DECISION_RESERVED_INPUT_KEYS or _secret(key) \
-                or _invisible(key):
+        canonical_key = _canonical_token(key).casefold()
+        if canonical_key in DECISION_RESERVED_INPUT_KEYS \
+                or canonical_key in seen_keys \
+                or _secret(key) or _invisible(key) \
+                or _noncharacter(key) \
+                or not _has_substance(key):
             return None
+        seen_keys.add(canonical_key)
         # secret-named key: judged_jsonable drops it -- a dropped
         # key refuses the whole建单, never silently executes less.
         if judged_jsonable({key: item}) == {}:
@@ -611,12 +690,14 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
     no whitespace/control/surrogate chars is a token.
     """
     if type(value) is not str or len(value) > cap \
-            or _invisible(value):
+            or _invisible(value) or _noncharacter(value):
         return ""
-    text = value.strip()
+    text = _canonical_token(value)
     if not text or len(text) > cap:
         return ""
-    if _invisible(text) or any(ch.isspace() for ch in text):
+    if _invisible(text) or any(ch.isspace() for ch in text) \
+            or _reserved_identity(text) \
+            or not _has_substance(text):
         return ""
     return text
 
