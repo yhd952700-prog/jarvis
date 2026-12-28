@@ -13,10 +13,16 @@ never rewritten or deleted here.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+import re
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
 from collections.abc import Mapping
 from typing import Any, Optional
 from uuid import UUID
+
+from .grant_value import _split_secret
+from .org_value import _shadow_text
+from .path_value import _windows_alias_stem
 
 __all__ = [
     "MAX_DATASET_BATCH", "MAX_DATASET_TEXT",
@@ -31,18 +37,36 @@ MAX_DATASET_STAMP = 64
 MAX_DATASET_BATCH = 10000
 
 _MISSING = object()
+_STAMP = re.compile(
+    r"\d{4}-\d{2}-\d{2}"
+    r"(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?"
+    r"(?:[Zz]|[+-]\d{2}:\d{2})?)?\Z")
+
+
+_UUID_TEXT = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
+# Bidi/zero-width controls ride training text invisibly and
+# reorder/forge what a reviewer reads (dataset-check-b).
+# ZWNJ/ZWJ stay: Persian text and emoji sequences need them.
+_INVISIBLE = frozenset(
+    "\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+    "\u2060\u2066\u2067\u2068\u2069\ufeff\u061c\u00ad")
+_ENCODED = re.compile(r"%(?:2e|2f|3a|5c|00)", re.IGNORECASE)
 
 
 def dataset_id_or_none(value: Any) -> Optional[str]:
-    """Sample id: UUID instance or canonical UUID text, else None."""
-    if isinstance(value, UUID):
+    """Sample id: exact UUID or canonical hyphenated UUID text.
+
+    Braced/urn/no-hyphen/padded spellings are second spellings
+    of one identity (dataset-check-b); uppercase canonical text
+    still normalises so stock rows keep reading.
+    """
+    if type(value) is UUID:
         return None if value.int == 0 else str(value)
-    if not isinstance(value, str) or len(value) > 64:
+    if type(value) is not str or not _UUID_TEXT.match(value):
         return None
-    try:
-        parsed = UUID(value.strip())
-    except (ValueError, AttributeError, TypeError):
-        return None
+    parsed = UUID(value)
     return None if parsed.int == 0 else str(parsed)
 
 
@@ -50,8 +74,12 @@ def _text_or_none(value: Any, limit: int,
                   single_line: bool = False) -> Any:
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > limit:
+    # Exact str: an evil subclass __len__ crashed judgement
+    # and echoed (dataset-check-b).
+    if type(value) is not str or len(value) > limit:
         return _MISSING
+    if not value.strip():
+        return None
     for ch in value:
         code = ord(ch)
         if 0xD800 <= code <= 0xDFFF or 0x7F <= code <= 0x9F:
@@ -60,7 +88,35 @@ def _text_or_none(value: Any, limit: int,
             return _MISSING
         if single_line and ch in ("\n", "\t"):
             return _MISSING
+        if ch in _INVISIBLE:
+            return _MISSING
+    # Secret / separator-split secret must never enter training
+    # text or a label; PUA/unassigned/leading-mark shadow
+    # glyphs are not reviewable text (org authority).
+    if _shadow_text(value.strip()) or _split_secret(value):
+        return _MISSING
     return value
+
+
+def _label_or_none(value: Any) -> Any:
+    """Class label: one canonical identity, or missing.
+
+    Padded/fullwidth/case-shadow spellings split one class
+    into two; namespace/ADS/encoded/Windows spellings pose
+    as a second label (dataset-check-b).  Multiword and
+    Chinese/café labels keep, folded to the one spelling.
+    """
+    text = _text_or_none(value, MAX_DATASET_LABEL, True)
+    if text is None or text is _MISSING:
+        return text
+    folded = " ".join(
+        unicodedata.normalize("NFKC", text).split()).casefold()
+    if not folded or any(c in folded for c in ":/\\") \
+            or _ENCODED.search(folded) \
+            or _windows_alias_stem(folded) \
+            or _shadow_text(folded) or _split_secret(folded):
+        return _MISSING
+    return folded
 
 
 def _stamp_or_none(value: Any) -> Any:
@@ -68,31 +124,46 @@ def _stamp_or_none(value: Any) -> Any:
     text = _text_or_none(value, MAX_DATASET_STAMP, True)
     if text is None or text is _MISSING:
         return text
-    candidate = text.strip()
-    if not candidate:
+    # Canonical ISO only: basic/week/padded/shadow-digit
+    # spellings are second spellings, and a far-future or
+    # ancient stamp reads fresh/real when it is neither
+    # (dataset-check-b).
+    if text != text.strip() or not _STAMP.match(text):
         return _MISSING
     try:
-        if "T" in candidate or " " in candidate:
-            datetime.fromisoformat(
-                candidate[:-1] + "+00:00"
-                if candidate.endswith(("Z", "z")) else candidate)
+        if "T" in text or " " in text:
+            moment = datetime.fromisoformat(
+                text[:-1] + "+00:00"
+                if text.endswith(("Z", "z")) else text)
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
         else:
-            date.fromisoformat(candidate)
+            day = date.fromisoformat(text)
+            moment = datetime(day.year, day.month, day.day,
+                              tzinfo=timezone.utc)
     except ValueError:
         return _MISSING
-    return candidate
+    now = datetime.now(timezone.utc)
+    if moment < datetime(1970, 1, 1, tzinfo=timezone.utc) \
+            or moment > now + timedelta(days=7):
+        return _MISSING
+    return text
 
 
 def _quality_or_none(value: Any) -> Any:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    # Exact number, range-judged before float(): a giant int
+    # crashed judgement with OverflowError and an evil float
+    # subclass hook echoed (dataset-check-b).
+    if type(value) not in (int, float):
+        return _MISSING
+    if type(value) is int and not 0 <= value <= 1:
         return _MISSING
     score = float(value)
     if not math.isfinite(score) or not 0.0 <= score <= 1.0:
         return _MISSING
-    return score
+    return score + 0.0
 
 
 def dataset_fields_or_none(sample_id: Any, input_: Any,
@@ -108,7 +179,7 @@ def dataset_fields_or_none(sample_id: Any, input_: Any,
         "input": _text_or_none(input_, MAX_DATASET_TEXT),
         "context": _text_or_none(context, MAX_DATASET_TEXT),
         "output": _text_or_none(output, MAX_DATASET_TEXT),
-        "label": _text_or_none(label, MAX_DATASET_LABEL, True),
+        "label": _label_or_none(label),
         "quality_score": _quality_or_none(quality),
         "created_at": _stamp_or_none(created_at),
     }
@@ -189,7 +260,9 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
 
 def dataset_batch_or_none(value: Any) -> Optional[list]:
     """Feedback batch: list/tuple within cap, never bare text."""
-    if not isinstance(value, (list, tuple)):
+    # Exact container: an evil list subclass __iter__ crashed
+    # the batch judgement and echoed (dataset-check-b).
+    if type(value) not in (list, tuple):
         return None
     if len(value) > MAX_DATASET_BATCH:
         return None

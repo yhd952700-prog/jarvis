@@ -4,8 +4,8 @@ from typing import List
 from uuid import UUID
 
 from src.common.data_value import (
-    feedback_fields_or_none, sample_batch_or_none,
-    sample_fields_or_none)
+    dataset_id_or_none, feedback_fields_or_none,
+    sample_batch_or_none, sample_fields_or_none)
 
 from .dataset_model import DatasetSample
 
@@ -20,12 +20,28 @@ class DatasetService:
         # Tampered table reads empty, never crashes the read.
         # A dict subclass with evil items()/get is normalised to
         # a plain dict copy (stock rows kept, behaviour dropped).
-        if type(self._samples) is not dict:
+        # Keys are re-judged to canonical UUIDs: an evil key
+        # __str__/__eq__ crashed all_samples and could fake a
+        # duplicate on add (dataset-check-b).  Garbage-key rows
+        # drop; first row per canonical id keeps.
+        raw = self._samples
+        if type(raw) is not dict:
             try:
-                self._samples = dict(self._samples)
+                raw = dict(raw)
             except Exception:  # noqa: BLE001 - fail-closed
-                self._samples = {}
-        return self._samples
+                raw = {}
+        table = {}
+        try:
+            items = list(raw.items())
+        except Exception:  # noqa: BLE001 - fail-closed
+            items = []
+        for key, sample in items:
+            judged = dataset_id_or_none(key)
+            if judged is None:
+                continue
+            table.setdefault(UUID(judged), sample)
+        self._samples = table
+        return table
 
     def add_sample(self, sample: DatasetSample) -> None:
         """Add a dataset sample; duplicate ids refuse, no overwrite."""
@@ -76,7 +92,7 @@ class DatasetService:
                 continue
             fields = sample_fields_or_none(sample)
             if fields is None or str(key) != fields["sample_id"]:
-                continue
+                continue  # key is a judged UUID from _table()
             # Return a judged copy (normalised fields); a
             # caller mutating a returned row must not poison
             # the stored table (sample-check).
