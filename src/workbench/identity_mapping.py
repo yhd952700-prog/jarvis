@@ -116,13 +116,18 @@ def _match_key(owner: str, name: str) -> str:
 def _get(record: Any, *keys: str) -> Any:
     """从 dict 或对象上按候选键名取值（旧两套字段名不统一）。"""
     for key in keys:
-        if isinstance(record, dict):
-            if record.get(key) not in (None, ""):
-                return record.get(key)
+        # Exact dict only: evil subclass hooks never run (e).
+        if type(record) is dict:
+            value = dict.get(record, key)
+        elif isinstance(record, dict):
+            continue
         else:
-            value = getattr(record, key, None)
-            if value not in (None, ""):
-                return value
+            try:
+                value = getattr(record, key, None)
+            except Exception:
+                continue
+        if value not in (None, ""):
+            return value
     return ""
 
 

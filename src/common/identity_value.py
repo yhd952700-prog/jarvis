@@ -21,6 +21,7 @@ never character-split.
 from __future__ import annotations
 from .enum_value import canonical_enum_folded_or_none
 
+import ipaddress
 import math
 import unicodedata
 from urllib.parse import urlparse
@@ -38,8 +39,40 @@ MAX_METADATA_KEYS = 64
 MAX_METADATA_KEY_CHARS = 128
 #: Same cap as the Bot profile name field (profile_value).
 MAX_DISPLAY_NAME_CHARS = 64
+_BAD = object()
 
 _SCOPE_NAMES = frozenset(f"L{i}" for i in range(8))
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    """Latin mixed with Cyrillic/Greek is a shadow identity."""
+    has_latin = any(c.isascii() and c.isalpha() for c in text)
+    has_lookalike = any(0x0370 <= ord(c) <= 0x04FF for c in text)
+    return has_latin and has_lookalike
+
+
+def _fold_shadow(text: str) -> Optional[str]:
+    """NFKC one-identity spelling; mixed homoglyph refuses.
+
+    Fullwidth ``ａlice``/``read：all`` beside the exact spelling
+    was a second identity/permission that grant/revoke/match
+    faces disagreed on (identity-check-e). Café/CJK/pure
+    non-Latin text is preserved."""
+    if _mixed_homoglyph(text):
+        return None
+    folded = unicodedata.normalize("NFKC", text)
+    if _mixed_homoglyph(folded):
+        return None
+    return folded
+
+
+def _judged_folded(value: Any, max_chars: int) -> Optional[str]:
+    judged = judge_single_line(value, max_chars)
+    if judged is None:
+        return None
+    if judged == "":
+        return ""
+    return _fold_shadow(judged)
 
 
 def permission_or_none(value: Any) -> Optional[str]:
@@ -56,7 +89,11 @@ def permission_or_none(value: Any) -> Optional[str]:
     if type(value) is str and value.strip() == "*":
         return "*"
     judged = judge_single_line(value, MAX_PERMISSION_CHARS)
-    if not judged:
+    # Shadow spellings refuse, never fold into a real grant:
+    # fullwidth/homoglyph ``read:all`` was a second permission
+    # grant/revoke/check disagreed on, and folding it would
+    # widen a shadow spelling into capability (e).
+    if not judged or _fold_shadow(judged) != judged:
         return None
     return judged
 
@@ -118,27 +155,63 @@ def scope_name_or_none(value: Any) -> Optional[str]:
 def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """Identity metadata mapping, or None when the shape is bad.
 
-    ``None`` means empty. Keys must be bounded single-line
-    strings; values are the caller's JSON-ish facts and are not
-    re-judged here. A non-dict used to land and crash
-    ``namespace`` on every later read.
+    ``None`` means empty. Keys are bounded single-line text in
+    one NFKC identity (shadow duplicate keys refuse, never two
+    spellings of one key); values are bounded JSON-ish facts
+    (exact containers, depth/node/string caps, finite numbers,
+    -0.0 normalised) -- a 100k-item nested list used to land
+    verbatim and bloat every later read (identity-check-e).
+    A non-dict used to land and crash ``namespace`` on read.
     """
     if value is None:
         return {}
     if type(value) is not dict or len(value) > MAX_METADATA_KEYS:
         return None
-    for key in list(dict.keys(value)):
-        if judge_single_line(key, MAX_METADATA_KEY_CHARS) in (None, ""):
-            return None
-        if any(unicodedata.category(ch) in ("Cf", "Cs")
-               and ch not in ("\u200c", "\u200d") for ch in key):
-            return None
-    return dict(value)
+    budget = [512]
 
+    def clean(node: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 8:
+            return _BAD
+        if node is None or type(node) is bool:
+            return node
+        if type(node) is int:
+            return node if node.bit_length() <= 63 else _BAD
+        if type(node) is float:
+            return node + 0.0 if math.isfinite(node) else _BAD
+        if type(node) is str:
+            return node if len(node) <= 4096 else _BAD
+        if type(node) in (list, tuple):
+            if len(node) > 128:
+                return _BAD
+            out = []
+            for item in list(node):
+                cleaned = clean(item, depth + 1)
+                if cleaned is _BAD:
+                    return _BAD
+                out.append(cleaned)
+            return out
+        if type(node) is dict:
+            if len(node) > MAX_METADATA_KEYS:
+                return _BAD
+            out = {}
+            for key in list(dict.keys(node)):
+                judged_key = _judged_folded(key, MAX_METADATA_KEY_CHARS)
+                if not judged_key or judged_key in out:
+                    return _BAD
+                cleaned = clean(dict.__getitem__(node, key), depth + 1)
+                if cleaned is _BAD:
+                    return _BAD
+                out[judged_key] = cleaned
+            return out
+        return _BAD
+
+    result = clean(value, 0)
+    return result if type(result) is dict else None
 
 def display_name_or_none(value: Any) -> Optional[str]:
     """Human display name: trimmed single line, "" unset, None bad."""
-    return judge_single_line(value, MAX_DISPLAY_NAME_CHARS)
+    return _judged_folded(value, MAX_DISPLAY_NAME_CHARS)
 
 
 #: Resolution/mapping faces (identity-check-b): ids, names,
@@ -151,7 +224,7 @@ MAX_IDENTITY_ROWS = 10000
 
 def identity_text_or_empty(value: Any) -> str:
     """Valid identity text trimmed, garbage reads "" (no match)."""
-    judged = judge_single_line(value, MAX_IDENTITY_TEXT_CHARS)
+    judged = _judged_folded(value, MAX_IDENTITY_TEXT_CHARS)
     return judged if judged is not None else ""
 
 
@@ -187,7 +260,7 @@ def account_row_text_or_default(value: Any, default: str = "") -> str:
     Garbage/container reads the default instead of riding a
     repr (secret included) into the row / canonical tag.
     """
-    judged = judge_single_line(value, 64)
+    judged = _judged_folded(value, 64)
     return judged if judged else default
 
 
@@ -242,7 +315,7 @@ def identity_epoch_or_none(value: Any) -> Optional[float]:
     epoch = float(value)
     if not math.isfinite(epoch) or not 0.0 <= epoch <= MAX_IDENTITY_EPOCH:
         return None
-    return epoch
+    return epoch + 0.0
 
 
 def identity_timeout_or_default(value: Any, default: float,
@@ -255,7 +328,7 @@ def identity_timeout_or_default(value: Any, default: float,
     timeout = float(value)
     if not math.isfinite(timeout) or not low <= timeout <= high:
         return default
-    return timeout
+    return timeout + 0.0
 
 
 def backfill_step_changed(step: Any) -> int:
@@ -278,7 +351,7 @@ def fingerprint_or_none(value: Any) -> Optional[str]:
 
     A container/int fingerprint used to str()-ify into the
     ledger; private-key material is refused in any case."""
-    judged = judge_single_line(value, 512)
+    judged = _judged_folded(value, 512)
     if not judged or len(judged) < 32:
         return None
     if "PRIVATE KEY" in judged.upper():
@@ -287,11 +360,14 @@ def fingerprint_or_none(value: Any) -> Optional[str]:
 
 
 def issuer_or_none(value: Any) -> Optional[str]:
-    """OIDC issuer: bounded https URL, host, no userinfo.
+    """OIDC issuer: bounded https URL, public host, no userinfo.
 
     https://user:pass@host and newline-bearing issuers used to
-    enable SSO (identity-check-d)."""
-    judged = judge_single_line(value, 256)
+    enable SSO (identity-check-d); private/loopback hosts,
+    homoglyph hosts and query strings rode beside it (e) --
+    an issuer is a public identifier, never an internal
+    endpoint or a second spelling of a real host."""
+    judged = _judged_folded(value, 256)
     if not judged or any(ch.isspace() for ch in judged):
         return None
     try:
@@ -301,8 +377,18 @@ def issuer_or_none(value: Any) -> Optional[str]:
         return None
     if parsed.scheme != "https" or not parsed.hostname:
         return None
-    if parsed.username or parsed.password or parsed.fragment:
+    if parsed.username or parsed.password or parsed.fragment \
+            or parsed.query:
         return None
     if port is not None and not 1 <= port <= 65535:
+        return None
+    host = parsed.hostname.rstrip(".")
+    if not host or _mixed_homoglyph(host):
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None and not address.is_global:
         return None
     return judged

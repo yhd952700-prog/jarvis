@@ -65,8 +65,17 @@ class AgentResolution:
 def _field_text(record: Any, *keys: str) -> str:
     """First valid identity text among candidate fields, else ""."""
     for key in keys:
-        raw = record.get(key) if isinstance(record, dict) else getattr(
-            record, key, None)
+        # Exact dict only: an evil dict subclass get() hook
+        # crashed resolution and threw its secret (identity-e).
+        if type(record) is dict:
+            raw = dict.get(record, key)
+        elif isinstance(record, dict):
+            raw = None
+        else:
+            try:
+                raw = getattr(record, key, None)
+            except Exception:
+                raw = None
         judged = identity_text_or_empty(raw)
         if judged:
             return judged
