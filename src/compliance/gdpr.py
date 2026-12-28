@@ -24,12 +24,15 @@ from typing import Any, ClassVar, Optional
 from .breach import BreachDeadlineMixin, BreachWindowMixin
 from src.common.export_value import clean_export_value
 from src.common.compliance_value import (
-    compliance_category_key, compliance_count, compliance_details,
-    compliance_enum, compliance_enum_list, compliance_epoch,
-    compliance_erased_count, compliance_flag, compliance_id,
-    compliance_optional_text, compliance_risk_level, compliance_str_list,
-    compliance_text, exact_store_get, exact_store_values,
-    valid_enum_member,
+    compliance_answer, compliance_category_key, compliance_details,
+    compliance_erased_count, compliance_exact_count,
+    compliance_exact_enum_list, compliance_exact_enum_list_or_empty,
+    compliance_exact_enum_or_raise,
+    compliance_exact_epoch, compliance_exact_id, compliance_exact_optional, compliance_exact_scope_list,
+    compliance_exact_store_rows, compliance_exact_str_list,
+    compliance_exact_str_list_or_empty, compliance_exact_text,
+    compliance_exact_text_or_none, compliance_risk_level,
+    exact_row_fields, exact_store_get, valid_enum_member,
 )
 
 
@@ -271,8 +274,8 @@ class DataSubjectRightsManager:
         """
         request = DataSubjectRequest(
             request_id=str(uuid.uuid4()),
-            user_id=compliance_text(user_id, "user id"),
-            right=compliance_enum(right, DataSubjectRight, "right"),
+            user_id=compliance_exact_text(user_id, "user id", cap=256),
+            right=compliance_exact_enum_or_raise(right, DataSubjectRight, "right"),
             details=compliance_details(details),
         )
         if type(self._requests) is not dict:
@@ -282,7 +285,7 @@ class DataSubjectRightsManager:
 
     def get_request(self, request_id: str) -> Optional[DataSubjectRequest]:
         """Get a request by ID."""
-        rid = compliance_id(request_id)
+        rid = compliance_exact_id(request_id)
         return exact_store_get(
             self._requests, rid, DataSubjectRequest, "request_id")
 
@@ -293,34 +296,43 @@ class DataSubjectRightsManager:
         right: Optional[DataSubjectRight] = None,
     ) -> list[DataSubjectRequest]:
         """List data subject requests with optional filters."""
-        requests = exact_store_values(self._requests, DataSubjectRequest)
+        requests = compliance_exact_store_rows(
+            self._requests, DataSubjectRequest, "request_id")
         if user_id is not None:
-            uid = compliance_id(user_id)
+            uid = compliance_exact_text_or_none(user_id, cap=256)
             if uid is None:
                 return []
             requests = [r for r in requests
-                        if compliance_id(r.user_id) == uid]
+                        if compliance_exact_text_or_none(
+                            exact_row_fields(r, DataSubjectRequest).get("user_id"), cap=256) == uid]
         if status is not None:
-            text = compliance_id(status)
+            text = compliance_exact_id(status)
             if text is None:
                 return []
             requests = [r for r in requests
-                        if type(r.status) is str and r.status == text]
+                        if exact_row_fields(
+                            r, DataSubjectRequest).get("status") == text
+                        and type(exact_row_fields(
+                            r, DataSubjectRequest).get("status")) is str]
         if right is not None:
             try:
-                member = compliance_enum(right, DataSubjectRight, "right")
+                member = compliance_exact_enum_or_raise(right, DataSubjectRight, "right")
             except ValueError:
                 return []
-            requests = [r for r in requests if r.right is member]
+            requests = [r for r in requests if exact_row_fields(
+                        r, DataSubjectRequest).get("right") is member]
         return requests
 
     def process_request(self, request_id: str, handler: str) -> bool:
         """Mark a request as being processed."""
         request = self.get_request(request_id)
-        if request is None or request.status != "pending":
+        if request is None or exact_row_fields(
+                request, DataSubjectRequest).get("status") != "pending" \
+                or type(exact_row_fields(
+                    request, DataSubjectRequest).get("status")) is not str:
             return False
         try:
-            text = compliance_text(handler, "handler")
+            text = compliance_exact_text(handler, "handler")
         except ValueError:
             return False
         request.status = "processing"
@@ -344,10 +356,14 @@ class DataSubjectRightsManager:
             True if the request was found and completed.
         """
         request = self.get_request(request_id)
-        if request is None or request.status not in ("pending", "processing"):
+        if request is None or type(exact_row_fields(
+                request, DataSubjectRequest).get("status")) is not str \
+            or exact_row_fields(
+                request, DataSubjectRequest).get("status") not in (
+                "pending", "processing"):
             return False
         try:
-            text = compliance_optional_text(response, "response")
+            text = compliance_exact_optional(response, "response")
             exported = compliance_details(
                 {"exported_data": data}).get("exported_data") \
                 if data is not None else None
@@ -357,9 +373,12 @@ class DataSubjectRightsManager:
         request.completed_at = time.time()
         request.response = text
         if data is not None:
-            if type(request.details) is not dict:
-                request.details = {}
-            request.details["exported_data"] = exported
+            details = exact_row_fields(
+                request, DataSubjectRequest).get("details")
+            if type(details) is not dict:
+                details = {}
+                request.details = details
+            details["exported_data"] = exported
         return True
 
     def reject_request(
@@ -371,10 +390,14 @@ class DataSubjectRightsManager:
         unfounded or excessive.
         """
         request = self.get_request(request_id)
-        if request is None or request.status not in ("pending", "processing"):
+        if request is None or type(exact_row_fields(
+                request, DataSubjectRequest).get("status")) is not str \
+            or exact_row_fields(
+                request, DataSubjectRequest).get("status") not in (
+                "pending", "processing"):
             return False
         try:
-            text = compliance_text(reason, "rejection reason")
+            text = compliance_exact_text(reason, "rejection reason")
         except ValueError:
             return False
         request.status = "rejected"
@@ -387,13 +410,14 @@ class DataSubjectRightsManager:
     def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
         """导出读面唯一清洗（export-check e）：存量篡改表读空、
         敏感键剥离、非 JSON 值读 None、深拷贝绝不活别名。"""
-        uid = compliance_id(user_id)
-        if uid is None or not isinstance(self._user_data, dict):
+        uid = compliance_exact_text_or_none(user_id, cap=256)
+        if uid is None or type(self._user_data) is not dict:
             return {}
-        raw = self._user_data.get(uid)
-        if not isinstance(raw, dict):
+        raw = dict.get(self._user_data, uid)
+        if type(raw) is not dict:
             return {}
-        return clean_export_value(raw)
+        cleaned = clean_export_value(raw)
+        return cleaned if type(cleaned) is dict else {}
 
     def get_data_for_access(self, user_id: str) -> dict[str, Any]:
         """Compile all personal data for a data subject access request.
@@ -401,7 +425,7 @@ class DataSubjectRightsManager:
         Returns a structured dictionary of all data categories held
         about the user.
         """
-        uid = compliance_id(user_id)
+        uid = compliance_exact_text_or_none(user_id, cap=256)
         user_data = self._clean_user_data(user_id)
         return {
             "user_id": uid,
@@ -417,10 +441,10 @@ class DataSubjectRightsManager:
         Includes data the user has provided and data derived from
         their activities.
         """
-        uid = compliance_id(user_id)
+        uid = compliance_exact_text_or_none(user_id, cap=256)
         user_data = self._clean_user_data(user_id)
         try:
-            fmt = compliance_optional_text(format, "format") or "json"
+            fmt = compliance_exact_optional(format, "format") or "json"
         except ValueError:
             fmt = "json"
         return {
@@ -444,7 +468,7 @@ class DataSubjectRightsManager:
             Dictionary with counts of erased items per category.
         """
         erased: dict[str, int] = {}
-        uid = compliance_id(user_id)
+        uid = compliance_exact_text_or_none(user_id, cap=256)
         if uid is None or type(self._user_data) is not dict \
                 or uid not in self._user_data:
             return erased
@@ -452,8 +476,9 @@ class DataSubjectRightsManager:
         user_data = dict.get(self._user_data, user_id)
         if type(user_data) is not dict:
             return erased
-        judged_scope = compliance_str_list(scope) if scope is not None else []
-        if scope is not None and scope != [] and scope != "" and not judged_scope:
+        judged_scope = compliance_exact_scope_list(scope) \
+            if scope is not None else []
+        if judged_scope is None:
             return erased  # garbage scope must never widen to erase-all
         if judged_scope:
             for category in judged_scope:
@@ -477,25 +502,35 @@ class DataSubjectRightsManager:
     def get_overdue_requests(self) -> list[DataSubjectRequest]:
         """Get requests that have passed their deadline."""
         now = time.time()
-        return [
-            r for r in exact_store_values(
-                self._requests, DataSubjectRequest)
-            if type(r.status) is str
-            and r.status in ("pending", "processing")
-            and compliance_epoch(r.deadline) is not None
-            and epoch_expired(r.deadline, now=now)
-        ]
+        out = []
+        for r in compliance_exact_store_rows(
+                self._requests, DataSubjectRequest, "request_id"):
+            fields = exact_row_fields(r, DataSubjectRequest)
+            deadline = compliance_exact_epoch(fields.get("deadline"))
+            if type(fields.get("status")) is str \
+                    and fields.get("status") in ("pending", "processing") \
+                    and deadline is not None \
+                    and epoch_expired(deadline, now=now):
+                out.append(r)
+        return out
 
     def register_user_data(self, user_id: str, data: dict[str, Any]) -> None:
         """Register user data for access/erasure operations."""
-        uid = compliance_text(user_id, "user id")
-        if not isinstance(data, dict):
+        uid = compliance_exact_text(user_id, "user id", cap=256)
+        if type(data) is not dict:
             raise ValueError("invalid compliance user data")
-        if not isinstance(self._user_data, dict):
+        cleaned = clean_export_value(data)
+        if type(cleaned) is not dict:
+            raise ValueError("invalid compliance user data")
+        if type(self._user_data) is not dict:
             self._user_data = {}
-        if uid not in self._user_data or not isinstance(self._user_data[uid], dict):
-            self._user_data[uid] = {}
-        self._user_data[uid].update(clean_export_value(data))
+        existing = dict.get(self._user_data, uid)
+        if type(existing) is not dict:
+            existing = {}
+            self._user_data[uid] = existing
+        for key, value in list(dict.items(cleaned))[:10000]:
+            if key in existing or len(existing) < 10000:
+                existing[key] = value
 
 
 # ---------------------------------------------------------------------------
@@ -534,9 +569,9 @@ class ConsentManager:
         judged = grant_id_or_none(user_id)
         if judged is None:
             return []
-        rows = self._consents.get(judged)
+        rows = dict.get(self._consents, judged)
         if type(rows) is not list:
-            rows = self._consents.get(user_id) \
+            rows = dict.get(self._consents, user_id) \
                 if type(user_id) is str else None
         if type(rows) is not list:
             return []
@@ -544,45 +579,46 @@ class ConsentManager:
         for r in rows[:10000]:
             if type(r) is not ConsentRecord:
                 continue
-            if not valid_enum_member(r.status, ConsentStatus):
+            f = exact_row_fields(r, ConsentRecord)
+            if not valid_enum_member(f.get("status"), ConsentStatus):
                 continue
-            if grant_id_or_none(r.user_id) != judged:
+            if grant_id_or_none(f.get("user_id")) != judged:
                 continue
-            consent_id = grant_id_or_none(r.consent_id)
-            purpose = grant_id_or_none(r.purpose)
-            method = grant_id_or_none(r.method)
-            version = grant_id_or_none(r.version)
-            granted_at = consent_epoch_or_none(r.granted_at)
-            scope = consent_scope_or_none(r.scope)
+            consent_id = grant_id_or_none(f.get("consent_id"))
+            purpose = grant_id_or_none(f.get("purpose"))
+            method = grant_id_or_none(f.get("method"))
+            version = grant_id_or_none(f.get("version"))
+            granted_at = consent_epoch_or_none(f.get("granted_at"))
+            scope = consent_scope_or_none(f.get("scope"))
             if consent_id is None or purpose is None \
                     or method is None or version is None \
                     or granted_at is None or scope is None:
                 continue
-            if r.expires_at is None:
+            if f.get("expires_at") is None:
                 expires_at = None
             else:
-                expires_at = consent_epoch_or_none(r.expires_at)
+                expires_at = consent_epoch_or_none(f.get("expires_at"))
                 if expires_at is None:
                     expires_at = 0.0
-            if r.withdrawn_at is None:
+            if f.get("withdrawn_at") is None:
                 withdrawn_at = None
             else:
-                withdrawn_at = consent_epoch_or_none(r.withdrawn_at)
+                withdrawn_at = consent_epoch_or_none(f.get("withdrawn_at"))
                 if withdrawn_at is None:
                     withdrawn_at = granted_at
             ip_address = consent_evidence_or_none(
-                r.ip_address, 128) \
-                if r.ip_address is not None else None
+                f.get("ip_address"), 128) \
+                if f.get("ip_address") is not None else None
             user_agent = consent_evidence_or_none(
-                r.user_agent, 1024, allow_empty=True) \
-                if r.user_agent is not None else None
+                f.get("user_agent"), 1024, allow_empty=True) \
+                if f.get("user_agent") is not None else None
             try:
-                metadata = compliance_details(r.metadata)
+                metadata = compliance_details(f.get("metadata"))
             except ValueError:
                 metadata = {}
             cleaned = ConsentRecord(
                 consent_id=consent_id, user_id=judged,
-                purpose=purpose, status=r.status,
+                purpose=purpose, status=f.get("status"),
                 granted_at=granted_at, withdrawn_at=withdrawn_at,
                 expires_at=expires_at, scope=scope, method=method,
                 ip_address=ip_address, user_agent=user_agent,
@@ -830,16 +866,16 @@ class ProcessingRecordsManager:
         """Add a new processing activity record."""
         record = DataProcessingRecord(
             record_id=str(uuid.uuid4()),
-            controller=compliance_text(controller, "controller"),
-            processor=(compliance_optional_text(processor, "processor") or None)
+            controller=compliance_exact_text(controller, "controller", cap=256),
+            processor=(compliance_exact_optional(processor, "processor") or None)
             if processor is not None else None,
-            activity_type=compliance_enum(
+            activity_type=compliance_exact_enum_or_raise(
                 activity_type, ProcessingActivityType, "activity type"),
-            data_categories=compliance_enum_list(data_categories, DataCategory),
-            data_subjects=compliance_str_list(data_subjects),
-            purposes=compliance_str_list(purposes),
-            legal_basis=compliance_optional_text(legal_basis, "legal basis"),
-            description=compliance_optional_text(description, "description"),
+            data_categories=compliance_exact_enum_list_or_empty(data_categories, DataCategory),
+            data_subjects=compliance_exact_str_list_or_empty(data_subjects),
+            purposes=compliance_exact_str_list_or_empty(purposes),
+            legal_basis=compliance_exact_optional(legal_basis, "legal basis"),
+            description=compliance_exact_optional(description, "description"),
         )
         if type(self._records) is not dict:
             self._records = {}
@@ -848,7 +884,7 @@ class ProcessingRecordsManager:
 
     def get_record(self, record_id: str) -> Optional[DataProcessingRecord]:
         """Get a processing record by ID."""
-        rid = compliance_id(record_id)
+        rid = compliance_exact_id(record_id)
         return exact_store_get(
             self._records, rid, DataProcessingRecord, "record_id")
 
@@ -859,80 +895,100 @@ class ProcessingRecordsManager:
         data_category: Optional[DataCategory] = None,
     ) -> list[DataProcessingRecord]:
         """List processing records with optional filters."""
-        records = exact_store_values(self._records, DataProcessingRecord)
+        records = compliance_exact_store_rows(
+            self._records, DataProcessingRecord, "record_id")
         if controller is not None:
-            text = compliance_id(controller)
+            text = compliance_exact_text_or_none(controller, cap=256)
             if text is None:
                 return []
             records = [r for r in records
-                       if compliance_id(r.controller) == text]
+                       if compliance_exact_text_or_none(
+                           exact_row_fields(r, DataProcessingRecord).get("controller"), cap=256) == text]
         if activity_type is not None:
             try:
-                member = compliance_enum(
+                member = compliance_exact_enum_or_raise(
                     activity_type, ProcessingActivityType, "activity type")
             except ValueError:
                 return []
-            records = [r for r in records if r.activity_type is member]
+            records = [r for r in records if exact_row_fields(
+                       r, DataProcessingRecord).get("activity_type") is member]
         if data_category is not None:
             try:
-                cat = compliance_enum(data_category, DataCategory, "data category")
+                cat = compliance_exact_enum_or_raise(data_category, DataCategory, "data category")
             except ValueError:
                 return []
             records = [
                 r for r in records
-                if type(r.data_categories) in (list, tuple)
-                and cat in r.data_categories[:200]
+                if type(exact_row_fields(
+                    r, DataProcessingRecord).get("data_categories"))
+                in (list, tuple)
+                and any(c is cat for c in exact_row_fields(
+                    r, DataProcessingRecord)["data_categories"][:200])
             ]
         return records
 
     def update_record(self, record_id: str, **kwargs: Any) -> Optional[DataProcessingRecord]:
-        """Update a processing record."""
+        """Update a processing record.  All known fields judge
+        before any mutation; an ended record is immutable."""
         record = self.get_record(record_id)
         if record is None:
             return None
+        fields = exact_row_fields(record, DataProcessingRecord)
+        if fields.get("ended_at") is not None:
+            return record
+        judged: dict[str, Any] = {}
         for key, value in kwargs.items():
             try:
                 if key == "controller":
-                    record.controller = compliance_text(value, "controller")
+                    judged[key] = compliance_exact_text(
+                        value, "controller", cap=256)
                 elif key == "processor":
-                    record.processor = (
-                        compliance_optional_text(value, "processor") or None
+                    judged[key] = (
+                        compliance_exact_optional(value, "processor") or None
                     ) if value is not None else None
                 elif key == "activity_type":
-                    record.activity_type = compliance_enum(
+                    judged[key] = compliance_exact_enum_or_raise(
                         value, ProcessingActivityType, "activity type")
                 elif key == "data_categories":
-                    record.data_categories = compliance_enum_list(value, DataCategory)
+                    cats = compliance_exact_enum_list(value, DataCategory)
+                    if cats is None:
+                        continue
+                    judged[key] = cats
                 elif key in ("data_subjects", "purposes", "recipients",
-                             "transfers_to_third_countries", "security_measures"):
-                    setattr(record, key, compliance_str_list(value))
+                             "transfers_to_third_countries",
+                             "security_measures"):
+                    items = compliance_exact_str_list(value)
+                    if items is None:
+                        continue
+                    judged[key] = items
                 elif key == "retention_period":
-                    record.retention_period = (
-                        compliance_optional_text(value, "retention") or None
+                    judged[key] = (
+                        compliance_exact_optional(value, "retention") or None
                     ) if value is not None else None
                 elif key in ("legal_basis", "description"):
-                    setattr(record, key, compliance_optional_text(value, key))
+                    judged[key] = compliance_exact_optional(value, key)
                 elif key == "risk_level":
                     risk = compliance_risk_level(value)
                     if risk is not None:
-                        record.risk_level = risk
+                        judged[key] = risk
                 elif key == "ended_at":
-                    # An ended record never resurrects; ended_at only
-                    # moves forward from a judged start.
-                    epoch = compliance_epoch(value)
-                    started = compliance_epoch(record.started_at)
-                    if record.ended_at is None and epoch is not None \
-                            and (started is None or epoch >= started):
-                        record.ended_at = epoch
+                    epoch = compliance_exact_epoch(value)
+                    started = compliance_exact_epoch(fields.get("started_at"))
+                    if epoch is not None and (
+                            started is None or epoch >= started):
+                        judged[key] = epoch
                 # unknown/identity fields are ignored, never smuggled
             except ValueError:
                 continue
+        for key, value in judged.items():
+            setattr(record, key, value)
         return record
 
     def end_processing(self, record_id: str) -> bool:
         """Mark a processing activity as ended."""
         record = self.get_record(record_id)
-        if record is None or record.ended_at is not None:
+        if record is None or exact_row_fields(
+                record, DataProcessingRecord).get("ended_at") is not None:
             return False
         record.ended_at = time.time()
         return True
@@ -942,20 +998,23 @@ class ProcessingRecordsManager:
 
         Returns a structured report suitable for regulatory review.
         """
-        rows = exact_store_values(self._records, DataProcessingRecord)
-        active = [
-            r for r in rows
-            if r.ended_at is None
-            and valid_enum_member(r.activity_type, ProcessingActivityType)
-            and type(r.data_categories) in (list, tuple)
-        ]
+        rows = compliance_exact_store_rows(
+            self._records, DataProcessingRecord, "record_id")
+        active = []
+        for r in rows:
+            f = exact_row_fields(r, DataProcessingRecord)
+            if f.get("ended_at") is None \
+                    and valid_enum_member(
+                        f.get("activity_type"), ProcessingActivityType) \
+                    and type(f.get("data_categories")) in (list, tuple):
+                active.append((r, f))
         by_type: dict[str, int] = {}
         by_category: dict[str, int] = {}
 
-        for r in active:
-            type_name = r.activity_type.value
+        for r, f in active:
+            type_name = f["activity_type"].value
             by_type[type_name] = by_type.get(type_name, 0) + 1
-            for cat in r.data_categories[:200]:
+            for cat in f["data_categories"][:200]:
                 if valid_enum_member(cat, DataCategory):
                     by_category[cat.value] = by_category.get(cat.value, 0) + 1
 
@@ -965,29 +1024,31 @@ class ProcessingRecordsManager:
             "by_activity_type": by_type,
             "by_data_category": by_category,
             "records": [clean_export_value({
-                "record_id": compliance_id(r.record_id),
-                "controller": compliance_id(r.controller),
-                "processor": compliance_id(r.processor),
-                "activity_type": r.activity_type.value,
+                "record_id": compliance_exact_id(f.get("record_id")),
+                "controller": compliance_exact_text_or_none(f.get("controller"), cap=256),
+                "processor": compliance_exact_text_or_none(f.get("processor"), cap=256),
+                "activity_type": f["activity_type"].value,
                 "data_categories": [
-                    c.value for c in r.data_categories[:200]
+                    c.value for c in f["data_categories"][:200]
                     if valid_enum_member(c, DataCategory)],
-                "data_subjects": compliance_str_list(r.data_subjects),
-                "purposes": compliance_str_list(r.purposes),
-                "recipients": compliance_str_list(r.recipients),
-                "transfers_to_third_countries": compliance_str_list(
-                    r.transfers_to_third_countries),
-                "retention_period": compliance_id(r.retention_period),
-                "security_measures": compliance_str_list(
-                    r.security_measures),
-                "legal_basis": compliance_id(r.legal_basis),
-                "started_at": compliance_epoch(r.started_at),
-                "ended_at": compliance_epoch(r.ended_at),
-                "description": compliance_id(r.description)
-                if isinstance(r.description, str) else {},
-                "risk_level": compliance_risk_level(r.risk_level)
+                "data_subjects": compliance_exact_str_list_or_empty(f.get("data_subjects")),
+                "purposes": compliance_exact_str_list_or_empty(f.get("purposes")),
+                "recipients": compliance_exact_str_list_or_empty(f.get("recipients")),
+                "transfers_to_third_countries":
+                    compliance_exact_str_list_or_empty(
+                        f.get("transfers_to_third_countries")),
+                "retention_period": compliance_exact_text_or_none(f.get("retention_period"), cap=256),
+                "security_measures": compliance_exact_str_list_or_empty(
+                    f.get("security_measures")),
+                "legal_basis": compliance_exact_text_or_none(f.get("legal_basis"), cap=256),
+                "started_at": compliance_exact_epoch(f.get("started_at")),
+                "ended_at": compliance_exact_epoch(f.get("ended_at")),
+                "description": compliance_exact_text_or_none(
+                    f.get("description"))
+                if type(f.get("description")) is str else {},
+                "risk_level": compliance_risk_level(f.get("risk_level"))
                 or "medium",
-            }) for r in active],
+            }) for r, f in active],
             "generated_at": time.time(),
         }
 
@@ -1013,11 +1074,11 @@ class DpiaManager:
         """Create a new DPIA."""
         dpia = DpiaAssessment(
             dpia_id=str(uuid.uuid4()),
-            project_name=compliance_text(project_name, "project name"),
+            project_name=compliance_exact_text(project_name, "project name", cap=256),
             status=DpiaStatus.DRAFT,
-            description=compliance_optional_text(description, "description"),
-            data_categories=compliance_enum_list(data_categories, DataCategory),
-            processing_purposes=compliance_str_list(processing_purposes),
+            description=compliance_exact_optional(description, "description"),
+            data_categories=compliance_exact_enum_list_or_empty(data_categories, DataCategory),
+            processing_purposes=compliance_exact_str_list_or_empty(processing_purposes),
         )
         if type(self._dpias) is not dict:
             self._dpias = {}
@@ -1026,16 +1087,19 @@ class DpiaManager:
 
     def get_dpia(self, dpia_id: str) -> Optional[DpiaAssessment]:
         """Get a DPIA by ID."""
-        did = compliance_id(dpia_id)
+        did = compliance_exact_id(dpia_id)
         return exact_store_get(self._dpias, did, DpiaAssessment, "dpia_id")
 
     def update_status(self, dpia_id: str, status: DpiaStatus) -> bool:
         """Update DPIA status."""
         dpia = self.get_dpia(dpia_id)
-        if dpia is None or dpia.status is DpiaStatus.COMPLETED:
+        current = exact_row_fields(dpia, DpiaAssessment).get("status") \
+            if dpia is not None else None
+        if dpia is None or type(current) is not DpiaStatus \
+                or current is DpiaStatus.COMPLETED:
             return False
         try:
-            status = compliance_enum(status, DpiaStatus, "status")
+            status = compliance_exact_enum_or_raise(status, DpiaStatus, "status")
         except ValueError:
             return False
         dpia.status = status
@@ -1053,14 +1117,17 @@ class DpiaManager:
     ) -> bool:
         """Record risk assessment results."""
         dpia = self.get_dpia(dpia_id)
-        if dpia is None:
+        current = exact_row_fields(dpia, DpiaAssessment).get("status") \
+            if dpia is not None else None
+        if dpia is None or type(current) is not DpiaStatus \
+                or current is DpiaStatus.COMPLETED:
             return False
         try:
             judged = {
-                "likelihood": compliance_text(likelihood, "likelihood"),
-                "severity": compliance_text(severity, "severity"),
-                "overall": compliance_text(overall, "overall"),
-                "notes": compliance_optional_text(notes, "notes"),
+                "likelihood": compliance_exact_text(likelihood, "likelihood"),
+                "severity": compliance_exact_text(severity, "severity"),
+                "overall": compliance_exact_text(overall, "overall"),
+                "notes": compliance_exact_optional(notes, "notes"),
             }
         except ValueError:
             return False
@@ -1070,30 +1137,38 @@ class DpiaManager:
     def add_mitigation(self, dpia_id: str, measure: str) -> bool:
         """Add a risk mitigation measure."""
         dpia = self.get_dpia(dpia_id)
-        if dpia is None:
+        current = exact_row_fields(dpia, DpiaAssessment).get("status") \
+            if dpia is not None else None
+        if dpia is None or type(current) is not DpiaStatus \
+                or current is DpiaStatus.COMPLETED:
             return False
         try:
-            text = compliance_text(measure, "mitigation measure")
+            text = compliance_exact_text(measure, "mitigation measure")
         except ValueError:
             return False
-        if type(dpia.mitigation_measures) is not list:
-            dpia.mitigation_measures = []
-        if len(dpia.mitigation_measures) >= 1000:
+        measures = exact_row_fields(
+            dpia, DpiaAssessment).get("mitigation_measures")
+        if type(measures) is not list:
+            measures = []
+            dpia.mitigation_measures = measures
+        if len(measures) >= 1000:
             return False
-        dpia.mitigation_measures.append(text)
+        measures.append(text)
         return True
 
     def list_dpias(
         self, status: Optional[DpiaStatus] = None
     ) -> list[DpiaAssessment]:
         """List DPIAs with optional status filter."""
-        dpias = exact_store_values(self._dpias, DpiaAssessment)
+        dpias = compliance_exact_store_rows(
+            self._dpias, DpiaAssessment, "dpia_id")
         if status is not None:
             try:
-                member = compliance_enum(status, DpiaStatus, "status")
+                member = compliance_exact_enum_or_raise(status, DpiaStatus, "status")
             except ValueError:
                 return []
-            dpias = [d for d in dpias if d.status is member]
+            dpias = [d for d in dpias if exact_row_fields(
+                d, DpiaAssessment).get("status") is member]
         return dpias
 
     def is_dpia_required(
@@ -1110,8 +1185,8 @@ class DpiaManager:
         A DPIA is required when processing is likely to result in
         high risk to the rights and freedoms of natural persons.
         """
-        data_categories = compliance_enum_list(data_categories, DataCategory)
-        processing_types = compliance_enum_list(
+        data_categories = compliance_exact_enum_list_or_empty(data_categories, DataCategory)
+        processing_types = compliance_exact_enum_list_or_empty(
             processing_types, ProcessingActivityType)
         high_risk_indicators = 0
 
@@ -1125,19 +1200,19 @@ class DpiaManager:
             high_risk_indicators += 2
 
         # Systematic monitoring
-        if compliance_flag(systematic_monitoring):
+        if compliance_answer(systematic_monitoring) is True:
             high_risk_indicators += 2
 
         # Processing at large scale
-        if compliance_flag(at_scale):
+        if compliance_answer(at_scale) is True:
             high_risk_indicators += 1
 
         # New technology
-        if compliance_flag(new_technology):
+        if compliance_answer(new_technology) is True:
             high_risk_indicators += 1
 
         # Vulnerable data subjects
-        if compliance_flag(vulnerable_subjects):
+        if compliance_answer(vulnerable_subjects) is True:
             high_risk_indicators += 1
 
         # Profiling or automated decision-making
@@ -1173,16 +1248,16 @@ class DataBreachManager(BreachWindowMixin):
         """Record a detected data breach."""
         breach = DataBreachRecord(
             breach_id=str(uuid.uuid4()),
-            detected_at=(compliance_epoch(detected_at)
-                         if compliance_epoch(detected_at) is not None
+            detected_at=(compliance_exact_epoch(detected_at)
+                         if compliance_exact_epoch(detected_at) is not None
                          else time.time()),
             status=BreachStatus.DETECTED,
-            description=compliance_text(description, "breach description"),
-            nature_of_breach=compliance_optional_text(
+            description=compliance_exact_text(description, "breach description"),
+            nature_of_breach=compliance_exact_optional(
                 nature_of_breach, "nature of breach"),
-            categories_of_data=compliance_enum_list(
+            categories_of_data=compliance_exact_enum_list_or_empty(
                 categories_of_data, DataCategory),
-            approx_data_subjects=compliance_count(approx_data_subjects),
+            approx_data_subjects=compliance_exact_count(approx_data_subjects),
         )
         if type(self._breaches) is not dict:
             self._breaches = {}
@@ -1191,7 +1266,7 @@ class DataBreachManager(BreachWindowMixin):
 
     def get_breach(self, breach_id: str) -> Optional[DataBreachRecord]:
         """Get a breach record by ID."""
-        bid = compliance_id(breach_id)
+        bid = compliance_exact_id(breach_id)
         return exact_store_get(
             self._breaches, bid, DataBreachRecord, "breach_id")
 
@@ -1205,22 +1280,29 @@ class DataBreachManager(BreachWindowMixin):
         """Record breach assessment results."""
         breach = self.get_breach(breach_id)
         risk = compliance_risk_level(risk_level)
-        if breach is None or risk is None or breach.status not in (
-                BreachStatus.DETECTED, BreachStatus.ASSESSING):
+        current = exact_row_fields(breach, DataBreachRecord).get("status") \
+            if breach is not None else None
+        if breach is None or risk is None \
+                or current not in (BreachStatus.DETECTED,
+                                   BreachStatus.ASSESSING) \
+                or type(current) is not BreachStatus:
             return False
         try:
-            text = compliance_optional_text(
+            text = compliance_exact_optional(
                 likely_consequences, "likely consequences")
         except ValueError:
             return False
         breach.status = BreachStatus.ASSESSING
         breach.risk_level = risk
         breach.likely_consequences = text
-        if type(breach.measures_taken) is not list:
-            breach.measures_taken = []
-        breach.measures_taken.extend(
-            compliance_str_list(measures)[:max(
-                0, 1000 - len(breach.measures_taken))])
+        taken = exact_row_fields(
+            breach, DataBreachRecord).get("measures_taken")
+        if type(taken) is not list:
+            taken = []
+            breach.measures_taken = taken
+        taken.extend(
+            compliance_exact_str_list_or_empty(measures)[:max(
+                0, 1000 - len(taken))])
         return True
 
     def notify_supervisory_authority(self, breach_id: str) -> bool:
@@ -1231,12 +1313,15 @@ class DataBreachManager(BreachWindowMixin):
         in risk to rights and freedoms.
         """
         breach = self.get_breach(breach_id)
-        if breach is None or breach.status is BreachStatus.CLOSED \
-                or breach.supervisory_authority_notified is True:
+        fields = exact_row_fields(breach, DataBreachRecord) \
+            if breach is not None else {}
+        if breach is None or type(fields.get("status")) is not BreachStatus \
+                or fields.get("status") is BreachStatus.CLOSED \
+                or fields.get("supervisory_authority_notified") is True:
             return False
         breach.supervisory_authority_notified = True
         breach.supervisory_authority_notified_at = time.time()
-        if breach.status == BreachStatus.ASSESSING:
+        if fields.get("status") is BreachStatus.ASSESSING:
             breach.status = BreachStatus.NOTIFIED
         return True
 
@@ -1247,8 +1332,11 @@ class DataBreachManager(BreachWindowMixin):
         in high risk to the rights and freedoms of natural persons.
         """
         breach = self.get_breach(breach_id)
-        if breach is None or breach.status is BreachStatus.CLOSED \
-                or breach.subjects_notified is True:
+        fields = exact_row_fields(breach, DataBreachRecord) \
+            if breach is not None else {}
+        if breach is None or type(fields.get("status")) is not BreachStatus \
+                or fields.get("status") is BreachStatus.CLOSED \
+                or fields.get("subjects_notified") is True:
             return False
         breach.subjects_notified = True
         breach.subjects_notified_at = time.time()
@@ -1257,8 +1345,10 @@ class DataBreachManager(BreachWindowMixin):
     def resolve_breach(self, breach_id: str) -> bool:
         """Mark a breach as resolved."""
         breach = self.get_breach(breach_id)
-        if breach is None or breach.status in (
-                BreachStatus.RESOLVED, BreachStatus.CLOSED):
+        current = exact_row_fields(breach, DataBreachRecord).get("status") \
+            if breach is not None else None
+        if breach is None or type(current) is not BreachStatus \
+                or current in (BreachStatus.RESOLVED, BreachStatus.CLOSED):
             return False
         breach.status = BreachStatus.RESOLVED
         return True
@@ -1266,20 +1356,28 @@ class DataBreachManager(BreachWindowMixin):
     def close_breach(self, breach_id: str) -> bool:
         """Close a breach case."""
         breach = self.get_breach(breach_id)
-        if breach is None or breach.status is BreachStatus.CLOSED:
+        current = exact_row_fields(breach, DataBreachRecord).get("status") \
+            if breach is not None else None
+        if breach is None or type(current) is not BreachStatus \
+                or current is BreachStatus.CLOSED:
             return False
         breach.status = BreachStatus.CLOSED
         return True
 
     def get_pending_notifications(self) -> list[DataBreachRecord]:
         """Get breaches that may require supervisory authority notification."""
-        return [
-            b for b in exact_store_values(self._breaches, DataBreachRecord)
-            if b.supervisory_authority_notified is not True
-            and valid_enum_member(b.status, BreachStatus)
-            and b.status in (BreachStatus.DETECTED, BreachStatus.ASSESSING)
-            and compliance_risk_level(b.risk_level) in ("medium", "high")
-        ]
+        out = []
+        for b in compliance_exact_store_rows(
+                self._breaches, DataBreachRecord, "breach_id"):
+            f = exact_row_fields(b, DataBreachRecord)
+            if f.get("supervisory_authority_notified") is not True \
+                    and type(f.get("status")) is BreachStatus \
+                    and f.get("status") in (BreachStatus.DETECTED,
+                                            BreachStatus.ASSESSING) \
+                    and compliance_risk_level(f.get("risk_level")) in (
+                        "medium", "high"):
+                out.append(b)
+        return out
     is_within_72h_window = BreachWindowMixin.is_within_notification_window
 
 
@@ -1314,7 +1412,7 @@ class PrivacyByDesignChecker:
         items = {key: False for key in self._REQUIRED_ITEMS}
         checklist = PrivacyByDesignChecklist(
             checklist_id=str(uuid.uuid4()),
-            project_name=compliance_text(project_name, "project name"),
+            project_name=compliance_exact_text(project_name, "project name", cap=256),
             items=items,
         )
         return checklist
@@ -1326,9 +1424,9 @@ class PrivacyByDesignChecker:
         if type(checklist) is not PrivacyByDesignChecklist \
                 or type(getattr(checklist, "items", None)) is not dict:
             return False
-        if not isinstance(completed, bool):
+        if type(completed) is not bool:
             return False
-        key = compliance_id(item_key)
+        key = compliance_exact_id(item_key)
         if key is None or key not in self._REQUIRED_ITEMS:
             return False
         checklist.items[key] = completed
@@ -1350,7 +1448,7 @@ class PrivacyByDesignChecker:
 
     def get_item_description(self, item_key: str) -> Optional[str]:
         """Get the description for a checklist item."""
-        key = compliance_id(item_key)
+        key = compliance_exact_id(item_key)
         return self._REQUIRED_ITEMS.get(key) if key else None
 
     def list_all_items(self) -> dict[str, str]:

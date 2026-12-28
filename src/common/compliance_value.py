@@ -13,7 +13,6 @@ from typing import Any, Optional
 import math
 
 from src.common.memory_value import (
-    clean_context,
     judged_count,
     judged_enum,
     judged_flag,
@@ -63,6 +62,11 @@ __all__ = [
     "compliance_exact_rows",
     "compliance_exact_store_rows",
     "compliance_metadata_or_empty",
+    "compliance_exact_enum_or_raise",
+    "compliance_exact_enum_list_or_empty",
+    "compliance_exact_str_list_or_empty",
+    "exact_row_fields",
+    "compliance_exact_scope_list",
 ]
 
 _PRIORITIES = ("critical", "high", "medium", "low")
@@ -102,7 +106,7 @@ def compliance_enum(value: Any, enum_cls: Any, what: str) -> Any:
 
 def valid_enum_member(value: Any, enum_cls: Any) -> bool:
     """Tampered-row check: only a real enum member counts."""
-    return isinstance(value, enum_cls)
+    return type(value) is enum_cls
 
 
 def compliance_approved(value: Any) -> bool:
@@ -179,12 +183,51 @@ def compliance_text_dict(value: Any) -> dict:
 
 
 def compliance_details(value: Any) -> dict:
-    """Details mapping: None reads {}, non-dict refused, secrets stripped."""
+    """Details mapping: None reads {}, exact dict only, bounded
+    plain snapshot with secrets stripped (gdpr-check-b).  Evil
+    dict/list hooks never run, secret-shaped values never ride,
+    node/text/int budgets refuse unbounded payloads."""
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid compliance details")
-    return clean_context(value)
+    budget = [20000]
+
+    def walk(item: Any, depth: int) -> None:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 8:
+            raise ValueError("invalid compliance details")
+        if type(item) is dict:
+            if len(item) > 1000:
+                raise ValueError("invalid compliance details")
+            for key, sub in dict.items(item):
+                if type(key) is not str or len(key) > 256:
+                    raise ValueError("invalid compliance details")
+                walk(sub, depth + 1)
+        elif type(item) in (list, tuple):
+            if len(item) > 10000:
+                raise ValueError("invalid compliance details")
+            for sub in item:
+                walk(sub, depth + 1)
+        elif type(item) is str:
+            if len(item) > 100000:
+                raise ValueError("invalid compliance details")
+        elif type(item) is int:
+            if not -10**18 <= item <= 10**18:
+                raise ValueError("invalid compliance details")
+        elif type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError("invalid compliance details")
+        elif item is not None and type(item) is not bool:
+            raise ValueError("invalid compliance details")
+
+    walk(value, 0)
+    from src.common.export_value import clean_export_value
+
+    cleaned = clean_export_value(value)
+    if type(cleaned) is not dict:
+        raise ValueError("invalid compliance details")
+    return cleaned
 
 
 _RISK_LEVELS = ("low", "medium", "high")
@@ -197,12 +240,7 @@ def compliance_risk_level(value: Any) -> Optional[str]:
 
 def compliance_category_key(value: Any) -> Optional[str]:
     """Erasure-report category: judged id, secret-shaped never rides."""
-    key = judged_id(value)
-    if key is None:
-        return None
-    from src.common.redaction import contains_secret
-
-    return None if contains_secret(key) else key
+    return compliance_exact_text_or_none(value, cap=256)
 
 
 def compliance_erased_count(value: Any) -> int:
@@ -266,9 +304,20 @@ def _surrogate(text: str) -> bool:
     return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
 
 
+def _unsafe_text(text: str) -> bool:
+    import unicodedata
+
+    for ch in text:
+        if ch in "\n\r\t":
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
 def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]:
     """Exact bounded text or None; secret-shaped text never rides."""
-    if type(value) is not str or len(value) > cap or _surrogate(value):
+    if type(value) is not str or len(value) > cap or _unsafe_text(value):
         return None
     text = value.strip()
     if not text:
@@ -316,7 +365,8 @@ def compliance_exact_epoch(value: Any) -> Optional[float]:
     if type(value) is int and not 0 <= value <= 253402300799:
         return None
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    return number if math.isfinite(number) \
+        and 0 <= number <= 253402300799 else None
 
 
 def compliance_exact_enum(value: Any, enum_cls: Any) -> Any:
@@ -412,3 +462,61 @@ def compliance_metadata_or_empty(value: Any) -> dict:
     """Sanitized metadata copy; garbage/secret shapes read empty."""
     judged = compliance_exact_text_dict(value)
     return judged if judged is not None else {}
+
+
+def compliance_exact_enum_or_raise(value: Any, enum_cls: Any,
+                                   what: str) -> Any:
+    """Exact enum member/value text, else ValueError."""
+    member = compliance_exact_enum(value, enum_cls)
+    if member is None:
+        raise ValueError(f"invalid compliance {what}")
+    return member
+
+
+def compliance_exact_enum_list_or_empty(value: Any,
+                                        enum_cls: Any) -> list:
+    """Exact enum list; garbage container reads empty, never
+    iterates evil containers or fabricates members."""
+    judged = compliance_exact_enum_list(value, enum_cls)
+    return judged if judged is not None else []
+
+
+def compliance_exact_str_list_or_empty(value: Any) -> list:
+    """Exact text list; garbage container reads empty, secret/
+    bidi/evil entries dropped, bare exact text is one entry."""
+    judged = compliance_exact_str_list(value)
+    return judged if judged is not None else []
+
+
+def exact_row_fields(row: Any, row_cls: Any) -> dict:
+    """Stored fields of an exact row without running hooks;
+    tampered/deleted fields read absent, never crash."""
+    if type(row) is not row_cls:
+        return {}
+    try:
+        fields = vars(row)
+    except TypeError:
+        return {}
+    return dict(fields) if type(fields) is dict else {}
+
+
+def compliance_exact_scope_list(value: Any) -> Optional[list]:
+    """Erasure scope selector list: exact container/text only.
+    Secret-shaped selectors may select a category for deletion
+    (never reported by name); garbage/evil containers read None
+    so a garbage scope never widens to erase-all."""
+    if type(value) is str:
+        items = [value] if value.strip() else []
+    elif type(value) in (list, tuple, set, frozenset):
+        items = list(value)[:10000]
+    else:
+        return None
+    out: list = []
+    for item in items:
+        if type(item) is not str or len(item) > 256 \
+                or _unsafe_text(item):
+            return None
+        text = item.strip()
+        if text and text not in out:
+            out.append(text)
+    return out
