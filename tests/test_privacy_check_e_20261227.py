@@ -26,7 +26,7 @@ def test_spent_map_bad_space_and_dup_normalized_never_refund():
     budget = PrivacyBudget.restore(
         {"total_epsilon": 1.0, "spent": {" a ": 1.0, "a": 0.0}})
     assert budget.remaining("a") == 0.0
-    assert pv.judged_spent_map({" a ": 0.25, "a": 0.5}, 1.0) == {"a": 0.5}
+    assert pv.judged_spent_map({" a ": 0.25, "a": 0.5}, 1.0) == {"a": 0.75}  # privacy-g: shadow dup sums, capped
 
 
 def test_dp_tiny_epsilon_never_crashes():

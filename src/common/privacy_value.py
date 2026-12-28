@@ -16,7 +16,7 @@ import re
 import unicodedata
 from typing import Any, Optional
 
-from src.common.capability_value import finite_epoch_or_none, single_line_or_none
+from src.common.capability_value import finite_epoch_or_none
 from src.common.redaction import contains_secret
 
 __all__ = [
@@ -71,10 +71,16 @@ _HOMOGLYPHS = str.maketrans({
 def _fold_field(key: str) -> str:
     folded = unicodedata.normalize("NFKC", key).lower()
     folded = folded.translate(_HOMOGLYPHS)
+    # Kana/Hangul decompose under NFKD; keep their composed form.
+    if any("\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
+           for ch in folded):
+        return re.sub(r"[^a-z0-9\u3040-\u30ff\u3400-\u9fff"
+                      r"\uac00-\ud7a3]", "", folded)
     folded = unicodedata.normalize("NFKD", folded)
     folded = "".join(ch for ch in folded
                      if unicodedata.category(ch) != "Mn")
-    return re.sub(r"[^a-z0-9\u5bc6\u7801\u53e3\u4ee4]", "", folded)
+    return re.sub(
+        r"[^a-z0-9\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]", "", folded)
 
 
 def _is_plaintext_field(key: Any) -> bool:
@@ -84,9 +90,18 @@ def _is_plaintext_field(key: Any) -> bool:
         # Bounded work: only a suffix match is possible at this size.
         return _fold_field(key[-64:]).endswith(_PLAINTEXT_SUFFIXES)
     normalized = _fold_field(key)
+    # Versioned/numbered spellings (secret2, api_key_v2,
+    # token_value) are the same plaintext field (privacy-g).
+    core = re.sub(r"(?:value|v?\d+)$", "", normalized)
     return normalized in PLAINTEXT_KEY_FIELDS \
-        or normalized in ("\u5bc6\u7801", "\u53e3\u4ee4") \
-        or normalized.endswith(_PLAINTEXT_SUFFIXES)
+        or core in PLAINTEXT_KEY_FIELDS \
+        or normalized in (
+            "\u5bc6\u7801", "\u53e3\u4ee4", "\u5bc6\u94a5",
+            "\u79c1\u94a5", "\u4ee4\u724c", "\u51ed\u8bc1",
+            "\u30d1\u30b9\u30ef\u30fc\u30c9",
+            "\ube44\ubc00\ubc88\ud638", "\uc554\ud638") \
+        or normalized.endswith(_PLAINTEXT_SUFFIXES) \
+        or core.endswith(_PLAINTEXT_SUFFIXES)
 
 
 def _noncharacter(ch: str) -> bool:
@@ -105,27 +120,16 @@ def _compact_secret(value: str) -> bool:
 
 
 def _judged_identity(value: Any) -> Optional[str]:
-    if type(value) is not str:
+    # Identity judgement delegates to usage_value (one authority):
+    # fullwidth/homoglyph/reserved spellings were second Space/key
+    # identities beside the real one (privacy-check-g).
+    from src.common.usage_value import usage_label_or_none
+    label = usage_label_or_none(value, 200)
+    if not label:
         return None
-    judged = single_line_or_none(value, 200)
-    if judged is None:
+    if label.casefold() in ("null", "none", "undefined", "n/a"):
         return None
-    # One visual identity, one spelling: NFC, Zs folds to a plain
-    # space, whitespace runs collapse -- NFD/NBSP shadow spellings
-    # must not split a Space/key into two identities.
-    canonical = unicodedata.normalize("NFC", judged)
-    canonical = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in canonical)
-    canonical = re.sub(r" {2,}", " ", canonical).strip()
-    if not canonical or any(_noncharacter(ch) for ch in canonical):
-        return None
-    if not any(unicodedata.category(ch) not in ("Mn", "Me", "Mc")
-               and ch != " " for ch in canonical):
-        return None  # pure combining marks: no visible identity
-    if _compact_secret(canonical):
-        return None
-    return canonical
+    return label
 
 
 def judged_space_id(value: Any) -> Optional[str]:
@@ -189,9 +193,12 @@ def judged_ttl_days(value: Any) -> Optional[float]:
 
 def judged_hex64(value: Any) -> Optional[str]:
     """64 位十六进制摘要/签名（小写归一）；非 ASCII/垃圾读 None。"""
-    if type(value) is not str or not _HEX64.match(value):
+    if type(value) is not str:
         return None
-    return value.lower()
+    folded = unicodedata.normalize("NFKC", value)
+    if not _HEX64.match(folded):
+        return None
+    return folded.lower()
 
 
 def has_plaintext_key_field(row: Any, _depth: int = 0,
@@ -242,7 +249,7 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
         amount = judged_spent(raw_amount)
         value = total if amount is None else min(amount, total)
         # Duplicate normalized space keeps the larger spent (no refund).
-        spent[space] = max(spent.get(space, 0.0), value)
+        spent[space] = min(total, spent.get(space, 0.0) + value)
     return spent
 
 
@@ -298,7 +305,7 @@ def _exact_json_shape(value: Any, _depth: int = 0,
             canonical_key = re.sub(
                 r" {2,}", " ", "".join(
                     " " if unicodedata.category(ch) == "Zs" else ch
-                    for ch in unicodedata.normalize("NFC", k))).strip()
+                    for ch in unicodedata.normalize("NFKC", k))).strip()
             if canonical_key in seen_keys:
                 return False
             seen_keys.add(canonical_key)
@@ -334,5 +341,14 @@ def judged_record(value: Any) -> Optional[dict]:
         return None
     if len(canonical) > _MAX_RECORD_CHARS:
         return None
+    def _zero(node):
+        if type(node) is float:
+            return node + 0.0 if node else 0.0
+        if type(node) is list:
+            return [_zero(v) for v in node]
+        if type(node) is dict:
+            return {k: _zero(v) for k, v in node.items()}
+        return node
+    record = _zero(record)
     record["space_id"] = space
     return record
