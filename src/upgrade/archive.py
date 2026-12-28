@@ -18,6 +18,10 @@ every relpath, refuses symlinked parent directories, and bounds the
 copy stream by the declared member size. Errors never echo raw
 archive-controlled text.
 
+archive-check-d: a present-but-unreadable marker (symlink/dir/
+oversized) silently fell back to pyproject, extraction accepted
+directory members and had no entry/total caps of its own.
+
 archive-check-b: file-ancestor member conflicts passed
 validation and failed mid-extract, ``is_under`` ran evil/garbage
 root hooks, extraction wrote a member under a relpath its
@@ -52,6 +56,8 @@ _REGULAR_MODE = 0o100000
 _MAX_BYTES_CEILING = 64 * 1024 * 1024 * 1024
 _MAX_ENTRIES_CEILING = 1_000_000
 _MAX_MARKER_BYTES = 1024 * 1024
+_EXTRACT_MAX_ENTRIES = 100_000
+_EXTRACT_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
 
 def safe_relpath(name: str) -> str:
@@ -128,6 +134,8 @@ def validate_release_zip(
         if ancestors & file_paths:
             raise PackageValidationError("发布包包含路径冲突")
         ancestor_paths |= ancestors
+        if type(info.external_attr) is not int or info.external_attr < 0:
+            raise PackageValidationError("发布包成员大小无效")
         mode = (info.external_attr >> 16) & 0o170000
         if mode == _SYMLINK_MODE:
             raise PackageValidationError("发布包含有符号链接，拒绝应用")
@@ -226,8 +234,11 @@ def extract_zip_members(
     if type(archive) is not zipfile.ZipFile \
             or type(members) not in (list, tuple):
         raise PackageValidationError("发布包校验参数无效")
+    if len(members) > _EXTRACT_MAX_ENTRIES:
+        raise PackageValidationError("发布包文件数量过多")
     # Judge the whole list before writing the first file.
     judged: List[Tuple[str, zipfile.ZipInfo, Path]] = []
+    total_declared = 0
     seen: set[str] = set()
     for entry in members:
         if type(entry) not in (list, tuple) or len(entry) != 2:
@@ -246,6 +257,14 @@ def extract_zip_members(
         seen.add(folded)
         if type(info.file_size) is not int or info.file_size < 0:
             raise PackageValidationError("发布包成员大小无效")
+        if info.is_dir() or type(info.external_attr) is not int \
+                or info.external_attr < 0 \
+                or ((info.external_attr >> 16) & 0o170000) \
+                not in (0, _REGULAR_MODE):
+            raise PackageValidationError("发布包含有非普通文件，拒绝应用")
+        total_declared += info.file_size
+        if total_declared > _EXTRACT_MAX_BYTES:
+            raise PackageValidationError("发布包解压后超过上限")
         judged.append((rel, info, target))
     installed: List[str] = []
     for rel, info, target in judged:
@@ -281,7 +300,12 @@ def read_package_version(directory: str | Path) -> str:
     if root_text is None:
         raise PackageValidationError("发布包目录无效")
     root = Path(root_text)
-    marker_data = _read_bounded(root / "JARVIS_RELEASE.json")
+    marker_path = root / "JARVIS_RELEASE.json"
+    marker_data = _read_bounded(marker_path)
+    if marker_data is None and os.path.lexists(marker_path):
+        # Present but unreadable (symlink/dir/oversized) is a
+        # tampered package, never a reason to trust pyproject.
+        raise PackageValidationError("发布包版本标记无效")
     if marker_data is not None:
         parsed = package_marker_or_none(marker_data)
         if parsed is None:

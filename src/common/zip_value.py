@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Optional
 
 from src.common.archive_value import (
+    _encoded_or_split_secret,
     _filler_or_noncharacter,
     _has_substance,
     _joiner_edge,
@@ -88,6 +89,10 @@ def backup_label_or_none(value: Any) -> Optional[str]:
         " {2,}", " ",
         unicodedata.normalize("NFKC", text.strip()))
     if (not label or label.startswith(".") or label.endswith((".", " "))
+            or _encoded_or_split_secret(label)
+            or unicodedata.category(label[0]).startswith("M")
+            or any(unicodedata.category(ch) in ("Co", "Cn")
+                   for ch in label)
             or _filler_or_noncharacter(label)
             or _mixed_homoglyph(label) or _joiner_edge(label)
             or not _has_substance(label)

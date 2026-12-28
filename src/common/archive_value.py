@@ -31,6 +31,13 @@ duplicate/sensitive keys, filler/noncharacter text and -0.0.
 Fullwidth now canonicalises (NFKC) to the one identity; the
 shadow shapes refuse.  Shadow folding delegates
 ``principal_names.shadow_fold_text`` (sole shadow authority).
+
+archive-check-d: percent-encoded spellings were second member/
+root/pattern/label/marker-key identities, separator-split secrets
+rode member/pattern/marker text and a secret-shaped version,
+CONIN$/CONOUT$/CLOCK$ and PUA/leading-mark segments rode, and
+jwt/csrf/signature/pass_word marker keys were not sensitive.
+Encoded/split-secret judgement delegates ``grant_value``.
 """
 from __future__ import annotations
 
@@ -60,7 +67,7 @@ __all__ = [
 _MAX_SEGMENTS = 128
 _MAX_SEGMENT_CHARS = 255
 _RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
     | {f"COM{i}" for i in range(1, 10)}
     | {f"LPT{i}" for i in range(1, 10)}
 )
@@ -69,10 +76,11 @@ _ILLEGAL_SEGMENT = frozenset('<>:"|?*')
 _SUPERSCRIPT = {"\u00b9": "1", "\u00b2": "2", "\u00b3": "3"}
 _SENSITIVE_SEGMENTS = frozenset({
     "api", "auth", "bearer", "cookie", "credential", "credentials",
-    "key", "otp", "passwd", "password", "private", "secret",
-    "session", "token",
+    "csrf", "jwt", "key", "otp", "passwd", "password", "private",
+    "secret", "session", "sessionid", "signature", "token",
 })
-_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}\Z")
+_VERSION = re.compile(
+    r"[A-Za-z0-9]+(?:[._+\-][A-Za-z0-9]+)*\Z")
 _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 _MULTI_SPACE = re.compile(r" {2,}")
 
@@ -81,6 +89,25 @@ def _has_substance(text: str) -> bool:
     return any(ch.isalnum()
                or unicodedata.category(ch).startswith("S")
                for ch in text)
+
+
+def _encoded_or_split_secret(text: str) -> bool:
+    """Percent-encoded / separator-split secret shadow (grant)."""
+    from src.common.grant_value import _encoded_shadow, _split_secret
+    from src.common.session_value import secret_shaped_text
+
+    if _encoded_shadow(text) or _split_secret(text):
+        return True
+    # A split secret hiding in one path segment behind an
+    # extension (``src/s.k-<token>.txt``) is the same secret.
+    for part in re.split(r"[\s/]+", text):
+        variants = [part]
+        if "." in part:
+            variants.append(part.rsplit(".", 1)[0])
+        if any(_split_secret(v) or secret_shaped_text(v)
+               for v in variants if v):
+            return True
+    return False
 
 
 def _joiner_edge(text: str) -> bool:
@@ -105,7 +132,8 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
         return None
     raw = unicodedata.normalize(
         "NFKC", text).replace("\\", "/").strip()
-    if not raw or raw.startswith(("/", "~")) or _CONTROL.search(raw):
+    if not raw or raw.startswith(("/", "~")) or _CONTROL.search(raw) \
+            or _encoded_or_split_secret(raw):
         return None
     parts = []
     for part in raw.split("/"):
@@ -113,7 +141,10 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
         if part in ("", "."):
             continue
         if _filler_or_noncharacter(part) or _mixed_homoglyph(part) \
-                or _joiner_edge(part) or not _has_substance(part):
+                or _joiner_edge(part) or not _has_substance(part) \
+                or unicodedata.category(part[0]).startswith("M") \
+                or any(unicodedata.category(ch) in ("Co", "Cn")
+                       for ch in part):
             return None
         if part == ".." or len(part) > _MAX_SEGMENT_CHARS \
                 or len(part.encode("utf-8")) > _MAX_SEGMENT_CHARS \
@@ -192,6 +223,8 @@ def judged_archive_patterns_or_none(value: Any) -> Optional[Tuple[str, ...]]:
             return None
         pattern = _MULTI_SPACE.sub(
             " ", unicodedata.normalize("NFKC", pattern.strip()))
+        if _encoded_or_split_secret(pattern):
+            return None
         if _filler_or_noncharacter(pattern) \
                 or _mixed_homoglyph(pattern) \
                 or _joiner_edge(pattern) \
@@ -269,7 +302,8 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
         if type(value) is str:
             if len(value) > 4096 or _CONTROL.search(value) \
                     or _filler_or_noncharacter(value) \
-                    or secret_shaped_text(value):
+                    or secret_shaped_text(value) \
+                    or _encoded_or_split_secret(value):
                 return None, False
             return unicodedata.normalize("NFC", value), True
         if type(value) is list:
@@ -288,12 +322,13 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                         or _mixed_homoglyph(key) \
                         or _joiner_edge(key) \
                         or not _has_substance(key) \
-                        or secret_shaped_text(key):
+                        or secret_shaped_text(key) \
+                        or _encoded_or_split_secret(key):
                     return None, False
                 folded_key = shadow_fold_text(key)
                 segments = {seg for seg in re.split(
                     r"[^A-Za-z0-9]+", folded_key) if seg}
-                squashed = "".join(folded_key.split())
+                squashed = re.sub(r"[^a-z0-9]", "", folded_key)
                 if segments & _SENSITIVE_SEGMENTS \
                         or squashed in _SENSITIVE_SEGMENTS \
                         or squashed == "apikey":
@@ -313,7 +348,11 @@ def package_version_or_none(value: Any) -> Optional[str]:
     """Bounded single-token package version text; garbage None."""
     if type(value) is not str:
         return None
+    from src.common.session_value import secret_shaped_text
+
     text = unicodedata.normalize("NFKC", value).strip()
-    if not _VERSION.match(text):
+    if len(text) > 128 or not _VERSION.match(text) \
+            or secret_shaped_text(text) \
+            or _encoded_or_split_secret(text):
         return None
     return text
