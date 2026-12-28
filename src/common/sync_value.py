@@ -14,12 +14,19 @@ delegating text judgement to ``validator_value``.
 from __future__ import annotations
 
 import binascii as _binascii
+import itertools as _itertools
 import json as _json
 import math as _math
+import re as _re
 from typing import Any, Dict, Optional
 
 from .base64_codec import b64_decode as _b64_decode
+from .redaction import contains_secret as _contains_secret
 from .validator_value import required_text_or_none
+
+MAX_ROWS = 100_000
+MAX_SCRUB_NODES = 100_000
+MAX_SCRUB_DEPTH = 32
 
 MAX_LABEL = 256
 MAX_STAMP = 128
@@ -33,26 +40,33 @@ CONFLICT_FIELDS = (
 
 
 def label_or_none(value: Any, cap: int = MAX_LABEL) -> Optional[str]:
-    """Bounded single-line label; containers never repr."""
+    """Bounded single-line label; containers never repr.
+
+    Exact str only (evil strip() hooks manufactured secret labels)
+    and secret-shaped labels never judge as identities.
+    """
+    if type(value) is not str or _contains_secret(value):
+        return None
     return required_text_or_none(value, cap)
 
 
 def stamp_or_none(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
-    return required_text_or_none(value, MAX_STAMP)
+    return label_or_none(value, MAX_STAMP)
 
 
 def clean_tombstones(value: Any) -> Dict[str, Dict[str, str]]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     out: Dict[str, Dict[str, str]] = {}
-    for kind, bucket in value.items():
+    for kind, bucket in _itertools.islice(dict.items(value), MAX_ROWS):
         judged_kind = label_or_none(kind)
-        if judged_kind is None or not isinstance(bucket, dict):
+        if judged_kind is None or type(bucket) is not dict:
             continue
         clean = {}
-        for entity_id, deleted_at in bucket.items():
+        for entity_id, deleted_at in _itertools.islice(
+                dict.items(bucket), MAX_ROWS):
             judged_id = label_or_none(entity_id)
             judged_at = stamp_or_none(deleted_at)
             if judged_id is not None and judged_at:
@@ -62,21 +76,24 @@ def clean_tombstones(value: Any) -> Dict[str, Dict[str, str]]:
 
 
 def clean_crdt_docs(value: Any) -> Dict[str, str]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     out = {}
-    for key, doc in value.items():
+    for key, doc in _itertools.islice(dict.items(value), MAX_ROWS):
         judged_key = label_or_none(key, 512)
         if judged_key is None:
             continue
-        if isinstance(doc, str) and len(doc) <= MAX_CRDT_B64:
+        # Garbage / secret-shaped docs are not CRDT updates; the
+        # stored alphabet (padding optional in legacy rows) only.
+        if type(doc) is str and doc and len(doc) <= MAX_CRDT_B64 \
+                and all(c.isalnum() or c in "+/=" for c in doc):
             out[judged_key] = doc
     return out
 
 
 def clean_conflict(record: Any) -> Optional[Dict[str, Any]]:
     """Whitelisted scalar conflict fields only; secrets never log."""
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return None
     out: Dict[str, Any] = {}
     for field in CONFLICT_FIELDS:
@@ -85,7 +102,9 @@ def clean_conflict(record: Any) -> Optional[Dict[str, Any]]:
         value = record[field]
         if value is None:
             out[field] = None
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        elif type(value) is int:
+            out[field] = value
+        elif type(value) is float and _math.isfinite(value):
             out[field] = value
         else:
             judged = label_or_none(value, 512)
@@ -94,16 +113,22 @@ def clean_conflict(record: Any) -> Optional[Dict[str, Any]]:
     return out or None
 
 
+ENTITY_FIELDS = frozenset({
+    "kind", "id", "updated_at", "deleted", "payload", "sha256", "crdt",
+})
+
+
 def entity_shape_ok(entity: Any) -> bool:
-    if not isinstance(entity, dict):
+    if type(entity) is not dict or not set(entity) <= ENTITY_FIELDS:
         return False
     if label_or_none(entity.get("kind")) is None:
         return False
     if label_or_none(entity.get("id")) is None:
         return False
-    if not isinstance(entity.get("deleted", False), bool):
+    if type(entity.get("deleted", False)) is not bool:
         return False
-    if not isinstance(entity.get("payload") or {}, dict):
+    payload = entity.get("payload")
+    if payload is not None and type(payload) is not dict:
         return False
     if stamp_or_none(entity.get("updated_at")) is None:
         return False
@@ -111,7 +136,7 @@ def entity_shape_ok(entity: Any) -> bool:
     if crdt is not None and not crdt_b64_ok(crdt):
         return False
     sha = entity.get("sha256")
-    return isinstance(sha, str) and len(sha) == 64 and all(
+    return type(sha) is str and len(sha) == 64 and all(
         c in "0123456789abcdef" for c in sha)
 
 
@@ -131,48 +156,83 @@ MAX_TURNS = 100_000
 MAX_TURN = 10_000_000
 
 
+def _credential_key(key: str) -> bool:
+    norm = _re.sub(r"[^a-z0-9]", "", key.lower())
+    parts = tuple(part.replace("_", "") for part in CREDENTIAL_KEY_PARTS)
+    return any(part in norm for part in parts)
+
+
 def scrub_credentials(value: Any) -> Any:
-    """Credential plaintext / approval ids never ride a sync bundle."""
-    if isinstance(value, dict):
-        out: Dict[str, Any] = {}
-        for key, item in value.items():
-            if not isinstance(key, str):
-                continue
-            lowered = key.lower()
-            if lowered.endswith("_ref") or lowered == "vault_ref":
-                out[key] = item
-            elif any(part in lowered for part in CREDENTIAL_KEY_PARTS):
-                continue
-            else:
-                out[key] = scrub_credentials(item)
-        return out
-    if isinstance(value, list):
-        return [scrub_credentials(item) for item in value]
-    return value
+    """Credential plaintext / approval ids never ride a sync bundle.
+
+    Exact containers only (evil items()/__iter__ hooks never run),
+    secret-shaped values under benign keys stripped, camelCase
+    credential keys (privateKey) judged, ``*_ref`` kept only as a
+    bounded non-secret reference, node/depth budget so a shared
+    DAG cannot expand without bound.
+    """
+    budget = [MAX_SCRUB_NODES]
+
+    def scrub(item: Any, depth: int) -> Any:
+        if budget[0] <= 0 or depth > MAX_SCRUB_DEPTH:
+            return None
+        budget[0] -= 1
+        if type(item) is dict:
+            out: Dict[str, Any] = {}
+            for key, sub in _itertools.islice(dict.items(item), MAX_ROWS):
+                if type(key) is not str or len(key) > 256:
+                    continue
+                lowered = key.lower()
+                if lowered.endswith("_ref") or lowered == "vault_ref":
+                    if type(sub) is str and len(sub) <= 512 \
+                            and not _contains_secret(sub):
+                        out[key] = sub
+                elif _credential_key(key):
+                    continue
+                else:
+                    cleaned = scrub(sub, depth + 1)
+                    if cleaned is not None or sub is None:
+                        out[key] = cleaned
+            return out
+        if type(item) in (list, tuple):
+            return [scrub(sub, depth + 1) for sub in item[:MAX_ROWS]
+                    if not (type(sub) is str and _contains_secret(sub))]
+        if type(item) is str:
+            return None if _contains_secret(item) else item
+        if type(item) is float:
+            return item if _math.isfinite(item) else None
+        if type(item) in (int, bool) or item is None:
+            return item
+        return None
+
+    if type(value) not in (dict, list, tuple) and value is not None \
+            and type(value) not in (str, int, float, bool):
+        return None
+    return scrub(value, 0)
 
 
 def payload_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if value is None:
         return {}
-    return dict(value) if isinstance(value, dict) else None
+    return dict(value) if type(value) is dict else None
 
 
 def clean_turns(value: Any) -> list:
     """Append-only turns: only true int turn, text role/content."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     for turn in value[:MAX_TURNS]:
-        if not isinstance(turn, dict):
+        if type(turn) is not dict:
             continue
         number = turn.get("turn")
-        if not isinstance(number, int) or isinstance(number, bool):
+        if type(number) is not int:
             continue
         if number < 0 or number > MAX_TURN:
             continue
         role = label_or_none(turn.get("role"), 64)
         content = turn.get("content")
-        if role is None or not isinstance(content, str):
+        if role is None or type(content) is not str:
             continue
         out.append({"turn": number, "role": role, "content": content})
     return out
@@ -189,9 +249,13 @@ BUNDLE_FIELDS = frozenset({
 
 def finite_clock_or_none(value: Any) -> Optional[float]:
     """Wall-clock reading: only finite true numbers judge time."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    return float(value) if _math.isfinite(value) else None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if _math.isfinite(number) else None
 
 
 def envelope_parts(value: Any, version: int):
@@ -201,15 +265,14 @@ def envelope_parts(value: Any, version: int):
     version field was never checked, so a tampered ``v`` rode a
     valid ciphertext through.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     judged_v = value.get("v")
-    if not isinstance(judged_v, int) or isinstance(judged_v, bool) \
-            or judged_v != version:
+    if type(judged_v) is not int or judged_v != version:
         return None
     pub = label_or_none(value.get("pub"), 4096)
     ct = value.get("ct")
-    if pub is None or not isinstance(ct, str) or not ct \
+    if pub is None or type(ct) is not str or not ct \
             or len(ct) > MAX_CT_B64:
         return None
     return pub, ct
@@ -217,18 +280,18 @@ def envelope_parts(value: Any, version: int):
 
 def peer_rows(value: Any) -> list:
     """Dict peer rows only; a bare string never iterates chars."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
-    return [row for row in value if isinstance(row, dict)]
+    return [row for row in value[:MAX_ROWS] if type(row) is dict]
 
 
 def count_of(value: Any) -> int:
     """Stored collection count: only true list/dict count."""
-    return len(value) if isinstance(value, (list, dict)) else 0
+    return len(value) if type(value) in (list, dict) else 0
 
 
 def crdt_b64_ok(value: Any) -> bool:
-    if not isinstance(value, str) or not value \
+    if type(value) is not str or not value \
             or len(value) > MAX_CRDT_B64:
         return False
     if any(ch.isspace() for ch in value):
@@ -241,10 +304,35 @@ def crdt_b64_ok(value: Any) -> bool:
 
 
 def json_shape_ok(value: Any) -> bool:
-    """JSON-shaped without repr coercion (default=str never hashes)."""
+    """JSON-shaped without repr coercion (default=str never hashes).
+
+    Exact JSON types only, finite numbers (NaN never hashes as
+    ``NaN``), bounded nodes/depth so deep/DAG shapes refuse
+    instead of crashing or expanding in the canonical dump.
+    """
+    budget = [MAX_SCRUB_NODES]
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        budget[0] -= 1
+        if budget[0] < 0 or depth > MAX_SCRUB_DEPTH:
+            return False
+        if type(item) is dict:
+            for key, sub in dict.items(item):
+                if type(key) is not str:
+                    return False
+                stack.append((sub, depth + 1))
+        elif type(item) is list:
+            stack.extend((sub, depth + 1) for sub in item)
+        elif type(item) is float:
+            if not _math.isfinite(item):
+                return False
+        elif type(item) not in (str, int, bool) and item is not None:
+            return False
     try:
-        _json.dumps(value, ensure_ascii=False, sort_keys=True)
-    except (TypeError, ValueError):
+        _json.dumps(value, ensure_ascii=False, sort_keys=True,
+                    allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
         return False
     return True
 
@@ -255,7 +343,7 @@ def bundle_shape_ok(bundle: Any) -> bool:
     Extra fields (secrets included) and container node/created_at
     passed verification and rode into reports/logs before.
     """
-    if not isinstance(bundle, dict):
+    if type(bundle) is not dict:
         return False
     if not set(bundle) <= BUNDLE_FIELDS:
         return False
@@ -267,9 +355,9 @@ def bundle_shape_ok(bundle: Any) -> bool:
         return False
     errors = bundle.get("collect_errors")
     if errors is not None:
-        if not isinstance(errors, dict):
+        if type(errors) is not dict:
             return False
-        for kind, err in errors.items():
+        for kind, err in _itertools.islice(dict.items(errors), MAX_ROWS):
             if label_or_none(kind) is None \
                     or label_or_none(err) is None:
                 return False

@@ -66,3 +66,21 @@ peer_rows/count_of/crdt_b64/json_shape/bundle_shape）。
 18 passed（--noconftest 高载标注，CI 终局）。
 残留：存量坏行不回写（删数据待 Hughes 批）；真对端双机
 同步、CI 终态未验。
+
+## 续批 d 2026-12-27（exact/secret/无界残留）
+探针实证（只临时目录、假 secret）：evil str `strip()` 把标签读成
+secret 形照收；scrub 良性键下 secret 值、`privateKey` 驼峰键、
+`api_key_ref` 里 secret 值照骑行，共享 DAG 无界展开挂死；
+冲突日志 NaN/inf 与 secret 形 from_node 照存；crdt_docs 垃圾/
+secret 串照存；巨 int 时钟 OverflowError 崩；信封 secret 形 pub
+照开；evil list 钩子造 peer 行、evil len 谎报计数；json_shape
+NaN 读合法、深嵌套崩；实体额外 secret 字段过验签。
+修复仍归唯一权威 `src/common/sync_value.py`：全 exact 类型、
+secret 形标签拒绝、scrub 剥 secret 值+驼峰凭据键+`_ref` 只留
+非 secret 引用+节点/深度预算、冲突只留有限数、crdt_docs 只留
+b64 字母表、时钟巨 int 中性、json 只认 exact JSON+有限数+有界、
+实体字段白名单。守卫 `tests/test_sync_check_d_20261227.py` 先红
+后绿 5；窄回归同步全套 37 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写不删
+（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：
+CI 终态、全量 conftest、常驻旧树、真双机同步、Windows 真机。
