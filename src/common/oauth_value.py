@@ -168,6 +168,58 @@ def _canonical_identity(text: str) -> Optional[str]:
     return canonical
 
 
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__",
+})
+_RESERVED_IDENTITY_PREFIXES = ("role:", "principal:", "human:")
+
+
+def _identity_or_none(text: str) -> Optional[str]:
+    """Canonical identity; reserved placeholders refuse.
+
+    oauth-check-e: null/none/undefined/n/a/global_legacy and
+    role:/principal: spellings rode as real client/secret/
+    preset identities beside the true ones.  Identity surfaces
+    only -- a declared OIDC response_type "none" is not an
+    identity and keeps passing declared_list_or_none.
+    """
+    canonical = _canonical_identity(text)
+    if canonical is None:
+        return None
+    folded = "".join(shadow_fold_text(canonical).split())
+    if folded in _RESERVED_IDENTITIES or folded.startswith(
+            _RESERVED_IDENTITY_PREFIXES):
+        return None
+    return canonical
+
+
+def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
+    """Exact dict with exact str keys; shadow known keys refuse.
+
+    oauth-check-e: an evil subclass key crashed token_payload
+    lookups, and an exact+shadow duplicate field (fullwidth
+    access_token/preset_id/name) was silently ignored beside
+    the true field -- two spellings, one read, no signal.
+    Shadow spellings of known fields refuse the whole dict;
+    unknown exact fields pass through for the caller.
+    """
+    if type(value) is not dict or len(value) > 512:
+        return None
+    known_set = frozenset(known)
+    squashed_known = frozenset(_squashed(name) for name in known_set)
+    out: dict = {}
+    for key, item in value.items():
+        if type(key) is not str or len(key) > 256:
+            return None
+        if key not in known_set and (
+                shadow_fold_text(key) in known_set
+                or _squashed(key) in squashed_known):
+            return None
+        out[key] = item
+    return out
+
+
 def _exact_text(value: Any, high: int) -> Optional[str]:
     if type(value) is not str or not value or len(value) > high:
         return None
@@ -194,7 +246,7 @@ def client_id_or_none(value: Any) -> Optional[str]:
     if any(ch.isspace() for ch in text) or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return _canonical_identity(text)
+    return _identity_or_none(text)
 
 
 def secret_ref_or_none(value: Any) -> Optional[str]:
@@ -207,7 +259,7 @@ def secret_ref_or_none(value: Any) -> Optional[str]:
     if any(ch.isspace() for ch in text) or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return _canonical_identity(text)
+    return _identity_or_none(text)
 
 
 def secret_name_or_none(value: Any) -> Optional[str]:
@@ -218,7 +270,7 @@ def secret_name_or_none(value: Any) -> Optional[str]:
     if not text or len(text) > MAX_SECRET_NAME or _has_control(text) \
             or _secret_shaped(text):
         return None
-    return _canonical_identity(text)
+    return _identity_or_none(text)
 
 
 def opaque_or_none(value: Any, high: int) -> Optional[str]:
@@ -314,7 +366,10 @@ def token_payload_judged(payload: Any) -> Optional[dict]:
     type/scope only. Container access_token reads None (never
     stored as a credential); garbage optional fields fall back
     to None for the caller default, never ride through."""
-    if type(payload) is not dict:
+    payload = known_fields_or_none(payload, {
+        "access_token", "refresh_token", "token_type", "scope",
+        "expires_in", "error", "id_token"})
+    if payload is None:
         return None
     access_raw = payload.get("access_token")
     access = token_or_none(access_raw) if type(access_raw) is str else None
@@ -413,6 +468,11 @@ def pending_created_or_none(value: Any, now: float) -> Optional[float]:
         return None
     if type(now) is int and not 0 < now <= 253402300799:
         return None
+    # oauth-check-e: a NaN/inf clock made every future/TTL
+    # comparison False, so tampered future stamps passed.
+    if type(now) is float and (
+            not math.isfinite(now) or not 0 < now <= 253402300799):
+        return None
     created = float(value)
     if not math.isfinite(created) or created <= 0:
         return None
@@ -485,8 +545,11 @@ def _plain_copy_or_none(value: Any, budget: list) -> Optional[Any]:
             if type(key) is not str or len(key) > 256 \
                     or _has_control(key) or _secret_shaped(key):
                 return None
+            # oauth-check-e: punctuation keys canonicalize too,
+            # so !!! and its fullwidth spelling are one key.
             canonical = _canonical_identity(key) \
-                if any(ch.isalnum() for ch in key) else key
+                if any(ch.isalnum() for ch in key) \
+                else unicodedata.normalize("NFKC", key)
             if canonical is None or canonical in out_dict:
                 return None
             judged = _plain_copy_or_none(item, budget)
@@ -504,13 +567,14 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
     reads None so callback/prune fail closed instead of crashing
     on KeyError or riding containers into provider creation.
     """
-    if type(value) is not dict:
-        return None
     # exact-str keys only: an evil subclass key must never run
-    # its eq hook in a lookup, a shadow key is not the field.
-    fields = {key: item for key, item in value.items()
-              if type(key) is str}
-    if len(fields) != len(value):
+    # its eq hook in a lookup, a shadow duplicate of a known
+    # field refuses instead of silently riding beside it (e).
+    fields = known_fields_or_none(value, {
+        "verifier", "created_at", "preset_id", "client_id",
+        "redirect_uri", "display_name", "base_url", "protocol",
+        "custom", "ownership"})
+    if fields is None:
         return None
     created = pending_created_or_none(fields.get("created_at"), now)
     # pkce-check-c: verifier charset delegates to the pkce
@@ -536,8 +600,10 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
             judged = endpoint_text_or_none(raw)
         elif key == "display_name":
             judged = oauth_label_or_none(raw, high)
+        elif key == "client_id":
+            judged = client_id_or_none(raw)
         else:
-            judged = _canonical_identity(raw.strip())
+            judged = _identity_or_none(raw.strip())
         if judged is None:
             return None
         out[key] = judged

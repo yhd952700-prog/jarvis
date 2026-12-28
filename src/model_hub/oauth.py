@@ -45,6 +45,7 @@ from src.common.oauth_value import (
     discovery_doc_or_none, discovery_scopes_cleaned,
     error_code_or_default,
     error_message_or_default, extra_params_judged,
+    known_fields_or_none,
     oauth_label_or_none, opaque_or_none, scopes_judged,
     endpoint_text_or_none, secret_name_or_none, secret_ref_or_none,
     status_or_none,
@@ -619,7 +620,13 @@ def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAu
     if raw is None:
         return None
     # hub-check: containers never str()-ify into endpoints/ids.
-    if type(raw) is not dict:
+    # oauth-check-e: evil/shadow duplicate keys refuse here,
+    # never silently ignored beside the true field.
+    raw = known_fields_or_none(raw, {
+        "name", "authorization_url", "token_url", "client_id",
+        "redirect_uri", "scopes", "client_secret_ref",
+        "extra_authorize_params"})
+    if raw is None:
         raise OAuthError("invalid_config", "自定义 OAuth 配置形状不合法。")
     if not raw:
         return None
@@ -652,15 +659,17 @@ def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAu
         scopes = scopes_judged(raw_scopes)
     if scopes is None:
         raise OAuthError("invalid_config", "自定义 OAuth scopes 形状不合法。")
-    secret_ref = raw.get("client_secret_ref")
-    if secret_ref is not None and (
-            type(secret_ref) is not str
-            or secret_ref_or_none(secret_ref) is None):
+    secret_ref_raw = raw.get("client_secret_ref")
+    # oauth-check-e: store the judged canonical spelling, a
+    # fullwidth ref stored raw was a second SecretStore key.
+    secret_ref = secret_ref_or_none(secret_ref_raw) \
+        if type(secret_ref_raw) is str else None
+    if secret_ref_raw is not None and secret_ref is None:
         raise OAuthError(
             "invalid_config", "client_secret_ref 形状不合法。")
     return CustomOAuthConfig(
         scopes=scopes,
-        client_secret_ref=secret_ref or None,
+        client_secret_ref=secret_ref,
         extra_authorize_params=_extra_from_dict(raw),
         **fields,
     )
@@ -685,7 +694,9 @@ def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthCon
     redirect_uri}。缺失/损坏时诚实抛 invalid_config，不猜端点。
     """
     stored = {} if oauth_config is None else oauth_config
-    if type(stored) is not dict:
+    stored = known_fields_or_none(stored, {
+        "preset_id", "custom", "client_id", "redirect_uri"})
+    if stored is None:
         raise OAuthError("invalid_config", "落库 OAuth 配置形状不合法。")
 
     def _stored_label(key: str, high: int):
