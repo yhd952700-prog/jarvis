@@ -129,7 +129,12 @@ def test_side_views_judged(monkeypatch):
         aq, "usage_analytics",
         lambda e: {"engine": "duckdb", "available": True,
                    "calls": 1, "total_tokens": 3,
-                   "daily_by_model": [],
+                   "daily_by_model": [
+                       {"date": "2026-01-01", "model": "m",
+                        "calls": 1, "tokens_in": 1,
+                        "tokens_out": 2, "total_tokens": 3,
+                        "cost_known_part": 0.5,
+                        "cost_complete": True}],
                    "p95_total_tokens": 3.0,
                    "cost_known_part": 0.5,
                    "cost_complete": True,

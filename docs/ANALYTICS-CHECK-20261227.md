@@ -48,3 +48,40 @@ Residual: stock bad rows not rewritten/deleted (Hughes
 approved deletion; needs backup + list + CI-green round).
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine, real duckdb extra installed path.
+
+## Residual batch b (analytics-check-b)
+
+Scope: analytics residual exact/secret/unbounded shapes;
+first-batch faces above not redone. Probes temp only.
+
+1. Secret/bidi/surrogate created_at/model/actor/space and
+   duckdb version rode into the table and back out; evil str
+   subclass strip/lower forged model/actor/space identity;
+   garbage created_at grouped as a fake date; blank/global
+   space filter selected the legacy bucket as a Space report.
+   Now exact-str labels (usage authority still trims/caps),
+   secret/Cf/Cs/Zl/Zp refused, created_at must carry a real
+   1970-2100 date, blank/global filter refuses.
+2. Giant-int cost crashed float() in rows, verdict and the
+   summary view. Now int bounds are judged before float().
+3. Tampered verdict rode whole: row total != in+out,
+   unpriced > calls, duplicate (date, model), garbage date,
+   totals != daily sums, p95 > total, calls=0 with p95.
+   Now the verdict must reconcile (incl. SUM(cost) NULL only
+   when every row unpriced) or reads unavailable.
+4. Summary view echoed secret version text, carried
+   inconsistent daily rows and unavailable-with-numbers;
+   empty date/model (cleaned-row shape) was rejected whole.
+   Now reconciled, secret text dropped, empty date/model legal.
+5. Exception class name echoed raw into reason/log and a
+   version property hook crashed status; connect() sat
+   outside the try. Now judged error name, hook-safe version,
+   connect inside try. Caller space stamp exact-judged.
+
+Guard `tests/test_analytics_check_b_guard.py` red 6 -> green 6;
+narrow regression guard + analytics/usage a/b/c + dashboard-b
+53 passed (`--noconftest`, high load labelled; one usage-c
+fixture made reconciling, assertions unchanged). Ruff F,E9
+clean. Residual: stock bad rows read-cleaned, not rewritten/
+deleted. Unverified: CI terminal, full conftest, resident
+old tree, Windows, real duckdb extra.

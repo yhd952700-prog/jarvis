@@ -29,6 +29,7 @@ from src.common.analytics_value import (
     analytics_rows_or_none,
     analytics_space_ok,
     analytics_space_or_none,
+    analytics_error_name,
     analytics_version,
 )
 
@@ -50,13 +51,17 @@ def duckdb_status() -> Dict[str, Any]:
         return {
             "engine": "duckdb",
             "available": False,
-            "reason": f"duckdb 未安装（{type(exc).__name__}）；"
+            "reason": f"duckdb 未安装（{analytics_error_name(exc)}）；"
                       "安装 analytics extra 后启用只读分析报表",
         }
+    try:
+        version = getattr(duckdb, "__version__", "")
+    except Exception:  # noqa: BLE001 - hook must not crash status
+        version = ""
     return {
         "engine": "duckdb",
         "available": True,
-        "version": analytics_version(getattr(duckdb, "__version__", "")),
+        "version": analytics_version(version),
         "note": "用量只读分析（SQLite 账本为唯一真相，duckdb 只聚合不落账）",
     }
 
@@ -84,8 +89,9 @@ def usage_analytics(
     judged_space = analytics_space_or_none(space_id)
     import duckdb
 
-    connection = duckdb.connect(":memory:")
+    connection = None
     try:
+        connection = duckdb.connect(":memory:")
         connection.execute(
             "CREATE TABLE usage_rows ("
             " created_at VARCHAR, model VARCHAR, actor VARCHAR,"
@@ -129,11 +135,12 @@ def usage_analytics(
         return {**status, "space_id": judged_space, **judged}
     except Exception as exc:  # noqa: BLE001 - 分析失败不拖垮用量页
         logger.warning("duckdb usage analytics failed: %s",
-                       type(exc).__name__)
+                       analytics_error_name(exc))
         return _unavailable(
-            f"duckdb 分析查询失败（{type(exc).__name__}）")
+            f"duckdb 分析查询失败（{analytics_error_name(exc)}）")
     finally:
         try:
-            connection.close()
+            if connection is not None:
+                connection.close()
         except Exception:  # noqa: BLE001 - 关闭失败不掩盖结果
             pass

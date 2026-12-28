@@ -190,8 +190,11 @@ def _analytics_view(events, space_id):
                   "p95_total_tokens": None,
                   "cost_known_part": None,
                   "cost_complete": False}
-    result["space_id"] = space_id if isinstance(space_id, str) \
-        else None
+    # Exact judged space only: an evil/secret subclass used
+    # to ride into the stamped view verbatim.
+    from src.common.analytics_value import analytics_space_ok
+    result["space_id"] = space_id if space_id is not None \
+        and analytics_space_ok(space_id) else None
     return result
 
 

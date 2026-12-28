@@ -31,9 +31,12 @@ verdicts deleted.
 """
 from __future__ import annotations
 
+import datetime as _datetime
 import math as _math
 import unicodedata
 from typing import Any, Optional
+
+from src.common.session_value import secret_shaped_text
 
 MAX_USAGE_MODEL_CHARS = 200
 MAX_USAGE_ID_CHARS = 512
@@ -584,11 +587,14 @@ def _summary_count(value: Any) -> Optional[int]:
     return None
 
 
-def _summary_money(value: Any) -> Optional[float]:
+def _summary_money(value: Any,
+                   cap: float = 1e12) -> Optional[float]:
     if type(value) not in (int, float):
         return None
+    if type(value) is int and not 0 <= value <= cap:
+        return None
     number = float(value)
-    if not _math.isfinite(number) or not 0 <= number <= 1e12:
+    if not _math.isfinite(number) or not 0 <= number <= cap:
         return None
     return number
 
@@ -596,8 +602,11 @@ def _summary_money(value: Any) -> Optional[float]:
 def _summary_text(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > _MESSAGE_CHARS:
         return None
-    if any(unicodedata.category(ch) == "Cc"
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs",
+                                        "Zl", "Zp")
            or ch in _SPOOF_FORMAT for ch in value):
+        return None
+    if secret_shaped_text(value):
         return None
     return value
 
@@ -693,8 +702,28 @@ def usage_summary_view_or_none(value: Any, *,
             "budget_note": budget_note, "by_model": by_model}
 
 
+def _summary_date_ok(text: str) -> bool:
+    if len(text) != 10 or text[4] != "-" or text[7] != "-":
+        return False
+    if not (text[:4].isdigit() and text[5:7].isdigit()
+            and text[8:].isdigit()):
+        return False
+    try:
+        day = _datetime.date(int(text[:4]), int(text[5:7]),
+                             int(text[8:]))
+    except ValueError:
+        return False
+    return 1970 <= day.year <= 2100
+
+
 def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
+    # Residual (analytics-check-b): the view echoed secret
+    # version text, crashed on giant-int money, and carried
+    # daily rows that did not reconcile with the totals (or an
+    # unavailable verdict carrying fake numbers).  Empty
+    # date/model are the cleaned-row shape and stay legal.
     if type(value) is not dict \
+            or type(value.get("engine")) is not str \
             or value.get("engine") != "duckdb" \
             or type(value.get("available")) is not bool:
         return None
@@ -711,15 +740,33 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
     if known_raw is not None and known is None:
         return None
     p95_raw = value.get("p95_total_tokens")
-    p95 = None if p95_raw is None else _summary_money(p95_raw)
+    p95 = None if p95_raw is None else _summary_money(
+        p95_raw, cap=2 * MAX_STORED_TOKENS)
     if p95_raw is not None and p95 is None:
         return None
+    if not value["available"]:
+        if calls or tokens or daily_raw or known is not None \
+                or p95 is not None or complete:
+            return None
+    elif known is None or bool(daily_raw) != bool(calls) \
+            or (calls == 0) != (p95 is None) \
+            or (p95 is not None and p95 > tokens):
+        return None
     daily = []
+    seen = set()
+    sum_calls = sum_tokens = 0
+    sum_cost = 0.0
+    any_incomplete = False
     for entry in daily_raw:
         if type(entry) is not dict:
             return None
         date = _summary_text(entry.get("date"))
-        model = usage_model_or_none(entry.get("model"))
+        raw_model = entry.get("model")
+        model = "" if raw_model == "" and type(raw_model) is str \
+            else usage_model_or_none(raw_model) \
+            if type(raw_model) is str else None
+        if model is not None and secret_shaped_text(model):
+            return None
         row_calls = _summary_count(entry.get("calls"))
         row_in = _summary_count(entry.get("tokens_in"))
         row_out = _summary_count(entry.get("tokens_out"))
@@ -734,12 +781,32 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
                 or (row_known_raw is not None
                     and row_known is None):
             return None
+        if date and not _summary_date_ok(date):
+            return None
+        if row_calls < 1 or row_total != row_in + row_out:
+            return None
+        if row_complete and row_known is None:
+            return None
+        key = (date, model)
+        if key in seen:
+            return None
+        seen.add(key)
+        sum_calls += row_calls
+        sum_tokens += row_total
+        sum_cost += row_known or 0.0
+        any_incomplete = any_incomplete or not row_complete
         daily.append({"date": date, "model": model,
                       "calls": row_calls, "tokens_in": row_in,
                       "tokens_out": row_out,
                       "total_tokens": row_total,
                       "cost_known_part": row_known,
                       "cost_complete": row_complete})
+    if value["available"] and (
+            sum_calls != calls or sum_tokens != tokens
+            or complete == any_incomplete
+            or not _math.isclose(sum_cost, known,
+                                 rel_tol=1e-9, abs_tol=1e-6)):
+        return None
     view = {"engine": "duckdb", "available": value["available"],
             "calls": calls, "total_tokens": tokens,
             "daily_by_model": daily, "p95_total_tokens": p95,
