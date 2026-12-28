@@ -27,6 +27,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.locale_value import currency_code_or_none
 from src.common.path_quote import quote_segment
 from src.common.tally_value import judged_adjustment, judged_available, judged_flag, judged_id_list, judged_limit, judged_positive_id
 
@@ -1016,7 +1017,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             subtotal_price=data.get("subtotal_price", ""),
             total_tax=data.get("total_tax", ""),
             total_discounts=data.get("total_discounts", ""),
-            currency=data.get("currency", ""),
+            currency=currency_code_or_none(data.get("currency")) or "",
             financial_status=data.get("financial_status", ""),
             fulfillment_status=data.get("fulfillment_status"),
             created_at=data.get("created_at", ""),
@@ -1040,7 +1041,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             phone=data.get("phone", "") or "",
             orders_count=data.get("orders_count", 0) or 0,
             total_spent=data.get("total_spent", ""),
-            currency=data.get("currency", ""),
+            currency=currency_code_or_none(data.get("currency")) or "",
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             last_order_id=data.get("last_order_id"),

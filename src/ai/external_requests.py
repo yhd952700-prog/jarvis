@@ -35,6 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.poll_value import poll_now_or_raise
 from src.common.scheduler_value import due_epoch_or_none
+from src.common.locale_value import currency_code_or_none
 from src.common.refresh_value import decimal_or_none, quantity_or_none
 
 logger = logging.getLogger("jarvis.external_requests")
@@ -672,8 +673,13 @@ def _refresh_flags(profile: Dict[str, Any],
                            "复核（成本/适配器缺失），标红交负责人，"
                            "审批拦截。")
             target_price = decimal_or_none(ln.get("target_price"))
-            if target_price is not None and ln.get(
-                    "target_currency", "USD") == "USD" \
+            # Currency judgement is locale_value's alone
+            # (currency-check-b): shadow USD (usd/fullwidth/
+            # padded) is USD, not a second non-USD bucket.
+            _raw_cur = ln.get("target_currency", "USD")
+            _cur_code = (None if _raw_cur is None
+                         else currency_code_or_none(_raw_cur))
+            if target_price is not None and _cur_code == "USD" \
                     and qty is not None:
                 try:
                     tm = decimal_or_none(_recompute_margin(
@@ -685,10 +691,12 @@ def _refresh_flags(profile: Dict[str, Any],
                     ln["target_margin"] = str(tm)
                     ln["target_below_floor"] = tm < floor
         currency = ln.get("target_currency")
-        if currency not in (None, "USD"):
-            shown = (currency.strip()[:16]
-                     if isinstance(currency, str) and currency.strip()
-                     else "非法币种")
+        _code = (None if currency is None
+                 else currency_code_or_none(currency))
+        if currency is not None and _code != "USD":
+            # Only a judged code is shown; junk/secret/bidi
+            # currency never echoes into flags.
+            shown = _code or "非法币种"
             _block(f"{name}：客户目标价币种 {shown} 非 USD，"
                    "未换算，标红交负责人，审批拦截。")
         excluded = ln.get("excluded_reason")
