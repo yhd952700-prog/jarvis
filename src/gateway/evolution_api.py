@@ -43,8 +43,9 @@ def _create_deploy_gate(exp) -> Dict[str, Any]:
 
     store = get_workflow_store()
     for card in store.list_approvals(status="pending", limit=200):
-        if str(card.get("kind") or "") == DEPLOY_GATE_KIND and str(
-                card.get("ref_id") or "") == exp.id:
+        if type(card) is dict and card.get("kind") == DEPLOY_GATE_KIND \
+                and type(card.get("ref_id")) is str \
+                and card.get("ref_id") == exp.id:
             return card
     owner = default_account_id()
     return store.create_approval(

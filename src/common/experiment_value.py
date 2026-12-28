@@ -13,18 +13,21 @@ unhashable id crashed lookup, and stored garbage rows
 (container category, string judgement/rehearsal, inf
 observed, NaN created_at) crashed list/is_improved/deploy.
 This module only judges shapes, fail-closed; generic
-identity/text/metric/enum/cleaning delegates to mlops_value.
+cleaning delegates to export_value, secret shape to redaction.
 Safety flags count only real True -- "false" never approves.
 """
 from __future__ import annotations
 
+import math
 import time
+import unicodedata
 from typing import Any, Optional
 
-from src.common import mlops_value as mv
+from src.common.export_value import clean_export_value
+from src.common.redaction import contains_secret
 
 __all__ = [
-    "category_text", "gate_status", "history_rows",
+    "bounded_clean", "category_text", "gate_status", "history_rows",
     "identity_or_none", "identity_or_raise", "judgement_or_none",
     "metric_or_raise", "observed_or_none", "rehearsal_or_none",
     "rehearsal_passed", "status_or_raise", "text",
@@ -36,21 +39,75 @@ _GATE_STATUSES = ("", "pending", "approved", "rejected")
 MAX_HISTORY = 10000
 
 
+def _exact_text(value: Any, maximum: int = 10000) -> Optional[str]:
+    """Exact str only: evil strip/lower hooks never run, secret-shaped
+    and bidi/control text never rides the ledger."""
+    if type(value) is not str or len(value) > maximum:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           and ch not in "\n\t" for ch in value):
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if contains_secret(value):
+        return None
+    return value
+
+
+_DROP = object()
+
+
+def bounded_clean(value: Any, depth: int = 0) -> Any:
+    """Export-cleaned copy with text bounded (export cleaning alone
+    keeps a 100k string; ledger rows must stay bounded and replay
+    must verify the record exactly as stored)."""
+    cleaned = clean_export_value(value) if depth == 0 else value
+    if type(cleaned) is str:
+        return cleaned if len(cleaned) <= 10000 else _DROP
+    if type(cleaned) is dict:
+        if depth >= 8:
+            return _DROP
+        out = {}
+        for key, item in list(cleaned.items())[:1000]:
+            item_cleaned = bounded_clean(item, depth + 1)
+            if item_cleaned is not _DROP:
+                out[key] = item_cleaned
+        return out
+    if type(cleaned) is list:
+        if depth >= 8:
+            return _DROP
+        return [item for item in
+                (bounded_clean(i, depth + 1) for i in cleaned[:10000])
+                if item is not _DROP]
+    return cleaned
+
+
 def identity_or_none(value: Any) -> Optional[str]:
-    return mv.identity(value) or None
+    cleaned = _exact_text(value, 256)
+    if cleaned is None or not cleaned.strip():
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        return None
+    return cleaned.strip()
 
 
 def identity_or_raise(value: Any, name: str) -> str:
-    return mv.identity_or_raise(value, name)
+    cleaned = identity_or_none(value)
+    if cleaned is None:
+        raise ValueError(f"{name} must be real text")
+    return cleaned
 
 
 def text(value: Any, default: str = "") -> str:
-    return mv.text(value, default)
+    cleaned = _exact_text(value)
+    return cleaned if cleaned is not None else default
 
 
 def text_or_raise(value: Any, name: str) -> str:
-    cleaned = mv.text(value)
-    if not cleaned.strip():
+    cleaned = _exact_text(value)
+    if cleaned is None or not cleaned.strip():
         raise ValueError(f"{name} must be non-empty real text")
     return cleaned
 
@@ -60,15 +117,22 @@ def category_text(value: Any) -> str:
     (tier lookup fails closed to HIGH, never crashes/low)."""
     if value is None:
         return "skill"
-    return mv.text(value).strip().lower()
+    cleaned = _exact_text(value, 128)
+    return cleaned.strip().lower() if cleaned is not None else ""
 
 
 def metric_or_raise(value: Any, name: str = "metric") -> float:
-    return mv.metric_or_raise(value, name)
+    number = observed_or_none(value)
+    if number is None:
+        raise ValueError(f"{name} must be a finite number")
+    return number
 
 
 def observed_or_none(value: Any) -> Optional[float]:
-    return mv.finite_or_none(value)
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def true_only(value: Any) -> bool:
@@ -77,11 +141,23 @@ def true_only(value: Any) -> bool:
 
 
 def status_or_raise(value: Any, enum_cls: Any) -> Any:
-    return mv.enum_or_raise(value, enum_cls, "status")
+    if type(value) is enum_cls:
+        return value
+    if type(value) is str:
+        for member in enum_cls:
+            if member.value == value:
+                return member
+    raise ValueError(f"status must be a valid {enum_cls.__name__}")
 
 
 def gate_status(value: Any) -> str:
-    return value if value in _GATE_STATUSES else ""
+    # Exact str + canonical literal: an evil-eq object must never
+    # read as "approved" and skip the HIGH deploy gate.
+    if type(value) is str:
+        for status in _GATE_STATUSES:
+            if value == status:
+                return status
+    return ""
 
 
 def judgement_or_none(value: Any) -> Optional[dict]:
@@ -89,45 +165,46 @@ def judgement_or_none(value: Any) -> Optional[dict]:
     (never falls back to a bare scalar comparison)."""
     if value is None:
         return None
-    if not isinstance(value, dict) \
+    if type(value) is not dict \
+            or type(value.get("verdict")) is not str \
             or value.get("verdict") not in _VERDICTS:
         return {"verdict": "inconclusive"}
-    cleaned = mv.clean_value(dict(value))
-    if not isinstance(cleaned, dict) \
+    cleaned = bounded_clean(dict(value))
+    if type(cleaned) is not dict \
             or cleaned.get("verdict") not in _VERDICTS:
         return {"verdict": "inconclusive"}
     return cleaned
 
 
 def rehearsal_or_none(value: Any) -> Optional[dict]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
-    cleaned = mv.clean_value(dict(value))
-    if not isinstance(cleaned, dict):
+    cleaned = bounded_clean(dict(value))
+    if type(cleaned) is not dict:
         return None
     cleaned["passed"] = true_only(value.get("passed"))
     return cleaned
 
 
 def rehearsal_passed(value: Any) -> bool:
-    return isinstance(value, dict) and true_only(value.get("passed"))
+    return type(value) is dict and true_only(value.get("passed"))
 
 
 def history_rows(value: Any) -> list:
     """Ledger rows; a bare string is not a row list."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for row in value[:MAX_HISTORY]:
-        if isinstance(row, dict):
-            cleaned = mv.clean_value(dict(row))
-            if isinstance(cleaned, dict):
+        if type(row) is dict:
+            cleaned = bounded_clean(dict(row))
+            if type(cleaned) is dict:
                 out.append(cleaned)
     return out
 
 
 def timestamp_or_now(value: Any) -> float:
-    number = mv.finite_or_none(value)
-    if number is None or number <= 0:
+    number = observed_or_none(value)
+    if number is None or number <= 0 or number > 4102444800:
         return time.time()
     return number
