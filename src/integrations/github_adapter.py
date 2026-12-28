@@ -26,6 +26,7 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_path_segments, quote_segment
 from src.common.page_value import page_number_or_raise, per_page_or_raise
+from src.common import github_value as gv
 
 
 class PullRequestState(str, Enum):
@@ -189,6 +190,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             config.auth_type = AuthType.BEARER_TOKEN
         if not config.base_url:
             config.base_url = "https://api.github.com/"
+        config.base_url = gv.https_base(config.base_url)
         # GitHub default rate limits: 5000/hour authenticated, 60/hour unauthenticated
         if config.rate_limit_per_hour == 1000:
             config.rate_limit_per_hour = 5000
@@ -210,19 +212,21 @@ class GitHubAdapter(BaseIntegrationAdapter):
         self._logger.info("Connecting to GitHub API...")
 
         try:
-            user_data = self._api_call("GET", "user")
-            self._username = user_data.get("login")
+            user_data = gv.as_dict(self._api_call("GET", "user"))
+            login = gv.text(user_data.get("login"), 200)
+            if not login:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error("GitHub login response invalid")
+            self._username = login
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
-            self._logger.info(
-                "Connected to GitHub as %s", user_data.get("login"),
-            )
+            self._logger.info("Connected to GitHub as %s", login)
             return True
         except IntegrationError:
             raise
         except Exception as e:
             self._status = ConnectionStatus.ERROR
-            raise self._handle_error(f"Connection error: {e}")
+            raise self._handle_error(f"Connection error: {type(e).__name__}")
 
     _disconnect_label = 'GitHub'
     _disconnect_resets = {"_username": None, "_session": None}
@@ -273,15 +277,16 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             List of GitHubRepository objects.
         """
-        params = {"visibility": visibility, "sort": sort,
+        params = {"visibility": gv.choice(visibility, ("all","public","private"), "visibility"),
+                  "sort": gv.choice(sort, ("created","updated","pushed","full_name"), "sort"),
                   "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if user:
-            path = f"users/{quote_segment(user)}/repos"
+        if user is not None:
+            path = f"users/{quote_segment(gv.req_text(user, 'user', 200))}/repos"
         else:
             path = "user/repos"
 
         data = self._api_call("GET", path, params=params)
-        return [self._parse_repo(r) for r in data]
+        return [self._parse_repo(r) for r in gv.as_list(data)]
 
     def create_repository(self, name: str,
                           description: str = "",
@@ -291,15 +296,14 @@ class GitHubAdapter(BaseIntegrationAdapter):
                           org: Optional[str] = None) -> GitHubRepository:
         """Create a new repository."""
         payload: Dict[str, Any] = {
-            "name": name,
-            "description": description,
-            "private": private,
-            "auto_init": auto_init,
+            "name": gv.req_text(name, "name", 200),
+            "description": gv.opt_text(description, "description", 2000, allow_newline=True) or "",
+            "private": gv.flag(private, "private"),
+            "auto_init": gv.flag(auto_init, "auto_init"),
         }
         if gitignore_template:
-            payload["gitignore_template"] = gitignore_template
-
-        path = f"orgs/{quote_segment(org)}/repos" if org else "user/repos"
+            payload["gitignore_template"] = gv.req_text(gitignore_template, "gitignore_template", 200)
+        path = f"orgs/{quote_segment(gv.req_text(org, 'org', 200))}/repos" if org is not None else "user/repos"
         data = self._api_call("POST", path, json_body=payload)
         return self._parse_repo(data)
 
@@ -316,13 +320,16 @@ class GitHubAdapter(BaseIntegrationAdapter):
                      assignees: Optional[List[str]] = None,
                      milestone: Optional[int] = None) -> GitHubIssue:
         """Create a new issue."""
-        payload: Dict[str, Any] = {"title": title, "body": body}
+        payload: Dict[str, Any] = {"title": gv.req_text(title, "title", 1000),
+                                   "body": gv.opt_text(body, "body", 100000, allow_newline=True) or ""}
+        labels = gv.str_list(labels, "labels")
+        assignees = gv.str_list(assignees, "assignees")
         if labels:
             payload["labels"] = labels
         if assignees:
             payload["assignees"] = assignees
         if milestone is not None:
-            payload["milestone"] = milestone
+            payload["milestone"] = gv.req_int(milestone, "milestone")
 
         data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/issues", json_body=payload)
         return self._parse_issue(data, repo)
@@ -338,22 +345,23 @@ class GitHubAdapter(BaseIntegrationAdapter):
                     creator: Optional[str] = None) -> List[GitHubIssue]:
         """List issues in a repository."""
         params: Dict[str, Any] = {
-            "state": state.value,
-            "sort": sort.value,
-            "direction": direction,
+            "state": gv.enum_value(state, ("open","closed","all"), "state"),
+            "sort": gv.enum_value(sort, ("created","updated","comments"), "sort"),
+            "direction": gv.choice(direction, ("asc","desc"), "direction"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
+        labels = gv.str_list(labels, "labels")
         if labels:
             params["labels"] = ",".join(labels)
-        if assignee:
-            params["assignee"] = assignee
-        if creator:
-            params["creator"] = creator
+        if assignee is not None:
+            params["assignee"] = gv.req_text(assignee, "assignee", 200)
+        if creator is not None:
+            params["creator"] = gv.req_text(creator, "creator", 200)
 
         data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/issues", params=params)
         # Filter out pull requests (GitHub API includes PRs in issues endpoint)
-        issues = [i for i in data if "pull_request" not in i]
+        issues = [i for i in gv.as_list(data) if type(i) is dict and "pull_request" not in i]
         return [self._parse_issue(i, repo) for i in issues]
 
     def get_issue(self, repo: str, issue_number: int) -> GitHubIssue:
@@ -370,15 +378,15 @@ class GitHubAdapter(BaseIntegrationAdapter):
         """Update an issue."""
         payload: Dict[str, Any] = {}
         if title is not None:
-            payload["title"] = title
+            payload["title"] = gv.req_text(title, "title", 1000)
         if body is not None:
-            payload["body"] = body
+            payload["body"] = gv.opt_text(body, "body", 100000, allow_newline=True)
         if state is not None:
-            payload["state"] = state
+            payload["state"] = gv.choice(state, ("open","closed"), "state")
         if labels is not None:
-            payload["labels"] = labels
+            payload["labels"] = gv.str_list(labels, "labels")
         if assignees is not None:
-            payload["assignees"] = assignees
+            payload["assignees"] = gv.str_list(assignees, "assignees")
 
         data = self._api_call(
             "PATCH", f"repos/{quote_path_segments(repo)}/issues/{quote_segment(issue_number)}", json_body=payload,
@@ -395,7 +403,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         return self._api_call(
             "POST",
             f"repos/{quote_path_segments(repo)}/issues/{quote_segment(issue_number)}/comments",
-            json_body={"body": body},
+            json_body={"body": gv.req_text(body, "body", 100000, allow_newline=True)},
         )
 
     def search_issues(self, query: str,
@@ -416,15 +424,13 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (issues list, total count).
         """
-        params = {"q": query, "sort": sort, "order": order,
+        params = {"q": gv.req_text(query, "query", 1000), "sort": gv.choice(sort, ("created","updated","comments"), "sort"), "order": gv.choice(order, ("asc","desc"), "order"),
                   "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         data = self._api_call("GET", "search/issues", params=params)
-        issues = [
-            self._parse_issue(i, i.get("repository_url", "").replace(
-                "https://api.github.com/repos/", ""))
-            for i in data.get("items", [])
-        ]
-        return issues, data.get("total_count", 0)
+        data = gv.as_dict(data)
+        issues = [self._parse_issue(i, gv.repo_from_url(gv.as_dict(i).get("repository_url")))
+                  for i in gv.as_list(data.get("items"))]
+        return issues, gv.count(data.get("total_count"))
 
     # ------------------------------------------------------------------
     # Pull requests
@@ -449,11 +455,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
             GitHubPullRequest object.
         """
         payload = {
-            "title": title,
-            "head": head,
-            "base": base,
-            "body": body,
-            "draft": draft,
+            "title": gv.req_text(title, "title", 1000),
+            "head": gv.req_text(head, "head", 500),
+            "base": gv.req_text(base, "base", 500),
+            "body": gv.opt_text(body, "body", 100000, allow_newline=True) or "",
+            "draft": gv.flag(draft, "draft"),
         }
         data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/pulls", json_body=payload)
         return self._parse_pr(data, repo)
@@ -468,19 +474,19 @@ class GitHubAdapter(BaseIntegrationAdapter):
                            page: int = 1) -> List[GitHubPullRequest]:
         """List pull requests."""
         params: Dict[str, Any] = {
-            "state": state.value,
-            "sort": sort,
-            "direction": direction,
+            "state": gv.enum_value(state, ("open","closed","all"), "state"),
+            "sort": gv.choice(sort, ("created","updated","popularity","long-running"), "sort"),
+            "direction": gv.choice(direction, ("asc","desc"), "direction"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
-        if head:
-            params["head"] = head
-        if base:
-            params["base"] = base
+        if head is not None:
+            params["head"] = gv.req_text(head, "head", 500)
+        if base is not None:
+            params["base"] = gv.req_text(base, "base", 500)
 
         data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/pulls", params=params)
-        return [self._parse_pr(pr, repo) for pr in data]
+        return [self._parse_pr(pr, repo) for pr in gv.as_list(data)]
 
     def get_pull_request(self, repo: str, pr_number: int) -> GitHubPullRequest:
         """Get a specific pull request."""
@@ -504,11 +510,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Merge result data.
         """
-        payload: Dict[str, Any] = {"merge_method": merge_method}
+        payload: Dict[str, Any] = {"merge_method": gv.choice(merge_method, ("merge","squash","rebase"), "merge_method")}
         if commit_title:
-            payload["commit_title"] = commit_title
+            payload["commit_title"] = gv.req_text(commit_title, "commit_title", 1000)
         if commit_message:
-            payload["commit_message"] = commit_message
+            payload["commit_message"] = gv.req_text(commit_message, "commit_message", 10000, allow_newline=True)
 
         return self._api_call(
             "PUT", f"repos/{quote_path_segments(repo)}/pulls/{quote_segment(pr_number)}/merge", json_body=payload,
@@ -532,8 +538,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Review data.
         """
-        payload: Dict[str, Any] = {"event": event, "body": body}
-        if comments:
+        payload: Dict[str, Any] = {"event": gv.choice(event, ("APPROVE","REQUEST_CHANGES","COMMENT","PENDING"), "event"),
+                                   "body": gv.opt_text(body, "body", 100000, allow_newline=True) or ""}
+        if comments is not None:
+            if type(comments) is not list or len(comments) > 100 or any(type(c) is not dict for c in comments):
+                raise ValueError("invalid comments")
             payload["comments"] = comments
         return self._api_call(
             "POST", f"repos/{quote_path_segments(repo)}/pulls/{quote_segment(pr_number)}/reviews", json_body=payload,
@@ -561,10 +570,10 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (results list, total count).
         """
-        params = {"q": query, "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page),
-                  "sort": sort, "order": order}
-        data = self._api_call("GET", "search/code", params=params)
-        return data.get("items", []), data.get("total_count", 0)
+        params = {"q": gv.req_text(query, "query", 1000), "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page),
+                  "sort": gv.choice(sort, ("indexed",), "sort"), "order": gv.choice(order, ("asc","desc"), "order")}
+        data = gv.as_dict(self._api_call("GET", "search/code", params=params))
+        return gv.as_list(data.get("items")), gv.count(data.get("total_count"))
 
     # ------------------------------------------------------------------
     # GitHub Actions
@@ -585,9 +594,12 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             True if workflow was triggered successfully.
         """
-        payload: Dict[str, Any] = {"ref": ref}
-        if inputs:
-            payload["inputs"] = inputs
+        payload: Dict[str, Any] = {"ref": gv.req_text(ref, "ref", 500)}
+        if inputs is not None:
+            if type(inputs) is not dict or len(inputs) > 25:
+                raise ValueError("invalid inputs")
+            payload["inputs"] = {gv.req_text(k, "input name", 200): gv.req_text(v, "input value", 2000, allow_newline=True)
+                                  for k, v in inputs.items()}
 
         return self._call_bool(
             "POST",
@@ -602,16 +614,17 @@ class GitHubAdapter(BaseIntegrationAdapter):
                            page: int = 1) -> Tuple[List[GitHubWorkflowRun], int]:
         """List workflow runs for a repository."""
         params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if status:
-            params["status"] = status
-        if branch:
-            params["branch"] = branch
+        if status is not None:
+            params["status"] = gv.req_text(status, "status", 100)
+        if branch is not None:
+            params["branch"] = gv.req_text(branch, "branch", 500)
 
         data = self._api_call(
             "GET", f"repos/{quote_path_segments(repo)}/actions/runs", params=params,
         )
-        runs = [self._parse_workflow_run(r, repo) for r in data.get("workflow_runs", [])]
-        return runs, data.get("total_count", 0)
+        data = gv.as_dict(data)
+        runs = [self._parse_workflow_run(r, repo) for r in gv.as_list(data.get("workflow_runs"))]
+        return runs, gv.count(data.get("total_count"))
 
     def get_workflow_run(self, repo: str, run_id: int) -> GitHubWorkflowRun:
         """Get a specific workflow run."""
@@ -637,19 +650,19 @@ class GitHubAdapter(BaseIntegrationAdapter):
                      page: int = 1) -> List[GitHubCommit]:
         """List commits in a repository."""
         params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if branch:
-            params["sha"] = branch
-        if path:
-            params["path"] = path
-        if author:
-            params["author"] = author
-        if since:
-            params["since"] = since
-        if until:
-            params["until"] = until
+        if branch is not None:
+            params["sha"] = gv.req_text(branch, "branch", 1000)
+        if path is not None:
+            params["path"] = gv.req_text(path, "path", 1000)
+        if author is not None:
+            params["author"] = gv.req_text(author, "author", 1000)
+        if since is not None:
+            params["since"] = gv.req_text(since, "since", 1000)
+        if until is not None:
+            params["until"] = gv.req_text(until, "until", 1000)
 
         data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/commits", params=params)
-        return [self._parse_commit(c, repo) for c in data]
+        return [self._parse_commit(c, repo) for c in gv.as_list(data)]
 
     def get_commit(self, repo: str, sha: str) -> GitHubCommit:
         """Get a specific commit."""
@@ -660,10 +673,10 @@ class GitHubAdapter(BaseIntegrationAdapter):
                       per_page: int = 30,
                       page: int = 1) -> List[Dict[str, Any]]:
         """List branches in a repository."""
-        return self._api_call(
+        return gv.as_list(self._api_call(
             "GET", f"repos/{quote_path_segments(repo)}/branches",
             params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
-        )
+        ))
 
     def get_branch(self, repo: str, branch: str) -> Dict[str, Any]:
         """Get a specific branch."""
@@ -677,7 +690,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "GET", f"repos/{quote_path_segments(repo)}/releases",
             params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
         )
-        return [self._parse_release(r, repo) for r in data]
+        return [self._parse_release(r, repo) for r in gv.as_list(data)]
 
     def create_release(self, repo: str, tag_name: str,
                        name: str = "",
@@ -687,12 +700,12 @@ class GitHubAdapter(BaseIntegrationAdapter):
                        prerelease: bool = False) -> GitHubRelease:
         """Create a new release."""
         payload = {
-            "tag_name": tag_name,
-            "name": name,
-            "body": body,
-            "target_commitish": target_commitish,
-            "draft": draft,
-            "prerelease": prerelease,
+            "tag_name": gv.req_text(tag_name, "tag_name", 500),
+            "name": gv.opt_text(name, "name", 1000) or "",
+            "body": gv.opt_text(body, "body", 100000, allow_newline=True) or "",
+            "target_commitish": gv.req_text(target_commitish, "target_commitish", 500),
+            "draft": gv.flag(draft, "draft"),
+            "prerelease": gv.flag(prerelease, "prerelease"),
         }
         data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/releases", json_body=payload)
         return self._parse_release(data, repo)
@@ -702,115 +715,91 @@ class GitHubAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def _parse_repo(self, data: Dict[str, Any]) -> GitHubRepository:
+        d = gv.as_dict(data)
         return GitHubRepository(
-            name=data.get("name", ""),
-            full_name=data.get("full_name", ""),
-            description=data.get("description", "") or "",
-            html_url=data.get("html_url", ""),
-            owner=data.get("owner", {}).get("login", ""),
-            is_private=data.get("private", False),
-            is_fork=data.get("fork", False),
-            default_branch=data.get("default_branch", "main"),
-            language=data.get("language", "") or "",
-            stargazers_count=data.get("stargazers_count", 0),
-            forks_count=data.get("forks_count", 0),
-            open_issues_count=data.get("open_issues_count", 0),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            extra=data,
-        )
+            name=gv.text(d.get("name"), 500), full_name=gv.text(d.get("full_name"), 500),
+            description=gv.text(d.get("description"), 5000, allow_newline=True),
+            html_url=gv.text(d.get("html_url"), 2000),
+            owner=gv.nested_text(d, "owner", "login"),
+            is_private=gv.parsed_flag(d.get("private")), is_fork=gv.parsed_flag(d.get("fork")),
+            default_branch=gv.text(d.get("default_branch"), 500) or "main",
+            language=gv.text(d.get("language"), 200),
+            stargazers_count=gv.count(d.get("stargazers_count")),
+            forks_count=gv.count(d.get("forks_count")),
+            open_issues_count=gv.count(d.get("open_issues_count")),
+            created_at=gv.text(d.get("created_at"), 100),
+            updated_at=gv.text(d.get("updated_at"), 100), extra=gv.extra(d))
 
     def _parse_issue(self, data: Dict[str, Any], repo: str) -> GitHubIssue:
+        d = gv.as_dict(data)
         return GitHubIssue(
-            number=data.get("number", 0),
-            title=data.get("title", ""),
-            body=data.get("body", "") or "",
-            state=data.get("state", ""),
-            html_url=data.get("html_url", ""),
-            user_login=data.get("user", {}).get("login", ""),
-            labels=[label.get("name", "") for label in data.get("labels", [])],
-            assignees=[a.get("login", "") for a in data.get("assignees", [])],
-            milestone=(data.get("milestone") or {}).get("title", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            closed_at=data.get("closed_at", "") or "",
-            comments=data.get("comments", 0),
-            repo=repo,
-            extra=data,
-        )
+            number=gv.count(d.get("number")), title=gv.text(d.get("title"), 2000),
+            body=gv.text(d.get("body"), 100000, allow_newline=True),
+            state=gv.text(d.get("state"), 100), html_url=gv.text(d.get("html_url"), 2000),
+            user_login=gv.nested_text(d, "user", "login"),
+            labels=gv.names(d, "labels", "name"), assignees=gv.names(d, "assignees", "login"),
+            milestone=gv.nested_text(d, "milestone", "title"),
+            created_at=gv.text(d.get("created_at"), 100),
+            updated_at=gv.text(d.get("updated_at"), 100),
+            closed_at=gv.text(d.get("closed_at"), 100),
+            comments=gv.count(d.get("comments")), repo=gv.text(repo, 500), extra=gv.extra(d))
 
     def _parse_pr(self, data: Dict[str, Any], repo: str) -> GitHubPullRequest:
+        d = gv.as_dict(data)
         return GitHubPullRequest(
-            number=data.get("number", 0),
-            title=data.get("title", ""),
-            body=data.get("body", "") or "",
-            state=data.get("state", ""),
-            html_url=data.get("html_url", ""),
-            user_login=data.get("user", {}).get("login", ""),
-            base_branch=data.get("base", {}).get("ref", ""),
-            head_branch=data.get("head", {}).get("ref", ""),
-            head_sha=data.get("head", {}).get("sha", ""),
-            mergeable=data.get("mergeable"),
-            merged=data.get("merged", False),
-            merged_by=(data.get("merged_by") or {}).get("login", ""),
-            labels=[label.get("name", "") for label in data.get("labels", [])],
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            closed_at=data.get("closed_at", "") or "",
-            merged_at=data.get("merged_at", "") or "",
-            additions=data.get("additions", 0),
-            deletions=data.get("deletions", 0),
-            changed_files=data.get("changed_files", 0),
-            repo=repo,
-            extra=data,
-        )
+            number=gv.count(d.get("number")), title=gv.text(d.get("title"), 2000),
+            body=gv.text(d.get("body"), 100000, allow_newline=True),
+            state=gv.text(d.get("state"), 100), html_url=gv.text(d.get("html_url"), 2000),
+            user_login=gv.nested_text(d, "user", "login"),
+            base_branch=gv.nested_text(d, "base", "ref"),
+            head_branch=gv.nested_text(d, "head", "ref"),
+            head_sha=gv.nested_text(d, "head", "sha"),
+            mergeable=gv.parsed_opt_flag(d.get("mergeable")),
+            merged=gv.parsed_flag(d.get("merged")),
+            merged_by=gv.nested_text(d, "merged_by", "login"),
+            labels=gv.names(d, "labels", "name"),
+            created_at=gv.text(d.get("created_at"), 100),
+            updated_at=gv.text(d.get("updated_at"), 100),
+            closed_at=gv.text(d.get("closed_at"), 100),
+            merged_at=gv.text(d.get("merged_at"), 100),
+            additions=gv.count(d.get("additions")), deletions=gv.count(d.get("deletions")),
+            changed_files=gv.count(d.get("changed_files")),
+            repo=gv.text(repo, 500), extra=gv.extra(d))
 
     def _parse_workflow_run(self, data: Dict[str, Any], repo: str) -> GitHubWorkflowRun:
+        d = gv.as_dict(data)
         return GitHubWorkflowRun(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            status=data.get("status", ""),
-            conclusion=data.get("conclusion", "") or "",
-            html_url=data.get("html_url", ""),
-            head_branch=data.get("head_branch", ""),
-            head_sha=data.get("head_sha", ""),
-            event=data.get("event", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            run_number=data.get("run_number", 0),
-            repo=repo,
-            extra=data,
-        )
+            id=gv.count(d.get("id")), name=gv.text(d.get("name"), 1000),
+            status=gv.text(d.get("status"), 100), conclusion=gv.text(d.get("conclusion"), 100),
+            html_url=gv.text(d.get("html_url"), 2000),
+            head_branch=gv.text(d.get("head_branch"), 500),
+            head_sha=gv.text(d.get("head_sha"), 200), event=gv.text(d.get("event"), 200),
+            created_at=gv.text(d.get("created_at"), 100),
+            updated_at=gv.text(d.get("updated_at"), 100),
+            run_number=gv.count(d.get("run_number")), repo=gv.text(repo, 500), extra=gv.extra(d))
 
     def _parse_commit(self, data: Dict[str, Any], repo: str) -> GitHubCommit:
-        commit_info = data.get("commit", {})
-        author_info = commit_info.get("author", {})
+        d = gv.as_dict(data); commit = gv.as_dict(d.get("commit")); author = gv.as_dict(commit.get("author"))
         return GitHubCommit(
-            sha=data.get("sha", ""),
-            message=commit_info.get("message", ""),
-            author_name=author_info.get("name", ""),
-            author_email=author_info.get("email", ""),
-            date=author_info.get("date", ""),
-            html_url=data.get("html_url", ""),
-            repo=repo,
-            extra=data,
-        )
+            sha=gv.text(d.get("sha"), 200),
+            message=gv.text(commit.get("message"), 10000, allow_newline=True),
+            author_name=gv.text(author.get("name"), 500),
+            author_email=gv.text(author.get("email"), 500),
+            date=gv.text(author.get("date"), 100),
+            html_url=gv.text(d.get("html_url"), 2000), repo=gv.text(repo, 500), extra=gv.extra(d))
 
     def _parse_release(self, data: Dict[str, Any], repo: str) -> GitHubRelease:
+        d = gv.as_dict(data)
         return GitHubRelease(
-            id=data.get("id", 0),
-            tag_name=data.get("tag_name", ""),
-            name=data.get("name", "") or "",
-            body=data.get("body", "") or "",
-            draft=data.get("draft", False),
-            prerelease=data.get("prerelease", False),
-            html_url=data.get("html_url", ""),
-            author=data.get("author", {}).get("login", ""),
-            created_at=data.get("created_at", ""),
-            published_at=data.get("published_at", "") or "",
-            repo=repo,
-            extra=data,
-        )
+            id=gv.count(d.get("id")), tag_name=gv.text(d.get("tag_name"), 500),
+            name=gv.text(d.get("name"), 1000),
+            body=gv.text(d.get("body"), 100000, allow_newline=True),
+            draft=gv.parsed_flag(d.get("draft")), prerelease=gv.parsed_flag(d.get("prerelease")),
+            html_url=gv.text(d.get("html_url"), 2000),
+            author=gv.nested_text(d, "author", "login"),
+            created_at=gv.text(d.get("created_at"), 100),
+            published_at=gv.text(d.get("published_at"), 100),
+            repo=gv.text(repo, 500), extra=gv.extra(d))
 
     # ------------------------------------------------------------------
     # Internal API helper with retry logic
@@ -850,38 +839,39 @@ class GitHubAdapter(BaseIntegrationAdapter):
             )
 
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8", errors="replace")
                 self._log_response(method, url, resp.status, resp_body)
 
                 # Track rate limit headers
                 remaining = resp.headers.get("X-RateLimit-Remaining")
                 limit = resp.headers.get("X-RateLimit-Limit")
                 reset = resp.headers.get("X-RateLimit-Reset")
-                if remaining is not None:
-                    self._rate_limit_remaining = int(remaining)
-                if limit is not None:
-                    self._rate_limit_limit = int(limit)
-                if reset is not None:
-                    self._rate_limit_reset = int(reset)
+                for _v, _attr in ((remaining, "_rate_limit_remaining"),
+                                  (limit, "_rate_limit_limit"), (reset, "_rate_limit_reset")):
+                    _n = gv.header_int(_v)
+                    if _n is not None:
+                        setattr(self, _attr, _n)
 
-                if resp.status == 204:
+                if resp.status == 204 or not resp_body:
                     return {}
+                if len(resp_body) > 16 * 1024 * 1024:
+                    raise self._handle_error("GitHub response too large")
                 return json.loads(resp_body)
 
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
 
             # Update rate limit info from error response
             remaining = e.headers.get("X-RateLimit-Remaining")
             reset = e.headers.get("X-RateLimit-Reset")
-            if remaining is not None:
-                self._rate_limit_remaining = int(remaining)
-            if reset is not None:
-                self._rate_limit_reset = int(reset)
+            for _v, _attr in ((remaining, "_rate_limit_remaining"), (reset, "_rate_limit_reset")):
+                _n = gv.header_int(_v)
+                if _n is not None:
+                    setattr(self, _attr, _n)
 
             if e.code == 403 and remaining == "0":
-                reset_time = int(reset) if reset else time.time() + 60
+                reset_time = gv.header_int(reset) or time.time() + 60
                 retry_after = max(reset_time - time.time(), 1)
                 self._rate_limit_hits += 1
                 raise RateLimitError(
@@ -891,7 +881,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
                 )
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 60))
+                retry_after = min(max(float(gv.header_int(e.headers.get("Retry-After")) or 60), 1), 3600)
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"GitHub secondary rate limit, retry after {retry_after}s",
@@ -908,11 +898,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
                 )
 
             raise self._handle_error(
-                f"GitHub API error {e.code}: {e.reason}",
+                f"GitHub API error {e.code}",
                 status_code=e.code,
                 response_body=resp_body,
             )
         except (RateLimitError, IntegrationError):
             raise
         except Exception as e:
-            raise self._handle_error(f"Request failed: {e}")
+            raise self._handle_error(f"Request failed: {type(e).__name__}")
