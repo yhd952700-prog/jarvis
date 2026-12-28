@@ -35,7 +35,9 @@ def _unsafe(ch: str) -> bool:
         return False
     return unicodedata.category(ch) in (
         "Cc", "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
-        "\ufe00" <= ch <= "\ufe0f") or ("\U000e0100" <= ch <= "\U000e01ef")
+        "\ufe00" <= ch <= "\ufe0f") or (
+        "\U000e0100" <= ch <= "\U000e01ef") or (
+        0xFDD0 <= ord(ch) <= 0xFDEF) or ord(ch) & 0xFFFE == 0xFFFE
 
 
 def _secret(text: str) -> bool:
@@ -59,7 +61,21 @@ def label_or_none(value: Any, high: int = MAX_LABEL) -> Optional[str]:
     text = unicodedata.normalize("NFC", value).strip()
     if not text or len(text) > high:
         return None
-    if any(_unsafe(ch) for ch in text) or _secret(text):
+    if any(_unsafe(ch) for ch in text):
+        return None
+    # Canonical identity (catalog-check-f): Zs variants (NBSP /
+    # ideographic space) and whitespace runs are one label, not
+    # shadow identities splitting capability/task/preset keys;
+    # pure combining marks / ZWJ have no visible substance, and
+    # a secret split by a space still reads secret compacted.
+    text = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in text).split())
+    if not text or all(
+            unicodedata.category(ch).startswith("M")
+            or ch in ("\u200c", "\u200d", " ") for ch in text):
+        return None
+    if _secret(text) or _secret(text.replace(" ", "")):
         return None
     return text
 
@@ -106,12 +122,17 @@ def capabilities_or_none(value: Any) -> Optional[list]:
     if type(value) is str:
         label = label_or_none(value, 128)
         return [label] if label else None
-    if type(value) not in (list, tuple):
+    if type(value) not in (list, tuple, set, frozenset):
         return None
     if len(value) > MAX_CAPABILITIES:
         return None
+    # Exact set/frozenset judged sorted (catalog-check-f): the
+    # doc always promised a set, the code refused it, and set
+    # iteration order must never leak into routing order.
+    items = sorted(value, key=repr) if type(value) in (
+        set, frozenset) else value
     out: list = []
-    for item in value:
+    for item in items:
         label = label_or_none(item, 128)
         if label is None:
             return None
@@ -150,6 +171,23 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if port is not None and not 1 <= port <= 65535:
         return None
+    # Host label shape (catalog-check-f): empty/hyphen-edge
+    # labels, %-encoded hosts and numeric garbage
+    # (999.999.999.999) rode as DNS names into routing.
+    # Numeric judgement delegates discovery_value (sole
+    # authority); localhost/IP/single-label LAN/trailing dot
+    # stay legitimate, IPv6 literals skip label judgement.
+    host = parsed.hostname
+    if "%" in host and ":" not in host:
+        return None
+    if ":" not in host:
+        from src.common.discovery_value import numeric_host_ok
+        if not numeric_host_ok(host):
+            return None
+        labels = host.rstrip(".").split(".")
+        if any(not label or label.startswith("-")
+               or label.endswith("-") for label in labels):
+            return None
     return text
 
 
@@ -188,7 +226,9 @@ def timeout_or_none(value: Any, low: float = 1.0,
     if out != out or out in (float("inf"), float("-inf")):
         return None
     lo, hi = float(low), float(high)
-    if lo != lo or hi != hi or lo > hi:
+    # Garbage bounds never widen (catalog-check-f): an inf high
+    # accepted a 1e308 timeout, a negative low a negative one.
+    if lo != lo or hi != hi or lo > hi or lo < 0 or hi > 86_400:
         return None
     if not lo <= out <= hi:
         return None
@@ -280,9 +320,10 @@ def pricing_or_none(value: Any) -> Optional[dict]:
                 return None
             amount = float(item)
             if amount != amount or amount in (
-                    float("inf"), float("-inf")) or amount < 0:
+                    float("inf"), float("-inf")) or amount < 0 \
+                    or amount > 1e12:
                 return None
-            out[label] = amount
+            out[label] = amount + 0.0  # -0.0 reads canonical 0.0
         else:
             text = label_or_none(item, 16)
             if text is None:
