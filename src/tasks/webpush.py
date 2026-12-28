@@ -506,7 +506,6 @@ def _load_store() -> Dict[str, Any]:
     from src.common.atomic_value import strict_json_loads
     from src.common.notify_value import (
         PUSH_STORE_MAX_BYTES,
-        PUSH_STORE_ROWS_MAX,
     )
 
     try:
@@ -526,8 +525,12 @@ def _load_store() -> Dict[str, Any]:
                 "enabled": loaded.get("enabled", False),
                 # 非 dict 行读空不崩计数/发送（notify-check）；
                 # dict 坏行保留，发送逐条计失败、存量不擅删。
+                # The 1MiB store cap is the real bound; slicing
+                # the first rows let a garbage dict prefix hide
+                # real subscriptions behind it (push-check c).
+                # Judged-row caps still apply on every read face.
                 "subscriptions": (
-                    [row for row in rows[:PUSH_STORE_ROWS_MAX]
+                    [row for row in rows[:100000]
                      if type(row) is dict]
                     if type(rows) is list else []),
             }
@@ -602,14 +605,12 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     # check): expired/garbage expiry never registers a
     # subscription that can no longer deliver.
     from src.common.notify_value import (
-        judged_push_expiration,
+        judged_push_expiration_fields,
         push_expiration_live,
     )
 
-    raw_expiry = subscription.get(
-        "expirationTime", subscription.get("expiration_time"))
-    expiry_ok, expires = judged_push_expiration(raw_expiry)
-    if not expiry_ok or not push_expiration_live(raw_expiry):
+    expiry_ok, expires = judged_push_expiration_fields(subscription)
+    if not expiry_ok or not push_expiration_live(expires):
         raise ValueError("订阅已过期或过期时间不合法，请重新订阅。")
     with _store_write_txn():
         store = _load_store()
@@ -828,10 +829,14 @@ def send_push(
         endpoint = endpoint or ""
         keys = push_subscription_keys_or_none(
             row.get("keys")) if type(row) is dict else None
-        from src.common.notify_value import push_expiration_live
+        from src.common.notify_value import (
+            judged_push_expiration_fields,
+            push_expiration_live,
+        )
 
-        live = type(row) is dict and push_expiration_live(
-            row.get("expiration_time", row.get("expirationTime")))
+        expiry_ok, expires = judged_push_expiration_fields(row) \
+            if type(row) is dict else (False, None)
+        live = expiry_ok and push_expiration_live(expires)
         if not endpoint or endpoint in seen_endpoints or keys is None \
                 or not live:
             if endpoint and endpoint in seen_endpoints:

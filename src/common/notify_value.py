@@ -806,12 +806,11 @@ def judged_push_row(row: Any) -> Optional[dict]:
         return None
     # Expired or garbage-expiry stock rows never count or list
     # (subscription-check); the stored row itself is not deleted.
-    raw_expiry = row.get("expiration_time", row.get("expirationTime"))
-    if not push_expiration_live(raw_expiry):
+    expiry_ok, expires = judged_push_expiration_fields(row)
+    if not expiry_ok or not push_expiration_live(expires):
         return None
     clean = {"account": account, "endpoint": endpoint,
              "keys": clean_keys}
-    _ok, expires = judged_push_expiration(raw_expiry)
     if expires is not None:
         clean["expiration_time"] = expires
     created = row.get("created_at")
@@ -951,3 +950,128 @@ def push_post_url_or_none(value: Any) -> Optional[str]:
     if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
         return None
     return text
+
+
+# --- push-check c 2026-12-27: shadow/consistency residual ---
+# The judged wire payload was discarded by the ledger adapter
+# (raw external/secret url, pure-punctuation tag and shadow
+# account rode to the sender and into the ledger; a payload
+# without url/tag burned its once-ever slot on a KeyError),
+# sender reasons rode unbounded/container-repr/evil-hook into
+# IPC and the ledger, a shadow-spelled ledger key never
+# deduped the canonical item, stock ledger entries rode
+# outward verbatim, and the two expiry spellings were read in
+# opposite orders by registration and the row read.
+
+def judged_push_expiration_fields(row: Any) -> tuple:
+    """(ok, expires) reconciling both expiry spellings.
+
+    Registration read ``expirationTime`` first while the row
+    read ``expiration_time`` first: a conflicting pair
+    registered a subscription the read face treated as
+    expired (or the reverse). Both present must agree.
+    """
+    if type(row) is not dict:
+        return False, None
+    present = [name for name in ("expiration_time", "expirationTime")
+               if name in row]
+    if not present:
+        return True, None
+    judged = [judged_push_expiration(row[name]) for name in present]
+    if any(not ok for ok, _exp in judged):
+        return False, None
+    values = {expires for _ok, expires in judged}
+    if len(values) != 1:
+        return False, None
+    return True, judged[0][1]
+
+
+def push_ledger_key_or_none(value: Any) -> Optional[str]:
+    """Canonical ``kind:item`` ledger key, else None.
+
+    A shadow-spelled stock key (fullwidth kind/item) never
+    matched the canonical dedupe check, so the same item
+    pushed again beside its own ledger row.
+    """
+    if type(value) is not str or len(value) > 600 or ":" not in value:
+        return None
+    kind, item = value.split(":", 1)
+    clean_kind = push_identity_or_none(kind)
+    clean_item = push_identity_or_none(item)
+    if clean_kind is None or clean_item is None:
+        return None
+    return f"{clean_kind}:{clean_item}"
+
+
+def push_ledger_contains(entries: Any, key: str) -> bool:
+    """Canonical dedupe lookup over stock ledger entries."""
+    if type(entries) is not dict:
+        return False
+    if key in entries:
+        return True
+    # Cheap garbage keys must not hide the real row behind a
+    # scan cap: prefilter on the normalized spelling, judge
+    # only candidates. The ledger file itself is size-capped.
+    for stored in list(entries)[:1000000]:
+        if type(stored) is not str or len(stored) > 600:
+            continue
+        folded = " ".join(
+            "".join(" " if unicodedata.category(char) == "Zs" else char
+                    for char in unicodedata.normalize("NFKC", stored)
+                    ).split())
+        if folded == key and push_ledger_key_or_none(stored) == key:
+            return True
+    return False
+
+
+_LEDGER_ENTRY_FIELDS = (
+    "kind", "item_id", "approval_id", "event_id", "title", "url",
+    "account", "at", "status", "sent", "failed", "reason")
+
+
+def judged_push_ledger(ledger: Any) -> dict:
+    """Whitelisted outward ledger copy, canonical keys.
+
+    Stock entries rode the diagnostic view verbatim: secret
+    titles, external urls, unbounded reasons, shadow accounts
+    and extra secret fields. First canonical row wins; the
+    stored ledger itself is not rewritten here.
+    """
+    import time
+
+    if type(ledger) is not dict or type(ledger.get("entries")) is not dict:
+        return {"entries": {}}
+    out: dict = {}
+    for stored_key, row in list(ledger["entries"].items())[:1000000]:
+        key = push_ledger_key_or_none(stored_key)
+        if key is None or key in out or type(row) is not dict:
+            continue
+        if len(out) >= 10000:
+            break
+        row = _exact_key_view(row, _LEDGER_ENTRY_FIELDS)
+        if row is None:
+            continue
+        clean: dict = {}
+        for field in _LEDGER_ENTRY_FIELDS:
+            if field not in row:
+                continue
+            value = row[field]
+            if field in ("kind", "item_id", "approval_id", "event_id",
+                         "status"):
+                clean[field] = push_identity_or_none(value) or ""
+            elif field == "title":
+                clean[field] = _title_or_none(value, PUSH_TITLE_MAX) or ""
+            elif field == "url":
+                clean[field] = _payload_url_or_none(value) or ""
+            elif field == "account":
+                clean[field] = push_account_or_none(value) or ""
+            elif field == "at":
+                if type(value) is int and 0 <= value \
+                        <= int(time.time()) + 300:
+                    clean[field] = value
+            elif field in ("sent", "failed"):
+                clean[field] = push_sent_count(value)
+            elif field == "reason":
+                clean[field] = push_reason_or_empty(value)
+        out[key] = clean
+    return {"entries": out}

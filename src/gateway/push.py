@@ -34,19 +34,26 @@ sw_router = APIRouter(tags=["push"])
 #: 不改 dist）：只做 push → showNotification 与点击打开应用两件事。
 PUSH_SW_JS = """/* Jarvis push worker (V2c) — scope /push/ */
 function cleanText(value, fallback, max) {
-  return (typeof value === 'string' && value) ? value.slice(0, max) : fallback;
+  if (typeof value !== 'string' || !value) { return fallback; }
+  return value.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]/g, '')
+    .slice(0, max) || fallback;
 }
 function cleanUrl(value) {
   var url = (typeof value === 'string') ? value : '/';
-  /* 同源路径 only：外部/javascript: 点击目标绝不打开（push-check）。 */
+  /* 同源路径 only：外部/javascript: 点击目标绝不打开（push-check）。
+     空白/控制符绝不许：浏览器 URL 解析会剥掉 tab/换行，
+     /<换行>/evil.example 会拼成 //evil.example（push-check c）。 */
   if (url.charAt(0) === '/' && url.charAt(1) !== '/' &&
-      url.indexOf('\\') === -1) { return url.slice(0, 512); }
+      !/[\\s\\\\\\u0000-\\u001f\\u007f]/.test(url)) {
+    return url.slice(0, 512);
+  }
   return '/';
 }
 self.addEventListener('push', function (event) {
   var data = {};
   try { if (event.data) data = event.data.json() || {}; } catch (e) {}
-  if (typeof data !== 'object') { data = {}; }
+  if (typeof data !== 'object' || data === null ||
+      Array.isArray(data)) { data = {}; }
   event.waitUntil(self.registration.showNotification(
     cleanText(data.title, '贾维斯', 200), {
     body: cleanText(data.body, '', 1000),

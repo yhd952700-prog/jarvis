@@ -40,30 +40,46 @@ def _client(client: Any) -> Any:
 
 
 def _fact(value: Any) -> dict[str, Any]:
-    """形状转换：Python 值 -> typed fact（类型 + 载荷），不做判定。"""
+    """形状转换：Python 值 -> typed fact（类型 + 载荷），不做判定。
+
+    Exact types only and bounded payloads (push-check c): an
+    evil subclass hook manufactured facts, a giant int spent
+    seconds building a 200k-digit IPC payload, and unbounded
+    strings rode IPC verbatim. Oversized numeric spellings
+    keep the old ValueError shape via an unparseable carrier.
+    """
     if value is _MISSING:
         return {"kind": "missing", "value": None, "truthy": False}
     if value is None:
         return {"kind": "null", "value": None, "truthy": False}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "value": value, "truthy": value}
-    if isinstance(value, int):
+    if type(value) is int:
+        if abs(value) > 10 ** 18:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "int", "value": _decimal_of_int(value),
                 "truthy": value != 0}
-    if isinstance(value, float):
+    if type(value) is float:
         if math.isfinite(value):
             payload: Any = value
         else:
             payload = "nan" if math.isnan(value) else (
                 "inf" if value > 0 else "-inf")
         return {"kind": "float", "value": payload, "truthy": value != 0.0}
-    if isinstance(value, str):
+    if type(value) is str:
+        if len(value) > 8192:
+            return {"kind": "string", "value": "x", "truthy": True}
         return {"kind": "string", "value": value, "truthy": bool(value)}
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) is bytes:
         # int(b"3") == 3：字节原文以 latin-1 无损进 IPC。
-        return {"kind": "bytes", "value": bytes(value).decode("latin-1"),
+        if len(value) > 8192:
+            return {"kind": "bytes", "value": "x", "truthy": True}
+        return {"kind": "bytes", "value": value.decode("latin-1"),
                 "truthy": bool(value)}
-    return {"kind": "other", "value": None, "truthy": bool(value)}
+    if type(value) in (list, dict, tuple, set, frozenset):
+        return {"kind": "other", "value": None,
+                "truthy": len(value) > 0}
+    return {"kind": "other", "value": None, "truthy": True}
 
 
 def _decimal_of_int(value: int) -> str:
@@ -108,23 +124,39 @@ def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
     loaded: Any = None
     parse_ok = True
     try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        # Strict, bounded, no symlink follow (push-check c):
+        # duplicate keys, NaN, a planted link and a multi-MB
+        # ledger all read as corrupt-empty, never verbatim.
+        import os
+
+        from src.common.atomic_value import strict_json_loads
+
+        fd = os.open(str(path), os.O_RDONLY
+                     | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            raw = os.read(fd, 4 * 1024 * 1024 + 1)
+        finally:
+            os.close(fd)
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("oversized ledger")
+        parse_ok, loaded = strict_json_loads(raw.decode("utf-8"))
     except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理
         parse_ok = False
+        loaded = None
     # entries 非 dict（存量坏形状）按缺失报事实：TS 判定
     # keep_add_entries 后在此换成空 dict，绝不让 list/str
     # entries 进认领/记账面崩（push-check；判定仍在 TS）。
     verdict = _client(client).call("ledger_shape", GLOBAL_SPACE, {
         "parse_ok": parse_ok,
-        "is_dict": isinstance(loaded, dict),
-        "has_entries": isinstance(loaded, dict)
-        and isinstance(loaded.get("entries"), dict),
+        "is_dict": type(loaded) is dict,
+        "has_entries": type(loaded) is dict
+        and type(loaded.get("entries")) is dict,
     })
     shape = verdict.get("shape")
     if shape == "keep":
         return loaded
-    if shape == "keep_add_entries":
-        if not isinstance(loaded.get("entries"), dict):
+    if shape == "keep_add_entries" and type(loaded) is dict:
+        if type(loaded.get("entries")) is not dict:
             loaded["entries"] = {}
         return loaded
     return {"entries": {}}
@@ -146,8 +178,11 @@ def _claim_entry(*, lock, ledger_path, key, load_ledger, save_ledger,
         with lock:
             with exclusive_file_lock(
                     f"{ledger_path}.lock", description="推送台账"):
+                from src.common.notify_value import (
+                    push_ledger_contains)
+
                 ledger = load_ledger()
-                if key in ledger["entries"]:
+                if push_ledger_contains(ledger["entries"], key):
                     return False
                 ledger["entries"][key] = entry
                 save_ledger(ledger)
@@ -155,6 +190,13 @@ def _claim_entry(*, lock, ledger_path, key, load_ledger, save_ledger,
     except Exception:  # noqa: BLE001 - 认领失败 fail-closed 不发送
         logger.warning("推送台账认领失败（%s）", key)
         return None
+
+
+def _ledger_contains(ledger: Any, key: str) -> bool:
+    from src.common.notify_value import push_ledger_contains
+
+    entries = ledger.get("entries") if type(ledger) is dict else None
+    return push_ledger_contains(entries, key)
 
 
 def notify_once(
@@ -203,14 +245,22 @@ def notify_once(
     clean_item = push_identity_or_none(item_id)
     if clean_kind is None or clean_item is None:
         return {"status": "skipped_no_id", "sent": 0, "failed": 0}
-    if push_payload_or_none(payload) is None:
+    # The judged wire is what sends and what the ledger stores
+    # (push-check c): discarding it sent the raw external/
+    # secret url and pure-punctuation tag, stored them, and a
+    # payload without url/tag burned its slot on a KeyError.
+    wire = push_payload_or_none(payload)
+    if wire is None:
         return {"status": "failed", "sent": 0, "failed": 0,
                 "reason": "invalid_payload"}
-    if isinstance(account, str) and not account.strip():
+    if type(account) is str and not account.strip():
         account = None  # 空白账号 = 无归属，走既有 no_account 口径
-    if account is not None and push_account_or_none(account) is None:
+    clean_account = push_account_or_none(account) \
+        if account is not None else None
+    if account is not None and clean_account is None:
         return {"status": "failed", "sent": 0, "failed": 0,
                 "reason": "invalid_account"}
+    account = clean_account
     kind, item_id = clean_kind, clean_item
     key = f"{kind}:{item_id}"
     try:
@@ -229,7 +279,7 @@ def notify_once(
                     "has_item_id": bool(item_id),
                     "in_attempted": key in attempted,
                     "ledger_checked": True,
-                    "in_ledger": key in ledger["entries"],
+                    "in_ledger": _ledger_contains(ledger, key),
                     "account_blank": not str(account or "").strip(),
                 })
             if verdict.get("mark_attempted"):
@@ -246,7 +296,7 @@ def notify_once(
                 load_ledger=load_ledger, save_ledger=save_ledger,
                 entry={
                     "kind": kind, id_field: item_id,
-                    "title": payload.get("title", ""),
+                    "title": wire["title"],
                     "account": account or "", "at": int(time.time()),
                     "status": "attempting", "sent": 0, "failed": 0,
                 })
@@ -278,18 +328,24 @@ def notify_once(
 
                 send = webpush.send_push
             raw = send(
-                {"title": payload["title"], "body": payload["body"],
-                 "url": payload["url"], "tag": payload["tag"]},
-                account=str(account).strip(),
+                {"title": wire["title"], "body": wire["body"],
+                 "url": wire.get("url", ""), "tag": wire.get("tag", "")},
+                account=account,
             ) or {}
-        if isinstance(raw, dict):
+        if type(raw) is dict:
+            # Reason judged before IPC/ledger (push-check c):
+            # unbounded, container-repr and evil-hook reasons
+            # rode verbatim; a shadow known reason reads true.
+            from src.common.notify_value import push_reason_or_empty
+
+            local_reason = push_reason_or_empty(raw.get("reason"))
             raw_facts = {
                 "raw_kind": "dict",
                 "sent": _fact(raw.get("sent", _MISSING)),
                 "failed": _fact(raw.get("failed", _MISSING)),
-                "reason": _fact(raw.get("reason", _MISSING)),
+                "reason": _fact(local_reason) if local_reason
+                else _fact(_MISSING),
             }
-            local_reason = str(raw.get("reason") or "")
         else:
             raw_facts = {
                 "raw_kind": "other",
@@ -301,7 +357,10 @@ def notify_once(
         verdict = core.call("classify", GLOBAL_SPACE, raw_facts)
         if verdict.get("error"):
             raise _ClassifyRefusal(str(verdict["error"]))
-        reason = verdict.get("reason")
+        from src.common.notify_value import push_reason_or_empty
+
+        reason = push_reason_or_empty(verdict.get("reason")) \
+            if verdict.get("reason") is not None else None
         result = {
             "status": verdict.get("status"),
             "sent": _int_from_decimal(str(verdict.get("sent") or "0")),
@@ -331,10 +390,10 @@ def notify_once(
     entry: dict[str, Any] = {
         "kind": kind,
         id_field: item_id,
-        "title": payload.get("title", ""),
+        "title": wire["title"],
     }
     if include_url:
-        entry["url"] = payload.get("url", "")
+        entry["url"] = wire.get("url", "")
     entry["account"] = account or ""
     entry["at"] = int(time.time())
     entry.update(result)

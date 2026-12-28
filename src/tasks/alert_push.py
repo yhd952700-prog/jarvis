@@ -139,8 +139,10 @@ def _save_ledger(ledger: Dict[str, Any]) -> None:
 
 def alert_ledger() -> Dict[str, Any]:
     """读事件推送台账（测试/诊断面）。"""
+    from src.common.notify_value import judged_push_ledger
+
     with _LOCK:
-        return _load_ledger()
+        return judged_push_ledger(_load_ledger())
 
 
 # --------------------------------------------------------------------------- #
