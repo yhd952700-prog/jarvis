@@ -38,3 +38,46 @@ budget-c+ledger-c+billing-b+dual economy+test_economy
 ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 b（2026-12-27）影子/隐形/一致性
+
+范围：经济残留影子/隐形/一致性形状；economy-a 篡改/
+verdict、usage/billing/ledger/budget 已判定面未重做，
+探针只临时目录先实证全中。判定仍归唯一权威
+`src/common/economy_value.py`（影子字段委托 audit、
+预留身份委托 budget、模型身份委托 usage，不另立副本）。
+
+真缺陷与修复：
+1. 预留表影子身份分裂（全角/NBSP 第二预留）、同形/
+   填充/纯标点/保留/拆分 secret id、evil dict/str 钩子
+   照骑。现规范一身份、重复拒绝、exact 容器。
+2. -0.0 骑行 money/ratio/cache；finite 巨 int 崩、evil
+   数值钩子。现 -0.0 归一、exact 有界。
+3. 影子 verdict 字段/词被藏（全角 unknown/action/
+   pricing_status 读缺席）、evil action/dict 钩子。现
+   影子字段/词读真值、exact+影子冲突拒绝。
+4. 篡改状态 consumed/reserved 超 total 照报；init
+   verdict 编造 total 静默改预算；budget report 编造
+   remaining/reserved/total/blocked（含影子 blocked
+   藏翻转）。现状态不变式 + report 与判定状态全对账。
+5. ledger/usage 报告编造：重复 identity 覆盖、counts/
+   complete/status/totals 与行不一致、unknown 重复、
+   影子模型第二身份。现逐行对账、规范模型一身份。
+6. execute consume 失败仍 ok=True（账本扣、预算没扣）、
+   record 篡改聚合中途崩、evil tokens 钩子、secret
+   类名骑 IPC、has_price 全角模型读 False 而 estimate
+   照价。现 consume 失败抛错、聚合先判定、exact
+   tokens、类型名白名单、has_price 规范身份。
+
+验证：守卫 `tests/test_economy_check_b_20261227.py`
+先红 6 后绿 6；窄回归 economy/dual/usage 73 passed、
+billing/budget/ledger/metering/savings 116 passed /
+1 红为 stash 基线同红（savings-a 守卫与 savings-b
+语义不一致，非本批引入；`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在
+稀疏树未跑如实；tests 零删除。存量坏行读面拒绝/
+清洗不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）。部署注意：record_usage tokens
+须 exact int/float，全角模型/预留 id 规范化为一身份，
+保留/纯标点预留 id 拒绝。未验：CI 终态、全量
+conftest、常驻旧树、Windows 真机、真账号。

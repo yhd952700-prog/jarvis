@@ -16,6 +16,7 @@ price table to usage_value -- no second copies.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Optional
 
 from src.common.ledger_value import (
@@ -42,10 +43,38 @@ FACT_TYPE_NAMES = frozenset({
 
 
 def economy_money_or_none(value: Any) -> Optional[float]:
-    """Finite non-negative money/count, else None."""
+    """Finite non-negative money/count, else None.
+
+    -0.0 is the same money as 0.0, never a second spelling
+    riding reports (economy-check-b)."""
     if isinstance(value, str):
         return None
-    return ledger_money_or_none(value)
+    amount = ledger_money_or_none(value)
+    return None if amount is None else amount + 0.0
+
+
+def _shadow_fields(value: Any, known) -> Optional[dict]:
+    """Verdict fields by exact or shadow spelling.
+
+    A fullwidth ``unknown``/``action`` is that field, never
+    an absent one hiding beside the exact spelling; an
+    exact+shadow pair is a conflict and refuses whole
+    (economy-check-b, delegating audit shadow judgement)."""
+    from src.common.audit_value import _shadow_fields as judge
+    return judge(value, known)
+
+
+def _shadow_word(value: Any, words) -> Optional[str]:
+    """Vocabulary word by canonical spelling, else None."""
+    if type(value) is not str or len(value) > 512:
+        return None
+    word = unicodedata.normalize("NFKC", value).strip()
+    return word if word in words else None
+
+
+def _close(left: float, right: float) -> bool:
+    return math.isclose(left, right, rel_tol=1e-9,
+                        abs_tol=1e-9)
 
 
 def cache_ratio_or_none(value: Any) -> Optional[float]:
@@ -62,18 +91,26 @@ def blocked_flag(value: Any) -> bool:
 
 def reservation_table_or_none(value: Any) -> Optional[dict]:
     """Tampered reservation table: {id: positive amount}."""
-    if not isinstance(value, dict) \
+    if type(value) is not dict \
             or len(value) > MAX_RESERVATIONS:
         return None
+    from src.common.budget_value import reservation_id_or_none
     table = {}
     for rid, amount in value.items():
-        if not isinstance(rid, str) or not rid \
-                or len(rid) > 512:
+        # One canonical reservation identity: fullwidth/NBSP
+        # spellings were a second reservation beside the
+        # first, homoglyph/filler/pure-punctuation/reserved
+        # and split-secret ids rode the table, and evil
+        # dict/str hooks forged entries (economy-check-b).
+        # Identity judgement delegates to budget_value, the
+        # same authority consume/release look ids up by.
+        name = reservation_id_or_none(rid)
+        if name is None or name in table:
             return None
         judged = economy_money_or_none(amount)
         if judged is None or judged <= 0:
             return None
-        table[rid] = judged
+        table[name] = judged
     return table
 
 
@@ -86,6 +123,17 @@ def budget_state_or_none(total: Any, consumed: Any,
     if judged_total is None or judged_consumed is None \
             or table is None:
         return None
+    # Reserve/consume invariants: consumed never passes
+    # total and reservations never promise past the free
+    # remainder; a tampered state past either is malformed,
+    # never a negative-remaining report (economy-check-b).
+    if judged_consumed > judged_total and not _close(
+            judged_consumed, judged_total):
+        return None
+    reserved_sum = math.fsum(table.values())
+    free = judged_total - judged_consumed
+    if reserved_sum > free and not _close(reserved_sum, free):
+        return None
     return judged_total, judged_consumed, table
 
 
@@ -96,18 +144,22 @@ def price_verdict_or_none(verdict: Any) -> Optional[dict]:
     status; a known cost is finite non-negative money;
     cache counts are finite non-negative (None stays None
     for the deferred conversion-error order)."""
-    if not isinstance(verdict, dict):
+    fields = _shadow_fields(verdict, {
+        "unknown", "pricing_status", "cache_read",
+        "cache_write"})
+    if fields is None:
         return None
-    unknown = ledger_flag_or_none(verdict.get("unknown"))
-    status = ledger_pricing_status_or_none(
-        verdict.get("pricing_status"))
+    unknown = ledger_flag_or_none(fields.get("unknown"))
+    status = ledger_pricing_status_or_none(_shadow_word(
+        fields.get("pricing_status"),
+        ("priced", "unknown")) or "")
     if unknown is None or status is None:
         return None
     if unknown != (status == "unknown"):
         return None
     cache = {}
     for field in ("cache_read", "cache_write"):
-        raw = verdict.get(field)
+        raw = fields.get(field)
         if raw is None:
             cache[field] = None
             continue
@@ -120,26 +172,108 @@ def price_verdict_or_none(verdict: Any) -> Optional[dict]:
 
 
 def plan_action_or_none(verdict: Any) -> Optional[str]:
-    if not isinstance(verdict, dict):
+    fields = _shadow_fields(verdict, {"action"})
+    if fields is None:
         return None
-    action = verdict.get("action")
-    return action if action in PLAN_ACTIONS else None
+    return _shadow_word(fields.get("action"), PLAN_ACTIONS)
 
 
 def outcome_action_or_none(verdict: Any) -> Optional[str]:
-    if not isinstance(verdict, dict):
+    fields = _shadow_fields(verdict, {"action"})
+    if fields is None:
         return None
-    action = verdict.get("action")
-    return action if action in OUTCOME_ACTIONS else None
+    return _shadow_word(fields.get("action"), OUTCOME_ACTIONS)
 
 
 def fact_type_name(value: Any) -> str:
-    return value if value in FACT_TYPE_NAMES else "object"
+    word = _shadow_word(value, FACT_TYPE_NAMES)
+    return word if word is not None else "object"
+
+
+def verdict_field(verdict: Any, field: str) -> Any:
+    """One verdict field by exact/shadow spelling.
+
+    Returns the _MISSING sentinel on a conflict or a
+    non-dict verdict so callers fail closed instead of
+    reading a hidden shadow value as absent."""
+    fields = _shadow_fields(verdict, {field})
+    if fields is None:
+        return _CONFLICT
+    return fields.get(field, _MISSING)
+
+
+class _Missing:
+    pass
+
+
+_MISSING = _Missing()
+_CONFLICT = _Missing()
+
+
+def budget_report_or_none(verdict: Any, total: float,
+                          consumed: float, reserved: dict,
+                          blocked: bool) -> Optional[dict]:
+    """Budget report verdict reconciled with judged state.
+
+    A fabricated verdict (remaining/reserved/total beside
+    the real state, blocked flipped, shadow blocked
+    hiding the flip) rode usage_report whole
+    (economy-check-b); every number must reconcile."""
+    from src.common.budget_value import decoded_number_or_none
+    fields = _shadow_fields(verdict, {
+        "total", "reserved", "consumed", "remaining",
+        "reserved_count", "blocked"})
+    if fields is None:
+        return None
+    count = fields.get("reserved_count")
+    if type(count) is not int or count != len(reserved):
+        return None
+    judged = {}
+    for field in ("total", "reserved", "consumed",
+                  "remaining"):
+        value = decoded_number_or_none(fields.get(field))
+        if value is None or economy_money_or_none(value) is None:
+            return None
+        judged[field] = value + 0.0
+    reserved_sum = math.fsum(reserved.values())
+    if not (_close(judged["total"], total)
+            and _close(judged["consumed"], consumed)
+            and _close(judged["reserved"], reserved_sum)
+            and _close(judged["remaining"],
+                       total - consumed)):
+        return None
+    raw_blocked = fields.get("blocked")
+    if type(raw_blocked) not in (int, float) \
+            or raw_blocked not in (0, 1) \
+            or bool(raw_blocked) is not blocked:
+        return None
+    judged["reserved_count"] = count
+    judged["blocked"] = float(raw_blocked)
+    return judged
+
+
+def report_totals_consistent(model_count: Any,
+                             known_count: Any,
+                             complete: Any,
+                             unknown_count: int,
+                             expected_models: int) -> bool:
+    """Count/complete reconciliation for report verdicts:
+    fabricated counts and a complete flag beside unknown
+    models rode ledger/usage reports (economy-check-b)."""
+    return (type(model_count) is int
+            and type(known_count) is int
+            and type(complete) is bool
+            and model_count == expected_models
+            and known_count == expected_models - unknown_count
+            and complete is (unknown_count == 0))
 
 
 def finite_number_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    # Exact types only: evil int/float hooks forged the
+    # number and a giant int crashed float() raw.
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 63:
         return None
     amount = float(value)
-    return amount if math.isfinite(amount) else None
+    return amount + 0.0 if math.isfinite(amount) else None
