@@ -451,6 +451,7 @@ def _judged_detail(value: Any) -> Optional[dict]:
             if len(node) > 10000:
                 raise ValueError
             out = {}
+            seen_folded = set()
             for key, item in node.items():
                 if type(key) is not str or len(key) > 256:
                     raise ValueError
@@ -459,12 +460,29 @@ def _judged_detail(value: Any) -> Optional[dict]:
                     unicodedata.normalize("NFKC", key).strip())
                 canon = unicodedata.normalize(
                     "NFKC", key).strip()
+                # Separator/suffix sensitive variants are the
+                # same sensitive key (ledger check H):
+                # api.key / pass-word / token_value / secret2
+                # rode beside the judged spellings.  Legit
+                # neighbours (token_count, secretary) keep.
+                squashed = re.sub(r"[._\- ]", "", folded)
+                sensitive = squashed in {
+                    re.sub(r"[._\- ]", "", name)
+                    for name in _DETAIL_SENSITIVE_KEYS} or re.fullmatch(
+                    r"(?:apikey|password|passwd|secret|token|"
+                    r"accesstoken|refreshtoken|credential|"
+                    r"credentials|privatekey|"
+                    r"authorization)(?:value|v\d+|\d+)?",
+                    squashed) is not None
+                # Shadow duplicate keys (case/homoglyph/
+                # fullwidth) are one field, never two.
                 if not canon or _unsafe_text(canon) \
                         or _secret_shaped(canon) \
-                        or folded.replace("-", "_") \
-                        in _DETAIL_SENSITIVE_KEYS \
-                        or canon in out:
+                        or sensitive \
+                        or canon in out \
+                        or folded in seen_folded:
                     raise ValueError
+                seen_folded.add(folded)
                 budget[1] -= len(canon)
                 if budget[1] < 0:
                     raise ValueError
@@ -728,9 +746,15 @@ def drill_int_fact(value: Any) -> dict:
         except (OverflowError, ValueError) as exc:
             error = type(exc).__name__
     elif kind in (str, bytes) and len(value) <= 64:
-        try:
-            converted = int(value)
-        except ValueError:
+        # Canonical decimal spelling only (ledger check H):
+        # fullwidth/underscore/space/leading-zero forms are
+        # shadow spellings Python int() silently accepted
+        # while the TS core reads them garbage.
+        text = value.decode("ascii", "replace") \
+            if kind is bytes else value
+        if _DRILL_DECIMAL.match(text):
+            converted = int(text)
+        else:
             error = "ValueError"
     elif kind in (str, bytes):
         error = "OverflowError"
@@ -756,9 +780,11 @@ def drill_field_or_none(field: str, value: Any) -> Any:
             and value not in (float("inf"), float("-inf")):
         return value + 0.0
     if kind is str and len(value) <= 64 \
-            and not _unsafe_text(value) \
-            and not _secret_shaped(value):
-        return value
+            and _ROUND6_TEXT.match(value):
+        # Canonical numeric text only (ledger check H):
+        # garbage/shadow spellings (banana, 1_000, fullwidth,
+        # +5, padded) rode the token/cost output face.
+        return "0" if value in ("-0", "-0.0") else value
     return None
 
 
