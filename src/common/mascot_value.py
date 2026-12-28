@@ -62,10 +62,33 @@ def _is_invisible(ch: str) -> bool:
     # Variation selectors (FE00-FE0F, E0100-E01EF) and tag
     # characters split one visual identity into shadow ids
     # (mascot-check-b); FE0E/FE0F alone were judged before.
+    # Noncharacters are not for interchange and rode ids/text
+    # verbatim (avatar-check-d, profile-check-d parity).
     code = ord(ch)
     return (ch in _INVISIBLE or 0xFE00 <= code <= 0xFE0F
             or 0xE0100 <= code <= 0xE01EF
-            or 0xE0000 <= code <= 0xE007F)
+            or 0xE0000 <= code <= 0xE007F
+            or 0xFDD0 <= code <= 0xFDEF
+            or code & 0xFFFE == 0xFFFE)
+
+
+def _canonical(text: str) -> str:
+    """NFC + ASCII-space fold: NFD/NFC and NBSP/ideographic
+    spellings of one visual id were shadow identities that
+    deduped/compared as different collaborators/keys (d)."""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    return unicodedata.normalize("NFC", folded)
+
+
+def _has_visible(text: str) -> bool:
+    """Only combining marks / joiners is an invisible identity."""
+    return any(
+        unicodedata.category(ch) not in ("Mn", "Me")
+        and ch not in ("\u200c", "\u200d")
+        and not _is_invisible(ch)
+        for ch in text)
 
 
 def _has_control(text: str) -> bool:
@@ -98,9 +121,9 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
         return None
     if len(value) > judged_cap + 1024:
         return None
-    text = value.strip()
+    text = _canonical(value.strip())
     if (not text or len(text) > judged_cap or _has_control(text)
-            or _secret_shaped(text)):
+            or not _has_visible(text) or _secret_shaped(text)):
         return None
     return text
 
@@ -138,12 +161,14 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     if _secret_shaped(window) or _has_control(
             window.replace("\n", "").replace("\t", "")):
         return ""
-    text = "".join(
+    text = _canonical("".join(
         ch for ch in window
         if ch in ("\n", "\t")
         or (not _is_invisible(ch)
             and unicodedata.category(ch)
-            not in ("Cc", "Cf", "Cs", "Zl", "Zp")))
+            not in ("Cc", "Cf", "Cs", "Zl", "Zp"))))
+    if text.strip() and not _has_visible(text):
+        return ""
     return text[:judged_cap]
 
 
@@ -262,7 +287,10 @@ def detail_or_empty(value: Any) -> dict:
     result: dict[str, Any] = {}
     budget = [10000, 1000000]
     seen_keys: set[str] = set()
-    for key, item in list(value.items())[:1000]:
+    from itertools import islice
+    # islice: list(...) materialized a 500k-key stored detail
+    # whole before the 1000 cap ever applied (d).
+    for key, item in islice(value.items(), 1000):
         judged_key = mascot_id_or_none(key, cap=100)
         if (judged_key is None or judged_key in seen_keys
                 or _secret_key(judged_key, item)):
@@ -319,6 +347,17 @@ def persist_path_or_none(value: Any) -> str | None:
     if (not text or len(text) > 4096 or _has_control(text)
             or _secret_shaped(text)):
         return None
+    # Windows alias/reserved segments (CON.json, ADS colon,
+    # trailing dot) name one file under several spellings;
+    # delegate the alias half to path_value (d).  Drive/root
+    # and "." / ".." navigation segments stay legal paths.
+    from src.common.path_value import alias_component_or_none
+    for segment in text.replace("\\", "/").split("/"):
+        if segment in ("", ".", "..") or (
+                len(segment) == 2 and segment[1] == ":"):
+            continue
+        if alias_component_or_none(segment) is None:
+            return None
     return text
 
 
@@ -380,7 +419,8 @@ def presentation_verdict_or_none(
     really emits; tampered badge/class/detail_keys read None so
     the caller fails closed instead of riding containers or
     crashing on unknown detail keys."""
-    if (type(value) is not dict or type(state) is not str
+    if (type(value) is not dict
+            or mascot_id_or_none(state, cap=64) is None
             or type(collaborating) is not bool
             or not set(value) <= _VERDICT_KEYS
             or type(value.get("state", state)) is not str
@@ -400,7 +440,8 @@ def presentation_verdict_or_none(
             or len(static) > 64
             or not animation.startswith("mascot-anim-")
             or reduced != "mascot-static"
-            or _has_control(static) or _secret_shaped(static)):
+            or _has_control(static) or not _has_visible(static)
+            or _secret_shaped(static)):
         return None
     detail_keys = value.get("detail_keys")
     # Detail fields surface only in their own state (TS core

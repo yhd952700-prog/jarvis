@@ -335,7 +335,9 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     if not match:
         return ""
     segment = match.group(1)
+    from .path_value import alias_component_or_none
     if len(segment) > 128 or segment in (".", "..") \
+            or alias_component_or_none(segment) is None \
             or secret_shaped_text(segment) \
             or not _has_visible(segment) \
             or any(_unsafe_char(segment, i)
