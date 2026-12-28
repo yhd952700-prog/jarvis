@@ -1047,8 +1047,15 @@ class JarvisAssistant:
         """
         self._pending_clarification = _text(question)
         principal = _text(self._self_field("principal", ""))
+        # Empty principal must not yield "chat::turn:{n}": the
+        # double-colon id is judged malformed by the engine and
+        # the waiting_for_input event was silently dropped
+        # (ci37-mascot).  Omit the empty segment instead.
+        turn = self._self_field("turn", 0)
+        task_id = (f"chat:{principal}:turn:{turn}" if principal
+                   else f"chat:turn:{turn}")
         self._pending_clarification_meta = {
-            "task_id": f"chat:{principal}:turn:{self._self_field('turn', 0)}",
+            "task_id": task_id,
             "run_id": _text(
                 self._self_field("last_turn_correlation_id", "")) or None,
             "session_id": principal or None,

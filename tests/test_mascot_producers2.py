@@ -350,13 +350,15 @@ def test_tasks_batch_assign_and_status_emit(env):
     assert r.status_code == 200, r.text
     env["drain"]()
     assert _state("bot-task") is AvatarState.COMPLETED
-    # 旧名字 id 不是真员工：不归属，丢弃计数
+    # 旧名字 id 不是真员工：不归属，丢弃计数。计数在 POST 前取：
+    # 内核 push.* 单订阅在请求内同步计数（ci37-mascot），drain
+    # 只补队列投递，恰好一次增量才是正确口径。
+    before = get_adapter_stats()["dropped_unattributed"]
     r = client.post("/tasks/batch", json={
         "task_ids": ["G-1"], "action": "assign",
         "assignee_type": "employee", "assignee_id": "老名字",
         "assignee_name": "老名字"})
     assert r.status_code == 200, r.text
-    before = get_adapter_stats()["dropped_unattributed"]
     env["drain"]()
     assert get_adapter_stats()["dropped_unattributed"] == before + 1
     assert get_avatar_engine().snapshot("老名字").last_event_id is None

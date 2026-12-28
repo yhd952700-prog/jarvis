@@ -77,6 +77,7 @@ from src.common.mascot_value import (
     detail_or_empty,
     detail_text,
     epoch_or_none,
+    mascot_event_type_or_none,
     mascot_id_or_none,
     next_seq_or_none,
     past_epoch_or_none,
@@ -330,7 +331,7 @@ class AvatarEvent:
         if agent_id is None:
             raise ValueError("agent_id must be a bounded single-line string")
         object.__setattr__(self, "agent_id", agent_id)
-        event_type = mascot_id_or_none(self.type)
+        event_type = mascot_event_type_or_none(self.type)
         if event_type is None:
             raise ValueError("type must be a bounded single-line string")
         object.__setattr__(self, "type", event_type)

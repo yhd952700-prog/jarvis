@@ -32,7 +32,8 @@ from typing import Any
 from .engine import AvatarApplyResult, AvatarStateEngine, AvatarEvent
 from src.common.duration_value import bounded_duration
 from src.common.mascot_value import (
-    applied_flag, epoch_or_none, mascot_id_or_none, meta_seq_or_none,
+    applied_flag, epoch_or_none, mascot_event_type_or_none,
+    mascot_id_or_none, meta_seq_or_none,
     next_seq_or_none, past_epoch_or_none, payload_or_none,
     persist_path_or_none, seen_ids_or_empty, seq_or_none)
 from src.common.sqlite_store import SqliteCloseMixin
@@ -301,7 +302,7 @@ class AvatarStateStore(SqliteCloseMixin):
             getattr(event, "event_id", None))
         judged_agent_id = mascot_id_or_none(
             getattr(event, "agent_id", None))
-        judged_type = mascot_id_or_none(getattr(event, "type", None))
+        judged_type = mascot_event_type_or_none(getattr(event, "type", None))
         if (seq is None or payload is None or reason is None
                 or judged_event_id is None
                 or judged_agent_id is None

@@ -26,6 +26,7 @@ __all__ = [
     "MAX_DETAIL_CHARS",
     "MAX_COLLABORATORS",
     "mascot_id_or_none",
+    "mascot_event_type_or_none",
     "epoch_or_none",
     "past_epoch_or_none",
     "seq_or_none",
@@ -245,7 +246,28 @@ def _judged_cap(cap: Any) -> int | None:
 
 
 def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
-    """Agent/task/session/run/event-type id: bounded single line."""
+    """Agent/task/session/run id: bounded single line, never a
+    reserved principal namespace spelling."""
+    return _mascot_text_or_none(value, cap=cap, identity=True)
+
+
+def mascot_event_type_or_none(
+        value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
+    """Event type: bounded single line, but NOT an identity.
+
+    Legitimate engine event types are dotted namespaces that
+    share stems with reserved principals (``session.open``,
+    ``user.cancel``, ``agent.paused``, ``bot.status``); judging
+    them as agent ids (ci37-mascot, CI 52351514520) rejected
+    every such event, so locked/paused/listening states never
+    transitioned.  All other bounds (control/shadow/secret/
+    slash/trailing-dot) still apply exactly as for ids.
+    """
+    return _mascot_text_or_none(value, cap=cap, identity=False)
+
+
+def _mascot_text_or_none(
+        value: Any, *, cap: int, identity: bool) -> str | None:
     judged_cap = _judged_cap(cap)
     if type(value) is not str or judged_cap is None:
         return None
@@ -278,12 +300,13 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
     # principal authority (agent:/bot:/space:/null/...),
     # Windows alias stems to the path authority (CON/nul/
     # COM1/con.txt beside the bare identity).
-    from src.common.path_value import _windows_alias_stem
-    from src.common.principal_names import (
-        reserved_principal_identity)
-    if reserved_principal_identity(text) \
-            or _windows_alias_stem(text):
-        return None
+    if identity:
+        from src.common.path_value import _windows_alias_stem
+        from src.common.principal_names import (
+            reserved_principal_identity)
+        if reserved_principal_identity(text) \
+                or _windows_alias_stem(text):
+            return None
     return text
 
 
