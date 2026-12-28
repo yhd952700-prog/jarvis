@@ -660,7 +660,7 @@ class PluginRegistry(Kernel):
                 mark_action_denied(f"activate rejected: unknown plugin {plugin_id!r}")
                 return None
 
-            if info.status == PluginStatus.ACTIVE and plugin_id in self._loaded:
+            if getattr(info, 'status', None) is PluginStatus.ACTIVE and plugin_id in self._loaded:
                 # Already active with a live instance, return existing info.
                 return info
 
@@ -706,11 +706,10 @@ class PluginRegistry(Kernel):
         plugin_id = plugin_id_or_none(plugin_id)
         with self._lock:
             info = self._plugins.get(plugin_id) if plugin_id else None
-            if not info or info.status != PluginStatus.ACTIVE:
+            if info is None or getattr(info, 'status', None) is not PluginStatus.ACTIVE:
                 mark_action_denied(
                     f"deactivate rejected: plugin {plugin_id!r} "
-                    f"{'unknown' if not info else 'not active (' + info.status.value + ')'}"
-                )
+                    f"{'unknown' if info is None else 'not active'}")
                 return False
 
             info.status = PluginStatus.DISCOVERED
@@ -736,7 +735,7 @@ class PluginRegistry(Kernel):
         with self._lock:
             return [
                 info for info in self._plugins.values()
-                if info.status == PluginStatus.ACTIVE
+                if getattr(info, 'status', None) is PluginStatus.ACTIVE
             ]
 
     def list_plugins_by_kernel(self, kernel_type: str) -> List[PluginInfo]:

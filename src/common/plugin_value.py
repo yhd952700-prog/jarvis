@@ -247,6 +247,30 @@ def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:
             "active": active, "hidden": hidden}
 
 
+def activation_result_ok(value: Any, plugin_id: Any) -> bool:
+    """activation-check-b: a plugin activation result is success
+    only when it is the same plugin, really ACTIVE.
+
+    The gateway returned HTTP 200 success-shaped bodies for a
+    FAILED result (raw error riding), a garbage dict (empty
+    fields), another plugin's result and an evil-eq status.
+    Exact plugin_id match and an exact enum/str ``active``
+    status only; anything else is a neutral failure.
+    """
+    from enum import Enum
+
+    judged_id = plugin_id_or_none(plugin_id)
+    if judged_id is None or value is None:
+        return False
+    raw_id = getattr(value, "plugin_id", None)
+    if type(raw_id) is not str or raw_id != judged_id:
+        return False
+    status = getattr(value, "status", None)
+    if type(status) is str:
+        return status == "active"
+    return isinstance(status, Enum) and status.value == "active"
+
+
 def translate_result_or_none(value: Any) -> Optional[dict]:
     """activation-check: translate plugin result shape.
 

@@ -37,7 +37,7 @@ from src.common.identity_value import (
     permissions_or_empty, permissions_or_none, scope_name_or_none)
 from src.common.invite_value import (
     activation_attempts_or_none, activation_hash_or_empty,
-    stored_code_hash_or_empty)
+    activation_status_allowed, stored_code_hash_or_empty)
 from src.common.recovery_value import (
     recovery_holder_kind, recovery_issue_allowed,
     recovery_reason_or_empty, recovery_use_allowed)
@@ -2185,9 +2185,8 @@ class IdentityManager(Kernel):
                 created_at=self._identity_registered_at(principal),
                 updated_at=utc_now().isoformat(),
                 source="self_service",
-                status=(initial_status if initial_status in (
-                    _accounts.ACCOUNT_STATUS_ACTIVE,
-                    _accounts.ACCOUNT_STATUS_PENDING)
+                status=(initial_status
+                        if activation_status_allowed(initial_status)
                     else _accounts.ACCOUNT_STATUS_PENDING),
             )
             if not self._store_account(node):
@@ -2232,9 +2231,7 @@ class IdentityManager(Kernel):
                 # invite-check-b: only pending/active may activate;
                 # a live code used to unsuspend a suspended (or
                 # garbage-status) account straight to active.
-                or node.status not in (
-                    _accounts.ACCOUNT_STATUS_PENDING,
-                    _accounts.ACCOUNT_STATUS_ACTIVE)
+                or not activation_status_allowed(node.status)
             ):
                 _accounts.limiter.register(key)
                 raise _accounts.AccountError(
@@ -2256,6 +2253,12 @@ class IdentityManager(Kernel):
             if not _accounts.code_matches(
                 code, node.activation_hash, (_persistence.integrity_key() or "")
             ):
+                # activation-check-b: a wrong guess after a good
+                # verify invalidates the stamp; exhausting the
+                # cap must not leave a consumable verification.
+                stamps = getattr(self, "_verified_activation", None)
+                if type(stamps) is dict:
+                    stamps.pop(principal, None)
                 updated = node.with_changes(
                     activation_attempts=attempts + 1
                 )
@@ -2280,7 +2283,9 @@ class IdentityManager(Kernel):
             # verify and consume was spent never verified.  The
             # stamp records the exact hash that was verified.
             stamps = getattr(self, "_verified_activation", None)
-            if not isinstance(stamps, dict):
+            if type(stamps) is not dict:
+                # activation-check-b: an evil dict subclass get()
+                # forged the verified stamp for a bare consume.
                 stamps = self._verified_activation = {}
             stamps[principal] = activation_hash_or_empty(
                 node.activation_hash)
@@ -2292,16 +2297,19 @@ class IdentityManager(Kernel):
         with self._lock:
             node = self._accounts.get(principal)
             stamps = getattr(self, "_verified_activation", None)
-            verified = stamps.get(principal) if isinstance(
-                stamps, dict) else None
+            verified = stamps.get(principal) if type(
+                stamps) is dict else None
+            attempts = activation_attempts_or_none(
+                node.activation_attempts,
+                _accounts.MAX_ACTIVATION_ATTEMPTS) if node else None
             if (
                 node is None
                 or not activation_hash_or_empty(node.activation_hash)
                 or verified != activation_hash_or_empty(
                     node.activation_hash)
-                or node.status not in (
-                    _accounts.ACCOUNT_STATUS_PENDING,
-                    _accounts.ACCOUNT_STATUS_ACTIVE)
+                or not activation_status_allowed(node.status)
+                or attempts is None
+                or attempts >= _accounts.MAX_ACTIVATION_ATTEMPTS
                 or _accounts.is_expired(node.activation_expires_at)
             ):
                 # Consume is the second half of verify-then-consume;
@@ -2323,7 +2331,7 @@ class IdentityManager(Kernel):
                 # would replay.
                 self._accounts[principal] = node
                 raise self._persist_failed()
-            if isinstance(stamps, dict):
+            if type(stamps) is dict:
                 stamps.pop(principal, None)
             _accounts.limiter.reset(f"activate:{principal}")
             self._account_audit(
@@ -2350,9 +2358,7 @@ class IdentityManager(Kernel):
                 actor=actor, target=target, action="account.activation.issue"
             )
             node = self._accounts[target]
-            if node.status not in (
-                    _accounts.ACCOUNT_STATUS_PENDING,
-                    _accounts.ACCOUNT_STATUS_ACTIVE):
+            if not activation_status_allowed(node.status):
                 # activation-check: a code issued to a suspended
                 # account stayed live and activated it after a
                 # later unsuspend, with no reissue.  Only
@@ -2371,7 +2377,7 @@ class IdentityManager(Kernel):
                 self._accounts[target] = node
                 raise self._persist_failed()
             stamps = getattr(self, "_verified_activation", None)
-            if isinstance(stamps, dict):
+            if type(stamps) is dict:
                 stamps.pop(target, None)
             _accounts.limiter.reset(f"activate:{target}")
             self._account_audit(
@@ -2514,7 +2520,7 @@ class IdentityManager(Kernel):
           只有恢复能把它拉回，其余转移（停用/解锁/删除）对已删除节点仍
           按不可见拒绝，否则解锁会悄悄复活回收站里的账号（R6 Fix-A）。
         """
-        if status not in (
+        if type(status) is not str or status not in (
             _accounts.ACCOUNT_STATUS_ACTIVE,
             _accounts.ACCOUNT_STATUS_SUSPENDED,
             _accounts.ACCOUNT_STATUS_DELETED,

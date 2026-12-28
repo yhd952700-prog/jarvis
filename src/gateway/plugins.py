@@ -43,7 +43,8 @@ from .policy import admin_claim_ok, require_bearer_payload, require_human_princi
 from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
 from src.common.plugin_value import (
-    capabilities_or_empty, label_or_empty, plugin_id_or_none,
+    activation_result_ok, capabilities_or_empty, label_or_empty,
+    plugin_id_or_none,
     plugin_list_plan_or_none, scope_or_none, text_or_empty,
     translate_result_or_none, true_flag,
 )
@@ -201,13 +202,19 @@ def activate_plugin(
     # before (binding is attribution only).
     with bind_request_principal(principal, kind="human", source="http-request"):
         result = registry.activate_plugin(judged_id)
-    if result is None:
+    if not activation_result_ok(result, judged_id):
         # activation-check: a None result serialized to an empty
         # dict and read as a successful activation.
+        # activation-check-b: FAILED/garbage/other-plugin/evil-eq
+        # results also returned 200 success-shaped bodies with
+        # raw error riding; only this plugin really ACTIVE is
+        # success, failure is a neutral 503.
         raise HTTPException(
             status_code=503,
             detail="插件激活失败，本次操作没有完成。请稍后重试。")
-    return _serialize(result)
+    out = _serialize(result)
+    out["error"] = None
+    return out
 
 
 # 这里**故意没有** ``POST /v1/plugins/{plugin_id}/execute``（设计决策
@@ -246,17 +253,20 @@ def translate_text_endpoint(
             detail="没有找到插件「translate」。请确认插件发现已生效后重试。",
         )
     instance = registry.get_loaded_plugin("translate")
-    if instance is None or info.status != PluginStatus.ACTIVE:
+    if instance is None or getattr(info, "status", None) is not \
+            PluginStatus.ACTIVE:
+        # activation-check-b: evil-eq status skipped activation
+        # and used a stale instance; exact ACTIVE only.
         # 首次调用时代为激活（与管理员手动激活同一条路径；翻译插件
         # 无副作用，激活只是把实例载入内存）。
         with bind_request_principal(principal, kind="human", source="http-request"):
             registry.activate_plugin("translate")
         instance = registry.get_loaded_plugin("translate")
-        if instance is None:
+        if instance is None or getattr(info, "status", None) is not \
+                PluginStatus.ACTIVE:
             raise HTTPException(
                 status_code=503,
-                detail=("翻译插件加载失败："
-                        f"{text_or_empty(getattr(info, 'error', None)) or '未知原因'}。"),
+                detail="翻译插件加载失败，本次翻译没有完成。请稍后重试。",
             )
     translate = getattr(instance, "translate_text", None)
     if not callable(translate):

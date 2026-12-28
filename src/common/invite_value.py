@@ -133,6 +133,18 @@ def activation_attempts_or_none(value: Any, cap: int) -> Optional[int]:
     return value
 
 
+def activation_status_allowed(value: Any) -> bool:
+    """Only exact pending/active account states may activate.
+
+    Activation-check-b: an evil-eq stored status passed the
+    ``in (pending, active)`` tuple test (its __eq__ always
+    true) and a suspended/garbage account activated.  Exact
+    string identity only; the literals mirror
+    ``_accounts.ACCOUNT_STATUS_PENDING/ACTIVE``.
+    """
+    return type(value) is str and value in ("pending_approval", "active")
+
+
 def activation_attempts_stored(value: Any, cap: int) -> int:
     """Stored attempt count: garbage reads exhausted, never extra tries."""
     judged = activation_attempts_or_none(value, cap)
