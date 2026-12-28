@@ -106,16 +106,6 @@ def _invisible(text: str, *, body: bool = False) -> bool:
     return False
 
 
-# approval-check-i (h takeover): NFD/fullwidth spellings were
-# second identities beside the canonical one, reserved
-# placeholders (principal:/role:/global_legacy/null/...) and
-# noncharacters / pure-mark / pure-punctuation tokens rode every
-# face, and decision reserved keys only matched exact spelling.
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__"})
-
-
 def _noncharacter(text: str) -> bool:
     return any(0xFDD0 <= ord(ch) <= 0xFDEF
                or (ord(ch) & 0xFFFE) == 0xFFFE for ch in text)
@@ -127,29 +117,12 @@ def _has_substance(text: str) -> bool:
 
 
 def _reserved_identity(text: str) -> bool:
-    from .principal_names import shadow_fold_text
+    # One authority (principal-check-l): reserved placeholders
+    # and namespace prefixes judge in principal_names; the
+    # duplicate table here is deleted, not kept in parallel.
+    from .principal_names import reserved_principal_identity
 
-    squashed = "".join(shadow_fold_text(text).split())
-    # human:alice was a second identity beside alice on
-    # every approval face (redteam-check-e; budget already
-    # refused the human: prefix).  agent:/bot:/user:/owner:
-    # are tag/actor namespaces, not bare identities --
-    # member_value already refused them, approval/budget
-    # accepted them beside the bare name (redteam-check-h).
-    # redteam-check-j: space:/company:/system:/admin:/... are
-    # likewise namespaces, not bare identities -- a second
-    # approval/budget bucket beside the bare name.
-    # Separator spellings of the same namespace (human/alice,
-    # human<unicode-slash>alice, human|alice) are the same
-    # second identity (redteam-check-m).
-    squashed = squashed.translate(
-        {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
-    return squashed in _RESERVED_IDENTITIES or squashed.startswith(
-        ("role:", "principal:", "human:", "agent:", "bot:",
-         "user:", "owner:", "space:", "company:", "system:",
-         "admin:", "root:", "service:", "team:", "group:",
-         "member:", "employee:", "ceo:", "jarvis:", "session:",
-         "device:"))
+    return reserved_principal_identity(text)
 
 
 def _component_identity(text: str) -> bool:

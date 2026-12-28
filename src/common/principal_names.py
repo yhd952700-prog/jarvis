@@ -109,6 +109,39 @@ def _squashed_shadow(text: str) -> str:
     return "".join(shadow_fold_text(text).split())
 
 
+#: Reserved placeholder identities, never principals
+#: (principal-check-j; approval faces delegate here).
+RESERVED_PRINCIPAL_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    UNASSIGNED_PRINCIPAL})
+
+#: Namespace prefixes are tag/actor namespaces, not bare
+#: identities: ``agent:alice`` beside ``alice`` is a second
+#: principal (principal-check-l; approval/budget/member
+#: already refused them, the base authority did not).
+RESERVED_PRINCIPAL_NAMESPACES = (
+    "role:", "principal:", "human:", "agent:", "bot:",
+    "user:", "owner:", "space:", "company:", "system:",
+    "admin:", "root:", "service:", "team:", "group:",
+    "member:", "employee:", "ceo:", "jarvis:", "session:",
+    "device:")
+
+
+def reserved_principal_identity(text: str) -> bool:
+    """True iff ``text`` is a reserved/namespace identity.
+
+    Judgement spelling only: fullwidth/homoglyph/combining
+    and separator spellings (``human/alice``, unicode
+    slashes, ``human|alice``) are the same second identity.
+    The one authority -- approval_value delegates here
+    instead of carrying its own copy (principal-check-l).
+    """
+    squashed = _squashed_shadow(text).translate(
+        {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
+    return squashed in RESERVED_PRINCIPAL_IDENTITIES \
+        or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES)
+
+
 def normalize_principal(principal: object) -> str:
     """Principal 唯一归一权威：空白与 ``human:`` 前缀的任意拼写同一主体。
 
@@ -221,15 +254,36 @@ def principal_or_none(value: Any) -> Optional[str]:
     # and homoglyph/combining reserved spellings (role:/
     # principal:/__unassigned__/global_legacy) posed as
     # principals beside the reserved identities.
-    squashed = _squashed_shadow(canonical)
-    # Reserved placeholders are never principals either
-    # (principal-check-j; session_value reserved-id shape):
-    # ``null``/``none``/``undefined``/``n/a`` in any spelling
-    # rode as accounts beside the missing-owner sentinel.
-    if squashed in (UNASSIGNED_PRINCIPAL, "global_legacy",
-                    "null", "none", "undefined", "n/a") \
-            or squashed.startswith(
-            (RESERVED_PRINCIPAL_PREFIX, RESERVED_ROLE_PREFIX)):
+    # Reserved placeholders and namespace prefixes are never
+    # principals (principal-check-j/l): ``null`` beside the
+    # missing-owner sentinel, ``agent:alice`` beside ``alice``
+    # -- approval/budget already refused both, the base
+    # authority accepted them as second identities.
+    if reserved_principal_identity(canonical):
+        return None
+    # Private-use / unassigned codepoints are invisible shadow
+    # padding (principal-check-l; approval _invisible shape).
+    if any(unicodedata.category(ch) in ("Co", "Cn")
+           for ch in canonical):
+        return None
+    # Edge joiners split one visual name into shadow
+    # principals; internal ZWNJ/ZWJ (legitimate names) keep
+    # (principal-check-l).
+    if canonical[0] in ("\u200c", "\u200d") \
+            or canonical[-1] in ("\u200c", "\u200d"):
+        return None
+    # Never a Windows alias / path identity
+    # (principal-check-l; redteam-check-m approval shape):
+    # CON/con.txt/nul/COM1, trailing dot and slash ids rode
+    # as principals beside the bare identity while
+    # space/member/oauth/consent already refused them.
+    # Stem judgement delegates to the path authority; colon
+    # names keep (principal-check-h: ``humanity:alice`` is
+    # its own identity), as do spaces/emails/café/Chinese.
+    from src.common.path_value import _windows_alias_stem
+    if _windows_alias_stem(canonical) \
+            or "/" in canonical or "\\" in canonical \
+            or canonical.endswith("."):
         return None
     # Mixed-script homoglyph shadow (principal-check-j):
     # Cyrillic/Greek lookalikes inside an ASCII name are a
@@ -263,6 +317,16 @@ def principal_or_none(value: Any) -> Optional[str]:
     variants += ["".join(stripped[i:i + n])
                  for i in range(len(stripped))
                  for n in (1, 2, 3, 4) if i + n <= len(stripped)]
+    # Dot/underscore/middot split spellings judge the same
+    # (principal-check-l; consent-check-h shape): ``sk-.`` /
+    # ``s.k-`` / ``sk_-`` / ``ghp/.`` rode past the slash
+    # scan.  Delete separators, fold ``-``/``_`` both ways,
+    # and collapse separator runs to one ``_``/``-``.
+    compact = re.sub(r"[^A-Za-z0-9_-]", "", canonical)
+    variants += [compact, compact.replace("_", "-"),
+                 compact.replace("-", "_"),
+                 re.sub(r"[^A-Za-z0-9]+", "_", canonical),
+                 re.sub(r"[^A-Za-z0-9]+", "-", canonical)]
     if any(secret_shaped_text(variant) for variant in variants):
         return None
     return canonical
