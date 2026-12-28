@@ -17,10 +17,13 @@ from __future__ import annotations
 from typing import Any, Optional
 
 __all__ = [
-    "health_error_parts", "judged_cache_moment", "judged_cache_status",
-    "judged_disk_usage", "judged_gateway_port", "judged_health_counter",
-    "judged_health_method", "judged_health_params", "judged_health_space",
-    "judged_percent_or_unavailable", "judged_uptime_seconds",
+    "health_error_parts", "judged_cache_fresh", "judged_cache_moment",
+    "judged_cache_status", "judged_disk_usage", "judged_gateway_port",
+    "judged_health_counter", "judged_health_method",
+    "judged_health_params", "judged_health_space",
+    "judged_percent_or_unavailable", "judged_remind_verdict",
+    "judged_uptime_seconds", "remind_clean_row", "remind_exact_text",
+    "remind_identity_or_none",
 ]
 
 
@@ -82,7 +85,7 @@ def judged_percent_or_unavailable(value: Any) -> float:
     number = _exact_number(value)
     if number is None or not 0.0 <= number <= 100.0:
         return -1.0
-    return round(number, 1)
+    return round(number, 1) + 0.0  # -0.0 reads plain 0.0
 
 
 def judged_disk_usage(usage: Any) -> tuple:
@@ -109,9 +112,13 @@ def judged_disk_usage(usage: Any) -> tuple:
             return -1.0, -1.0
         parts.append(number)
     total, used, free = parts
-    if total <= 0 or used > total:
+    # free beyond the un-used remainder fabricates space that is
+    # not there (health-check-h: free=1e12 on a 100-byte disk
+    # read 931 GiB free); real disk_usage used+free <= total.
+    if total <= 0 or used > total or used + free > total:
         return -1.0, -1.0
-    return round(100.0 * used / total, 1), round(free / (1024 ** 3), 2)
+    return (round(100.0 * used / total, 1) + 0.0,
+            round(free / (1024 ** 3), 2) + 0.0)
 
 
 def judged_gateway_port(raw: Any) -> Optional[int]:
@@ -122,8 +129,9 @@ def judged_gateway_port(raw: Any) -> Optional[int]:
         return None
     text = raw.strip()
     if not text or len(text) > 5 or not text.isascii() \
-            or not text.isdigit():
-        return None
+            or not text.isdigit() \
+            or (len(text) > 1 and text.startswith("0")):
+        return None  # 08080 is a second spelling of 8080
     port = int(text)
     return port if 1 <= port <= 65535 else None
 
@@ -139,7 +147,22 @@ def judged_cache_moment(value: Any) -> Optional[float]:
     number = _exact_number(value)
     if number is None or not 0.0 <= number <= _MAX_MOMENT:
         return None
-    return number
+    return number + 0.0  # -0.0 reads plain 0.0
+
+
+def judged_cache_fresh(cached_at: Any, now: Any, ttl: Any) -> bool:
+    """Cache stamp fresh only inside [now-ttl, now].
+
+    A tampered future stamp (year-2100 epoch beside a monotonic
+    clock) made ``now - cached_at < ttl`` true forever, pinning
+    a stale ``ok`` readiness verdict (health-check-h)."""
+    cached = judged_cache_moment(cached_at)
+    moment = judged_cache_moment(now)
+    span = _exact_number(ttl)
+    if cached is None or moment is None or span is None \
+            or not 0.0 < span <= 86400.0:
+        return False
+    return cached <= moment and moment - cached < span
 
 
 def judged_uptime_seconds(start: Any, now: Any) -> float:
@@ -185,7 +208,8 @@ def _remind_invisible(text: str) -> bool:
         code = ord(ch)
         if ch in ("\u200c", "\u200d"):
             continue  # ZWNJ/ZWJ legitimate in names/labels
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn") \
                 or code == 0x034F \
                 or 0xFE00 <= code <= 0xFE0F \
                 or 0xE0100 <= code <= 0xE01EF:
@@ -204,10 +228,41 @@ def remind_exact_text(value: Any, limit: int = 256) -> Optional[str]:
         return None
     if _remind_invisible(value):
         return None
+    # A leading combining mark has no base letter: mark+label is
+    # a second visual identity beside the bare label.
+    import unicodedata
+    if value and unicodedata.category(value[0]).startswith("M"):
+        return None
+    from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(value):
+    if secret_shaped_text(value) or _split_secret(value):
         return None
     return value
+
+
+def remind_identity_or_none(value: Any,
+                            limit: int = 256) -> Optional[str]:
+    """Canonical health-remind Space/id identity, or None.
+
+    Delegates the grant identity authority: fullwidth/human:/
+    padded spellings fold to the one identity, namespace/ADS/
+    encoded/Windows-device/traversal/reserved spellings refuse
+    (health-check-h: ``agent:alice`` and fullwidth alice were
+    second Spaces beside alice, unreachable by list/delete/ack
+    for the bare name). ``*`` is a grant wildcard, never a
+    Space or schedule id."""
+    if type(limit) is not int or not 1 <= limit <= 256:
+        return None
+    from src.common.grant_value import grant_id_or_none
+    judged = grant_id_or_none(value)
+    if judged is None or judged == "*" or len(judged) > limit:
+        return None
+    # Edge punctuation / double dot is a second spelling beside
+    # the bare name (``.alice`` / ``a..b`` grant face kept).
+    if not judged[0].isalnum() or not judged[-1].isalnum() \
+            or ".." in judged:
+        return None
+    return judged
 
 
 def _remind_int(value: Any) -> Optional[int]:
@@ -264,6 +319,9 @@ def judged_remind_verdict(phase: Any, verdict: Any,
                 or len(flags) > 100000
                 or any(type(flag) is not bool for flag in flags)):
             return None
+    for key in ("blank", "present", "empty", "ok", "exists"):
+        if key in staged and type(staged[key]) is not bool:
+            return None
     values = staged.get("values")
     if values is not None and (
             type(values) not in (list, tuple)
@@ -317,6 +375,7 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         keep = _remind_int(verdict["keep"])
         length = staged.get("length", 0)
         if type(length) is not int or not 0 <= length <= 100000 \
+                or type(verdict["limit"]) is not int \
                 or verdict["limit"] != 200 or keep is None \
                 or keep != min(length, 200):
             return None
@@ -331,9 +390,13 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         eligible = staged.get("eligible", {})
         if type(eligible) is not dict or len(eligible) > 100000 \
                 or any(type(k) is not tuple or len(k) != 2
-                       or any(type(i) is not int or i < 0 for i in k)
+                       or any(type(i) is not int
+                              or not 0 <= i <= 100000 for i in k)
                        or type(v) is not tuple or len(v) != 2
-                       or any(type(i) is not int for i in v)
+                       or type(v[0]) is not int
+                       or not 0 <= v[0] <= 23
+                       or type(v[1]) is not int
+                       or not 0 <= v[1] <= 59
                        for k, v in eligible.items()):
             return None
         entries = verdict["due"]
@@ -371,6 +434,7 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         matches = staged.get("matches", [])
         indices = _remind_indices(verdict["indices"], len(matches))
         if indices != [i for i, m in enumerate(matches) if m] \
+                or type(verdict["count"]) is not int \
                 or verdict["count"] != len(indices):
             return None
         return {"action": action, "indices": indices,
@@ -391,7 +455,8 @@ def judged_remind_verdict(phase: Any, verdict: Any,
                 return None
             out[key] = keep
         removed = sum(1 for m in staged.get("schedules", []) if m)
-        if verdict["removed"] != removed:
+        if type(verdict["removed"]) is not int \
+                or verdict["removed"] != removed:
             return None
         out["removed"] = removed
         return out
@@ -437,8 +502,9 @@ def remind_clean_row(row: Any, kinds: Any) -> Optional[dict]:
                     and item not in clean_days:
                 clean_days.append(item)
     return {
-        "id": remind_exact_text(dict.get(row, "id"), 128) or "",
-        "space_id": remind_exact_text(dict.get(row, "space_id")) or "",
+        "id": remind_identity_or_none(dict.get(row, "id"), 128) or "",
+        "space_id": remind_identity_or_none(
+            dict.get(row, "space_id")) or "",
         "label": remind_exact_text(dict.get(row, "label"), 1000) or "",
         "kind": kind if type(kind) is str
         and kind in judged_kinds else "",

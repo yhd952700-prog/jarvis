@@ -58,7 +58,7 @@ def test_counter_percent_moment_exact_bounded_never_crash():
 def test_disk_stored_fields_only_exact_bounded():
     usage_type = namedtuple("usage", "total used free")
     assert hv.judged_disk_usage(
-        usage_type(200, 50, 150 * 1024 ** 3)) == (25.0, 150.0)
+        usage_type(200 * 1024 ** 3, 50 * 1024 ** 3, 150 * 1024 ** 3)) == (25.0, 150.0)
 
     class Stored:
         def __init__(self):

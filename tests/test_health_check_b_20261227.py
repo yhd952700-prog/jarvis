@@ -68,7 +68,7 @@ def test_disk_garbage_reads_unavailable(monkeypatch):
         monkeypatch.setattr(sh.shutil, "disk_usage", lambda p, u=usage: u)
         assert sh._disk() == (-1.0, -1.0)
     monkeypatch.setattr(sh.shutil, "disk_usage",
-                        lambda p: U(200, 50, 150 * 1024 ** 3))
+                        lambda p: U(200 * 1024 ** 3, 50 * 1024 ** 3, 150 * 1024 ** 3))
     assert sh._disk() == (25.0, 150.0)
 
 

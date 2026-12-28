@@ -47,7 +47,8 @@ from typing import Any
 from uuid import uuid4
 
 from src.common.health_value import (
-    judged_remind_verdict, remind_clean_row, remind_exact_text)
+    judged_remind_verdict, remind_clean_row, remind_exact_text,
+    remind_identity_or_none)
 from src.life._common import LifeError, _lock, load, save
 
 _NAME, _ENV = "life-health-remind.json", "JARVIS_LIFE_HEALTH_REMIND_STORE"
@@ -77,8 +78,10 @@ def _space_gate(space_id: Any) -> tuple[str, str]:
         GLOBAL_SPACE,
     )
 
-    text = remind_exact_text(space_id)
-    space = text.strip() if text is not None else ""
+    # Canonical identity only: fullwidth/human:/padded spellings
+    # are the same Space, namespace/ADS/encoded/reserved refuse
+    # (health-check-h second-Space shadow).
+    space = remind_identity_or_none(space_id) or ""
     blank = not space
     if blank:
         raise LifeError(
@@ -95,14 +98,20 @@ def _space_gate(space_id: Any) -> tuple[str, str]:
     return envelope, space
 
 
-def _day_gate(envelope: str, value: Any) -> int:
+def _day_gate(envelope: str, value: Any) -> tuple[int, str]:
     text = remind_exact_text(value, 64)
     parsed: Any = None
     ok = False
-    if text is not None:
+    canonical = text.strip() if text is not None else ""
+    # Exact canonical YYYY-MM-DD only: trailing garbage/basic
+    # format were second day spellings ack/due never matched
+    # (health-check-h).
+    if len(canonical) == 10 and canonical[4] == "-" \
+            and canonical[7] == "-" and canonical.isascii() \
+            and canonical.replace("-", "").isdigit():
         try:
-            parsed = date.fromisoformat(text.strip()[:10])
-            ok = True
+            parsed = date.fromisoformat(canonical)
+            ok = parsed.isoformat() == canonical
         except ValueError:
             ok = False
     if not ok:
@@ -117,7 +126,7 @@ def _day_gate(envelope: str, value: Any) -> int:
         {"ok": ok, "weekday": parsed.weekday() if ok else None})
     if verdict["action"] == "refuse_day":
         raise LifeError("日期 非法（须 ISO 日期）")
-    return verdict["weekday"]
+    return verdict["weekday"], canonical
 
 
 def _time_fact(text: str) -> dict[str, Any]:
@@ -146,8 +155,8 @@ def _time_fact(text: str) -> dict[str, Any]:
 
 
 def _time_valid(text: Any) -> bool:
-    if remind_exact_text(text, 5) is None:
-        return False
+    if remind_exact_text(text, 5) is None or not text.isascii():
+        return False  # shadow digits are a second time spelling
     fact = _time_fact(text)
     return (fact["len"] == 5 and fact["colon"]
             and fact["mask"] == 15 and fact["hour_tens_ascii"]
@@ -170,7 +179,7 @@ def _state(path, write: bool = False):
 
 def _row_space_eq(row: Any, space: str) -> bool:
     return (type(row) is dict
-            and remind_exact_text(row.get("space_id")) == space)
+            and remind_identity_or_none(row.get("space_id")) == space)
 
 
 def add_schedule(*, space_id: str, label: str, kind: str,
@@ -250,15 +259,16 @@ def add_schedule(*, space_id: str, label: str, kind: str,
 def due_on(*, space_id: str, day: str,
            path: Path | None = None) -> dict[str, Any]:
     envelope, space = _space_gate(space_id)
-    weekday = _day_gate(envelope, day)
+    weekday, day = _day_gate(envelope, day)
     state = _state(path)
     acked = set()
     for ack_row in state["acks"]:
         if type(ack_row) is not dict:
             continue
-        if remind_exact_text(ack_row.get("space_id")) == space \
+        if remind_identity_or_none(ack_row.get("space_id")) == space \
                 and remind_exact_text(ack_row.get("day"), 64) == day:
-            sid = remind_exact_text(ack_row.get("schedule_id"), 128)
+            sid = remind_identity_or_none(
+                ack_row.get("schedule_id"), 128)
             slot = remind_exact_text(ack_row.get("time"), 5)
             if sid is not None and slot is not None:
                 acked.add((sid, slot))
@@ -303,7 +313,7 @@ def due_on(*, space_id: str, day: str,
 def ack(*, space_id: str, schedule_id: str, day: str, time: str,
         path: Path | None = None) -> dict[str, Any]:
     envelope, space = _space_gate(space_id)
-    _day_gate(envelope, day)
+    _weekday, day = _day_gate(envelope, day)
     time_text = remind_exact_text(time, 5)
     if not _time_valid(time_text):
         raise LifeError("时刻须 HH:MM")
@@ -315,13 +325,14 @@ def ack(*, space_id: str, schedule_id: str, day: str, time: str,
         {"valid": _time_valid(time_text)})
     if verdict["action"] == "refuse_time":
         raise LifeError("时刻须 HH:MM")
-    sid = remind_exact_text(schedule_id, 128)
-    day_text = remind_exact_text(day, 64)
+    sid = remind_identity_or_none(schedule_id, 128)
+    day_text = day
     with _lock:
         state = _state(path, write=True)
         matches = [bool(sid is not None
                         and type(r) is dict
-                        and remind_exact_text(r.get("id"), 128) == sid
+                        and remind_identity_or_none(
+                            r.get("id"), 128) == sid
                         and _row_space_eq(r, space))
                    for r in state["schedules"]]
         verdict = _judge(

@@ -179,12 +179,16 @@ def _readiness_kwargs(request: Optional[Request]) -> Dict[str, Any]:
 
 def _readiness_wiring_key(kwargs: Dict[str, Any]) -> tuple:
     """接线指纹：对象身份 + 接线旗 + 截止参数（内容变化走 TTL）。"""
+    # Deadline/timeout judged exact numbers: an evil-eq/NaN
+    # app.state value must not run hooks on cache-key compare
+    # or split the wiring identity (health-check-h).
+    from ..common.health_value import judged_cache_moment
     return (
         id(kwargs.get("scheduler_host")),
         id(kwargs.get("scheduler_boot_thread")),
         bool(kwargs.get("scheduler_wired")),
-        kwargs.get("scheduler_start_deadline"),
-        kwargs.get("scheduler_start_timeout_s"),
+        judged_cache_moment(kwargs.get("scheduler_start_deadline")),
+        judged_cache_moment(kwargs.get("scheduler_start_timeout_s")),
         id(kwargs.get("kernel_report")),
         bool(kwargs.get("kernel_wired")),
     )
@@ -202,11 +206,10 @@ async def _readiness_overall(request: Optional[Request]) -> str:
     key = _readiness_wiring_key(kwargs)
     now = time.monotonic()
     from ..common.health_value import (
-        judged_cache_moment, judged_cache_status, judged_health_counter)
-    cached_at = judged_cache_moment(_readiness_cache.get("at"))
+        judged_cache_fresh, judged_cache_status, judged_health_counter)
     if (_readiness_cache.get("key") == key
-            and cached_at is not None
-            and now - cached_at < _READINESS_CACHE_TTL_S):
+            and judged_cache_fresh(_readiness_cache.get("at"), now,
+                                   _READINESS_CACHE_TTL_S)):
         return judged_cache_status(_readiness_cache.get("status"))
     _readiness_seq += 1
     seq = _readiness_seq
