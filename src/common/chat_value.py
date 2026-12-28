@@ -224,7 +224,6 @@ def chat_snippet_width(value: Any) -> int:
     return max(0, min(value, 500))
 
 
-
 # -- chat navigation dual adapter (chat check c 2026-12-27) --
 # Residual dual-engine chat-nav adapter + gateway verdict
 # backfill were unjudged: a container space stringified

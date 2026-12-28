@@ -106,8 +106,9 @@ def bundle_or_none(raw: Any) -> Optional[dict]:
     if type(reset) is not str or not _TOKEN_RE.match(reset):
         return None
     expires = parsed.get("expires_in")
-    if expires is not None and (type(expires) not in (int, float)
-                                 or not 0 < expires <= 86400):
+    if expires is not None and (
+            type(expires) not in (int, float)
+            or not 0 < expires <= 86400):
         return None
     return {"handoff_token": handoff, "reset_token": reset,
             "expires_in": expires}

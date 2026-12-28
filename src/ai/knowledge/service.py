@@ -1851,7 +1851,8 @@ def get_document(viewer: Viewer, document_id: str, *, include_text: bool = True)
                 "SELECT extracted_text FROM kb_document_versions"
                 " WHERE document_id = ? AND version = ?",
                 (document_id,
-             judged_version_or_none(document.get("current_version")) or 0),
+                 judged_version_or_none(
+                     document.get("current_version")) or 0),
             ).fetchone()
             text = row["extracted_text"] if row is not None and isinstance(
                 row["extracted_text"], str) else ""

@@ -36,7 +36,7 @@ Find native memory leaks using Xcode Leaks and Android Studio Memory Profiler.
 
 ### Deep Analysis: Instruments Leaks
 
-![Xcode Instruments Templates](images/xcode-instruments-templates.png)
+*Figure: Xcode Instruments Templates (image not bundled with this skill).*
 
 1. **Xcode → Product → Profile** (or Cmd+I)
 2. Select **Leaks** template (highlighted with orange triangle icon in the grid)

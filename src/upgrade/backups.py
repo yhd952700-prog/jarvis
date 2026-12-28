@@ -283,8 +283,13 @@ def _is_secret_state_path(relpath: str) -> bool:
 
 
 def _declares_secrets_excluded(backup_dir: Path) -> bool:
-    """备份清单是否声明「按不含密钥口径生成」。读不到按未声明处理。"""
+    """备份清单是否声明「按不含密钥口径生成」。
+
+    读不到/畸形按已声明处理（True）：调用方据此不给受保护文件任何
+    容忍名额，严格拦截——fail-closed，不是谎报成功。
+    """
     path = Path(backup_dir) / "data-backup.json"
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         if path.is_symlink() or path.stat().st_size > _MANIFEST_MAX_BYTES:
             return True

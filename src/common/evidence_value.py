@@ -564,8 +564,9 @@ def evidence_verdict_or_none(verdict: Any, sources: Any,
                         or statuses[i] != "conflict":
                     return None
                 conflicted.append(i)
-    if sorted(conflicted) != [i for i, s in enumerate(statuses)
-                               if s == "conflict"] \
+    if sorted(conflicted) != [
+            i for i, s in enumerate(statuses)
+            if s == "conflict"] \
             or len(conflicted) != len(set(conflicted)):
         return None
     counts = dict.get(verdict, "counts")

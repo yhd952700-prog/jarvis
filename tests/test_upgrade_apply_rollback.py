@@ -248,7 +248,7 @@ def test_release_cannot_overwrite_data(tmp_path: Path) -> None:
         download = manager.download(check.release)
         with pytest.raises(ApplyError) as exc:
             manager.apply(download.path, check.release)
-        assert "data" in str(exc.value)
+        assert "未允许的路径" in str(exc.value)
         assert read_current_version(app_root)[0] == "0.1.0"
         assert (app_root / "data" / "app.db").read_bytes() == before
         assert manager.status()["phase"] == "failed"

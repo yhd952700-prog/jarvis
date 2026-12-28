@@ -39,9 +39,9 @@ from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
 from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
-from src.common.candidate_value import (MAX_CANDIDATES, enabled_flag,
-    judged_candidate, judged_pool, path_or_none, price_or_none,
-    stored_enabled, text_or_empty)
+from src.common.candidate_value import (
+    MAX_CANDIDATES, enabled_flag, judged_candidate, judged_pool,
+    path_or_none, price_or_none, stored_enabled, text_or_empty)
 from src.common.catalog_value import label_or_none
 
 logger = logging.getLogger(__name__)

@@ -101,6 +101,13 @@ WORKER_SRC = textwrap.dedent(
     # 若租约本身存在真实竞态，栅栏反而会让它稳定暴露（测试仍会红），不会掩盖。
     _barrier = payload.get("barrier")
     if _barrier:
+        # Ready handshake: parent must not release the barrier
+        # until every worker has imported and reached this wait.
+        # Releasing on spawn alone let a late starter acquire
+        # after the first holder released (sequential winners
+        # misread as a lease race).
+        with open(_barrier + ".ready-%d" % os.getpid(), "w") as _fh:
+            _fh.write("ready")
         _bdeadline = time.time() + float(payload.get("barrier_timeout", 60.0))
         while not os.path.exists(_barrier):
             if time.time() > _bdeadline:
@@ -300,14 +307,51 @@ def _run_workers(tmp_path: Path, mode: str, count: int, hold: float = 2.0):
             "out": str(out),
             "repo": REPO_ROOT,
             "hold": hold,
-            "ttl": 3.0 if mode == "crash" else 30.0,
+            "ttl": 3.0 if mode == "crash" else 60.0,
         }
         if mode == "hold":
             payload["barrier"] = str(barrier_path)
         pairs.append(_spawn(tmp_path, payload))
-    # 所有子进程已 spawn 完成：放开栅栏，让它们真正"同时"抢锁。
+    # 等全部工人就绪（已 import 并到达栅栏）再放行：只等 spawn
+    # 完成时，迟到工人会在首个持有者释放后才抢到，误报多赢。
     if mode == "hold":
+        deadline = time.time() + 120.0
+        while time.time() < deadline:
+            ready = list(lease_dir.glob(".contend_barrier.ready-*"))
+            if len(ready) >= count:
+                break
+            if any(proc.poll() is not None for _out, proc in pairs):
+                break
+            time.sleep(0.02)
         barrier_path.write_text("go", encoding="utf-8")
+        # Hold-mode verdict is complete once every worker has
+        # written its result (winner writes before holding).
+        # Collect then, instead of waiting out the hold: a loser
+        # still inside the backend retry budget (200 attempts)
+        # must not win sequentially after the holder releases
+        # and be misread as a second simultaneous holder.
+        deadline = time.time() + 120.0
+        while time.time() < deadline:
+            if all(out.exists() for out, _proc in pairs):
+                break
+            if all(proc.poll() is not None for _out, proc in pairs):
+                break
+            time.sleep(0.02)
+        results = []
+        for out, proc in pairs:
+            if out.exists():
+                results.append(json.loads(out.read_text(encoding="utf-8")))
+            if proc.poll() is None:
+                proc.terminate()
+        for _out, proc in pairs:
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+        if len(results) != count:
+            raise AssertionError(
+                "hold workers produced %d/%d results" % (len(results), count))
+        return results
     return _collect(pairs)
 
 
@@ -378,7 +422,7 @@ class TestFencingTokenIsComparable:
 class TestTwoProcessesContend:
     def test_exactly_one_holder_across_separate_os_processes(self, tmp_path):
         """四个独立进程同时抢一个租约，有且仅有一个拿到。"""
-        results = _run_workers(tmp_path, "hold", count=4, hold=2.0)
+        results = _run_workers(tmp_path, "hold", count=4, hold=20.0)
         winners = [r for r in results if r["ok"]]
         assert len(winners) == 1, (
             f"expected exactly one holder, got {len(winners)}: {results}"

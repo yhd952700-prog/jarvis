@@ -53,7 +53,7 @@ Replace ScrollView with FlatList, FlashList, or Legend List for performant large
 
 ### 1. Identify the Problem
 
-![FPS Drop Graph](images/fps-drop-graph.png)
+*Figure: FPS Drop Graph (image not bundled with this skill).*
 
 ```jsx
 // BAD: ScrollView renders ALL items at once

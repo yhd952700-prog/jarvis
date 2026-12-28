@@ -16,6 +16,7 @@ container lines/messages/timestamps rode repr to the frontend.
 
 from __future__ import annotations
 
+import codecs as _codecs
 import math
 import os
 from pathlib import Path
@@ -255,7 +256,6 @@ def judged_ts_or_none(value: Any) -> Any:
 
 
 # --- log-check-b: rotation / formatter / scrub residual shapes ---
-import codecs as _codecs
 
 MAX_ROTATION_BYTES = 1 << 30
 MAX_BACKUP_COUNT = 100

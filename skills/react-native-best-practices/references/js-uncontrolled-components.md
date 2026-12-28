@@ -37,7 +37,7 @@ Fix TextInput synchronization and flickering issues by using the uncontrolled co
 
 ## Problem Description
 
-![Controlled TextInput Ping-Pong Communication](images/controlled-textinput-pingpong.png)
+*Figure: Controlled TextInput Ping-Pong Communication (image not bundled with this skill).*
 
 The diagram shows what happens when typing "TEST" with a controlled `TextInput`:
 

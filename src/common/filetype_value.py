@@ -77,8 +77,8 @@ def source_or_none(source: Any) -> Any:
         return bytes(source)
     if type(source) in _PATH_TYPES:
         text = exact_text_or_none(str(source), 4096)
-        if text and not any(ord(ch) < 32 or ord(ch) == 127
-                             for ch in text):
+        if text and not any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in text):
             return source
         return None
     text = exact_text_or_none(source, 4096)

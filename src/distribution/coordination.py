@@ -1601,7 +1601,11 @@ class _EtcdHttpAdapter:
             }],
             "success": [{"request_put": put_req}],
         })
-        succeeded = data.get("succeeded") if isinstance(data, dict) else None
+        # proto3 JSON omits false: a failed CAS arrives with no
+        # "succeeded" key at all (real etcd), while garbage
+        # shapes still fail closed below.
+        succeeded = data.get("succeeded", False) \
+            if isinstance(data, dict) else None
         if type(succeeded) is not bool:
             raise CoordinationUnavailableError(
                 "etcd txn returned invalid succeeded")

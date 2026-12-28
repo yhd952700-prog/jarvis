@@ -14,6 +14,7 @@ MAX_GROUP_NAME = 64
 MAX_BOT_ID = 128
 MAX_CHAT_ID = 128
 
+
 def _exact_text(value: Any, max_chars: int) -> Optional[str]:
     if type(value) is not str:
         return None
@@ -27,20 +28,26 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
         return None
     return text
 
+
 def group_owner_or_none(value: Any) -> Optional[str]:
     return principal_or_none(value) if type(value) is str else None
+
 
 def group_principals_or_empty(value: Any) -> List[str]:
     return sorted(principals_or_empty(value))
 
+
 def group_name_or_none(value: Any) -> Optional[str]:
     return chat_label_or_none(value, MAX_GROUP_NAME)
+
 
 def group_bot_id_or_none(value: Any) -> Optional[str]:
     return _exact_text(value, MAX_BOT_ID)
 
+
 def group_chat_id_or_none(value: Any) -> Optional[str]:
     return _exact_text(value, MAX_CHAT_ID)
+
 
 def group_members_or_none(value: Any) -> Optional[List[str]]:
     if type(value) is list:
@@ -60,17 +67,21 @@ def group_members_or_none(value: Any) -> Optional[List[str]]:
             out.append(bot_id)
     return out
 
+
 def group_members_or_empty(value: Any) -> List[str]:
     members = group_members_or_none(value)
     return members if members is not None else []
+
 
 def group_flag_or_none(value: Any) -> Optional[bool]:
     if type(value) is bool:
         return value
     return None
 
+
 def stored_group_flag(value: Any) -> bool:
     return value is True or (type(value) is int and value == 1)
+
 
 def clean_group_chat_row(row: Dict[str, Any], member_ids: Any) -> Dict[str, Any]:
     def _ts(v: Any) -> str:
@@ -85,6 +96,7 @@ def clean_group_chat_row(row: Dict[str, Any], member_ids: Any) -> Dict[str, Any]
         "left": stored_group_flag(row.get("left_group", row.get("left"))),
         "member_bot_ids": _clean_members(member_ids),
     }
+
 
 def _clean_members(value: Any) -> List[str]:
     if type(value) not in (list, tuple):

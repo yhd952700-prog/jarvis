@@ -1264,7 +1264,6 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
     return cleaned
 
 
-
 def _invite_expiry_ts(invite: Dict[str, Any]) -> Optional[float]:
     try:
         parsed = datetime.fromisoformat(str(invite["expires_at"]))
@@ -1376,6 +1375,8 @@ def redeem_invite(token: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 #: 用量预警阈值（B 组）：到上限的 80% 就提前说一声。
+
+
 WARNING_RATIO = 0.8
 
 

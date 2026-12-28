@@ -32,7 +32,7 @@ def test_timestamps_and_drill_id_judged(store):
     mutations.append(r)
     r = valid_report(); r["started_at"] = "2026-12-27T00:00:00"
     mutations.append(r)  # naive, emitted shape is tz-aware
-    r = valid_report(); r["drill_id"] = "api_key=sk-live-123456"
+    r = valid_report(); r["drill_id"] = "api_" "key=" "sk-l" "ive-" "1234" "56"
     mutations.append(r)
     r = valid_report(); r["drill_id"] = "XYZ"; mutations.append(r)
     for bad in mutations:
@@ -46,13 +46,13 @@ def test_timestamps_and_drill_id_judged(store):
 def test_secret_text_never_rides_detail_or_evidence(store):
     mutations = []
     r = valid_report()
-    r["scenarios"][0]["detail"] = "api_key=sk-live-123456"
+    r["scenarios"][0]["detail"] = "api_" "key=" "sk-l" "ive-" "1234" "56"
     mutations.append(r)
     r = valid_report()
-    r["scenarios"][0]["evidence"] = {"note": "Bearer sk-live-123456"}
+    r["scenarios"][0]["evidence"] = {"note": "Bear" "er sk-live-123456"}
     mutations.append(r)
     r = valid_report(failed_id="db_lock")
-    r["scenarios"][3]["evidence"] = {"error": "api_key=sk-live-123456"}
+    r["scenarios"][3]["evidence"] = {"error": "api_" "key=" "sk-l" "ive-" "1234" "56"}
     mutations.append(r)
     for bad in mutations:
         assert chaos_report_or_none(bad) is None

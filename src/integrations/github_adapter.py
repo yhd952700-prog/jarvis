@@ -277,8 +277,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             List of GitHubRepository objects.
         """
-        params = {"visibility": gv.choice(visibility, ("all","public","private"), "visibility"),
-                  "sort": gv.choice(sort, ("created","updated","pushed","full_name"), "sort"),
+        params = {"visibility": gv.choice(visibility, ("all", "public", "private"), "visibility"),
+                  "sort": gv.choice(sort, ("created", "updated", "pushed", "full_name"), "sort"),
                   "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if user is not None:
             path = f"users/{quote_segment(gv.req_text(user, 'user', 200))}/repos"
@@ -345,9 +345,9 @@ class GitHubAdapter(BaseIntegrationAdapter):
                     creator: Optional[str] = None) -> List[GitHubIssue]:
         """List issues in a repository."""
         params: Dict[str, Any] = {
-            "state": gv.enum_value(state, ("open","closed","all"), "state"),
-            "sort": gv.enum_value(sort, ("created","updated","comments"), "sort"),
-            "direction": gv.choice(direction, ("asc","desc"), "direction"),
+            "state": gv.enum_value(state, ("open", "closed", "all"), "state"),
+            "sort": gv.enum_value(sort, ("created", "updated", "comments"), "sort"),
+            "direction": gv.choice(direction, ("asc", "desc"), "direction"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
@@ -382,7 +382,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if body is not None:
             payload["body"] = gv.opt_text(body, "body", 100000, allow_newline=True)
         if state is not None:
-            payload["state"] = gv.choice(state, ("open","closed"), "state")
+            payload["state"] = gv.choice(state, ("open", "closed"), "state")
         if labels is not None:
             payload["labels"] = gv.str_list(labels, "labels")
         if assignees is not None:
@@ -424,7 +424,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (issues list, total count).
         """
-        params = {"q": gv.req_text(query, "query", 1000), "sort": gv.choice(sort, ("created","updated","comments"), "sort"), "order": gv.choice(order, ("asc","desc"), "order"),
+        params = {"q": gv.req_text(query, "query", 1000), "sort": gv.choice(sort, ("created", "updated", "comments"), "sort"), "order": gv.choice(order, ("asc", "desc"), "order"),
                   "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         data = self._api_call("GET", "search/issues", params=params)
         data = gv.as_dict(data)
@@ -474,9 +474,9 @@ class GitHubAdapter(BaseIntegrationAdapter):
                            page: int = 1) -> List[GitHubPullRequest]:
         """List pull requests."""
         params: Dict[str, Any] = {
-            "state": gv.enum_value(state, ("open","closed","all"), "state"),
-            "sort": gv.choice(sort, ("created","updated","popularity","long-running"), "sort"),
-            "direction": gv.choice(direction, ("asc","desc"), "direction"),
+            "state": gv.enum_value(state, ("open", "closed", "all"), "state"),
+            "sort": gv.choice(sort, ("created", "updated", "popularity", "long-running"), "sort"),
+            "direction": gv.choice(direction, ("asc", "desc"), "direction"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
@@ -510,7 +510,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Merge result data.
         """
-        payload: Dict[str, Any] = {"merge_method": gv.choice(merge_method, ("merge","squash","rebase"), "merge_method")}
+        payload: Dict[str, Any] = {"merge_method": gv.choice(merge_method, ("merge", "squash", "rebase"), "merge_method")}
         if commit_title:
             payload["commit_title"] = gv.req_text(commit_title, "commit_title", 1000)
         if commit_message:
@@ -538,7 +538,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Review data.
         """
-        payload: Dict[str, Any] = {"event": gv.choice(event, ("APPROVE","REQUEST_CHANGES","COMMENT","PENDING"), "event"),
+        payload: Dict[str, Any] = {"event": gv.choice(event, ("APPROVE", "REQUEST_CHANGES", "COMMENT", "PENDING"), "event"),
                                    "body": gv.opt_text(body, "body", 100000, allow_newline=True) or ""}
         if comments is not None:
             if type(comments) is not list or len(comments) > 100 or any(type(c) is not dict for c in comments):
@@ -571,7 +571,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             Tuple of (results list, total count).
         """
         params = {"q": gv.req_text(query, "query", 1000), "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page),
-                  "sort": gv.choice(sort, ("indexed",), "sort"), "order": gv.choice(order, ("asc","desc"), "order")}
+                  "sort": gv.choice(sort, ("indexed",), "sort"), "order": gv.choice(order, ("asc", "desc"), "order")}
         data = gv.as_dict(self._api_call("GET", "search/code", params=params))
         return gv.as_list(data.get("items")), gv.count(data.get("total_count"))
 
@@ -598,8 +598,10 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if inputs is not None:
             if type(inputs) is not dict or len(inputs) > 25:
                 raise ValueError("invalid inputs")
-            payload["inputs"] = {gv.req_text(k, "input name", 200): gv.req_text(v, "input value", 2000, allow_newline=True)
-                                  for k, v in inputs.items()}
+            payload["inputs"] = {
+                gv.req_text(k, "input name", 200): gv.req_text(
+                    v, "input value", 2000, allow_newline=True)
+                for k, v in inputs.items()}
 
         return self._call_bool(
             "POST",
@@ -779,7 +781,9 @@ class GitHubAdapter(BaseIntegrationAdapter):
             run_number=gv.count(d.get("run_number")), repo=gv.text(repo, 500), extra=gv.extra(d))
 
     def _parse_commit(self, data: Dict[str, Any], repo: str) -> GitHubCommit:
-        d = gv.as_dict(data); commit = gv.as_dict(d.get("commit")); author = gv.as_dict(commit.get("author"))
+        d = gv.as_dict(data)
+        commit = gv.as_dict(d.get("commit"))
+        author = gv.as_dict(commit.get("author"))
         return GitHubCommit(
             sha=gv.text(d.get("sha"), 200),
             message=gv.text(commit.get("message"), 10000, allow_newline=True),

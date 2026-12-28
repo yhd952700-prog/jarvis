@@ -24,7 +24,12 @@ are not redone.
 """
 from __future__ import annotations
 
+import json as _json
+import math as _math
+import unicodedata as _unicodedata
 from collections.abc import Mapping
+from urllib.parse import urljoin as _urljoin
+from urllib.parse import urlparse as _urlparse
 from typing import Any, Dict, Optional
 
 from src.common.failure_value import (
@@ -449,12 +454,6 @@ def rss_status_verdict_or_none(
 # bidi characters. Only exact bounded shapes pass now.
 # ---------------------------------------------------------------------------
 
-import json as _json
-import math as _math
-import unicodedata as _unicodedata
-from urllib.parse import urljoin as _urljoin
-from urllib.parse import urlparse as _urlparse
-
 _MAX_LEDGER_CHARS = 64 * 1024 * 1024
 _LEDGER_FIELDS = {
     "subscriptions": {
@@ -533,8 +532,8 @@ def rss_validator_or_none(value: Any) -> Optional[str]:
     if text is None:
         return None
     cleaned = text.strip()
-    if not cleaned or any(ord(ch) < 0x20 or ord(ch) == 0x7F
-                           for ch in cleaned):
+    if not cleaned or any(
+            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
         return None
     return cleaned
 

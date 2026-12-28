@@ -2071,7 +2071,7 @@ def assert_owner_clean(payload: Any) -> None:
 
     def encode(node: Any, depth: int = 0) -> dict[str, Any]:
         nodes[0] += 1
-        if nodes[0] > 200000 or depth > 32:
+        if 200000 < nodes[0] or depth > 32:
             raise ValueError("owner payload too deep or large")
         if type(node) is dict:
             entries = []

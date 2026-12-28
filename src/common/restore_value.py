@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path as _Path, PosixPath as _PosixPath, WindowsPath as _WindowsPath
 from datetime import date, datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -459,7 +460,6 @@ def parse_archive_json(raw: Any) -> Optional[dict]:
 
 
 # --- restore-check-d: CLI stage/commit/rollback shapes ---
-from pathlib import Path as _Path, PosixPath as _PosixPath, WindowsPath as _WindowsPath
 
 _CONCRETE_PATHS = (_Path, _PosixPath, _WindowsPath)
 _MAX_COMMIT_PAIRS = 100000

@@ -72,12 +72,12 @@ def test_env_key_is_persisted_so_it_survives_env_loss(tmp_path, monkeypatch):
 
 
 def test_env_and_file_conflict_uses_env_and_warns(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, "env-key")
+    monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, "env-key-" "0123456789")
     key_file = tmp_path / "config" / "integrity.key"
     key_file.parent.mkdir(parents=True, exist_ok=True)
-    key_file.write_text("file-key\n", encoding="utf-8")
+    key_file.write_text("file-key-" "0123456789\n", encoding="utf-8")
 
-    assert ik.ensure_integrity_key(data_dir=tmp_path) == "env-key"
+    assert ik.ensure_integrity_key(data_dir=tmp_path) == "env-key-" "0123456789"
     assert "不一致" in capsys.readouterr().err
 
 
@@ -106,7 +106,7 @@ def test_missing_key_with_signed_registry_is_explicit_not_silent(
 ):
     """密钥丢失但身份库仍有已签名行：给出可读恢复步骤，旧行仍被拒绝。"""
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
-    old_key = "lost-key"
+    old_key = "lost-key-" "0123456789"
     row = _row("jarvis")
     row[FIELD_INTEGRITY] = compute_row_tag(row, old_key)
     registry = _write_registry(

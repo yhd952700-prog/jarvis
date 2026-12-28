@@ -284,6 +284,8 @@ def _strict_json_loads(text: str):
         text, object_pairs_hook=_pairs, parse_constant=_constant)
 #: 结构化扫描只在 2 MiB 以内做；更大的 JSON 包（备份导入）交给
 #: ``json.loads`` 的 ``RecursionError`` 兜底，避免每次请求都做一遍全量词法扫描。
+
+
 STRUCTURE_SCAN_MAX_CHARS = 2 * 1024 * 1024
 #: 预检只看小请求体：422 必须抢在身份校验的 503 前面（见 ``BodyPreflightMiddleware``）。
 PREFLIGHT_MAX_BYTES = 1024 * 1024

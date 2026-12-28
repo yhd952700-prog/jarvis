@@ -1711,7 +1711,10 @@ class ConversationStore:
         if client_request_id is not None and not isinstance(
                 client_request_id, str):
             raise ConversationStoreError("聊天消息不合规，未保存。")
-        key = chat_label_or_none(client_request_id, 128)
+        # No idempotency key is a documented shape: write every
+        # time (key=""), never refuse the message for lacking one.
+        key = "" if client_request_id is None else \
+            chat_label_or_none(client_request_id, 128)
         if key is None:
             raise ConversationStoreError("聊天消息不合规，未保存。")
         (principal_id, _t, _r, content, _s) = _judged_message(
@@ -2955,7 +2958,7 @@ class ConversationStore:
             )
             if row is None:
                 raise ConversationStoreError(
-                    f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
+                    f"找不到共享话题「{shared_thread_id_or_none(thread_id) or ''}」。"
                 )
             view = self._shared_thread_view(row)
             view["messages"] = self._shared_thread_messages(thread_id)
@@ -3032,7 +3035,7 @@ class ConversationStore:
                 )
                 if row is None:
                     raise ConversationStoreError(
-                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
+                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or ''}」。"
                     )
                 view = self._shared_thread_view(row)
                 if clean_bot not in view["participants"]:
@@ -3099,7 +3102,7 @@ class ConversationStore:
                 )
                 if row is None:
                     raise ConversationStoreError(
-                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
+                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or ''}」。"
                     )
                 view = self._shared_thread_view(row)
                 if clean_to not in view["participants"]:

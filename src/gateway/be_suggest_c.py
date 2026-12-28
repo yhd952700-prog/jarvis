@@ -590,6 +590,7 @@ def email_attachment_meta(message: dict[str, Any]) -> list[dict[str, Any]]:
         })
     return out
 
+
 def calendar_conflicts(events: list[Any], start: datetime,
                        end: Optional[datetime]) -> list[dict[str, Any]]:
     """日程冲突判定：与既有事件时间重叠即冲突（同账号面由调用方过滤）。

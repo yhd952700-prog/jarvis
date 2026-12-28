@@ -87,6 +87,7 @@ def _space_match(stored: Any, expected: Any) -> bool:
     left, right = canon(stored), canon(expected)
     return left is not None and left == right
 
+
 SCHEMA = "jarvis.deletion-proof/v1"
 
 #: 验证分档（诚实口径）：只有 residual_zero 才可宣称不可恢复。

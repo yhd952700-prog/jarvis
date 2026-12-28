@@ -796,9 +796,9 @@ def _answer_passes(answer: str, expected_keywords: Sequence[str]) -> bool:
     """默认评分：期望要点全部出现在回答里才算通过该题（确定性口径）。"""
     if type(answer) is not str:
         return False
-    keywords = _dv.keywords_or_none(list(expected_keywords)
-                                     if type(expected_keywords)
-                                     in (list, tuple) else None)
+    raw_keywords = (list(expected_keywords)
+                    if type(expected_keywords) in (list, tuple) else None)
+    keywords = _dv.keywords_or_none(raw_keywords)
     if keywords is None:
         return False
     if not keywords:

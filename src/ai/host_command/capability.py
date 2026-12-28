@@ -70,8 +70,6 @@ def _tokenize(command: str) -> Optional[List[str]]:
     return command_argv_or_none(command)
 
 
-
-
 @dataclass(frozen=True)
 class HostCommandCapability:
     """A scoped grant to run a class of host commands."""

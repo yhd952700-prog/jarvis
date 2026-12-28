@@ -1455,6 +1455,7 @@ def spend_gate_summary() -> Dict[str, Any]:
             "suggested_limits": SUGGESTED_LIMITS,
             "default_limits": DEFAULT_LIMITS}
 
+
 __all__ = [
     "BudgetError",
     "BudgetExceeded",

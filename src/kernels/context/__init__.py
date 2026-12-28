@@ -136,8 +136,8 @@ class ContextKernel(Kernel):
         # container correlation_id rode the bundle. Judge the shape;
         # tampered mechanism/scope refuse instead of crashing/riding.
         if type(inputs) not in (list, tuple) or len(inputs) > 10000 or \
-                any(type(i) is not ContextInput or
-                    type(i.type) is not ContextInputType for i in inputs):
+                any(type(i) is not ContextInput
+                    or type(i.type) is not ContextInputType for i in inputs):
             raise ValueError("invalid context inputs")
         if enum_or_none(self.mechanism, AttentionMechanism) is None or \
                 kernel_scope_or_none(self.scope) is None:

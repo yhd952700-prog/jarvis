@@ -757,6 +757,7 @@ def _judged_config(config: Any) -> AbstentionConfig:
     crashed the replay; the gate only ever sees finite [0, 1] values.
     """
     defaults = AbstentionConfig()
+
     def _pick(field: str) -> float:
         judged = eval_unit(getattr(config, field, None))
         return judged if judged is not None else getattr(defaults, field)

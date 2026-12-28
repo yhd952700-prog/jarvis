@@ -148,6 +148,8 @@ def test_agent_desktop_shapes():
 def test_browser_adapter_shapes_no_echo():
     class Session:
         started = "false"
+        def navigate(self, url): pass
+        def click(self, selector): pass
         def state(self): return {"url": {"u": 1}, "title": ["t"]}
         def read(self): return {"text": {"x": 1}}
         def fill(self, selector, text): return {"value": "other"}

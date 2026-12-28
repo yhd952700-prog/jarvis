@@ -52,6 +52,11 @@ def test_broker_gate_correlation_and_source():
     broker = HostCommandBroker()
     for kw in (dict(correlation_id={"x": 1}), dict(source=["owner_direct"]),
                dict(source="bad source")):
-        d = broker.submit(HostCommandRequest(command="ls", **kw))
+        # Direct construction now refuses garbage outright; the
+        # broker face must still deny a tampered request shape.
+        req = HostCommandRequest(command="ls")
+        for field, value in kw.items():
+            setattr(req, field, value)
+        d = broker.submit(req)
         assert d.outcome is DecisionOutcome.DENY
         assert "shape" in d.reason

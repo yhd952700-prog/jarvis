@@ -68,7 +68,7 @@ React Native DevTools supports heap snapshots, allocation instrumentation on tim
 
 ### 4. Investigate Leaking Objects
 
-![Memory Heap Snapshot](images/memory-heap-snapshot.png)
+*Figure: Memory Heap Snapshot (image not bundled with this skill).*
 
 The Memory tab shows:
 - **Timeline** (top): Blue bars = allocations, select time range to filter

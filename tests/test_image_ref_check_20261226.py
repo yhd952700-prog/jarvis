@@ -33,6 +33,7 @@ def test_markdown_image_refs_resolve():
         text = open(path, encoding="utf-8", errors="replace").read()
         text = re.sub(r"```.*?```", "", text, flags=re.S)
         text = re.sub(r"~~~.*?~~~", "", text, flags=re.S)
+        text = re.sub(r"``.*?``", "", text, flags=re.S)
         text = re.sub(r"`[^`]*`", "", text)
         defs = {k.lower(): v for k, v in DEF.findall(text)}
         srcs = [m.group(1) for m in IMG.finditer(text)]

@@ -72,7 +72,7 @@ The direct views marked `collapsable={false}` are preserved as native children.
 
 ## Debugging View Hierarchy
 
-![View Hierarchy Flattening](images/view-hierarchy-flattening.png)
+*Figure: View Hierarchy Flattening (image not bundled with this skill).*
 
 Use native debugging tools to see the actual view hierarchy:
 

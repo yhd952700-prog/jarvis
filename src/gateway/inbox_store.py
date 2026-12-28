@@ -78,6 +78,7 @@ def _load_payload() -> Dict[str, Any]:
     try:
         if os.path.getsize(store_path()) > 64 * 1024 * 1024:
             return _default_store()
+
         def _no_dupes(pairs):
             out = {}
             for k, v in pairs:

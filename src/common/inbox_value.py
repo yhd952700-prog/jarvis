@@ -145,6 +145,7 @@ def clean_triage(value: Any) -> Optional[dict]:
     """Stored triage sub-record read shape; garbage reads None."""
     if type(value) is not dict:
         return None
+
     def _list(key):
         raw = value.get(key)
         if type(raw) is not list:
@@ -162,6 +163,7 @@ def clean_triage(value: Any) -> Optional[dict]:
             receipt = None
         else:
             from src.common.redaction import _is_secret_key
+
             def _has_secret(node):
                 if type(node) is dict:
                     return any((type(k) is str and _is_secret_key(k))
@@ -221,6 +223,7 @@ def judged_update_fields(fields: Any) -> dict:
         if len(encoded) > 200_000:
             raise ValueError("invalid inbox triage")
         from src.common.redaction import _is_secret_key
+
         def _scan(node):
             if type(node) is dict:
                 for k, v in node.items():

@@ -138,6 +138,7 @@ def retention_settings(client=None, space_id=None) -> dict[str, Any]:
         raise ValueError("retention settings verdict shape invalid")
     return judged
 
+
 def _resolve(data_dir: Path, env_var: str, filename: str) -> Path:
     raw = (os.environ.get(env_var) or "").strip()
     if raw:

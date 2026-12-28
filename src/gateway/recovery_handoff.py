@@ -192,7 +192,7 @@ def write_handoff(
     judged_code = code_or_none(code)
     if judged_principal is None or judged_code is None:
         raise ValueError("invalid handoff principal/code")
-    if target is not None and type(target) not in (str, Path):
+    if target is not None and not isinstance(target, (str, Path)):
         raise ValueError("invalid handoff target")
     principal, code = judged_principal, judged_code
     path = Path(target) if target is not None else handoff_path()
@@ -286,6 +286,7 @@ def take_handoff() -> Optional[str]:
         finally:
             _remove(path)
 
+
 def clear_handoff() -> None:
     """作废当前交接文件（生成新码 / 重置成功后调用）。"""
     # 与 ``take_handoff`` 共用同一把锁：否则"作废"可以插在取用的读与删之间，
@@ -317,6 +318,7 @@ def purge_expired() -> bool:
 # 旧明文迁移与提示
 # --------------------------------------------------------------------------- #
 
+
 def _write_legacy_notice() -> None:
     payload = {
         "schema": _LEGACY_NOTICE_SCHEMA,
@@ -339,6 +341,7 @@ def rotate_recommended() -> bool:
     """是否建议登录后重新生成恢复码（旧明文迁移过且用户尚未换新）。"""
     # handoff-check: exact True + schema; "false" no longer reads True.
     return read_notice_file(legacy_notice_path())
+
 
 def clear_legacy_notice() -> None:
     _remove(legacy_notice_path())
@@ -440,6 +443,7 @@ def code_matches_root(code: str, root: Any) -> bool:
 # --------------------------------------------------------------------------- #
 # 启动自检
 # --------------------------------------------------------------------------- #
+
 
 def handoff_selfcheck() -> List[str]:
     """返回自检问题列表；空列表表示通过。不会解密任何内容。"""

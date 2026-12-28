@@ -80,7 +80,7 @@ npx source-map-explorer output.js --no-border-checks
 
 Opens browser with treemap visualization:
 
-![Bundle Treemap from source-map-explorer](images/bundle-treemap-source-map-explorer.png)
+*Figure: Bundle Treemap from source-map-explorer (image not bundled with this skill).*
 
 The treemap shows:
 - **Hierarchy**: `node_modules/` → `react-native/` → `Libraries/` → individual files
@@ -116,7 +116,7 @@ Then launch UI:
 npx expo-atlas
 ```
 
-![Expo Atlas Treemap](images/expo-atlas-treemap.png)
+*Figure: Expo Atlas Treemap (image not bundled with this skill).*
 
 Expo Atlas provides more accurate visualization for Expo projects, with similar treemap interface showing module sizes and dependencies.
 

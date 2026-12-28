@@ -86,10 +86,10 @@ def _space_gate(method, space_id):
 
     space = space_id_or_none(space_id)
     envelope = space if space is not None else GLOBAL_SPACE
-    verdict = _gate(method, envelope, "space",
-                    {"empty": space is None}, {})
-    if verdict["action"] != ("proceed" if space is not None
-                              else "refuse_space"):
+    verdict = _gate(
+        method, envelope, "space", {"empty": space is None}, {})
+    expected = "proceed" if space is not None else "refuse_space"
+    if verdict["action"] != expected:
         raise TypeError("office esign verdict facts mismatch")
     if space is None:
         raise OfficeError("必须带 space_id（Space 隔离，fail-closed）")

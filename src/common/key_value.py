@@ -6,6 +6,7 @@ tag must never be read as usable.
 """
 from __future__ import annotations
 
+import math as _math
 import os
 from pathlib import Path
 from typing import Optional
@@ -75,8 +76,6 @@ def integrity_tag_state(value) -> str:
 # limit table, an evil-eq status was stored as garbage, allowed-model
 # lists and reasons were unbounded, and evil float/str hooks ran on
 # cap/period. Exact types only; hooks never run; nothing echoes.
-
-import math as _math
 
 _KEY_STATUSES = frozenset({"active", "limit_exceeded", "revoked"})
 _MAX_CONFIG_ID = 256

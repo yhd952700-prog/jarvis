@@ -207,8 +207,8 @@ def add_schedule(*, space_id: str, label: str, kind: str,
     if verdict["action"] == "refuse_times":
         raise LifeError("时刻须为 HH:MM 列表")
     ordered_times = [texts[index] for index in verdict["order"]]
-    if weekdays is None or (type(weekdays) in (list, tuple)
-                             and not weekdays):
+    if weekdays is None or (
+            type(weekdays) in (list, tuple) and not weekdays):
         values = list(range(7))
     elif type(weekdays) in (list, tuple) and len(weekdays) <= 64 \
             and all(type(d) is int for d in weekdays):

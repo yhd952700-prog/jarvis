@@ -138,8 +138,8 @@ def feed_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if cleaned is None or not set(cleaned) <= _PARAM_KEYS:
         return None
     phase = cleaned.get("phase")
-    if phase is not None and (type(phase) is not str
-            or phase not in _PHASES):
+    if phase is not None and (
+            type(phase) is not str or phase not in _PHASES):
         return None
     for key in ("space_blank", "entries_is_list",
                 "topics_is_dict", "limit_is_int"):

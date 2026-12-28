@@ -87,7 +87,7 @@ For AI-agent workflows, treat this as a required sequence:
 
 ### 3. Analyze Results
 
-![React DevTools Flamegraph](images/devtools-flamegraph.png)
+*Figure: React DevTools Flamegraph (image not bundled with this skill).*
 
 Use bounded CLI summaries first:
 

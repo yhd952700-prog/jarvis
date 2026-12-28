@@ -74,6 +74,8 @@ def _raise_unserializable(value: Any) -> Any:
 # templates.  Documented semantics stay (legacy NaN literals load,
 # extended types degrade, override wins, known fields only); only
 # shapes are judged, exact/unbound access so hooks never run.
+
+
 _MAX_DEPTH = 64
 _MAX_NODES = 100000
 _MAX_TEXT = 1000000

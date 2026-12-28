@@ -100,6 +100,10 @@ def test_dispatch_and_adapter_and_fake_shapes():
         started = True
         def navigate(self, url):
             seen.append(url)
+        def click(self, selector): pass
+        def fill(self, selector, text): return {"filled": True}
+        def state(self): return {}
+        def close(self): pass
     backend = BrowserComputerBackend(session=Sess())
     with pytest.raises(Exception):
         backend.navigate("javascript:alert(1)")

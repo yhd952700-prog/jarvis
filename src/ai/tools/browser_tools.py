@@ -505,6 +505,7 @@ class BrowserSession:
                 raw, purpose=SESSION_STATE_PURPOSE)
             if len(plain) > MAX_STORAGE_STATE_BYTES:
                 raise BrowserError("浏览器会话文件过大，已拒绝载入")
+
             def _no_dupes(pairs):
                 obj = {}
                 for k, v in pairs:
@@ -1804,6 +1805,7 @@ def browser_sessions_summary() -> Dict[str, Any]:
     with _bot_sessions_lock:
         handles = (list(_bot_sessions.values())[:512]
                    if type(_bot_sessions) is dict else [])
+
     def _started(h):
         try:
             return getattr(h, "started", False) is True

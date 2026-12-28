@@ -290,7 +290,6 @@ class GroupChatCreateRequest(BaseModel):
     member_bot_ids: List[str] = Field(
         default_factory=list, max_length=1000)
 
-
     @field_validator("member_bot_ids")
     @classmethod
     def _member_ids_bounded(cls, value):

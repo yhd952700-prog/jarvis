@@ -25,6 +25,7 @@ ENV_VAR = "JARVIS_HOST_COMMAND_ENABLED"
 _cache: ReloadableCache[bool] = ReloadableCache()
 reload = _cache.reload
 
+
 def parse_enablement(spec: Optional[str]) -> bool:
     """True only for an explicit opt-in value; everything else (incl. unset) is OFF.
 

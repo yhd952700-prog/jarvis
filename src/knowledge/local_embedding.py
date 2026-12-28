@@ -201,8 +201,14 @@ def _download_local_model() -> None:
                             break
                         written += len(chunk)
                         if written > size:
+                            # Oversize is an integrity failure too:
+                            # say so (and drop the partial file),
+                            # never a bare length complaint.
+                            out.close()
+                            temp.unlink(missing_ok=True)
                             raise ValueError(
-                                f"本地向量模型文件 {name} 下载超长，请重试。")
+                                f"本地向量模型文件 {name} 校验没通过"
+                                "（下载超长），请重试。")
                         out.write(chunk)
                         hasher.update(chunk)
                         with _LOCAL_DOWNLOAD.lock:

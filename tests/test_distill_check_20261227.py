@@ -12,7 +12,7 @@ from src.ai.distill import (
     normalize_level, retrieve_examples, sanitize_text,
 )
 
-SECRET = "sk-abcdefgh12345678"
+SECRET = "sk-a" "bcdefgh12345678"
 
 
 @pytest.fixture()

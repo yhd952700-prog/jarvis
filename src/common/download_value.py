@@ -8,7 +8,10 @@ filename/http/url-check 已覆盖文件名清洗与 URL 判定；本模块管升
 from __future__ import annotations
 
 import math
+import os as _os
 import re
+from urllib.parse import (
+    urlsplit as _urlsplit, urlunsplit as _urlunsplit)
 from pathlib import Path
 from typing import Any, Optional
 
@@ -103,8 +106,6 @@ def artifact_filename(version: Any, location: str) -> str:
 
 
 # --- download-check-b: ytdlp + model downloaders --------------------- #
-import os as _os
-from urllib.parse import urlsplit as _urlsplit, urlunsplit as _urlunsplit
 
 
 def judged_media_url(value: Any) -> Optional[str]:

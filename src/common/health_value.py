@@ -145,8 +145,8 @@ _REMIND_KEYS = {
     ("due", "ok"): {"action", "due"},
     ("find", "found"): {"action", "index"},
     ("select", "ok"): {"action", "indices", "count"},
-    ("delete", "ok"): {"action", "keep_schedules", "keep_acks",
-                        "removed"},
+    ("delete", "ok"): {
+        "action", "keep_schedules", "keep_acks", "removed"},
 }
 
 

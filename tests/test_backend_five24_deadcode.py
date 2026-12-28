@@ -589,19 +589,30 @@ def test_audit_logger_log_crypto_single_authority():
 def test_model_registry_filter_by_single_authority():
     from src.model_gateway.model_registry_extended import ModelRegistryExtended
 
+    from src.model_gateway.model_registry_extended import (
+        Capability, GatewayModelStatus, GatewayModelTier,
+        RegisteredModelExtended)
+    one = RegisteredModelExtended(
+        model_id="m1", model_name="one", provider="prov",
+        tier=GatewayModelTier.ECONOMY,
+        status=GatewayModelStatus.ACTIVE,
+        capabilities={Capability.VISION})
+    two = RegisteredModelExtended(
+        model_id="m2", model_name="two", provider="other",
+        tier=GatewayModelTier.PREMIUM,
+        status=GatewayModelStatus.ACTIVE,
+        capabilities={Capability.AUDIO})
     registry = ModelRegistryExtended.__new__(ModelRegistryExtended)
-    registry._models = {"m1": "one", "m2": "two"}
-    registry._capability_index = {"cap": ["m1"]}
-    registry._tier_index = {"tier": ["m2"]}
-    registry._status_index = {"st": ["m1", "m2"]}
-    registry._provider_index = {"prov": []}
-    assert registry.filter_by_capability("cap") == ["one"]
-    assert registry.filter_by_tier("tier") == ["two"]
-    assert registry.filter_by_status("st") == ["one", "two"]
-    assert registry.filter_by_provider("prov") == []
+    registry._models = {"m1": one, "m2": two}
+    assert registry.filter_by_capability(Capability.VISION) == [one]
+    assert registry.filter_by_tier(GatewayModelTier.PREMIUM) == [two]
+    assert registry.filter_by_status(
+        GatewayModelStatus.ACTIVE) == [one, two]
+    assert registry.filter_by_provider("prov") == [one]
     assert registry.filter_by_capability("missing") == []
+    # One cleaned-models authority feeds all four filters.
     assert _src("src/model_gateway/model_registry_extended.py").count(
-        "return self._models_from_index(") == 4
+        "self._cleaned_models()") >= 4
 
 
 def test_validation_add_issue_single_authority():

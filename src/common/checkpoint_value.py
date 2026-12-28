@@ -189,13 +189,13 @@ def estimate_seconds(events: Any, us_per_event: Any) -> float:
     return 0.0 if raw is None else float(raw)
 
 
-
 # --- tick-check: checkpointer tick/record residual shapes ---
 # Container coverage/result secret rode snapshot/output,
 # failures repr echoed into last_error, evil exception __str__
 # crashed record_error (tick must never raise into host),
 # non-dict rolling/coverage crashed after partial recording
 # (double status / ticks never counted).
+
 
 MAX_TICK_ERROR_CHARS = 200
 _FALSE_FAILURE_TEXT = ("", "false", "0", "[]", "none", "null")

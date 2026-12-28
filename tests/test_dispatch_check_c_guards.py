@@ -92,11 +92,11 @@ def test_classify_dispatch_garbage_verdict_flags_fail_closed(monkeypatch):
 
 
 def test_autogen_ag2_dispatch_faces_judged():
-    from src.ai.providers import AG2Integrator, AutoGenIntegrator
+    from src.ai.providers import AG2Integrator, AutoGenIntegrator, BaseProvider
 
-    class Provider:
-        model = "m"
-        name = "p"
+    class Provider(BaseProvider):
+        def __init__(self):
+            super().__init__("p", "m")
         api_key = "SECRETKEY"
 
         def generate(self, prompt, **kwargs):

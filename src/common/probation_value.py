@@ -20,6 +20,7 @@ summary/by/reason text was unbounded into pending/history/audit.
 """
 from __future__ import annotations
 
+import math as _math
 from typing import Any, Dict, Optional
 
 from .approval_value import approval_id_or_none
@@ -106,8 +107,6 @@ def record_containers_ok(record: Any) -> bool:
 # required streak, high-risk tokens, history limit) fail closed on
 # drift: a true verdict that no longer matches is refused, never
 # silently applied.  Exact types only; hooks never run.
-
-import math as _math
 
 _STATES = {"probation": 0, "supervised": 1, "promoted": 2}
 _REQUIRED_STREAK = 5
@@ -447,8 +446,9 @@ def probation_verdict_or_none(method: Any, params: Any,
                     params.get("workflow_status") == "approved"
                 ok = extra == {"allowed", "reason", "action"} and \
                     verdict["allowed"] is valid and \
-                    verdict["reason"] == ("approved_dispatch" if valid
-                                         else "approval_not_valid") and \
+                    verdict["reason"] == (
+                        "approved_dispatch" if valid
+                        else "approval_not_valid") and \
                     verdict["action"] == ("consume" if valid else "invalid")
             else:
                 drops = _history_drops_or_none(params, 1)

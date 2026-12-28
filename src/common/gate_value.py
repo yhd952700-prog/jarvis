@@ -432,6 +432,7 @@ def _canary_fact(params: Dict[str, Any], key: str) -> Any:
 def _canary_cmp(left: Any, right: Any) -> Optional[int]:
     """精确比较; 任一 NaN 读 None (Python 比较恒假)。"""
     from fractions import Fraction
+
     def rank(value: Any) -> Any:
         if value == "inf":
             return (2, Fraction(0))

@@ -50,6 +50,7 @@ def fire_dead_letter_hooks(table: Any, info: Any) -> None:
             logger.warning(
                 "dead-letter hook failed: %s", type(exc).__name__)
 
+
 DeadLetterHook = Callable[[dict[str, Any]], None]
 
 

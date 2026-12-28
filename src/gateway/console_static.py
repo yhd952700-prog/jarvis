@@ -443,6 +443,7 @@ def _shell_response(headers, shell_path: Path, *, root: bool):
         "ETag": etag,
         "Vary": "Accept-Encoding",
     }
+
     def _header(name):
         try:
             value = headers.get(name)
