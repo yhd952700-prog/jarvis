@@ -32,13 +32,17 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from ..brand import BRAND_LOCKUP
 from ..common.byte_format import ByteFormatError, format_byte_size
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
+from ..common.diagnostics_value import (
+    clean_scalar, contained_file, judged_count, judged_path_input,
+    judged_ports, judged_text, sanitize_url as _judged_sanitize_url,
+    tail_bytes)
 from ..common.zip_value import (
     MAX_VERIFY_MEMBERS, MAX_VERIFY_MEMBER_BYTES,
     MAX_VERIFY_TOTAL_BYTES, declared_size_or_none,
@@ -118,8 +122,10 @@ _CHECK_ORDER = (
 
 
 def _check_priority(check_id: Any) -> int:
+    if type(check_id) is not str:
+        return len(_CHECK_ORDER)
     try:
-        return _CHECK_ORDER.index(str(check_id))
+        return _CHECK_ORDER.index(check_id)
     except ValueError:
         return len(_CHECK_ORDER)
 
@@ -337,26 +343,14 @@ _FORBIDDEN_NAME_TOKENS = (
 
 
 def _sanitize_url(url: str | None) -> str | None:
-    """去掉 URL 里的 userinfo（``http://user:pass@host`` 的凭据部分）。"""
-    if not url:
-        return url
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return "***REDACTED-URL***"
-    if parts.username or parts.password:
-        netloc = parts.hostname or ""
-        if parts.port:
-            netloc = f"{netloc}:{parts.port}"
-        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
-    return url
-
+    """去掉 userinfo/query/fragment；垃圾/非 http(s) 读 None。"""
+    return _judged_sanitize_url(url)
 
 def _tail_log(path: Path) -> str:
     try:
-        data = path.read_bytes()[-_MAX_LOG_BYTES:]
+        data = tail_bytes(path, _MAX_LOG_BYTES)
     except OSError as exc:
-        return f"[读取失败] {type(exc).__name__}: {exc}"
+        return f"[读取失败] {type(exc).__name__}"
     lines = data.decode("utf-8", "replace").splitlines()[-_MAX_LOG_LINES:]
     return redact_text("\n".join(lines))
 
@@ -376,15 +370,20 @@ def _collect_log_retention(log_dir: Path) -> dict[str, Any]:
     try:
         prune_log_retention(log_dir)
     except Exception as exc:  # noqa: BLE001 - 诊断包不能因为清理失败而失败
-        return {"status": "清理失败", "error": f"{type(exc).__name__}: {exc}"}
+        return {"status": "清理失败", "error": type(exc).__name__}
     try:
         report = read_retention_report(log_dir)
     except OSError as exc:
         return {"status": f"无法读取清理报告：{type(exc).__name__}"}
     if report is None:
         return {"status": "没有清理报告"}
-    report["status"] = "ok"
-    return report
+    if type(report) is not dict:
+        return {"status": "清理报告形状不合法"}
+    clean = {key: clean_scalar(value) for key, value in
+             list(report.items())[:64]
+             if type(key) is str and len(key) <= 64}
+    clean["status"] = "ok"
+    return clean
 
 
 def _collect_logs(log_dir: Path) -> dict[str, str]:
@@ -407,7 +406,7 @@ def _collect_logs(log_dir: Path) -> dict[str, str]:
             p
             for pattern in ("*.log", "*.log.*")
             for p in log_dir.glob(pattern)
-            if p.is_file()
+            if contained_file(p, log_dir) is not None
             and not p.name.endswith(".lock")
             and ".bak-" not in p.name
         }
@@ -480,17 +479,26 @@ def _listening_owners() -> dict[int, dict[str, Any]]:
 
 
 def _collect_ports(ports: list[int], owners: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
-    owners = owners or {}
+    checked = judged_ports(ports)
+    judged_owners: dict[int, dict[str, Any]] = {}
+    if type(owners) is dict:
+        for key, owner in list(owners.items())[:256]:
+            port = judged_ports([key])
+            if port and type(owner) is dict:
+                judged_owners[port[0]] = {
+                    "pid": judged_count(owner.get("pid")) or None,
+                    "process": judged_text(owner.get("process"), 128),
+                    "app_related": owner.get("app_related") is True,
+                }
     entries = [
         {
             "port": port,
             "free": port_is_free(port),
-            "listening": port in owners,
-            "owner": owners.get(port),
+            "listening": port in judged_owners,
+            "owner": judged_owners.get(port),
         }
-        for port in ports
+        for port in checked
     ]
-    # 只看"被别的进程占着"的端口：贾维斯自己监听的端口不算冲突。
     conflicts = [
         item
         for item in entries
@@ -499,7 +507,7 @@ def _collect_ports(ports: list[int], owners: dict[int, dict[str, Any]] | None = 
     if conflicts:
         described = "、".join(
             f"{item['port']}（{(item['owner'] or {}).get('process') or '无法识别进程'}"
-            + (f"，PID {item['owner']['pid']}" if item["owner"] else "")
+            + (f"，PID {item['owner']['pid']}" if item["owner"] and item["owner"].get("pid") else "")
             + "）"
             for item in conflicts
         )
@@ -507,19 +515,17 @@ def _collect_ports(ports: list[int], owners: dict[int, dict[str, Any]] | None = 
     else:
         verdict = "未发现被其它进程占用的常见端口"
     return {
-        "checked": ports,
+        "checked": checked,
         "entries": entries,
         "port_conflicts": conflicts,
         "verdict": verdict,
     }
 
-
 def _collect_ready_probe(ports: list[int]) -> dict[str, Any]:
     """/v1/ready 与 /v1/health 的逐端口探测结果；服务未启动时也如实记录失败原因。"""
-    candidates: list[int] = []
-    for port in [*ports, *DEFAULT_PORTS, *range(8080, 8086)]:
-        if port not in candidates:
-            candidates.append(port)
+    candidates = judged_ports(
+        [*judged_ports(ports), *DEFAULT_PORTS, *range(8080, 8086)],
+        cap=_MAX_READY_PORTS)
     probes: list[dict[str, Any]] = []
     for port in candidates[:_MAX_READY_PORTS]:
         for endpoint in ("/v1/ready", "/v1/health"):
@@ -929,7 +935,9 @@ def _read_providers() -> dict[str, Any]:
             selected = "name, provider, model, base_url, enabled, is_default"
             if key_column:
                 selected = f"{selected}, {key_column}"
-            rows = conn.execute(f"SELECT {selected} FROM ai_model_configs").fetchall()
+            rows = conn.execute(
+                f"SELECT {selected} FROM ai_model_configs LIMIT 500"
+            ).fetchall()
         finally:
             conn.close()
     except (sqlite3.Error, OSError):
@@ -942,13 +950,17 @@ def _read_providers() -> dict[str, Any]:
         }
     models = [
         {
-            "name": row[0],
-            "provider": row[1],
-            "model": row[2],
+            "name": judged_text(row[0], 128),
+            "provider": judged_text(row[1], 128),
+            "model": judged_text(row[2], 256),
             "base_url": _sanitize_url(row[3]),
-            "enabled": bool(row[4]),
-            "is_default": bool(row[5]),
-            "has_key": (bool(row[6]) if key_column else None),
+            "enabled": row[4] is True or row[4] == 1
+            and type(row[4]) is int,
+            "is_default": row[5] is True or row[5] == 1
+            and type(row[5]) is int,
+            "has_key": ((type(row[6]) in (str, bytes)
+                         and len(row[6]) > 0)
+                        if key_column else None),
         }
         for row in rows
     ]
@@ -958,12 +970,12 @@ def _read_providers() -> dict[str, Any]:
 def _collect_environment() -> dict[str, Any]:
     """只保留中性标签 + 值；**环境变量名本身也是泄漏面**，不再原样写入。"""
     hints: dict[str, str] = {}
-    if os.environ.get("APP_ENV"):
-        hints["运行环境"] = str(os.environ["APP_ENV"])
-    if os.environ.get("AI_PROVIDER_TYPE"):
-        hints["提供方类型"] = str(os.environ["AI_PROVIDER_TYPE"])
-    if os.environ.get("AI_PROVIDER_MODEL"):
-        hints["提供方模型"] = str(os.environ["AI_PROVIDER_MODEL"])
+    for env_name, label in (("APP_ENV", "运行环境"),
+                            ("AI_PROVIDER_TYPE", "提供方类型"),
+                            ("AI_PROVIDER_MODEL", "提供方模型")):
+        hint = judged_text(os.environ.get(env_name), 128)
+        if hint:
+            hints[label] = hint
     if os.environ.get("OLLAMA_BASE_URL"):
         hints["本地模型地址"] = _sanitize_url(os.environ["OLLAMA_BASE_URL"]) or ""
     runtime_data_dir = resolve_data_dir()
@@ -985,12 +997,15 @@ def _collect_dependencies() -> dict[str, Any]:
     packages: list[dict[str, str]] = []
     try:
         for dist in metadata.distributions():
-            name = dist.metadata.get("Name")
+            if len(packages) >= _MAX_DEPENDENCIES * 4:
+                break
+            name = judged_text(dist.metadata.get("Name"), 128)
+            version = judged_text(dist.version, 64)
             if not name:
                 continue
-            packages.append({"name": name, "version": dist.version})
+            packages.append({"name": name, "version": version})
     except Exception as exc:  # noqa: BLE001 - 元数据损坏不应让整包失败
-        return {"available": False, "error": f"{type(exc).__name__}: {exc}", "packages": []}
+        return {"available": False, "error": type(exc).__name__, "packages": []}
     packages.sort(key=lambda item: item["name"].lower())
     return {
         "available": True,
@@ -1001,7 +1016,8 @@ def _collect_dependencies() -> dict[str, Any]:
 
 
 def _collect_service_snapshot(base_url: str | None) -> dict[str, Any]:
-    target = base_url or discover_service()
+    target = _sanitize_url(base_url) if base_url else discover_service()
+    target = _sanitize_url(target) if target else None
     if not target:
         return {
             "base_url": None,
@@ -1577,14 +1593,19 @@ def _proxy_configured() -> bool:
 
 def _probe_endpoint(model: dict[str, Any]) -> dict[str, Any]:
     """只做 DNS + TCP 直连探测：不发送任何请求，不使用、也不读取密钥。"""
-    raw = str(model.get("base_url") or "")
+    model = model if type(model) is dict else {}
+    raw = _sanitize_url(model.get("base_url")) or ""
     parsed = urlsplit(raw)
     host = parsed.hostname or ""
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        port = 443 if parsed.scheme == "https" else 80
+        host = ""
     proxy = _proxy_configured()
     entry: dict[str, Any] = {
-        "model": model.get("name"),
-        "provider": model.get("provider"),
+        "model": judged_text(model.get("name"), 128),
+        "provider": judged_text(model.get("provider"), 128),
         "host": host,
         "port": port,
         "proxy_configured": proxy,
@@ -1672,9 +1693,12 @@ def _evidence(file: str, field: str, value: Any = None) -> dict[str, Any]:
 
 def _probe_port(url: Any) -> int | None:
     """从 ``http://127.0.0.1:8091/v1/health`` 取端口；解析不了就返回 None。"""
+    cleaned = _sanitize_url(url)
+    if cleaned is None:
+        return None
     try:
-        return urlsplit(str(url)).port
-    except (TypeError, ValueError):
+        return urlsplit(cleaned).port
+    except ValueError:
         return None
 
 
@@ -2701,13 +2725,27 @@ def create_bundle(
     ``omitted_out`` 是可选出参：传入列表时，被剔除的成员（命中明文凭据）会以
     ``[{"name", "hits", "total"}]`` 追加进去，供界面提示"有 N 个文件未包含"。
     """
+    if type(probe_network) is not bool:
+        raise ValueError("probe_network 必须是布尔值")
+    if ports is not None and type(ports) not in (list, tuple):
+        raise ValueError("ports 必须是端口列表")
+    if omitted_out is not None and type(omitted_out) is not list:
+        raise ValueError("omitted_out 必须是列表")
+    if root is not None and judged_path_input(root) is None:
+        raise ValueError("root 路径不合法")
+    if log_dir is not None and judged_path_input(log_dir) is None:
+        raise ValueError("log_dir 路径不合法")
+    if out_path is not None and judged_path_input(out_path) is None:
+        raise ValueError("out_path 路径不合法")
+    if base_url is not None and _sanitize_url(base_url) is None:
+        raise ValueError("base_url 不合法")
     base = Path(root or REPO_ROOT)
     runtime_data_dir = resolve_data_dir()
     # 日志目录与运行期日志落点保持同一契约：显式 ``JARVIS_LOG_DIR`` 优先，
     # 否则 ``<data>/logs``。以前写死 ``<data>/logs``，隔离实例里诊断包会去探测
     # 一个根本没在用的目录，给出错误的"日志目录可写"结论。
     logs = Path(log_dir) if log_dir is not None else resolve_log_file("logs/jarvis.log").parent
-    checked_ports = list(ports or DEFAULT_PORTS)
+    checked_ports = judged_ports(ports) if ports else list(DEFAULT_PORTS)
     service = _collect_service_snapshot(base_url)
     expected_port: int | None = None
     if service.get("base_url"):
@@ -2732,8 +2770,9 @@ def create_bundle(
     # about.json 走白名单：``collect_about`` 里的 python_executable / repo_root /
     # diagnostics_dir 都是安装机绝对路径（含用户名），不进诊断包。
     about = collect_about(root)
+    about = about if type(about) is dict else {}
     about_payload = {
-        key: about.get(key)
+        key: clean_scalar(about.get(key))
         for key in ("app", "version", "commit", "build_time", "build_time_source", "python_version")
     }
     about_payload["data_dir"] = environment["data_dir"]
@@ -2915,7 +2954,10 @@ def _resolve_output(out_path: str | Path | None) -> Path:
     if out_path is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         return diagnostics_dir() / f"jarvis-diagnostics-{stamp}.zip"
-    candidate = Path(out_path).expanduser()
+    judged = judged_path_input(out_path)
+    if judged is None:
+        raise ValueError("out_path 路径不合法")
+    candidate = judged.expanduser()
     if candidate.is_dir():
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         return candidate / f"jarvis-diagnostics-{stamp}.zip"

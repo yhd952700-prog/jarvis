@@ -42,6 +42,11 @@ from .account_context import require_account_principal
 from .policy import require_admin_principal
 
 from ..brand import BRAND_LOCKUP as APP_NAME
+from ..common.diagnostics_value import (
+    bounded_read_text, clean_hits, clean_omitted, clean_scalar,
+    contained_file, judged_count, judged_member_name,
+    judged_path_input, judged_stamp, judged_text,
+    safe_mapping as _judged_safe_mapping, tail_bytes)
 from ..common.redaction import (
     contains_secret,
     leak_violations,
@@ -100,10 +105,10 @@ class DiagnosticBundleBlocked(ValueError):
         hits: Dict[str, int] | None = None,
         omitted: Iterable[Mapping[str, Any]] | None = None,
     ) -> None:
-        super().__init__(message)
-        self.member = member
-        self.hits = dict(hits or {})
-        self.omitted: Tuple[Dict[str, Any], ...] = tuple(dict(item) for item in omitted or ())
+        super().__init__(judged_text(message, 512) or "诊断包被拦截")
+        self.member = judged_member_name(member) or "全部成员"
+        self.hits = clean_hits(hits)
+        self.omitted: Tuple[Dict[str, Any], ...] = clean_omitted(omitted)
 
     @property
     def total(self) -> int:
@@ -123,7 +128,10 @@ class BundleBuild:
 
     @property
     def omitted_names(self) -> Tuple[str, ...]:
-        return tuple(str(item["name"]) for item in self.omitted)
+        names = []
+        for item in clean_omitted(self.omitted):
+            names.append(item["name"])
+        return tuple(names)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -162,9 +170,9 @@ _READINESS_CHECK_FIELDS: Tuple[str, ...] = (
 )
 
 
-def _safe_mapping(payload: Mapping[str, Any], allowed: Iterable[str]) -> Dict[str, Any]:
-    """按白名单取字段；缺失的键不补，未登记的键丢弃。"""
-    return {key: payload[key] for key in allowed if key in payload}
+def _safe_mapping(payload: Any, allowed: Any, **kwargs: Any) -> Dict[str, Any]:
+    """按白名单取判定过的标量字段；垃圾形状读空/中性值。"""
+    return _judged_safe_mapping(payload, allowed, **kwargs)
 
 
 def _install_method(root: Path) -> str:
@@ -198,14 +206,15 @@ def root_logs_dir() -> Path:
 
 def _summary(root: Path, log_dir: Path) -> Dict[str, Any]:
     about = collect_about(root)
+    about = about if type(about) is dict else {}
     return {
         "schema": 1,
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-        "app": str(about.get("app") or APP_NAME),
-        "version": about.get("version"),
-        "commit": about.get("commit"),
-        "build_time": about.get("build_time"),
-        "build_time_source": about.get("build_time_source"),
+        "app": judged_text(about.get("app"), 128) or APP_NAME,
+        "version": clean_scalar(about.get("version")),
+        "commit": clean_scalar(about.get("commit")),
+        "build_time": clean_scalar(about.get("build_time")),
+        "build_time_source": clean_scalar(about.get("build_time_source")),
         "operating_system": {
             "system": platform.system() or "未知",
             "release": platform.release() or "未知",
@@ -229,6 +238,7 @@ def _health_payload() -> Dict[str, Any]:
 
     result = asyncio.run(liveness_probe(_HeadersOnlyRequest("diagnostics-health")))
     body = json.loads(result.body.decode("utf-8"))
+    body = body if type(body) is dict else {}
     return _safe_mapping(
         body,
         (
@@ -240,7 +250,9 @@ def _health_payload() -> Dict[str, Any]:
             "api_contract",
             "timestamp",
         ),
-    ) | {"ai_provider": _safe_mapping(body.get("ai_provider") or {}, ("type", "mode", "simulated"))}
+    ) | {"ai_provider": _safe_mapping(
+        body.get("ai_provider"), ("type", "mode", "simulated"),
+        bool_fields=("simulated",))}
 
 
 def _readiness_payload() -> Dict[str, Any]:
@@ -250,17 +262,22 @@ def _readiness_payload() -> Dict[str, Any]:
 
     result = asyncio.run(readiness_probe(_HeadersOnlyRequest("diagnostics-ready")))
     body = json.loads(result.body.decode("utf-8"))
+    body = body if type(body) is dict else {}
     checks: Dict[str, Any] = {}
-    for name, check in (body.get("checks") or {}).items():
-        if not isinstance(check, dict):
-            continue
-        # 只保留人话字段；原始 error / technical_detail 不进包。
-        checks[str(name)] = _safe_mapping(check, _READINESS_CHECK_FIELDS)
+    raw_checks = body.get("checks")
+    if type(raw_checks) is dict:
+        for name, check in list(raw_checks.items())[:64]:
+            judged_name = judged_text(name, 64)
+            if judged_name is None or type(check) is not dict:
+                continue
+            # 只保留人话字段；原始 error / technical_detail 不进包。
+            checks[judged_name] = _safe_mapping(
+                check, _READINESS_CHECK_FIELDS)
     return {
-        "status": body.get("status"),
-        "status_label": body.get("status_label"),
-        "user_message": body.get("user_message"),
-        "http_status": result.status_code,
+        "status": clean_scalar(body.get("status")),
+        "status_label": clean_scalar(body.get("status_label")),
+        "user_message": clean_scalar(body.get("user_message")),
+        "http_status": judged_count(result.status_code, 999),
         "checks": checks,
     }
 
@@ -271,20 +288,31 @@ def _selfcheck_payload() -> Dict[str, Any]:
     from .display import decorate_finding
 
     report = validate_production_config()
-    body = report.to_dict() if hasattr(report, "to_dict") else dict(report)
+    try:
+        body = report.to_dict() if hasattr(report, "to_dict") \
+            else dict(report)
+    except Exception:  # noqa: BLE001 - 垃圾报告读诚实不可用
+        body = {}
+    body = body if type(body) is dict else {}
     findings = []
-    for item in body.get("findings") or []:
-        if not isinstance(item, dict):
-            continue
-        decorated = decorate_finding(dict(item))
-        findings.append(
-            _safe_mapping(
-                decorated,
-                ("code", "severity", "severity_label", "display_title", "user_message"),
+    raw_findings = body.get("findings")
+    if type(raw_findings) in (list, tuple):
+        for item in raw_findings[:100]:
+            if type(item) is not dict:
+                continue
+            try:
+                decorated = decorate_finding(dict(item))
+            except Exception:  # noqa: BLE001
+                continue
+            findings.append(
+                _safe_mapping(
+                    decorated,
+                    ("code", "severity", "severity_label",
+                     "display_title", "user_message"),
+                )
             )
-        )
-    critical = int(body.get("critical_count") or 0)
-    warning = int(body.get("warning_count") or 0)
+    critical = judged_count(body.get("critical_count"))
+    warning = judged_count(body.get("warning_count"))
     if critical:
         message = f"自检发现 {critical} 个严重配置问题，请先处理后使用"
     elif warning:
@@ -292,7 +320,7 @@ def _selfcheck_payload() -> Dict[str, Any]:
     else:
         message = "自检通过，未发现需要处理的配置问题"
     return {
-        "ok": bool(body.get("ok")),
+        "ok": body.get("ok") is True and critical == 0,
         "critical_count": critical,
         "warning_count": warning,
         "user_message": message,
@@ -311,7 +339,7 @@ def _log_name(path: Path) -> str | None:
 
 
 def _tail_log(path: Path) -> str:
-    data = path.read_bytes()[-_MAX_LOG_BYTES:]
+    data = tail_bytes(path, _MAX_LOG_BYTES)
     text = data.decode("utf-8", "replace").splitlines()[-_MAX_LOG_LINES:]
     return sanitize_text("\n".join(text))
 
@@ -321,7 +349,8 @@ def _collect_logs(log_dir: Path) -> Dict[str, str]:
         return {}
     try:
         files = sorted(
-            (p for p in log_dir.glob("*.log") if p.is_file()),
+            (p for p in log_dir.glob("*.log")
+             if contained_file(p, log_dir) is not None),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
@@ -453,11 +482,19 @@ def _retention_payload(log_dir: Path) -> dict[str, Any]:
         prune_log_retention(log_dir)
     except Exception:  # noqa: BLE001 - 清理失败比导出失败轻
         logger.warning("诊断包导出前的日志保留清理失败", exc_info=True)
-    report = read_retention_report(log_dir)
+    try:
+        report = read_retention_report(log_dir)
+    except Exception:  # noqa: BLE001
+        return {"status": "清理报告不可读"}
     if report is None:
         return {"status": "没有清理报告"}
-    report["status"] = "ok"
-    return report
+    if type(report) is not dict:
+        return {"status": "清理报告形状不合法"}
+    clean = {key: clean_scalar(value) for key, value in
+             list(report.items())[:64]
+             if type(key) is str and len(key) <= 64}
+    clean["status"] = "ok"
+    return clean
 
 
 def build_bundle(root: Path | None = None, log_dir: Path | None = None) -> BundleBuild:
@@ -469,6 +506,10 @@ def build_bundle(root: Path | None = None, log_dir: Path | None = None) -> Bundl
     * 包内补 ``REDACTED-MEMBERS.txt`` 与被剔除条数，README 首页写明少了几个文件；
     * 只有"一个成员都留不下"时才抛 :class:`DiagnosticBundleBlocked` 整体拒绝。
     """
+    if root is not None and judged_path_input(root) is None:
+        raise ValueError("root 路径不合法")
+    if log_dir is not None and judged_path_input(log_dir) is None:
+        raise ValueError("log_dir 路径不合法")
     base = Path(root or REPO_ROOT)
     effective_log_dir = Path(log_dir) if log_dir else _log_dir()
     logs = _collect_logs(effective_log_dir)
@@ -576,8 +617,7 @@ def build_bundle(root: Path | None = None, log_dir: Path | None = None) -> Bundl
 
 
 def bundle_filename(now: datetime | None = None) -> str:
-    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    return f"jarvis-diagnostics-{stamp}.zip"
+    return f"jarvis-diagnostics-{judged_stamp(now)}.zip"
 
 
 router = APIRouter(prefix="/v1", tags=["diagnostics"])
@@ -657,10 +697,10 @@ def _first_existing(*paths: Path) -> Path:
     return next((item for item in paths if item.exists()), paths[0])
 
 
-def _read_local_text(path: Path) -> str:
-    """只读本机文件；不存在或不可读时返回空串（界面据 exists 决定怎么显示）。"""
+def _read_local_text(path: Path, max_bytes: int = 2_000_000) -> str:
+    """有界读本机文件；不存在或不可读时返回空串。"""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return bounded_read_text(path, max_bytes)
     except OSError:
         return ""
 
@@ -689,18 +729,24 @@ def _sbom_summary() -> Dict[str, Any]:
     if path is None:
         return summary
     try:
-        payload = json.loads(_read_local_text(path))
-    except ValueError as exc:
-        summary["parse_error"] = str(exc)
+        payload = json.loads(_read_local_text(path, 8_000_000))
+    except ValueError:
+        summary["parse_error"] = "SBOM 解析失败"
         return summary
-    metadata = payload.get("metadata") or {}
-    component = metadata.get("component") or {}
-    summary["spec_version"] = payload.get("specVersion")
-    summary["generated_at"] = metadata.get("timestamp")
-    summary["component_count"] = len(payload.get("components") or [])
-    summary["product_version"] = component.get("version")
+    if type(payload) is not dict:
+        summary["parse_error"] = "SBOM 形状不合法"
+        return summary
+    metadata = payload.get("metadata")
+    metadata = metadata if type(metadata) is dict else {}
+    component = metadata.get("component")
+    component = component if type(component) is dict else {}
+    components = payload.get("components")
+    summary["spec_version"] = judged_text(payload.get("specVersion"), 32)
+    summary["generated_at"] = judged_text(metadata.get("timestamp"), 64)
+    summary["component_count"] = (
+        len(components) if type(components) is list else 0)
+    summary["product_version"] = judged_text(component.get("version"), 64)
     return summary
-
 
 @router.get("/about")
 def about(context=Depends(require_account_principal)) -> Dict[str, Any]:
@@ -712,6 +758,7 @@ def about(context=Depends(require_account_principal)) -> Dict[str, Any]:
     from ..version import APP_VERSION
 
     info = collect_about()
+    info = info if type(info) is dict else {}
     notices = _first_existing(
         REPO_ROOT / "THIRD-PARTY-NOTICES.txt",
         REPO_ROOT / "docs" / "compliance" / "THIRD-PARTY-NOTICES.txt",
@@ -722,13 +769,16 @@ def about(context=Depends(require_account_principal)) -> Dict[str, Any]:
     )
     license_entries = []
     if licenses_dir.is_dir():
-        for candidate in sorted(licenses_dir.iterdir()):
-            if not candidate.is_file():
+        for candidate in sorted(licenses_dir.iterdir())[:128]:
+            if contained_file(candidate, licenses_dir) is None:
+                continue
+            if judged_text(candidate.name, 128) is None:
                 continue
             license_entries.append(
                 {
                     "name": candidate.name,
-                    "bytes": candidate.stat().st_size,
+                    "bytes": judged_count(
+                        candidate.stat().st_size, 10 ** 12),
                     "text": _read_local_text(candidate),
                 }
             )
@@ -743,19 +793,19 @@ def about(context=Depends(require_account_principal)) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "app": APP_NAME,
         "version": APP_VERSION,
-        "commit": info.get("commit"),
-        "build_time": info.get("build_time"),
-        "build_time_source": info.get("build_time_source"),
-        "branch": info.get("branch"),
-        "dirty": info.get("dirty"),
-        "backend_version": info.get("backend_version"),
-        "frontend": info.get("frontend"),
-        "migration_revision": info.get("migration_revision"),
-        "runtime": info.get("runtime"),
-        "python_version": info.get("python_version"),
+        "commit": clean_scalar(info.get("commit")),
+        "build_time": clean_scalar(info.get("build_time")),
+        "build_time_source": clean_scalar(info.get("build_time_source")),
+        "branch": clean_scalar(info.get("branch")),
+        "dirty": info.get("dirty") is True,
+        "backend_version": clean_scalar(info.get("backend_version")),
+        "frontend": clean_scalar(info.get("frontend")),
+        "migration_revision": clean_scalar(info.get("migration_revision")),
+        "runtime": clean_scalar(info.get("runtime")),
+        "python_version": clean_scalar(info.get("python_version")),
         "app_dir": str(REPO_ROOT),
         "data_dir": str(resolve_data_dir()),
-        "log_dir": info.get("log_dir"),
+        "log_dir": judged_text(info.get("log_dir"), 1024),
         "product_license": {
             "path": str(product_license) if product_license else None,
             "exists": bool(product_license),
@@ -775,7 +825,7 @@ def about(context=Depends(require_account_principal)) -> Dict[str, Any]:
         # 「关于与隐私」页的联网事实必须来自后端状态，而不是前端写死的文案。
         "network": _network_disclosure(),
     }
-    if not context.is_root:
+    if getattr(context, "is_root", None) is not True:
         # 绝对路径会把本机目录结构（含用户名）带出去；成员只需要知道"这是哪类目录"。
         payload["app_dir"] = "<程序目录>"
         payload["data_dir"] = "<数据目录>"
@@ -794,15 +844,23 @@ def _network_disclosure() -> Dict[str, Any]:
     """当前进程真实的联网面：默认值 + 实时开关 + 会发到哪。"""
     from ..ai import web_research
 
-    providers = web_research.provider_names()
+    raw_providers = web_research.provider_names()
+    providers = [name for name in raw_providers[:32]
+                 if judged_text(name, 64) is not None] \
+        if type(raw_providers) in (list, tuple) else []
+    hosts_map = web_research.PROVIDER_HOSTS
+    hosts_map = hosts_map if type(hosts_map) is dict else {}
     return {
         "web_research": {
-            "enabled": web_research.enabled(),
+            "enabled": web_research.enabled() is True,
             "default_enabled": False,
             "providers": providers,
-            "hosts": [web_research.PROVIDER_HOSTS.get(name, name) for name in providers],
-            "disclosure": web_research.disclosure_text(providers),
-            "max_phrase_chars": web_research.MAX_PHRASE_CHARS,
+            "hosts": [judged_text(hosts_map.get(name), 128) or name
+                      for name in providers],
+            "disclosure": judged_text(
+                web_research.disclosure_text(providers), 2048) or "",
+            "max_phrase_chars": judged_count(
+                web_research.MAX_PHRASE_CHARS),
         },
         "embedding": {
             "cloud_by_default": False,
