@@ -2257,6 +2257,8 @@ pre:hover .jc-code-copy,pre:focus-within .jc-code-copy{opacity:1}
 @media(min-width:641px){html[lang] body.no-emp:not(.mobile):has(#phone) .roster-empty-note.roster-empty-note.roster-empty-note::after{padding:calc(var(--sp-10) + var(--sp-4)) var(--sp-6)}html[lang] body.no-emp:not(.mobile):has(#phone) .roster-empty-note .roster-empty-brand{width:calc(var(--sp-10)*3 + var(--sp-8) + var(--sp-2) + var(--sp-1));height:calc(var(--sp-10)*3 + var(--sp-8) + var(--sp-2) + var(--sp-1));max-width:100%;aspect-ratio:1/1;min-height:0;max-height:calc(var(--sp-10)*3 + var(--sp-8) + var(--sp-2) + var(--sp-1));flex:none}}
 @media(max-width:640px){body.mobile .ph-list .roster-empty-note.roster-empty-note{gap:var(--spx-1)}body.mobile .ph-list .roster-empty-note .roster-empty-brand{width:calc(var(--sp-10)*7 + var(--sp-8) + var(--sp-2) + var(--sp-2) + var(--sp-2) + var(--sp-2) + var(--sp-2));height:calc(var(--sp-10)*7 + var(--sp-8) + var(--sp-2) + var(--sp-2) + var(--sp-2) + var(--sp-2) + var(--sp-2));transform:translateX(calc(var(--sp-6) * -1 - var(--sp-1) - var(--sp-1) / 2))}body.mobile .ph-list .roster-empty-note.roster-empty-note .roster-empty-create.roster-empty-create{min-height:calc(var(--sp-10)*2 + var(--sp-5) + var(--sp-1) + var(--sp-1) + var(--sp-1) + var(--sp-1) + var(--sp-1));height:calc(var(--sp-10)*2 + var(--sp-5) + var(--sp-1) + var(--sp-1) + var(--sp-1) + var(--sp-1) + var(--sp-1))}}
 .org-edges path,.org-edges polyline,.org-canvas svg path{stroke-linejoin:round;stroke-linecap:round}
+/*beauty6-b149*/
+button svg,.iconbtn svg,.send svg,.apps-grid svg,.panel-ico,.nav button svg,#menuPop .nav button svg,.ph-sheet .nav button svg,.msg-acts button svg,.jc-ph-menu-btn svg,#floatMenuBtn svg,#floatRosterBtn svg{stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2410,7 +2412,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       <div class="top-r" id="chatActs"></div></div>
       <div class="stream"><div class="col" id="col" role="log" aria-live="off" aria-label="对话记录"></div></div>
       <div class="composer"><div class="attach-chips" id="attachChipsDesk"></div><div class="jc-voice-bar-mount" id="voiceBarDesk"></div><div class="comp-in"><span class="jc-composer-mount" id="composerDesk"></span><span class="jc-voice-mount" id="voiceMicDesk"></span><input id="input" placeholder="" autocomplete="off" aria-label="给员工发消息">
-      <button type="button" class="chip" id="jcDispatchDesk">派任务</button><button class="send" id="sendDeskBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
+      <button type="button" class="chip" id="jcDispatchDesk">派任务</button><button class="send" id="sendDeskBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
     </section>
     <aside class="comp" id="compPanel" aria-label="电脑区"></aside>
     <button type="button" class="comp-toggle" id="compToggleBtn" aria-label="收起右区" aria-expanded="true" title="收起右区"><svg class="panel-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect class="comp-toggle-fill" x="15" y="4" width="6" height="16" rx="3" fill="currentColor" stroke="none"/></svg><span class="comp-toggle-lb">收起右区</span></button>
@@ -2428,7 +2430,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 </div>
 <div class="floatbar" id="floatBar">
   <button id="floatMenuBtn" aria-label="打开菜单">菜单</button>
-  <button id="floatRosterBtn" aria-label="展开员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m10 6 6 6-6 6"/></svg>员工</button>
+  <button id="floatRosterBtn" aria-label="展开员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="m10 6 6 6-6 6"/></svg>员工</button>
 </div>
 <div class="menu-pop" id="menuPop" role="menu" aria-label="工作台菜单">
   <div class="mp-h"><img data-egg alt="贾维斯"><div><b>JARVIS</b><span>AI 员工工作台</span></div></div>
@@ -2446,7 +2448,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol" role="log" aria-live="off" aria-label="对话记录"></div></div>
     <div class="composer"><div class="attach-chips" id="attachChipsPh"></div><div class="jc-voice-bar-mount" id="voiceBarPh"></div><div class="comp-in"><span class="jc-composer-mount" id="composerPh"></span><span class="jc-voice-mount" id="voiceMicPh"></span><input id="phInput" placeholder="" autocomplete="off" aria-label="给员工发消息">
-      <button type="button" class="chip" id="jcDispatchPh">派任务</button><button class="send" id="sendPhBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
+      <button type="button" class="chip" id="jcDispatchPh">派任务</button><button class="send" id="sendPhBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
   </section>
   <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phOrgWrap"></div></div></section>
@@ -9468,7 +9470,7 @@ try{if(localStorage.getItem("jc-comp-off")==="1")document.body.classList.add("co
 JarvisClean.onClick(e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 /* 静态壳单 dispatch 结构化绑定（第七批片C + 第八批 residual）： 菜单/派任务/发送/手机头/spaceSel/createPlusBtn 等壳按钮 不带属性动 */
 /* 菜单图标单源 */
-(function(){var NS="http://www.w3.org/2000/svg";document.querySelectorAll(".jc-ph-menu-btn,#floatMenuBtn").forEach(function(b){var s=document.createElementNS(NS,"svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("fill","none");s.setAttribute("stroke","currentColor");s.setAttribute("stroke-width","2.1");s.setAttribute("stroke-linecap","round");s.setAttribute("aria-hidden","true");var p=document.createElementNS(NS,"path");p.setAttribute("d","M4 7h16M4 12h16M4 17h16");s.appendChild(p);b.insertBefore(s,b.firstChild)})})();
+(function(){var NS="http://www.w3.org/2000/svg";document.querySelectorAll(".jc-ph-menu-btn,#floatMenuBtn").forEach(function(b){var s=document.createElementNS(NS,"svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("fill","none");s.setAttribute("stroke","currentColor");s.setAttribute("stroke-width","1.9");s.setAttribute("stroke-linecap","round");s.setAttribute("aria-hidden","true");var p=document.createElementNS(NS,"path");p.setAttribute("d","M4 7h16M4 12h16M4 17h16");s.appendChild(p);b.insertBefore(s,b.firstChild)})})();
 const JC_SHELL_ACTIONS={spaceSel:el=>jcSpaceMenu(el),
  createPlusBtn:()=>openCreate(),
  menuBtn:()=>toggleMenu(),floatMenuBtn:()=>toggleMenu(),
