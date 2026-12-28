@@ -21,16 +21,28 @@ __all__ = [
     "MAX_SHEET_COLS",
     "MAX_SHEET_CELL_TEXT",
     "MAX_SHEET_NAMES",
+    "MAX_LEDGER_SHEETS",
+    "MAX_LEDGER_ROWS",
+    "MAX_LEDGER_SHARED_STRINGS",
     "judged_xlsx_path",
     "judged_sheet_name",
     "judged_max_rows",
     "judged_cell_value",
+    "judged_ledger_number",
+    "judged_workbook_sheet_target",
     "check_xlsx_zip_declared_size",
+    "check_xlsx_no_duplicate_entries",
 ]
 
 MAX_SHEET_COLS = 100
 MAX_SHEET_CELL_TEXT = 5000
 MAX_SHEET_NAMES = 100
+# 台账 xlsx 解析器（xlsx-check 20261227）：表数与表名面同口径，
+# 总行数与快照清洗 entries 封顶同口径，超限 fail-closed
+# 绝不静默截断冒充巡检完整。
+MAX_LEDGER_SHEETS = MAX_SHEET_NAMES
+MAX_LEDGER_ROWS = 100_000
+MAX_LEDGER_SHARED_STRINGS = 1_000_000
 _MAX_PATH = 4096
 _MAX_SHEET_NAME = 100
 _MAX_UNCOMPRESSED = 150 * 1024 * 1024
@@ -79,6 +91,56 @@ def judged_cell_value(value: Any) -> Tuple[Any, bool]:
         return value, False
     text = str(value)
     return text[:200], len(text) > 200
+
+
+def judged_ledger_number(raw: Any):
+    """台账数字格原文 -> 有限 int/float 或 None。
+
+    inf/NaN（1e999 等）绝不 int() 裸崩、绝不冒充计数；
+    非数字文本原样返回交下游文本判定（旧口径）。"""
+    if type(raw) is not str or len(raw) > 64:
+        return None
+    try:
+        number = float(raw)
+    except ValueError:
+        return raw[:MAX_SHEET_CELL_TEXT]
+    if not math.isfinite(number):
+        return None
+    if number == int(number) and abs(number) <= 10**15:
+        return int(number)
+    return number
+
+
+def judged_workbook_sheet_target(target: Any):
+    """workbook rels Target -> 包内 worksheet 路径或 None。
+
+    只认 xl/worksheets/*.xml，穿越/外链/绝对异路径拒绝。"""
+    if type(target) is not str or not target or len(target) > 512 \
+            or any(ord(c) < 32 for c in target) or "\\" in target:
+        return None
+    path = target[1:] if target.startswith("/") else target
+    if not path.startswith("xl/"):
+        path = "xl/" + path
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    if not path.startswith("xl/worksheets/") \
+            or not path.endswith(".xml") or len(parts) != 3:
+        return None
+    return path
+
+
+def check_xlsx_no_duplicate_entries(names) -> None:
+    """相关 zip 条目重复即拒绝：后者胜会静默换表内容。"""
+    seen = set()
+    for name in names:
+        if name in ("xl/sharedStrings.xml", "xl/workbook.xml",
+                    "xl/_rels/workbook.xml.rels") \
+                or (name.startswith("xl/worksheets/")
+                    and name.endswith(".xml")):
+            if name in seen:
+                raise ValueError("表格文件条目重复。")
+            seen.add(name)
 
 
 def check_xlsx_zip_declared_size(path: str) -> None:

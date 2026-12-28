@@ -89,6 +89,7 @@ from src.common.content_value import (
     content_text_or_empty,
     content_threshold,
 )
+from src.common import spreadsheet_value
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
@@ -449,25 +450,67 @@ def _xlsx_shared_strings(archive: zipfile.ZipFile) -> List[str]:
         return []
     root = parse_xml(archive.read("xl/sharedStrings.xml"))
     values: List[str] = []
+    cap = spreadsheet_value.MAX_SHEET_CELL_TEXT
     for item in root:
         if _xml_local(item.tag) != "si":
             continue
+        if len(values) >= spreadsheet_value.MAX_LEDGER_SHARED_STRINGS:
+            raise LedgerLoadError("台账 Excel 共享字符串过多，版式无法解析")
         parts = [
             node.text or "" for node in item.iter() if _xml_local(node.tag) == "t"
         ]
-        values.append("".join(parts))
+        values.append("".join(parts)[:cap])
     return values
 
 
-def _xlsx_sheets(archive: zipfile.ZipFile) -> List[str]:
+def _xlsx_sheets(archive: zipfile.ZipFile) -> List[tuple]:
+    """可见工作表 [(包内路径, 显示名)]，workbook 顺序为准。
+
+    workbook.xml 在场时按其 sheets+rels 映射，hidden/
+    veryHidden 表不计台账行、孤儿 worksheet 不计；无
+    workbook 的最小夹具回退 sorted sheet*.xml。表数超限
+    fail-closed，绝不静默跳表冒充巡检完整。"""
     names = set(archive.namelist())
-    sheets = sorted(
-        name
-        for name in names
-        if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
-    )
+    sheets: List[tuple] = []
+    if "xl/workbook.xml" in names:
+        if "xl/_rels/workbook.xml.rels" not in names:
+            raise LedgerLoadError("台账 Excel 工作簿关系缺失，版式无法解析")
+        rels_root = parse_xml(archive.read("xl/_rels/workbook.xml.rels"))
+        targets = {}
+        for rel in rels_root.iter():
+            if _xml_local(rel.tag) == "Relationship":
+                targets[rel.attrib.get("Id", "")] = rel.attrib.get("Target", "")
+        book = parse_xml(archive.read("xl/workbook.xml"))
+        seen_paths = set()
+        for node in book.iter():
+            if _xml_local(node.tag) != "sheet":
+                continue
+            if node.attrib.get("state", "visible") in ("hidden", "veryHidden"):
+                continue
+            rid = next(
+                (v for k, v in node.attrib.items()
+                 if _xml_local(k) == "id"), "")
+            target = spreadsheet_value.judged_workbook_sheet_target(
+                targets.get(rid, ""))
+            if target is None or target not in names \
+                    or target in seen_paths:
+                raise LedgerLoadError(
+                    "台账 Excel 工作表映射不合法，版式无法解析")
+            seen_paths.add(target)
+            display = spreadsheet_value.judged_cell_value(
+                node.attrib.get("name", ""))[0] or Path(target).stem
+            sheets.append((target, str(display)[:100]))
+    else:
+        sheets = [
+            (name, Path(name).stem)
+            for name in sorted(names)
+            if name.startswith("xl/worksheets/sheet")
+            and name.endswith(".xml")
+        ]
     if not sheets:
         raise LedgerLoadError("台账 Excel 里没有工作表，版式无法解析")
+    if len(sheets) > spreadsheet_value.MAX_LEDGER_SHEETS:
+        raise LedgerLoadError("台账 Excel 工作表过多，版式无法解析")
     return sheets
 
 
@@ -484,23 +527,24 @@ def _xlsx_cell_value(cell: Any, shared: List[str]) -> Any:
                 node.text or "" for node in child.iter() if _xml_local(node.tag) == "t"
             ]
     if cell_type == "inlineStr":
-        return "".join(inline_parts)
+        return "".join(inline_parts)[:spreadsheet_value.MAX_SHEET_CELL_TEXT]
     if value_node is None or value_node.text is None:
         return None
     raw = value_node.text
+    if cell_type in ("b", "e"):
+        # 布尔/错误格绝不冒充计数（1 读计划数、#DIV/0! 刮成 0）。
+        return None
     if cell_type == "s":
+        if len(raw) > 10:
+            return None
         try:
             index = int(raw)
         except ValueError:
             return None
         return shared[index] if 0 <= index < len(shared) else None
-    if cell_type in ("str", "e"):
-        return raw
-    try:
-        number = float(raw)
-    except ValueError:
-        return raw
-    return int(number) if number == int(number) else number
+    if cell_type == "str":
+        return raw[:spreadsheet_value.MAX_SHEET_CELL_TEXT]
+    return spreadsheet_value.judged_ledger_number(raw)
 
 
 def _xlsx_rows(archive: zipfile.ZipFile, sheet_path: str, shared: List[str]) -> List[List[Any]]:
@@ -509,6 +553,8 @@ def _xlsx_rows(archive: zipfile.ZipFile, sheet_path: str, shared: List[str]) -> 
     for node in root.iter():
         if _xml_local(node.tag) != "row":
             continue
+        if len(rows) >= spreadsheet_value.MAX_LEDGER_ROWS:
+            raise LedgerLoadError("台账 Excel 行数过多，版式无法解析")
         cells: Dict[int, Any] = {}
         max_col = -1
         position = 0
@@ -556,19 +602,29 @@ def _match_header(row: List[Any]) -> Optional[Dict[str, int]]:
 
 def _read_xlsx_snapshot(path: Path) -> LedgerSnapshot:
     try:
+        spreadsheet_value.check_xlsx_zip_declared_size(str(path))
         archive = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
+        spreadsheet_value.check_xlsx_no_duplicate_entries(
+            archive.namelist())
+    except (OSError, zipfile.BadZipFile, ValueError) as exc:
         raise LedgerLoadError(f"台账 Excel 读不到：{exc}") from exc
     entries: List[LedgerEntry] = []
     notes: List[str] = []
+    total_rows = 0
     with archive:
         try:
             shared = _xlsx_shared_strings(archive)
-            sheet_paths = _xlsx_sheets(archive)
-            all_rows = [_xlsx_rows(archive, sp, shared) for sp in sheet_paths]
+            sheets = _xlsx_sheets(archive)
         except XmlParseError as exc:
             raise LedgerLoadError(f"台账 Excel 读不到：{exc}") from exc
-        for sheet_path, rows in zip(sheet_paths, all_rows):
+        for sheet_path, sheet_name in sheets:
+            try:
+                rows = _xlsx_rows(archive, sheet_path, shared)
+            except XmlParseError as exc:
+                raise LedgerLoadError(f"台账 Excel 读不到：{exc}") from exc
+            total_rows += len(rows)
+            if total_rows > spreadsheet_value.MAX_LEDGER_ROWS:
+                raise LedgerLoadError("台账 Excel 行数过多，版式无法解析")
             header_at: Optional[int] = None
             mapping: Optional[Dict[str, int]] = None
             for idx, row in enumerate(rows[:10]):
@@ -578,7 +634,7 @@ def _read_xlsx_snapshot(path: Path) -> LedgerSnapshot:
                     break
             if mapping is None or header_at is None:
                 notes.append(
-                    f"工作表 {Path(sheet_path).stem}：前 10 行未找到可映射表头，已跳过（版式未映射）"
+                    f"工作表 {sheet_name}：前 10 行未找到可映射表头，已跳过（版式未映射）"
                 )
                 continue
             for row in rows[header_at + 1:]:
