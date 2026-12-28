@@ -46,9 +46,12 @@ def _judged_cap(value: Any, fallback: int, maximum: int) -> int:
 
 
 def _secret_shaped(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
+    # schedule-check-i: encoded/punct-split secret rode display
+    # faces (entity/percent/comma spellings) while label faces
+    # refused them; distill is the one split/encoded authority.
+    from src.common.distill_value import secret_shaped
 
-    return secret_shaped_text(text)
+    return secret_shaped(text)
 
 
 def _is_invisible(ch: str) -> bool:
@@ -78,31 +81,6 @@ def _canonical(text: str) -> str:
     return " ".join(folded.split())
 
 
-def _split_secret(text: str) -> bool:
-    """Secret split by space/Zs/invisible insertion still secret."""
-    import unicodedata
-
-    stripped = "".join(
-        ch for ch in text if not _is_invisible(ch))
-    if stripped == text and not any(
-            ch.isspace() or unicodedata.category(ch) == "Zs"
-            for ch in text):
-        return False
-    from src.common.redaction import contains_secret
-
-    tokens = stripped.split()
-    if len(tokens) <= 1:
-        compact = tokens[0] if tokens else ""
-        return _secret_shaped(compact) or contains_secret(compact)
-    for start in range(len(tokens)):
-        joined = ""
-        for token in tokens[start:start + 4]:
-            joined += token
-            if _secret_shaped(joined) or contains_secret(joined):
-                return True
-    return False
-
-
 def _has_visible_base(text: str) -> bool:
     import unicodedata
 
@@ -115,7 +93,7 @@ def _clean_display(text: str, limit: int) -> str:
     """Bounded display text: secret-shaped reads empty,
     invisible format chars stripped, window before scan."""
     window = text[:limit + 1024]
-    if _secret_shaped(window) or _split_secret(window):
+    if _secret_shaped(window):
         return ""
     cleaned = "".join(
         ch for ch in window
@@ -175,7 +153,7 @@ def label_or_empty(value: Any) -> str:
         return ""
     if any(_is_noncharacter(ch) or _is_invisible(ch) or ch == "\ufe0f" for ch in judged) \
             or not _has_visible_base(judged) \
-            or _split_secret(judged):
+            or _secret_shaped(judged):
         return ""
     return _canonical(judged)
 
@@ -199,7 +177,11 @@ def filter_matches(config: Any, payload: Any) -> bool:
     from src.common.redaction import contains_secret
 
     actual_by_key = {}
-    for raw_key, raw_value in list(dict.items(payload))[:256]:
+    from itertools import islice as _islice
+
+    for raw_key, raw_value in _islice(dict.items(payload), 100000):
+        if len(actual_by_key) >= 10000:
+            break
         key = label_or_empty(raw_key)
         if key and key not in actual_by_key:
             actual_by_key[key] = raw_value
@@ -217,7 +199,7 @@ def filter_matches(config: Any, payload: Any) -> bool:
                 return False
             if type(value) is str and (
                     len(value) > 4096 or contains_secret(value)
-                    or _secret_shaped(value) or _split_secret(value)
+                    or _secret_shaped(value)
                     or any(_is_noncharacter(ch) for ch in value)):
                 return False
         if type(expected) is bool or type(actual) is bool:
@@ -240,6 +222,8 @@ def filter_matches(config: Any, payload: Any) -> bool:
 
 # --- scheduler-check-b: job row / list / gateway presentation ---
 
+JOB_STATUSES = ("pending", "running", "retry_wait",
+                "completed", "dead", "cancelled")
 MAX_JOB_ATTEMPTS = 1_000_000
 MAX_JOB_LIMIT = 500
 MAX_JOB_TIMEOUT = 366 * 86400.0
@@ -276,13 +260,12 @@ def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
         ch for ch in value
         if not _is_invisible(ch) and not _is_noncharacter(ch))
     folded = _canonical(cleaned).casefold()
-    if not folded or _secret_shaped(folded) or _split_secret(folded):
+    if not folded or _secret_shaped(folded):
         return None
     for item in statuses[:64]:
         if type(item) is str and len(item) <= 256 \
                 and _canonical(item).casefold() == folded \
-                and not _secret_shaped(item) \
-                and not _split_secret(item):
+                and not _secret_shaped(item):
             return item
     return None
 
@@ -301,6 +284,42 @@ def _strict_json(value: Any) -> Any:
     return parsed if ok else None
 
 
+
+def _clean_payload_value(value: Any, depth: int = 0) -> Any:
+    """schedule-check-i: export cleaning left encoded/punct-split
+    secret values, shadow secret-named keys (fullwidth TOKEN)
+    and shadow duplicate keys (a beside fullwidth a, user_name
+    beside userName) riding payload/result to disk and gateway.
+    Secret-shaped strings read None (plain-secret contract),
+    secret-named keys drop, shadow duplicates first wins."""
+    if depth > 32:
+        return None
+    if type(value) is dict:
+        from src.common.catalog_value import squashed_key
+        from src.common.redaction import _is_secret_key
+
+        out = {}
+        seen = set()
+        for key, item in dict.items(value):
+            if type(key) is not str:
+                continue
+            squashed = squashed_key(key)
+            if _is_secret_key(key) or _is_secret_key(squashed) \
+                    or _secret_shaped(key):
+                continue
+            marker = squashed or key
+            if marker in seen:
+                continue
+            seen.add(marker)
+            out[key] = _clean_payload_value(item, depth + 1)
+        return out
+    if type(value) is list:
+        return [_clean_payload_value(item, depth + 1)
+                for item in value]
+    if type(value) is str and _secret_shaped(value):
+        return None
+    return value
+
 def _json_obj_or_empty(value: Any) -> dict:
     from src.common.export_value import clean_export_value
 
@@ -308,7 +327,10 @@ def _json_obj_or_empty(value: Any) -> dict:
     if type(parsed) is not dict:
         return {}
     judged = clean_export_value(parsed)
-    return judged if type(judged) is dict else {}
+    if type(judged) is not dict:
+        return {}
+    cleaned = _clean_payload_value(judged)
+    return cleaned if type(cleaned) is dict else {}
 
 
 def _json_value_or_none(value: Any) -> Any:
@@ -319,18 +341,12 @@ def _json_value_or_none(value: Any) -> Any:
     parsed = _strict_json(value) if type(value) is str else value
     if parsed is None:
         return None
-    return clean_export_value(parsed)
-
-
-def _text_or_none(value: Any) -> Optional[str]:
-    judged = label_or_empty(value)
-    return judged or None
+    return _clean_payload_value(clean_export_value(parsed))
 
 
 def _audit_text_or_none(value: Any) -> Optional[str]:
     text = workflow_text_or_none(value)
-    if not text or _secret_shaped(text[:8192]) \
-            or _split_secret(text[:8192]):
+    if not text or _secret_shaped(text[:8192]):
         return None
     cleaned = "".join(
         ch for ch in text if ch in ("\n", "\t")
@@ -430,10 +446,12 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
                 dead_lettered_at = None
     return {
         "id": job_id,
-        "job_key": label_or_empty(row[1]),
-        "job_name": label_or_empty(row[2]),
+        "job_key": judged_job_identity(row[1], 500) or "",
+        "job_name": judged_job_identity(row[2], 200) or "",
         "payload": _json_obj_or_empty(row[3]),
-        "status": label_or_empty(row[4]),
+        # schedule-check-i: shadow status spelling read a
+        # phantom state, garbage status rode presentation.
+        "status": job_status_or_none(row[4], JOB_STATUSES) or "",
         "run_at": _stamp_or_none(row[5], future_ok=True, min_year=1970) or "",
         "attempts": attempts,
         "max_attempts": max_attempts,
@@ -442,10 +460,10 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
         "created_at": created_at,
         "completed_at": completed_at,
         "dead_lettered_at": dead_lettered_at,
-        "concurrency_key": _text_or_none(row[13]),
+        "concurrency_key": judged_job_identity(row[13], 200),
         "timeout_seconds": timeout,
         "reentrant": enabled_flag(row[15]),
-        "space_id": _text_or_none(row[16]),
+        "space_id": judged_job_identity(row[16], 200),
     }
 
 
@@ -459,10 +477,14 @@ def stats_dict(value: Any) -> dict:
     from src.common.redaction import _is_secret_key
 
     out = {}
-    for key, count in islice(dict.items(value), 64):
+    # schedule-check-i: garbage/secret prefix ate the scan cap
+    # and hid true rows; bounded scan collects judged rows.
+    for key, count in islice(dict.items(value), 100000):
         label = label_or_empty(key)
         if label and label not in out and not _is_secret_key(label):
             out[label] = count_or_zero(count, cap=10 ** 9)
+            if len(out) >= 64:
+                break
     return out
 
 
@@ -471,11 +493,14 @@ def name_list(value: Any) -> list:
         return []
     out = []
     seen = set()
-    for item in value[:1000]:
-        label = label_or_empty(item)
+    for item in value[:100000]:
+        label = label_or_empty(item) \
+            or _dotted_system_job(item, 500) or ""
         if label and label not in seen:
             seen.add(label)
             out.append(label)
+            if len(out) >= 1000:
+                break
     return out
 
 
@@ -718,7 +743,7 @@ def claimed_job_rows(value: Any, slots: Any) -> list:
         return []
     rows = []
     seen_ids = set()
-    for row in value[:MAX_CLAIMED_JOBS * 10]:
+    for row in value[:100000]:
         if type(row) is not dict:
             continue
         row_id = event_id_or_none(dict.get(row, "id"))
@@ -749,7 +774,7 @@ def trigger_rows(value: Any) -> list:
         return []
     rows = []
     seen_keys = set()
-    for row in value[:MAX_TRIGGER_ROWS]:
+    for row in value[:100000]:
         if type(row) is not dict:
             continue
         marker = label_or_empty(dict.get(row, "trigger_key"))
@@ -763,6 +788,8 @@ def trigger_rows(value: Any) -> list:
                 continue
             seen_keys.add(marker)
         rows.append(row)
+        if len(rows) >= MAX_TRIGGER_ROWS:
+            break
     return rows
 
 
@@ -775,7 +802,10 @@ def judged_payload_dict(value: Any) -> dict:
     from src.common.export_value import clean_export_value
 
     judged = clean_export_value(value)
-    return judged if type(judged) is dict else {}
+    if type(judged) is not dict:
+        return {}
+    cleaned = _clean_payload_value(judged)
+    return cleaned if type(cleaned) is dict else {}
 
 
 def expired_run_ids(value: Any) -> list:
@@ -785,11 +815,13 @@ def expired_run_ids(value: Any) -> list:
         return []
     out = []
     seen = set()
-    for item in value[:MAX_TRIGGER_ROWS]:
+    for item in value[:100000]:
         label = label_or_empty(item)
         if label and label not in seen:
             seen.add(label)
             out.append(label)
+            if len(out) >= MAX_TRIGGER_ROWS:
+                break
     return out
 
 
@@ -877,8 +909,7 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
     from src.common.redaction import contains_secret
 
     for text in (cron, description):
-        if contains_secret(text) or _secret_shaped(text) \
-                or _split_secret(text):
+        if contains_secret(text) or _secret_shaped(text):
             return None
         if any(_is_noncharacter(ch) for ch in text):
             return None
@@ -964,6 +995,21 @@ MAX_JOB_NAME_CHARS = 200
 MAX_JOB_KEY_CHARS = 500
 
 
+
+def _dotted_system_job(value: Any, maximum: int) -> Optional[str]:
+    """System job names (jarvis.backup.daily) are job identities,
+    not principals: the catalog label authority refuses the
+    reserved jarvis.* principal namespace, which silently broke
+    register/enqueue/list for every system job (schedule-check-i).
+    Only the exact dotted system shape is allowed back."""
+    if type(value) is not str or len(value) > maximum:
+        return None
+    import re
+
+    if re.fullmatch(r"jarvis(?:\.[a-z][a-z0-9_]*)+", value):
+        return value
+    return None
+
 def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
     """Job name/key/group identity: exact bounded text,
     canonical shadow spelling is one identity; invisible/
@@ -973,7 +1019,20 @@ def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
     if type(value) is not str or len(value) > maximum:
         return None
     label = label_or_empty(value)
-    if not label or len(label) > maximum:
+    if not label:
+        return _dotted_system_job(value, maximum)
+    if len(label) > maximum:
+        return None
+    # schedule-check-i: wrapped/edge/injection spellings posed
+    # beside the bare job identity (second serial group, second
+    # idempotency key); shape/edge judgement delegates to the
+    # principal authority.  Dotted/colon/space/cafe names keep.
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+
+    if identity_shape_refused(label) \
+            or identity_edge_refused(label) \
+            or any(ch in label for ch in ";|<>?#"):
         return None
     return label
 

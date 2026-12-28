@@ -140,6 +140,7 @@ from src.common.input_guard import (
 )
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.scheduler_value import (
+    JOB_STATUSES,
     count_or_zero as _sched_count,
     enabled_flag as _sched_enabled,
     job_fields_or_none as _job_fields,
@@ -204,7 +205,7 @@ COMPLETED = "completed"
 DEAD = "dead"
 CANCELLED = "cancelled"
 ACTIVE_STATUSES = (PENDING, RUNNING, RETRY_WAIT)
-JOB_STATUSES = (PENDING, RUNNING, RETRY_WAIT, COMPLETED, DEAD, CANCELLED)
+# JOB_STATUSES sole authority: scheduler_value (schedule-check-i).
 
 DEFAULT_MAX_CONCURRENCY = 4
 DEFAULT_MAX_QUEUE = 5000
