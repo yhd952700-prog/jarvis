@@ -446,8 +446,12 @@ def _find_sub(state: dict[str, Any], sub_id: str,
               space_id: Optional[str]) -> dict[str, Any]:
     from src.common.rss_value import rss_text_or_none
 
-    if rss_text_or_none(sub_id, 256) is None:
+    judged_id = rss_text_or_none(sub_id, 256)
+    if judged_id is None:
         raise RssError("订阅源不存在")
+    sub_id = judged_id
+    if space_id is not None:
+        space_id = rss_text_or_none(space_id, 256)
     rows = state["subscriptions"]
     from src.dual_engine.rss_subscription_judgement import envelope_space_id
 
@@ -531,8 +535,10 @@ def delete_subscription(sub_id: str, *, space_id: str,
     space = _require_space(space_id)
     from src.common.rss_value import rss_text_or_none
 
-    if rss_text_or_none(sub_id, 256) is None:
+    judged_id = rss_text_or_none(sub_id, 256)
+    if judged_id is None:
         raise RssError("订阅源不存在")
+    sub_id = judged_id
     with _txn(path):
         state = _load(path)
         subs = state["subscriptions"]
@@ -1011,6 +1017,7 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
     with _LOCK:
         state = _load(path)
         sub = _find_sub(state, sub_id, space_id)
+        sub_id = sub["id"]
         snapshot = dict(sub)
     snap_space, snap_url = _snapshot_space_url(snapshot)
     result: Dict[str, Any] = {

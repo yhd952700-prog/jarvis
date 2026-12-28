@@ -240,11 +240,12 @@ class FileSource(BaseSource):
             raise PipelineError(
                 "csv_has_header 须为布尔值", stage_name=self.name)
         self.csv_has_header = csv_has_header
-        if json_path is not None and pipeline_text_or_none(
-                json_path, 512) is None:
+        judged_json_path = (pipeline_text_or_none(json_path, 512)
+                            if json_path is not None else None)
+        if json_path is not None and judged_json_path is None:
             raise PipelineError("json_path must be text",
                                 stage_name=self.name)
-        self.json_path = json_path
+        self.json_path = judged_json_path
         self._file: Optional[io.TextIOBase] = None
         self._reader: Optional[Iterator[Dict[str, Any]]] = None
         self._line_num = 0
@@ -522,24 +523,28 @@ class DatabaseSource(BaseSource):
     ) -> None:
         super().__init__(name=name or "DatabaseSource",
                          batch_size=batch_size, description=description)
-        if pipeline_text_or_none(query, 65536) is None:
+        judged_query = pipeline_text_or_none(query, 65536)
+        if judged_query is None:
             raise PipelineError("query must be text", stage_name=self.name)
         if connection_factory is not None and not callable(
                 connection_factory):
             raise PipelineError(
                 "connection_factory must be callable",
                 stage_name=self.name)
-        if connection_string is not None and pipeline_text_or_none(
-                connection_string, 4096) is None:
+        judged_connection = (
+            pipeline_text_or_none(connection_string, 4096)
+            if connection_string is not None else None)
+        if connection_string is not None \
+                and judged_connection is None:
             raise PipelineError(
                 "connection_string must be text", stage_name=self.name)
         judged_params = pipeline_mapping_or_none(params)
         if judged_params is None:
             raise PipelineError("params must be a mapping",
                                 stage_name=self.name)
-        self.query = query
+        self.query = judged_query
         self.connection_factory = connection_factory
-        self.connection_string = connection_string
+        self.connection_string = judged_connection
         self.params = judged_params
         self._connection = None
         self._cursor = None
@@ -579,9 +584,11 @@ class DatabaseSource(BaseSource):
                 stage_name=self.name,
             )
 
-        if pipeline_text_or_none(self.query, 65536) is None:
+        judged_query = pipeline_text_or_none(self.query, 65536)
+        if judged_query is None:
             raise PipelineError("query must be text",
                                 stage_name=self.name)
+        self.query = judged_query
         judged_params = pipeline_mapping_or_none(self.params)
         if judged_params is None:
             raise PipelineError("params must be a mapping",
@@ -602,9 +609,11 @@ class DatabaseSource(BaseSource):
         columns = []
         if self._cursor.description:
             for desc in self._cursor.description:
-                name = pipeline_text_or_none(
+                from src.common.pipeline_value import (
+                    pipeline_node_id_or_none)
+                name = pipeline_node_id_or_none(
                     desc[0] if isinstance(desc, (list, tuple)) and desc
-                    else None, 128)
+                    else None)
                 if name is None or name in columns:
                     raise PipelineError(
                         "database columns are invalid",
@@ -725,7 +734,8 @@ class APISource(BaseSource):
     ) -> None:
         super().__init__(name=name or "APISource",
                          batch_size=batch_size, description=description)
-        if source_url_or_none(url) is None:
+        judged_url = source_url_or_none(url)
+        if judged_url is None:
             raise PipelineError("url must be http(s)", stage_name=self.name)
         judged_method = pipeline_enum_or_none(
             method, {"get", "post", "put", "patch", "delete"})
@@ -743,8 +753,9 @@ class APISource(BaseSource):
         if json_body is not None and not isinstance(json_body, dict):
             raise PipelineError("json_body must be a mapping",
                                 stage_name=self.name)
-        if data_key is not None and pipeline_text_or_none(
-                data_key, 512) is None:
+        judged_data_key = (pipeline_text_or_none(data_key, 512)
+                           if data_key is not None else None)
+        if data_key is not None and judged_data_key is None:
             raise PipelineError("data_key must be text",
                                 stage_name=self.name)
         for key in ("max_pages", "per_page"):
@@ -765,7 +776,7 @@ class APISource(BaseSource):
                 raise PipelineError(
                     "pagination param names must be text",
                     stage_name=self.name)
-        self.url = url
+        self.url = judged_url
         self.method = judged_method.upper()
         self.headers = judged_headers
         self.params = judged_params
@@ -777,7 +788,7 @@ class APISource(BaseSource):
                                 stage_name=self.name,
                                 original_error=e) from e
         self.pagination = judged_pagination
-        self.data_key = data_key
+        self.data_key = judged_data_key
         self._results: List[Dict[str, Any]] = []
         self._current_index = 0
         self._page = 0
@@ -786,9 +797,11 @@ class APISource(BaseSource):
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
         """Initialize the API source."""
-        if source_url_or_none(self.url) is None:
+        judged_url = source_url_or_none(self.url)
+        if judged_url is None:
             raise PipelineError("url must be http(s)",
                                 stage_name=self.name)
+        self.url = judged_url
         judged_headers = source_headers_or_none(self.headers)
         if judged_headers is None:
             raise PipelineError("headers must be text mappings",

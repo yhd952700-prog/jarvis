@@ -26,17 +26,19 @@ from __future__ import annotations
 
 import json as _json
 import math as _math
+import re as _re
+import time as _time
 import unicodedata as _unicodedata
 from collections.abc import Mapping
 from urllib.parse import urljoin as _urljoin
 from urllib.parse import urlparse as _urlparse
+from urllib.parse import urlunsplit as _urlunsplit
 from typing import Any, Dict, Optional
 
 from src.common.failure_value import (
     failure_error_parts,
     failure_method_or_none,
     failure_params_or_none,
-    failure_space_or_none,
 )
 
 __all__ = [
@@ -69,8 +71,55 @@ _VIEW_ERRORS = frozenset({
     "AttributeError"})
 
 
+def _mixed_homoglyph(text: str) -> bool:
+    from src.common.audit_value import _shadow_spelling
+    if not _shadow_spelling(text):
+        return False
+    return any(ch.isascii() and ch.isalpha() for ch in text)
+
+
+def _canonical_label(value: Any, cap: int) -> Optional[str]:
+    """One canonical label identity; shadow shapes refuse.
+
+    Fullwidth/NFD/NBSP spellings are the canonical label;
+    homoglyph-mixed, filler/noncharacter, pure-punctuation,
+    reserved and secret-shaped labels refuse (source-check-c).
+    Pure non-Latin names keep.
+    """
+    from src.common.audit_value import _split_secret, _unsafe
+    from src.common.principal_names import shadow_fold_text
+    if type(value) is not str or len(value) > 4096:
+        return None
+    text = _unicodedata.normalize("NFKC", value)
+    text = "".join(
+        " " if _unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    text = _re.sub(r" {2,}", " ", text).strip()
+    if not text or len(text) > cap:
+        return None
+    if any(_unsafe(ch) or ord(ch) < 0x20 or ord(ch) == 0x7F
+           for ch in text):
+        return None
+    if not any(ch.isalnum()
+               or _unicodedata.category(ch).startswith("S")
+               for ch in text):
+        return None
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed != GLOBAL_SPACE and (
+            squashed in ("__unassigned__",)
+            or squashed.startswith(
+                ("role:", "principal:", "human:"))):
+        return None
+    if _mixed_homoglyph(text) or _split_secret(text):
+        return None
+    return text
+
+
 def rss_envelope_space(value: Any) -> str:
-    return failure_space_or_none(value) or GLOBAL_SPACE
+    text = _canonical_label(value, 256)
+    if text is None or any(ch.isspace() for ch in text):
+        return GLOBAL_SPACE
+    return text
 
 
 def rss_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -120,7 +169,12 @@ def rss_error_parts(error: Any, *, status: bool) -> Dict[str, Any]:
 def _plain(value: Any) -> Optional[Dict[str, Any]]:
     if type(value) is not dict:
         return None
-    return {key: dict.get(value, key) for key in dict.keys(value)}
+    out = {}
+    for key in dict.keys(value):
+        if type(key) is not str:
+            return None
+        out[key] = dict.__getitem__(value, key)
+    return out
 
 
 def _exact_int(value: Any) -> Optional[int]:
@@ -478,33 +532,50 @@ _LEDGER_FIELDS = {
 def _bad_char(ch: str, *, whitespace: bool = False) -> bool:
     if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ are legitimate
         return False
-    category = _unicodedata.category(ch)
-    if category in ("Cf", "Zl", "Zp", "Cs"):
+    from src.common.audit_value import _unsafe
+    if _unsafe(ch, body=whitespace):
         return True
-    if category == "Cc" and not (whitespace and ch in "\t\n\r"):
-        return True
-    return False
+    return _unicodedata.category(ch) in ("Zl", "Zp", "Cs")
 
 
 def rss_text_or_none(value: Any, max_len: int = 8192,
                      *, whitespace: bool = False) -> Optional[str]:
-    """Exact bounded text only; subclasses/hooks never run."""
+    """Canonical bounded identity/name/url text; else None.
+
+    Exact str only (subclass hooks never run); fullwidth/NBSP
+    spellings canonicalise to one identity and homoglyph-mixed,
+    filler/noncharacter, pure-punctuation and secret-shaped
+    text refuses (source-check-c).
+    """
     if type(value) is not str or len(value) > max_len:
         return None
     if any(_bad_char(ch, whitespace=whitespace) for ch in value):
         return None
-    return value
+    return _canonical_label(value, max_len)
 
 
 def rss_display_text(value: Any, limit: int = 500) -> str:
-    """Feed display text: plain copy, spoofing chars removed."""
-    if not isinstance(value, str):
+    """Feed display text: canonical copy, spoofing chars removed.
+
+    Filler/noncharacter shapes drop and secret-shaped text
+    redacts through the redaction authority and any split
+    spelling it cannot redact reads empty, never presented
+    (source-check-c).
+    """
+    if type(value) is not str:
         return ""
-    text = str.__str__(value)
+    from src.common.audit_value import _split_secret
+    text = _unicodedata.normalize("NFKC", value[:100000])
     text = "".join(
         " " if _bad_char(ch, whitespace=True) else ch
         for ch in text)
-    return " ".join(text.split())[:limit]
+    text = " ".join(text.split())
+    if _split_secret(text):
+        from src.common.redaction import redact_text
+        text = redact_text(text)
+        if _split_secret(text):
+            return ""
+    return text[:limit]
 
 
 def rss_enabled_or_none(value: Any) -> Optional[bool]:
@@ -521,27 +592,34 @@ def rss_interval_or_none(value: Any) -> Optional[int]:
     # Legacy int() truncation of finite floats stays; bool,
     # strings and containers refuse.
     if type(value) is int:
-        return value
-    if type(value) is float and _math.isfinite(value):
+        return value if abs(value) <= 10 ** 9 else None
+    if type(value) is float and _math.isfinite(value) \
+            and abs(value) <= 1e9:
         return int(value)
     return None
 
 
 def rss_validator_or_none(value: Any) -> Optional[str]:
-    text = rss_text_or_none(value, 512)
-    if text is None:
+    """Canonical validator; a fullwidth spelling is the same one."""
+    if type(value) is not str or len(value) > 512:
         return None
-    cleaned = text.strip()
+    cleaned = _unicodedata.normalize("NFKC", value).strip()
+    if cleaned == "*":
+        return cleaned
     if not cleaned or any(
-            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+            _bad_char(ch) or ord(ch) <= 0x20 or ord(ch) == 0x7F
+            for ch in cleaned):
+        return None
+    if _mixed_homoglyph(cleaned):
         return None
     return cleaned
 
 
 def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
-    link = rss_text_or_none(raw, 8192)
-    if link is None:
+    if type(raw) is not str or len(raw) > 8192 or any(
+            _bad_char(ch) for ch in raw):
         return ""
+    link = raw
     link = link.strip()
     if link and type(base_url) is str and base_url:
         link = _urljoin(base_url, link)
@@ -549,25 +627,72 @@ def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
         return ""
     if any(_bad_char(ch) or ord(ch) <= 0x20 for ch in link):
         return ""
-    if _urlparse(link).scheme not in ("http", "https"):
+    parsed = _urlparse(link)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return ""
-    return link
+    host = _unicodedata.normalize("NFKC", parsed.hostname)
+    if _mixed_homoglyph(host) or any(_bad_char(ch) for ch in host):
+        return ""
+    netloc = host
+    if parsed.username:
+        auth = parsed.username
+        if parsed.password:
+            auth = f"{auth}:{parsed.password}"
+        netloc = f"{auth}@{netloc}"
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    if port:
+        netloc = f"{netloc}:{port}"
+    return _urlunsplit((parsed.scheme, netloc, parsed.path,
+                        parsed.query, parsed.fragment))
 
 
-def _ledger_field(kind: str, value: Any) -> Any:
+_LEDGER_IDENTITY_FIELDS = frozenset({
+    "id", "space_id", "subscription_id", "key", "link_key",
+    "source_name", "name", "last_status"})
+_LEDGER_TIME_FIELDS = frozenset({
+    "created_at", "last_fetch_at", "published_at", "fetched_at"})
+
+
+def _ledger_field(kind: str, value: Any, field: str = "") -> Any:
     if value is None:
         return None
     if kind == "text":
-        return rss_text_or_none(value)
+        if field in _LEDGER_IDENTITY_FIELDS:
+            return _canonical_label(value, 8192)
+        if type(value) is not str or len(value) > 8192 or any(
+                _bad_char(ch, whitespace=True) for ch in value):
+            return None
+        return _unicodedata.normalize("NFKC", value)
     if kind == "bool":
         return value if type(value) is bool else None
     if kind == "int":
-        return value if type(value) is int else None
+        if type(value) is not int or abs(value) > 10 ** 9:
+            return None
+        return value
+    # number: exact, bounded, -0.0 canonical, future times drop
     if type(value) is int:
-        return value
-    if type(value) is float and _math.isfinite(value):
-        return value
-    return None
+        if abs(value) > 10 ** 15:
+            return None
+        number = float(value)
+    elif type(value) is float and _math.isfinite(value) \
+            and abs(value) <= 1e15:
+        number = value + 0.0 if value else 0.0
+    else:
+        return None
+    if field in _LEDGER_TIME_FIELDS and (
+            number < 0 or number > _time.time() + 300):
+        return None
+    return number
+
+
+def _canonical_key(key: Any) -> Optional[str]:
+    if type(key) is not str or len(key) > 256:
+        return None
+    text = _unicodedata.normalize("NFKC", key).strip()
+    return text or None
 
 
 def rss_ledger_or_none(text: Any) -> Optional[Dict[str, Any]]:
@@ -575,16 +700,26 @@ def rss_ledger_or_none(text: Any) -> Optional[Dict[str, Any]]:
 
     Duplicate keys and NaN/Infinity constants are ambiguous
     and refuse; unknown top/row keys (secret-shaped included)
-    and wrong-typed fields drop on the read face.
+    and wrong-typed fields drop on the read face. Shadow
+    spellings of sections/fields are those fields: a shadow
+    section beside (or instead of) the canonical one and
+    shadow-duplicate row keys are ambiguous and refuse rather
+    than reading empty/dropping subscriptions; identity
+    fields canonicalise and duplicate identity rows dedupe
+    first-wins (source-check-c).
     """
     if type(text) is not str or len(text) > _MAX_LEDGER_CHARS:
         return None
 
     def no_dupes(pairs):
         out = {}
+        seen = set()
         for key, value in pairs:
-            if key in out:
+            canonical = _canonical_key(key)
+            if key in out or (canonical is not None
+                              and canonical in seen):
                 raise ValueError("duplicate key")
+            seen.add(canonical)
             out[key] = value
         return out
 
@@ -598,18 +733,47 @@ def rss_ledger_or_none(text: Any) -> Optional[Dict[str, Any]]:
         return None
     if type(raw) is not dict:
         return None
+    # A shadow-spelled section is ambiguous stock, never an
+    # empty ledger the next save would overwrite.
+    for key in raw:
+        canonical = _canonical_key(key)
+        if canonical in _LEDGER_FIELDS and key != canonical:
+            return None
     state: Dict[str, Any] = {}
     for section, fields in _LEDGER_FIELDS.items():
         rows = raw.get(section, [])
         if type(rows) is not list or len(rows) > 1000000:
             return None
         cleaned = []
+        seen_rows = set()
         for row in rows:
             if type(row) is not dict:
                 return None
-            cleaned.append({
-                key: _ledger_field(kind, row[key])
-                for key, kind in fields.items() if key in row})
+            judged = {}
+            for key, value in row.items():
+                canonical = _canonical_key(key)
+                if canonical not in fields:
+                    continue
+                if canonical in judged:
+                    return None
+                judged[canonical] = _ledger_field(
+                    fields[canonical], value, canonical)
+            if section == "subscriptions":
+                identity = (judged.get("space_id"),
+                            judged.get("id"))
+            elif section == "entries":
+                identity = (judged.get("space_id"),
+                            judged.get("subscription_id"),
+                            judged.get("key"))
+            else:
+                identity = (judged.get("space_id"),
+                            judged.get("subscription_id"),
+                            judged.get("key"))
+            if all(part is not None for part in identity):
+                if identity in seen_rows:
+                    continue
+                seen_rows.add(identity)
+            cleaned.append(judged)
         state[section] = cleaned
     return state
 
@@ -634,11 +798,26 @@ def rss_fetch_shape_or_none(fetched: Any) -> Optional[Dict[str, Any]]:
     if type(headers) is not dict or len(headers) > 200:
         return None
     clean_headers = {}
-    for key, value in headers.items():
-        name = rss_text_or_none(key, 128)
-        val = rss_text_or_none(value, 4096)
-        if name is None or val is None:
+    for key in dict.keys(headers):
+        value = dict.__getitem__(headers, key)
+        name = _canonical_label(key, 128)
+        if name is None:
             continue
-        clean_headers[name.lower()] = val
+        name = name.lower()
+        if name in clean_headers:
+            continue  # shadow/case duplicate: first wins
+        if name in ("set-cookie", "cookie", "authorization",
+                    "x-api-key", "x-secret"):
+            continue
+        if type(value) is not str or len(value) > 4096 or any(
+                _bad_char(ch) or ord(ch) < 0x20
+                or ord(ch) == 0x7F for ch in value):
+            continue
+        from src.common.audit_value import _split_secret
+        if name not in ("etag", "last-modified") \
+                and _split_secret(value):
+            continue
+        clean_headers[name] = _unicodedata.normalize(
+            "NFKC", value)
     return {"status": status, "body": bytes(body),
             "headers": clean_headers, "truncated": truncated}

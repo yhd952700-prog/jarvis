@@ -16,15 +16,30 @@ judged counts cross; nothing echoes. Text judgement delegates
 to ``failure_value`` (no second copy). CSV sink/source shapes
 (csv-check) and transform/aggregation/validation bodies are
 not redone here.
+
+Source-check-c (2026-12-27) residual shadow/invisible/
+consistency shapes: fullwidth/homoglyph/filler/pure-punctuation
+names were a second identity beside the canonical one, giant
+ints crashed ``float()``, evil numeric/str subclass hooks ran,
+shadow config/mapping/header keys hid or duplicated real
+fields, alias paths (ADS/reserved/trailing dot/fullwidth
+separator) rode, node refs scanned unbounded O(n^2), and the
+record deep copy expanded shared DAGs without a node budget.
+Shadow folding delegates to ``principal_names`` and split-
+secret/unsafe judgement to ``audit_value``; path components
+delegate to ``path_value``. No second tables.
 """
 from __future__ import annotations
 
 import math
+import re
+import time
+import unicodedata
 from typing import Any, List, Optional
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from src.common.failure_value import (
     failure_multiline_text_or_empty,
-    failure_text_or_empty,
 )
 
 __all__ = [
@@ -56,64 +71,140 @@ __all__ = [
 
 _MAX_NAME_CHARS = 128
 _MAX_COUNT = 10 ** 9
+_RESERVED_SQUASHED = frozenset({
+    "global_legacy", "__unassigned__"})
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    """Homoglyph spelling only counts mixed with Latin letters.
+
+    A pure non-Latin name (``Москва``) is itself, never a shadow
+    of a Latin identity (label-check shape).
+    """
+    from src.common.audit_value import _shadow_spelling
+    if not _shadow_spelling(text):
+        return False
+    return any("a" <= ch.lower() <= "z" and ch.isascii()
+               for ch in text)
+
+
+def _label_or_none(value: Any, cap: int = _MAX_NAME_CHARS
+                   ) -> Optional[str]:
+    """One canonical bounded label identity, else None.
+
+    Fullwidth/NFD/NBSP spellings are the canonical label, never
+    a second identity; homoglyph-mixed, filler/noncharacter,
+    pure-punctuation, reserved and secret-shaped labels refuse.
+    Legit café/★/Chinese/pure-non-Latin names keep.
+    """
+    from src.common.audit_value import _split_secret, _unsafe
+    from src.common.principal_names import shadow_fold_text
+    if type(value) is not str or len(value) > 4096:
+        return None
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    text = re.sub(r" {2,}", " ", text).strip()
+    if not text or len(text) > cap:
+        return None
+    if any(_unsafe(ch) or ord(ch) < 0x20 or ord(ch) == 0x7F
+           for ch in text):
+        return None
+    if not any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in text):
+        return None
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in _RESERVED_SQUASHED or squashed.startswith(
+            _RESERVED_PREFIXES):
+        return None
+    if _mixed_homoglyph(text) or _split_secret(text):
+        return None
+    return text
 
 
 def pipeline_name_or_default(value: Any, default: str) -> str:
-    """Bounded single-line name only; garbage reads the default."""
-    return failure_text_or_empty(value, _MAX_NAME_CHARS) or default
+    """Canonical bounded single-line name; garbage the default."""
+    return _label_or_none(value) or default
 
 
 def pipeline_node_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line node id only; garbage reads None."""
-    return failure_text_or_empty(value, _MAX_NAME_CHARS) or None
+    """Canonical bounded single-line node id; garbage None."""
+    return _label_or_none(value)
 
 
 def pipeline_node_refs_or_none(value: Any) -> Optional[List[str]]:
     """Real list/tuple of judged node ids, deduped; else None.
 
     ``None`` reads as no refs (existing contract); a bare string
-    is garbage, never char-split.
+    is garbage, never char-split. The scan is bounded: an
+    unbounded list was an O(n^2) hang (source-check-c).
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > 10000:
         return None
     refs: List[str] = []
+    seen = set()
     for item in value:
         ref = pipeline_node_id_or_none(item)
         if ref is None:
             return None
-        if ref not in refs:
+        if ref not in seen:
+            seen.add(ref)
             refs.append(ref)
     return refs
 
 
 def pipeline_count_or_none(value: Any) -> Optional[int]:
-    """Real non-negative bounded count; bool/garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    """Exact non-negative bounded count; bool/garbage None."""
+    if type(value) is not int:
         return None
     return value if 0 <= value <= _MAX_COUNT else None
 
 
+def _exact_number(value: Any) -> Optional[float]:
+    """Exact int/float within float range; hooks never run."""
+    if type(value) is int:
+        if not -(10 ** 15) <= value <= 10 ** 15:
+            return None
+        return float(value)
+    if type(value) is float and math.isfinite(value) \
+            and abs(value) <= 1e15:
+        return value + 0.0 if value else 0.0
+    return None
+
+
 def pipeline_duration_or_zero(value: Any) -> float:
     """Finite non-negative duration; garbage reads 0.0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = _exact_number(value)
+    if number is None or number < 0:
         return 0.0
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else 0.0
+    return number
 
 
 def pipeline_started_at_or_none(value: Any) -> Optional[float]:
-    """Finite positive epoch only; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Real past epoch only; garbage/future reads None.
+
+    A future start pinned elapsed negative/fresh forever and a
+    giant int crashed ``float()`` (source-check-c).
+    """
+    number = _exact_number(value)
+    if number is None or number <= 0:
         return None
-    number = float(value)
-    return number if math.isfinite(number) and number > 0 else None
+    return number if number <= time.time() + 300 else None
 
 
 def pipeline_error_text(value: Any) -> str:
     """Bounded real error prose; garbage reads a neutral label."""
-    return failure_multiline_text_or_empty(value) or "pipeline error"
+    from src.common.audit_value import _split_secret, _unsafe
+    text = failure_multiline_text_or_empty(value)
+    if not text or any(_unsafe(ch, body=True) for ch in text) \
+            or _split_secret(text):
+        return "pipeline error"
+    return text
 
 
 _MAX_ITEMS = 1000
@@ -121,10 +212,33 @@ _MAX_PARAMS = 64
 
 
 def pipeline_items_or_none(value: Any) -> Optional[List[Any]]:
-    """Real bounded list/tuple only; bare string/garbage reads None."""
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_ITEMS:
+    """Exact bounded list/tuple only; bare string/garbage None."""
+    if type(value) not in (list, tuple) or len(value) > _MAX_ITEMS:
         return None
     return list(value)
+
+
+def _exact_key_view(value: Any) -> Optional[dict]:
+    """Exact dict with exact-str keys; evil hooks never run."""
+    if type(value) is not dict:
+        return None
+    out = {}
+    for key in dict.keys(value):
+        if type(key) is not str:
+            return None
+        out[key] = dict.__getitem__(value, key)
+    return out
+
+
+def _canonical_keys(view: dict, cap: int) -> Optional[dict]:
+    """Canonical label keys; shadow duplicates refuse."""
+    out = {}
+    for key, item in view.items():
+        judged = _label_or_none(key, cap)
+        if judged is None or judged in out:
+            return None
+        out[judged] = item
+    return out
 
 
 def pipeline_config_or_none(value: Any):
@@ -132,34 +246,42 @@ def pipeline_config_or_none(value: Any):
 
     Non-dict config, bare-string/huge stage lists, non-dict stage
     rows, garbage stage types and non-text param keys all read
-    None (builder-check); nothing echoes.
+    None (builder-check); nothing echoes. Shadow spellings of
+    name/stages/type are those fields, never absent ones beside
+    them, and shadow-duplicate param keys refuse
+    (source-check-c).
     """
-    if not isinstance(value, dict):
+    from src.common.audit_value import _shadow_fields
+    view = _shadow_fields(value, {"name", "stages"})
+    if view is None or _exact_key_view(value) is None:
         return None
-    if "name" in value:
-        name = pipeline_node_id_or_none(value.get("name"))
+    if "name" in view:
+        name = pipeline_node_id_or_none(view.get("name"))
         if name is None:
             return None
     else:
         name = "pipeline"
-    stages = pipeline_items_or_none(value.get("stages", []))
+    stages = pipeline_items_or_none(view.get("stages", []))
     if stages is None:
         return None
     judged = []
     for row in stages:
-        if not isinstance(row, dict) or len(row) > _MAX_PARAMS + 1:
+        row_view = _shadow_fields(row, {"type"})
+        raw = _exact_key_view(row)
+        if row_view is None or raw is None \
+                or len(raw) > _MAX_PARAMS + 1:
             return None
-        stage_type = pipeline_node_id_or_none(row.get("type"))
+        stage_type = pipeline_node_id_or_none(row_view.get("type"))
         if stage_type is None:
             return None
-        params = {}
-        for key, item in row.items():
-            if key == "type":
-                continue
-            judged_key = failure_text_or_empty(key, 64)
-            if not judged_key:
-                return None
-            params[judged_key] = item
+        params_raw = {
+            key: item for key, item in raw.items()
+            if _label_or_none(key, 64) != "type"}
+        if len(params_raw) != len(raw) - 1:
+            return None
+        params = _canonical_keys(params_raw, 64)
+        if params is None:
+            return None
         judged.append((stage_type, params))
     return name, judged
 
@@ -169,29 +291,55 @@ _MAX_RECORDS = 1000000
 
 
 def pipeline_batch_size_or_none(value: Any) -> Optional[int]:
-    """Real positive bounded batch size; 0/garbage reads None.
+    """Exact positive bounded batch size; 0/garbage reads None.
 
     A zero/negative batch made ``process`` loop forever
     (has_more true, empty batch); a string crashed arithmetic.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= _MAX_BATCH else None
 
 
 def pipeline_path_or_none(value: Any) -> Optional[str]:
-    """Bounded real path text only; containers read None."""
-    if not isinstance(value, str) or not value or len(value) > 4096:
+    """Real path text; Windows alias segments read None.
+
+    ADS colon, reserved stems, trailing dots and fullwidth
+    separators named a second spelling of one file
+    (source-check-c); segment judgement delegates to
+    ``path_value.alias_component_or_none``.
+    """
+    from src.common.path_value import alias_component_or_none
+    if type(value) is not str or not value or len(value) > 4096:
         return None
-    if any(ord(ch) < 32 for ch in value):
+    if any(ord(ch) < 32 or ord(ch) == 0x7F for ch in value):
         return None
-    return value
+    text = value
+    rest = text
+    if re.match(r"^[A-Za-z]:[\\/]", rest):
+        rest = rest[3:]
+    elif rest.startswith(("\\\\", "//")):
+        rest = rest[2:]
+    elif rest.startswith(("/", "\\")):
+        rest = rest[1:]
+    if not rest:
+        return None
+    for segment in re.split(r"[/\\]", rest):
+        if segment in (".", ".."):
+            continue
+        if not segment or alias_component_or_none(segment) is None:
+            return None
+    return text
 
 
 def pipeline_enum_or_none(value: Any, allowed: Any) -> Optional[str]:
-    """Case-insensitive enum member only; garbage reads None."""
-    text = failure_text_or_empty(value, 64)
-    if not text:
+    """Canonical enum member only; garbage reads None.
+
+    A fullwidth spelling is the member; a homoglyph-mixed
+    spelling is garbage, never the member (source-check-c).
+    """
+    text = _label_or_none(value, 64)
+    if text is None:
         return None
     lowered = text.lower()
     return lowered if lowered in allowed else None
@@ -199,70 +347,95 @@ def pipeline_enum_or_none(value: Any, allowed: Any) -> Optional[str]:
 
 def pipeline_flag_or_none(value: Any) -> Optional[bool]:
     """Real bool only; ``"false"`` never reads truthy."""
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def pipeline_mapping_or_none(value: Any) -> Optional[dict]:
-    """Real bounded mapping with text keys; bare strings read None."""
+    """Exact bounded mapping, canonical keys; strings read None.
+
+    Shadow-duplicate keys refuse instead of one spelling
+    silently winning (source-check-c).
+    """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > 256:
+    view = _exact_key_view(value)
+    if view is None or len(view) > 256:
         return None
-    judged = {}
-    for key, item in value.items():
-        judged_key = failure_text_or_empty(key, 128)
-        if not judged_key:
-            return None
-        judged[judged_key] = item
-    return judged
+    return _canonical_keys(view, 128)
 
 
 def pipeline_text_or_none(value: Any, limit: int = 8192) -> Optional[str]:
-    """Bounded real text (query/url); containers read None."""
-    if not isinstance(value, str) or not value or len(value) > limit:
+    """Exact bounded text (query/url); containers read None.
+
+    Body text is never rewritten (SQL literals keep), but
+    noncharacter/filler/control shapes refuse and evil str
+    subclasses never cross (source-check-c). Newlines/tabs
+    stay for queries.
+    """
+    from src.common.audit_value import _unsafe
+    if type(value) is not str or not value or len(value) > limit:
+        return None
+    if any(_unsafe(ch, body=True) for ch in value):
         return None
     return value
 
 
 def pipeline_timeout_or_none(value: Any) -> Optional[float]:
     """Finite positive bounded timeout; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = _exact_number(value)
+    if number is None:
         return None
-    number = float(value)
-    return number if math.isfinite(number) and 0 < number <= 3600 else None
+    return number if 0 < number <= 3600 else None
 
 
 def pipeline_records_or_none(value: Any) -> Optional[list]:
-    """Real list/tuple of dict records (copies); else None.
+    """Exact list/tuple of dict records (copies); else None.
 
     A bare string/dict is garbage, never char/key-split; copies
-    stop caller mutation poisoning stored rows.
+    stop caller mutation poisoning stored rows. Shadow-
+    duplicate record keys refuse (source-check-c).
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_RECORDS:
+    if type(value) not in (list, tuple) \
+            or len(value) > _MAX_RECORDS:
         return None
     records = []
     for row in value:
-        if not isinstance(row, dict):
+        view = _exact_key_view(row)
+        if view is None:
             return None
-        records.append(dict(row))
+        judged = _canonical_keys(view, 1024) \
+            if all(type(k) is str for k in view) else None
+        if judged is None:
+            # Non-text keys are data, kept only when exact scalars.
+            if any(type(k) not in (str, int) for k in view):
+                return None
+            judged = dict(view)
+        records.append(judged)
     return records
 
 
 def pipeline_record_or_value(value: Any) -> dict:
     """Dict rows copied; scalars wrapped (existing contract)."""
-    return dict(value) if isinstance(value, dict) else {"value": value}
+    if type(value) is dict:
+        try:
+            return _deep_copy(
+                value, 0, [_MAX_COPY_NODES, _MAX_COPY_CHARS])
+        except ValueError:
+            return {"value": value}
+    return {"value": value}
 
 
 def pipeline_copy_records(records: Any) -> list:
-    return [dict(row) if isinstance(row, dict) else row
+    return [pipeline_record_or_value(row)
+            if type(row) is dict else row
             for row in records]
 
 
 def pipeline_status_ok(value: Any) -> Optional[bool]:
-    """Real HTTP status judgement; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    """Exact HTTP status judgement; garbage reads None."""
+    if type(value) is not int:
         return None
     if not 100 <= value <= 599:
         return None
@@ -270,50 +443,147 @@ def pipeline_status_ok(value: Any) -> Optional[bool]:
 
 
 def source_url_or_none(value: Any) -> Optional[str]:
-    """http/https URL only; file/other schemes read None (source-check)."""
+    """http/https URL only; file/other schemes read None.
+
+    The host canonicalises (fullwidth host is the same
+    endpoint); homoglyph-mixed hosts, filler/noncharacter,
+    spaces and backslashes refuse (source-check-c). Path/query
+    keep their spelling: signed URLs are user configuration.
+    """
+    from src.common.audit_value import _unsafe
     text = pipeline_text_or_none(value, 4096)
-    if text is None or any(ord(ch) < 32 for ch in text):
+    if text is None or "\\" in text or any(
+            ch.isspace() or _unsafe(ch) for ch in text):
         return None
-    lowered = text.lower()
-    if not (lowered.startswith("http://") or lowered.startswith("https://")):
+    try:
+        parts = urlsplit(text)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
         return None
-    rest = text.split("://", 1)[1]
-    return text if rest and not rest.startswith("/") else None
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return None
+    canonical_host = unicodedata.normalize("NFKC", host)
+    if _mixed_homoglyph(canonical_host) or any(
+            _unsafe(ch) for ch in canonical_host):
+        return None
+    if unquote(canonical_host) != canonical_host:
+        return None
+    netloc = canonical_host
+    if parts.username:
+        auth = parts.username
+        if parts.password:
+            auth = f"{auth}:{parts.password}"
+        netloc = f"{auth}@{netloc}"
+    if port:
+        netloc = f"{netloc}:{port}"
+    return urlunsplit((parts.scheme.lower(), netloc, parts.path,
+                       parts.query, parts.fragment))
 
 
 def source_headers_or_none(value: Any) -> Optional[dict]:
-    """Text-to-text bounded headers; container values read None."""
-    judged = pipeline_mapping_or_none(value)
-    if judged is None:
+    """Text-to-text bounded headers; container values read None.
+
+    Header names canonicalise and case/shadow duplicates with
+    conflicting values refuse instead of one silently winning;
+    filler/noncharacter values refuse. Credential values are
+    the header's purpose and keep (source-check-c).
+    """
+    from src.common.audit_value import _unsafe
+    if value is None:
+        return {}
+    view = _exact_key_view(value)
+    if view is None or len(view) > 256:
         return None
     headers = {}
-    for key, item in judged.items():
-        text = pipeline_text_or_none(item, 4096)
-        if text is None and item != "":
+    seen = {}
+    for key, item in view.items():
+        name = _label_or_none(key, 128)
+        if name is None:
             return None
-        headers[key] = text or ""
+        if type(item) is not str or len(item) > 4096 or any(
+                _unsafe(ch) or ord(ch) < 0x20 or ord(ch) == 0x7F
+                for ch in item):
+            return None
+        folded = name.casefold()
+        if folded in seen:
+            if seen[folded] != item:
+                return None
+            continue
+        seen[folded] = item
+        headers[name] = item
     return headers
 
 
-def _deep_copy(value: Any, depth: int) -> Any:
-    if depth > 32:
-        raise ValueError("too deep")
-    if isinstance(value, dict):
+_MAX_COPY_NODES = 250000
+_MAX_COPY_CHARS = 16 * 1024 * 1024
+
+
+def _deep_copy(value: Any, depth: int, budget: list) -> Any:
+    """Budgeted deep copy; shared DAGs refuse, never expand.
+
+    Node/char budgets bound total work (a 24-level shared DAG
+    expanded for seconds before, source-check-c); exact
+    containers and exact-str canonical keys only, -0.0
+    normalises. Scalars keep their data value.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 32:
+        raise ValueError("too large")
+    if type(value) is dict:
         if len(value) > 10000:
             raise ValueError("too wide")
-        return {k: _deep_copy(v, depth + 1) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
+        out = {}
+        for key in dict.keys(value):
+            item = dict.__getitem__(value, key)
+            if type(key) is str:
+                judged_key = _label_or_none(key, 256)
+                if judged_key is None:
+                    # Data keys with spaces/punctuation keep their
+                    # spelling when they are not shadow shapes.
+                    from src.common.audit_value import _unsafe
+                    if len(key) > 256 or any(
+                            _unsafe(ch) for ch in key) \
+                            or _mixed_homoglyph(key):
+                        raise ValueError("bad key")
+                    judged_key = unicodedata.normalize(
+                        "NFKC", key)
+                if judged_key in out:
+                    raise ValueError("duplicate key")
+            elif type(key) is int:
+                judged_key = key
+            else:
+                raise ValueError("bad key")
+            out[judged_key] = _deep_copy(item, depth + 1, budget)
+        return out
+    if type(value) in (list, tuple):
         if len(value) > 100000:
             raise ValueError("too wide")
-        return [_deep_copy(v, depth + 1) for v in value]
+        return [_deep_copy(item, depth + 1, budget)
+                for item in value]
+    if type(value) is str:
+        budget[1] -= len(value)
+        if budget[1] < 0:
+            raise ValueError("too large")
+        return value
+    if type(value) is float:
+        return value + 0.0 if value else 0.0
+    if type(value) in (int, bool) or value is None:
+        return value
+    if isinstance(value, (str, int, float, bool, dict, list,
+                          tuple)):
+        # Subclass hooks never cross (source-check-c).
+        raise ValueError("bad value")
+    # Other exact scalars (datetime/Decimal/bytes data) keep.
     return value
 
 
 def source_record_copy(value: Any) -> dict:
     """Deep-copied dict record; scalars wrapped; garbage ValueError."""
-    record = pipeline_record_or_value(value)
-    copied = _deep_copy(record, 0)
-    return copied if isinstance(copied, dict) else {"value": copied}
+    record = value if type(value) is dict else {"value": value}
+    copied = _deep_copy(record, 0,
+                         [_MAX_COPY_NODES, _MAX_COPY_CHARS])
+    return copied if type(copied) is dict else {"value": copied}
 
 
 def sink_records_or_none(value: Any) -> Optional[list]:
@@ -322,10 +592,18 @@ def sink_records_or_none(value: Any) -> Optional[list]:
     Shallow copies let caller mutation poison stored/written rows;
     bare strings char-split in direct write_batch calls.
     """
-    judged = pipeline_records_or_none(value)
-    if judged is None:
+    if value is None:
+        return []
+    if type(value) not in (list, tuple) \
+            or len(value) > _MAX_RECORDS:
         return None
     try:
-        return [_deep_copy(row, 0) for row in judged]
+        budget = [_MAX_COPY_NODES, _MAX_COPY_CHARS]
+        records = []
+        for row in value:
+            if type(row) is not dict:
+                return None
+            records.append(_deep_copy(row, 0, budget))
+        return records
     except (ValueError, RecursionError):
         return None
