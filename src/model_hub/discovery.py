@@ -22,7 +22,6 @@ HTTP 经可注入 transport（见 oauth.py）。
 from __future__ import annotations
 
 import ipaddress
-import re
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -82,19 +81,22 @@ def _model(
 
 
 def _parse_openai(payload: Any) -> Optional[List[Dict[str, Any]]]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+    if type(payload) is not dict or type(payload.get("data")) is not list:
         return None
     models = []
+    seen = set()
     for item in payload["data"][:MAX_MODELS]:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         upstream_id = model_or_none(item.get("id"))
-        if not upstream_id:
+        if not upstream_id or upstream_id in seen:
             continue
+        seen.add(upstream_id)
         models.append(
             _model(
                 upstream_id,
-                item.get("display_name") or item.get("name"),
+                display_name_or_none(item.get("display_name"))
+                or display_name_or_none(item.get("name")),
                 context_length=context_length_or_none(
                     item.get("context_length"))
                 or context_length_or_none(item.get("max_model_len")),
@@ -104,15 +106,17 @@ def _parse_openai(payload: Any) -> Optional[List[Dict[str, Any]]]:
 
 
 def _parse_anthropic(payload: Any) -> Optional[List[Dict[str, Any]]]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+    if type(payload) is not dict or type(payload.get("data")) is not list:
         return None
     models = []
+    seen = set()
     for item in payload["data"][:MAX_MODELS]:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         upstream_id = model_or_none(item.get("id"))
-        if not upstream_id:
+        if not upstream_id or upstream_id in seen:
             continue
+        seen.add(upstream_id)
         models.append(
             _model(
                 upstream_id,
@@ -124,11 +128,12 @@ def _parse_anthropic(payload: Any) -> Optional[List[Dict[str, Any]]]:
 
 
 def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+    if type(payload) is not dict or type(payload.get("models")) is not list:
         return None
     models = []
+    seen = set()
     for item in payload["models"][:MAX_MODELS]:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         upstream_id = model_or_none(item.get("name"))
         if not upstream_id:
@@ -137,9 +142,12 @@ def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
             upstream_id = upstream_id[len("models/"):]
             if not upstream_id:
                 continue
+        if upstream_id in seen:
+            continue
+        seen.add(upstream_id)
         raw_methods = item.get("supportedGenerationMethods")
         methods = string_set_or_empty(raw_methods)
-        if isinstance(raw_methods, (list, tuple)):
+        if type(raw_methods) in (list, tuple):
             caps = {
                 "text": "generateContent" in methods,
                 "tools": "generateContent" in methods,
@@ -167,17 +175,19 @@ def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
 
 
 def _parse_ollama(payload: Any) -> Optional[List[Dict[str, Any]]]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+    if type(payload) is not dict or type(payload.get("models")) is not list:
         return None
     models = []
+    seen = set()
     for item in payload["models"][:MAX_MODELS]:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         upstream_id = model_or_none(item.get("name")) \
             or model_or_none(item.get("model"))
-        if not upstream_id:
+        if not upstream_id or upstream_id in seen:
             continue
-        details = item.get("details") if isinstance(item.get("details"), dict) else {}
+        seen.add(upstream_id)
+        details = item.get("details") if type(item.get("details")) is dict else {}
         families = string_set_or_empty(details.get("families"))
         if families:
             caps = dict(_DEFAULT_CAPABILITIES)
@@ -286,24 +296,24 @@ def _upstream_error_message(payload: Any, api_key: Optional[str]) -> str:
     替换，绝不让 Key 经错误信息回流 UI/日志。
     """
     text = ""
-    if isinstance(payload, dict):
+    if type(payload) is dict:
         err = payload.get("error")
-        if isinstance(err, dict):
+        if type(err) is dict:
             text = upstream_text_or_empty(err.get("message")) \
                 or upstream_text_or_empty(err.get("status"))
-        elif isinstance(err, str):
-            text = err
+        elif type(err) is str:
+            text = upstream_text_or_empty(err)
         if not text:
             text = upstream_text_or_empty(payload.get("message")) \
                 or upstream_text_or_empty(payload.get("detail"))
     text = " ".join(text.split())[:240]
     if api_key and api_key in text:
         text = text.replace(api_key, "[redacted]")
-    # 上游也可能回显别的凭证形态，一并脱敏（sk-… / Bearer … / key=…）。
-    text = re.sub(r"sk-[A-Za-z0-9_\-]{4,}", "[redacted]", text)
-    text = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{4,}", r"\1[redacted]", text)
-    text = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[redacted]", text)
-    return text
+    # Other credential forms delegate to the redaction sole
+    # authority (AIza/x-api-key/api_key=/ghp_/sk-/Bearer/...).
+    from src.common.redaction import redact_text
+
+    return redact_text(text)[:240]
 
 
 def discover_models(
@@ -324,8 +334,6 @@ def discover_models(
             "models": [],
             "error": _error(
                 "discovery_unsupported",
-                f"协议 {proto!r} 不支持自动发现模型，请手动填写模型 ID。"
-                if proto else
                 "该协议不支持自动发现模型，请手动填写模型 ID。",
             ),
         }
@@ -378,7 +386,13 @@ def discover_models(
             }
 
     url, headers, params = _request_spec(proto, base_url, api_key)
-    send = transport or default_transport
+    if transport is not None and not callable(transport):
+        return {
+            "discovery_supported": True,
+            "models": [],
+            "error": _error("network_error", "无法连接上游服务，请检查 Base URL 与网络。"),
+        }
+    send = transport if transport is not None else default_transport
     try:
         resp: HttpResponse = send(
             "GET", url, headers=headers, params=params, data=None, timeout=timeout
@@ -395,8 +409,25 @@ def discover_models(
             "models": [],
             "error": _error("network_error", "无法连接上游服务，请检查 Base URL 与网络。"),
         }
+    except Exception:
+        # Never raise / never echo: a transport failure carrying a
+        # credential in its message reads as plain network_error.
+        return {
+            "discovery_supported": True,
+            "models": [],
+            "error": _error("network_error", "无法连接上游服务，请检查 Base URL 与网络。"),
+        }
 
-    status = status_or_none(getattr(resp, "status_code", None))
+    try:
+        raw_status = getattr(resp, "status_code", None)
+        json_data = getattr(resp, "json_data", None)
+    except Exception:
+        return {
+            "discovery_supported": True,
+            "models": [],
+            "error": _error("network_error", "无法连接上游服务，请检查 Base URL 与网络。"),
+        }
+    status = status_or_none(raw_status)
     if status is None:
         return {
             "discovery_supported": True,
@@ -412,12 +443,12 @@ def discover_models(
             ),
         )
         upstream = _upstream_error_message(
-            getattr(resp, "json_data", None), api_key)
+            json_data, api_key)
         if upstream:
             message = f"{message}上游说明：{upstream}"
         return {"discovery_supported": True, "models": [], "error": _error(code, message)}
 
-    models = _PARSERS[proto](getattr(resp, "json_data", None))
+    models = _PARSERS[proto](json_data)
     if models is None:
         return {
             "discovery_supported": True,

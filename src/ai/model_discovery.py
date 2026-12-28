@@ -118,6 +118,8 @@ def _render_failure(reason: str, detail_code: str,
 
 
 def _failure(reason: str, *, detail: str | None = None) -> dict[str, Any]:
+    if type(reason) is not str or reason not in FAILURE_MESSAGES:
+        reason = "upstream_error"
     verdict = discovery_failure_or_none(_call("failure", {
         "reason": reason, "explicit_detail": bool(detail)}))
     if verdict is None:
@@ -181,7 +183,7 @@ def _auth_headers(provider: str, api_key: str) -> dict[str, str]:
 
 def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
     """Structural extraction: candidate text stays local, facts cross."""
-    if not isinstance(item, dict):
+    if type(item) is not dict:
         return "", {"is_dict": False, "candidate_present": False,
                     "candidate_empty": True, "prefix_models": False,
                     "after_prefix_empty": True, "methods_is_list": False,
@@ -198,11 +200,12 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
             "candidate_empty": not text, "prefix_models": prefix,
             "after_prefix_empty": not text[len("models/"):] if prefix
             else not text,
-            "methods_is_list": isinstance(methods, list),
-            "methods_nonempty": bool(methods) if isinstance(methods, list)
+            "methods_is_list": type(methods) is list,
+            "methods_nonempty": bool(methods) if type(methods) is list
             else False,
-            "methods_has_generate": isinstance(methods, list)
-            and "generateContent" in methods,
+            "methods_has_generate": type(methods) is list and any(
+                type(m) is str and m == "generateContent"
+                for m in methods[:64]),
         }
     raw = (item.get("name") or item.get("model")) \
         if shape == "ollama" else item.get("id")
@@ -303,12 +306,14 @@ def _fetch(
     # provider id 经唯一归一核心（gemini/google_gemini -> google）；
     # 未知 id fail-closed 为 unsupported，不再按通用网关猜测发请求。
     try:
-        provider = normalize_provider_id(provider or "")
+        provider = normalize_provider_id(provider)
     except UnknownProviderError:
         return _event_failure("normalize_failed")
     stripped_key = api_key_or_empty(api_key)
     clean_base = base_url_or_none(base_url) or ""
-    if base_url and not clean_base:
+    if base_url is not None and base_url != "" and not clean_base:
+        # Garbage/non-string base refuses; it must never fall back
+        # to the default official endpoint carrying the key.
         return _event_failure("url_empty")
     verdict = _plan(provider, clean_base, bool(stripped_key))
     base = clean_base or DEFAULT_BASE_URLS.get(provider, "")
@@ -362,8 +367,15 @@ def _fetch(
     except httpx.HTTPError:
         logger.info("model discovery unreachable provider=%s", provider)
         return _event_failure("http_error")
+    except Exception:
+        logger.info("model discovery unreachable provider=%s", provider)
+        return _event_failure("http_error")
 
-    raw_status = getattr(response, "status_code", 0)
+    try:
+        raw_status = getattr(response, "status_code", 0)
+        raw_text_attr = getattr(response, "text", "")
+    except Exception:
+        return _event_failure("http_error")
     status = raw_status if type(raw_status) is int else 0
     status_verdict = discovery_status_or_none(
         _call("status", {"status": status}), status)
@@ -371,7 +383,7 @@ def _fetch(
         raise SidecarUnavailableError(
             "model discovery status verdict refused")
     if status_verdict["action"] == "classify":
-        raw_text = getattr(response, "text", "")
+        raw_text = raw_text_attr
         kind = classify_upstream_error(
             status=status,
             text=raw_text if type(raw_text) is str else "")
@@ -388,7 +400,7 @@ def _fetch(
 
     try:
         data = response.json()
-    except ValueError:
+    except Exception:
         return _event_failure("json_failed")
     parsed = _parse_verdict(provider, data)
     if parsed is None:

@@ -32,7 +32,7 @@ TIMEOUT_HIGH = 3600.0
 
 
 def _single_line(value: Any, max_len: int) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     text = value.strip()
     if not text or len(text) > max_len:
@@ -61,7 +61,7 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
 def api_key_or_empty(value: Any) -> str:
     """Only a real string key counts; whitespace/control inside a
     key makes it garbage (it would break or smuggle headers)."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     key = value.strip()
     if not key or len(key) > MAX_API_KEY:
@@ -103,7 +103,7 @@ def proxy_or_none(value: Any) -> Optional[str]:
 def timeout_or_none(value: Any) -> Optional[float]:
     """Explicit finite timeout clamped 0.1..3600s; garbage/NaN/inf/
     bool read as *not configured* (None), never crash or hang."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number):
@@ -191,7 +191,7 @@ def latency_ms_or_none(value: Any) -> Optional[float]:
     """Finite non-negative latency; bool/string/container/NaN/inf
     read as invalid (NaN used to become SQL NULL and crash, inf and
     negative and text used to store and read back raw)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number < 0 or number > MAX_LATENCY_MS:
@@ -233,7 +233,7 @@ def text_or_default(value: Any, default: str = "") -> str:
 def price_or_none(value: Any) -> Optional[float]:
     """Finite non-negative per-1k price; tampered NaN/negative/
     container/bool reads as unpriced (None), never a fake cost."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number < 0:

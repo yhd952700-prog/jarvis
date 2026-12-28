@@ -139,7 +139,7 @@ def normalize_provider_id(raw: Any) -> str:
     echoed: a container/secret-shaped id must not ride into logs.
     """
     supported = ", ".join(sorted(_CANONICAL_SNAPSHOT))
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > 128:
+    if type(raw) is not str or not raw.strip() or len(raw) > 128:
         raise UnknownProviderError(
             f"unknown provider id; supported: {supported}")
     folded = _fold(raw)

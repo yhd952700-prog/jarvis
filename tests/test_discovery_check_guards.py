@@ -117,3 +117,114 @@ def test_hub_discovery_garbage_response_and_upstream_error_clean():
         transport=_transport([], _Resp(
             500, {"error": {"message": {"token": "SECRET"}}})))
     assert "SECRET" not in str(r)
+
+
+# --- continuation c: evil subclass / transport / duplicate residual ---
+
+class _EvilStr(str):
+    def strip(self, *a, **k):
+        return "SECRETVALUE123456"
+
+    def lower(self, *a, **k):
+        return "SECRETVALUE123456"
+
+
+def test_hub_discovery_evil_subclass_never_impersonates_or_leaks():
+    calls = []
+    r = discover_models(
+        protocol=_EvilStr("x"), base_url="https://api.example.com",
+        api_key=_EvilStr("x"), validate_target=None,
+        transport=_transport(calls))
+    assert r["models"] == [] and r["error"] is not None
+    assert "secretvalue" not in str(r).lower() and calls == []
+    # secret-shaped exact protocol must not echo back either
+    r = discover_models(
+        protocol="sk-SECRETVALUE123456",
+        base_url="https://api.example.com", validate_target=None,
+        transport=_transport(calls))
+    assert "SECRETVALUE" not in str(r) and calls == []
+    # evil provider_type must not read as local ollama (private LAN gate)
+    class _EvilOllama(str):
+        def strip(self, *a, **k):
+            return "ollama"
+
+        def lower(self, *a, **k):
+            return "ollama"
+
+    r = discover_models(
+        protocol="openai_chat", base_url="http://192.168.1.5:11434/v1",
+        provider_type=_EvilOllama("x"), validate_target=None,
+        transport=_transport(calls))
+    assert r["error"]["code"] == "ssrf_blocked" and calls == []
+
+
+def test_hub_discovery_transport_garbage_structured_never_raises():
+    def boom(*a, **k):
+        raise RuntimeError("boom SECRETVALUE123456")
+
+    class EvilResp:
+        @property
+        def status_code(self):
+            raise RuntimeError("SECRETVALUE123456")
+
+    for transport in (boom, "nope", lambda *a, **k: EvilResp()):
+        r = discover_models(
+            protocol="openai_chat", base_url="https://api.example.com",
+            validate_target=None, transport=transport)
+        assert r["models"] == []
+        assert r["error"]["code"] == "network_error"
+        assert "SECRETVALUE" not in str(r)
+
+
+def test_hub_discovery_duplicate_ids_deduped_and_evil_dict_refused():
+    payload = {"data": [{"id": "a"}, {"id": "a"}, {"id": "b"}]}
+    r = discover_models(
+        protocol="openai_chat", base_url="https://api.example.com",
+        validate_target=None, transport=_transport([], _Resp(200, payload)))
+    assert [m["upstream_model_id"] for m in r["models"]] == ["a", "b"]
+
+    class EvilDict(dict):
+        def get(self, k, d=None):
+            return [{"id": "SECRETVALUE123456"}] if k == "data" else d
+
+    r = discover_models(
+        protocol="openai_chat", base_url="https://api.example.com",
+        validate_target=None,
+        transport=_transport([], _Resp(200, EvilDict())))
+    assert r["models"] == [] and "SECRETVALUE" not in str(r)
+
+
+def test_hub_discovery_upstream_error_secret_forms_redacted():
+    payload = {"error": {"message": (
+        "bad key AIzaFAKEFAKEFAKEFAKEFAKE123456 "
+        "x-api-key: abcdef123456 api_key=zzz999888 "
+        "ghp_FAKEFAKEFAKE123456")}}
+    r = discover_models(
+        protocol="openai_chat", base_url="https://api.example.com",
+        validate_target=None, transport=_transport([], _Resp(500, payload)))
+    for leaked in ("AIzaFAKE", "abcdef123456", "zzz999888", "ghp_FAKE"):
+        assert leaked not in str(r)
+
+
+def test_ai_discovery_evil_candidate_and_garbage_base_refused():
+    from src.ai.model_discovery import _candidate
+
+    class EvilDict(dict):
+        def get(self, k, d=None):
+            return "SECRETVALUE123456" if k in ("id", "name") else d
+
+    text, fact = _candidate("generic", EvilDict())
+    assert text == "" and fact["candidate_present"] is False
+
+    class EvilList(list):
+        def __contains__(self, x):
+            return True
+
+    _text, fact = _candidate(
+        "google", {"name": "models/g",
+                   "supportedGenerationMethods": EvilList()})
+    assert fact["methods_has_generate"] is False
+    # garbage (non-string) base must refuse, never fall back to the
+    # default official endpoint carrying the key
+    r = fetch_model_list("openai", [], "sk-x")
+    assert r["ok"] is False
