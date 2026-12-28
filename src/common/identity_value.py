@@ -66,13 +66,47 @@ def _fold_shadow(text: str) -> Optional[str]:
     return folded
 
 
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__",
+})
+
+
+def _enclosing_mark(text: str) -> bool:
+    # Enclosing/combining-symbol marks are invisible shadow
+    # padding on a visible identity (principal-check-j shape);
+    # they rode identity/display/permission/fingerprint (f).
+    return any(unicodedata.category(ch) == "Me"
+               or "\u20d0" <= ch <= "\u20f0" for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    # Delegate to the session/redaction authority, no second
+    # copy (lazy: session_value delegates back to principals).
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _reserved_identity(text: str) -> bool:
+    # Reserved placeholders / role-principal prefixes posed as
+    # identities beside the reserved ones (f; principal-check-j
+    # shape). ``null corp`` is a real name and stays.
+    squashed = "".join(text.casefold().split())
+    return text.casefold() in _RESERVED_IDENTITIES \
+        or squashed.startswith(("role:", "principal:"))
+
+
 def _judged_folded(value: Any, max_chars: int) -> Optional[str]:
     judged = judge_single_line(value, max_chars)
     if judged is None:
         return None
     if judged == "":
         return ""
-    return _fold_shadow(judged)
+    folded = _fold_shadow(judged)
+    if folded is None or _enclosing_mark(folded) \
+            or _secret_shaped(folded):
+        return None
+    return folded
 
 
 def permission_or_none(value: Any) -> Optional[str]:
@@ -93,7 +127,9 @@ def permission_or_none(value: Any) -> Optional[str]:
     # fullwidth/homoglyph ``read:all`` was a second permission
     # grant/revoke/check disagreed on, and folding it would
     # widen a shadow spelling into capability (e).
-    if not judged or _fold_shadow(judged) != judged:
+    if not judged or _fold_shadow(judged) != judged \
+            or _enclosing_mark(judged) or _secret_shaped(judged) \
+            or judged.casefold() in _RESERVED_IDENTITIES:
         return None
     return judged
 
@@ -180,7 +216,15 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
         if type(node) is float:
             return node + 0.0 if math.isfinite(node) else _BAD
         if type(node) is str:
-            return node if len(node) <= 4096 else _BAD
+            # Secret-shaped / bidi-format values rode identity
+            # metadata verbatim into every read face (f).
+            if len(node) > 4096 or _secret_shaped(node) or any(
+                    unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp")
+                    or (unicodedata.category(ch) == "Cc"
+                        and ch not in "\n\t")
+                    for ch in node):
+                return _BAD
+            return node
         if type(node) in (list, tuple):
             if len(node) > 128:
                 return _BAD
@@ -197,7 +241,8 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
             out = {}
             for key in list(dict.keys(node)):
                 judged_key = _judged_folded(key, MAX_METADATA_KEY_CHARS)
-                if not judged_key or judged_key in out:
+                if not judged_key or judged_key in out \
+                        or _reserved_identity(judged_key):
                     return _BAD
                 cleaned = clean(dict.__getitem__(node, key), depth + 1)
                 if cleaned is _BAD:
@@ -211,7 +256,10 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 def display_name_or_none(value: Any) -> Optional[str]:
     """Human display name: trimmed single line, "" unset, None bad."""
-    return _judged_folded(value, MAX_DISPLAY_NAME_CHARS)
+    judged = _judged_folded(value, MAX_DISPLAY_NAME_CHARS)
+    if judged and _reserved_identity(judged):
+        return None
+    return judged
 
 
 #: Resolution/mapping faces (identity-check-b): ids, names,
@@ -225,7 +273,9 @@ MAX_IDENTITY_ROWS = 10000
 def identity_text_or_empty(value: Any) -> str:
     """Valid identity text trimmed, garbage reads "" (no match)."""
     judged = _judged_folded(value, MAX_IDENTITY_TEXT_CHARS)
-    return judged if judged is not None else ""
+    if judged is None or _reserved_identity(judged):
+        return ""
+    return judged
 
 
 def identity_rows_or_empty(value: Any) -> list:
@@ -261,6 +311,8 @@ def account_row_text_or_default(value: Any, default: str = "") -> str:
     repr (secret included) into the row / canonical tag.
     """
     judged = _judged_folded(value, 64)
+    if judged and _reserved_identity(judged):
+        return default
     return judged if judged else default
 
 
@@ -294,9 +346,18 @@ def plain_identity_mapping(value: Any,
     if type(value) is not dict or len(value) > max_keys:
         return None
     out: Dict[str, Any] = {}
+    folded_keys = set()
     for key in list(dict.keys(value)):
-        if type(key) is not str:
+        # Shadow duplicate keys (fullwidth beside exact) and
+        # unbounded keys rode posture faces as two spellings of
+        # one field (f).
+        if type(key) is not str or len(key) > 256 \
+                or _enclosing_mark(key):
             return None
+        folded = unicodedata.normalize("NFKC", key)
+        if folded in folded_keys:
+            return None
+        folded_keys.add(folded)
         out[key] = dict.__getitem__(value, key)
     return out
 
@@ -312,7 +373,10 @@ def identity_epoch_or_none(value: Any) -> Optional[float]:
     events or never-expiring sessions (identity-check-d)."""
     if type(value) not in (int, float):
         return None
-    epoch = float(value)
+    try:
+        epoch = float(value)  # huge int crashed float() (f)
+    except OverflowError:
+        return None
     if not math.isfinite(epoch) or not 0.0 <= epoch <= MAX_IDENTITY_EPOCH:
         return None
     return epoch + 0.0
@@ -325,7 +389,10 @@ def identity_timeout_or_default(value: Any, default: float,
     inf/NaN session timeouts meant sessions never expired."""
     if type(value) not in (int, float):
         return default
-    timeout = float(value)
+    try:
+        timeout = float(value)  # huge int crashed float() (f)
+    except OverflowError:
+        return default
     if not math.isfinite(timeout) or not low <= timeout <= high:
         return default
     return timeout + 0.0
@@ -354,7 +421,10 @@ def fingerprint_or_none(value: Any) -> Optional[str]:
     judged = _judged_folded(value, 512)
     if not judged or len(judged) < 32:
         return None
-    if "PRIVATE KEY" in judged.upper():
+    # Joiner/separator-split PRIVATE KEY rode past the exact
+    # scan (f); compact alnum spelling is the same material.
+    compact = "".join(ch for ch in judged.upper() if ch.isalnum())
+    if "PRIVATEKEY" in compact:
         return None
     return judged
 
@@ -368,7 +438,8 @@ def issuer_or_none(value: Any) -> Optional[str]:
     an issuer is a public identifier, never an internal
     endpoint or a second spelling of a real host."""
     judged = _judged_folded(value, 256)
-    if not judged or any(ch.isspace() for ch in judged):
+    if not judged or any(ch.isspace() for ch in judged) \
+            or "\\" in judged or "%2e" in judged.casefold():
         return None
     try:
         parsed = urlparse(judged)
@@ -378,17 +449,48 @@ def issuer_or_none(value: Any) -> Optional[str]:
     if parsed.scheme != "https" or not parsed.hostname:
         return None
     if parsed.username or parsed.password or parsed.fragment \
-            or parsed.query:
+            or parsed.query or "%" in parsed.netloc:
         return None
     if port is not None and not 1 <= port <= 65535:
         return None
-    host = parsed.hostname.rstrip(".")
+    host = parsed.hostname.rstrip(".").casefold()
     if not host or _mixed_homoglyph(host):
         return None
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         address = None
-    if address is not None and not address.is_global:
-        return None
-    return judged
+    if address is not None:
+        if not address.is_global:
+            return None
+        canonical_host = f"[{address.compressed}]" \
+            if address.version == 6 else address.compressed
+    else:
+        # inet_aton numeric spellings (0x7f000001, 2130706433,
+        # 0177.0.0.1) are loopback in a second spelling and
+        # rode as public hosts (f); a real hostname label is
+        # never all-numeric/hex in every part.
+        labels = host.split(".")
+        if all(label and all(ch in "0123456789abcdefx"
+                             for ch in label)
+               and any(ch.isdigit() for ch in label)
+               for label in labels):
+            return None
+        try:
+            canonical_host = host.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            return None
+        if len(canonical_host) > 253 or any(
+                not 1 <= len(label) <= 63
+                or label.startswith("-") or label.endswith("-")
+                or not all(ch.isascii()
+                           and (ch.isalnum() or ch == "-")
+                           for ch in label)
+                for label in canonical_host.split(".")):
+            return None
+    # One identity: case/trailing-dot/default-port spellings
+    # fold to the canonical issuer (f).
+    authority = canonical_host
+    if port is not None and port != 443:
+        authority = f"{canonical_host}:{port}"
+    return f"https://{authority}{parsed.path}"
