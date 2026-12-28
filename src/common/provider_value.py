@@ -16,6 +16,7 @@ import math
 import re
 import unicodedata
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 MAX_NAME = 128
@@ -35,11 +36,22 @@ TIMEOUT_HIGH = 3600.0
 def _unsafe_text(text: str) -> bool:
     # Cc/Cf/Cs/Zl/Zp (bidi/zero-width/surrogate) never ride a
     # provider identity/display field (provider-check-g); ZWNJ/ZWJ
-    # stay legal in names.
+    # stay legal in names. CGJ/noncharacters split shadow
+    # identities too (h); variation selectors stay legal in body
+    # text (emoji) but not identity fields (_unsafe_identity).
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-        and ch not in ("\u200c", "\u200d")
+        (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+         and ch not in ("\u200c", "\u200d"))
+        or ch == "\u034f"
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or ord(ch) & 0xFFFE == 0xFFFE
         for ch in text)
+
+
+def _unsafe_identity(text: str) -> bool:
+    return _unsafe_text(text) or any(
+        "\ufe00" <= ch <= "\ufe0f"
+        or "\U000e0100" <= ch <= "\U000e01ef" for ch in text)
 
 
 def _secret_shaped(text: str) -> bool:
@@ -54,20 +66,36 @@ def _single_line(value: Any, max_len: int,
         # Raw length first: giant padding was strip-scanned
         # unbounded before the cap applied (g).
         return ""
-    text = value.strip()
+    # Canonical identity (h): NFC + Zs folding so NFD/NBSP
+    # spellings are one provider/model, not shadow identities;
+    # pure combining marks/ZWJ have no visible substance, and a
+    # secret split by a space still reads secret compacted.
+    text = unicodedata.normalize("NFC", value)
+    text = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in text).split())
     if not text or len(text) > max_len:
         return ""
-    if _unsafe_text(text) or (not allow_secret and _secret_shaped(text)):
+    if _unsafe_identity(text):
+        return ""
+    if all(unicodedata.category(ch).startswith("M")
+           or ch in ("\u200c", "\u200d", " ") for ch in text):
+        return ""
+    if not allow_secret and (_secret_shaped(text)
+                             or _secret_shaped(text.replace(" ", ""))):
         return ""
     return text
 
 
 def name_or_default(value: Any, default: str = "provider") -> str:
-    return _single_line(value, MAX_NAME) or default
+    # Garbage/secret defaults never ride either (h).
+    return _single_line(value, MAX_NAME) \
+        or _single_line(default, MAX_NAME) or "provider"
 
 
 def model_or_default(value: Any, default: str = "default") -> str:
-    return _single_line(value, MAX_MODEL) or default
+    return _single_line(value, MAX_MODEL) \
+        or _single_line(default, MAX_MODEL) or "default"
 
 
 def model_or_none(value: Any) -> Optional[str]:
@@ -75,7 +103,15 @@ def model_or_none(value: Any) -> Optional[str]:
 
 
 def credential_ref_or_none(value: Any) -> Optional[str]:
-    return _single_line(value, MAX_CREDENTIAL_REF) or None
+    text = _single_line(value, MAX_CREDENTIAL_REF)
+    if not text or "\\" in text or text.startswith("/"):
+        return None
+    # Traversal segments escape the vault prefix (h); nested
+    # refs like connctr/github stay legitimate.
+    if any(segment in ("", ".", "..")
+           for segment in text.split("/")):
+        return None
+    return text
 
 
 def api_key_or_empty(value: Any) -> str:
@@ -86,7 +122,7 @@ def api_key_or_empty(value: Any) -> str:
     key = value.strip()
     if not key or len(key) > MAX_API_KEY:
         return ""
-    if any(ch.isspace() for ch in key) or _unsafe_text(key):
+    if any(ch.isspace() for ch in key) or _unsafe_identity(key):
         return ""
     return key
 
@@ -117,6 +153,22 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if port == 0:
         return None
+    # Host label shape (h): empty/hyphen-edge labels, %-encoded
+    # hosts and numeric garbage (999.999.999.999) rode as DNS
+    # names. Numeric judgement delegates discovery_value;
+    # localhost/IP/single-label LAN/trailing dot stay legitimate.
+    host = parsed.hostname
+    if "%" in host and ":" not in host:
+        return None
+    if ":" not in host:  # not an IPv6 literal
+        from src.common.discovery_value import numeric_host_ok
+
+        if not numeric_host_ok(host):
+            return None
+        labels = host.rstrip(".").split(".")
+        if any(not label or label.startswith("-")
+               or label.endswith("-") for label in labels):
+            return None
     return text
 
 
@@ -150,7 +202,8 @@ def timeout_or_none(value: Any) -> Optional[float]:
 
 def retries_or_default(value: Any, default: int = 3) -> int:
     if type(value) is not int:
-        return default
+        # Garbage default (999/"y") rode verbatim (h).
+        return max(0, min(10, default)) if type(default) is int else 3
     return max(0, min(10, value))
 
 
@@ -202,13 +255,20 @@ def token_count_or_raise(value: Any, name: str) -> int:
 def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
     """Chain labels: a bare string is not a label list (never split
     per character); garbage/mismatch falls back to derived labels."""
-    if type(value) not in (list, tuple) or type(derived) not in (list, tuple):
-        return list(derived) if type(derived) in (list, tuple) else []
+    # Derived labels are judged too (h): a secret/container
+    # derived entry rode verbatim on the fallback path.
+    clean_derived = [_single_line(item, MAX_MODEL) for item in derived] \
+        if type(derived) in (list, tuple) and len(derived) <= MAX_CHAIN \
+        else []
+    clean_derived = [item for item in clean_derived if item]
+    if type(value) not in (list, tuple) \
+            or type(derived) not in (list, tuple):
+        return clean_derived
     if len(value) > MAX_CHAIN or len(derived) > MAX_CHAIN:
-        return list(derived)
+        return clean_derived
     labels = [_single_line(item, MAX_MODEL) for item in value]
     if len(labels) != len(derived) or not all(labels):
-        return list(derived)
+        return clean_derived
     return labels
 
 
@@ -227,7 +287,22 @@ def provider_or_none(value: Any) -> Optional[str]:
 
 
 def timestamp_or_none(value: Any) -> Optional[str]:
-    return _single_line(value, MAX_TIMESTAMP) or None
+    # Real past ISO timestamp only (h): "banana"/9999/bare-date
+    # stored and read back as metric time.
+    text = _single_line(value, MAX_TIMESTAMP)
+    if not text or ("T" not in text and " " not in text):
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.year < 2000:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
+        return None
+    return text
 
 
 def latency_ms_or_none(value: Any) -> Optional[float]:
@@ -279,7 +354,8 @@ _SECRET_KEY_PARTS = ("key", "token", "secret", "password", "credential",
 
 def text_or_default(value: Any, default: str = "") -> str:
     """Bounded single-line display text; garbage reads as default."""
-    return _single_line(value, MAX_TEXT) or default
+    return _single_line(value, MAX_TEXT) \
+        or _single_line(default, MAX_TEXT)
 
 
 def price_or_none(value: Any) -> Optional[float]:
@@ -313,7 +389,9 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             # Dropped-entry floods were scanned unbounded (g).
             break
         name = _single_line(key, MAX_NAME)
-        if not name:
+        if not name or name in out:
+            # Canonical duplicate keys: first wins, shadow
+            # spelling never overwrites (h).
             continue
         # CamelCase splits too: apiKey/accessToken/passwd rode (g).
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
@@ -325,7 +403,8 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             out[name] = item
         elif type(item) is int:
             out[name] = max(-10**12, min(10**12, item))
-        elif type(item) is float and math.isfinite(item):
+        elif type(item) is float and math.isfinite(item) \
+                and abs(item) <= 10**12:
             out[name] = item
         elif type(item) is str:
             text = _single_line(item, MAX_TEXT)
@@ -404,7 +483,9 @@ def max_tokens_or_default(value: Any, default: int = 1000) -> int:
     the SDK (or crash ``int()`` on the reasoning path)."""
     if type(value) is int and 1 <= value <= MAX_OUTPUT_TOKENS:
         return value
-    return default
+    # Garbage default (10**30) rode to the SDK (h).
+    return default if type(default) is int \
+        and 1 <= default <= MAX_OUTPUT_TOKENS else 1000
 
 
 def anthropic_base_url_or_empty(value: Any) -> str:
@@ -507,13 +588,14 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, item in value.items():
         name = _single_line(key, MAX_NAME)
-        if not name:
+        if not name or name in out:
             continue
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int:
             out[name] = max(-10**12, min(10**12, item))
-        elif type(item) is float and math.isfinite(item):
+        elif type(item) is float and math.isfinite(item) \
+                and abs(item) <= 10**12:
             out[name] = item
         elif type(item) is str:
             text = _single_line(item, MAX_TEXT)
