@@ -28,6 +28,8 @@ import dataclasses
 import hashlib
 import json
 import os
+import stat
+import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -35,12 +37,17 @@ from typing import Any, Dict, List, Optional
 from cachetools import Cache as _CachetoolsCache
 from cachetools import LRUCache as _CachetoolsLRUCache
 
+from src.common.atomic_value import strict_json_loads
 from src.common.cache_value import (
+    MAX_CACHE_BLOB_BYTES,
     batch_keys_or_raise,
     cache_dir_or_raise,
     cache_key_or_none,
     cache_key_or_raise,
     cache_max_size,
+    cache_prefix_or_raise,
+    cache_timestamp_or_none,
+    cache_tier_or_none,
     redis_flag,
     redis_keys_or_empty,
 )
@@ -128,6 +135,9 @@ class LRUCache:
         with self._lock:
             if key in self._store:
                 entry = self._peek(key)
+                if type(entry) is not CacheEntry:
+                    del self._store[key]
+                    return None
                 if entry.is_expired():
                     del self._store[key]
                     self.stats.cache_misses += 1
@@ -189,14 +199,17 @@ class LRUCache:
             return False
         with self._lock:
             if key in self._store:
-                return not self._peek(key).is_expired()
+                entry = self._peek(key)
+                return type(entry) is CacheEntry and not entry.is_expired()
             return False
 
     def cleanup(self) -> int:
         """Remove expired entries. Returns count of removed entries."""
         with self._lock:
             expired_keys = [
-                key for key in self._store if self._peek(key).is_expired()
+                key for key in self._store
+                if type(self._peek(key)) is not CacheEntry
+                or self._peek(key).is_expired()
             ]
             for key in expired_keys:
                 del self._store[key]
@@ -217,12 +230,13 @@ def _redact_url(url: Optional[str]) -> str:
     Kept local (rather than importing the distribution helper) so that
     ``src.performance`` does not depend on ``src.distribution``.
     """
-    if not url:
+    if type(url) is not str or not url or len(url) > 4096:
         return "<none>"
     try:
         scheme, rest = url.split("://", 1)
+        rest = rest.split("?", 1)[0].split("#", 1)[0]
         if "@" not in rest:
-            return url
+            return f"{scheme}://{rest}"
         creds, host = rest.rsplit("@", 1)
         user = creds.split(":", 1)[0]
         return f"{scheme}://{user}:***@{host}"
@@ -241,7 +255,12 @@ class DiskCache:
 
     def __init__(self, directory: str, default_ttl: Optional[int] = None):
         self.directory = os.path.abspath(cache_dir_or_raise(directory))
+        if os.path.islink(self.directory):
+            raise ValueError("cache directory must not be a symlink")
         os.makedirs(self.directory, exist_ok=True)
+        if os.path.islink(self.directory) \
+                or not os.path.isdir(self.directory):
+            raise ValueError("cache directory must be a directory")
         self.default_ttl = _checked_ttl(default_ttl)
         self._lock = threading.Lock()
         self.stats = CacheStats()
@@ -251,15 +270,36 @@ class DiskCache:
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
         return os.path.join(self.directory, digest + ".json")
 
-    def _read(self, path: str) -> Optional[Dict[str, Any]]:
+    def _read(self, path: str,
+              expected_key: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        # cache-check-b: strict bounded JSON, no symlink follow,
+        # stored key must match the addressed key (poison row is a
+        # miss), garbage expiry never reads permanent.
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (OSError, ValueError):
-            # Corrupt/unreadable/bad-UTF8/directory-as-file is a miss,
-            # not a crash; the caller re-populates on the next put.
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode) \
+                    or st.st_size > MAX_CACHE_BLOB_BYTES:
+                return None
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                raw = os.read(fd, MAX_CACHE_BLOB_BYTES + 1)
+            finally:
+                os.close(fd)
+            if len(raw) > MAX_CACHE_BLOB_BYTES:
+                return None
+            ok, data = strict_json_loads(raw.decode("utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
             return None
-        return data if isinstance(data, dict) else None
+        if not ok or type(data) is not dict:
+            return None
+        if cache_key_or_none(data.get("key")) is None:
+            return None
+        if expected_key is not None and data.get("key") != expected_key:
+            return None
+        expiry = data.get("expiry")
+        if expiry is not None and cache_timestamp_or_none(expiry) is None:
+            return None
+        return data
 
     def _unlink(self, path: str) -> bool:
         try:
@@ -281,20 +321,32 @@ class DiskCache:
             "ttl": ttl,
         }
         try:
-            blob = json.dumps(entry, ensure_ascii=False)
-        except TypeError as exc:
+            blob = json.dumps(entry, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 "value is not JSON-serialisable, so the disk tier "
                 "cannot store it"
             ) from exc
+        if len(blob.encode("utf-8")) > MAX_CACHE_BLOB_BYTES:
+            raise ValueError("value too large for the disk tier")
         path = self._path(key)
-        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with self._lock:
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(blob)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, path)
+            # Unpredictable O_EXCL temp: a planted symlink at a
+            # predictable tmp path must not redirect the write.
+            fd, tmp = tempfile.mkstemp(
+                dir=self.directory, prefix=".jarvis-cache-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(blob)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
 
     def get(self, key: str) -> Optional[Any]:
         if cache_key_or_none(key) is None:
@@ -302,7 +354,7 @@ class DiskCache:
         path = self._path(key)
         with self._lock:
             self.stats.total_requests += 1
-            data = self._read(path)
+            data = self._read(path, key)
             if data is None:
                 self.stats.cache_misses += 1
                 return None
@@ -319,7 +371,7 @@ class DiskCache:
         """Remaining seconds for ``key``; ``None`` means "no expiry"."""
         if cache_key_or_none(key) is None:
             return None
-        data = self._read(self._path(key))
+        data = self._read(self._path(key), key)
         if not data:
             return None
         expiry = data.get("expiry")
@@ -341,7 +393,7 @@ class DiskCache:
             return False
         path = self._path(key)
         with self._lock:
-            data = self._read(path)
+            data = self._read(path, key)
             if data is None:
                 return False
             expiry = data.get("expiry")
@@ -357,7 +409,7 @@ class DiskCache:
                 names = os.listdir(self.directory)
             except OSError:
                 return 0
-            for name in names:
+            for name in names[:100000]:
                 if not name.endswith(".json"):
                     continue
                 path = os.path.join(self.directory, name)
@@ -379,7 +431,7 @@ class DiskCache:
                 names = os.listdir(self.directory)
             except OSError:
                 return
-            for name in names:
+            for name in names[:100000]:
                 if name.endswith(".json"):
                     self._unlink(os.path.join(self.directory, name))
 
@@ -414,9 +466,12 @@ class RedisCacheTier:
         prefix: str = "jarvis:cache:",
         connect_timeout: float = 1.0,
     ):
-        if not isinstance(prefix, str):
-            raise ValueError("redis cache prefix must be text")
-        self.prefix = prefix
+        self.prefix = cache_prefix_or_raise(prefix)
+        if url is not None and (type(url) is not str or len(url) > 4096):
+            raise ValueError("redis url must be bounded text")
+        if type(connect_timeout) not in (int, float) \
+                or not (0 < float(connect_timeout) <= 60):
+            raise ValueError("connect_timeout must be finite seconds")
         self.stats = CacheStats()
         self._url = url
         self._connect_timeout = connect_timeout
@@ -465,7 +520,7 @@ class RedisCacheTier:
 
     @staticmethod
     def _decode(raw: Any) -> Any:
-        if isinstance(raw, (bytes, bytearray)):
+        if type(raw) is bytes:
             return raw.decode("utf-8")
         return raw
 
@@ -473,12 +528,14 @@ class RedisCacheTier:
         key = cache_key_or_raise(key)
         ttl = _checked_ttl(ttl)
         try:
-            blob = json.dumps(value, ensure_ascii=False)
-        except TypeError as exc:
+            blob = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 "value is not JSON-serialisable, so the redis tier "
                 "cannot store it"
             ) from exc
+        if len(blob.encode("utf-8")) > MAX_CACHE_BLOB_BYTES:
+            raise ValueError("value too large for the redis tier")
         if ttl is None:
             self._require_client().set(self._k(key), blob)
         elif ttl == 0:
@@ -498,10 +555,18 @@ class RedisCacheTier:
         if raw is None:
             self.stats.cache_misses += 1
             return None
+        if type(raw) is bytes and len(raw) > MAX_CACHE_BLOB_BYTES:
+            self.stats.cache_misses += 1
+            return None
+        if type(raw) is str and len(raw) > MAX_CACHE_BLOB_BYTES:
+            self.stats.cache_misses += 1
+            return None
         try:
-            value = json.loads(self._decode(raw))
-        except (ValueError, TypeError):
-            # Corrupt payload is a miss, never a crash or a hit.
+            ok, value = strict_json_loads(self._decode(raw))
+        except (ValueError, TypeError, UnicodeDecodeError):
+            ok, value = False, None
+        if not ok:
+            # Corrupt/duplicate-key/NaN payload is a miss.
             self.stats.cache_misses += 1
             return None
         self.stats.cache_hits += 1
@@ -515,8 +580,7 @@ class RedisCacheTier:
             remaining = self._require_client().ttl(self._k(key))
         except Exception:  # noqa: BLE001 - TTL is advisory
             return None
-        if isinstance(remaining, int) and not isinstance(remaining, bool) \
-                and remaining >= 0:
+        if type(remaining) is int and 0 <= remaining <= 4102444800:
             return remaining
         return None
 
@@ -535,8 +599,11 @@ class RedisCacheTier:
         return 0
 
     def clear(self) -> None:
-        keys = redis_keys_or_empty(
+        keys = [k for k in redis_keys_or_empty(
             self._require_client().keys(self.prefix + "*"))
+            if (type(k) is str and k.startswith(self.prefix))
+            or (type(k) is bytes
+                and k.startswith(self.prefix.encode("utf-8")))]
         if keys:
             self._require_client().delete(*keys)
 
@@ -583,11 +650,11 @@ class MultiTierCache:
         self.memory_cache = LRUCache(max_size=memory_max_size)
         self.redis_cache: Optional[RedisCacheTier] = None
         self.disk_cache: Optional[DiskCache] = None
-        if redis_url or redis_client is not None:
+        if redis_url is not None or redis_client is not None:
             self.redis_cache = RedisCacheTier(
                 url=redis_url, client=redis_client, prefix=redis_prefix
             )
-        if disk_dir:
+        if disk_dir is not None:
             self.disk_cache = DiskCache(cache_dir_or_raise(disk_dir))
         # Construction now really performs setup, so this is honest.
         self.initialized = True
@@ -603,7 +670,8 @@ class MultiTierCache:
 
     def _promote(self, tier_obj: Any, key: str, value: Any) -> None:
         ttl = None
-        ttl_fn = getattr(tier_obj, "ttl", None)
+        ttl_fn = tier_obj.ttl if type(tier_obj) in (
+            RedisCacheTier, DiskCache) else None
         if callable(ttl_fn):
             try:
                 ttl = ttl_fn(key)
@@ -639,6 +707,7 @@ class MultiTierCache:
         ttl: Optional[int] = None,
         tier: str = CacheTier.MEMORY,
     ) -> None:
+        tier = cache_tier_or_none(tier)
         if tier == CacheTier.MEMORY:
             self.memory_cache.put(key, value, ttl)
             return
@@ -723,18 +792,24 @@ def cache_tiers_available(
         CacheTier.MEMORY: {"available": True, "reason": None}
     }
 
-    if disk_dir:
+    if disk_dir is not None:
         try:
-            os.makedirs(disk_dir, exist_ok=True)
-            probe = os.path.join(disk_dir, ".jarvis_probe")
-            with open(probe, "w", encoding="utf-8") as fh:
-                fh.write("ok")
-            os.remove(probe)
+            judged_dir = cache_dir_or_raise(disk_dir)
+            if os.path.islink(judged_dir):
+                raise ValueError("symlink")
+            os.makedirs(judged_dir, exist_ok=True)
+            fd, probe = tempfile.mkstemp(dir=judged_dir,
+                                         prefix=".jarvis_probe-")
+            try:
+                os.write(fd, b"ok")
+            finally:
+                os.close(fd)
+                os.remove(probe)
             out[CacheTier.DISK] = {"available": True, "reason": None}
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             out[CacheTier.DISK] = {
                 "available": False,
-                "reason": f"{type(exc).__name__}: {exc}",
+                "reason": type(exc).__name__,
             }
     else:
         out[CacheTier.DISK] = {"available": False, "reason": "no disk_dir configured"}
@@ -747,7 +822,8 @@ def cache_tiers_available(
             "reason": "redis-py is not installed",
         }
         return out
-    if not redis_url:
+    if type(redis_url) is not str or not redis_url \
+            or len(redis_url) > 4096:
         out[CacheTier.REDIS] = {
             "available": False,
             "reason": "redis-py installed but no url configured",
@@ -783,7 +859,9 @@ class BatchCache:
             for key in keys:
                 if key in self.cache._store:
                     entry = self.cache._peek(key)
-                    results[key] = None if entry.is_expired() else entry.value
+                    results[key] = (
+                        None if type(entry) is not CacheEntry
+                        or entry.is_expired() else entry.value)
                 else:
                     results[key] = None
 
@@ -799,12 +877,14 @@ class BatchCache:
 
     def put_batch(self, items: Dict[str, Any], ttl: Optional[int] = None) -> None:
         """Put multiple values at once."""
-        if not isinstance(items, dict):
+        if type(items) is not dict or len(items) > 100000:
             raise ValueError("items must be a mapping of cache keys")
-        for item_key in items:
+        _checked_ttl(ttl)
+        pairs = list(dict.items(items))
+        for item_key, _ in pairs:
             cache_key_or_raise(item_key)
         with self.cache._lock:
-            for key, value in items.items():
+            for key, value in pairs:
                 self.cache.put(key, value, ttl)
 
 

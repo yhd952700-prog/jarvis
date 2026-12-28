@@ -20,9 +20,36 @@ from __future__ import annotations
 
 import math
 import os
+import unicodedata
 from typing import Any, List, Optional
 
 from .limit_value import bounded_limit
+from .redaction import contains_secret
+
+MAX_CACHE_KEY_LEN = 4096
+MAX_CACHE_TAGS = 1000
+MAX_CACHE_TAG_LEN = 256
+MAX_BATCH_KEYS = 10000
+MAX_CACHE_TIMESTAMP = 4102444800.0  # 2100-01-01 UTC
+MAX_CACHE_BLOB_BYTES = 16 * 1024 * 1024
+
+
+_SECRET_HINTS = ("sk-", "ghp_", "gho_", "github_pat_", "AKIA", "xoxb-",
+                 "xoxp-", "Bearer ", "-----BEGIN", "AIza", "glpat-")
+
+
+def _text_ok(value: Any, max_len: int) -> bool:
+    if type(value) is not str or len(value) > max_len:
+        return False
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in value):
+        return False
+    # Cheap prefilter: full secret scan per hot-path key is
+    # catastrophic (20k ops regression). Only secret-shaped
+    # candidates (known prefix or long opaque token) are scanned.
+    if len(value) >= 32 or any(h in value for h in _SECRET_HINTS):
+        return not contains_secret(value)
+    return True
 
 #: Hard ceiling for in-memory cache entries (host is small; a huge
 #: cap is the unbounded growth the cap exists to prevent).
@@ -32,8 +59,13 @@ MAX_CACHE_COUNT = 10 ** 12
 
 
 def cache_key_or_none(value: Any) -> Optional[str]:
-    """Text cache key or None (container/None/bytes are not keys)."""
-    return value if isinstance(value, str) else None
+    """Exact bounded cache key or None.
+
+    cache-check-b: str subclasses impersonated other keys via
+    __eq__/__hash__, secret-shaped keys rode into order/disk/redis
+    surfaces, and surrogate keys crashed disk hashing.
+    """
+    return value if _text_ok(value, MAX_CACHE_KEY_LEN) else None
 
 
 def cache_key_or_raise(value: Any) -> str:
@@ -49,7 +81,7 @@ def cache_max_size(value: Any) -> int:
     Zero keeps its shipped meaning (constructs, put rejects);
     bool/float/string/huge/negative are never a cap.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("max_size must be a bounded integer")
     judged = bounded_limit(value, low=0, high=MAX_CACHE_ENTRIES)
     if judged is None:
@@ -59,7 +91,7 @@ def cache_max_size(value: Any) -> int:
 
 def cache_count_or_none(value: Any) -> Optional[int]:
     """Non-negative true-int counter or None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 0 or value > MAX_CACHE_COUNT:
         return None
@@ -75,35 +107,42 @@ def cache_count_or_raise(value: Any, name: str) -> int:
 
 def cache_timestamp_or_none(value: Any) -> Optional[float]:
     """Finite non-negative epoch seconds or None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     parsed = float(value)
-    if not math.isfinite(parsed) or parsed < 0:
+    if not math.isfinite(parsed) or parsed < 0 \
+            or parsed > MAX_CACHE_TIMESTAMP:
         return None
     return parsed
 
 
 def cache_tags_or_none(value: Any) -> Optional[List[str]]:
     """List of text tags or None (a bare string is not a tag list)."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > MAX_CACHE_TAGS:
         return None
-    if not all(isinstance(tag, str) for tag in value):
+    if not all(_text_ok(tag, MAX_CACHE_TAG_LEN) for tag in value):
         return None
     return list(value)
 
 
 def cache_dir_or_raise(value: Any) -> str:
     """Filesystem directory path text or ValueError (no echo)."""
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str and value and len(value) <= 4096 \
+            and not any(unicodedata.category(ch) in ("Cc", "Cs")
+                        for ch in value):
+        return value
+    # Exact pathlib paths only; PathLike hooks never run.
+    if type(value).__module__ == "pathlib" \
+            and type(value).__name__ in ("PosixPath", "WindowsPath"):
         text = os.fspath(value)
-        if isinstance(text, str) and text:
+        if type(text) is str and text and len(text) <= 4096:
             return text
     raise ValueError("cache directory must be a path")
 
 
 def batch_keys_or_raise(value: Any) -> List[str]:
     """Real sequence of text keys; a bare string is not a key list."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > MAX_BATCH_KEYS:
         raise ValueError("keys must be a list of text cache keys")
     return [cache_key_or_raise(key) for key in value]
 
@@ -125,6 +164,28 @@ def redis_keys_or_empty(value: Any) -> List[Any]:
     A bare string is one pattern, not a key list: deleting it per
     character is the failure this prevents.
     """
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
         return []
-    return [key for key in value if isinstance(key, (str, bytes))]
+    out = []
+    for key in value:
+        if len(out) >= MAX_BATCH_KEYS:
+            break
+        if type(key) is bytes and len(key) <= MAX_CACHE_KEY_LEN + 256:
+            out.append(key)
+        elif type(key) is str and _text_ok(key, MAX_CACHE_KEY_LEN + 256):
+            out.append(key)
+    return out
+
+
+def cache_prefix_or_raise(value: Any) -> str:
+    """Exact bounded redis prefix; secret/bidi prefixes never ride."""
+    if not _text_ok(value, 256):
+        raise ValueError("redis cache prefix must be bounded text")
+    return value
+
+
+def cache_tier_or_none(value: Any) -> Optional[str]:
+    if type(value) is str and value in ("memory", "redis", "disk"):
+        return value
+    return None
+

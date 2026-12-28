@@ -14,6 +14,7 @@ import time
 
 from .clock_value import monotonic_or_none, monotonic_reading
 from .duration_value import bounded_duration
+from .cache_value import cache_key_or_none
 from .limit_value import bounded_limit
 from typing import Any, Callable, Dict, Iterator
 
@@ -46,6 +47,18 @@ class BoundedTtlDict(dict):
         self._stamps: Dict[Any, float] = {}
 
     # -- internal -----------------------------------------------------
+    @staticmethod
+    def _key_ok(key: Any) -> bool:
+        # cache-check-b: exact scalar keys only; subclasses
+        # impersonated other entries via __eq__/__hash__.
+        if type(key) is int:
+            return -(10 ** 18) <= key <= 10 ** 18
+        if type(key) is tuple:
+            return len(key) <= 16 and all(
+                BoundedTtlDict._key_ok(part) or part is None
+                or type(part) is bool for part in key)
+        return cache_key_or_none(key) is not None
+
     def _prune_expired(self) -> None:
         now = monotonic_reading(self._clock)
         expired = [k for k, at in self._stamps.items()
@@ -56,10 +69,7 @@ class BoundedTtlDict(dict):
             super().pop(key, None)
 
     def _is_live(self, key: Any) -> bool:
-        try:
-            hash(key)
-        except TypeError:
-            # Unhashable key is absent, not a crash (cache-check).
+        if not self._key_ok(key):
             return False
         at = self._stamps.get(key)
         if monotonic_or_none(at) is None:
@@ -75,6 +85,8 @@ class BoundedTtlDict(dict):
 
     # -- writes -------------------------------------------------------
     def __setitem__(self, key: Any, value: Any) -> None:
+        if not self._key_ok(key):
+            raise TypeError("cache key must be exact bounded text/int")
         self._prune_expired()
         # Re-insert so FIFO order tracks last write.
         super().pop(key, None)
@@ -86,6 +98,8 @@ class BoundedTtlDict(dict):
             self._stamps.pop(oldest, None)
 
     def __delitem__(self, key: Any) -> None:
+        if not self._key_ok(key):
+            raise KeyError(key)
         super().__delitem__(key)
         self._stamps.pop(key, None)
 
@@ -110,7 +124,20 @@ class BoundedTtlDict(dict):
         return default
 
     def update(self, *args: Any, **kwargs: Any) -> None:
-        for key, value in dict(*args, **kwargs).items():
+        if len(args) > 1:
+            raise TypeError("update expected at most 1 argument")
+        items = []
+        if args:
+            if type(args[0]) is not dict:
+                raise TypeError("update requires an exact dict")
+            items.extend(dict.items(args[0]))
+        items.extend(kwargs.items())
+        if len(items) > 100000:
+            raise ValueError("update batch too large")
+        for key, value in items:
+            if not self._key_ok(key):
+                raise TypeError("cache key must be exact bounded text/int")
+        for key, value in items:
             self[key] = value
 
     # -- reads --------------------------------------------------------

@@ -11,6 +11,7 @@ import time
 from src.common.cache_value import (
     cache_count_or_none,
     cache_count_or_raise,
+    cache_key_or_none,
     cache_key_or_raise,
     cache_tags_or_none,
     cache_timestamp_or_none,
@@ -73,6 +74,10 @@ class CacheEntry:
 
     def is_expired(self) -> bool:
         """Check if the cache entry has expired."""
+        if self.expiry is None:
+            return False  # unset expiry; no sidecar round-trip per hit
+        if cache_timestamp_or_none(self.expiry) is None:
+            return True  # tampered expiry never reads permanent
         return epoch_expired(self.expiry)
 
     def touch(self) -> None:
@@ -82,22 +87,23 @@ class CacheEntry:
         self.hit_count = (cache_count_or_none(self.hit_count) or 0) + 1
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization."""
+        """Convert to dictionary; mutated garbage never rides out."""
         return {
-            "key": self.key,
+            "key": cache_key_or_none(self.key) or "",
             "value": self.value,
-            "created_at": self.created_at,
-            "accessed_at": self.accessed_at,
-            "expiry": self.expiry,
-            "hit_count": self.hit_count,
-            "ttl": self.ttl,
-            "tags": list(self.tags) if isinstance(self.tags, list) else [],
+            "created_at": cache_timestamp_or_none(self.created_at) or 0.0,
+            "accessed_at": cache_timestamp_or_none(self.accessed_at) or 0.0,
+            "expiry": (cache_timestamp_or_none(self.expiry)
+                       if self.expiry is not None else None),
+            "hit_count": cache_count_or_none(self.hit_count) or 0,
+            "ttl": judged_ttl(self.ttl) if self.ttl is not None else None,
+            "tags": cache_tags_or_none(self.tags) or [],
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "CacheEntry":
         """Create CacheEntry from dictionary."""
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             raise ValueError("cache entry data must be a mapping")
         return cls(
             key=data.get("key", ""),
