@@ -29,4 +29,10 @@ regexes = [
   # sample nonce; baseline fingerprints are line-based and drift on edits.
   '''secrets\.(JARVIS|LIUHAO)_E2E_API_KEY''',
   '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  # ci37-misc CI 52351514520: clearly-fake strong fixture key shared
+  # by three test/verify files (exact-value anchored; any other hex
+  # key still blocks) and doc prose where "secret:" is followed by
+  # the PUA/unassigned glyph classes, not a credential value.
+  '''^9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a$''',
+  '''^PUA/unassigned(/enclosing)?$''',
 ]

@@ -441,6 +441,10 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
     if type(exe) is not str or not exe or len(exe) > 4096 \
             or "\x00" in exe:
         return []
+    # Judge the timeout BEFORE spawning: probe_timeout may call the
+    # sidecar, and that latency must not eat the wait budget of an
+    # already-running probe (CI load killed the fake CLI -> []).
+    timeout_s = probe_timeout(timeout)
     try:
         proc = subprocess.Popen(
             [exe, "ip"], stdout=subprocess.PIPE,
@@ -474,7 +478,7 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
     # reader thread was starved under CI load (CGNAT line
     # already printed, result []); a still-draining reader
     # after the grace window refuses the table whole.
-    deadline = time.monotonic() + probe_timeout(timeout)
+    deadline = time.monotonic() + timeout_s
     try:
         proc.wait(timeout=max(0.1, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:

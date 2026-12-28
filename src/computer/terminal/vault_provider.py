@@ -133,11 +133,25 @@ def vault_secret_provider(space_id: str, names: List[str], *,
     # 前 release 恢复批准，绝不 finalize 后抛错致 claim 永不
     # complete 在途卡死。明文仍只在内存 dict。
     try:
-        if not isinstance(exec_args, dict) or any(
-                not isinstance(exec_args.get(name), str)
-                or "\x00" in exec_args[name] for name in wanted):
+        if not isinstance(exec_args, dict):
             raise ValueError("vault env values invalid")
-        env = {name: exec_args[name] for name in wanted}
+        # inject returns SecretStr (repr-masked str subclass); the
+        # lease write-face judges exact str only, so unwrap to plain
+        # str here -- before finalize, never after (a lease shape
+        # failure post-finalize would strand the claim uncompleted).
+        env = {}
+        for name in wanted:
+            raw = exec_args.get(name)
+            if not isinstance(raw, str):
+                raise ValueError("vault env values invalid")
+            plain = str.__str__(raw)
+            if "\x00" in plain:
+                raise ValueError("vault env values invalid")
+            env[name] = plain
+        from src.common.terminal_value import env_map_or_none
+
+        if env_map_or_none(env) is None:
+            raise ValueError("vault env values invalid")
     except Exception as exc:  # noqa: BLE001 - 构建故障 fail-closed
         release_vault_claims(
             claim_ids, agent_id=agent_id,

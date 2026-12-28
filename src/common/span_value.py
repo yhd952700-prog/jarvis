@@ -17,6 +17,23 @@ from . import tracing_value as _tv
 MAX_DURATION_S = 7 * 24 * 3600.0
 
 
+def name(value: Any, default: str) -> str:
+    """Span/tracer name: dotted instrumentation names are legitimate
+    (jarvis.custom); judgement delegates to tracing_value per
+    segment, never the strict component/principal identity used for
+    watchdog restart budgets (jarvis.* is a namespace there, a plain
+    instrumentation scope here)."""
+    if type(value) is str and "." in value and len(value) <= 128:
+        segments = value.split(".")
+        if 1 < len(segments) <= 8 and all(
+                seg and _tv.name(seg, "") == seg
+                and not any(ch.isspace() or ch in "/\\:" for ch in seg)
+                for seg in segments):
+            return value
+        return _tv.name(None, default)
+    return _tv.name(value, default)
+
+
 def attributes(value: Any) -> dict:
     return _tv.attributes(value)
 

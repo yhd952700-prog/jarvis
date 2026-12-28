@@ -231,7 +231,6 @@ def _first_present(item: Dict[str, Any], keys: Tuple[str, ...]):
     return False, None
 
 
-
 def _shadow_key_present(item: Dict[str, Any],
                         keys: Tuple[str, ...]) -> bool:
     """A shadow spelling of a known key (fullwidth ``bot_id``)
@@ -269,6 +268,7 @@ def _id_conflict(item: Dict[str, Any],
             return True
         seen.add(judged)
     return len(seen) > 1
+
 
 def bot_key_state(item: Any) -> Tuple[str, Optional[str]]:
     """("named", key) / ("unnamed", None) / ("invalid", None)."""
@@ -341,8 +341,11 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
     if judged is None or _shadow_key_present(
             judged, _GOAL_KEYS + _BOT_KEYS
             + ("owner_account_id", "goal_id", "id")) \
-            or _id_conflict(judged, ("bot_id", "assignee_id")) \
-            or _id_conflict(judged, ("goal_id", "id")):
+            or _id_conflict(judged, ("bot_id", "assignee_id")):
+        # NB: goal_id and id are NOT two faces of one identity --
+        # a pump queue item legitimately carries id (queue entry)
+        # beside goal_id (goal); treating the pair as a conflict
+        # refused every real promoted item (ci37 s3_2).
         return None
     present, raw_goal = _first_present(judged, _GOAL_KEYS)
     if not present:

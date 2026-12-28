@@ -366,8 +366,11 @@ def test_value_keys_exactly_six_and_counts_held():
     # B28 片C 实测零宿主引用 15 键（intel/security/tech 批次
     # 适配器先行、宿主未接）：登记为已知缺口，新增零引用键
     # 仍在此失败，须接宿主或登记，不得静默增长。
+    # ci37-misc: +eventStream = 16 (islands live-updates 单消费者,
+    # 宿主 author 零调用属实, 非死键)。
     assert set(keys) - props == {
-        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+        "eventStream", "intelCausalCheck", "intelEmotionTriage",
+        "intelEvalVerdict",
         "intelGraphPathCheck", "intelMultimodalManifest",
         "intelRetryGate", "intelStateSandbox", "localWeights",
         "securityDrReadiness", "securityPermissionAudit",

@@ -191,7 +191,10 @@ def test_adapter_keys_unique_and_zero_call_none():
     # B28 片C 实测零宿主引用 15 键 (intel/security/tech 批次适配器
     # 先行、宿主未接; restoreEmployee 已接宿主)。登记为 UI-owner
     # 接线缺口 (fe30 同登记); 新增零引用键仍在此失败。
-    assert zero == ["securityVaultPosture", "securityPermissionAudit",
+    # ci37-misc: +eventStream = 16。宿主 author 零调用属实, 唯一
+    # 消费者是 islands live-updates.ts (adapter.eventStream 单例
+    # 事件流), 非死键; 登记为 islands 消费键, 不假接宿主。
+    assert zero == ["eventStream", "securityVaultPosture", "securityPermissionAudit",
         "securityDrReadiness", "techFlagDefine", "techUploadLedgerCreate",
         "techUploadLedgerAppend", "techUploadLedgerComplete",
         "localWeights", "intelRetryGate", "intelCausalCheck",

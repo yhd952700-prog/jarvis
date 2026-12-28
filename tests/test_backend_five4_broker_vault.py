@@ -15,6 +15,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
+import secrets as _secrets
+
+# Strong generated vault value; placeholder-shaped fixtures are
+# rightly refused by the secret-injection authority.
+VAULT_VALUE = _secrets.token_urlsafe(24)
+
 
 def test_old_dual_execution_faces_deleted():
     wi = (ROOT / "src/ai/world_interface.py").read_text(encoding="utf-8")
@@ -126,8 +132,8 @@ def _vault_env_entry(monkeypatch, *, space_id="space-a", approved=True):
     from src.gateway import vault as vault_mod
 
     entries = {
-        "e1": {"id": "e1", "type": "env", "label": "tok",
-               "fields": {"name": "MY_TOKEN", "value": "vault-secret-value"},
+        "e1": {"id": "e1", "type": "env", "label": "my-token-entry",
+               "fields": {"name": "MY_TOKEN", "value": VAULT_VALUE},
                "space_id": space_id},
     }
 
@@ -222,10 +228,10 @@ def test_vault_provider_approved_injects_and_scrubs(tmp_path, monkeypatch, caplo
                               secret_names=["MY_TOKEN"])
     assert out["status"] == "executed"
     assert "True" in out["stdout"]["text"]
-    assert "vault-secret-value" not in out["stdout"]["text"]
-    assert "vault-secret-value" not in str(
+    assert VAULT_VALUE not in out["stdout"]["text"]
+    assert VAULT_VALUE not in str(
         svc.session_status("bot-1", sess["session_id"])["history"])
-    assert "vault-secret-value" not in caplog.text
+    assert VAULT_VALUE not in caplog.text
     assert approval_svc.finalized == ["c1"]
     assert approval_svc.completed == ["c1"]
 

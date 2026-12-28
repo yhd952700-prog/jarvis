@@ -227,10 +227,15 @@ def test_pairing_token_stored_hashed_only(tmp_path):
 
 
 def test_sync_disabled_by_default_refuses(tmp_path):
+    import secrets as _secrets
+
     with data_dir(tmp_path):
         state = sync_state.load_state()
         assert state["enabled"] is False
-        sync_state.add_peer("peer-x", "http://127.0.0.1:9", "tok")
+        # Strong peer token shape; weak "tok" is rightly refused
+        # by the pairing authority before the disabled check.
+        sync_state.add_peer("peer-x", "http://127.0.0.1:9",
+                            _secrets.token_urlsafe(24))
         with pytest.raises(RuntimeError, match="还没开启"):
             sync_service.sync_with_peer("peer-x", OWNER)
 

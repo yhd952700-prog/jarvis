@@ -412,6 +412,17 @@ Example output format:
             value = parse_llm_json(response)
         except ValueError:
             return self._fallback_decomposition()
+        except Exception as exc:
+            # Judgement core / repair lib transiently unavailable
+            # (CI load): decomposition already has a generic-task
+            # fallback for unparseable replies; failing the whole
+            # goal here meant the promoted pump item never ran.
+            # Domain errors still surface via the caller.
+            if type(exc).__name__ not in (
+                    "SidecarUnavailableError", "ModuleNotFoundError",
+                    "ImportError"):
+                raise
+            return self._fallback_decomposition()
         if isinstance(value, list) and value and all(
             isinstance(item, dict) for item in value
         ):

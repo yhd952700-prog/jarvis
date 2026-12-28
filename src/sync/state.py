@@ -237,6 +237,7 @@ def set_enabled(enabled: bool) -> Dict[str, Any]:
     save_state(state)
     return state
 
+
 def _judged_peer_name(value: Any) -> Optional[str]:
     try:
         return peer_name_or_raise(value)

@@ -20,7 +20,6 @@ import time
 from typing import Dict, Optional
 
 from ..common import span_value as _sv
-from ..common.reliability_value import identity_or
 from ..observability import tracing as _otel
 from .metrics import histogram
 from .structured_log import get_struct_logger
@@ -56,7 +55,7 @@ class TracingSpan:
         attributes: Optional[Dict[str, object]] = None,
     ) -> None:
         self._tracer = tracer
-        self.name = identity_or(name, "span")
+        self.name = _sv.name(name, "span")
         # Local attributes are judged like the OTel/log projection
         # (span-check): a secret-named or container value must not
         # ride span.attributes either.
@@ -182,7 +181,7 @@ class Tracer:
     """Creates spans via the OTel authority. Safe to share a single instance."""
 
     def __init__(self, name: str = "jarvis.reliability") -> None:
-        self.name = identity_or(name, "jarvis.reliability")
+        self.name = _sv.name(name, "jarvis.reliability")
 
     def span(self, name: str, attributes: Optional[Dict[str, object]] = None) -> TracingSpan:
         return TracingSpan(self, name, attributes)

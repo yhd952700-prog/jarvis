@@ -114,8 +114,9 @@ def test_adapter_380_zero_call_including_host_settings():
                    / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"JarvisAdapter\.([A-Za-z_$][\w$]*)", host))
-    assert set(keys) - props == {  # B28 片C 登记的 15 零引用缺口
-        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+    assert set(keys) - props == {  # B28 片C 15 + ci37 eventStream = 16 零宿主引用
+        "eventStream", "intelCausalCheck", "intelEmotionTriage",
+        "intelEvalVerdict",
         "intelGraphPathCheck", "intelMultimodalManifest",
         "intelRetryGate", "intelStateSandbox", "localWeights",
         "securityDrReadiness", "securityPermissionAudit",

@@ -61,10 +61,10 @@
 | 3 | **context** | `src/kernels/context/` | 270 | 270 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
 | 4 | **capability** | `src/kernels/capability/` | 972 | 972 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
-| 6 | **execution** | `src/kernels/execution/` | 3584 | 6176 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
-| 7 | **resource** | `src/kernels/resource/` | 884 | 884 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
+| 6 | **execution** | `src/kernels/execution/` | 3693 | 6285 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
+| 7 | **resource** | `src/kernels/resource/` | 925 | 925 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
 | 8 | **event** | `src/kernels/event/` | 838 | 965 | §112 | 统一事件总线、correlation ID、死信重试 |
-| 9 | **network** | `src/kernels/network/` | 1221 | 1221 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
+| 9 | **network** | `src/kernels/network/` | 1259 | 1259 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 779 | 779 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 980 | 980 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 949 | 1221 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
@@ -72,9 +72,11 @@
 | 14 | **plugin** | `src/kernels/plugin/` | 1720 | 1720 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：25,152 行（`__init__.py`）/ 全包 `.py` 39,135 行。**
-连同非注册的 `retention/`：`src/kernels/` 全树 = 25,148 / 40,643 行。
+**14 个注册内核合计：25,340 行（`__init__.py`）/ 全包 `.py` 39,323 行。**
+连同非注册的 `retention/`：`src/kernels/` 全树 = 25,474 / 40,976 行。
 
+> **2026-12-28 复算（ci37-misc，CI 52351514520）**：`execution` 3,584→3,693 / 6,176→6,285、`resource` 884→925 / 884→925、`network` 1,221→1,259 / 1,221→1,259；合计 25,340 / 39,323。代码变动，口径不变。
+>
 > **2026-12-28 复算（ci36-backend，CI 52339419429）**：`resource` 881→884 / 881→884、`audit` 全包 12,058→12,060；合计 25,152 / 39,135。代码变动，口径不变。
 >
 > **2026-12-28 复算（ci34-misc，CI 52300609114）**：`identity` 3,481→3,490 / 7,184→7,198、`resource` 809→881；合计 25,149 / 39,130。代码变动，口径不变。

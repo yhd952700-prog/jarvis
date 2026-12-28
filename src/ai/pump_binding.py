@@ -171,28 +171,33 @@ def build_probation_gate(
     def gate(item: Dict[str, Any]) -> Dict[str, Any]:
         state, bot_key = bot_key_state(item)
         if state == "unnamed":
-            return {"allow": True, "reason": "no_bot_named"}
+            return {"allow": True, "reason": "no_bot_named",
+                    "approval_id": None}
         if state != "named" or bot_key is None:
-            return {"allow": False, "reason": "invalid_bot_identity"}
+            return {"allow": False, "reason": "invalid_bot_identity",
+                    "approval_id": None}
         try:
             employee = load(bot_key)
         except Exception:  # noqa: BLE001 - loader failure != no record
             logger.warning("pump gate employee load failed")
-            return {"allow": False, "reason": "probation_unavailable"}
+            return {"allow": False, "reason": "probation_unavailable",
+                    "approval_id": None}
         if employee is None:
             # No employee record: probation's legacy rule (no record =
             # promoted) — check_dispatch on an empty record says the same.
             verdict = _consult(None, bot_key, None)
             if verdict is None:
                 return {"allow": False,
-                        "reason": "probation_unavailable"}
+                        "reason": "probation_unavailable",
+                        "approval_id": None}
             return {"allow": verdict["allow"], "reason": verdict["reason"],
                     "approval_id": verdict["approval_id"]}
         try:
             record = employee.probation
         except Exception:  # noqa: BLE001 - broken record fails closed
             logger.warning("pump gate probation record unreadable")
-            return {"allow": False, "reason": "probation_unavailable"}
+            return {"allow": False, "reason": "probation_unavailable",
+                    "approval_id": None}
         judged_item = exact_dict_or_none(item) or {}
         raw_slip = judged_item.get("probation_approval_id")
         approval_id = slip_or_none(raw_slip)
@@ -201,7 +206,8 @@ def build_probation_gate(
                 and approval_id is None:
             # Present-but-garbage slip was silently masked by the
             # pending cache / a fresh consult (c).
-            return {"allow": False, "reason": "invalid_approval_id"}
+            return {"allow": False, "reason": "invalid_approval_id",
+                    "approval_id": None}
         if approval_id is None and bot_key in pending_by_bot:
             cached = pending_by_bot[bot_key]
             status = _pending_status(cached)
@@ -216,7 +222,8 @@ def build_probation_gate(
             del pending_by_bot[bot_key]
         verdict = _consult(record, bot_key, approval_id)
         if verdict is None:
-            return {"allow": False, "reason": "probation_unavailable"}
+            return {"allow": False, "reason": "probation_unavailable",
+                    "approval_id": approval_id}
         if verdict["approval_id"] and not verdict["allow"]:
             # An allowed verdict's slip is consumed; caching it
             # replayed it into a later consult (c).
@@ -325,12 +332,14 @@ def build_governance_gate(
     def gate(item: Dict[str, Any]) -> Dict[str, Any]:
         judged_item = exact_dict_or_none(item)
         if judged_item is None:
-            return {"allow": False, "reason": "invalid_item"}
+            return {"allow": False, "reason": "invalid_item",
+                    "approval_id": None}
         state, bot_key = bot_key_state(judged_item)
         if state == "invalid":
             # Garbage identity passed to the inner gate, which
             # could allow it as unnamed (c).
-            return {"allow": False, "reason": "invalid_bot_identity"}
+            return {"allow": False, "reason": "invalid_bot_identity",
+                    "approval_id": None}
         raw_task = judged_item.get("goal_id")
         if raw_task is None or (type(raw_task) is str
                                 and not raw_task.strip()):
@@ -340,7 +349,8 @@ def build_governance_gate(
                 type(raw_task) is str and not raw_task.strip()) \
                 and not task_id:
             # Garbage goal_id fell back to id, masking identity (c).
-            return {"allow": False, "reason": "invalid_item"}
+            return {"allow": False, "reason": "invalid_item",
+                    "approval_id": None}
         if control is not None:
             try:
                 verdict = control.check_execution(
@@ -369,6 +379,7 @@ def build_governance_gate(
             return {
                 "allow": False,
                 "reason": f"governance_{blocked['blocked_by']}",
+                "approval_id": None,
                 "governance": blocked,
             }
         try:
@@ -378,7 +389,8 @@ def build_governance_gate(
             logger.warning("pump inner gate failed")
             inner_verdict = None
         if inner_verdict is None:
-            return {"allow": False, "reason": "gate_unavailable"}
+            return {"allow": False, "reason": "gate_unavailable",
+                    "approval_id": None}
         return {"allow": inner_verdict["allow"],
                 "reason": inner_verdict["reason"],
                 "approval_id": inner_verdict["approval_id"]}

@@ -48,11 +48,19 @@ def test_reloadable_cache_slow_loader_does_not_undo_reload():
 
 
 def test_relay_secret_cache_keyed_by_path_and_size(tmp_path, monkeypatch):
+    import secrets as _secrets
+
     from src.gateway import device_sessions as ds
 
+    # Strong generated shapes (token_urlsafe, distinct sizes):
+    # placeholder-shaped fixtures are rightly rotated by the
+    # relay-secret authority and never served back.
+    secret_a = _secrets.token_urlsafe(32)
+    secret_b = _secrets.token_urlsafe(40)
+    rotated = _secrets.token_urlsafe(48)
     dir_a = tmp_path / "a"
     dir_b = tmp_path / "b"
-    for d, secret in ((dir_a, "secret-a-0123456789-abcdefghijklmnopqrst"), (dir_b, "secret-b-longer-0123456789-abcdefghijklm")):
+    for d, secret in ((dir_a, secret_a), (dir_b, secret_b)):
         (d / "mobile_access").mkdir(parents=True)
         (d / "mobile_access" / "relay.secret").write_text(secret)
     _same_mtime(dir_b / "mobile_access" / "relay.secret",
@@ -61,16 +69,16 @@ def test_relay_secret_cache_keyed_by_path_and_size(tmp_path, monkeypatch):
     monkeypatch.setattr(ds, "_secret_mtime", 0.0)
     monkeypatch.setattr(ds, "_secret_stamp", None, raising=False)
     monkeypatch.setattr(ds, "_data_dir", lambda: dir_a)
-    assert ds.load_relay_secret() == "secret-a-0123456789-abcdefghijklmnopqrst"
+    assert ds.load_relay_secret() == secret_a
     # Same mtime, different data dir + size: must not serve dir A's secret.
     monkeypatch.setattr(ds, "_data_dir", lambda: dir_b)
-    assert ds.load_relay_secret() == "secret-b-longer-0123456789-abcdefghijklm"
+    assert ds.load_relay_secret() == secret_b
     # Rotation in place, mtime preserved, size changed.
     target = dir_b / "mobile_access" / "relay.secret"
     ref = dir_a / "mobile_access" / "relay.secret"
-    target.write_text("rotated-secret-even-longer-0123456789-abc")
+    target.write_text(rotated)
     _same_mtime(target, ref)
-    assert ds.load_relay_secret() == "rotated-secret-even-longer-0123456789-abc"
+    assert ds.load_relay_secret() == rotated
 
 
 def test_roster_registry_stamp_and_mutation_isolation(tmp_path, monkeypatch):

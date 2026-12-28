@@ -12,6 +12,7 @@ from __future__ import annotations
 from .enum_value import canonical_enum_folded_or_none
 
 import types
+import unicodedata as _unicodedata
 from typing import Any, Optional
 
 #: Lifecycle state values (mirrors KernelLifecycle values; kept as
@@ -26,6 +27,7 @@ from typing import Any, Optional
 # missed them (silent disarm).  Judgement stays here; reserved
 # identity delegates to principal_names, Windows stems to
 # path_value, secret shape to session_value.
+
 
 def _unsafe_glyph(text: str) -> bool:
     import unicodedata
@@ -283,7 +285,6 @@ def exact_bool_or_none(value: Any) -> Optional[bool]:
 # while tier judgement folds them, and a lower/fullwidth tier silently
 # disarmed is_enforced.  Judgement stays here (sole authority).
 
-import unicodedata as _unicodedata
 
 _SECRET_MARKERS = (
     "sk-", "ghp_", "github_pat_", "akia", "xoxb-", "xoxp-",

@@ -173,11 +173,13 @@ def test_host_properties_exactly_equal_exported_keys():
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
-    # No unexported host access; zero-call is exactly the 15
-    # registered UI-owner gaps (fe25/fe30 B28 片C 登记).
+    # No unexported host access; zero-call is exactly the 16
+    # registered gaps (fe25/fe30 B28 片C 登记 15 + ci37-misc
+    # eventStream islands live-updates 单消费者).
     assert props - set(keys) == set(), sorted(props - set(keys))
     assert set(keys) - props == {
-        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+        "eventStream", "intelCausalCheck", "intelEmotionTriage",
+        "intelEvalVerdict",
         "intelGraphPathCheck", "intelMultimodalManifest",
         "intelRetryGate", "intelStateSandbox", "localWeights",
         "securityDrReadiness", "securityPermissionAudit",
