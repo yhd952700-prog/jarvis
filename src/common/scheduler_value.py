@@ -60,24 +60,33 @@ def label_or_empty(value: Any) -> str:
 
 
 def filter_matches(config: Any, payload: Any) -> bool:
-    """事件过滤：config/payload 必须 dict；过滤值只认标量。
+    """事件过滤：config/payload/filters 必须 exact dict；
+    过滤值只认 exact 标量，secret 形期望/实际不匹配。
 
-    无 filters 照旧全匹配；容器期望/实际不 str() 化比较，
+    无 filters 照旧全匹配；evil 子类钩子永不跑，容器/secret
     repr 冒充不了过滤值。
     """
-    if not isinstance(config, dict) or not isinstance(payload, dict):
+    if type(config) is not dict or type(payload) is not dict:
         return False
-    filters = config.get("filters")
-    if not isinstance(filters, dict) or not filters:
+    filters = dict.get(config, "filters")
+    if type(filters) is not dict or not filters:
         return True
-    for key, expected in filters.items():
-        if not isinstance(key, str):
+    if len(filters) > 64:
+        return False
+    from src.common.redaction import contains_secret
+
+    for key, expected in dict.items(filters):
+        if type(key) is not str or len(key) > 256:
             return False
-        actual = payload.get(key)
-        if actual is None or isinstance(actual, (dict, list, tuple, set)):
-            return False
-        if isinstance(expected, (dict, list, tuple, set)) or expected is None:
-            return False
+        actual = dict.get(payload, key)
+        for value in (expected, actual):
+            if type(value) not in (str, int, float, bool):
+                return False
+            if type(value) is float and value != value:
+                return False
+            if type(value) is str and (
+                    len(value) > 4096 or contains_secret(value)):
+                return False
         if str(actual) != str(expected):
             return False
     return True
@@ -92,7 +101,7 @@ MAX_JOB_TIMEOUT = 366 * 86400.0
 
 def count_or_zero(value: Any, cap: int = MAX_JOB_ATTEMPTS) -> int:
     """True bounded count; bool/text/container/negative read 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(cap, value) if value > 0 else 0
 
@@ -100,8 +109,7 @@ def count_or_zero(value: Any, cap: int = MAX_JOB_ATTEMPTS) -> int:
 def job_limit(value: Any, default: int = 100) -> int:
     """List limit: garbage/negative read default (never sqlite
     LIMIT -1 = all rows), huge capped."""
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value <= 0:
+    if type(value) is not int or value <= 0:
         return default
     return min(MAX_JOB_LIMIT, value)
 
@@ -109,42 +117,46 @@ def job_limit(value: Any, default: int = 100) -> int:
 def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
     if value is None:
         return None
-    if isinstance(value, str) and value in tuple(statuses or ()):
+    if type(value) is str and type(statuses) in (list, tuple) \
+            and any(type(item) is str and item == value
+                    for item in statuses[:64]):
         return value
     return None
 
 
+MAX_JOB_JSON_CHARS = 1024 * 1024
+
+
+def _strict_json(value: Any) -> Any:
+    """Stored JSON text: exact str, bounded, duplicate-key /
+    NaN rejected (strict authority); garbage reads None."""
+    if type(value) is not str or len(value) > MAX_JOB_JSON_CHARS:
+        return None
+    from src.common.atomic_value import strict_json_loads
+
+    ok, parsed = strict_json_loads(value)
+    return parsed if ok else None
+
+
 def _json_obj_or_empty(value: Any) -> dict:
-    import json
+    from src.common.export_value import clean_export_value
 
-    from src.common.log_value import judged_jsonable
-
-    parsed = value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except (TypeError, ValueError):
-            return {}
-    if not isinstance(parsed, dict):
+    parsed = _strict_json(value) if type(value) is str else value
+    if type(parsed) is not dict:
         return {}
-    judged = judged_jsonable(parsed)
-    return judged if isinstance(judged, dict) else {}
+    judged = clean_export_value(parsed)
+    return judged if type(judged) is dict else {}
 
 
 def _json_value_or_none(value: Any) -> Any:
-    import json
+    from src.common.export_value import clean_export_value
 
-    from src.common.log_value import judged_jsonable
-
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
-    parsed = value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except (TypeError, ValueError):
-            return None
-    return judged_jsonable(parsed)
+    parsed = _strict_json(value) if type(value) is str else value
+    if parsed is None:
+        return None
+    return clean_export_value(parsed)
 
 
 def _text_or_none(value: Any) -> Optional[str]:
@@ -160,7 +172,7 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
     secret-named keys never ride to the gateway."""
     from src.common.cancel_value import job_id_or_none
 
-    if not isinstance(row, (list, tuple)) or len(row) < 18:
+    if type(row) not in (list, tuple) or len(row) < 18:
         return None
     job_id = job_id_or_none(row[0])
     if job_id is None:
@@ -190,13 +202,16 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
 
 
 def stats_dict(value: Any) -> dict:
-    """by_status presentation: label keys, bounded counts."""
-    if not isinstance(value, dict):
+    """by_status presentation: exact dict, label keys,
+    bounded counts; evil hooks never run, huge dicts isliced."""
+    if type(value) is not dict:
         return {}
+    from itertools import islice
+
     from src.common.redaction import _is_secret_key
 
     out = {}
-    for key, count in list(value.items())[:64]:
+    for key, count in islice(dict.items(value), 64):
         label = label_or_empty(key)
         if label and not _is_secret_key(label):
             out[label] = count_or_zero(count, cap=10 ** 9)
@@ -204,10 +219,10 @@ def stats_dict(value: Any) -> dict:
 
 
 def name_list(value: Any) -> list:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [label for label in
-            (label_or_empty(item) for item in list(value)[:1000])
+            (label_or_empty(item) for item in value[:1000])
             if label]
 
 
@@ -341,14 +356,15 @@ def presentation_text(value: Any, limit: int = MAX_PRESENTATION_TEXT) -> str:
 
 def queue_dict(value: Any) -> dict:
     """Queue presentation: judged counts/priorities, no secret keys."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     return {
-        "by_priority": stats_dict(value.get("by_priority")),
-        "active": count_or_zero(value.get("active"), cap=10 ** 9),
-        "max_queue": count_or_zero(value.get("max_queue"), cap=10 ** 9),
+        "by_priority": stats_dict(dict.get(value, "by_priority")),
+        "active": count_or_zero(dict.get(value, "active"), cap=10 ** 9),
+        "max_queue": count_or_zero(
+            dict.get(value, "max_queue"), cap=10 ** 9),
         "critical_reserve": count_or_zero(
-            value.get("critical_reserve"), cap=10 ** 9),
+            dict.get(value, "critical_reserve"), cap=10 ** 9),
     }
 
 
@@ -427,3 +443,41 @@ def claimed_job_rows(value: Any, slots: Any) -> list:
             if len(rows) >= limit:
                 break
     return rows
+
+
+# --- scheduler-check-c: workflow trigger table / payload shapes ---
+# Tampered store rows, evil containers and secret config/payload
+# fail closed; one bad trigger never crashes the whole tick.
+
+MAX_TRIGGER_ROWS = 1000
+
+
+def trigger_rows(value: Any) -> list:
+    """Trigger table: exact list/tuple of exact dicts, capped;
+    a bare string/dict/evil list never iterates as triggers."""
+    if type(value) not in (list, tuple):
+        return []
+    return [row for row in value[:MAX_TRIGGER_ROWS]
+            if type(row) is dict]
+
+
+def judged_payload_dict(value: Any) -> dict:
+    """Trigger config / event payload: exact dict cleaned by
+    the export authority (secret keys/values dropped, bounded);
+    garbage reads empty, evil hooks never run."""
+    if type(value) is not dict:
+        return {}
+    from src.common.export_value import clean_export_value
+
+    judged = clean_export_value(value)
+    return judged if type(judged) is dict else {}
+
+
+def expired_run_ids(value: Any) -> list:
+    """expire_overdue presentation: bounded judged id labels;
+    container/secret garbage reads empty."""
+    if type(value) not in (list, tuple):
+        return []
+    return [label for label in
+            (label_or_empty(item) for item in value[:MAX_TRIGGER_ROWS])
+            if label]

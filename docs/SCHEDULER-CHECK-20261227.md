@@ -151,3 +151,9 @@ conftest、常驻旧树、Windows 真机、真 sidecar 判定。
 真缺陷：status running="false" 读 alive、registered/stats/queue 容器 secret 骑行、异常原文回吐、queue 串/负/天文计数；health wired/running="false" 读真、容器 start_error repr secret 骑行、reason 无界、timing 原样、boot is_alive 垃圾；external due bool=True 读 1970 立即到期、串/天文照收永不到期、存量 bool due 照过；重试 inf 预算/负 pause/handshake="false" 无限重试。现全判定 fail-closed 中性零回吐。
 验证：守卫先红 5 后绿 6；窄回归 90 passed/5 skipped/15 errors（gateway_status fixture 须 conftest，--noconftest 高载标注，终态 CI 为准）；ruff F,E9 净。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 e（scheduler-check-c 2026-12-27）
+范围：调度残留面——`scheduler_value` exact/evil 形状（filter/stats/name/queue/count/limit/status/job 行 JSON）、workflow scheduler 篡改 store/runtime/thread/bus 面；a/b 与 schedule b/c/d 已判定面未重做，探针只临时目录先实证。判定仍归唯一权威 `src/common/scheduler_value.py`（trigger_rows/judged_payload_dict/expired_run_ids，清洗委托 export 权威、严格 JSON 委托 atomic 权威）。
+真缺陷：evil dict/list/int 钩子崩 filter/stats/name/queue、evil str `__str__` 冒充过滤值、secret 形过滤期望照匹配、job payload 重复键/NaN/无界 JSON 照收且 secret 形值骑行、篡改 store get_definition/mark/list 崩整轮 tick、secret config/payload/record 原样进 start_run、expire_overdue 容器 secret 回吐、5000 触发无界全跑、篡改 _thread/_stop/_subscribed 崩 start/stop/订阅、bus event property 钩子崩。现全 exact 判定、单条失败只跳过本条、config/payload/record 清洗副本、触发表封顶 1000、篡改属性重建/中性。
+验证：守卫 `tests/test_scheduler_check_c_20261227.py` 先红 5 后绿 5；窄回归 scheduler a/b/c+schedule-b 19 passed/3 红为 stash 基线同红（稀疏树缺 sidecar，`--noconftest` 高载标注，终态 CI 为准）；ruff/premerge 见 journal。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/真流程触发。
