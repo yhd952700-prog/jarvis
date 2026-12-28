@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
 from src.common.pagination import clamp_page
+from src.common import distill_value as _dv
 from src.common.prompt_value import prompt_flag, prompt_mapping, prompt_text
 from src.common.singleton import LazySingleton
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
@@ -57,9 +58,9 @@ _LEVEL_ALIASES = {
 
 def normalize_level(value: Any) -> Optional[str]:
     """分级标记归一；无法识别/缺失返回 None（调用方按内部级处理并留痕）。"""
-    if value is None:
+    if value is None or type(value) is not str or len(value) > 64:
         return None
-    return _LEVEL_ALIASES.get(str(value).strip().lower())
+    return _LEVEL_ALIASES.get(value.strip().lower())
 
 
 # ── 范例分类（可扩展：新增类别只往这里加，旧数据不受影响） ──────
@@ -94,7 +95,7 @@ def _judge(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _classify_facts(text: Any) -> Dict[str, Any]:
-    lowered = str(text or "").lower()
+    lowered = text.lower() if type(text) is str else ""
     return {
         "email": [w in lowered for w in _EMAIL_WORDS],
         "briefing": [w in lowered for w in _BRIEFING_WORDS],
@@ -105,7 +106,8 @@ def _classify_facts(text: Any) -> Dict[str, Any]:
 def classify_text(text: str) -> str:
     """按问题文本粗分任务类别（判定在 TS 核心）。"""
     verdict = _judge("classify", {"classify": _classify_facts(text)})
-    return str(verdict["category"])
+    category = verdict.get("category") if type(verdict) is dict else None
+    return _dv.category_or_none(category, CATEGORY_LABELS) or CATEGORY_OTHER
 
 
 def normalize_category(value: Any, *, fallback_text: str = "") -> str:
@@ -114,20 +116,23 @@ def normalize_category(value: Any, *, fallback_text: str = "") -> str:
             "value_none": True, "code_index": -1, "label_eq": None,
             "classify": _classify_facts(fallback_text),
         })
-        return str(verdict["category"])
-    stripped = str(value).strip()
+        category = verdict.get("category") if type(verdict) is dict else None
+        return _dv.category_or_none(category, CATEGORY_LABELS) or CATEGORY_OTHER
+    if type(value) is not str or len(value) > 64:
+        return normalize_category(None, fallback_text=fallback_text)
+    stripped = value.strip()
     codes = list(CATEGORY_LABELS)
     code_index = codes.index(stripped) if stripped in CATEGORY_LABELS else -1
     if code_index >= 0:
-        str(value).strip()  # old return-value probe, same order
         verdict = _judge("normalize_category", {
             "value_none": False, "code_index": code_index,
             "label_eq": None, "classify": None,
         })
-        return str(verdict["category"])
+        category = verdict.get("category") if type(verdict) is dict else None
+        return _dv.category_or_none(category, CATEGORY_LABELS) or CATEGORY_OTHER
     label_eq: List[bool] = []
     for label in CATEGORY_LABELS.values():
-        matched = str(value).strip() == label
+        matched = value.strip() == label
         label_eq.append(matched)
         if matched:
             break
@@ -137,7 +142,8 @@ def normalize_category(value: Any, *, fallback_text: str = "") -> str:
         "classify": None if any(label_eq)
         else _classify_facts(fallback_text),
     })
-    return str(verdict["category"])
+    category = verdict.get("category") if type(verdict) is dict else None
+    return _dv.category_or_none(category, CATEGORY_LABELS) or CATEGORY_OTHER
 
 
 # ── 脱敏（第二道关） ─────────────────────────────────────────────
@@ -172,11 +178,17 @@ def sanitize_text(text: str) -> Tuple[str, int]:
     返回 (清洗后文本, 命中处数)。命中片段整体替换为占位符，不保留
     首尾字符或任何可还原片段（与 TEACH2 redact 口径一致）。
     """
-    cleaned = str(text or "")
+    if type(text) is not str or len(text) > _dv.MAX_BODY:
+        return "", 0
+    cleaned = text
     hits = 0
     for _kind, pattern in _SECRET_PATTERNS:
         cleaned, n = pattern.subn(REDACTED_PLACEHOLDER, cleaned)
         hits += n
+    from src.common.redaction import contains_secret
+    if contains_secret(cleaned):
+        # evasion shapes the local patterns missed: whole text held
+        return REDACTED_PLACEHOLDER, hits + 1
     return cleaned, hits
 
 
@@ -223,7 +235,12 @@ class ExampleStore(SqliteCloseMixin):
     """范例库（SQLite）。删除是物理 DELETE，不留影子行。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
-        self._db_path = str(db_path or default_distill_db())
+        if db_path is None:
+            self._db_path = default_distill_db()
+        elif type(db_path) is str and db_path.strip() and len(db_path) <= 4096:
+            self._db_path = db_path
+        else:
+            raise ValueError("invalid distill db path")
         self._lock, self._conn = open_sqlite_schema(self._db_path, _SCHEMA)
 
     @property
@@ -249,23 +266,26 @@ class ExampleStore(SqliteCloseMixin):
             self._conn.commit()
 
     @staticmethod
-    def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
-        item = dict(row)
-        item["classification_assumed"] = bool(item["classification_assumed"])
-        item["category_label"] = CATEGORY_LABELS.get(item["category"], item["category"])
-        return item
+    def _row_to_dict(row: sqlite3.Row) -> Optional[Dict[str, Any]]:
+        return _dv.row_or_none(
+            dict(row), CATEGORY_LABELS, CATEGORY_LABELS,
+            (LEVEL_PUBLIC, LEVEL_INTERNAL, LEVEL_SENSITIVE))
 
     def get(self, example_id: str) -> Optional[Dict[str, Any]]:
+        if _dv.exact_text(example_id, _dv.MAX_ID) is None:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM distill_examples WHERE example_id = ?",
-                (str(example_id),),
+                (example_id,),
             ).fetchone()
         return self._row_to_dict(row) if row is not None else None
 
     def list_examples(
         self, *, category: Optional[str] = None, limit: int = 100, offset: int = 0
     ) -> List[Dict[str, Any]]:
+        if category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None:
+            return []
         query = "SELECT * FROM distill_examples"
         params: List[Any] = []
         if category:
@@ -275,9 +295,12 @@ class ExampleStore(SqliteCloseMixin):
         params += list(clamp_page(limit, offset, max_limit=100000))
         with self._lock:
             rows = self._conn.execute(query, params).fetchall()
-        return [self._row_to_dict(r) for r in rows]
+        return [item for r in rows
+                if (item := self._row_to_dict(r)) is not None]
 
     def count(self, *, category: Optional[str] = None) -> int:
+        if category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None:
+            return 0
         with self._lock:
             if category:
                 row = self._conn.execute(
@@ -292,10 +315,12 @@ class ExampleStore(SqliteCloseMixin):
 
     def delete(self, example_id: str) -> bool:
         """真删：物理 DELETE。返回是否确有此行被删。"""
+        if _dv.exact_text(example_id, _dv.MAX_ID) is None:
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "DELETE FROM distill_examples WHERE example_id = ?",
-                (str(example_id),),
+                (example_id,),
             )
             self._conn.commit()
         return cursor.rowcount > 0
@@ -328,15 +353,24 @@ def ingest_example(
 
     返回 {"stored": bool, "reason": str, "example": dict|None}。
     """
+    if classification is not None and normalize_level(classification) is None:
+        # provided-but-unrecognized (incl. container shapes that could
+        # carry a sensitive mark) never reads assumed-internal
+        return {"stored": False, "reason": "invalid_classification",
+                "example": None}
     level = normalize_level(classification)
     assumed = level is None
     if assumed:
         level = LEVEL_INTERNAL
+    if (_dv.body_text(question) is None or _dv.body_text(answer) is None
+            or _dv.meta_text(teacher) is None
+            or _dv.meta_text(source_kind) is None
+            or _dv.meta_text(source_id) is None
+            or (created_at is not None
+                and _dv.epoch_or_none(created_at) is None)):
+        return {"stored": False, "reason": "invalid_shape", "example": None}
     if level == LEVEL_SENSITIVE:
-        logger.info(
-            "distill ingest rejected: sensitive source (source_kind=%s source_id=%s)",
-            source_kind, source_id,
-        )
+        logger.info("distill ingest rejected: sensitive source")
         return {"stored": False, "reason": "sensitive_never_stored", "example": None}
 
     clean_q, hits_q = sanitize_text(question)
@@ -352,9 +386,9 @@ def ingest_example(
         "category": normalize_category(category, fallback_text=question),
         "question": clean_q,
         "answer": clean_a,
-        "teacher": str(teacher or ""),
-        "source_kind": str(source_kind or ""),
-        "source_id": str(source_id or ""),
+        "teacher": teacher,
+        "source_kind": source_kind,
+        "source_id": source_id,
         "classification": level,
         "classification_assumed": assumed,
         "redactions": hits_q + hits_a,
@@ -362,7 +396,8 @@ def ingest_example(
             f"redacted={trace['redacted']};length={trace['length']};"
             f"sha256={trace['sha256']}"
         ),
-        "created_at": float(created_at if created_at is not None else time.time()),
+        "created_at": (_dv.epoch_or_none(created_at)
+                       if created_at is not None else time.time()),
     }
     store._insert(row)
     return {"stored": True, "reason": "", "example": store.get(row["example_id"])}
@@ -387,17 +422,25 @@ def harvest_conversation_turns(
     stored = 0
     rejected: List[str] = []
     pending_user: Optional[Dict[str, Any]] = None
-    for turn in turns:
-        role = str(turn.get("role") or "")
+    if _dv.meta_text(source_id_prefix) is None:
+        source_id_prefix = ""
+    if type(turns) not in (list, tuple):
+        return {"pairs": 0, "stored": 0, "rejected": []}
+    for turn in list(turns)[:10000]:
+        if type(turn) is not dict:
+            continue
+        role = turn.get("role") if type(turn.get("role")) is str else ""
         if role == "user":
             pending_user = turn
         elif role == "assistant" and pending_user is not None:
             pairs += 1
-            turn_no = pending_user.get("turn", pairs)
+            turn_no = _dv.count_or_none(pending_user.get("turn"), 1000000)
+            if turn_no is None:
+                turn_no = pairs
             result = ingest_example(
                 store,
-                question=str(pending_user.get("content") or ""),
-                answer=str(turn.get("content") or ""),
+                question=pending_user.get("content"),
+                answer=turn.get("content"),
                 teacher=teacher,
                 source_kind=source_kind,
                 source_id=f"{source_id_prefix}turn-{turn_no}",
@@ -473,7 +516,7 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9]+|[一-鿿]")
 
 
 def _tokens(text: str) -> set:
-    raw = _TOKEN_RE.findall(str(text or "").lower())
+    raw = _TOKEN_RE.findall(text.lower() if type(text) is str else "")
     tokens = set(raw)
     cjk = [t for t in raw if len(t) == 1 and "一" <= t <= "鿿"]
     tokens.update(a + b for a, b in zip(cjk, cjk[1:]))
@@ -491,7 +534,9 @@ def score_example(query_tokens: set, example: Dict[str, Any], query_category: st
         "overlap": overlap,
         "category_eq": example["category"] == query_category,
     })
-    return float(verdict["score"])
+    score = verdict.get("score") if type(verdict) is dict else None
+    judged = _dv.judged_scores([score], 1)
+    return judged[0] if judged else 0.0
 
 
 def retrieve_examples(
@@ -502,6 +547,11 @@ def retrieve_examples(
     k: int = 3,
 ) -> List[Dict[str, Any]]:
     """按任务类别 + 词重叠检索 Top-K 范例（判定在 TS 核心）。"""
+    k_judged = _dv.count_or_none(k, 100)
+    if (_dv.body_text(query) is None or k_judged is None
+            or (category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None)):
+        return []
+    k = k_judged
     category_truthy = bool(category)
     classify = None if category_truthy else _classify_facts(query)
     query_tokens = _tokens(query)
@@ -529,7 +579,11 @@ def retrieve_examples(
         "classify": classify,
         "items": items,
     })
-    scores = [float(score) for score in verdict["scores"]]
+    scores = _dv.judged_scores(
+        verdict.get("scores") if type(verdict) is dict else None,
+        len(candidates))
+    if scores is None:
+        return []
     positive = [i for i, score in enumerate(scores) if score > 0]
     created = [candidates[i]["created_at"] for i in positive]
     ids = [candidates[i]["example_id"] for i in positive]
@@ -547,7 +601,12 @@ def retrieve_examples(
     verdict = _judge("retrieve_order", {
         "entries": entries, "k_int": str(int(k)),
     })
-    return [candidates[index] for index in verdict["order"]]
+    order = _dv.judged_indices(
+        verdict.get("order") if type(verdict) is dict else None,
+        len(candidates), k)
+    # only positive-score entries may ride the verdict order
+    positive_set = set(positive)
+    return [candidates[i] for i in order if i in positive_set]
 
 
 #: few-shot 注入默认值：开关默认开、Top-K=3、总长上限 4000 字符。
@@ -560,10 +619,10 @@ _FEWSHOT_HEADER = (
 
 
 def _max_chars_fact(max_chars: Any) -> Dict[str, Any]:
-    if isinstance(max_chars, (bool, int)):
+    if type(max_chars) is int:
         return {"kind": "finite", "value": float(max_chars),
                 "is_int": True}
-    if isinstance(max_chars, float):
+    if type(max_chars) is float:
         if max_chars != max_chars:
             return {"kind": "nan", "value": None, "is_int": False}
         if max_chars == float("inf"):
@@ -591,9 +650,18 @@ def build_fewshot_block(
     丢整条范例（保持范例完整性），仍超限才对第一条做字符截断；
     两种截断都以 truncated=True 留痕。
     """
+    if (_dv.body_text(message) is None
+            or _dv.count_or_none(k, 100) is None
+            or (category is not None and _dv.category_or_none(category, CATEGORY_LABELS) is None)
+            or type(max_chars) not in (int, float)):
+        return {"used": False, "context": "", "example_ids": [],
+                "truncated": False, "category": category
+                if _dv.category_or_none(category, CATEGORY_LABELS)
+                else CATEGORY_OTHER,
+                "reason": "invalid_shape"}
     category_truthy = bool(category)
     classify = None if category_truthy else _classify_facts(message)
-    enabled_truthy = bool(enabled)
+    enabled_truthy = enabled is True
     if not enabled_truthy:
         verdict = _judge("build_fewshot", {
             "category_truthy": category_truthy,
@@ -605,10 +673,16 @@ def build_fewshot_block(
         })
         return {
             "used": False, "context": "", "example_ids": [],
-            "truncated": bool(verdict["was_cut"]),
-            "category": category if category_truthy
-            else str(verdict["category"]),
-            "reason": str(verdict["reason"]),
+            "truncated": verdict.get("was_cut") is True
+            if type(verdict) is dict else False,
+            "category": category if category_truthy else (
+                verdict.get("category")
+                if type(verdict) is dict
+                and _dv.category_or_none(
+                    verdict.get("category"), CATEGORY_LABELS)
+                else CATEGORY_OTHER),
+            "reason": _dv.meta_text(verdict.get("reason"))
+            if type(verdict) is dict else "invalid_verdict",
         }
     examples = retrieve_examples(store, message, category=category, k=k)
     parts = [
@@ -624,33 +698,55 @@ def build_fewshot_block(
         "max_chars": _max_chars_fact(max_chars) if parts else {
             "kind": "finite", "value": 0, "is_int": True},
     })
-    resolved_category = category if category_truthy else str(
-        verdict["category"])
-    if not verdict["used"]:
+    if type(verdict) is not dict:
+        verdict = {}
+    resolved_category = category if category_truthy else (
+        verdict.get("category")
+        if _dv.category_or_none(verdict.get("category"),
+                                CATEGORY_LABELS) else CATEGORY_OTHER)
+    if verdict.get("used") is not True:
         return {
             "used": False, "context": "", "example_ids": [],
-            "truncated": bool(verdict["was_cut"]),
+            "truncated": verdict.get("was_cut") is True,
             "category": resolved_category,
-            "reason": str(verdict["reason"]),
+            "reason": _dv.meta_text(verdict.get("reason")) or "invalid_verdict",
         }
     chosen: List[str] = []
     used_ids: List[str] = []
-    for entry in verdict["included"]:
-        index = int(entry["index"])
+    included = verdict.get("included")
+    if type(included) not in (list, tuple):
+        included = []
+    seen_idx = set()
+    for entry in included:
+        if type(entry) is not dict:
+            continue
+        index = entry.get("index")
+        if (type(index) is not int or not 0 <= index < len(parts)
+                or index in seen_idx):
+            continue
+        seen_idx.add(index)
         part = parts[index]
-        if entry["slice"] is not None:
-            limit = int(entry["slice"]) if entry["slice_is_int"] \
-                else float(entry["slice"])
+        slice_value = entry.get("slice")
+        if slice_value is not None:
+            if type(slice_value) not in (int, float):
+                continue
+            limit = int(slice_value)
+            if limit < 0:
+                continue
             part = part[:limit]
         chosen.append(part)
         used_ids.append(examples[index]["example_id"])
+    if not chosen:
+        return {"used": False, "context": "", "example_ids": [],
+                "truncated": verdict.get("was_cut") is True,
+                "category": resolved_category, "reason": "invalid_verdict"}
     return {
         "used": True,
         "context": _FEWSHOT_HEADER + "\n\n" + "\n\n".join(chosen),
         "example_ids": used_ids,
-        "truncated": bool(verdict["was_cut"]),
+        "truncated": verdict.get("was_cut") is True,
         "category": resolved_category,
-        "reason": str(verdict["reason"]),
+        "reason": _dv.meta_text(verdict.get("reason")) or "invalid_verdict",
     }
 
 
@@ -680,16 +776,17 @@ def fewshot_prompt(assistant: Any, block: Dict[str, Any]):
 
 def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
     """账号设置口径：distill_fewshot_enabled 默认开（判定在 TS 核心）。"""
-    settings_truthy = bool(settings)
+    settings_truthy = type(settings) is dict and bool(settings)
     value_truthy = None
     if settings_truthy:
-        value_truthy = bool(
-            settings.get("distill_fewshot_enabled", True))  # type: ignore[union-attr]
+        # only exact True enables; "false"/1/garbage read off, absent
+        # key keeps the default-on口径
+        value_truthy = settings.get("distill_fewshot_enabled", True) is True
     verdict = _judge("fewshot_enabled", {
         "settings_truthy": settings_truthy,
         "value_truthy": value_truthy,
     })
-    return bool(verdict["enabled"])
+    return type(verdict) is dict and verdict.get("enabled") is True
 
 
 # ── 评测钩子（S3-4 接口位，本期空实现） ─────────────────────────
@@ -697,10 +794,16 @@ def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
 
 def _answer_passes(answer: str, expected_keywords: Sequence[str]) -> bool:
     """默认评分：期望要点全部出现在回答里才算通过该题（确定性口径）。"""
-    text = str(answer or "")
-    if not expected_keywords:
-        return bool(text.strip())
-    return all(str(kw) in text for kw in expected_keywords)
+    if type(answer) is not str:
+        return False
+    keywords = _dv.keywords_or_none(list(expected_keywords)
+                                     if type(expected_keywords)
+                                     in (list, tuple) else None)
+    if keywords is None:
+        return False
+    if not keywords:
+        return bool(answer.strip())
+    return all(kw in answer for kw in keywords)
 
 
 class DistillEvaluator:
@@ -731,42 +834,55 @@ class DistillEvaluator:
         student_cost_per_item: float = 0.0,
         teacher_cost_per_item: float = 0.0,
     ) -> Dict[str, Any]:
-        if not exam_items or student_fn is None or teacher_fn is None:
+        safe_category = _dv.category_or_none(category, CATEGORY_LABELS)
+        safe_limit = _dv.count_or_none(limit, 10000)
+        if (type(exam_items) not in (list, tuple) or not exam_items
+                or not callable(student_fn) or not callable(teacher_fn)
+                or safe_limit is None
+                or (category is not None and safe_category is None)):
             return {
                 "status": "not_implemented",
                 "phase": "S3-4",
-                "category": category,
-                "limit": limit,
+                "category": safe_category,
+                "limit": safe_limit if safe_limit is not None else 0,
                 "results": [],
                 "passed": False,
             }
-        items = list(exam_items)
-        if category:
-            items = [i for i in items if i.get("category") == category]
-        items = items[: max(0, int(limit))] if limit else items
+        items = [i for i in list(exam_items)[:10000] if type(i) is dict]
+        if safe_category:
+            items = [i for i in items if i.get("category") == safe_category]
+        items = items[:safe_limit] if safe_limit else items
         results: List[Dict[str, Any]] = []
         student_passed = 0
         teacher_passed = 0
         for item in items:
-            question = str(item.get("question") or "")
-            keywords = list(item.get("expected_keywords") or [])
-            student_answer = str(student_fn(question) or "")
-            teacher_answer = str(teacher_fn(question) or "")
+            question = _dv.body_text(item.get("question"))
+            keywords = _dv.keywords_or_none(item.get("expected_keywords"))
+            if question is None or keywords is None:
+                continue
+            student_answer = student_fn(question)
+            teacher_answer = teacher_fn(question)
             s_ok = _answer_passes(student_answer, keywords)
             t_ok = _answer_passes(teacher_answer, keywords)
             student_passed += 1 if s_ok else 0
             teacher_passed += 1 if t_ok else 0
             results.append({
                 "question": question,
-                "category": item.get("category"),
-                "source_example_id": item.get("source_example_id"),
+                "category": item.get("category")
+                if _dv.category_or_none(item.get("category"),
+                                        CATEGORY_LABELS) else None,
+                "source_example_id": _dv.exact_text(
+                    item.get("source_example_id"), _dv.MAX_ID),
                 "student_passed": s_ok,
                 "teacher_passed": t_ok,
             })
         total = len(results)
         student_rate = (student_passed / total) if total else 0.0
         teacher_rate = (teacher_passed / total) if total else 0.0
-        cheaper = student_cost_per_item < teacher_cost_per_item
+        student_cost = _dv.cost_or_none(student_cost_per_item)
+        teacher_cost = _dv.cost_or_none(teacher_cost_per_item)
+        cheaper = (student_cost is not None and teacher_cost is not None
+                   and student_cost < teacher_cost)
         passed = bool(
             total
             and student_rate >= self.MIN_STUDENT_RATE
@@ -776,12 +892,12 @@ class DistillEvaluator:
         return {
             "status": "evaluated",
             "phase": "S3-4",
-            "category": category,
+            "category": safe_category,
             "total": total,
             "student_pass_rate": round(student_rate, 4),
             "teacher_pass_rate": round(teacher_rate, 4),
-            "student_cost_per_item": student_cost_per_item,
-            "teacher_cost_per_item": teacher_cost_per_item,
+            "student_cost_per_item": student_cost,
+            "teacher_cost_per_item": teacher_cost,
             "student_cheaper": cheaper,
             "thresholds": {
                 "min_student_rate": self.MIN_STUDENT_RATE,

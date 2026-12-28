@@ -1,0 +1,164 @@
+"""Distill example-store shape authority (distill-check 20261227).
+
+Exact shapes only: containers/evil subclasses never stringify into
+stored examples, metadata or errors; false-strings never read true;
+verdict indices never wrap. Secret-shape judgement delegates to
+redaction.contains_secret (sole secret authority)."""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+MAX_BODY = 200_000
+MAX_META = 512
+MAX_ID = 128
+MAX_EPOCH = 4102444800.0  # 2100-01-01
+MAX_COST = 1_000_000.0
+
+
+def exact_text(value: Any, max_len: int = MAX_META,
+               allow_empty: bool = False) -> Optional[str]:
+    if type(value) is not str or len(value) > max_len:
+        return None
+    if not allow_empty and not value.strip():
+        return None
+    return value
+
+
+def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
+    text = exact_text(value, MAX_META, allow_empty=allow_empty)
+    if text is None:
+        return None
+    if any(ord(ch) < 32 and ch not in "\t" for ch in text):
+        return None
+    if text:
+        from src.common.redaction import contains_secret
+        if contains_secret(text):
+            return None
+    return text
+
+
+def body_text(value: Any) -> Optional[str]:
+    return exact_text(value, MAX_BODY)
+
+
+def flag_or_none(value: Any) -> Optional[bool]:
+    return value if type(value) is bool else None
+
+
+def epoch_or_none(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not 0.0 <= number <= MAX_EPOCH:
+        return None
+    return number
+
+
+def cost_or_none(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not 0.0 <= number <= MAX_COST:
+        return None
+    return number
+
+
+def count_or_none(value: Any, maximum: int = 10000) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= maximum:
+        return None
+    return value
+
+
+def judged_indices(value: Any, size: int, limit: int) -> list:
+    """Verdict order: exact in-range ints, deduped, capped; -1/999
+    never wrap or crash."""
+    if type(value) not in (list, tuple):
+        return []
+    out: list = []
+    seen = set()
+    for item in value:
+        if type(item) is not int or not 0 <= item < size:
+            continue
+        if item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def judged_scores(value: Any, size: int) -> Optional[list]:
+    if type(value) not in (list, tuple) or len(value) != size:
+        return None
+    out = []
+    for item in value:
+        if type(item) not in (int, float):
+            return None
+        number = float(item)
+        if not math.isfinite(number):
+            return None
+        out.append(number)
+    return out
+
+
+def keywords_or_none(value: Any) -> Optional[list]:
+    """Bare string is one invalid shape, never split into chars."""
+    if value is None:
+        return []
+    if type(value) not in (list, tuple) or len(value) > 100:
+        return None
+    out = []
+    for item in value:
+        text = exact_text(item, 200)
+        if text is None:
+            return None
+        out.append(text)
+    return out
+
+
+def row_or_none(row: Any, categories: Any, labels: Any,
+                levels: Any) -> Optional[dict]:
+    """Tampered stock row read-cleaning: sensitive/invalid rows are
+    never served (not rewritten, not deleted here)."""
+    if type(row) is not dict:
+        return None
+    example_id = exact_text(row.get("example_id"), MAX_ID)
+    category = row.get("category")
+    question = body_text(row.get("question"))
+    answer = body_text(row.get("answer"))
+    classification = row.get("classification")
+    created = epoch_or_none(row.get("created_at"))
+    if (example_id is None or category_or_none(category, categories) is None
+            or question is None or answer is None
+            or type(classification) is not str
+            or classification not in levels
+            or classification == "sensitive" or created is None):
+        return None
+    from src.common.redaction import contains_secret
+    if contains_secret(question) or contains_secret(answer):
+        return None
+    assumed_raw = row.get("classification_assumed")
+    assumed = assumed_raw if type(assumed_raw) is bool else (
+        assumed_raw == 1 if type(assumed_raw) is int else False)
+    redactions = count_or_none(row.get("redactions"), 100000)
+    return {
+        "example_id": example_id,
+        "category": category,
+        "question": question,
+        "answer": answer,
+        "teacher": meta_text(row.get("teacher")) or "",
+        "source_kind": meta_text(row.get("source_kind")) or "",
+        "source_id": meta_text(row.get("source_id")) or "",
+        "classification": classification,
+        "classification_assumed": assumed,
+        "redactions": redactions if redactions is not None else 0,
+        "origin_trace": meta_text(row.get("origin_trace")) or "",
+        "created_at": created,
+        "category_label": labels.get(category, category),
+    }
+
+
+def category_or_none(value: Any, categories: Any) -> Optional[str]:
+    return value if type(value) is str and value in categories else None
