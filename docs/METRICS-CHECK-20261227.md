@@ -145,3 +145,39 @@ TS cores untouched.
 Residual: stored bad rows not rewritten/deleted (Hughes
 approved deletion, backup+list+CI-green round); CI terminal /
 full conftest / resident old tree / Windows unverified.
+
+## Residual e (2026-12-27): core exact/secret/bounded
+
+Prior batches (observability/reliability, registry/counters/text,
+system error-echo/audit counts, verdict backfill, bearer) not
+redone. Probe first (temp only), all hit:
+
+1. Evil str `strip()` forged a secret-shaped label into the
+   exposition; plain secret-shaped and bidi/format labels rode.
+   `label` now exact str, length-first, Cc/Cf/Cs rejected,
+   secret shape (redaction authority) folds to default;
+   evil max_len/default judged.
+2. Evil float `__float__` forged 999 duration/count; evil int
+   comparisons forged status 9999 and counter 10**20. All
+   numeric judgement exact int/float.
+3. Evil dict `get` forged audit health; evil list iteration
+   forged groups; groups/rows unbounded (100k). Exact
+   containers, groups scan capped 1000, rows capped 100000
+   (over reads ValueError), secret group items drop.
+4. `text_or_empty` accepted evil str and unbounded text;
+   `mapping_or_empty` returned a live alias with secret
+   values/sensitive keys riding. Exact bounded text (1M);
+   mapping is a bounded cleaned copy via experiment
+   `bounded_clean`.
+5. Evaluation confidence evil float multiplied through hooks;
+   both MetricResult shapes now judge via `finite_or_none`
+   first. Presentation verdict text exact + bidi/secret reject.
+
+Guard `tests/test_metrics_check_e_20261227.py` red 5 -> green 5;
+regression metrics 20261226/20261227/b/c/d + presentation + e
+36 passed (`--noconftest`, high load; CI terminal decides);
+phase4/fence gateway tests sparse-env `error_types` missing
+(pre-existing, not this line); ruff F,E9 clean; tests zero
+deletion. Stored bad rows not rewritten/deleted (Hughes
+approved deletion, backup+list+CI-green round). Unverified:
+CI terminal, full conftest, resident old tree, Windows.

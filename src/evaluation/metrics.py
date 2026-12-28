@@ -98,9 +98,9 @@ class MetricResult:
         self.metric_name = _mv.label(self.metric_name)
         signed = _mv.finite_or_none(self.value)
         self.value = signed if signed is not None else 0.0
+        _conf = _mv.finite_or_none(self.confidence)
         rate = _mv.rate_or_none(
-            self.confidence * 100 if isinstance(self.confidence, (int, float))
-            and not isinstance(self.confidence, bool) else None)
+            _conf * 100 if _conf is not None else None)
         self.confidence = (rate / 100.0) if rate is not None else 0.0
         if not isinstance(self.category, MetricCategory):
             self.category = MetricCategory.TEXT_GENERATION
@@ -1059,9 +1059,9 @@ class MetricAggregator:
         self.metric_name = _mv.label(self.metric_name)
         signed = _mv.finite_or_none(self.value)
         self.value = signed if signed is not None else 0.0
+        _conf = _mv.finite_or_none(self.confidence)
         rate = _mv.rate_or_none(
-            self.confidence * 100 if isinstance(self.confidence, (int, float))
-            and not isinstance(self.confidence, bool) else None)
+            _conf * 100 if _conf is not None else None)
         self.confidence = (rate / 100.0) if rate is not None else 0.0
         if not isinstance(self.category, MetricCategory):
             self.category = MetricCategory.TEXT_GENERATION

@@ -11,25 +11,37 @@ snapshot. Judgement only: counting/aggregation stays with callers.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Optional
 
 MAX_LABEL = 128
 MAX_ENDPOINT = 256
 MAX_DURATION = 7 * 24 * 3600.0
 MAX_COUNT = 1e12
+MAX_GROUPS = 1000
+MAX_ROWS = 100000
+MAX_TEXT = 1000000
 
 
 def label(value: Any, default: str = "unknown",
           max_len: int = MAX_LABEL) -> str:
-    """Real single-line text only; container/control/surrogate/
-    overlong garbage folds into one bounded ``default`` bucket."""
-    if not isinstance(value, str):
+    """Exact single-line text only; evil-subclass hooks never run,
+    secret-shaped/bidi/format/container/overlong garbage folds
+    into one bounded ``default`` bucket (never exposition)."""
+    if type(default) is not str or len(default) > 256:
+        default = "unknown"
+    if type(max_len) is not int or not 1 <= max_len <= 4096:
+        max_len = MAX_LABEL
+    if type(value) is not str or len(value) > max_len + 64:
         return default
     text = value.strip()
     if not text or len(text) > max_len:
         return default
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in text):
+        return default
+    from src.common.redaction import contains_secret
+    if contains_secret(text):
         return default
     return text
 
@@ -40,7 +52,7 @@ def flag(value: Any) -> bool:
 
 
 def _finite(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -90,7 +102,7 @@ def rate_or_none(value: Any) -> Optional[float]:
 def status_code_or_none(value: Any) -> Optional[int]:
     """Only a real int HTTP status counts; ``"500"``/500.9/True
     never fabricate a 5xx."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 100 <= value <= 599 else None
 
@@ -98,27 +110,32 @@ def status_code_or_none(value: Any) -> Optional[int]:
 def audit_health(value: Any) -> tuple[float, float]:
     """(lag_seconds, failing) from an audit-health mapping; a
     non-dict/garbage age reads no-lag and only real True is failing."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return 0.0, 0.0
-    age = duration_or_none(value.get("oldest_inflight_age_seconds"))
-    return (age or 0.0), (1.0 if flag(value.get("failing")) else 0.0)
+    age = duration_or_none(
+        dict.get(value, "oldest_inflight_age_seconds"))
+    return (age or 0.0), (1.0 if flag(dict.get(value, "failing"))
+                           else 0.0)
 
 
 def text_or_empty(value: Any) -> str:
     """Real text only; container/None/number garbage reads empty,
     never str()-ified into a metric input."""
-    return value if isinstance(value, str) else ""
+    if type(value) is not str or len(value) > MAX_TEXT:
+        return ""
+    return value
 
 
 def groups_or_empty(value: Any) -> list[str]:
-    """Group-name list judgement: a bare string is ONE group (never
-    char-split), container items drop, non-iterable reads empty."""
-    if isinstance(value, str):
+    """Group-name list judgement: exact types only, a bare string
+    is ONE group (never char-split), scan capped, secret-shaped
+    items drop."""
+    if type(value) is str:
         judged = label(value, default="")
         return [judged] if judged else []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
-    return [judged for item in value
+    return [judged for item in value[:MAX_GROUPS]
             if (judged := label(item, default=""))]
 
 
@@ -126,15 +143,15 @@ def rows_or_raise(value: Any, name: str) -> list[dict]:
     """Ledger-row sequence judgement: list/tuple of dict rows only.
     A bare string/dict/None container is a neutral ValueError (never
     char/keys iteration); non-dict rows drop, never crash a table."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > MAX_ROWS:
         raise ValueError(f"{name} must be a list of row dicts")
-    return [row for row in value if isinstance(row, dict)]
+    return [row for row in value if type(row) is dict]
 
 
 def counter_or_zero(value: Any) -> int:
     """Real non-negative int counter; tampered str/container/NaN/
     negative state reads 0, never crashes a snapshot sum."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 10**15 else 0
 
@@ -143,7 +160,7 @@ def audit_count_or_none(value: Any) -> Optional[int]:
     """Audit-store count judgement: real int in [0, 10**15] only.
     Astronomical tampered counts read garbage (None), never an
     OverflowError crashing the scrape into a false missing."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 10**15 else None
 
@@ -155,8 +172,14 @@ def verdict_action_label(value: Any) -> str:
 
 
 def mapping_or_empty(value: Any) -> dict:
-    """Real dict only; garbage details/metadata reads empty."""
-    return value if isinstance(value, dict) else {}
+    """Exact dict only, bounded cleaned copy (never a live alias):
+    sensitive keys/secret-shaped values stripped via the
+    experiment bounded-clean authority."""
+    if type(value) is not dict:
+        return {}
+    from src.common.experiment_value import bounded_clean
+    cleaned = bounded_clean(value)
+    return cleaned if type(cleaned) is dict else {}
 
 
 # -- metric-check-c 20261227: dual-engine metric contracts --
@@ -237,7 +260,7 @@ def presentation_error_parts(error: Any) -> dict:
 
 
 def _presentation_count(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 10**15 else None
 
@@ -247,7 +270,7 @@ def _presentation_decimal(value: Any) -> Optional[float]:
     marker handled by caller; garbage reads None here and
     the caller distinguishes via _presentation_decimal_ok."""
     import re
-    if not isinstance(value, str) or len(value) > 64:
+    if type(value) is not str or len(value) > 64:
         return None
     if value in ("nan", "inf", "-inf"):
         return float(value)
@@ -260,10 +283,14 @@ def _presentation_decimal(value: Any) -> Optional[float]:
 
 
 def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > cap:
+    if type(value) is not str or len(value) > cap:
         return None
     if any(ord(ch) < 0x20 and ch not in "\n\t" or ord(ch) == 0x7F
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+           or 0xD800 <= ord(ch) <= 0xDFFF
+           or unicodedata.category(ch) == "Cf" for ch in value):
+        return None
+    from src.common.redaction import contains_secret
+    if contains_secret(value):
         return None
     return value
 
@@ -365,7 +392,7 @@ def presentation_gate_or_none(value: Any) -> Optional[dict]:
         return presentation_verdict_or_none(value)
     proceed = value.get("proceed")
     sample = _presentation_count(value.get("sample"))
-    if not isinstance(proceed, bool) or sample is None:
+    if type(proceed) is not bool or sample is None:
         return None
     if proceed:
         return {"error": None, "proceed": True, "sample": sample}
