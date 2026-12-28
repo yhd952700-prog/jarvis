@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from src.common.intel_value import budget_verdict
 from src.dual_engine import intel_budget_judgement as _contract
 
 
@@ -134,13 +135,15 @@ class ScanBudget:
                 exhausted = bool(used_value >= max_value)
             except BaseException as exc:  # probe outcome; TS selects
                 cmp_exc = exc
-        verdict = _budget_judge("reserve_gate", {
+        verdict = budget_verdict(_budget_judge("reserve_gate", {
             "kind": kind,
             "used_error": _budget_err(used_exc),
             "max_error": _budget_err(max_exc),
             "cmp_error": _budget_err(cmp_exc),
             "exhausted": exhausted,
-        })
+        }), kind=kind, exhausted=exhausted)
+        if verdict is None:
+            raise TypeError("intel budget verdict rejected")
         if verdict["action"] == "raise":
             raise {
                 "used": used_exc,
@@ -176,10 +179,12 @@ class ScanBudget:
             negative = bool(tokens < 0)
         except BaseException as exc:  # probe outcome; TS selects
             cmp_exc = exc
-        verdict = _budget_judge("consume_negative_gate", {
+        verdict = budget_verdict(_budget_judge("consume_negative_gate", {
             "cmp_error": _budget_err(cmp_exc),
             "negative": negative,
-        })
+        }), negative=negative)
+        if verdict is None:
+            raise TypeError("intel budget verdict rejected")
         if verdict["action"] == "raise":
             raise cmp_exc
         if verdict["action"] == "raise_negative":
@@ -211,13 +216,15 @@ class ScanBudget:
                 over = bool(total > max_value)
             except BaseException as exc:  # probe outcome; TS selects
                 over_cmp_exc = exc
-        verdict = _budget_judge("consume_over_gate", {
+        verdict = budget_verdict(_budget_judge("consume_over_gate", {
             "used_error": _budget_err(used_exc),
             "add_error": _budget_err(add_exc),
             "max_error": _budget_err(max_exc),
             "cmp_error": _budget_err(over_cmp_exc),
             "over": over,
-        })
+        }), over=over)
+        if verdict is None:
+            raise TypeError("intel budget verdict rejected")
         if verdict["action"] == "raise":
             raise {
                 "used": used_exc,
@@ -233,6 +240,10 @@ class ScanBudget:
 
     def as_dict(self) -> dict[str, Any]:
         plan = _budget_judge("as_dict_plan", {})
+        _keys = ["max_repos", "repos_reserved", "max_api_calls",
+                 "api_calls_used", "max_tokens", "tokens_used"]
+        if plan != {"action": "probe", "keys": _keys}:
+            raise TypeError("intel budget verdict rejected")
         values = {}
         error_index = None
         error_exc = None
@@ -246,6 +257,10 @@ class ScanBudget:
         verdict = _budget_judge("as_dict_shape", {
             "error_index": error_index,
         })
+        _want = ({"action": "shape", "keys": _keys} if error_index is None
+                 else {"action": "raise", "source": _keys[error_index]})
+        if verdict != _want:
+            raise TypeError("intel budget verdict rejected")
         if verdict["action"] == "raise":
             raise error_exc
         return {key: values[key] for key in verdict["keys"]}

@@ -21,6 +21,8 @@ from typing import Any
 import httpx
 
 from src._time import utc_now
+from src.common.atomic_value import strict_json_loads
+from src.common.intel_value import advisory_id as _judged_id, base_url as _judged_base, clean_text, exact_text, package_name
 from src.intel.http_base import BudgetedHttpClient
 from src.intel.models import AdvisoryRecord, FetchStatus, ScanBudget
 
@@ -84,7 +86,9 @@ def _parse_pyproject(text: str) -> str | None:
 
 
 def _parse_package_json(text: str) -> str | None:
-    data = json.loads(text)
+    ok, data = strict_json_loads(text)
+    if not ok:
+        return None
     name = data.get("name") if isinstance(data, dict) else None
     return str(name) if isinstance(name, str) and name.strip() else None
 
@@ -116,6 +120,10 @@ _PARSERS = {
 
 def resolve_package(manifest_text: str, manifest_filename: str) -> PackageRef | None:
     """从清单原文解析包名；解析不到就返回 ``None``，绝不拿仓库名硬猜。"""
+    if exact_text(manifest_text, 1_000_000, allow_newline=True) is None:
+        return None
+    if type(manifest_filename) is not str:
+        return None
     ecosystem = _MANIFEST_ECOSYSTEMS.get(manifest_filename)
     parser = _PARSERS.get(manifest_filename)
     if ecosystem is None or parser is None:
@@ -126,7 +134,9 @@ def resolve_package(manifest_text: str, manifest_filename: str) -> PackageRef | 
         return None
     if not name:
         return None
-    name = name.strip()
+    name = package_name(name)
+    if name is None:
+        return None
     if ecosystem == "PyPI":
         name = _PYPI_NORMALIZE_RE.sub("-", name).lower()
     return PackageRef(ecosystem=ecosystem, name=name, manifest=manifest_filename)
@@ -134,8 +144,9 @@ def resolve_package(manifest_text: str, manifest_filename: str) -> PackageRef | 
 
 def version_for_osv(tag: str | None, commit_sha: str | None = None) -> str | None:
     """只在有明确 tag 时带版本查询；commit sha 不是 OSV 可识别的发布版本。"""
-    if tag:
-        return tag.strip().lstrip("vV") or None
+    judged = exact_text(tag, 128)
+    if judged:
+        return judged.strip().lstrip("vV") or None
     return None
 
 
@@ -151,12 +162,22 @@ class OsvClient(BudgetedHttpClient):
         base_url: str = OSV_QUERY_URL,
         timeout: float = 15.0,
     ) -> None:
+        judged_base = _judged_base(base_url, {"api.osv.dev"})
+        if judged_base is None:
+            raise ValueError("base_url must be https://api.osv.dev")
         super().__init__(
             transport=transport, allow_network=allow_network,
-            budget=budget, base_url=base_url, timeout=timeout,
+            budget=budget, base_url=judged_base, timeout=timeout,
         )
 
     def query(self, package: PackageRef, *, version: str | None = None) -> OsvQueryResult:
+        if (type(package) is not PackageRef
+                or package.ecosystem not in ("PyPI", "npm", "Go", "crates.io")
+                or package_name(package.name) is None
+                or exact_text(package.manifest, 100) is None):
+            raise ValueError("package shape rejected")
+        if version is not None and exact_text(version, 128) is None:
+            raise ValueError("version shape rejected")
         attempted_at = utc_now().isoformat()
         if self._client is None:
             return OsvQueryResult(
@@ -229,7 +250,7 @@ class OsvClient(BudgetedHttpClient):
             url=self._base_url,
             attempted_at=attempted_at,
             http_status=response.status_code,
-            vulns=[vuln for vuln in vulns if isinstance(vuln, dict)],
+            vulns=[vuln for vuln in vulns[:1000] if type(vuln) is dict],
             note=note,
         )
 
@@ -245,7 +266,8 @@ def _affected_range(vuln: dict[str, Any]) -> str | None:
         package = affected.get("package") if isinstance(affected.get("package"), dict) else {}
         prefix = ""
         if package.get("ecosystem") and package.get("name"):
-            prefix = f"{package['ecosystem']}:{package['name']} "
+            eco, pname = clean_text(package.get("ecosystem"), 50), package_name(package.get("name"))
+            prefix = f"{eco}:{pname} " if eco and pname else ""
         ranges = affected.get("ranges")
         if isinstance(ranges, list):
             for item in ranges:
@@ -255,21 +277,21 @@ def _affected_range(vuln: dict[str, Any]) -> str | None:
                 if not isinstance(events, list):
                     continue
                 chunks = [
-                    f"{key}:{event[key]}"
-                    for event in events
-                    if isinstance(event, dict)
+                    f"{key}:{clean_text(event[key], 128)}"
+                    for event in events[:20]
+                    if type(event) is dict
                     for key in ("introduced", "fixed", "last_affected", "limit")
-                    if key in event
+                    if clean_text(event.get(key), 128)
                 ]
                 if chunks:
-                    kind = item.get("type") or "range"
+                    kind = clean_text(item.get("type"), 50) or "range"
                     parts.append(f"{prefix}{kind}({', '.join(chunks)})")
         versions = affected.get("versions")
         if not ranges and isinstance(versions, list) and versions:
-            shown = ", ".join(str(item) for item in versions[:3])
+            shown = ", ".join(clean_text(item, 128) or "" for item in versions[:3])
             suffix = " ..." if len(versions) > 3 else ""
             parts.append(f"{prefix}versions({shown}{suffix})")
-    return "; ".join(parts) or None
+    return ("; ".join(parts)[:2000] or None)
 
 
 def _severity(vuln: dict[str, Any]) -> str:
@@ -277,17 +299,17 @@ def _severity(vuln: dict[str, Any]) -> str:
     if isinstance(database_specific, dict):
         severity = database_specific.get("severity")
         if isinstance(severity, str) and severity.strip():
-            return severity.strip()
+            return clean_text(severity, 200) or "unknown"
     severity_entries = vuln.get("severity")
     if isinstance(severity_entries, list) and severity_entries:
         first = severity_entries[0]
         if isinstance(first, dict):
             score = first.get("score")
             if isinstance(score, str) and score.strip():
-                return score.strip()
+                return clean_text(score, 200) or "unknown"
             kind = first.get("type")
             if isinstance(kind, str) and kind.strip():
-                return kind.strip()
+                return clean_text(kind, 200) or "unknown"
     return "unknown"
 
 
@@ -328,17 +350,18 @@ def advisory_records(
 
     records: list[AdvisoryRecord] = []
     for vuln in result.vulns:
-        advisory_id = vuln.get("id")
-        advisory_id = str(advisory_id) if advisory_id else "unknown"
+        advisory_id = _judged_id(vuln.get("id"))
         aliases = vuln.get("aliases") if isinstance(vuln.get("aliases"), list) else []
         note_parts = [OSV_ADVISORY_URL.format(advisory_id=advisory_id)]
         if aliases:
-            note_parts.append(f"别名：{', '.join(str(item) for item in aliases[:5])}")
+            judged = [a for a in (_judged_id(i) for i in aliases[:5]) if a != 'unknown']
+            if judged:
+                note_parts.append('别名：' + ', '.join(judged))
         if result.note:
             note_parts.append(result.note)
-        summary = vuln.get("summary")
-        if isinstance(summary, str) and summary.strip():
-            note_parts.append(summary.strip())
+        summary = clean_text(vuln.get("summary"), 5000)
+        if summary:
+            note_parts.append(summary)
         records.append(
             AdvisoryRecord(
                 **common,
@@ -346,7 +369,7 @@ def advisory_records(
                 affected_range=_affected_range(vuln),
                 severity=_severity(vuln),
                 fetch_status=FetchStatus.FETCHED.value,
-                note="；".join(note_parts),
+                note="；".join(note_parts)[:6000],
             )
         )
     return records

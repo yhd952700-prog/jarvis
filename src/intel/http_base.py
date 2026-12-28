@@ -15,6 +15,7 @@ import httpx
 
 from src.common.close_context import CloseContextMixin
 from src.common.http_client import httpx_client
+from src.common.intel_value import timeout_or_none
 
 from .models import ScanBudget
 
@@ -33,6 +34,14 @@ class BudgetedHttpClient(CloseContextMixin):
         base_url: str,
         timeout: float = 15.0,
     ) -> None:
+        if transport is not None and not isinstance(transport, httpx.BaseTransport):
+            raise ValueError("transport must be an httpx transport")
+        if budget is not None and type(budget) is not ScanBudget:
+            raise ValueError("budget must be a ScanBudget")
+        judged_timeout = timeout_or_none(timeout)
+        if judged_timeout is None:
+            raise ValueError("timeout out of range")
+        timeout = judged_timeout
         self._base_url = base_url
         self._budget = budget
         self._client: Optional[httpx.Client] = None
@@ -40,7 +49,7 @@ class BudgetedHttpClient(CloseContextMixin):
             self._client = httpx_client(
                 transport, timeout=timeout, follow_redirects=True
             )
-        elif allow_network:
+        elif allow_network is True:
             self._client = httpx_client(timeout=timeout, follow_redirects=True)
 
     @property

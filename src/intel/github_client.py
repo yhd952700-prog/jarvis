@@ -25,6 +25,7 @@ from src._time import utc_now
 from src.intel.http_base import BudgetedHttpClient
 from src.intel.models import ScanBudget
 from src.common.base64_codec import b64_decode
+from src.common.intel_value import base_url as _judged_base, exact_text, https_url, parse_repo, repo_part
 
 _GITHUB_REPO_RE = re.compile(
     r"github\.com[/:](?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+)"
@@ -64,17 +65,10 @@ class FetchRecord:
 
 def parse_github_repo(value: str) -> tuple[str, str]:
     """解析 ``owner/name`` / ``https://github.com/owner/name`` 两种写法。"""
-    text = (value or "").strip()
-    match = _GITHUB_REPO_RE.search(text)
-    if match is None:
-        match = _PLAIN_REPO_RE.match(text)
-    if match is None:
-        raise ValueError(f"无法解析 GitHub 仓库地址: {value!r}")
-    owner = match.group("owner")
-    name = match.group("name")
-    if name.endswith(".git"):
-        name = name[: -len(".git")]
-    return owner, name
+    parsed = parse_repo(value)
+    if parsed is None:
+        raise ValueError("无法解析 GitHub 仓库地址")
+    return parsed
 
 
 def canonical_repo_url(value: str) -> str:
@@ -96,9 +90,14 @@ class GitHubClient(BudgetedHttpClient):
         base_url: str = "https://api.github.com",
         timeout: float = 15.0,
     ):
+        judged_base = _judged_base(base_url, {"api.github.com"})
+        if judged_base is None:
+            raise ValueError("base_url must be https://api.github.com")
+        if token is not None and exact_text(token, 500) is None:
+            raise ValueError("token shape rejected")
         super().__init__(
             transport=transport, allow_network=allow_network,
-            budget=budget, base_url=base_url.rstrip("/"), timeout=timeout,
+            budget=budget, base_url=judged_base, timeout=timeout,
         )
         # token 仅在内存中用于请求头；不参与任何持久化或日志。
         self._token = token
@@ -180,22 +179,40 @@ class GitHubClient(BudgetedHttpClient):
     # ------------------------------------------------------------------ #
     # 高层资源
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _repo(owner, name):
+        judged_owner, judged_name = repo_part(owner), repo_part(name)
+        if judged_owner is None or judged_name is None:
+            raise ValueError("repo owner/name shape rejected")
+        return judged_owner, judged_name
+
     def get_repo(self, owner: str, name: str) -> FetchRecord:
+        owner, name = self._repo(owner, name)
         return self._request("repo", f"/repos/{owner}/{name}")
 
     def get_latest_commit(self, owner: str, name: str) -> FetchRecord:
+        owner, name = self._repo(owner, name)
         return self._request(
             "latest_commit", f"/repos/{owner}/{name}/commits?per_page=1"
         )
 
     def get_latest_release(self, owner: str, name: str) -> FetchRecord:
+        owner, name = self._repo(owner, name)
         return self._request("latest_release", f"/repos/{owner}/{name}/releases/latest")
 
     def get_license(self, owner: str, name: str) -> FetchRecord:
+        owner, name = self._repo(owner, name)
         return self._request("license", f"/repos/{owner}/{name}/license")
 
     def get_text_file(self, owner: str, name: str, path: str) -> tuple[FetchRecord, str | None]:
         """读取仓库内文本文件（如 ``pyproject.toml`` / ``package.json``）。"""
+        owner, name = self._repo(owner, name)
+        judged_path = exact_text(path, 500)
+        if (judged_path is None or judged_path.startswith("/")
+                or ".." in judged_path.split("/") or "?" in judged_path
+                or "#" in judged_path or "\\" in judged_path):
+            raise ValueError("file path shape rejected")
+        path = judged_path
         record = self._request(
             f"file:{path}", f"/repos/{owner}/{name}/contents/{path}"
         )
@@ -203,7 +220,7 @@ class GitHubClient(BudgetedHttpClient):
             return record, None
         payload = record.payload if isinstance(record.payload, dict) else {}
         content = payload.get("content")
-        if not content or payload.get("encoding") != "base64":
+        if not content or type(content) is not str or len(content) > 14_000_000 or payload.get("encoding") != "base64":
             return (
                 replace(record, status="not_fetched", reason="content_not_base64"),
                 None,
@@ -224,7 +241,7 @@ class GitHubClient(BudgetedHttpClient):
             return record, None
         payload = record.payload if isinstance(record.payload, dict) else {}
         content = payload.get("content")
-        if not content:
+        if not content or type(content) is not str or len(content) > 14_000_000:
             return replace(record, status="not_fetched", reason="license_content_empty"), None
         encoding = payload.get("encoding")
         if encoding != "base64":
@@ -240,11 +257,12 @@ class GitHubClient(BudgetedHttpClient):
         """优先返回 LICENSE 文件的人类可读地址，否则退回 API URL。"""
         payload = record.payload if isinstance(record.payload, dict) else {}
         for key in ("html_url", "download_url"):
-            value = payload.get(key)
-            if isinstance(value, str) and value:
+            value = https_url(payload.get(key))
+            if value:
                 return value
         return record.url
 
     @staticmethod
     def advisory_url(owner: str, name: str) -> str:
+        owner, name = GitHubClient._repo(owner, name)
         return f"https://github.com/{owner}/{name}/security/advisories"
