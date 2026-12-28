@@ -4,9 +4,16 @@
 绝不逐字拆、banana outcome/confidence 绝不照存、"false" 旗标绝不
 真值读、NaN importance/confidence 绝不破坏排序、垃圾 id/limit 读面
 绝不崩、context/data 敏感键绝不骑行。通用旗标委托 upgrade_value。
+
+memory-check-d 20261227 残留：evil 子类钩子造形、secret/bidi 文本
+骑行、巨 int float 转换裸崩、垃圾 cap/default 扩宽或崩、context
+广度/DAG 无界、驼峰敏感键漏判。现 exact 类型、原始长度先判、
+secret 形委托 session_value、context 节点/字符双预算。
 """
 from __future__ import annotations
 import math
+import unicodedata
+from itertools import islice
 from typing import Any, Optional
 from src.common.upgrade_value import judged_flag
 
@@ -35,37 +42,60 @@ __all__ = [
     "judged_memory_space",
     "memory_error_parts",
 ]
+# Normalised (lowercase, separators/camel humps removed) sensitive keys.
 _SENSITIVE = {
-    "token",
-    "approval_id",
-    "password",
-    "secret",
-    "api_key",
-    "apikey",
-    "authorization",
-    "credential",
-    "credentials",
-    "private_key",
-    "access_token",
-    "refresh_token",
+    "token", "approvalid", "password", "passwd", "secret", "apikey",
+    "authorization", "credential", "credentials", "privatekey",
+    "accesstoken", "refreshtoken", "authtoken", "sessiontoken",
+    "clientsecret", "accesskey", "secretkey",
 }
+_RAW_SLACK = 1024
+_CONTEXT_NODES = 10000
+_CONTEXT_CHARS = 1000000
+_TIMESTAMP_MAX = 253402300799.0  # 9999-12-31
 
 
-def _has_surrogate(value: str) -> bool:
-    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _unsafe(text: str, *, multiline: bool = True) -> bool:
+    for ch in text:
+        if multiline and ch in "\n\t\r":
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
+def _judged_cap(cap: Any, maximum: int, default: Optional[int] = None):
+    if type(cap) is not int or not 1 <= cap <= maximum:
+        return default
+    return cap
+
+
+def _exact_text(value: Any, cap: int) -> Optional[str]:
+    """Exact bounded non-secret text, stripped; raw length first."""
+    if type(value) is not str or len(value) > cap + _RAW_SLACK:
+        return None
+    text = value.strip()
+    if not text or len(text) > cap or _unsafe(text) or _secret(text):
+        return None
+    return text
 
 
 def judged_text(value: Any, what: str, cap: int = 10000) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > cap or _has_surrogate(value):
+    judged_cap = _judged_cap(cap, 1000000)
+    text = _exact_text(value, judged_cap) if judged_cap else None
+    if text is None:
         raise ValueError(f"invalid memory {what}")
-    return value.strip()
+    return text
 
 
 def judged_text_or_none(value: Any, cap: int = 100000) -> Optional[str]:
-    if not isinstance(value, str) or _has_surrogate(value) or len(value) > cap:
-        return None
-    text = value.strip()
-    return text or None
+    judged_cap = _judged_cap(cap, 1000000)
+    return _exact_text(value, judged_cap) if judged_cap else None
 
 
 def judged_identity(value: Any) -> Optional[str]:
@@ -76,45 +106,68 @@ def judged_identity(value: Any) -> Optional[str]:
     return text
 
 
+def _judged_default_int(value: Any, fallback: int, lo: int, hi: int) -> int:
+    if type(value) is not int or not lo <= value <= hi:
+        return fallback
+    return value
+
+
 def judged_char_limit(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return value if 1 <= value <= 1000000 else default
+    fallback = _judged_default_int(default, 10000, 1, 1000000)
+    if type(value) is not int or not 1 <= value <= 1000000:
+        return fallback
+    return value
+
+
+def _exact_number(value: Any) -> Optional[float]:
+    """Exact int/float to finite float; giant ints never crash."""
+    if type(value) is int:
+        if value.bit_length() > 63:
+            return None
+        return float(value)
+    if type(value) is float and math.isfinite(value):
+        return value
+    return None
 
 
 def judged_bytes(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
-        return default
+    fallback = _judged_default_int(default, 0, 0, 1 << 62)
+    if type(value) is int and value.bit_length() > 63:
+        return (1 << 62) if value > 0 else fallback
+    number = _exact_number(value)
+    if number is None or number <= 0:
+        return fallback
     return min(int(number), 1 << 62)
 
 
 def judged_interval(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    return number if math.isfinite(number) and 0 < number <= 86400 else default
+    fallback_number = _exact_number(default)
+    fallback = fallback_number if fallback_number is not None \
+        and 0 < fallback_number <= 86400 else 60.0
+    number = _exact_number(value)
+    return number if number is not None and 0 < number <= 86400 else fallback
 
 
 def judged_id(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or _has_surrogate(value):
+    text = _exact_text(value, 256)
+    if text is None or any(ch.isspace() for ch in text):
         return None
-    return value.strip() or None
+    return text
 
 
 def judged_str_list(value: Any, cap: int = 200) -> list:
+    judged_cap = _judged_cap(cap, 10000, default=200)
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if isinstance(value, (set, frozenset)):
-        value = sorted(value, key=lambda v: v if isinstance(v, str) else "")
-    if not isinstance(value, (list, tuple)):
+    if type(value) in (set, frozenset):
+        value = sorted(
+            (v for v in value if type(v) is str), key=lambda v: v)
+    if type(value) not in (list, tuple):
         return []
     out = []
-    for item in value[:cap]:
+    for item in value[:judged_cap]:
         text = judged_text_or_none(item)
         if text:
             out.append(text)
@@ -122,33 +175,51 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
 
 
 def judged_limit(value: Any, default: int = 10, cap: int = 10000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return min(cap, max(0, value))
+    judged_cap = _judged_cap(cap, 1000000)
+    if judged_cap is None:
+        return _judged_default_int(default, 10, 0, 1000000)
+    fallback = _judged_default_int(default, 10, 0, judged_cap)
+    if type(value) is not int:
+        return fallback
+    return min(judged_cap, max(0, value))
 
 
-def judged_count(value: Any, default: int, lo: int = 1, hi: int = 100000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return min(hi, max(lo, value))
+def judged_count(value: Any, default: int, lo: int = 1,
+                 hi: int = 100000) -> int:
+    judged_lo = _judged_default_int(lo, 1, 0, 1000000)
+    judged_hi = _judged_default_int(hi, 100000, judged_lo, 10000000)
+    fallback = _judged_default_int(default, judged_lo, judged_lo, judged_hi)
+    if type(value) is not int:
+        return fallback
+    return min(judged_hi, max(judged_lo, value))
+
+
+def _score_number(value: Any) -> Optional[float]:
+    if type(value) is str:
+        if len(value) > 64:
+            return None
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
+    return _exact_number(value)
 
 
 def judged_score(value: Any, default: float = 0.5) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(number):
-        return default
+    fallback_number = _exact_number(default)
+    fallback = min(1.0, max(0.0, fallback_number)) \
+        if fallback_number is not None else 0.5
+    number = _score_number(value)
+    if number is None:
+        return fallback
     return min(1.0, max(0.0, number))
 
 
 def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
-    if isinstance(value, str):
+    if type(value) is str and len(value) <= 256:
         try:
             return enum_cls(value.strip())
         except ValueError:
@@ -157,52 +228,91 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
 
 
 def judged_timestamp(value: Any, default: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else default
+    fallback_number = _exact_number(default)
+    fallback = fallback_number if fallback_number is not None \
+        and 0 <= fallback_number <= _TIMESTAMP_MAX else 0.0
+    number = _exact_number(value)
+    return number if number is not None \
+        and 0 <= number <= _TIMESTAMP_MAX else fallback
 
 
 def judged_duration_ms(value: Any) -> float:
-    if isinstance(value, bool):
-        return 0.0
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    if not math.isfinite(number):
+    if type(value) is int and value.bit_length() > 63:
+        return 86400000.0 if value > 0 else 0.0
+    number = _score_number(value)
+    if number is None:
         return 0.0
     return min(86400000.0, max(0.0, number))
 
 
 def _sensitive_key(key: Any) -> bool:
-    return isinstance(key, str) and key.strip().lower().replace("-", "_") in _SENSITIVE
+    if type(key) is not str or len(key) > 512:
+        return True
+    normalised = "".join(
+        ch for ch in key.lower() if ch.isalnum())
+    return normalised in _SENSITIVE
 
 
-def _clean(value: Any, depth: int = 0) -> Any:
-    if depth > 6:
+class _Budget:
+    def __init__(self) -> None:
+        self.nodes = _CONTEXT_NODES
+        self.chars = _CONTEXT_CHARS
+
+    def take(self, chars: int = 0) -> bool:
+        if self.nodes <= 0 or chars > self.chars:
+            return False
+        self.nodes -= 1
+        self.chars -= chars
+        return True
+
+
+def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
+    if depth > 6 or not budget.take():
         return None
-    if isinstance(value, dict):
-        return {
-            k: _clean(v, depth + 1)
-            for k, v in value.items()
-            if isinstance(k, str) and not _sensitive_key(k)
-        }
-    if isinstance(value, (list, tuple)):
-        return [_clean(v, depth + 1) for v in value[:100]]
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if type(value) is dict:
+        out = {}
+        for key, item in islice(value.items(), 1000):
+            if type(key) is not str or len(key) > 512 \
+                    or _unsafe(key, multiline=False) or _secret(key) \
+                    or _sensitive_key(key):
+                continue
+            cleaned = _clean(item, budget, depth + 1)
+            if cleaned is not _DROP:
+                out[key] = cleaned
+        return out
+    if type(value) in (list, tuple):
+        out = []
+        for item in value[:100]:
+            cleaned = _clean(item, budget, depth + 1)
+            out.append(None if cleaned is _DROP else cleaned)
+        return out
+    if type(value) is str:
+        if not budget.take(len(value)) or _unsafe(value) \
+                or _secret(value):
+            return _DROP
         return value
-    return None
+    if type(value) is int:
+        return value if value.bit_length() <= 63 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is bool or value is None:
+        return value
+    return _DROP
+
+
+class _Drop:
+    pass
+
+
+_DROP = _Drop()
 
 
 def clean_context(value: Any) -> dict:
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid memory context")
-    return _clean(value)
+    return _clean(value, _Budget())
 
 
 def judged_metadata(value: Any) -> dict:
@@ -211,23 +321,20 @@ def judged_metadata(value: Any) -> dict:
 
 
 def judged_access_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return min(value, 10**9)
 
 
 def judged_embedding(value: Any) -> Optional[list]:
     """Embedding vector: finite numbers only, bounded; garbage -> None."""
-    if value is None:
-        return None
-    if not isinstance(value, (list, tuple)) or len(value) > 8192:
+    if value is None or type(value) not in (list, tuple) \
+            or len(value) > 8192:
         return None
     out = []
     for item in value:
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
-            return None
-        number = float(item)
-        if not math.isfinite(number):
+        number = _exact_number(item)
+        if number is None:
             return None
         out.append(number)
     return out

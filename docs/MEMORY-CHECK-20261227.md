@@ -106,3 +106,44 @@ live graph/mem0, Windows real machine. Not pushed public,
 no tags. Stock bad rows read-cleaned/skipped, not rewritten
 or deleted (Hughes approved deletion; backup + list +
 CI-green round still required, not done in this line).
+
+## memory-check-d 20261227
+
+Residual exact/secret/unbounded shapes in the sole authority
+`src/common/memory_value.py` itself; episodic/meta,
+curated/sleep/watchdog, knowledge-memory write faces,
+dual-engine memory contracts and kernels/memory not redone.
+Probe first (temp only), all proven before fixing.
+
+Defects fixed: evil str/list/dict/int/float subclass hooks
+fabricated goal/identity/tags/context/amounts; secret-shaped
+and bidi (Cf/Cs/Zl/Zp, Cc except newline/tab) text, identity,
+id and tag items rode into storage/presentation; id was
+unbounded (200k chars); giant ints crashed float conversion
+in bytes/interval/timestamp/score/duration/embedding
+(OverflowError); garbage cap/default/lo/hi widened bounds or
+crashed; clean_context accepted camelCase sensitive keys
+(apiKey/accessToken/passwd), secret values under innocent
+keys, evil subclass values, 200k-key breadth and shared-DAG
+expansion. Now exact types only, raw length before strip,
+secret shape delegates to `session_value.secret_shaped_text`,
+caps/defaults judged, context node+char budgets with
+1000-key breadth, sensitive keys normalised (camel/separator
+insensitive). Legit multiline content, bare-string/set tags,
+numeric-string score and normal values preserved.
+
+Guards `tests/test_memory_check_d_20261227.py` red 5 ->
+green 6. Narrow regression guards a/b/c/d + value guards +
+dual-engine memory cli/tool/sleep/working 49 passed, 1 red
+pre-existing (sleep duplicate clusters, stash baseline same
+red), `--noconftest` under high load, terminal proof is CI.
+knowledge-memory/memory-check-a tests could not collect in
+the sparse tree (missing root `error_types.py`, pre-existing
+environment). Ruff F,E9 clean; premerge script not in sparse
+tree, not run, stated honestly. Tests zero deletion.
+
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, live mem0/model memory loop. Not
+pushed public, no tags. Stock bad rows read-cleaned/skipped,
+not rewritten or deleted (Hughes approved deletion; backup +
+list + CI-green round still required, not done in this line).
