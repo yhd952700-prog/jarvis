@@ -73,12 +73,17 @@ class StorageEntry:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "StorageEntry":
-        """Create StorageEntry from dictionary (garbage never rides)."""
-        if not isinstance(data, dict):
+        """Create StorageEntry from dictionary (garbage never rides).
+
+        storage-check-b: a stock row carrying NaN/secret/unbounded
+        value raises so the loader skips that row only; the value
+        judgement is the same authority put() uses.
+        """
+        if type(data) is not dict:
             raise ValueError("storage entry must be a mapping")
         return cls(
             key=storage_key_or_none(data.get("key")) or "",
-            value=data.get("value"),
+            value=storage_json_value(data.get("value")),
             created_at=storage_timestamp(data.get("created_at")),
             updated_at=storage_timestamp(data.get("updated_at")),
             tags=storage_tags(data.get("tags")),
@@ -200,11 +205,28 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
         )
 
     def _load(self) -> None:
-        """Load entries from JSON file."""
+        """Load entries from JSON file.
+
+        storage-check-b: bounded read, duplicate JSON keys refuse
+        the envelope (last-wins silently replaced an entry), one
+        bad row is skipped without emptying the store, and the
+        warning never echoes file content or exception text.
+        """
         if self.storage_path.exists():
             try:
+                if self.storage_path.stat().st_size > 64 * 1024 * 1024:
+                    raise ValueError("storage file too large")
+
+                def _strict(pairs):
+                    judged = {}
+                    for key, item in pairs:
+                        if key in judged:
+                            raise ValueError("duplicate storage key")
+                        judged[key] = item
+                    return judged
+
                 with open(self.storage_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+                    data = json.load(f, object_pairs_hook=_strict)
                 if not isinstance(data, dict):
                     raise ValueError("storage envelope must be a mapping")
                 raw_entries = data.get("entries", {})
@@ -212,15 +234,21 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
                     raw_entries = {}
                 # One bad row is skipped, never empties the whole store.
                 self._entries = {}
-                for k, v in raw_entries.items():
-                    if not isinstance(k, str) or not isinstance(v, dict):
+                for k, v in list(raw_entries.items())[:100000]:
+                    if storage_key_or_none(k) is None \
+                            or type(v) is not dict:
                         continue
-                    entry = StorageEntry.from_dict(v)
+                    try:
+                        entry = StorageEntry.from_dict(v)
+                    except ValueError:
+                        continue  # one bad row, never the store
                     entry.key = k  # envelope key wins over row garbage
                     self._entries[k] = entry
                 chain = data.get("hash_chain")
-                self._hash_chain = chain if isinstance(chain, list) and all(
-                    isinstance(h, str) for h in chain) else None
+                self._hash_chain = chain if type(chain) is list \
+                    and len(chain) <= 100000 and all(
+                        type(h) is str and len(h) <= 256
+                        for h in chain) else None
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
                 alg = data.get("hash_alg")
@@ -231,8 +259,8 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
                     self._hash_chain = None
                     self._build_hash_chain()
 
-            except Exception as e:
-                print(f"Warning: Failed to load storage: {e}")
+            except Exception:
+                print("Warning: Failed to load storage")
                 self._entries = {}
                 self._hash_chain = None
         else:
