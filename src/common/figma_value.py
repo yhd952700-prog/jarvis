@@ -11,6 +11,7 @@ webhook passcode 绝不落对象/extra。
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
@@ -25,17 +26,22 @@ from src.common.token_value import judged_token_params
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
-    "figma_bool_param", "figma_depth_or_raise",
-    "figma_dict_value", "figma_endpoint_or_raise",
+    "figma_base_url_or_raise", "figma_body_or_raise",
+    "figma_bool_param", "figma_count_value",
+    "figma_depth_or_raise", "figma_dict_value",
+    "figma_endpoint_or_raise", "figma_error_envelope",
     "figma_extra_clean", "figma_geometry_or_raise",
     "figma_id_list_or_raise", "figma_id_or_raise",
     "figma_id_value", "figma_image_map_value",
     "figma_int_value", "figma_meta_or_raise",
     "figma_nodes_value", "figma_optional_id_or_raise",
-    "figma_rows", "figma_scale_or_raise",
-    "figma_text_or_raise", "figma_text_value",
-    "figma_url_value",
+    "figma_params_or_raise", "figma_rows",
+    "figma_scale_or_raise", "figma_text_or_raise",
+    "figma_text_value", "figma_timestamp_fresh",
+    "figma_url_value", "figma_webhook_endpoint_value",
 ]
+
+FIGMA_BASE_URL = "https://api.figma.com/v1"
 
 _MAX_ITEMS = 1000
 _MAX_ROWS = 1000
@@ -153,19 +159,70 @@ def figma_id_list_or_raise(value: Any, what: str = "ids") -> list:
     return out
 
 
+def figma_base_url_or_raise(value: Any) -> str:
+    """API base：只认 Figma 官方 https，token 绝不发任意主机。
+
+    空串读官方默认；api.figma.com 根路径归一到 /v1。
+    figma-check 探针：evil/http/lookalike/非标端口/任意路径
+    此前照收，X-Figma-Token 将发给任意主机。
+    """
+    if value is None or (isinstance(value, str)
+                         and not value.strip()):
+        return FIGMA_BASE_URL
+    text = _clean(value, 2048)
+    if text is None or any(ch.isspace() for ch in text):
+        raise ValueError("invalid figma base_url")
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise ValueError("invalid figma base_url") from None
+    if parts.scheme != "https" \
+            or parts.hostname != "api.figma.com" \
+            or parts.username or parts.password \
+            or port not in (None, 443) \
+            or parts.path not in ("", "/", "/v1", "/v1/") \
+            or parts.query or parts.fragment:
+        raise ValueError("invalid figma base_url")
+    return FIGMA_BASE_URL
+
+
 def figma_endpoint_or_raise(value: Any) -> str:
-    """webhook endpoint：只认 http(s) 绝对地址，无凭据。"""
+    """webhook endpoint：只认公网 https，无凭据/片段。
+
+    figma-check 探针：http（passcode 明文）、127.0.0.1、
+    169.254.169.254、localhost、fragment 此前照发。
+    """
     text = _clean(value, 2048)
     if text is None or any(ch.isspace() for ch in text):
         raise ValueError("invalid figma endpoint")
     try:
         parts = urlsplit(text)
+        _ = parts.port
     except ValueError:
         raise ValueError("invalid figma endpoint") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname \
-            or parts.username or parts.password:
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host \
+            or parts.username or parts.password \
+            or parts.fragment \
+            or host == "localhost" \
+            or host.endswith(".localhost"):
+        raise ValueError("invalid figma endpoint")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        addr = None
+    if addr is not None and not addr.is_global:
         raise ValueError("invalid figma endpoint")
     return text
+
+
+def figma_webhook_endpoint_value(value: Any) -> str:
+    """读面 webhook endpoint：同写面判定，垃圾读空跳过坏行。"""
+    try:
+        return figma_endpoint_or_raise(value)
+    except ValueError:
+        return ""
 
 
 def figma_url_value(value: Any) -> str:
@@ -251,9 +308,10 @@ def figma_meta_or_raise(value: Any, what: str) -> dict:
         return {}
     if not isinstance(value, dict) or len(value) > 100:
         raise ValueError(f"invalid figma {what}")
+    _check_depth(value, what)
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ValueError(f"invalid figma {what}") from None
     if len(encoded) > 100_000:
         raise ValueError(f"invalid figma {what}")
@@ -262,3 +320,119 @@ def figma_meta_or_raise(value: Any, what: str) -> dict:
             or set(cleaned) != set(value):
         raise ValueError(f"invalid figma {what}")
     return cleaned
+
+
+_MAX_DEPTH = 32
+
+
+def _check_depth(value: Any, what: str) -> None:
+    """迭代深度判定：深嵌套绝不递归崩/照发（figma-check）。"""
+    stack = [(value, 0)]
+    seen = 0
+    while stack:
+        item, depth = stack.pop()
+        seen += 1
+        if depth > _MAX_DEPTH or seen > 100_000:
+            raise ValueError(f"invalid figma {what}")
+        if isinstance(item, dict):
+            stack.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend((v, depth + 1) for v in item)
+
+
+def figma_params_or_raise(value: Any) -> dict:
+    """query params：exact 标量有界，容器 secret 绝不 repr 进 URL。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 100:
+        raise ValueError("invalid figma params")
+    out = {}
+    for key, item in value.items():
+        if not isinstance(key, str) \
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", key):
+            raise ValueError("invalid figma params")
+        if isinstance(item, bool):
+            out[key] = "true" if item else "false"
+        elif isinstance(item, int):
+            if abs(item) > 10 ** 15:
+                raise ValueError("invalid figma params")
+            out[key] = item
+        elif isinstance(item, float):
+            if not math.isfinite(item):
+                raise ValueError("invalid figma params")
+            out[key] = item
+        elif isinstance(item, str):
+            text = _clean(item, 4096)
+            if text is None and item != "":
+                raise ValueError("invalid figma params")
+            out[key] = text or ""
+        else:
+            raise ValueError("invalid figma params")
+    return out
+
+
+def figma_body_or_raise(value: Any) -> Optional[dict]:
+    """请求体：有限 JSON 有界有深度，NaN/容器垃圾零发送。"""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or len(value) > 1000:
+        raise ValueError("invalid figma data")
+    _check_depth(value, "data")
+    try:
+        encoded = json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("invalid figma data") from None
+    if len(encoded) > 1_000_000:
+        raise ValueError("invalid figma data")
+    return value
+
+
+def figma_error_envelope(result: Any) -> bool:
+    """200 应答里的错误信封：err/error 真值或 status>=400。
+
+    figma-check 探针：{err,status:404} 此前读假成功文件/
+    组件/样式，get_file 还把空文件缓存毒化。
+    """
+    if not isinstance(result, dict):
+        return False
+    for key in ("err", "error"):
+        val = result.get(key)
+        if isinstance(val, str) and val.strip():
+            return True
+        if isinstance(val, dict) and val:
+            return True
+    status = result.get("status")
+    if isinstance(status, bool):
+        return False
+    if isinstance(status, int):
+        return status >= 400
+    if isinstance(status, str) \
+            and re.fullmatch(r"\d{3}", status.strip()):
+        return int(status.strip()) >= 400
+    return False
+
+
+def figma_timestamp_fresh(value: Any, now: float) -> bool:
+    """webhook 时间戳：exact epoch 秒，±300s 重放窗。"""
+    if not isinstance(value, str) \
+            or not re.fullmatch(r"\d{1,12}", value.strip()):
+        return False
+    try:
+        ts = int(value.strip())
+    except ValueError:
+        return False
+    return abs(now - ts) <= 300
+
+
+def figma_count_value(value: Any) -> int:
+    """状态计数：篡改容器/字符串读 0，绝不假计数/崩。"""
+    if not isinstance(value, (dict, list, tuple)):
+        return 0
+    try:
+        count = len(value)
+    except Exception:
+        return 0
+    if isinstance(count, bool) or not isinstance(count, int) \
+            or count < 0:
+        return 0
+    return min(count, 100_000)

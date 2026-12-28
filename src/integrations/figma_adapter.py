@@ -28,14 +28,23 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.page_value import page_cursor_or_raise, per_page_or_raise
+from src.common.atomic_value import strict_json_loads
 from src.common.figma_value import (
-    crm_retry_after, figma_bool_param, figma_depth_or_raise,
-    figma_dict_value, figma_endpoint_or_raise, figma_extra_clean,
-    figma_geometry_or_raise, figma_id_list_or_raise,
-    figma_id_or_raise, figma_id_value, figma_image_map_value,
-    figma_int_value, figma_meta_or_raise, figma_nodes_value,
-    figma_optional_id_or_raise, figma_rows, figma_scale_or_raise,
-    figma_text_or_raise, figma_text_value, figma_url_value,
+    crm_retry_after, figma_base_url_or_raise,
+    figma_body_or_raise, figma_bool_param, figma_count_value,
+    figma_depth_or_raise, figma_dict_value,
+    figma_endpoint_or_raise, figma_error_envelope,
+    figma_extra_clean, figma_geometry_or_raise,
+    figma_id_list_or_raise, figma_id_or_raise,
+    figma_id_value, figma_image_map_value, figma_int_value,
+    figma_meta_or_raise, figma_nodes_value,
+    figma_optional_id_or_raise, figma_params_or_raise,
+    figma_rows, figma_scale_or_raise, figma_text_or_raise,
+    figma_text_value, figma_timestamp_fresh, figma_url_value,
+    figma_webhook_endpoint_value,
+)
+from src.common.integration_value import (
+    config_int_or_default, credential_or_none,
 )
 
 _MAX_RESPONSE = 16 * 1024 * 1024
@@ -58,7 +67,8 @@ class FigmaNodeType(str, Enum):
     LINE = "LINE"
     ELLIPSE = "ELLIPSE"
     REGULAR_POLYGON = "REGULAR_POLYGON"
-    SLIC = "SLICE"
+    SLICE = "SLICE"
+    SLIC = "SLICE"  # 旧拼写别名（figma-check）
     SECTION = "SECTION"
 
 
@@ -198,8 +208,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
         """
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
-        if not config.base_url:
-            config.base_url = "https://api.figma.com/v1"
+        # figma-check：任意 base_url 此前照收，token 发任意主机。
+        config.base_url = figma_base_url_or_raise(config.base_url)
         super().__init__(config)
         self._user_id: Optional[str] = None
         self._handle: Optional[str] = None
@@ -260,12 +270,18 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             IntegrationStatus with Figma-specific extra info.
         """
+        # figma-check：篡改状态容器此前骑行、字符串读假计数。
         return self._build_status({
-            "user_handle": self._handle,
-            "user_id": self._user_id,
-            "team_id": self._team_id,
-            "cached_files": len(self._cached_files),
-            "webhooks": len(self._webhook_endpoints),
+            "user_handle": figma_text_value(
+                getattr(self, "_handle", None), 255) or None,
+            "user_id": figma_id_value(
+                getattr(self, "_user_id", None)) or None,
+            "team_id": figma_id_value(
+                getattr(self, "_team_id", None)) or None,
+            "cached_files": figma_count_value(
+                getattr(self, "_cached_files", None)),
+            "webhooks": figma_count_value(
+                getattr(self, "_webhook_endpoints", None)),
         })
 
     _probe_args = ('me',)
@@ -742,9 +758,12 @@ class FigmaAdapter(BaseIntegrationAdapter):
         judged_endpoint = figma_endpoint_or_raise(endpoint)
         judged_passcode = figma_text_or_raise(
             passcode, "passcode", 512)
+        # figma-check：[]/{}/0/False 此前 falsy 照收读空。
+        if not isinstance(description, str):
+            raise ValueError("invalid figma description")
         judged_description = (
             figma_text_or_raise(description, "description", 1000)
-            if description else "")
+            if description.strip() else "")
         payload: Dict[str, Any] = {
             "team_id": judged_team,
             "event_type": event_type.value,
@@ -790,7 +809,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
         rows = []
         for row in figma_rows(result, "webhooks"):
             webhook_id = figma_id_value(row.get("id"))
-            endpoint = figma_url_value(row.get("endpoint"))
+            endpoint = figma_webhook_endpoint_value(
+                row.get("endpoint"))
             try:
                 event = FigmaWebhookEvent(row.get("event_type"))
             except (ValueError, TypeError):
@@ -859,6 +879,10 @@ class FigmaAdapter(BaseIntegrationAdapter):
                 or not isinstance(passcode, str) or not passcode \
                 or len(passcode) > 512:
             return False
+        # figma-check：远古/垃圾时间戳签名此前照过（重放）。
+        if not figma_timestamp_fresh(
+                x_figma_timestamp, time.time()):
+            return False
         signed_content = f"{x_figma_timestamp}\n{request_body}"
         expected = hmac.new(
             passcode.encode("utf-8"),
@@ -894,11 +918,15 @@ class FigmaAdapter(BaseIntegrationAdapter):
         """
         if http_method not in ("GET", "POST", "PUT", "DELETE"):
             raise ValueError("invalid figma http_method")
-        if params is not None and not isinstance(params, dict):
-            raise ValueError("invalid figma params")
-        if data is not None and not isinstance(data, dict):
-            raise ValueError("invalid figma data")
-        credential = self.config.access_token or self.config.api_key
+        # figma-check：params 容器 secret 此前 repr 进 URL、
+        # data NaN 照发、篡改 base_url/凭据照发任意主机。
+        params = figma_params_or_raise(params) or None
+        data = figma_body_or_raise(data)
+        self.config.base_url = figma_base_url_or_raise(
+            self.config.base_url)
+        credential = credential_or_none(
+            self.config.access_token, space=True) \
+            or credential_or_none(self.config.api_key, space=True)
         if not credential:
             raise self._handle_error(
                 "Request error: missing credential")
@@ -931,7 +959,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
             )
 
             with credential_safe_urlopen(
-                req, timeout=self.config.timeout
+                req, timeout=config_int_or_default(
+                    self.config.timeout, 30, 1, 3600)
             ) as response:
                 raw = response.read(_MAX_RESPONSE + 1)
                 if len(raw) > _MAX_RESPONSE:
@@ -943,10 +972,15 @@ class FigmaAdapter(BaseIntegrationAdapter):
                 )
                 if not response_body.strip():
                     return {}
-                parsed = json.loads(response_body)
-                if not isinstance(parsed, dict):
+                # figma-check：重复键 last-wins 换 id、NaN 照收、
+                # err 信封读假成功。此前全照过。
+                ok, parsed = strict_json_loads(response_body)
+                if not ok or not isinstance(parsed, dict):
                     raise self._handle_error(
                         "Request error: invalid response")
+                if figma_error_envelope(parsed):
+                    raise self._handle_error(
+                        "Request error: figma error response")
                 return parsed
 
         except urllib.error.HTTPError as e:

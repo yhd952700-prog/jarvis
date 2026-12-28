@@ -37,6 +37,12 @@ def _cfg():
     )
 
 
+def _figma_cfg():
+    cfg = _cfg()
+    cfg.base_url = "https://api.figma.com/v1"
+    return cfg
+
+
 def _hex(message: bytes) -> str:
     return hmac.new(SECRET.encode(), message, hashlib.sha256).hexdigest()
 
@@ -62,7 +68,7 @@ def _cases():
         ("asana", lambda s: AsanaAdapter(_cfg()).verify_webhook(BODY, s, SECRET), plain),
         ("brevo", lambda s: BrevoAdapter(_cfg()).verify_webhook(BODY, s, SECRET), plain),
         ("dropbox", lambda s: DropboxAdapter(_cfg()).verify_webhook(BODY, s, SECRET), plain),
-        ("figma", lambda s: FigmaAdapter(_cfg()).verify_webhook(BODY, ts, s, SECRET),
+        ("figma", lambda s: FigmaAdapter(_figma_cfg()).verify_webhook(BODY, ts, s, SECRET),
          _hex(f"{ts}\n{BODY}".encode())),
         ("hubspot", lambda s: HubSpotAdapter(_cfg()).verify_webhook_signature(BODY, s, ts),
          _hex(f"{ts}{BODY}".encode())),

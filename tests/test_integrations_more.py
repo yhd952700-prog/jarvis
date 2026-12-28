@@ -758,7 +758,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
         """Verify disconnect sets status to DISCONNECTED for all adapters."""
         configs = [
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
             (AsanaAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
@@ -786,7 +786,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
         """Verify get_status returns IntegrationStatus for all adapters."""
         configs = [
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
             (AsanaAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
@@ -814,7 +814,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
         """Verify test_connection returns False when not connected."""
         configs = [
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
             (AsanaAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
@@ -838,7 +838,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
         """Verify __repr__ returns a string containing class name."""
         configs = [
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
             (AsanaAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
