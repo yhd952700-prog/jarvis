@@ -16,12 +16,14 @@ allows, garbage defers, never str()-ified.
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Dict, Optional, Tuple
 
 from src.common.agent_value import agent_id_or_none, token_count_or_none
 from src.common.goal_value import goal_text_or_none
 from src.common.probation_value import slip_id_or_none
 from src.common.profile_value import judge_single_line
+from src.common.session_value import secret_shaped_text
 
 MAX_REASON_CHARS = 512
 MAX_RESULT_CHARS = 20000
@@ -42,16 +44,46 @@ def _exact_text(value: Any) -> Optional[str]:
     return value if type(value) is str else None
 
 
+def _unsafe(text: str, *, multiline: bool = False) -> bool:
+    """Secret-shaped or format/control text never rides a binding
+    face (b): identity/reason/goal/result text all reached the
+    executor, ledger and approval faces verbatim."""
+    if secret_shaped_text(text):
+        return True
+    for char in text:
+        if multiline and char in "\n\t":
+            continue
+        if unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
 def judged_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line id (agent_value authority), exact str."""
     text = _exact_text(value)
-    return agent_id_or_none(text) if text is not None else None
+    # Raw length first: huge padding was strip-scanned unbounded
+    # before the cap applied (b).
+    if text is None or len(text) > 320 or _unsafe(text):
+        return None
+    return agent_id_or_none(text)
+
+
+def _judged_free_text(value: Any, max_chars: int) -> Optional[str]:
+    text = _exact_text(value)
+    if text is None or len(text) > max_chars + 64:
+        return None
+    judged = goal_text_or_none(text.strip(), max_chars) \
+        if max_chars <= 20000 else None
+    if not judged or _unsafe(judged, multiline=True):
+        return None
+    return judged
 
 
 def reason_or_empty(value: Any) -> str:
     """Judged single-line reason, else empty (never riding)."""
     text = _exact_text(value)
-    if text is None:
+    if text is None or len(text) > MAX_REASON_CHARS + 64 \
+            or _unsafe(text):
         return ""
     return judge_single_line(text, MAX_REASON_CHARS) or ""
 
@@ -59,7 +91,9 @@ def reason_or_empty(value: Any) -> str:
 def slip_or_none(value: Any) -> Optional[str]:
     """Approval slip id (probation_value authority), exact str."""
     text = _exact_text(value)
-    return slip_id_or_none(text) if text is not None else None
+    if text is None or len(text) > 320 or _unsafe(text):
+        return None
+    return slip_id_or_none(text)
 
 
 def _first_present(item: Dict[str, Any], keys: Tuple[str, ...]):
@@ -73,7 +107,8 @@ def _first_present(item: Dict[str, Any], keys: Tuple[str, ...]):
         value = item.get(key)
         if value is None:
             continue
-        if type(value) is str and not value.strip():
+        if type(value) is str and len(value) <= 20064 \
+                and not value.strip():
             continue
         return True, value
     return False, None
@@ -102,6 +137,10 @@ def gate_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if verdict is None:
         return None
     allowed = verdict.get("allowed", verdict.get("allow"))
+    if "allowed" in verdict and "allow" in verdict \
+            and verdict["allowed"] is not verdict["allow"]:
+        # Conflicting verdict faces never read as allow (b).
+        return None
     if allowed is not True and allowed is not False:
         return None
     return {
@@ -145,9 +184,9 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
     if judged is None:
         return None
     present, raw_goal = _first_present(judged, _GOAL_KEYS)
-    if not present or type(raw_goal) is not str:
+    if not present:
         return None
-    goal = goal_text_or_none(raw_goal.strip())
+    goal = _judged_free_text(raw_goal, 20000)
     if not goal:
         return None
     present, raw_bot = _first_present(
@@ -161,12 +200,64 @@ def executor_item_or_none(item: Any) -> Optional[Dict[str, str]]:
         return None
     present, raw_goal_id = _first_present(judged, ("goal_id", "id"))
     goal_id = judged_id_or_none(raw_goal_id) if present else ""
+    if present and not goal_id:
+        # A garbage goal id silently read empty, losing the item
+        # identity the inflight/ledger faces key on (b).
+        return None
     return {"goal_text": goal, "bot_id": bot_id or "",
             "owner_account_id": owner or "", "goal_id": goal_id or ""}
 
 
+def _judged_usage(verdict: Dict[str, Any]) -> Dict[str, int]:
+    """Usage counts reconciled (b): agent_goal emits
+    tokens_used == tokens_in + tokens_out; a fabricated aggregate
+    rode into the monthly cap / budget record verbatim.  Any
+    present-but-garbage count, a total that does not reconcile,
+    or tokens with zero calls reads all-zero, never partial."""
+    zero = {"total_tokens": 0, "tokens_in": 0,
+            "tokens_out": 0, "calls": 0}
+    aggregate = verdict.get("aggregate")
+    if aggregate is not None and type(aggregate) is not dict:
+        return zero
+    usage_total = (aggregate or {}).get("usage_total")
+    if usage_total is not None and type(usage_total) is not dict:
+        return zero
+    usage_total = usage_total or {}
+    counts = {}
+    for key, source in (("total_tokens", verdict.get("tokens_used")),
+                        ("tokens_in", usage_total.get("tokens_in")),
+                        ("tokens_out", usage_total.get("tokens_out")),
+                        ("calls", usage_total.get("calls"))):
+        if source is None:
+            counts[key] = None
+            continue
+        judged = token_count_or_none(source)
+        if judged is None:
+            return zero
+        counts[key] = judged
+    tokens_in = counts["tokens_in"] or 0
+    tokens_out = counts["tokens_out"] or 0
+    calls = counts["calls"] or 0
+    if usage_total:
+        if counts["total_tokens"] is not None and \
+                counts["total_tokens"] != tokens_in + tokens_out:
+            return zero
+        total = tokens_in + tokens_out
+    else:
+        total = counts["total_tokens"] or 0
+    if total > 0 and usage_total and calls == 0:
+        return zero
+    return {"total_tokens": total, "tokens_in": tokens_in,
+            "tokens_out": tokens_out, "calls": calls}
+
+
 def executor_out_or_none(out: Any, route: Any) -> Dict[str, Any]:
-    """Judged executor outcome; garbage reads failed, never crashes."""
+    """Judged executor outcome; garbage reads failed, never crashes.
+
+    A ``completed`` verdict whose result text is garbage, empty,
+    secret-shaped or unsafe is a fake success and reads failed
+    (b); usage counts must reconcile (see ``_judged_usage``).
+    """
     judged_route = reason_or_empty(route)
     verdict = exact_dict_or_none(out)
     if verdict is None:
@@ -177,24 +268,17 @@ def executor_out_or_none(out: Any, route: Any) -> Dict[str, Any]:
                           "tokens_out": 0, "calls": 0}}
     completed = verdict.get("status") == "completed" \
         and type(verdict.get("status")) is str
-    text = _exact_text(verdict.get("result_text"))
-    result_text = goal_text_or_none(text, MAX_RESULT_CHARS) \
-        if text is not None else None
-    aggregate = exact_dict_or_none(verdict.get("aggregate")) or {}
-    usage_total = exact_dict_or_none(aggregate.get("usage_total")) or {}
+    raw_text = verdict.get("result_text")
+    result_text = _judged_free_text(raw_text, MAX_RESULT_CHARS)
+    if completed and not result_text:
+        completed = False
+        result_text = None
     return {
         "status": "completed" if completed else "failed",
         "output": result_text or "",
-        "error": None if completed else (result_text or ""),
+        "error": None if completed else (
+            result_text or "executor outcome invalid"),
         "route": judged_route,
         "goal_id": judged_id_or_none(verdict.get("goal_id")),
-        "usage": {
-            "total_tokens": token_count_or_none(
-                verdict.get("tokens_used")) or 0,
-            "tokens_in": token_count_or_none(
-                usage_total.get("tokens_in")) or 0,
-            "tokens_out": token_count_or_none(
-                usage_total.get("tokens_out")) or 0,
-            "calls": token_count_or_none(usage_total.get("calls")) or 0,
-        },
+        "usage": _judged_usage(verdict),
     }

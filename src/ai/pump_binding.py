@@ -33,6 +33,7 @@ face fails closed: only a true ``True`` allows, garbage defers.
 
 from __future__ import annotations
 
+import itertools
 import logging
 from typing import Any, Callable, Dict, Optional
 
@@ -51,27 +52,41 @@ from src.common.binding_value import (
 logger = logging.getLogger(__name__)
 
 
+def _employee_matches(employee: Any, bot_key: str) -> bool:
+    """Stored-field identity only (b): candidate property hooks
+    never run, and the stable ``employee_id`` matches -- the scan
+    used to check ``name``/``id`` only, so a queue item naming a
+    probation Bot by its stable id resolved to nobody and read
+    as legacy/promoted past the probation gate."""
+    try:
+        fields = vars(employee)
+    except TypeError:
+        return False
+    if type(fields) is not dict:
+        return False
+    return any(type(fields.get(key)) is str
+               and fields[key] == bot_key
+               for key in ("name", "employee_id", "id"))
+
+
 def _resolve_employee(bot_key: str) -> Any:
     """Load an Employee by name/id from the default store, else None."""
     if judged_id_or_none(bot_key) is None:
         return None
-    try:
-        from src.ai.employee_store import EmployeeStore
+    from src.ai.employee_store import EmployeeStore
 
-        store = EmployeeStore()
-        emp = store.load(bot_key)
-        if emp is not None:
+    store = EmployeeStore()
+    emp = store.load(bot_key)
+    if emp is not None:
+        if _employee_matches(emp, bot_key):
             return emp
-        for candidate in list(store.load_many(None))[:10000]:
-            # Exact text identity only: an object whose __str__
-            # returns the bot key is not that Bot.
-            name = getattr(candidate, "name", None)
-            ident = getattr(candidate, "id", None)
-            if (type(name) is str and name == bot_key) or (
-                    type(ident) is str and ident == bot_key):
-                return candidate
-    except Exception:  # noqa: BLE001 - unresolvable Bot = legacy/promoted path
-        logger.debug("pump gate employee lookup failed", exc_info=True)
+        # A record stored under this key naming somebody else is
+        # a tampered row, not absence: raise so the gate defers
+        # instead of reading legacy/promoted (b).
+        raise ValueError("employee record identity mismatch")
+    for candidate in itertools.islice(store.load_many(None), 10000):
+        if _employee_matches(candidate, bot_key):
+            return candidate
     return None
 
 
@@ -84,7 +99,13 @@ def _save_employee(employee: Any) -> None:
 
 
 def _judged_callable(value: Any, name: str) -> Any:
-    if value is not None and not callable(value):
+    if value is None:
+        return value
+    try:
+        ok = callable(value)
+    except Exception:  # noqa: BLE001 - hook text never rides (b)
+        ok = False
+    if not ok:
         raise TypeError(f"{name} must be callable")
     return value
 
@@ -128,8 +149,7 @@ def build_probation_gate(
         try:
             verdict = check(record, bot_key, approval_id=approval_id)
         except Exception:  # noqa: BLE001 - defer, never crash/allow
-            logger.warning("pump gate probation check failed",
-                           exc_info=True)
+            logger.warning("pump gate probation check failed")
             return None
         return gate_verdict_or_none(verdict)
 
@@ -142,8 +162,7 @@ def build_probation_gate(
         try:
             employee = load(bot_key)
         except Exception:  # noqa: BLE001 - loader failure != no record
-            logger.warning("pump gate employee load failed",
-                           exc_info=True)
+            logger.warning("pump gate employee load failed")
             return {"allow": False, "reason": "probation_unavailable"}
         if employee is None:
             # No employee record: probation's legacy rule (no record =
@@ -157,8 +176,7 @@ def build_probation_gate(
         try:
             record = employee.probation
         except Exception:  # noqa: BLE001 - broken record fails closed
-            logger.warning("pump gate probation record unreadable",
-                           exc_info=True)
+            logger.warning("pump gate probation record unreadable")
             return {"allow": False, "reason": "probation_unavailable"}
         judged_item = exact_dict_or_none(item) or {}
         approval_id = slip_or_none(
@@ -179,7 +197,8 @@ def build_probation_gate(
         if verdict is None:
             return {"allow": False, "reason": "probation_unavailable"}
         if verdict["approval_id"]:
-            if len(pending_by_bot) >= MAX_PENDING_BOTS:
+            if bot_key not in pending_by_bot and \
+                    len(pending_by_bot) >= MAX_PENDING_BOTS:
                 pending_by_bot.pop(next(iter(pending_by_bot)), None)
             pending_by_bot[bot_key] = verdict["approval_id"]
         if verdict["mutated"]:
@@ -191,8 +210,7 @@ def build_probation_gate(
                 employee.probation = record
                 save(employee)
             except Exception:  # noqa: BLE001
-                logger.warning(
-                    "pump gate probation persist failed", exc_info=True)
+                logger.warning("pump gate probation persist failed")
                 return {
                     "allow": False,
                     "reason": "probation_persist_failed",
@@ -221,25 +239,39 @@ def build_orchestrator_executor(
         judged = executor_item_or_none(item)
         if judged is None:
             return executor_out_or_none(None, route)
-        from src.tasks.agent_goal import execute_agent_goal
+        try:
+            from src.tasks.agent_goal import execute_agent_goal
 
-        # 在途登记：泵执行段不可取消，急停期间触发时显示
-        # 「停止请求中」直到本段结束（新条目已被 governance gate 延后）。
-        from src.ai.governance_control import track_inflight
+            # 在途登记：泵执行段不可取消，急停期间触发时显示
+            # 「停止请求中」直到本段结束（新条目已被 governance gate 延后）。
+            from src.ai.governance_control import track_inflight
 
-        with track_inflight(
-            "resident_pump",
-            judged["goal_id"],
-            cancellable=False,
-        ):
-            out = execute_agent_goal(
-                judged["goal_text"],
-                bot_id=judged["bot_id"],
-                owner_account_id=judged["owner_account_id"],
-                runner=judged_runner,
-                submit_to_queue=False,
-            )
-        return executor_out_or_none(out, route)
+            with track_inflight(
+                "resident_pump",
+                judged["goal_id"],
+                cancellable=False,
+            ):
+                out = execute_agent_goal(
+                    judged["goal_text"],
+                    bot_id=judged["bot_id"],
+                    owner_account_id=judged["owner_account_id"],
+                    runner=judged_runner,
+                    submit_to_queue=False,
+                )
+        except Exception as exc:  # noqa: BLE001
+            # Exception text (secret included) never rides the
+            # outcome/ledger; a judged failed outcome reroutes
+            # exactly as a raised failure did (b).
+            logger.warning("pump executor failed: %s",
+                           type(exc).__name__)
+            return executor_out_or_none(
+                {"status": "failed",
+                 "result_text": "executor failed",
+                 "goal_id": judged["goal_id"]}, route)
+        judged_out = executor_out_or_none(out, route)
+        if judged_out["goal_id"] is None and judged["goal_id"]:
+            judged_out["goal_id"] = judged["goal_id"]
+        return judged_out
 
     return executor
 
@@ -257,9 +289,14 @@ def build_governance_gate(
     inner = _judged_callable(inner_gate, "inner_gate")
     if inner is None:
         raise TypeError("inner_gate must be callable")
-    if control is not None and not callable(
-            getattr(control, "check_execution", None)):
-        raise TypeError("control must provide check_execution")
+    if control is not None:
+        try:
+            check_execution = getattr(control, "check_execution", None)
+            ok = callable(check_execution)
+        except Exception:  # noqa: BLE001 - descriptor hook (b)
+            ok = False
+        if not ok:
+            raise TypeError("control must provide check_execution")
 
     def gate(item: Dict[str, Any]) -> Dict[str, Any]:
         judged_item = exact_dict_or_none(item)
@@ -274,8 +311,7 @@ def build_governance_gate(
                 verdict = control.check_execution(
                     bot_key=bot_key or "", task_id=task_id)
             except Exception:  # noqa: BLE001 - estop gate fails closed
-                logger.warning("pump governance check failed",
-                               exc_info=True)
+                logger.warning("pump governance check failed")
                 verdict = None
             blocked = governance_block_or_none(verdict)
         else:
@@ -284,8 +320,14 @@ def build_governance_gate(
             # execution_blocked is the documented fail-soft hot-path
             # face (None = allowed/unreadable); a returned verdict is
             # still judged -- garbage never reads as allowed.
-            raw = execution_blocked(bot_key=bot_key or "",
-                                    task_id=task_id)
+            try:
+                raw = execution_blocked(bot_key=bot_key or "",
+                                        task_id=task_id)
+            except Exception:  # noqa: BLE001
+                # The estop face raising must defer, never crash
+                # the pump loop or read as allowed (b).
+                logger.warning("pump governance check failed")
+                raw = {"allowed": False, "blocked_by": "unavailable"}
             blocked = None if raw is None \
                 else governance_block_or_none(raw)
         if blocked is not None:
@@ -295,9 +337,10 @@ def build_governance_gate(
                 "governance": blocked,
             }
         try:
-            inner_verdict = gate_verdict_or_none(inner(item))
+            inner_verdict = gate_verdict_or_none(
+                inner(dict(judged_item)))
         except Exception:  # noqa: BLE001 - inner failure defers
-            logger.warning("pump inner gate failed", exc_info=True)
+            logger.warning("pump inner gate failed")
             inner_verdict = None
         if inner_verdict is None:
             return {"allow": False, "reason": "gate_unavailable"}
@@ -310,11 +353,37 @@ def build_governance_gate(
 
 def bind_gateway_pump(pump: Any, *, runner: Optional[Callable[..., str]] = None) -> Any:
     """Bind executor + probation gate onto a ResidentPump in place."""
-    if pump is None or type(pump) is dict or not hasattr(pump, "executor") \
-            or not hasattr(pump, "gate"):
+    if pump is None or isinstance(pump, dict):
         raise TypeError("pump must be a ResidentPump-like object")
-    pump.executor = build_orchestrator_executor(runner=runner)
-    pump.gate = build_governance_gate(build_probation_gate())
+    try:
+        fields = vars(pump)
+    except TypeError:
+        fields = None
+    if type(fields) is not dict or "executor" not in fields \
+            or "gate" not in fields:
+        # Stored fields only: a property hook naming executor/gate
+        # exploded with its own text at bind time (b).
+        raise TypeError("pump must be a ResidentPump-like object")
+    for klass in type(pump).__mro__:
+        for name in ("executor", "gate"):
+            if name in vars(klass) and isinstance(
+                    vars(klass)[name], property):
+                raise TypeError(
+                    "pump must be a ResidentPump-like object")
+    executor = build_orchestrator_executor(runner=runner)
+    gate = build_governance_gate(build_probation_gate())
+    old_executor, old_gate = fields["executor"], fields["gate"]
+    try:
+        pump.executor = executor
+        pump.gate = gate
+    except Exception:  # noqa: BLE001 - never half-bound (b)
+        try:
+            fields["executor"] = old_executor
+            fields["gate"] = old_gate
+        except Exception:  # noqa: BLE001
+            pass
+        raise TypeError(
+            "pump must be a ResidentPump-like object") from None
     return pump
 
 
