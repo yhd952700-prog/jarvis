@@ -1339,11 +1339,20 @@ class HostGuardMiddleware:
         self.lan_bind = lan_bind is True
         self.lan_port = _listen_port_or_none(lan_port) if self.lan_bind else None
         self.lan_origins = lan_write_origins(self.lan_port)
+        # 判定快照（host-check-e）：构造后篡改公开属性/evil set
+        # __contains__ 恒真不得扩宽放行，读面只认快照。
+        self._judged_hosts = frozenset(self.allowed_hosts)
+        self._judged_origins = frozenset(self.allowed_origins)
+        self._judged_ip_literals = self.allow_ip_literals
+        self._judged_loopback_port = self.loopback_port
+        self._judged_lan_bind = self.lan_bind
+        self._judged_lan_port = self.lan_port
+        self._judged_lan_origins = frozenset(self.lan_origins)
 
     def _host_allowed(self, host: str) -> bool:
-        if host in self.allowed_hosts:
+        if host in self._judged_hosts:
             return True
-        if not self.allow_ip_literals:
+        if not self._judged_ip_literals:
             return False
         # 未指定/组播 IP 不是真实访问目标，不因通配绑定放行。
         return _is_ip_literal_host(host)
@@ -1351,9 +1360,9 @@ class HostGuardMiddleware:
     def _origin_allowed(self, origin: str, client_host: str = "") -> bool:
         """完整来源精确匹配；本机回环同端口来源额外放行。"""
         value = canonical_origin(origin)
-        if value and value in self.allowed_origins:
+        if value and value in self._judged_origins:
             return True
-        return loopback_origin_allowed(origin, self.loopback_port, client_host)
+        return loopback_origin_allowed(origin, self._judged_loopback_port, client_host)
 
     def _same_origin_loopback_allowed(
         self, origin: str, raw_host: str, client_host: str,
@@ -1398,12 +1407,12 @@ class HostGuardMiddleware:
         浏览器无法凭空伪造 ``Origin``（它就等于页面来源）；跨站页面带来的
         ``Origin`` 与 ``Host`` 必然不同，所以第 2 条不会把 ``*`` 放开。
         """
-        if not self.lan_bind or not self.lan_port:
+        if not self._judged_lan_bind or not self._judged_lan_port:
             return False
         value = canonical_origin(origin)
         if not value:
             return False
-        if value in self.lan_origins:
+        if value in self._judged_lan_origins:
             return True
         host = hostname_of(raw_host)
         if not host or not _is_ip_literal(host):
@@ -1414,7 +1423,7 @@ class HostGuardMiddleware:
         # LAN IPv6 同源写请求被误杀。
         authority = f"[{host}]" if ":" in host else host
         return value == canonical_origin(
-            f"http://{authority}:{self.lan_port}")
+            f"http://{authority}:{self._judged_lan_port}")
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") not in ("http", "websocket"):

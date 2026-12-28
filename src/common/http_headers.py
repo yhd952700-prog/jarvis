@@ -227,7 +227,9 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
     垃圾/空标签/首尾连字符标签一律拒绝（fail-closed，不切分
     猜测）。尾点 FQDN 归一去掉（``localhost.`` 即 localhost）。
     """
-    if not isinstance(raw, str):
+    # exact 类型：evil str 子类 strip/lower 钩子不得造主机
+    # （host-check-e）；长度先判，巨头不整段拷贝。
+    if type(raw) is not str or len(raw) > 512:
         return None
     text = raw.strip().lower()
     if not text or any(c in text for c in " \t\r\n/@#?\\"):
@@ -249,13 +251,15 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
             return None
         import ipaddress
 
-        address, _, zone = host.partition("%")
+        address, zone_sep, zone = host.partition("%")
         try:
             from .idna_host import canonical_ip_text
 
             host = canonical_ip_text(ipaddress.IPv6Address(address))
         except ValueError:
             return None
+        if zone_sep and not zone:
+            return None  # 空 zone 不静默丢弃改身份
         if zone:
             if not re.match(r"^[a-z0-9_.\-]{1,64}$", zone):
                 return None
@@ -280,6 +284,12 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
     elif ":" in text and not text.startswith("["):
         return None  # "localhost:" 空端口畸形
     elif text.startswith("[") and text.endswith(":"):
+        return None
+    # secret 形主机不入任何白名单/日志面（origin/cors 同口径，
+    # host-check-e）：判定委托 redaction 唯一权威。
+    from .redaction import contains_secret
+
+    if contains_secret(host):
         return None
     return host, port
 

@@ -42,3 +42,12 @@
 5. **诱导来源冒充**：str 子类 `__eq__` 恒真冒充 `owner_direct` 跳过诱导判定。现来源 exact 类型、文本 exact 拷贝，垃圾读 other。
 6. **enablement 形状**：evil str 子类 strip/lower 钩子崩且 secret 外抛，describe 原样回吐十万字 env。现 exact 有界判定、只回吐已知开关拼写。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；符号链接/8.3 短名 cwd 词法判定不解析（执行器 is_dir 跟随，登记待真机面）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 e（host-check-e，2026-12-27）
+范围：主机残留 exact/secret/zone 形状 + HostGuard 篡改面。前批 HostGuard、命令模型、danger+allowlist、capability/validate/local_executor/induction/enablement 未重做，探针只临时目录先实证。判定仍归 `src/common/host_value.py` + `http_headers.parse_host_header`（secret 形委托 redaction），不新建第二权威。
+1. **evil 子类钩子造主机**：str 子类 strip/lower/split 钩子把 evil.example 读成 localhost/127.0.0.1，三判定全 isinstance 放行。现全 exact 类型、长度先判。
+2. **% 切分放行 IPv4**：`127.0.0.1%evil`、`8.8.8.8%25x` 切分后读 IP 字面量放行，与 Host 解析面分裂。现 % 只认 IPv6 zone 形（zone 形状判定，空 zone 拒绝不静默丢弃）。
+3. **secret 形主机入白名单**：origin/cors 已拒、host 未拒，照入 trusted hosts/日志。现 parse_host_header 委托 redaction 拒绝。
+4. **裸 IPv6 zone 身份分裂**：配置 `fe80::1%eth0` 归一丢 zone 变 `fe80::1` 扩宽到无 zone 请求，方括号形保留。现两形同身份。
+5. **HostGuard 构造后篡改**：改 allowed_hosts/allow_ip_literals="false"/evil set __contains__ 恒真，evil Host 放行。现判定快照读面，公开属性篡改无效。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
