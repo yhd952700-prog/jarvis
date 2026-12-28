@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from src.ai import ops_console as ops
 from src.common.filter_value import enum_filter
@@ -23,13 +23,16 @@ from src.common.filter_value import enum_filter
 
 class ControlIn(BaseModel):
     action: str = Field(..., max_length=40)
-    amount: Optional[float] = Field(default=None, gt=0)
+    amount: Optional[float] = Field(
+        default=None, gt=0, allow_inf_nan=False)
 
 
 class BalanceIn(BaseModel):
-    alert_ratio: Optional[float] = Field(default=None, ge=0, le=1)
-    spend_cap: Optional[float] = Field(default=None, ge=0)
-    auto_recharge: Optional[bool] = None
+    alert_ratio: Optional[float] = Field(
+        default=None, ge=0, le=1, allow_inf_nan=False)
+    spend_cap: Optional[float] = Field(
+        default=None, ge=0, allow_inf_nan=False)
+    auto_recharge: Optional[StrictBool] = None
 
 
 class PasswordIn(BaseModel):
@@ -121,7 +124,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             return ops.control_bot(bot_id, body.action, actor=_actor(viewer),
                                    amount=body.amount, store=_get_store())
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_control",
+                "message": "控制请求不合法"}) from exc
 
     @router.get("/balance-alerts")
     def get_balance(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -131,10 +136,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     @router.put("/balance-alerts/{provider}")
     def put_balance(provider: str, body: BalanceIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
-        result = _get_store().set_balance_config(
-            provider, alert_ratio=body.alert_ratio, spend_cap=body.spend_cap,
-            auto_recharge=body.auto_recharge)
-        ops._audit("ops.balance.set_flag", _actor(viewer), provider=provider)
+        try:
+            result = _get_store().set_balance_config(
+                provider, alert_ratio=body.alert_ratio,
+                spend_cap=body.spend_cap,
+                auto_recharge=body.auto_recharge)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_balance_config",
+                "message": "余额提醒配置不合法"}) from exc
+        ops._audit("ops.balance.set_flag", _actor(viewer),
+                   provider=result["provider"])
         return result
 
     @router.get("/ledger/drilldown")

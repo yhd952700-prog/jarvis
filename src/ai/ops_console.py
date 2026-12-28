@@ -43,6 +43,13 @@ from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
 from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
 from src.common.retry_value import retry_after_seconds_or_default
+from src.common.console_value import (
+    STATE_MAX_BYTES, balance_cfg_or_empty, bot_key_or_none,
+    control_action_or_none, judged_name_list,
+    judged_self_heal_history, provider_or_none,
+    self_heal_report_or_none, state_data_or_none,
+    state_path_or_none, takeover_at_or_none,
+)
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -98,15 +105,35 @@ class OpsStateStore:
     """
 
     def __init__(self, path: Optional[Path] = None) -> None:
-        self.path = Path(path) if path is not None else default_state_path()
+        if path is None:
+            self.path = default_state_path()
+        else:
+            judged = state_path_or_none(path)
+            if judged is None:
+                raise ValueError("ops state path is invalid")
+            self.path = judged
         self._lock = threading.RLock()
 
-    def _load(self) -> Dict[str, Any]:
+    def _load_state(self) -> Optional[Dict[str, Any]]:
+        """Strict state object; None = present but unreadable.
+
+        Missing file reads empty; a present-but-corrupt file
+        (duplicate keys flipping the lock, NaN, oversize) never
+        reads as empty state -- callers fail closed.
+        """
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except Exception:  # noqa: BLE001 - missing/corrupt -> empty state
-            return {}
+            if not self.path.exists():
+                return {}
+            if self.path.is_dir() or self.path.stat().st_size > STATE_MAX_BYTES:
+                return None
+            return state_data_or_none(
+                self.path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - unreadable = fail closed
+            return None
+
+    def _load(self) -> Dict[str, Any]:
+        data = self._load_state()
+        return data if data is not None else {}
 
     def _save(self, data: Dict[str, Any]) -> None:
         from src.common.atomic_write import atomic_write_text
@@ -121,7 +148,9 @@ class OpsStateStore:
 
         with json_ledger_write_txn(
                 self.path, lock=self._lock, description="运营台状态"):
-            data = self._load()
+            data = self._load_state()
+            if data is None:
+                raise ValueError("ops state file is unreadable")
             result = fn(data)
             self._save(data)
             return result
@@ -136,9 +165,10 @@ class OpsStateStore:
 
     @staticmethod
     def _bot_id(bot_id: Any) -> str:
-        if not isinstance(bot_id, str) or not bot_id.strip() or len(bot_id) > 256:
+        judged = bot_key_or_none(bot_id)
+        if judged is None:
             raise ValueError("bot_id is required")
-        return bot_id.strip()
+        return judged
 
     # paused bots ------------------------------------------------------
     def set_paused(self, bot_id: str, paused: bool, actor: str) -> Dict[str, Any]:
@@ -157,14 +187,13 @@ class OpsStateStore:
         return self._mutate(fn)
 
     def is_paused(self, bot_id: str) -> bool:
+        judged = bot_key_or_none(bot_id)
         paused = self._load().get("paused")
-        return isinstance(bot_id, str) and isinstance(paused, dict) and bot_id in paused
+        return judged is not None and isinstance(paused, dict) \
+            and judged in paused
 
     def paused_bots(self) -> List[str]:
-        paused = self._load().get("paused")
-        if not isinstance(paused, dict):
-            return []
-        return sorted(k for k in paused if isinstance(k, str))
+        return judged_name_list(self._load().get("paused"), "bot")
 
     # takeovers (A4) ---------------------------------------------------
     def takeover(self, bot_id: str, actor: str) -> Dict[str, Any]:
@@ -178,25 +207,26 @@ class OpsStateStore:
         return self._mutate(fn)
 
     def release(self, bot_id: str) -> bool:
-        if not isinstance(bot_id, str):
+        judged = bot_key_or_none(bot_id)
+        if judged is None:
             return False
 
         def fn(data: Dict[str, Any]) -> bool:
-            return self._map(data, "takeovers").pop(bot_id, None) is not None
+            return self._map(data, "takeovers").pop(judged, None) is not None
 
         return bool(self._mutate(fn))
 
     def takeover_of(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        judged = bot_key_or_none(bot_id)
         takeovers = self._load().get("takeovers")
-        if not isinstance(bot_id, str) or not isinstance(takeovers, dict):
+        if judged is None or not isinstance(takeovers, dict):
             return None
-        entry = takeovers.get(bot_id)
+        entry = takeovers.get(judged)
         if not isinstance(entry, dict):
             return None
-        return {"bot_id": bot_id,
+        return {"bot_id": judged,
                 "by": owner_actor_or_empty(entry.get("by")),
-                "at": entry.get("at") if isinstance(entry.get("at"), (int, float))
-                and not isinstance(entry.get("at"), bool) else None}
+                "at": takeover_at_or_none(entry.get("at"))}
 
     def is_dispatch_blocked(self, bot_id: str) -> bool:
         """Dispatch is blocked while paused or taken over by the owner."""
@@ -227,13 +257,14 @@ class OpsStateStore:
         return cap, False
 
     def balance_config(self, provider: str) -> Dict[str, Any]:
+        judged = provider_or_none(provider)
         balance = self._load().get("balance")
-        cfg = balance.get(str(provider)) if isinstance(balance, dict) else None
-        if not isinstance(cfg, dict):
-            cfg = {}
+        cfg = balance.get(judged) if judged is not None \
+            and isinstance(balance, dict) else None
+        cfg = balance_cfg_or_empty(cfg)
         cap, cap_invalid = self._stored_cap(cfg)
         return {
-            "provider": str(provider),
+            "provider": judged or "",
             # Stored/legacy bad ratios fall back to the default alert
             # point instead of crashing or never alerting.
             "alert_ratio": ratio_or_default(
@@ -246,10 +277,15 @@ class OpsStateStore:
     def set_balance_config(self, provider: str, *, alert_ratio: Optional[float] = None,
                            spend_cap: Optional[float] = None,
                            auto_recharge: Optional[bool] = None) -> Dict[str, Any]:
+        judged = provider_or_none(provider)
+        if judged is None:
+            raise ValueError("provider is invalid")
+
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             balance = self._map(data, "balance")
-            existing = balance.get(str(provider))
-            cfg = dict(existing) if isinstance(existing, dict) else {}
+            # Stored extras (secret keys, garbage-typed values)
+            # never survive an update.
+            cfg = balance_cfg_or_empty(balance.get(judged))
             if alert_ratio is not None:
                 ratio = unit_ratio(alert_ratio)
                 if ratio is None:
@@ -275,12 +311,12 @@ class OpsStateStore:
                     cfg.pop("spend_cap", None)
                 elif stored_cap is not None:
                     cfg["spend_cap"] = stored_cap
-            balance[str(provider)] = cfg
+            balance[judged] = cfg
             # _mutate saves after fn returns; reading balance_config
             # here would return the pre-write file (stale defaults).
             cap, cap_invalid = self._stored_cap(cfg)
             return {
-                "provider": str(provider),
+                "provider": judged,
                 "alert_ratio": ratio_or_default(
                     cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
                 "spend_cap": cap,
@@ -290,10 +326,7 @@ class OpsStateStore:
         return self._mutate(fn)
 
     def balance_providers(self) -> List[str]:
-        balance = self._load().get("balance")
-        if not isinstance(balance, dict):
-            return []
-        return sorted(k for k in balance if isinstance(k, str))
+        return judged_name_list(self._load().get("balance"), "provider")
 
     # chaos drill reports (backend-D) -----------------------------------
     # 演练报告只进本单账本（同一 JSON 状态文件），不另建第二账本。
@@ -328,28 +361,40 @@ class OpsStateStore:
     # self-heal incidents (fault-selfheal) ------------------------------
     # 自愈事故只进本单账本，不另建第二账本。
     def record_self_heal(self, incident: Dict[str, Any]) -> Dict[str, Any]:
+        judged = self_heal_report_or_none(incident)
+        if judged is None:
+            raise ValueError("self-heal report shape is invalid")
+
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
-            history = data.setdefault("self_heal_incidents", [])
-            if not isinstance(history, list):
-                history = data["self_heal_incidents"] = []
-            history.append(dict(incident))
-            del history[:-50]
-            return dict(incident)
+            history = judged_self_heal_history(
+                data.get("self_heal_incidents"))
+            history.append(judged)
+            data["self_heal_incidents"] = history[-50:]
+            return self_heal_report_or_none(judged)
         return self._mutate(fn)
 
     def last_self_heal(self) -> Optional[Dict[str, Any]]:
-        history = self._load().get("self_heal_incidents") or []
-        if isinstance(history, list) and history and isinstance(history[-1], dict):
-            return dict(history[-1])
-        return None
+        history = judged_self_heal_history(
+            self._load().get("self_heal_incidents"))
+        return history[-1] if history else None
 
     def self_heal_count(self) -> int:
-        history = self._load().get("self_heal_incidents") or []
-        return len(history) if isinstance(history, list) else 0
+        return len(judged_self_heal_history(
+            self._load().get("self_heal_incidents")))
 
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
-        rec = self._load().get("lock")
+        state = self._load_state()
+        if state is None:
+            # Present-but-corrupt state fails closed: locked.
+            return {
+                "locked": True,
+                "password_set": False,
+                "unlock_cooldown_seconds": 0,
+                "fingerprint_hook": "platform_hook_only_not_connected",
+                "fingerprint_enrolled": False,
+            }
+        rec = state.get("lock")
         if not isinstance(rec, dict):
             rec = {}
         raw_until = rec.get("cooldown_until")
@@ -953,6 +998,14 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
     """
     store = store or get_ops_store()
     bot_id = OpsStateStore._bot_id(bot_id)
+    judged_action = control_action_or_none(action)
+    if judged_action is None:
+        raise ValueError("unknown control action")
+    action = judged_action
+    if amount is not None:
+        from src.common.money_amount import finite_positive
+        if finite_positive(amount) is None:
+            raise ValueError("amount must be a positive finite number")
     actor = owner_actor_or_empty(actor)
     result: Dict[str, Any] = {"bot_id": bot_id, "action": action}
     if action == "pause":
@@ -993,7 +1046,7 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
         result["delegated_to"] = "employee_budget.set_employee_budget"
         result["budget"] = view
     else:
-        raise ValueError(f"unknown control action: {action}")
+        raise ValueError("unknown control action")
     _audit(f"ops.control.{action}", actor, bot_id=bot_id, amount=amount)
     if action in ("pause", "resume"):
         from ..avatar_state_adapters import (
