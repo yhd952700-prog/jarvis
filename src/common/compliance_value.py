@@ -61,6 +61,7 @@ __all__ = [
     "compliance_exact_text_dict",
     "compliance_exact_text_or_none",
     "compliance_exact_rows",
+    "compliance_exact_store_rows",
     "compliance_metadata_or_empty",
 ]
 
@@ -228,11 +229,33 @@ def exact_store_get(store: Any, key: Any, row_cls: Any,
 
 def exact_store_values(store: Any, row_cls: Any,
                        cap: int = 10000) -> list:
-    """Exact rows from an exact store, bounded; garbage rows skipped."""
+    """Exact rows from an exact store, bounded; garbage rows skipped.
+    Bounded scan: a tampered huge store is never fully materialized."""
     if type(store) is not dict:
         return []
-    return [row for row in list(dict.values(store))[:cap]
+    from itertools import islice
+
+    return [row for row in islice(dict.values(store), cap)
             if type(row) is row_cls]
+
+
+def compliance_exact_store_rows(store: Any, row_cls: Any,
+                                id_attr: str,
+                                cap: int = 10000) -> list:
+    """Exact rows whose store key matches their identity, bounded;
+    key/identity-mismatch rows fabricate nothing (pci-check)."""
+    if type(store) is not dict:
+        return []
+    from itertools import islice
+
+    out = []
+    for key, row in islice(dict.items(store), cap):
+        if type(key) is not str or type(row) is not row_cls:
+            continue
+        row_id = getattr(row, id_attr, None)
+        if type(row_id) is str and row_id == key:
+            out.append(row)
+    return out
 
 
 # --- compliance-check-b: exact shapes for HIPAA/PCI residual surfaces ---
@@ -286,8 +309,11 @@ def compliance_exact_count(value: Any) -> int:
 
 
 def compliance_exact_epoch(value: Any) -> Optional[float]:
-    """Exact finite non-negative epoch, else None."""
+    """Exact finite non-negative epoch, else None. Huge ints read
+    None, never OverflowError (pci-check)."""
     if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 0 <= value <= 253402300799:
         return None
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else None

@@ -20,8 +20,9 @@ from src.common.compliance_value import (
     compliance_answer, compliance_exact_count, compliance_exact_enum,
     compliance_exact_enum_list, compliance_exact_epoch,
     compliance_exact_id, compliance_exact_optional,
-    compliance_exact_str_list, compliance_exact_text,
-    compliance_exact_text_or_none, exact_store_get, exact_store_values,
+    compliance_exact_store_rows, compliance_exact_str_list,
+    compliance_exact_text, compliance_exact_text_or_none,
+    compliance_metadata_or_empty, exact_store_get,
 )
 from src.common.inventory_value import (
     inventory_filter_flag, inventory_flag, inventory_id, inventory_ip,
@@ -230,6 +231,127 @@ class PciDssComplianceReport:
 
 
 # ---------------------------------------------------------------------------
+# Tampered-row sanitizers (pci-check): identity fields decide whether
+# a stored row counts at all; state fields are cleaned in place so
+# containers/secrets never ride back to callers or inflate reports.
+# ---------------------------------------------------------------------------
+
+_KNOWN_REQUIREMENTS = {r.value for r in PciDssRequirement}
+_SCAN_STATUSES = ("scheduled", "running", "completed", "failed")
+_PRIORITIES = ("critical", "high", "medium", "low")
+_MAX_ROWS = 10000
+
+
+def _clean_optional(value: Any) -> str:
+    return compliance_exact_text_or_none(value) or ""
+
+
+def _clean_control(row: PciDssControl) -> bool:
+    expected_goal = None
+    for goal, reqs in PciDssControls.GOAL_REQUIREMENTS.items():
+        if any(r.value == row.requirement_id for r in reqs):
+            expected_goal = goal
+    if expected_goal is None or row.goal is not expected_goal:
+        return False
+    if compliance_exact_text_or_none(row.title) is None:
+        return False
+    row.description = _clean_optional(row.description)
+    row.sub_requirements = (compliance_exact_str_list(
+        row.sub_requirements) or []) if type(
+            row.sub_requirements) in (list, tuple) else []
+    row.implemented = row.implemented is True
+    row.implementation_details = _clean_optional(
+        row.implementation_details)
+    row.evidence = (compliance_exact_str_list(row.evidence) or []) \
+        if type(row.evidence) in (list, tuple) else []
+    row.last_assessed_at = compliance_exact_epoch(row.last_assessed_at)
+    row.assessor = compliance_exact_text_or_none(row.assessor)
+    if compliance_exact_text_or_none(row.priority) not in _PRIORITIES:
+        row.priority = "medium"
+    return True
+
+
+def _clean_component(row: CdeComponent) -> bool:
+    if not valid_inventory_row(row, CdeComponentType):
+        return False
+    row.description = _clean_optional(row.description)
+    reqs = compliance_exact_str_list(row.pci_dss_requirements) or []
+    row.pci_dss_requirements = [r for r in reqs
+                                if r in _KNOWN_REQUIREMENTS]
+    row.owner = _clean_optional(row.owner)
+    row.last_scanned_at = compliance_exact_epoch(row.last_scanned_at)
+    row.last_patched_at = compliance_exact_epoch(row.last_patched_at)
+    row.encryption_enabled = row.encryption_enabled is True
+    row.metadata = compliance_metadata_or_empty(row.metadata)
+    return True
+
+
+def _clean_scan(row: VulnerabilityScan) -> bool:
+    if compliance_exact_id(row.component_id) is None:
+        return False
+    row.scanner = _clean_optional(row.scanner)
+    for attr in ("critical_count", "high_count", "medium_count",
+                 "low_count", "informational_count"):
+        setattr(row, attr, compliance_exact_count(getattr(row, attr)))
+    row.scan_report_location = _clean_optional(row.scan_report_location)
+    if compliance_exact_text_or_none(row.status) not in _SCAN_STATUSES:
+        row.status = "failed"
+    row.remediated = row.remediated is True
+    return True
+
+
+def _clean_pen_test(row: PenetrationTest) -> bool:
+    if compliance_exact_text_or_none(row.test_type) is None:
+        row.test_type = "unknown"
+    row.conducted_by = _clean_optional(row.conducted_by)
+    row.scope = _clean_optional(row.scope)
+    for attr in ("critical_findings", "high_findings",
+                 "medium_findings", "low_findings"):
+        setattr(row, attr, compliance_exact_count(getattr(row, attr)))
+    row.findings_count = min(10_000_000, row.critical_findings
+                             + row.high_findings + row.medium_findings
+                             + row.low_findings)
+    row.report_location = _clean_optional(row.report_location)
+    row.retest_complete = row.retest_complete is True
+    row.retest_date = compliance_exact_epoch(row.retest_date)
+    return True
+
+
+def _clean_review(row: AccessReviewRecord) -> bool:
+    if compliance_exact_text_or_none(row.review_type) is None:
+        row.review_type = "unknown"
+    row.conducted_by = _clean_optional(row.conducted_by)
+    row.total_users_reviewed = compliance_exact_count(
+        row.total_users_reviewed)
+    row.access_revoked = min(compliance_exact_count(row.access_revoked),
+                             row.total_users_reviewed)
+    row.exceptions_found = min(
+        compliance_exact_count(row.exceptions_found),
+        row.total_users_reviewed)
+    row.scope = _clean_optional(row.scope)
+    row.report_location = _clean_optional(row.report_location)
+    return True
+
+
+def _clean_question(row: SaqQuestion) -> bool:
+    if compliance_exact_text_or_none(row.question_text) is None:
+        return False
+    if compliance_exact_text_or_none(
+            row.requirement, cap=256) not in _KNOWN_REQUIREMENTS:
+        return False
+    types = compliance_exact_enum_list(row.saq_types, SaqType)
+    if not types:
+        return False
+    row.saq_types = types
+    if type(row.answer) is not bool:
+        row.answer = None
+    row.compensation_control = row.compensation_control is True
+    row.notes = _clean_optional(row.notes)
+    row.evidence_reference = _clean_optional(row.evidence_reference)
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Cardholder Data Environment (CDE) Manager
 # ---------------------------------------------------------------------------
 
@@ -267,15 +389,24 @@ class CdeManager:
         )
         if type(self._components) is not dict:
             self._components = {}
+        if len(self._components) >= _MAX_ROWS:
+            raise ValueError("invalid compliance cde inventory full")
         self._components[component.component_id] = component
         return component
+
+    def _rows(self) -> list:
+        return [c for c in compliance_exact_store_rows(
+            self._components, CdeComponent, "component_id")
+            if _clean_component(c)]
 
     def get_component(self, component_id: str) -> Optional[CdeComponent]:
         """Get a component by ID; garbage id reads None, never crashes."""
         cid = inventory_id(component_id)
         row = dict.get(self._components, cid) if cid and type(
             self._components) is dict else None
-        return row if valid_inventory_row(row, CdeComponentType) else None
+        if type(row) is not CdeComponent or row.component_id != cid:
+            return None
+        return row if _clean_component(row) else None
 
     def list_components(
         self,
@@ -285,9 +416,7 @@ class CdeManager:
         network_zone: Optional[str] = None,
     ) -> list[CdeComponent]:
         """List CDE components with optional filters."""
-        components = [c for c in exact_store_values(
-            self._components, CdeComponent)
-            if valid_inventory_row(c, CdeComponentType)]
+        components = self._rows()
         if inventory_filter_flag(in_cde_only):
             components = [c for c in components if c.in_cde is True]
         if inventory_filter_flag(in_scope_only):
@@ -300,7 +429,7 @@ class CdeManager:
             components = [c for c in components if c.component_type == wanted]
         if network_zone is not None:
             zone = inventory_optional_text(network_zone, "network_zone") \
-                if isinstance(network_zone, str) else ""
+                if type(network_zone) is str else ""
             if not zone:
                 return []
             components = [c for c in components if c.network_zone == zone]
@@ -314,18 +443,16 @@ class CdeManager:
         component.in_cde = False
         component.in_scope = False
         text = inventory_optional_text(reason, "reason") \
-            if isinstance(reason, str) else ""
+            if type(reason) is str else ""
         if text:
-            if not isinstance(component.metadata, dict):
+            if type(component.metadata) is not dict:
                 component.metadata = {}
             component.metadata["removal_reason"] = text
         return True
 
     def get_cde_summary(self) -> dict[str, Any]:
         """Get a summary of the CDE."""
-        rows = [c for c in exact_store_values(
-            self._components, CdeComponent)
-            if valid_inventory_row(c, CdeComponentType)]
+        rows = self._rows()
         cde_components = [c for c in rows if c.in_cde is True]
         in_scope = [c for c in rows if c.in_scope is True]
         by_type: dict[str, int] = {}
@@ -467,13 +594,16 @@ class PciDssControls:
             )
 
     def get_control(self, requirement_id: str) -> Optional[PciDssControl]:
-        """Get a control by requirement ID; garbage id reads None."""
-        return exact_store_get(
+        """Get a known control; fake/tampered-identity rows read None."""
+        row = exact_store_get(
             self._controls, compliance_exact_id(requirement_id) or "",
             PciDssControl, "requirement_id")
+        return row if row is not None and _clean_control(row) else None
 
     def _rows(self) -> list:
-        return exact_store_values(self._controls, PciDssControl)
+        return [c for c in compliance_exact_store_rows(
+            self._controls, PciDssControl, "requirement_id")
+            if _clean_control(c)]
 
     def list_controls(
         self,
@@ -570,6 +700,8 @@ class PciVulnerabilityManager:
         )
         if type(self._scans) is not dict:
             self._scans = {}
+        if len(self._scans) >= _MAX_ROWS:
+            raise ValueError("invalid compliance scan store full")
         self._scans[scan.scan_id] = scan
         return scan
 
@@ -603,11 +735,20 @@ class PciVulnerabilityManager:
         )
         if type(self._pen_tests) is not dict:
             self._pen_tests = {}
+        if len(self._pen_tests) >= _MAX_ROWS:
+            raise ValueError("invalid compliance pen test store full")
         self._pen_tests[test.test_id] = test
         return test
 
     def _scan_rows(self) -> list:
-        return exact_store_values(self._scans, VulnerabilityScan)
+        return [s for s in compliance_exact_store_rows(
+            self._scans, VulnerabilityScan, "scan_id")
+            if _clean_scan(s)]
+
+    def _pen_rows(self) -> list:
+        return [t for t in compliance_exact_store_rows(
+            self._pen_tests, PenetrationTest, "test_id")
+            if _clean_pen_test(t)]
 
     def get_open_high_critical(self) -> int:
         """Open high/critical count; only exact True remediated
@@ -624,7 +765,8 @@ class PciVulnerabilityManager:
         out = []
         for s in self._scan_rows():
             scanned = compliance_exact_epoch(s.scanned_at)
-            if scanned is not None and floor <= scanned <= now + 86400:
+            if s.status == "completed" and scanned is not None \
+                    and floor <= scanned <= now + 86400:
                 out.append(s)
         return out
 
@@ -633,7 +775,7 @@ class PciVulnerabilityManager:
         now = time.time()
         best = None
         best_at = -1.0
-        for test in exact_store_values(self._pen_tests, PenetrationTest):
+        for test in self._pen_rows():
             conducted = compliance_exact_epoch(test.conducted_at)
             if conducted is not None and conducted <= now + 86400 \
                     and conducted > best_at:
@@ -645,7 +787,8 @@ class PciVulnerabilityManager:
         scan = exact_store_get(
             self._scans, compliance_exact_id(scan_id) or "",
             VulnerabilityScan, "scan_id")
-        if scan is None or scan.remediated is True:
+        if scan is None or not _clean_scan(scan) \
+                or scan.remediated is True:
             return False
         scan.remediated = True
         return True
@@ -678,12 +821,17 @@ class PciAccessControlManager:
             conducted_by=compliance_exact_optional(
                 conducted_by, "conducted_by"),
             total_users_reviewed=compliance_exact_count(total_users),
-            access_revoked=compliance_exact_count(access_revoked),
-            exceptions_found=compliance_exact_count(exceptions_found),
+            access_revoked=min(compliance_exact_count(access_revoked),
+                               compliance_exact_count(total_users)),
+            exceptions_found=min(
+                compliance_exact_count(exceptions_found),
+                compliance_exact_count(total_users)),
             scope=compliance_exact_optional(scope, "scope"),
         )
         if type(self._access_reviews) is not dict:
             self._access_reviews = {}
+        if len(self._access_reviews) >= _MAX_ROWS:
+            raise ValueError("invalid compliance review store full")
         self._access_reviews[review.review_id] = review
         return review
 
@@ -698,8 +846,9 @@ class PciAccessControlManager:
         now = time.time()
         best = None
         best_at = -1.0
-        for review in exact_store_values(
-                self._access_reviews, AccessReviewRecord):
+        for review in [r for r in compliance_exact_store_rows(
+                self._access_reviews, AccessReviewRecord, "review_id")
+                if _clean_review(r)]:
             if judged_type is not None and not (
                     type(review.review_type) is str
                     and review.review_type == judged_type):
@@ -746,18 +895,21 @@ class SaqManager:
         """Add a SAQ question; duplicates never overwrite answers."""
         judged_id = compliance_exact_id(question_id)
         types = compliance_exact_enum_list(saq_types, SaqType)
-        if judged_id is None or types is None:
+        judged_req = compliance_exact_text_or_none(requirement, cap=256)
+        if judged_id is None or not types \
+                or judged_req not in _KNOWN_REQUIREMENTS:
             raise ValueError("invalid compliance saq question")
         if type(self._questions) is not dict:
             self._questions = {}
         if judged_id in self._questions:
             raise ValueError("duplicate compliance saq question")
+        if len(self._questions) >= _MAX_ROWS:
+            raise ValueError("invalid compliance saq store full")
         question = SaqQuestion(
             question_id=judged_id,
             question_text=compliance_exact_text(
                 question_text, "question_text"),
-            requirement=compliance_exact_text(
-                requirement, "requirement", cap=256),
+            requirement=judged_req,
             saq_types=types,
         )
         self._questions[judged_id] = question
@@ -776,7 +928,8 @@ class SaqManager:
             self._questions, compliance_exact_id(question_id) or "",
             SaqQuestion, "question_id")
         judged_answer = compliance_answer(answer)
-        if question is None or judged_answer is None:
+        if question is None or not _clean_question(question) \
+                or judged_answer is None:
             return False
         try:
             judged_notes = compliance_exact_optional(notes, "notes")
@@ -799,9 +952,9 @@ class SaqManager:
         if target is None:
             return []
         out = []
-        for q in exact_store_values(self._questions, SaqQuestion):
-            types = compliance_exact_enum_list(q.saq_types, SaqType)
-            if types is not None and target in types:
+        for q in compliance_exact_store_rows(
+                self._questions, SaqQuestion, "question_id"):
+            if _clean_question(q) and target in q.saq_types:
                 out.append(q)
         return out
 
@@ -847,23 +1000,23 @@ class PciDssComplianceManager:
 
     @property
     def cde(self) -> CdeManager:
-        return self._cde
+        return self._cde if type(self._cde) is CdeManager else CdeManager()
 
     @property
     def controls(self) -> PciDssControls:
-        return self._controls
+        return self._controls if type(self._controls) is PciDssControls else PciDssControls()
 
     @property
     def vulnerability(self) -> PciVulnerabilityManager:
-        return self._vulnerability
+        return self._vulnerability if type(self._vulnerability) is PciVulnerabilityManager else PciVulnerabilityManager()
 
     @property
     def access_control(self) -> PciAccessControlManager:
-        return self._access
+        return self._access if type(self._access) is PciAccessControlManager else PciAccessControlManager()
 
     @property
     def saq(self) -> SaqManager:
-        return self._saq
+        return self._saq if type(self._saq) is SaqManager else SaqManager()
 
     def generate_report(self) -> PciDssComplianceReport:
         """Generate a PCI DSS compliance status report (judged rows;
