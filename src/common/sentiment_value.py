@@ -214,9 +214,15 @@ def emotion_evidence(
     except Exception:
         return []
     hits = []
+    seen_emotions = set()
     for emotion, table in tables:
         folded_emotion = fold_identity(emotion)
-        if not folded_emotion or not isinstance(table, Mapping):
+        # A duplicate folded emotion table is one table,
+        # never a second winner splitting the share again;
+        # a garbage first spelling never poisons a judged
+        # later one (emotion-check).
+        if not folded_emotion or folded_emotion in seen_emotions \
+                or not isinstance(table, Mapping):
             continue
         try:
             if len(table) > _MAX_TABLE_ITEMS:
@@ -229,7 +235,8 @@ def emotion_evidence(
                 judged = evidence_or_zero(weight)
                 if judged > 0:
                     hits.append((folded_emotion, judged))
-                break
+                    seen_emotions.add(folded_emotion)
+                    break
     if not hits:
         return []
     strongest = max(weight for _, weight in hits)

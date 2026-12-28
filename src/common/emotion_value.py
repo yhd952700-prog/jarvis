@@ -62,6 +62,29 @@ ZH_EMOTION_WORDS: Dict[str, Dict[str, float]] = {
 
 _ZH_NEGATIONS = ("没有", "并非", "不", "没", "别", "未")
 
+#: Degree negation tight against the word is absence too
+#: ("不太开心" / "不是很开心" / "没那么开心" counted as
+#: joy, emotion-check). Longest first.
+_ZH_DEGREE_NEGATIONS = (
+    "不是很", "不怎么", "没那么", "并不太", "不是太",
+    "不一定", "不太", "未必", "没多", "不很")
+
+#: Chinese modifiers scale evidence like the English
+#: intensifier/diminisher tables ("有点生气" scored exactly
+#: like "非常生气", emotion-check). Longest first.
+_ZH_INTENSIFIERS = {
+    "非常": 1.5, "特别": 1.5, "十分": 1.5, "超级": 1.5,
+    "超": 1.5, "太": 1.3, "很": 1.3, "真": 1.3,
+}
+_ZH_DIMINISHERS = {
+    "有点": 0.7, "有些": 0.7, "稍微": 0.7, "略微": 0.7,
+    "一点": 0.7,
+}
+
+#: Same bound as the dictionary lexicon text cap; the scan
+#: was unbounded (2M chars took 27s, emotion-check).
+MAX_EMOTION_TEXT_CHARS = 50000
+
 #: Emotion emoji. Repetition is emphasis with a cap: the
 #: same emoji counts at most three times.
 EMOJI_EMOTIONS: Dict[str, Tuple[str, float]] = {
@@ -101,7 +124,10 @@ def emotion_shares(
             items = []
         for key, value in items:
             folded = fold_identity(key)
-            if folded in EMOTIONS and folded not in judged:
+            # A garbage first spelling never poisons a judged
+            # later one ({"joy": inf, "ＪＯＹ": 3} read
+            # neutral, emotion-check): first judged wins.
+            if folded in EMOTIONS and not judged.get(folded):
                 judged[folded] = evidence_or_zero(value)
     evidence = {e: judged.get(e, 0.0) for e in EMOTIONS}
     total = sum(evidence.values())
@@ -114,11 +140,29 @@ def emotion_shares(
     return primary, emotions[primary], emotions
 
 
+def _zh_prefix(text: str, start: int) -> str:
+    return text[max(0, start - 6):start].rstrip()
+
+
 def _zh_negated(text: str, start: int) -> bool:
-    prefix = text[max(0, start - 4):start].rstrip()
-    if prefix.endswith("非常"):
+    prefix = _zh_prefix(text, start)
+    if any(prefix.endswith(marker)
+           for marker in _ZH_DEGREE_NEGATIONS):
+        return True
+    # 特别/分别 end in 别 but are never the negation 别
+    # ("特别开心" read as no joy, emotion-check).
+    if prefix.endswith(("非常", "特别", "分别")):
         return False
     return any(prefix.endswith(marker) for marker in _ZH_NEGATIONS)
+
+
+def _zh_multiplier(text: str, start: int) -> float:
+    prefix = _zh_prefix(text, start)
+    for table in (_ZH_DIMINISHERS, _ZH_INTENSIFIERS):
+        for word in sorted(table, key=len, reverse=True):
+            if prefix.endswith(word):
+                return table[word]
+    return 1.0
 
 
 def text_emotion_evidence(text: str) -> Dict[str, float]:
@@ -129,7 +173,8 @@ def text_emotion_evidence(text: str) -> Dict[str, float]:
     emotion contributes nothing.
     """
     scores: Dict[str, float] = {}
-    if type(text) is not str or not text:
+    if type(text) is not str or not text \
+            or len(text) > MAX_EMOTION_TEXT_CHARS:
         return scores
     # An invisible/PUA glyph between a negation marker and
     # the emotion word must not hide the negation, and Zs
@@ -147,30 +192,40 @@ def text_emotion_evidence(text: str) -> Dict[str, float]:
     while index < len(text):
         for word, emotion, weight in words:
             if text.startswith(word, index):
-                word_counts[word] = word_counts.get(word, 0) + 1
-                if word_counts[word] <= _EMOJI_REPEAT_CAP \
-                        and not _zh_negated(text, index):
-                    scores[emotion] = scores.get(emotion, 0.0) + weight
+                # Negated repeats are absence; they never
+                # exhaust the positive repeat cap
+                # ("不开心" x3 then "开心" read neutral).
+                if not _zh_negated(text, index):
+                    word_counts[word] = \
+                        word_counts.get(word, 0) + 1
+                    if word_counts[word] <= _EMOJI_REPEAT_CAP:
+                        scores[emotion] = scores.get(
+                            emotion, 0.0) + weight * \
+                            _zh_multiplier(text, index)
                 index += len(word)
                 break
         else:
             index += 1
     counts: Dict[str, int] = {}
-    for char in text:
+    for index, char in enumerate(text):
         hit = EMOJI_EMOTIONS.get(char)
         if hit is None:
             continue
         counts[char] = counts.get(char, 0) + 1
         if counts[char] <= _EMOJI_REPEAT_CAP:
             emotion, weight = hit
-            scores[emotion] = scores.get(emotion, 0.0) + weight
+            scores[emotion] = scores.get(emotion, 0.0) + \
+                weight * _zh_multiplier(text, index)
     return scores
 
 
 #: Subject kinds that are the owner himself. Emotion triage
 #: is customer-service sorting only; profiling the owner is
 #: refused, and casing or whitespace must not bypass that.
-OWNER_SUBJECT_KINDS = frozenset({"owner", "hughes", "self"})
+OWNER_SUBJECT_KINDS = frozenset({
+    "owner", "hughes", "self", "king ye", "叶宏达",
+    "老板", "主人", "机主",
+})
 
 
 def is_owner_subject(subject: object) -> bool:
@@ -181,4 +236,10 @@ def is_owner_subject(subject: object) -> bool:
     like "owner" (sentiment-check-b). Non-strings are not
     owner kinds; the caller probes them as before.
     """
-    return fold_identity(subject) in OWNER_SUBJECT_KINDS
+    folded = fold_identity(subject)
+    # "the owner" and a namespaced "human:owner" name the
+    # same owner (emotion-check); the last segment judges.
+    if folded.startswith("the "):
+        folded = folded[4:]
+    folded = folded.replace("/", ":").rsplit(":", 1)[-1].strip()
+    return folded in OWNER_SUBJECT_KINDS
