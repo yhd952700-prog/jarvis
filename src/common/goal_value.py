@@ -15,10 +15,9 @@ descriptions (``None`` -> caller raises), read faces fail closed --
 never str()-ified, never character-split.
 """
 from __future__ import annotations
-from .enum_value import canonical_enum_or_none
-
 import itertools
 import math
+import re
 import time
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -42,10 +41,30 @@ TASK_STATUSES = ("pending", "ready", "running", "completed",
 def _judged_label(value: Any, max_chars: int) -> Optional[str]:
     # goal-check-d: judge_single_line alone let secret-shaped
     # ids/labels ride and NFD/NFC spellings split one identity.
+    # goal-check-f: namespace/windows/ADS/encoded/traversal and
+    # split-secret spellings rode beside the bare id (a cancel/
+    # lookup for the bare id never reached them); judgement
+    # delegates to principal/path/grant/org authorities.
+    # ``llama3:8b``/café/Chinese/space names keep; colon+letter
+    # is an ADS/namespace shadow (``alice:ads``).
     judged = judge_single_line(value, max_chars)
     if not judged or secret_shaped_text(judged):
         return None
-    return unicodedata.normalize("NFC", judged)
+    judged = unicodedata.normalize("NFC", judged)
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.org_value import _shadow_text, _split_secret
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+    if reserved_principal_identity(judged) \
+            or _windows_alias_stem(judged) \
+            or _colon_shadow(judged) or _encoded_shadow(judged) \
+            or _shadow_text(judged) or _split_secret(judged) \
+            or "/" in judged or "\\" in judged \
+            or judged.startswith(".") or judged.endswith(".") \
+            or ".." in judged \
+            or re.search(r":[A-Za-z_$]", judged):
+        return None
+    return judged
 
 
 def goal_id_or_none(value: Any) -> Optional[str]:
@@ -70,6 +89,12 @@ def goal_text_or_none(value: Any,
         return None
     if type(value) is not str or len(value) > max_chars:
         return None
+    # goal-check-f: PUA/unassigned glyphs and a leading
+    # combining mark rode title/description as shadow text.
+    if value and unicodedata.category(value[0]).startswith("M"):
+        return None
+    if any(unicodedata.category(ch) in ("Co", "Cn") for ch in value):
+        return None
     for index, char in enumerate(value):
         code = ord(char)
         if char in "\n\t":
@@ -88,20 +113,29 @@ def goal_text_or_none(value: Any,
     return value
 
 
+def _folded_enum(value: Any, allowed: Any) -> Optional[str]:
+    # goal-check-f: Completed/fullwidth spellings read
+    # pending/medium beside the canonical word; NFKC+case
+    # fold reconciles to the table candidate only.
+    from src.common.enum_value import canonical_enum_folded_or_none
+    if type(value) is str:
+        value = unicodedata.normalize("NFKC", value)
+    return canonical_enum_folded_or_none(value, allowed)
+
+
 def goal_priority(value: Any) -> str:
-    """Exact priority word, else the safe default."""
-    # canonical_enum: evil-eq membership hooks never run (d).
-    return canonical_enum_or_none(value, GOAL_PRIORITIES) or "medium"
+    """Priority word (shadow spellings folded), else default."""
+    return _folded_enum(value, GOAL_PRIORITIES) or "medium"
 
 
 def goal_status_name(value: Any) -> str:
     """Exact goal status word (enum value or text), else pending."""
-    return canonical_enum_or_none(value, GOAL_STATUSES) or "pending"
+    return _folded_enum(value, GOAL_STATUSES) or "pending"
 
 
 def task_status_name(value: Any) -> str:
     """Exact task status word (enum value or text), else pending."""
-    return canonical_enum_or_none(value, TASK_STATUSES) or "pending"
+    return _folded_enum(value, TASK_STATUSES) or "pending"
 
 
 def task_type_name(value: Any) -> str:
@@ -125,10 +159,15 @@ def depends_on_list(value: Any) -> List[str]:
             MAX_DEPS * 4)
     else:
         return []
+    from src.common.principal_names import shadow_fold_text
     out: List[str] = []
+    seen = set()
     for item in items:
         judged = goal_id_or_none(item)
-        if judged and judged not in out:
+        # goal-check-f: Alice/ALICE/fullwidth were three deps.
+        key = shadow_fold_text(judged) if judged else ""
+        if judged and key not in seen:
+            seen.add(key)
             out.append(judged)
             if len(out) >= MAX_DEPS:
                 break
@@ -142,17 +181,35 @@ def task_priority(value: Any) -> int:
     return max(0, min(10, value))
 
 
+def _clean_goal_json(value: Any) -> Any:
+    # goal-check-f: split-secret values and csrf/jwt synonym
+    # keys rode metadata/result past exact-secret cleaning.
+    from src.common.auth_value import _sensitive_key
+    from src.common.org_value import _split_secret
+    if type(value) is dict:
+        return {k: _clean_goal_json(v) for k, v in value.items()
+                if type(k) is str and not _sensitive_key(k)
+                and not _split_secret(k)
+                and not (type(v) is str and _split_secret(v))}
+    if type(value) is list:
+        return [_clean_goal_json(v) for v in value
+                if not (type(v) is str and _split_secret(v))]
+    if type(value) is str and _split_secret(value):
+        return None
+    return value
+
+
 def goal_metadata(value: Any) -> Dict[str, Any]:
     """Metadata dict cleaned of secret keys / NaN / containers."""
     if type(value) is not dict:
         return {}
-    cleaned = judged_jsonable(value)
+    cleaned = _clean_goal_json(judged_jsonable(value))
     return cleaned if isinstance(cleaned, dict) else {}
 
 
 def goal_result(value: Any) -> Any:
     """Persistable result: bounded JSON-safe copy, secrets dropped."""
-    return judged_jsonable(value)
+    return _clean_goal_json(judged_jsonable(value))
 
 
 def goal_epoch(value: Any, *, default_now: bool = True) -> Optional[float]:
@@ -164,9 +221,12 @@ def goal_epoch(value: Any, *, default_now: bool = True) -> Optional[float]:
     if type(value) is int and value.bit_length() > 63:
         return time.time() if default_now else None
     epoch = float(value)
-    if not math.isfinite(epoch) or epoch < 0 or epoch > 4102444800:
+    # goal-check-f: far-future stamps read fresh; -0.0 was
+    # non-canonical.  Seven-day clock skew keeps.
+    if not math.isfinite(epoch) or epoch < 0 \
+            or epoch > time.time() + 7 * 86400:
         return time.time() if default_now else None
-    return epoch
+    return epoch + 0.0
 
 
 def goal_flag(value: Any) -> bool:
@@ -189,8 +249,11 @@ def goal_error_text(error: Any) -> str:
         text = ""
     if not text.strip():
         return name
+    from src.common.org_value import _split_secret
     from src.common.redaction import redact_text
     cleaned = redact_text(text[:4000]).strip()
+    if _split_secret(cleaned):
+        return name
     return cleaned[:2000] if cleaned else name
 
 
@@ -290,8 +353,10 @@ def goal_title(value: Any, max_chars: int = 200) -> str:
     """
     if type(max_chars) is not int or not 1 <= max_chars <= MAX_DESCRIPTION_CHARS:
         return ""
+    from src.common.org_value import _split_secret
     text = goal_text_or_none(value, MAX_DESCRIPTION_CHARS)
-    if not text or secret_shaped_text(text[:max_chars]):
+    if not text or secret_shaped_text(text[:max_chars]) \
+            or _split_secret(text[:max_chars]):
         return ""
     return text[:max_chars]
 
@@ -313,10 +378,13 @@ def goal_assignees(task: Any) -> List[str]:
     """Judged assignee labels: bare string is ONE name, deduped."""
     if type(task) is not dict:
         return []
+    from src.common.principal_names import shadow_fold_text
     names: List[str] = []
+    seen = set()
     single = goal_label(dict.get(task, "assigned_employee"))
     if single:
         names.append(single)
+        seen.add(shadow_fold_text(single))
     raw = dict.get(task, "assigned_employees")
     if type(raw) is str:
         items: Any = [raw]
@@ -326,7 +394,9 @@ def goal_assignees(task: Any) -> List[str]:
         items = []
     for item in items:
         judged = goal_label(item)
-        if judged and judged not in names:
+        key = shadow_fold_text(judged) if judged else ""
+        if judged and key not in seen:
+            seen.add(key)
             names.append(judged)
             if len(names) >= MAX_ASSIGNEES:
                 break
@@ -354,3 +424,12 @@ def goal_limit(value: Any, default: int = 5, cap: int = 100) -> int:
 # epoch giant int crashed float(); count_text rode Arabic-Indic
 # digits; entry aliased caller dicts; title rode secret text and
 # crashed on garbage caps; limit garbage default/cap crashed.
+
+# -- goal-check-f 20261228: residual new shapes --
+# Namespace/windows/ADS/encoded/traversal goal ids rode beside
+# bare ids; split-secret rode id/type/title/metadata/result/
+# error; case/fullwidth shadow duplicates in deps/assignees;
+# status/priority shadow spellings read pending/medium; PUA/
+# leading-mark text rode; far-future epoch read fresh, -0.0
+# non-canonical.  Judgement delegates principal/path/grant/org/
+# auth authorities, no second copy.
