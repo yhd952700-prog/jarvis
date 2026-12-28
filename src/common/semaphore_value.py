@@ -9,6 +9,7 @@ closed (ValueError at construction, refusal at check time).
 from __future__ import annotations
 
 import math
+from itertools import islice
 from typing import Any, Optional
 
 MAX_WORKERS = 64
@@ -21,10 +22,20 @@ MAX_TIER_WINDOW = 7 * 24 * 3600
 MAX_TIMEOUT = 86400.0
 
 
+def _exact_int(value: Any) -> bool:
+    # Exact type only (semaphore-check-c): an int subclass with
+    # comparison hooks claimed any bound in range while carrying
+    # 10**9, and the evil object itself rode downstream.
+    return type(value) is int
+
+
+def _exact_number(value: Any) -> bool:
+    return type(value) in (int, float)
+
+
 def count_or_raise(value: Any, name: str, *, minimum: int,
                    maximum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not minimum <= value <= maximum:
+    if not _exact_int(value) or not minimum <= value <= maximum:
         raise ValueError(f"invalid {name}")
     return value
 
@@ -38,66 +49,101 @@ def queue_bound_or_raise(value: Any) -> Optional[int]:
 def timeout_or_raise(value: Any) -> Optional[float]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value) or not 0 < value <= MAX_TIMEOUT:
+    # Exact number + range before float(): evil float hooks
+    # forged the comparison, giant ints crashed float().
+    if not _exact_number(value) or not 0 < value <= MAX_TIMEOUT \
+            or not math.isfinite(value):
         raise ValueError("invalid timeout")
     return float(value)
 
 
 def scope_id_or_none(value: Any) -> Optional[str]:
-    """Single-line identity for a counting bucket; garbage reads None."""
-    if not isinstance(value, str):
+    """Counting-bucket identity; garbage reads None.
+
+    Judgement delegates to the grant identity authority
+    (semaphore-check-c): fullwidth/namespace/ADS/encoded/
+    Windows-device/secret/split-secret/PUA/bidi/leading-mark/
+    traversal spellings were second buckets beside the bare
+    name, so an attempt limit keyed on ``alice`` never counted
+    ``ＡＬＩＣＥ`` / ``agent:alice`` attempts, and an evil str
+    subclass forged its strip() into another bucket. Case is
+    folded too -- ``Alice`` and ``alice`` are one bucket, never
+    two attempt budgets. Composite keys (``activate:<name>``,
+    ``llama3:8b``) and café/Chinese/email scopes keep.
+    """
+    from .grant_value import grant_id_or_none
+
+    judged = grant_id_or_none(value)
+    if judged is None:
         return None
-    text = value.strip()
-    if not text or len(text) > 512 or any(
-            ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    # Edge/double-dot segments are shadow spellings beside the
+    # bare bucket (``.alice`` / ``a..b``); inner version dots
+    # (``fs.read``) keep.
+    if ".." in judged or any(
+            segment.startswith(".") or segment.endswith(".")
+            for segment in judged.split(":")):
         return None
-    return text
+    return judged.casefold()
 
 
 def attempt_params_or_none(limit: Any, window: Any) -> Optional[tuple]:
-    if isinstance(limit, bool) or not isinstance(limit, int) \
-            or not 1 <= limit <= MAX_ATTEMPT_LIMIT:
+    if not _exact_int(limit) or not 1 <= limit <= MAX_ATTEMPT_LIMIT:
         return None
-    if isinstance(window, bool) \
-            or not isinstance(window, (int, float)) \
-            or not math.isfinite(window) \
-            or not 0 < window <= MAX_ATTEMPT_WINDOW:
+    if not _exact_number(window) \
+            or not 0 < window <= MAX_ATTEMPT_WINDOW \
+            or not math.isfinite(window):
         return None
     return (limit, float(window))
 
 
 def tier_config_or_none(cfg: Any) -> Optional[dict]:
-    if not isinstance(cfg, dict):
+    # Exact dict only: an evil dict subclass get() fabricated a
+    # 999999-limit tier out of any config (semaphore-check-c).
+    if type(cfg) is not dict:
         return None
     limit, window = cfg.get("limit"), cfg.get("window")
-    if isinstance(limit, bool) or not isinstance(limit, int) \
-            or not 1 <= limit <= MAX_TIER_LIMIT:
+    if not _exact_int(limit) or not 1 <= limit <= MAX_TIER_LIMIT:
         return None
-    if isinstance(window, bool) or not isinstance(window, int) \
-            or not 1 <= window <= MAX_TIER_WINDOW:
+    if not _exact_int(window) or not 1 <= window <= MAX_TIER_WINDOW:
         return None
     return {"limit": limit, "window": window}
 
 
+MAX_TIERS = 1024
+MAX_TIER_SCAN = 10000
+
+
 def tiers_snapshot(value: Any) -> dict:
-    """Judged deep copy of tier configs; invalid tiers are dropped."""
-    if not isinstance(value, dict):
+    """Judged deep copy of tier configs; invalid tiers are dropped.
+
+    First declared spelling wins (semaphore-check-c): a
+    strip/case/fullwidth shadow of ``free`` overwrote the real
+    tier last-wins and widened its limit; the scan is bounded
+    so a tampered 200k-tier table cannot burn the check path.
+    """
+    if type(value) is not dict:
         return {}
     out = {}
-    for name, cfg in value.items():
+    for name, cfg in islice(value.items(), MAX_TIER_SCAN):
+        if len(out) >= MAX_TIERS:
+            break
         judged_name = scope_id_or_none(name)
+        if judged_name is None or judged_name in out:
+            continue
         judged_cfg = tier_config_or_none(cfg)
-        if judged_name is not None and judged_cfg is not None:
+        if judged_cfg is not None:
             out[judged_name] = judged_cfg
     return out
 
 
 def timestamp_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value):
+    # Exact number, bounded before float(): a giant int crashed
+    # math.isfinite/float() out of the judgement face, and -0.0
+    # rode non-canonical (semaphore-check-c).
+    if not _exact_number(value) or not -MAX_TIMEOUT * 100000 <= value \
+            <= MAX_TIMEOUT * 100000 or not math.isfinite(value):
         return None
-    return float(value)
+    return float(value) + 0.0
 
 
 # --- pool-check-b residual shapes (20261227) ---
@@ -107,8 +153,7 @@ def timestamp_or_none(value: Any) -> Optional[float]:
 
 def pool_counter_judged(value: Any) -> int:
     """Worker counter: true nonneg int only, else 0."""
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value < 0:
+    if not _exact_int(value) or value < 0:
         return 0
     return min(value, 10 ** 12)
 
@@ -174,11 +219,10 @@ def slots_or_default(value: Any, default: int, *, maximum: int) -> int:
 def slot_timeout_or_none(value: Any) -> Optional[float]:
     """Call-slot wait budget: finite nonneg seconds or None
     (refuse promptly; a NaN deadline hung the wait forever)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value) \
-            or not 0 <= value <= MAX_TIMEOUT:
+    if not _exact_number(value) or not 0 <= value <= MAX_TIMEOUT \
+            or not math.isfinite(value):
         return None
-    return float(value)
+    return float(value) + 0.0
 
 
 def call_slot_ledger(in_use: Any, grants: Any, *, cap: int) -> tuple:
@@ -192,18 +236,27 @@ def call_slot_ledger(in_use: Any, grants: Any, *, cap: int) -> tuple:
     judged_cap = pool_bound_read(cap, minimum=1, maximum=MAX_CONCURRENCY,
                                  fallback=1)
     if type(grants) is set:
-        judged_grants = {token for token in grants
+        # Bounded scan (semaphore-check-c): a tampered giant
+        # grant set burned every acquire/release reconcile.
+        judged_grants = {token for token in islice(grants, 10000)
                          if hashable_token(token)}
         return min(len(judged_grants), judged_cap), judged_grants
-    if isinstance(in_use, bool) or not isinstance(in_use, int) \
-            or in_use < 0:
+    if not _exact_int(in_use) or in_use < 0:
         return 0, set()
     return min(in_use, judged_cap), set()
 
 
 def hashable_token(value: Any) -> bool:
-    try:
-        hash(value)
-    except Exception:
-        return False
-    return True
+    """Call-slot token: exact identity shapes only.
+
+    Production tokens are bare ``object()`` identities; exact
+    str/int tokens keep, but a secret-shaped or evil-subclass
+    token never rides the ledger (semaphore-check-c).
+    """
+    if type(value) is object:
+        return True
+    if type(value) is int:
+        return -10 ** 12 <= value <= 10 ** 12
+    if type(value) is str:
+        return scope_id_or_none(value) == value
+    return False

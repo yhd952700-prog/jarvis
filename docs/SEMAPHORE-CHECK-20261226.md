@@ -64,3 +64,37 @@ scheduler_smoke 缺 plugins.cron 收集红为既有环境。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
 CI 绿轮，本线未删数据）。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 c（2026-12-28）
+
+范围：信号量权威残留新形状；首批 ExportPool/AttemptLimiter/Tiered、
+b 批 LocalScheduler/知识上传/call-slot/DispatchQueue、pool-b 篡改
+内部已判定面未重做。探针只临时目录实证全中，判定仍归唯一权威
+`src/common/semaphore_value.py`（scope 身份委托 grant 权威）。
+
+真缺陷与修复：
+1. evil 子类钩子造假：int/float 子类比较钩子让 10^9 计数/超时/
+   attempt limit/tier limit 照过，cap_read 篡改值放宽越过建时上限，
+   pool counter 负数照骑，evil str strip() 伪造 scope 桶。现 exact
+   类型判定，evil 对象不再骑行。
+2. 巨 int 崩判定：timestamp/window 10^400 让 math.isfinite/float()
+   OverflowError 裸崩；-0.0 非规范照骑。现 exact 数字先范围判定
+   后转换，-0.0 归一。
+3. scope 第二身份：全角/大小写/命名空间 agent:/ADS/编码/CON/
+   secret/拆分 secret/PUA/bidi/行首组合标记/穿越/边缘点拼写各成
+   一桶，alice 的尝试上限数不到 ＡＬＩＣＥ。现委托 grant 身份权威
+   + casefold 一桶；activate:<name>/llama3:8b/café/中文/邮箱保留。
+4. tier 快照后写胜扩限：free/free␣/FREE/ｆｒｅｅ 影子拼写覆盖
+   真 tier 放宽 limit，evil dict get() 伪造 999999 tier，20 万
+   tier 表无界扫描。现首声明胜、exact dict、扫描封顶 10000/1024。
+5. call-slot 台账：secret/evil token 照骑，50 万 grants 无界对账
+   扫描。现 exact token 形状（object/规范 str/有界 int）、扫描
+   封顶 10000。
+
+验证：守卫先红 5 后绿 5；窄回归信号量三批+dispatch 三批
+34 passed（--noconftest 高载标注，终态以 CI 为准）；消费端冒烟
+Tiered/Attempt 大小写同桶；ruff F,E9 净。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
+本线未删数据）；scope 规范长上限随 grant 权威 256。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
