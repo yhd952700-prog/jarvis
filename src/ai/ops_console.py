@@ -262,17 +262,12 @@ class OpsStateStore:
         raw = cfg.get("spend_cap")
         if raw is None:
             return None, False
-        if isinstance(raw, bool):
-            return None, True
-        try:
-            cap = float(raw)
-        except (TypeError, ValueError, OverflowError):
-            return None, True
-        import math
+        # cap-check-c: delegate to the cap authority; an evil
+        # float subclass hook used to forge the stored cap.
+        from src.common.key_value import judged_spend_cap
 
-        if not math.isfinite(cap) or cap < 0:
-            return None, True
-        return cap, False
+        cap = judged_spend_cap(raw)
+        return (cap, False) if cap is not None else (None, True)
 
     def balance_config(self, provider: str) -> Dict[str, Any]:
         judged = provider_or_none(provider)

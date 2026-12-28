@@ -501,8 +501,14 @@ def evaluate_key(
     """
     from src.common.spend_value import spend_id_or_none
 
-    cid = spend_id_or_none(config_id)
-    model = spend_id_or_none(model_name)
+    raw_cid = spend_id_or_none(config_id)
+    raw_model = spend_id_or_none(model_name)
+    # cap-check-c: shadow id/model spellings are the canonical
+    # identity, never a lookup miss reading unrestricted.
+    cid = judged_config_id(raw_cid) if raw_cid else raw_cid
+    cleaned_model = judged_allowed_models([raw_model]) \
+        if raw_model else None
+    model = cleaned_model[0] if cleaned_model else None
     if cid is None or model is None:
         # spend-check-b: a garbage id/model stringified into a
         # lookup miss and read unrestricted; fail closed.

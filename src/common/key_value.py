@@ -97,26 +97,89 @@ def _exact_text(value, limit, *, single_line=True):
     return text
 
 
+def _canonical_identity(value, limit):
+    """One cap identity (cap-check-c).
+
+    A fullwidth/NBSP config id was a second Key beside the
+    canonical one: a revoked/capped shadow row read as no row
+    at all for the real id, so evaluation allowed. Identity
+    judgement delegates to the usage-label authority (NFKC +
+    Zs folding + whitespace collapse; homoglyph/filler/
+    noncharacter/pure-punctuation/split-secret refuse).
+    """
+    from src.common.usage_value import usage_label_or_none
+
+    label = usage_label_or_none(value, limit)
+    return label or None
+
+
 def judged_config_id(value):
-    """Exact bounded single-line config id, or None."""
-    return _exact_text(value, _MAX_CONFIG_ID)
+    """Canonical bounded config id, or None."""
+    return _canonical_identity(value, _MAX_CONFIG_ID)
 
 
 def judged_key_status(value):
-    """Exact known key status, or None (evil-eq never matches)."""
-    if type(value) is str and value in _KEY_STATUSES:
+    """Known key status; shadow spelling reads true, else None."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    if value in _KEY_STATUSES:
         return value
-    return None
+    from src.common.audit_value import _shadow_spelling, _unsafe
+    from src.common.principal_names import shadow_fold_text
+
+    if any(_unsafe(ch) for ch in value) or _shadow_spelling(value):
+        return None
+    folded = shadow_fold_text(value).strip()
+    return folded if folded in _KEY_STATUSES else None
 
 
 def judged_key_reason(value):
-    """Bounded reason text; None/empty reads empty, garbage None."""
+    """Bounded reason text; None/empty reads empty, garbage None.
+
+    Secret/bidi/filler reasons never ride into audit/status
+    (cap-check-c); ordinary text (incl. CJK) passes.
+    """
     if value is None:
         return ""
     if type(value) is not str or len(value) > _MAX_REASON \
             or "\x00" in value:
         return None
+    from src.common.audit_value import _split_secret, _unsafe
+
+    if any(_unsafe(ch, body=True) for ch in value) \
+            or _split_secret(value):
+        return None
     return value
+
+
+_CAP_STATES = frozenset({
+    "ok", "warning", "hard_stop", "unconfigured", "unavailable"})
+
+
+def judged_dynamic_cap(value):
+    """(exact int cap, known state) or None (cap-check-c).
+
+    Evil int subclasses ran hooks through isinstance checks and
+    a secret/container state stringified into team formation;
+    a shadow state spelling reads its true state.
+    """
+    if type(value) is not tuple or len(value) != 2:
+        return None
+    cap, state = value
+    if type(cap) is not int:
+        return None
+    if type(state) is not str or len(state) > 64:
+        return None
+    if state not in _CAP_STATES:
+        from src.common.audit_value import _shadow_spelling, _unsafe
+        from src.common.principal_names import shadow_fold_text
+
+        if any(_unsafe(ch) for ch in state) or _shadow_spelling(state):
+            return None
+        state = shadow_fold_text(state).strip()
+        if state not in _CAP_STATES:
+            return None
+    return cap, state
 
 
 def judged_allowed_models(value):
@@ -125,7 +188,7 @@ def judged_allowed_models(value):
         return None
     cleaned = []
     for item in value:
-        name = _exact_text(item, _MAX_MODEL)
+        name = _canonical_identity(item, _MAX_MODEL)
         if name is None:
             return None
         if name not in cleaned:
@@ -148,7 +211,7 @@ def judged_spend_cap(value):
         return None
     if not _math.isfinite(cap) or cap < 0:
         return None
-    return cap
+    return cap + 0.0  # -0.0 normalises to 0.0
 
 
 def judged_period_days(value):

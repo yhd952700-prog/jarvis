@@ -62,8 +62,16 @@ def _exact_text(value: Any, cap: int, *, strip: bool = False) -> Optional[str]:
 
 
 def provider_or_none(value: Any) -> Optional[str]:
-    """Exact bounded single-line provider name; garbage None."""
-    return _exact_text(value, 128, strip=True)
+    """Canonical provider name; garbage None (cap-check-c).
+
+    A fullwidth provider was a second balance identity beside
+    the canonical one, hiding its spend cap from the real
+    provider's read. Identity delegates to the usage-label
+    authority, same as cap config ids.
+    """
+    from src.common.usage_value import usage_label_or_none
+
+    return usage_label_or_none(value, 128) or None
 
 
 def bot_key_or_none(value: Any) -> Optional[str]:
@@ -141,11 +149,20 @@ def balance_cfg_or_empty(value: Any) -> Dict[str, Any]:
     """
     if type(value) is not dict:
         return {}
+    # cap-check-c: a shadow-spelled spend_cap field was dropped
+    # as unknown, reading as no cap and not invalid. Shadow
+    # fields read true; exact+shadow conflict keeps the cap
+    # present-but-invalid, never silently unlimited.
+    from src.common.audit_value import _shadow_fields
+
+    view = _shadow_fields(value, _BALANCE_KEYS)
+    if view is None:
+        return {"spend_cap": "invalid"}
     cfg: Dict[str, Any] = {}
     for key in _BALANCE_KEYS:
-        if key not in value:
+        if key not in view:
             continue
-        item = value[key]
+        item = view[key]
         if key == "auto_recharge":
             if type(item) is bool:
                 cfg[key] = item

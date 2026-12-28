@@ -385,20 +385,23 @@ class TeamService:
         if now - cached_at < 30.0 and cached_at > 0:
             return cap, state
         try:
-            cap, state = self._budget_cap_provider()
-            # Bad provider output (bool/float/str/NaN/Inf) must
-            # not crash dispatch or silently widen the cap:
+            # cap-check-c: exact int + known state only, judged
+            # by the cap authority; evil hooks/secret states
             # fail closed to the primary member only.
-            if isinstance(cap, bool) or not isinstance(cap, int):
-                raise ValueError(f"dynamic cap not an int: {cap!r}")
+            from src.common.key_value import judged_dynamic_cap
+
+            judged = judged_dynamic_cap(self._budget_cap_provider())
+            if judged is None:
+                raise ValueError("dynamic cap shape invalid")
+            cap, state = judged
         except Exception:  # noqa: BLE001 - fail-closed, no scale-out
             logger.warning(
                 "budget dynamic cap provider bad output; cap=1",
                 exc_info=True)
             cap, state = 1, "unavailable"
         cap = max(1, min(MAX_MEMBERS_PER_ROLE, cap))
-        self._cap_cache = (now, cap, str(state))
-        return cap, str(state)
+        self._cap_cache = (now, cap, state)
+        return cap, state
 
     def _acquire_member(self, role: Role, *, reserve: bool) -> Optional[Agent]:
         """挑一名可用队员；全忙且未达上限则动态扩编增派。

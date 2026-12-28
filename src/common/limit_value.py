@@ -45,16 +45,21 @@ def token_limit_or_none(value: Any) -> Optional[int]:
     range judgement to the size authority. Bool is never
     a limit. Invalid -> None; callers fail closed.
     """
-    if isinstance(value, bool) or value is None:
+    if type(value) is bool or value is None:
         return None
-    if isinstance(value, float) and (
+    if type(value) is float and (
             not math.isfinite(value) or not value.is_integer()):
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
-        if not text.lstrip("+-").isdigit():
+        # cap-check-c: a 5000-digit string crashed int() and an
+        # evil int subclass ran hooks downstream; exact types
+        # and a bounded scan only.
+        if len(text) > 32 or not text.lstrip("+-").isdigit():
             return None
         value = int(text)
+    elif type(value) not in (int, float):
+        return None
     return bounded_limit(value, low=0, high=MAX_TOKEN_LIMIT)
 
 
@@ -96,14 +101,14 @@ MAX_RATE_WINDOW = 30 * 86400
 
 def judged_rate_limit(value: Any) -> Optional[int]:
     """Rate limit: true int within bound, else None (fail closed)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_RATE_LIMIT else None
 
 
 def judged_rate_window(value: Any) -> Optional[int]:
     """Rate window seconds: true int within bound, else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_RATE_WINDOW else None
 
@@ -124,8 +129,12 @@ def judged_rate_key(value: Any) -> Optional[str]:
 def judged_header_int(value: Any) -> int:
     """Header integer from a possibly tampered result: finite
     non-negative int, else 0 (inf/NaN/container never crash)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0
-    if not math.isfinite(float(value)) or value < 0:
+    try:
+        number = float(value)
+    except OverflowError:
         return 0
-    return min(int(value), MAX_RATE_LIMIT * 1000)
+    if not math.isfinite(number) or number < 0:
+        return 0
+    return min(int(number), MAX_RATE_LIMIT * 1000)
