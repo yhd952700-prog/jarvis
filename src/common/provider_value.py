@@ -49,15 +49,25 @@ def _unsafe_text(text: str) -> bool:
 
 
 def _unsafe_identity(text: str) -> bool:
+    # PUA/unassigned/enclosing/leading-mark/edge-joiner shadow
+    # glyphs split one identity into two (j).
+    if text and (unicodedata.category(text[0]).startswith("M")
+                 or text[0] in ("\u200c", "\u200d")
+                 or text[-1] in ("\u200c", "\u200d")):
+        return True
     return _unsafe_text(text) or any(
         "\ufe00" <= ch <= "\ufe0f"
-        or "\U000e0100" <= ch <= "\U000e01ef" for ch in text)
+        or "\U000e0100" <= ch <= "\U000e01ef"
+        or unicodedata.category(ch) in ("Co", "Cn", "Me")
+        for ch in text)
 
 
 def _secret_shaped(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
+    # Separator-split secret is the same secret (j); judgement
+    # delegates the org authority, no local copy.
+    from src.common.org_value import _split_secret
 
-    return secret_shaped_text(text)
+    return _split_secret(text)
 
 
 _RESERVED_IDENTITIES = frozenset({
@@ -110,9 +120,19 @@ def _single_line(value: Any, max_len: int,
         # Reserved spellings impersonate absence/attribution and
         # pure punctuation has no identity substance (i); free
         # text keeps ordinary words.
+        from src.common.path_value import _windows_alias_stem
+        from src.common.principal_names import (
+            reserved_principal_identity)
+
         if text.casefold() in _RESERVED_IDENTITIES \
-                or text.casefold().startswith(
-                    ("role:", "principal:", "human:")) \
+                or reserved_principal_identity(text) \
+                or _windows_alias_stem(text) \
+                or re.search(r"%[0-9a-fA-F]{2}", text) \
+                or text.endswith(".") or text.startswith(":") \
+                or text.endswith(":") or "::" in text \
+                or re.search(r":(?:ads|\$data)\Z", text, re.I) \
+                or any(seg in (".", "..")
+                       for seg in text.replace("\\", "/").split("/")) \
                 or _mixed_lookalike_script(text) \
                 or (len(text) > 1 and all(
                     unicodedata.category(ch).startswith("P")
@@ -150,6 +170,13 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
     body = text[len("vault://"):] if text.startswith("vault://") else text
     if not body or any(segment in ("", ".", "..")
                        for segment in body.split("/")):
+        return None
+    # Encoded traversal/separator segments escape the vault
+    # prefix the same way (j).
+    if any(urllib.parse.unquote(segment) in (".", "..")
+           or "/" in urllib.parse.unquote(segment)
+           or "\\" in urllib.parse.unquote(segment)
+           for segment in body.split("/")):
         return None
     # Windows alias segments (CON/ADS/trailing dot) read a
     # different vault entry on Windows (i); judgement delegates
@@ -214,7 +241,14 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # Traversal segments escape the configured base path (i),
     # encoded or plain.
     if any(urllib.parse.unquote(segment) in (".", "..")
+           or "/" in urllib.parse.unquote(segment)
+           or "\\" in urllib.parse.unquote(segment)
            for segment in parsed.path.split("/")):
+        return None
+    # Empty path segments and split-secret path text ride into
+    # endpoint echoes/joining (j); a trailing slash keeps.
+    if "//" in parsed.path or _secret_shaped(
+            urllib.parse.unquote(parsed.path)):
         return None
     # Canonical endpoint (i): scheme/host case and the default
     # port are one identity, path case is preserved.
@@ -235,9 +269,13 @@ def _host_ok(host: str) -> bool:
 
     if not numeric_host_ok(host):
         return False
+    if len(host.rstrip(".")) > 253:
+        return False
     labels = host.rstrip(".").split(".")
-    return not any(not label or label.startswith("-")
-                   or label.endswith("-") for label in labels)
+    return not any(not label or len(label) > 63
+                   or label.startswith("-")
+                   or label.endswith("-")
+                   or "_" in label for label in labels)
 
 
 def proxy_or_none(value: Any) -> Optional[str]:
@@ -339,6 +377,10 @@ def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
               for item in value]
     if len(labels) != len(derived) or not all(labels):
         return clean_derived
+    # Case-shadow labels are one label twice (j).
+    folded = [label.casefold() for label in labels]
+    if len(set(folded)) != len(folded):
+        return clean_derived
     return labels
 
 
@@ -409,6 +451,8 @@ def database_url_for_display(value: Any) -> str:
         port = parsed.port
     except ValueError:
         return ""
+    if port == 0:
+        return ""
     if port:
         host = f"{host}:{port}"
     path = parsed.path
@@ -421,7 +465,8 @@ def database_url_for_display(value: Any) -> str:
 MAX_TEXT = 512
 MAX_KWARGS = 32
 _SECRET_KEY_PARTS = ("key", "token", "secret", "password", "credential",
-                     "auth", "bearer", "private")
+                     "auth", "bearer", "private", "csrf", "jwt",
+                     "cookie", "session", "signature")
 
 
 def text_or_default(value: Any, default: str = "") -> str:
@@ -475,6 +520,7 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
     if type(value) is not dict:
         return {}
     out: Dict[str, Any] = {}
+    seen = set()
     scanned = 0
     for key, item in value.items():
         scanned += 1
@@ -482,12 +528,13 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             # Dropped-entry floods were scanned unbounded (g).
             break
         name = _single_line(key, MAX_NAME)
-        if not name or name in out:
+        if not name or name.casefold() in seen:
             # Canonical duplicate keys: first wins, shadow
             # spelling never overwrites (h).
             continue
         if _secret_key(name):
             continue
+        seen.add(name.casefold())
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int:
@@ -519,7 +566,17 @@ def provider_type_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 128:
         return None
     token = unicodedata.normalize("NFKC", value).strip().lower()
-    return token if _TYPE_RE.match(token) else None
+    if not _TYPE_RE.match(token):
+        return None
+    # Reserved/Windows/namespace types are a second identity (j).
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+
+    if token in _RESERVED_IDENTITIES \
+            or reserved_principal_identity(token) \
+            or _windows_alias_stem(token):
+        return None
+    return token
 
 
 def model_id_or_none(value: Any) -> Optional[str]:
@@ -642,12 +699,14 @@ def _judged_block(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if len(block) > 32:
         return None
     out: Dict[str, Any] = {}
+    seen = set()
     for key, item in block.items():
         name = _single_line(key, MAX_NAME)
         if not name:
             return None
-        if _secret_key(name):
+        if _secret_key(name) or name.casefold() in seen:
             continue
+        seen.add(name.casefold())
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int and abs(item) <= 10**15:
@@ -675,10 +734,12 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
     # Bounded plain copy: shallow alias let callers mutate the
     # class-level nested mapping back (g).
     out: Dict[str, Any] = {}
+    seen = set()
     for key, item in value.items():
         name = _single_line(key, MAX_NAME)
-        if not name or name in out or _secret_key(name):
+        if not name or name.casefold() in seen or _secret_key(name):
             continue
+        seen.add(name.casefold())
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int:
