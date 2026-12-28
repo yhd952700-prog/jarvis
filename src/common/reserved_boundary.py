@@ -61,8 +61,21 @@ _TOKEN_RE = re.compile(r"[a-z0-9_]+")
 
 
 def normalize_operation(operation_type: Optional[str]) -> str:
-    """结构化 operation 归一化（与 permission_center 既有口径一致）。"""
-    op = str(operation_type or "general").strip().lower()
+    """结构化 operation 归一化（与 permission_center 既有口径一致）。
+
+    Shadow spellings are the operation itself: a fullwidth /
+    homoglyph ``ｐayment`` / ``pаyment`` rode evaluate as a
+    non-reserved operation under auto_all, so Hughes approval
+    was skipped (permission-check-e 20261228). Judgement folds
+    through the one shadow-fold authority; exact str only, a
+    container never repr()s into an operation.
+    """
+    if type(operation_type) is not str \
+            or not operation_type.strip():
+        return "general"
+    from .principal_names import shadow_fold_text
+
+    op = shadow_fold_text(operation_type.strip())
     return RESERVED_ALIASES.get(op, op)
 
 
@@ -78,18 +91,29 @@ def reserved_operation_in(*texts: Any) -> Optional[str]:
     ``payment.execute`` / ``credential-read`` 均命中），最后中文
     子串扫描。targets 等列表字段由调用方展开传入。
     """
-    for text in texts:
+    # Exact containers / exact str only, bounded scan: a dict
+    # subclass items() hook or a container repr must never
+    # fabricate or hide a reserved declaration, and a nested
+    # ``[["payment"]]`` is still a payment declaration
+    # (permission-check-e 20261228).
+    stack = list(texts[:64])
+    scanned = 0
+    while stack and scanned < 256:
+        text = stack.pop(0)
+        scanned += 1
         if text is None:
             continue
-        if isinstance(text, (list, tuple, set, frozenset)):
-            hit = reserved_operation_in(*text)
-            if hit:
-                return hit
+        if type(text) in (list, tuple, set, frozenset):
+            stack.extend(list(text)[:64])
             continue
-        raw = str(text)
+        if type(text) is not str:
+            continue
+        raw = text
         if is_reserved_operation(raw):
             return normalize_operation(raw)
-        lowered = raw.lower()
+        from .principal_names import shadow_fold_text
+
+        lowered = shadow_fold_text(raw)
         for token in _TOKEN_RE.findall(lowered):
             if token in _RESERVED_TOKENS:
                 return _RESERVED_TOKENS[token]
@@ -110,27 +134,27 @@ def approval_reserved_operation(approval: Any) -> Optional[str]:
     allow-always 指纹同源字段，外加 title。任一命中即保留：
     常驻规则不得创建、不得命中，只能逐件由 Hughes 批准。
     """
-    if not isinstance(approval, dict):
+    if type(approval) is not dict:
         return None
     return reserved_operation_in(
-        approval.get("operation"),
-        approval.get("kind"),
-        approval.get("action_text"),
-        approval.get("title"),
-        approval.get("targets") or [],
+        dict.get(approval, "operation"),
+        dict.get(approval, "kind"),
+        dict.get(approval, "action_text"),
+        dict.get(approval, "title"),
+        dict.get(approval, "targets") or [],
     )
 
 
 def rule_reserved_operation(rule: Any) -> Optional[str]:
     """一条常驻规则本身是否指向保留操作（存量规则命中前复核）。"""
-    if not isinstance(rule, dict):
+    if type(rule) is not dict:
         return None
     return reserved_operation_in(
-        rule.get("operation"),
-        rule.get("kind"),
-        rule.get("action_text"),
-        rule.get("title"),
-        rule.get("targets") or [],
+        dict.get(rule, "operation"),
+        dict.get(rule, "kind"),
+        dict.get(rule, "action_text"),
+        dict.get(rule, "title"),
+        dict.get(rule, "targets") or [],
     )
 
 

@@ -89,7 +89,11 @@ def flag_is_true(value: Any) -> bool:
 def name_or_none(value: Any) -> Optional[str]:
     """Profile/policy name: non-empty single line, trimmed."""
     judged = judge_single_line(value, MAX_NAME_CHARS)
-    if not judged or _reserved_or_invisible(judged) \
+    # A mixed-script homoglyph profile/policy name is a second
+    # identity beside the bare name (permission-check-e);
+    # pure-script names (anna in Cyrillic, cafe) keep.
+    if not judged or _homoglyph_shadow(judged) \
+            or _reserved_or_invisible(judged) \
             or _secret_shaped(judged):
         return None
     return judged
@@ -153,6 +157,19 @@ def id_or_none(value: Any) -> Optional[str]:
     if _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _secret_shaped(folded):
+        return None
+    # Windows device stems / trailing-dot / traversal spellings
+    # are second identities beside the bare id on Windows
+    # (permission-check-e; approval/budget already refused
+    # them). Slash/colon resource shapes (vault/entry) keep:
+    # only a traversal segment or device stem refuses.
+    segments = folded.replace("\\", "/").split("/")
+    if any(seg in (".", "..") for seg in segments) \
+            or folded.endswith("."):
+        return None
+    from src.common.path_value import _RESERVED_STEMS
+
+    if segments[-1].split(".", 1)[0].upper() in _RESERVED_STEMS:
         return None
     return folded
 
@@ -277,7 +294,9 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
         return {judged} if judged else set()
     if type(value) in (list, tuple, set, frozenset):
         out = set()
-        for item in value:
+        # Bounded scan: an unbounded id collection was scanned
+        # whole before any cap (permission-check-e).
+        for item in list(value)[:10000]:
             judged = id_or_none(item)
             if judged:
                 out.add(judged)
@@ -293,9 +312,11 @@ def claim_ids_or_empty(value: Any) -> List[str]:
         return [judged] if judged else []
     if type(value) in (list, tuple):
         out: List[str] = []
-        for item in value:
+        seen = set()
+        for item in list(value)[:10000]:
             judged = id_or_none(item)
-            if judged and judged not in out:
+            if judged and judged not in seen:
+                seen.add(judged)
                 out.append(judged)
         return out
     return []
@@ -326,9 +347,14 @@ def tool_name_or_none(value: Any) -> Optional[str]:
         return None
     from src.common.approval_value import _invisible
 
-    if _invisible(judged) or _secret_shaped(judged):
+    # Fullwidth spelling is the same tool (map lookup must hit
+    # it); a mixed homoglyph spelling is a shadow tool whose
+    # reserved scan missed pay_invoice (permission-check-e).
+    folded = unicodedata.normalize("NFKC", judged)
+    if _homoglyph_shadow(folded) or _invisible(folded) \
+            or _secret_shaped(folded):
         return None
-    return judged
+    return folded
 
 
 def declared_operation_texts(value: Any) -> List[str]:
@@ -349,16 +375,24 @@ def declared_operation_texts(value: Any) -> List[str]:
             out.append(item.strip())
 
     # Exact containers only: subclass hooks fabricated a
-    # declared operation (grant-check-i2).
-    if type(value) is str:
-        _add(value)
-    elif type(value) in (list, tuple):
-        for item in list(value)[:16]:
+    # declared operation (grant-check-i2). Nested containers
+    # still declare: [["payment"]] / {"a": {"b": "payment"}}
+    # downgraded a reserved declaration to call_tool/read
+    # (permission-check-e); scan bounded depth/width.
+    def _walk(item: Any, depth: int) -> None:
+        if len(out) >= 32 or depth > 4:
+            return
+        if type(item) is str:
             _add(item)
-    elif type(value) is dict:
-        for key, item in list(value.items())[:16]:
-            _add(key)
-            _add(item)
+        elif type(item) in (list, tuple):
+            for sub in list(item)[:16]:
+                _walk(sub, depth + 1)
+        elif type(item) is dict:
+            for key, sub in list(dict.items(item))[:16]:
+                _walk(key, depth + 1)
+                _walk(sub, depth + 1)
+
+    _walk(value, 0)
     return out[:32]
 
 

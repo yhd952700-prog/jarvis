@@ -68,6 +68,7 @@ READONLY_ACTIONS = {"read", "browse", "search", "scoped_dirs", "read_email",
 from src.common.reserved_boundary import (  # noqa: E402
     RESERVED_ALIASES,
     RESERVED_OPERATIONS,
+    normalize_operation,
     reserved_operation_in,
 )
 from src.common.require_agent import RequireAgentMixin  # noqa: E402
@@ -161,11 +162,6 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
-def normalize_operation(operation_type: Optional[str]) -> str:
-    op = str(operation_type or "general").strip().lower()
-    return RESERVED_ALIASES.get(op, op)
-
-
 # Temporary-grant expiry ceiling: ten years (the validity
 # authority ceiling); beyond it a "temporary" grant is
 # malformed, never permanent (expiry-check-e).
@@ -219,22 +215,30 @@ def empty_grants() -> Dict[str, Dict[str, str]]:
 
 
 def validate_grants(grants: Any) -> Dict[str, Dict[str, str]]:
-    """校验并补全 grants：未知类别/动作拒绝，缺项补 denied。"""
+    """校验并补全 grants：未知类别/动作拒绝，缺项补 denied。
+
+    Exact containers/strings only: a dict subclass items()
+    hook fabricated a granted row on the write face, and the
+    unknown-category error echoed the garbage/secret key
+    (permission-check-e 20261228).
+    """
     if grants is None:
         return empty_grants()
-    if not isinstance(grants, dict):
+    if type(grants) is not dict or len(grants) > 64:
         raise PermissionValidationError("grants 必须是对象")
     out = empty_grants()
-    for cat, acts in grants.items():
-        if cat not in CATEGORIES:
-            raise PermissionValidationError(f"未知权限类别: {cat}")
-        if not isinstance(acts, dict):
-            raise PermissionValidationError(f"类别 {cat} 的 grants 必须是对象")
-        for act, state in acts.items():
-            if act not in CATEGORIES[cat]:
-                raise PermissionValidationError(f"类别 {cat} 未知动作: {act}")
-            if state not in ("granted", "denied"):
-                raise PermissionValidationError(f"权限状态只能 granted|denied: {state}")
+    for cat, acts in dict.items(grants):
+        if type(cat) is not str or cat not in CATEGORIES:
+            raise PermissionValidationError("未知权限类别")
+        if type(acts) is not dict or len(acts) > 64:
+            raise PermissionValidationError("类别 grants 必须是对象")
+        for act, state in dict.items(acts):
+            if type(act) is not str or act not in CATEGORIES[cat]:
+                raise PermissionValidationError("类别未知动作")
+            if type(state) is not str \
+                    or state not in ("granted", "denied"):
+                raise PermissionValidationError(
+                    "权限状态只能 granted|denied")
             out[cat][act] = state
     return out
 
@@ -242,15 +246,20 @@ def validate_grants(grants: Any) -> Dict[str, Dict[str, str]]:
 def validate_rules(rules: Any) -> Dict[str, str]:
     if rules is None:
         return {}
-    if not isinstance(rules, dict):
+    # Exact containers/strings only, bounded, no garbage echo:
+    # a dict subclass fabricated a delete:auto rule
+    # (permission-check-e 20261228).
+    if type(rules) is not dict or len(rules) > 256:
         raise PermissionValidationError("rules 必须是对象")
     out: Dict[str, str] = {}
-    for op, decision in rules.items():
-        if decision not in ("auto", "ask", "deny"):
-            raise PermissionValidationError(f"审批规则只能 auto|ask|deny: {decision}")
+    for op, decision in dict.items(rules):
+        if type(decision) is not str \
+                or decision not in ("auto", "ask", "deny"):
+            raise PermissionValidationError(
+                "审批规则只能 auto|ask|deny")
         judged = operation_or_none(op)
         if judged is None:
-            raise PermissionValidationError(f"审批规则操作名无效: {op!r}")
+            raise PermissionValidationError("审批规则操作名无效")
         nop = RESERVED_ALIASES.get(judged, judged)
         if nop in RESERVED_OPERATIONS and decision == "auto":
             raise PermissionValidationError(
@@ -859,13 +868,13 @@ class PermissionCenterService(RequireAgentMixin):
                  title: Optional[str] = None,
                  actor: Optional[str] = None) -> Dict[str, Any]:
         """执行前双轴评估。Runtime 在工具执行前调用，真实拦截/放行。"""
-        if not isinstance(category, str) or category not in CATEGORIES:
-            raise PermissionValidationError(f"未知权限类别: {category}")
-        if not isinstance(action, str) or action not in CATEGORIES[category]:
-            raise PermissionValidationError(f"类别 {category} 未知动作: {action}")
+        if type(category) is not str or category not in CATEGORIES:
+            raise PermissionValidationError("未知权限类别")
+        if type(action) is not str or action not in CATEGORIES[category]:
+            raise PermissionValidationError("类别未知动作")
         if operation_type is not None and operation_or_none(
                 operation_type) is None:
-            raise PermissionValidationError(f"operation_type 无效: {operation_type!r}")
+            raise PermissionValidationError("operation_type 无效")
         if resource is not None and id_or_none(resource) is None \
                 and not (isinstance(resource, str)
                          and len(resource) <= 512
@@ -1023,12 +1032,12 @@ class PermissionCenterService(RequireAgentMixin):
         # eight permission categories (vault/use is a real
         # internal pair): judge token shape, not vocabulary.
         if category is not None and operation_or_none(category) is None:
-            raise PermissionValidationError(f"category 无效: {category!r}")
+            raise PermissionValidationError("category 无效")
         if action is not None and operation_or_none(action) is None:
-            raise PermissionValidationError(f"action 无效: {action!r}")
+            raise PermissionValidationError("action 无效")
         if operation_type is not None and operation_or_none(
                 operation_type) is None:
-            raise PermissionValidationError(f"operation_type 无效: {operation_type!r}")
+            raise PermissionValidationError("operation_type 无效")
         if session_id is not None:
             session_id = id_or_none(session_id)
             if session_id is None:
