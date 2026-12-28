@@ -603,6 +603,20 @@ def push_endpoint_text_or_none(value: Any) -> Optional[str]:
             or draft_label_or_none(text) != text \
             or any(_invisible_char(char) for char in text):
         return None
+    # Percent-encoded controls / invalid UTF-8 rode outward
+    # verbatim (%00, %0a, %ff): the poster and push service
+    # read a different byte string than the judged identity
+    # (endpoint-check c). Consecutive escapes must decode as
+    # strict UTF-8 with no control bytes; café escapes keep.
+    for run in re.findall(r"(?:%[0-9A-Fa-f]{2})+", text):
+        raw = bytes(int(run[i + 1:i + 3], 16)
+                    for i in range(0, len(run), 3))
+        if any(byte < 0x20 or byte == 0x7F for byte in raw):
+            return None
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
     # WNS endpoints carry the subscription capability as
     # ?token=...; that query value is the endpoint itself, not
     # a leaked secret. Drop the token parameter for the
@@ -662,6 +676,21 @@ def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
             or parsed.explicit_port not in (None, 443) \
             or not parsed.host_ascii:
         return None
+    # A push endpoint is a known public push-service domain:
+    # IP literals (loopback/private/link-local/metadata),
+    # localhost, underscore and single-label intranet hosts
+    # registered and counted as subscriptions that can never
+    # send, and a bracket future-literal canonicalised into a
+    # different dotted host entirely (endpoint-check c). The
+    # registration whitelist/DNS check stays in webpush; this
+    # is the identity face every read/send path shares.
+    authority = text.split("://", 1)[-1].split("/", 1)[0] \
+        .split("?", 1)[0]
+    host = parsed.host_ascii.rstrip(".")
+    if "[" in authority or parsed.is_ip or "_" in host \
+            or "." not in host or host == "localhost" \
+            or host.endswith(".localhost"):
+        return None
     canonical = parsed.normalized
     dotted = f"https://{parsed.host_ascii}."
     if canonical.startswith(dotted):
@@ -674,7 +703,19 @@ def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
     if base.count("/") == 2:
         base += "/"
     if sep:
-        kept = [part for part in query.split("&") if part]
+        # Query order, a bare key vs key=, and exact duplicate
+        # parameters are the same subscription: each spelling
+        # registered a duplicate row and double-sent
+        # (endpoint-check c). Distinct values stay distinct.
+        kept = []
+        for part in query.split("&"):
+            if not part:
+                continue
+            if "=" not in part:
+                part += "="
+            if part not in kept:
+                kept.append(part)
+        kept.sort()
         canonical = base + ("?" + "&".join(kept) if kept else "")
     else:
         canonical = base
@@ -752,7 +793,7 @@ def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
                                     min_len=16, max_len=64)
     if raw_point is None or raw_auth is None \
             or _p256_point_or_none(raw_point) is None \
-            or len(raw_auth) != 16:
+            or len(raw_auth) != 16 or not any(raw_auth):
         return None
     return {"p256dh": _canonical_b64url(raw_point),
             "auth": _canonical_b64url(raw_auth)}
@@ -814,7 +855,10 @@ def judged_push_row(row: Any) -> Optional[dict]:
     if expires is not None:
         clean["expiration_time"] = expires
     created = row.get("created_at")
-    if type(created) is int and 0 <= created <= 4102444800:
+    import time as _time
+
+    if type(created) is int \
+            and 0 <= created <= int(_time.time()) + 300:
         clean["created_at"] = created
     return clean
 
@@ -913,7 +957,7 @@ def push_ciphertext_or_none(value: Any) -> Optional[bytes]:
 def push_auth_key_or_none(value: Any) -> Optional[str]:
     """Auth secret decoding to exactly 16 bytes, else None."""
     raw = _decoded_key_or_none(value, min_len=16, max_len=64)
-    if raw is None or len(raw) != 16:
+    if raw is None or len(raw) != 16 or not any(raw):
         return None
     return _canonical_b64url(raw)
 
@@ -923,33 +967,37 @@ def judged_push_headers_or_none(headers: Any) -> Optional[dict]:
     if type(headers) is not dict or len(headers) > 16:
         return None
     out = {}
+    seen = set()
     for key, val in headers.items():
         if type(key) is not str or type(val) is not str \
                 or not re.fullmatch(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", key) \
                 or len(val) > 4096:
             return None
+        # Header names are case-insensitive: Authorization and
+        # authorization both rode to the wire as two headers.
+        # Padded/non-ASCII values are re-read differently by
+        # the HTTP stack than judged here (endpoint-check c).
+        if key.lower() in seen or val != val.strip(" \t") \
+                or any(ord(c) > 0x7E for c in val):
+            return None
         if any(unicodedata.category(c) in ("Cc", "Cs", "Cf")
                for c in val):
             return None
+        seen.add(key.lower())
         out[key] = val
     return out
 
 
 def push_post_url_or_none(value: Any) -> Optional[str]:
-    """Judged poster URL: https, no userinfo/fragment/secret."""
-    text = push_endpoint_text_or_none(value)
-    if text is None or _secret_shaped(text) \
-            or _label(text, PUSH_ENDPOINT_MAX) != text:
-        return None
-    from src.common.url_parse import UrlParseError, parse_absolute_url
+    """Judged poster URL: the canonical endpoint identity.
 
-    try:
-        parsed = parse_absolute_url(text, allowed_schemes=("https",))
-    except UrlParseError:
-        return None
-    if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
-        return None
-    return text
+    The poster face accepted loopback/private hosts, any
+    port and non-canonical spellings the registration face
+    refuses -- a second, weaker judgement of the same
+    endpoint (endpoint-check c). One authority now: the
+    canonical endpoint, or nothing.
+    """
+    return canonical_push_endpoint_or_none(value)
 
 
 # --- push-check c 2026-12-27: shadow/consistency residual ---

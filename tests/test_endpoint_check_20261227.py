@@ -17,7 +17,7 @@ from src.common.notify_value import (
 )
 from src.tasks import webpush as push
 
-KEYS = {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "A" * 22}  # real P-256 point
+KEYS = {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "AQIDBAUGBwgJCgsMDQ4PEA"}  # nonzero 16-byte auth; all-zero refused (endpoint-check c)
 CANON = "https://fcm.googleapis.com/wpush/abc"
 SECRET = "sk-1234567890abcdefghij"
 

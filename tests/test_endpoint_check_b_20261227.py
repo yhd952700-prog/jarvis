@@ -21,7 +21,7 @@ from src.common.notify_value import (
     push_subscription_keys_or_none,
 )
 
-KEYS = {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "A" * 22}
+KEYS = {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "AQIDBAUGBwgJCgsMDQ4PEA"}  # nonzero 16-byte auth; all-zero refused (endpoint-check c)
 SECRET = "sk-" + "A" * 40
 
 
