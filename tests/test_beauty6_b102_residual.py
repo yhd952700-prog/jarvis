@@ -19,7 +19,7 @@ def test_b102_mobile_crumb_tabs_calendar_menu():
         g=seg(rel)
         assert '.jc-crumb{min-height:48px' in g, rel
         assert '.work-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto' in g, rel
-        assert '.jc-empty-line{padding:var(--sp-1) var(--sp-4);margin:-8px' in g, rel
+        assert '.jc-empty-line{padding:var(--sp-1) var(--sp-4);margin:calc(var(--sp-2)*-1) 0 0}' in g, rel
         assert '.jc-ph-menu-btn{display:none}' in g, rel
         s=(ROOT/rel).read_text(encoding='utf-8')
         assert '#phWorkWrap .empty-state{min-height:400px}' in s, rel

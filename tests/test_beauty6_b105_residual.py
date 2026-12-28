@@ -23,7 +23,7 @@ def test_b105_disabled_roster():
 def test_b105_more_tools():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '#phWorkWrap{padding-bottom:88px}' in g, rel
+        assert '#phWorkWrap{padding-bottom:calc(var(--sp-10)*2 + var(--sp-2))}' in g, rel
         assert '#phWorkWrap .empty-state{min-height:400px}' in g, rel
 def test_b105_dual_identical():
     import hashlib

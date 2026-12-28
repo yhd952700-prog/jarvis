@@ -187,9 +187,7 @@
       kept.push(e);
     });
     v.employees = kept;
-    /* 稳定 ID：旧版 migrateIds 每载给非 UUID 员工换新 id 却不落盘，
-       id 跨刷新漂移、聊天重键。迁移期一次性换 UUID 并落盘，
-       旧 id 存 _legacyId，聊天随键迁移，sessionId/parentAgentId 补齐落盘。 */
+    /* 稳定 ID:非 UUID 员工一次性换 UUID 落盘,旧 id 存 _legacyId */
     kept.forEach(function (e) {
       if (!UUID_RE.test(e.id)) {
         var oldId = e.id;
@@ -416,11 +414,7 @@
         }
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
           "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
-        /* 单文件连接入口唯一处（Hughes 2026-12-26 产品三项）：
-           未连接时首屏只此一个「连接本机后端」入口，未连接提示
-           收敛到这里；只连回环默认网关 127.0.0.1:8080，鉴权走
-           adapter 既有会话流，不自动连任意地址。安装版默认连
-           本机随正式包，本入口只服务单文件/演示打开。 */
+        /* 单文件连接入口唯一处:未连接首屏只此入口,只连回环默认网关,不自动连任意地址 */
         if (mode.live) {
           badge.textContent = ""; badge.style.display = "none";
         } else {
@@ -796,9 +790,7 @@
     }
   }
 
-  /* bot-unread：一位员工对未读总数的贡献——显示未读记 1，等待本人
-     处理的事项（openAsks）更多时按事项数记；标题前缀计数 + 应用
-     徽标（Badging API 缺失/拒绝时只改标题，不报错）。 */
+  /* bot-unread:显示未读记1,待处理事项更多时按事项数记 */
   function botShowsUnread(bot) {
     if (!bot.tasks || !bot.tasks.length) return Boolean(bot.unread);
     return bot.tasks.some(function (task) {
