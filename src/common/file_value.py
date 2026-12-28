@@ -49,7 +49,9 @@ def judged_role(value: Any) -> Optional[str]:
 
     容器 role 此前 str() repr 后 != viewer 被当可写 member，
     是真缺陷；现只认词表（parse_space_role 唯一词表）。"""
-    if value is None or (isinstance(value, str) and not value.strip()):
+    # Exact str only (role-check-c): an evil subclass strip
+    # hook read a viewer as writable member.
+    if value is None or (type(value) is str and not value.strip()):
         return "member"
     from src.company_space.roles import parse_space_role
 

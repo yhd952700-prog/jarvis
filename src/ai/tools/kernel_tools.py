@@ -20,7 +20,9 @@ from ...kernels.memory import (
     current_memory_space_id,
     filter_memory,
 )
-from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from ...common.principal_names import (
+    HUMAN_ID_PREFIX, normalize_principal, shadow_fold_text,
+    strip_shadow_glyphs)
 from ...common.prompt_value import prompt_attr, prompt_single_line, prompt_tools
 from ...common.ratio_value import ratio_or_default
 from ...common.search_value import (
@@ -2611,7 +2613,13 @@ def tools_for_role(
     """
     from ..team_service import ROLE_TOOL_ALLOWLIST
 
-    allowed = ROLE_TOOL_ALLOWLIST.get((role or "").strip().lower())
+    # Exact bounded text only (role-check-c): an evil str
+    # subclass strip/lower hook fabricated a coder role;
+    # shadow spellings fold to the true role.
+    key = strip_shadow_glyphs(
+        shadow_fold_text(role)).strip() \
+        if type(role) is str and len(role) <= 64 else ""
+    allowed = ROLE_TOOL_ALLOWLIST.get(key)
     if allowed is None:
         return []
     return [

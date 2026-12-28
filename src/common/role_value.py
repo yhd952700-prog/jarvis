@@ -36,12 +36,21 @@ Residual shapes (role-check-b 2026-12-27):
   hooks never fabricate a chief, and never crash judgement.
 - Raw text is bounded before any fold/scan; a garbage
   ``default`` is never echoed back as a role.
+
+Residual shapes (role-check-c 2026-12-28):
+- PUA/unassigned glyphs are shadow spellings too: a PUA
+  chief was invisible to demotion and a PUA owner in
+  required_roles denied the owner.  Glyph stripping
+  delegates to ``principal_names.strip_shadow_glyphs``.
+- Separator/camelCase/PUA key spellings of the known
+  identity keys are the same key; canonical + variant
+  duplicates conflict fail-closed.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
-from .principal_names import shadow_fold_text
+from .principal_names import shadow_fold_text, strip_shadow_glyphs
 
 COLLABORATION_ROLES = ("chief", "lead", "member")
 _RETIRED_ROLES = {"observer": "member"}
@@ -54,7 +63,7 @@ def _folded_word(value: Any) -> Optional[str]:
     """Shadow-folded role word, ``""`` blank, None invalid shape."""
     if type(value) is not str or len(value) > MAX_ROLE_RAW_CHARS:
         return None
-    return shadow_fold_text(value).strip()
+    return strip_shadow_glyphs(shadow_fold_text(value)).strip()
 
 
 def parse_collaboration_role(
@@ -100,6 +109,27 @@ def collaboration_role_specified(value: Any) -> bool:
     return not (type(value) is str and not value.strip())
 
 
+#: Known identity keys: separator/camelCase/PUA spellings are
+#: the same key (role-check-c: an explicit member under
+#: ``collaboration-role`` was ignored and the legacy flag
+#: granted chief).  Unknown keys keep their folded spelling,
+#: so unrelated separator keys never collide.
+_KNOWN_KEYS = {
+    "collaborationrole": "collaboration_role",
+    "ischief": "is_chief",
+    "identity": "identity",
+    "advancedconfig": "advanced_config",
+}
+
+
+def _canonical_key(key: str) -> str:
+    folded = shadow_fold_text(key).strip()
+    squashed = "".join(
+        ch for ch in strip_shadow_glyphs(folded)
+        if ch not in "-._/\\ \t")
+    return _KNOWN_KEYS.get(squashed, folded)
+
+
 def _canonical_fields(mapping: Any) -> Optional[dict]:
     """Exact-dict view keyed by shadow-folded exact-str keys.
 
@@ -112,7 +142,7 @@ def _canonical_fields(mapping: Any) -> Optional[dict]:
     for key, item in dict.items(mapping):
         if type(key) is not str or len(key) > MAX_ROLE_RAW_CHARS:
             continue
-        folded = shadow_fold_text(key).strip()
+        folded = _canonical_key(key)
         if not folded:
             continue
         if folded in out:

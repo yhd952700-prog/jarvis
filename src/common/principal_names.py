@@ -105,6 +105,20 @@ def shadow_fold_text(text: str) -> str:
     return "".join(out)
 
 
+def strip_shadow_glyphs(text: str) -> str:
+    """Drop private-use/unassigned glyphs (Co/Cn categories).
+
+    Role-enum judgement delegates here (role-check-c): a
+    PUA/unassigned spelling of chief/owner is that role,
+    never a second identity beside it.  Judgement only --
+    identity/text faces keep refusing these glyphs outright;
+    this helper never rewrites stored text.
+    """
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in ("Co", "Cn"))
+
+
 def _squashed_shadow(text: str) -> str:
     return "".join(shadow_fold_text(text).split())
 

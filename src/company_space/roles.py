@@ -24,7 +24,8 @@ src 依赖），任何层都可直接引用，不存在循环依赖理由；负�
 """
 from __future__ import annotations
 
-from ..common.principal_names import shadow_fold_text
+from ..common.principal_names import (
+    shadow_fold_text, strip_shadow_glyphs)
 
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
@@ -61,10 +62,12 @@ def parse_space_role(value):
     owner reached the member-policy core as a non-owner).
     Exact ``str`` only -- evil subclass hooks never run --
     and raw text is bounded before any fold/scan.
+    PUA/unassigned glyphs are shadow spellings too
+    (role-check-c: a PUA owner denied the owner).
     """
     if type(value) is not str or len(value) > MAX_SPACE_ROLE_RAW_CHARS:
         return None
-    word = shadow_fold_text(value).strip()
+    word = strip_shadow_glyphs(shadow_fold_text(value)).strip()
     return word if word in SPACE_ROLES else None
 
 
