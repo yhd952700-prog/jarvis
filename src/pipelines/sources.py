@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import logging
 import os
 from abc import abstractmethod
@@ -32,7 +31,8 @@ from src.common.pipeline_value import (
     pipeline_batch_size_or_none, pipeline_enum_or_none,
     pipeline_mapping_or_none, pipeline_path_or_none,
     pipeline_record_or_value, pipeline_text_or_none, pipeline_timeout_or_none,
-    source_headers_or_none, source_record_copy, source_url_or_none)
+    source_headers_or_none, source_json_loads, source_params_or_none,
+    source_record_copy, source_url_or_none)
 
 from .base import (PipelineContext, PipelineError, PipelineStage,
                    validate_text_encoding)
@@ -46,6 +46,35 @@ def _judged_size(size: Any, stage_name: str) -> int:
         raise PipelineError(
             "batch size must be a positive integer",
             stage_name=stage_name)
+    return judged
+
+
+def _judged_pagination(value: Any, stage_name: str) -> Dict[str, Any]:
+    """Re-judged pagination config; tampered shapes fail closed.
+
+    Init judged the counts, but a tampered dict bare-crashed
+    ``_has_more_pages``/fetch comparisons (source-check-d).
+    """
+    judged = pipeline_mapping_or_none(value)
+    if judged is None:
+        raise PipelineError(
+            "pagination must be a mapping", stage_name=stage_name)
+    for key in ("max_pages", "per_page"):
+        if key in judged and pipeline_batch_size_or_none(
+                judged[key]) is None:
+            raise PipelineError(
+                "pagination counts must be positive integers",
+                stage_name=stage_name)
+    if "timeout" in judged and pipeline_timeout_or_none(
+            judged["timeout"]) is None:
+        raise PipelineError(
+            "pagination timeout is invalid", stage_name=stage_name)
+    for key in ("page_param", "per_page_param"):
+        if key in judged and pipeline_text_or_none(
+                judged[key], 128) is None:
+            raise PipelineError(
+                "pagination param names must be text",
+                stage_name=stage_name)
     return judged
 
 
@@ -289,6 +318,21 @@ class FileSource(BaseSource):
         self.file_path = judged_path
         self.file_format = judged_format
         self.encoding = validate_text_encoding(self.encoding, self.name)
+        # Tampered config re-judged at open, never bare crashes
+        # from csv/json_path internals (source-check-d).
+        from src.common.csv_value import csv_delimiter_or_none
+        delimiter = csv_delimiter_or_none(self.csv_delimiter)
+        if delimiter is None or type(self.csv_has_header) is not bool:
+            raise PipelineError(
+                "file source config is invalid", stage_name=self.name)
+        self.csv_delimiter = delimiter
+        if self.json_path is not None:
+            judged_json_path = pipeline_text_or_none(
+                self.json_path, 512)
+            if judged_json_path is None:
+                raise PipelineError(
+                    "json_path must be text", stage_name=self.name)
+            self.json_path = judged_json_path
         fmt = self._detect_format()
         self._closed = False
         if not os.path.isfile(self.file_path):
@@ -322,18 +366,36 @@ class FileSource(BaseSource):
     def _read_txt(self) -> Iterator[Dict[str, Any]]:
         """Read text file line by line."""
         assert self._file is not None
-        for line in self._file:
-            self._line_num += 1
-            line = line.rstrip("\n\r")
-            if line:
-                self._stats.records_read += 1
-                yield {"_line": self._line_num, "content": line}
+        try:
+            for line in self._file:
+                self._line_num += 1
+                if len(line) > 1_000_000:
+                    raise PipelineError(
+                        "text line too large", stage_name=self.name)
+                line = line.rstrip("\n\r")
+                if line:
+                    self._stats.records_read += 1
+                    yield {"_line": self._line_num, "content": line}
+        except UnicodeDecodeError as e:
+            raise PipelineError(
+                "file is not valid text", stage_name=self.name,
+                original_error=e) from e
 
     def _read_csv(self) -> Iterator[Dict[str, Any]]:
         """Read CSV file row by row."""
         assert self._file is not None
-        from src.common.csv_value import csv_header_names, csv_row_dict
         reader = csv.reader(self._file, delimiter=self.csv_delimiter)
+        try:
+            yield from self._csv_rows(reader)
+        except (csv.Error, UnicodeDecodeError) as e:
+            # Giant fields / bad encoding bare-crashed _csv.Error
+            # (source-check-d); neutral PipelineError only.
+            raise PipelineError(
+                "csv file is invalid", stage_name=self.name,
+                original_error=e) from e
+
+    def _csv_rows(self, reader: Any) -> Iterator[Dict[str, Any]]:
+        from src.common.csv_value import csv_header_names, csv_row_dict
         names: Optional[List[str]] = None
         for cells in reader:
             if not cells:
@@ -358,8 +420,8 @@ class FileSource(BaseSource):
         self._stats.bytes_read = len(content.encode(self.encoding))
 
         try:
-            data = json.loads(content)
-        except json.JSONDecodeError as e:
+            data = source_json_loads(content)
+        except ValueError as e:
             raise PipelineError(
                 "Invalid JSON", stage_name=self.name,
                 original_error=e) from e
@@ -388,14 +450,17 @@ class FileSource(BaseSource):
         assert self._file is not None
         for line in self._file:
             self._line_num += 1
+            if len(line) > 1_000_000:
+                raise PipelineError(
+                    "jsonl line too large", stage_name=self.name)
             line = line.strip()
             if not line:
                 continue
             try:
-                record = json.loads(line)
+                record = source_json_loads(line)
                 self._stats.records_read += 1
                 yield pipeline_record_or_value(record)
-            except json.JSONDecodeError as e:
+            except ValueError as e:
                 self._stats.errors += 1
                 logger.warning(
                     "Invalid JSON on line %s: %s",
@@ -531,14 +596,18 @@ class DatabaseSource(BaseSource):
             raise PipelineError(
                 "connection_factory must be callable",
                 stage_name=self.name)
+        # sqlite is the only driver: a path or :memory:, never a
+        # URI with mode/secret query riding (source-check-d).
         judged_connection = (
-            pipeline_text_or_none(connection_string, 4096)
+            connection_string if connection_string == ":memory:"
+            else pipeline_path_or_none(connection_string)
             if connection_string is not None else None)
         if connection_string is not None \
                 and judged_connection is None:
             raise PipelineError(
-                "connection_string must be text", stage_name=self.name)
-        judged_params = pipeline_mapping_or_none(params)
+                "connection_string must be a path",
+                stage_name=self.name)
+        judged_params = source_params_or_none(params)
         if judged_params is None:
             raise PipelineError("params must be a mapping",
                                 stage_name=self.name)
@@ -589,7 +658,7 @@ class DatabaseSource(BaseSource):
             raise PipelineError("query must be text",
                                 stage_name=self.name)
         self.query = judged_query
-        judged_params = pipeline_mapping_or_none(self.params)
+        judged_params = source_params_or_none(self.params)
         if judged_params is None:
             raise PipelineError("params must be a mapping",
                                 stage_name=self.name)
@@ -628,7 +697,13 @@ class DatabaseSource(BaseSource):
                     raise PipelineError(
                         "database row shape is invalid",
                         stage_name=self.name)
-                record = dict(zip(columns, row))
+                try:
+                    record = source_record_copy(
+                        dict(zip(columns, row)))
+                except ValueError as e:
+                    raise PipelineError(
+                        "database row shape is invalid",
+                        stage_name=self.name, original_error=e) from e
             elif hasattr(row, "keys"):
                 try:
                     record = source_record_copy(dict(row))
@@ -743,13 +818,13 @@ class APISource(BaseSource):
             raise PipelineError("method is not supported",
                                 stage_name=self.name)
         judged_headers = source_headers_or_none(headers)
-        judged_params = pipeline_mapping_or_none(params)
-        judged_pagination = pipeline_mapping_or_none(pagination)
-        if judged_headers is None or judged_params is None \
-                or judged_pagination is None:
+        judged_params = source_params_or_none(params)
+        if judged_headers is None or judged_params is None:
             raise PipelineError(
-                "headers/params/pagination must be mappings",
+                "headers/params must be mappings",
                 stage_name=self.name)
+        judged_pagination = _judged_pagination(
+            pagination, self.name)
         if json_body is not None and not isinstance(json_body, dict):
             raise PipelineError("json_body must be a mapping",
                                 stage_name=self.name)
@@ -758,24 +833,6 @@ class APISource(BaseSource):
         if data_key is not None and judged_data_key is None:
             raise PipelineError("data_key must be text",
                                 stage_name=self.name)
-        for key in ("max_pages", "per_page"):
-            if key in judged_pagination and \
-                    pipeline_batch_size_or_none(
-                        judged_pagination[key]) is None:
-                raise PipelineError(
-                    "pagination counts must be positive integers",
-                    stage_name=self.name)
-        if "timeout" in judged_pagination and \
-                pipeline_timeout_or_none(
-                    judged_pagination["timeout"]) is None:
-            raise PipelineError("pagination timeout is invalid",
-                                stage_name=self.name)
-        for key in ("page_param", "per_page_param"):
-            if key in judged_pagination and pipeline_text_or_none(
-                    judged_pagination[key], 128) is None:
-                raise PipelineError(
-                    "pagination param names must be text",
-                    stage_name=self.name)
         self.url = judged_url
         self.method = judged_method.upper()
         self.headers = judged_headers
@@ -807,6 +864,34 @@ class APISource(BaseSource):
             raise PipelineError("headers must be text mappings",
                                 stage_name=self.name)
         self.headers = judged_headers
+        judged_method = pipeline_enum_or_none(
+            self.method, {"get", "post", "put", "patch", "delete"})
+        judged_params = source_params_or_none(self.params)
+        if judged_method is None or judged_params is None:
+            raise PipelineError(
+                "api source config is invalid", stage_name=self.name)
+        self.method = judged_method.upper()
+        self.params = judged_params
+        self.pagination = _judged_pagination(
+            self.pagination, self.name)
+        if self.json_body is not None:
+            if type(self.json_body) is not dict:
+                raise PipelineError(
+                    "json_body must be a mapping",
+                    stage_name=self.name)
+            try:
+                self.json_body = source_record_copy(self.json_body)
+            except ValueError as e:
+                raise PipelineError(
+                    "json_body is invalid", stage_name=self.name,
+                    original_error=e) from e
+        if self.data_key is not None:
+            judged_data_key = pipeline_text_or_none(
+                self.data_key, 512)
+            if judged_data_key is None:
+                raise PipelineError(
+                    "data_key must be text", stage_name=self.name)
+            self.data_key = judged_data_key
         self._stats = SourceStats()
         self._closed = False
         self._results.clear()
@@ -870,13 +955,18 @@ class APISource(BaseSource):
 
     def _has_more_pages(self) -> bool:
         """Check if there are more pages to fetch."""
-        if not self.pagination:
+        try:
+            pagination = _judged_pagination(
+                self.pagination, self.name)
+        except PipelineError:
             return False
-        max_pages = self.pagination.get("max_pages")
+        if not pagination:
+            return False
+        max_pages = pagination.get("max_pages")
         if max_pages and self._page >= max_pages:
             return False
         # More only when the last page came back full.
-        per_page = self.pagination.get("per_page", self.batch_size)
+        per_page = pagination.get("per_page", self.batch_size)
         judged = pipeline_batch_size_or_none(per_page)
         if judged is None:
             return False
@@ -1035,11 +1125,11 @@ class MemorySource(BaseSource):
     ) -> None:
         super().__init__(name=name or "MemorySource",
                          batch_size=batch_size, description=description)
-        if data is not None and not isinstance(data, (list, tuple, dict)):
+        if data is not None and type(data) not in (list, tuple, dict):
             raise PipelineError(
                 "data must be a list, tuple, dict or None",
                 stage_name=self.name)
-        if isinstance(data, (list, tuple)) and len(data) > 1000000:
+        if type(data) in (list, tuple) and len(data) > 1000000:
             raise PipelineError("data is too large",
                                 stage_name=self.name)
         self._source_data = data
@@ -1058,9 +1148,12 @@ class MemorySource(BaseSource):
         """Normalize input data to a list of dicts."""
         if data is None:
             return []
-        if isinstance(data, (list, tuple)):
+        if type(data) in (list, tuple):
+            if len(data) > 1000000:
+                raise PipelineError(
+                    "data is too large", stage_name=self.name)
             return [source_record_copy(item) for item in data]
-        if isinstance(data, dict):
+        if type(data) is dict:
             return [source_record_copy(data)]
         raise PipelineError(
             "data must be a list, tuple, dict or None",

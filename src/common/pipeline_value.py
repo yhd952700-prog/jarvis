@@ -28,9 +28,20 @@ record deep copy expanded shared DAGs without a node budget.
 Shadow folding delegates to ``principal_names`` and split-
 secret/unsafe judgement to ``audit_value``; path components
 delegate to ``path_value``. No second tables.
+
+Source-check-d (2026-12-28) residual shapes: URL credentials,
+underscore/inet_aton hosts and encoded traversal or split-
+secret paths rode beside the canonical endpoint, percent-
+encoded path traversal rode, header names took injection
+shapes, deep records fell back to the shared original dict,
+JSON duplicate keys last-won with NaN/Infinity and giant-int
+bare crashes, and container/split-secret params rode.  Host
+shape delegates to ``admin_value``; no second tables.
 """
 from __future__ import annotations
 
+import ipaddress
+import json
 import math
 import re
 import time
@@ -65,6 +76,8 @@ __all__ = [
     "pipeline_status_ok",
     "source_url_or_none",
     "source_headers_or_none",
+    "source_params_or_none",
+    "source_json_loads",
     "source_record_copy",
     "sink_records_or_none",
     "pipeline_history_or_none",
@@ -327,6 +340,29 @@ def pipeline_path_or_none(value: Any) -> Optional[str]:
         rest = rest[1:]
     if not rest:
         return None
+    # Percent-encoded separators/dot segments are a second
+    # spelling of traversal (source-check-d); decode repeatedly
+    # so double encoding cannot hide them.  A bare ``%`` in a
+    # real filename (``100% sure.txt``) keeps.
+    decoded = rest
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if decoded.count("/") + decoded.count("\\") != \
+            rest.count("/") + rest.count("\\"):
+        return None
+    if any(seg in (".", "..")
+           for seg in re.split(r"[/\\]", decoded)) and not any(
+            seg in (".", "..")
+            for seg in re.split(r"[/\\]", rest)):
+        return None
+    if re.search(r"%(?:2e|2f|5c)", rest, re.IGNORECASE):
+        return None
+    from src.common.audit_value import _split_secret
+    if _split_secret(rest):
+        return None
     for segment in re.split(r"[/\\]", rest):
         if segment in (".", ".."):
             continue
@@ -421,13 +457,16 @@ def pipeline_records_or_none(value: Any) -> Optional[list]:
 
 def pipeline_record_or_value(value: Any) -> dict:
     """Dict rows copied; scalars wrapped (existing contract)."""
-    if type(value) is dict:
-        try:
-            return _deep_copy(
-                value, 0, [_MAX_COPY_NODES, _MAX_COPY_CHARS])
-        except ValueError:
-            return {"value": value}
-    return {"value": value}
+    try:
+        copied = _deep_copy(
+            value if type(value) is dict else {"value": value},
+            0, [_MAX_COPY_NODES, _MAX_COPY_CHARS])
+    except ValueError:
+        # Never fall back to the shared original: caller
+        # mutation / secret / giant rows would ride
+        # (source-check-d).
+        return {"value": None}
+    return copied if type(copied) is dict else {"value": None}
 
 
 def pipeline_copy_records(records: Any) -> list:
@@ -446,14 +485,18 @@ def pipeline_status_ok(value: Any) -> Optional[bool]:
 
 
 def source_url_or_none(value: Any) -> Optional[str]:
-    """http/https URL only; file/other schemes read None.
+    """http/https URL only; credentials/shadow hosts read None.
 
-    The host canonicalises (fullwidth host is the same
-    endpoint); homoglyph-mixed hosts, filler/noncharacter,
-    spaces and backslashes refuse (source-check-c). Path/query
-    keep their spelling: signed URLs are user configuration.
+    The host canonicalises (case/trailing-dot/default-port are
+    one endpoint); underscore/inet_aton/hex/decimal hosts,
+    homoglyph-mixed hosts, filler/noncharacter, spaces,
+    backslashes, URL credentials (headers are their home),
+    encoded traversal/separators and split-secret path/query/
+    fragment refuse (source-check-c/d).  Signed query spelling
+    otherwise keeps: it is user configuration.
     """
-    from src.common.audit_value import _unsafe
+    from src.common.admin_value import egress_hostname_shape_ok
+    from src.common.audit_value import _split_secret, _unsafe
     text = pipeline_text_or_none(value, 4096)
     if text is None or "\\" in text or any(
             ch.isspace() or _unsafe(ch) for ch in text):
@@ -464,23 +507,55 @@ def source_url_or_none(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme.lower() not in ("http", "https") or not host:
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not host:
         return None
-    canonical_host = unicodedata.normalize("NFKC", host)
+    if parts.username or parts.password:
+        return None
+    tail = parts.path + "?" + parts.query + "#" + parts.fragment
+    decoded = tail
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if re.search(r"%(?:2e|2f|5c)", tail, re.IGNORECASE) or \
+            decoded.count("/") != tail.count("/") or \
+            "\\" in decoded or _split_secret(tail) or \
+            _split_secret(decoded):
+        return None
+    canonical_host = unicodedata.normalize("NFKC", host).lower()
+    if canonical_host.endswith("."):
+        canonical_host = canonical_host[:-1]
     if _mixed_homoglyph(canonical_host) or any(
             _unsafe(ch) for ch in canonical_host):
         return None
     if unquote(canonical_host) != canonical_host:
         return None
-    netloc = canonical_host
-    if parts.username:
-        auth = parts.username
-        if parts.password:
-            auth = f"{auth}:{parts.password}"
-        netloc = f"{auth}@{netloc}"
-    if port:
+    try:
+        canonical_host = str(ipaddress.ip_address(canonical_host))
+        netloc = f"[{canonical_host}]" if ":" in canonical_host \
+            else canonical_host
+    except ValueError:
+        # inet_aton spellings (decimal/hex/octal/short IPv4) are
+        # a second identity for one address, never a hostname.
+        if re.fullmatch(r"[0-9a-fx.]+", canonical_host) and \
+                any(ch.isdigit() for ch in canonical_host) and \
+                ("." not in canonical_host or all(
+                    seg.isdigit() or seg.startswith("0x")
+                    for seg in canonical_host.split("."))):
+            return None
+        try:
+            ascii_host = canonical_host.encode("idna").decode(
+                "ascii")
+        except (UnicodeError, ValueError):
+            return None
+        if not egress_hostname_shape_ok(ascii_host):
+            return None
+        netloc = ascii_host
+    if port and port != (443 if scheme == "https" else 80):
         netloc = f"{netloc}:{port}"
-    return urlunsplit((parts.scheme.lower(), netloc, parts.path,
+    return urlunsplit((scheme, netloc, parts.path,
                        parts.query, parts.fragment))
 
 
@@ -502,7 +577,10 @@ def source_headers_or_none(value: Any) -> Optional[dict]:
     seen = {}
     for key, item in view.items():
         name = _label_or_none(key, 128)
-        if name is None:
+        # Header names are RFC tokens; a space/colon name is an
+        # injection shape, never a header (source-check-d).
+        if name is None or not re.fullmatch(
+                r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", name):
             return None
         if type(item) is not str or len(item) > 4096 or any(
                 _unsafe(ch) or ord(ch) < 0x20 or ord(ch) == 0x7F
@@ -516,6 +594,82 @@ def source_headers_or_none(value: Any) -> Optional[dict]:
         seen[folded] = item
         headers[name] = item
     return headers
+
+
+def source_params_or_none(value: Any) -> Optional[dict]:
+    """Bounded scalar params; containers/split-secret read None.
+
+    Query/DB params are scalars by contract; a container value
+    crashed the driver or rode verbatim, and a split-secret
+    value rode into logs beside the canonical secret shape
+    (source-check-d).  Canonical keys via the mapping judge.
+    """
+    from src.common.audit_value import _split_secret, _unsafe
+    judged = pipeline_mapping_or_none(value)
+    if judged is None:
+        return None
+    for item in judged.values():
+        if item is None or type(item) is bool:
+            continue
+        if type(item) is int:
+            if not -(10 ** 30) <= item <= 10 ** 30:
+                return None
+            continue
+        if type(item) is float:
+            if not math.isfinite(item):
+                return None
+            continue
+        if type(item) is str:
+            if len(item) > 8192 or _split_secret(item) or any(
+                    _unsafe(ch, body=True) for ch in item):
+                return None
+            continue
+        if type(item) is bytes:
+            if len(item) > 65536:
+                return None
+            continue
+        return None
+    return {
+        key: (item + 0.0 if type(item) is float and not item
+              else item)
+        for key, item in judged.items()}
+
+
+def source_json_loads(text: Any) -> Any:
+    """Strict JSON: duplicate keys / NaN / giant numbers refuse.
+
+    ``json.loads`` last-won duplicate keys, accepted the
+    non-JSON NaN/Infinity constants and bare-crashed ValueError
+    on giant ints (source-check-d).  Raises ValueError only.
+    """
+    if type(text) is not str or len(text) > 16 * 1024 * 1024:
+        raise ValueError("invalid json")
+
+    def _pairs(pairs):
+        out = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def _int(raw):
+        if len(raw.lstrip("-")) > 30:
+            raise ValueError("number too large")
+        return int(raw)
+
+    def _float(raw):
+        number = float(raw)
+        if not math.isfinite(number):
+            raise ValueError("number not finite")
+        return number + 0.0 if number else 0.0
+
+    def _constant(raw):
+        raise ValueError("invalid constant")
+
+    return json.loads(
+        text, object_pairs_hook=_pairs, parse_int=_int,
+        parse_float=_float, parse_constant=_constant)
 
 
 _MAX_COPY_NODES = 250000
@@ -570,8 +724,14 @@ def _deep_copy(value: Any, depth: int, budget: list) -> Any:
             raise ValueError("too large")
         return value
     if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("bad value")
         return value + 0.0 if value else 0.0
-    if type(value) in (int, bool) or value is None:
+    if type(value) is int:
+        if not -(10 ** 30) <= value <= 10 ** 30:
+            raise ValueError("bad value")
+        return value
+    if type(value) is bool or value is None:
         return value
     if isinstance(value, (str, int, float, bool, dict, list,
                           tuple)):
