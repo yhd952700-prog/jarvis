@@ -70,7 +70,7 @@ def test_p0_apps_tdz_root_cause_fixed():
     # 几乎所有按钮同弹打开失败。等强重定向:清理版地基在主脚本
     # 之前 migrateAll 归一该种子形状(disabled_apps 补 []),且
     # 逐键 try/catch、归一抛错降级登记,绝不杀主脚本。
-    assert "disabled_apps 补 []" in INDEX
+    assert 'changed = normArr(st, "disabled_apps", path + ".advancedConfig.skills_tools", bucket, changed);' in INDEX
     assert INDEX.index("migrateAll();") < INDEX.index(
         'const KEY="jarvis-avatar-studio-employees-v1"')
     assert "try { migrateKey(k); } catch (e)" in INDEX

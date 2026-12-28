@@ -118,7 +118,7 @@ def test_diagnostic_bundle_readme_and_about_json_share_one_name():
     assert "from ..brand import BRAND_LOCKUP as APP_NAME" in bundle
     assert "from ..desktop.about import collect_about as _collect_about" in bundle
     assert "_README = APP_NAME" in bundle
-    assert '"app": str(about.get("app") or APP_NAME)' in bundle
+    assert '"app": judged_text(about.get("app"), 128) or APP_NAME' in bundle
 
 
 def test_gateway_and_openapi_report_the_same_version():
