@@ -34,6 +34,7 @@ MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
+    "consent_epoch_or_none",
     "consent_flag_or_none", "consent_map_or_empty",
     "consent_scope_or_none", "enum_or_none",
     "expires_seconds_or_none", "grant_id_or_none", "grant_ids_or_none",
@@ -99,6 +100,23 @@ def stored_consent_on(value: Any) -> bool:
     opt-out).
     """
     return consent_flag_or_none(value) is True
+
+
+def consent_epoch_or_none(value: Any) -> Optional[float]:
+    """Stored consent timestamp: exact finite epoch, else None.
+
+    A numeric string / bool / container / evil-number subclass
+    expiry must never resurrect or extend a consent grant
+    (consent-check-c 20261227); ``None`` (unset) is the caller's
+    to distinguish from garbage.
+    """
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0 \
+            or number > 253402300799:
+        return None
+    return number
 
 
 def consent_map_or_empty(value: Any) -> dict:
