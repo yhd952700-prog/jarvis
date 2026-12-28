@@ -23,8 +23,8 @@
 - [ ] 015 手机按钮放大、底部导航同语言
 - [ ] 016 轻过渡动效
 - [ ] 017 配色各一色号
-- [ ] 018 选中文字品牌色
-- [ ] 019 键盘焦点圈
+- [x] 018 选中文字品牌色（b125核销: ::selection amber+on-accent守卫test_beauty6_b125_residual）
+- [x] 019 键盘焦点圈（b125核销: :focus-visible 2px focus-ring守卫test_beauty6_b125_residual）
 - [ ] 020 开关顺滑
 - [ ] 021 下拉动画、打勾、可搜
 - [ ] 022 进度条
