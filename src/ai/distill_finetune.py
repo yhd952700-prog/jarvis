@@ -33,7 +33,8 @@ from src.common.export_value import (
     judged_id_set,
 )
 from src.common.job_value import (
-    clean_job_row, job_id_or_none, job_identity_or_none,
+    clean_job_row, job_channel_or_none, job_id_or_none,
+    job_identity_or_none,
     job_rate_or_none, job_snapshot_or_none, job_text_or_none,
     judged_job_record)
 from src.common.poll_value import clean_poll_result
@@ -46,6 +47,14 @@ from src.ai.distill import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_attr(obj: Any, name: str) -> Any:
+    """Evil property hooks never crash judgement (job-check-c)."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
 
 #: 单轮训练费上限（美元，定版裁定；超限才报 Hughes，本期不产生超限费用）。
 MAX_TRAINING_COST_USD = 50.0
@@ -230,14 +239,14 @@ class FineTuneChannel:
     def verification(self) -> Dict[str, Any]:
         # job-check: garbage channel name / verification shape reads
         # unverified; false-string flags never open the paid gate.
-        name = job_identity_or_none(getattr(self, "name", None), max_len=64)
+        name = job_channel_or_none(_safe_attr(self, "name"))
         if name is None:
             return {}
         v = CHANNEL_VERIFICATIONS.get(name, {})
         return v if type(v) is dict else {}
 
     def is_available(self) -> tuple[bool, str]:
-        name = job_identity_or_none(getattr(self, "name", None), max_len=64)
+        name = job_channel_or_none(_safe_attr(self, "name"))
         v = self.verification()
         if name is None or not v:
             return False, "通道未经官方文档核实，不许提交训练任务。"
@@ -251,7 +260,7 @@ class FineTuneChannel:
             return False, f"{name} 微调当前对我们不可用（{checked} 核实：{note}）"
         if v.get("terms_ok_for_teacher_outputs") is not True:
             return False, "老师输出用于训练该通道学生的条款兼容性未确认，按红线不提交。"
-        if getattr(self, "configured", None) is not True:
+        if _safe_attr(self, "configured") is not True:
             return False, f"通道 {name} 尚未配置（没有可用的付费通道凭据），待 Hughes 付费通道。"
         return True, "ok"
 
@@ -355,7 +364,7 @@ def estimate_training_cost_usd(
         # broke the offline stub whose zero price is its
         # definition; a true stub with an exact zero price
         # estimates a truthful 0.0, real channels stay unknown.
-        if getattr(channel, "is_stub", None) is True \
+        if _safe_attr(channel, "is_stub") is True \
                 and type(raw_price) in (int, float) \
                 and raw_price == 0:
             return 0.0
@@ -406,6 +415,25 @@ class FineTuneJobStore(SqliteCloseMixin):
 
     def record(self, job: Dict[str, Any]) -> Dict[str, Any]:
         judged = judged_job_record(job)
+        # job-check-c: INSERT OR REPLACE let a second record
+        # silently rewrite a succeeded job (status/stub/output/
+        # channel flipped). Identity fields are immutable, a
+        # terminal status never downgrades, created_at keeps the
+        # first record (no freshness fabrication); poll updates
+        # of status/output on a live job still record.
+        existing = self.get(judged["job_id"])
+        if existing is not None:
+            identity = ("channel", "base_model", "dataset_version",
+                        "dataset_sha256", "dataset_count", "is_stub")
+            terminal = ("succeeded", "failed", "cancelled", "canceled")
+            if any(existing[k] != judged[k] for k in identity) \
+                    or (existing["status"] in terminal
+                        and judged["status"] != existing["status"]) \
+                    or (existing["output_model"]
+                        and judged["output_model"]
+                        != existing["output_model"]):
+                raise ValueError("finetune job record conflict")
+            judged = {**judged, "created_at": existing["created_at"]}
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO finetune_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -471,14 +499,13 @@ class FineTuneService:
         # job-check: channel/snapshot/base judged before any submit,
         # so garbage never crashes after an orphan job was created;
         # allow_stub / is_stub only true True.
-        is_stub = getattr(channel, "is_stub", None)
-        channel_name = job_identity_or_none(
-            getattr(channel, "name", None), max_len=64)
+        is_stub = _safe_attr(channel, "is_stub")
+        channel_name = job_channel_or_none(_safe_attr(channel, "name"))
         judged_snapshot = job_snapshot_or_none(snapshot)
         judged_base = job_identity_or_none(base_model, allow_empty=True)
         if type(is_stub) is not bool or channel_name is None \
                 or judged_snapshot is None or judged_base is None \
-                or not callable(getattr(channel, "submit", None)):
+                or not callable(_safe_attr(channel, "submit")):
             return {"submitted": False, "status": "refused_invalid",
                     "reason": "通道或数据集快照不合法，未提交。"}
         if is_stub and allow_stub is not True:
@@ -525,10 +552,10 @@ class FineTuneService:
             raw_job_id = channel.submit(
                 snapshot, base_model=judged_base, epochs=epochs)
         except FineTuneError as exc:
-            code = job_text_or_none(getattr(exc, "code", None), max_len=64) \
+            code = job_text_or_none(_safe_attr(exc, "code"), max_len=64) \
                 or "channel_unavailable"
             message = job_text_or_none(
-                getattr(exc, "message", None), max_len=1000,
+                _safe_attr(exc, "message"), max_len=1000,
                 allow_empty=True) or "通道拒绝提交。"
             return {"submitted": False, "status": code, "reason": message}
         except Exception:
@@ -557,17 +584,29 @@ class FineTuneService:
 
     def poll_job(self, channel: FineTuneChannel, job_id: str) -> Dict[str, Any]:
         judged = job_id_or_none(job_id)
-        raw = channel.poll(judged) if judged is not None else None
+        try:
+            raw = channel.poll(judged) if judged is not None else None
+        except Exception:
+            # job-check-c: a raising poll crashed the caller and
+            # could echo; unknown is the neutral read.
+            raw = None
         # Garbage/container poll results never ride into the store
         # or read as success: whitelist-clean, else unknown.
         result = clean_poll_result(raw, judged) or {
             "job_id": judged, "status": "unknown", "output_model": None}
-        if self._store is not None and judged is not None:
+        if self._store is not None and judged is not None \
+                and result.get("status") not in (None, "", "unknown"):
+            # job-check-c: an unknown poll never downgrades a
+            # stored succeeded job or wipes its output model.
             existing = self._store.get(judged)
             if existing is not None:
-                existing["status"] = result.get("status", existing["status"])
-                existing["output_model"] = result.get("output_model") or ""
-                self._store.record(existing)
+                existing["status"] = result["status"]
+                if result.get("output_model"):
+                    existing["output_model"] = result["output_model"]
+                try:
+                    self._store.record(existing)
+                except ValueError:
+                    pass
         return result
 
 
@@ -612,15 +651,20 @@ def register_student(
          "count": (dataset_snapshot.get("count", 0)
                    if type(dataset_snapshot) is dict else None)})
     student_rate = job_rate_or_none(report.get("student_pass_rate"))
-    teacher_rate = job_rate_or_none(report.get("teacher_pass_rate", 0.0))
+    teacher_rate = job_rate_or_none(report.get("teacher_pass_rate"))
     # job-check-b: a fabricated passed=True with rates below the
     # written pass line (student >= 0.80, gap <= 0.10) never
     # registers; the verdict must agree with its own numbers.
+    stub_named = model is not None and (
+        model.lower().startswith(("stub-", "stub_"))
+        or "-stub-" in model.lower())
     if model is None or judged_snapshot is None or student_rate is None \
+            or type(is_stub) is not bool \
+            or (stub_named and is_stub is not True) \
             or teacher_rate is None \
             or student_rate < PASS_MIN_STUDENT_RATE \
             or student_rate < teacher_rate - PASS_MAX_GAP_TO_TEACHER \
-            or not callable(getattr(registry, "register_model", None)):
+            or not callable(_safe_attr(registry, "register_model")):
         return {"registered": False,
                 "reason": "考试报告或产出模型不合法，学生不许登记上岗。",
                 "exam_status": job_text_or_none(
@@ -643,7 +687,7 @@ def register_student(
     except Exception:
         return {"registered": False, "reason": "模型登记失败，未上岗。",
                 "exam_status": None}
-    model_id = job_identity_or_none(getattr(metadata, "model_id", None))
+    model_id = job_identity_or_none(_safe_attr(metadata, "model_id"))
     if model_id is None:
         return {"registered": False,
                 "reason": "模型登记回复不合法，未确认上岗。",
@@ -662,8 +706,8 @@ def build_student_first_chain(student_provider: Any, teacher_provider: Any):
     return FailoverProvider(
         [student_provider, teacher_provider],
         labels=[
-            str(getattr(student_provider, "model", "") or "student"),
-            str(getattr(teacher_provider, "model", "") or "teacher"),
+            str(_safe_attr(student_provider, "model") or "student"),
+            str(_safe_attr(teacher_provider, "model") or "teacher"),
         ],
     )
 
@@ -686,19 +730,28 @@ def distill_savings(
     from src.common.cost_value import cost_tokens_or_none
     from src.common.price_value import token_price_or_none
 
-    light = None
+    # job-check-c: case-shadow / duplicate light rows first-wins
+    # undercounted savings; every light row sums, garbage in any
+    # light row reads unknown.
+    light_rows = []
     if type(by_route) in (list, tuple):
-        for row in by_route:
-            if type(row) is dict \
-                    and row.get("route_grade") == "light":
-                light = row
-                break
-    if light is None:
+        for row in by_route[:10000]:
+            if type(row) is dict and type(row.get("route_grade")) is str \
+                    and row["route_grade"].strip().lower() == "light":
+                light_rows.append(row)
+    if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,
                 "reason": "账本里还没有 light 档调用"}
-    calls = cost_tokens_or_none(light.get("calls", 0))
-    tokens_in = cost_tokens_or_none(light.get("tokens_in", 0))
-    tokens_out = cost_tokens_or_none(light.get("tokens_out", 0))
+    judged_rows = [(cost_tokens_or_none(r.get("calls", 0)),
+                    cost_tokens_or_none(r.get("tokens_in", 0)),
+                    cost_tokens_or_none(r.get("tokens_out", 0)))
+                   for r in light_rows]
+    if any(v is None for row in judged_rows for v in row):
+        calls = tokens_in = tokens_out = None
+    else:
+        calls = sum(r[0] for r in judged_rows)
+        tokens_in = sum(r[1] for r in judged_rows)
+        tokens_out = sum(r[2] for r in judged_rows)
     student_price = token_price_or_none(student_price_per_1k)
     teacher_price = token_price_or_none(teacher_price_per_1k)
     if calls is None or tokens_in is None or tokens_out is None:

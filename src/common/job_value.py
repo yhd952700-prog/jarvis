@@ -22,7 +22,8 @@ import unicodedata
 from typing import Any, Optional
 
 __all__ = [
-    "clean_job_row", "job_cost_or_none", "job_count_or_none",
+    "clean_job_row", "job_channel_or_none", "job_cost_or_none",
+    "job_count_or_none", "job_sha256_or_none",
     "job_epoch_or_none", "job_flag", "job_id_or_none",
     "job_identity_or_none", "job_rate_or_none",
     "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
@@ -96,7 +97,38 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith("."):
         return None
+    # job-check-c: edge-punctuation / double-dot / empty-segment /
+    # backslash spellings rode as second identities beside the
+    # bare name (.alice, a..b, a//b); segments keep inner dots
+    # and hyphens (gpt-4.1-mini, meta-llama/Llama-3).
+    if "\\" in text or ".." in text or "//" in text:
+        return None
+    for segment in text.split("/"):
+        core = segment.split(":", 1)[0]
+        if not core or core[0] in "._-" or core[-1] in "._-":
+            return None
     return text
+
+
+def job_channel_or_none(value: Any) -> Optional[str]:
+    """Channel identity folds case (job-check-c): ``OpenAI`` and
+    ``openai`` are one channel, never two rows / a verification
+    miss beside the verified name."""
+    text = job_identity_or_none(value, max_len=64)
+    return text.lower() if text else None
+
+
+def job_sha256_or_none(value: Any, *,
+                       allow_empty: bool = False) -> Optional[str]:
+    """Dataset hash is a real sha256 (job-check-c): ``abc`` /
+    ``nothex`` rode as training_data_hash, so rollback/trace
+    pointed at nothing. Uppercase folds to canonical lower."""
+    if allow_empty and value == "":
+        return ""
+    if type(value) is not str or not re.fullmatch(
+            r"[0-9a-fA-F]{64}", value):
+        return None
+    return value.lower()
 
 
 def job_id_or_none(value: Any) -> Optional[str]:
@@ -163,7 +195,7 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
     if type(snapshot) is not dict:
         return None
     version = job_identity_or_none(snapshot.get("version"))
-    sha = job_identity_or_none(snapshot.get("sha256"), max_len=128)
+    sha = job_sha256_or_none(snapshot.get("sha256"))
     count = job_count_or_none(snapshot.get("count"))
     if version is None or sha is None or count is None:
         return None
@@ -176,13 +208,13 @@ def judged_job_record(job: Any) -> dict:
     if type(job) is not dict:
         raise ValueError("invalid finetune job record")
     job_id = job_id_or_none(job.get("job_id"))
-    channel = job_identity_or_none(job.get("channel"), max_len=64)
+    channel = job_channel_or_none(job.get("channel"))
     base_model = job_identity_or_none(job.get("base_model", ""),
                                       allow_empty=True)
     version = job_identity_or_none(job.get("dataset_version", ""),
                                    allow_empty=True)
-    sha = job_identity_or_none(job.get("dataset_sha256", ""),
-                               max_len=128, allow_empty=True)
+    sha = job_sha256_or_none(job.get("dataset_sha256", ""),
+                             allow_empty=True)
     count = job_count_or_none(job.get("dataset_count", 0))
     raw_cost = job.get("estimated_cost_usd")
     cost = None if raw_cost is None else job_cost_or_none(raw_cost)
@@ -233,10 +265,11 @@ def clean_job_row(row: Any) -> Optional[dict]:
                               allow_empty=True) or ""
     return {
         "job_id": job_id,
-        "channel": text(row.get("channel"), 64),
+        "channel": job_channel_or_none(row.get("channel")) or "",
         "base_model": text(row.get("base_model")),
         "dataset_version": text(row.get("dataset_version")),
-        "dataset_sha256": text(row.get("dataset_sha256"), 128),
+        "dataset_sha256": job_sha256_or_none(
+            row.get("dataset_sha256"), allow_empty=True) or "",
         "dataset_count": job_count_or_none(row.get("dataset_count")) or 0,
         "estimated_cost_usd": job_cost_or_none(
             row.get("estimated_cost_usd")),

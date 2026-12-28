@@ -6,7 +6,7 @@ import pytest
 from src.ai import distill_finetune as ft
 
 S = {"api_key": "SECRET123"}
-SNAP = {"version": "ds-1", "sha256": "abc", "count": 1, "jsonl": "hello"}
+SNAP = {"version": "ds-1", "sha256": "a" * 64, "count": 1, "jsonl": "hello"}
 
 
 def _store(tmp_path):
@@ -145,13 +145,13 @@ def test_register_student_garbage_refused():
             return type("M", (), {"model_id": S})()
 
     for report, snap, model in [
-        (S, {"sha256": "h"}, "m"),
-        ({"passed": True, "student_pass_rate": "nan"}, {"sha256": "h"}, "m"),
+        (S, {"sha256": "b" * 64}, "m"),
+        ({"passed": True, "student_pass_rate": "nan"}, {"sha256": "b" * 64}, "m"),
         ({"passed": True, "student_pass_rate": float("inf")},
-         {"sha256": "h"}, "m"),
+         {"sha256": "b" * 64}, "m"),
         ({"passed": True, "student_pass_rate": 0.9}, {"sha256": S}, "m"),
-        ({"passed": True, "student_pass_rate": 0.9}, {"sha256": "h"}, S),
-        ({"passed": "false"}, {"sha256": "h"}, "m"),
+        ({"passed": True, "student_pass_rate": 0.9}, {"sha256": "b" * 64}, S),
+        ({"passed": "false"}, {"sha256": "b" * 64}, "m"),
     ]:
         out = ft.register_student(Reg(), output_model=model,
                                   exam_report=report, dataset_snapshot=snap,
@@ -163,6 +163,6 @@ def test_register_student_garbage_refused():
         Reg(), output_model="m",
         exam_report={"passed": True, "student_pass_rate": 0.9,
                      "teacher_pass_rate": 0.95},
-        dataset_snapshot={"sha256": "h"})
+        dataset_snapshot={"sha256": "b" * 64})
     assert out["registered"] is False
     assert "SECRET123" not in repr(out)

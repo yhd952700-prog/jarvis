@@ -13,7 +13,7 @@ from src.common.job_value import (
 
 BASE = {
     "job_id": "job-1", "channel": "stub", "base_model": "llama3:8b",
-    "dataset_version": "ds-1", "dataset_sha256": "abc",
+    "dataset_version": "ds-1", "dataset_sha256": "a" * 64,
     "dataset_count": 1, "estimated_cost_usd": 1.0,
     "status": "submitted", "output_model": "", "is_stub": True,
     "created_at": 1700000000.0,
@@ -52,7 +52,7 @@ def test_identity_text_shadow_secret_refused():
     assert job_snapshot_or_none(
         {"version": "ds\ue000", "sha256": SPLIT, "count": 1}) is None
     assert job_snapshot_or_none(
-        {"version": "ds-1", "sha256": "abc", "count": 1}) is not None
+        {"version": "ds-1", "sha256": "a" * 64, "count": 1}) is not None
     # Stored split-secret / namespace rows clean on read.
     row = clean_job_row(dict(BASE, base_model=SPLIT,
                              channel="agent:stub"))
@@ -104,18 +104,18 @@ def test_exam_verdict_fabrication_refused():
              "teacher_pass_rate": 0.99}):
         out = ft.register_student(
             Reg(), output_model="student", exam_report=report,
-            dataset_snapshot={"sha256": "h"})
+            dataset_snapshot={"sha256": "b" * 64})
         assert out["registered"] is False
     assert calls == []
     out = ft.register_student(
         Reg(), output_model="agent:student",
         exam_report={"passed": True, "student_pass_rate": 0.9,
                      "teacher_pass_rate": 0.9},
-        dataset_snapshot={"sha256": "h"})
+        dataset_snapshot={"sha256": "b" * 64})
     assert out["registered"] is False and calls == []
     out = ft.register_student(
         Reg(), output_model="student",
         exam_report={"passed": True, "student_pass_rate": 0.9,
                      "teacher_pass_rate": 0.95},
-        dataset_snapshot={"sha256": "h"})
+        dataset_snapshot={"sha256": "b" * 64})
     assert out["registered"] is True and len(calls) == 1
