@@ -1,4 +1,4 @@
-"""Failover shape sole authority (failover-check 20261226, b 20261227).
+"""Failover shape sole authority (failover-check 20261226, b/c 20261227).
 
 Covers the fallback decision surface: upstream reason/hints,
 served-model attribution, config fingerprints, cancel tokens, and
@@ -16,6 +16,7 @@ read available.
 from __future__ import annotations
 
 import math
+import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -38,14 +39,59 @@ MAX_METADATA_DEPTH = 4
 MAX_METADATA_LIST = 100
 
 
-def _unsafe_text(text: str) -> bool:
+def _invisible_identity_char(ch: str) -> bool:
+    # CGJ, variation selectors, tag/noncharacters are invisible
+    # identity suffixes (c); tag chars are Cf already.
+    code = ord(ch)
+    return (
+        ch == "\u034f"
+        or 0xFE00 <= code <= 0xFE0F
+        or 0xE0100 <= code <= 0xE01EF
+        or 0xFDD0 <= code <= 0xFDEF
+        or code & 0xFFFE == 0xFFFE)
+
+
+def _unsafe_text(text: str, *, identity: bool = True) -> bool:
     # Cc/Cf/Cs/Zl/Zp (bidi/zero-width/surrogate) never ride a
     # failover identity/display field (failover-check-b); ZWNJ/ZWJ
-    # stay legal in names.
+    # stay legal in names. Identity fields also reject CGJ /
+    # variation-selector / noncharacter shadow suffixes (c);
+    # detail body keeps emoji variation selectors.
+    for ch in text:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+        if _invisible_identity_char(ch) and (
+                identity or not (0xFE00 <= ord(ch) <= 0xFE0F
+                                 or 0xE0100 <= ord(ch) <= 0xE01EF)):
+            return True
+    return False
+
+
+def _canonical(text: str) -> str:
+    # NFC + Zs fold + whitespace collapse: NFD/NFC and NBSP/space
+    # spellings were two endpoint/model identities (c).
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    return " ".join(folded.split())
+
+
+def _visible_substance(text: str) -> bool:
+    # Pure combining marks / pure joiners read as an identity (c).
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        unicodedata.category(ch)[0] not in ("M", "Z")
         and ch not in ("\u200c", "\u200d")
         for ch in text)
+
+
+def _secret_compact(text: str) -> bool:
+    # Whitespace/Zs-split secret ("sk- " + token) bypassed the
+    # exact secret scan and rejoined downstream (c).
+    compact = "".join(ch for ch in text if not ch.isspace()
+                      and unicodedata.category(ch) != "Zs")
+    return _secret_shaped(compact)
 
 
 def _secret_shaped(text: str) -> bool:
@@ -61,10 +107,11 @@ def _single_line(value: Any, max_len: int) -> str:
     # notice or the billing ledger (b).
     if type(value) is not str or len(value) > max_len + 1024:
         return ""
-    text = value.strip()
+    text = _canonical(value)
     if not text or len(text) > max_len:
         return ""
-    if _unsafe_text(text) or _secret_shaped(text):
+    if _unsafe_text(text) or not _visible_substance(text) \
+            or _secret_shaped(text) or _secret_compact(text):
         return ""
     return text
 
@@ -126,10 +173,17 @@ def detail_text(value: Any, max_len: int = 512) -> str:
         cap = 512
     if type(value) is not str:
         return ""
-    text = value[:cap + 1024].strip()[:cap]
-    if _secret_shaped(text):
+    text = unicodedata.normalize(
+        "NFC", value[:cap + 1024]).strip()[:cap]
+    # Adjacent-token concatenation catches "sk- <token>" splits;
+    # whole-compact would attach the preceding word to the prefix.
+    tokens = text.split()
+    if _secret_shaped(text) or any(
+            _secret_shaped(tokens[i] + tokens[i + 1])
+            for i in range(len(tokens) - 1)):
         return ""
-    return "".join(ch for ch in text if not _unsafe_text(ch))
+    return "".join(
+        ch for ch in text if not _unsafe_text(ch, identity=False))
 
 
 def kind_text(value: Any) -> str:
@@ -156,7 +210,9 @@ def fingerprint_part(value: Any) -> str:
     garbage never str()-ifies into a credential identity."""
     if type(value) is not str or len(value) > MAX_FINGERPRINT:
         return ""
-    return value
+    # NFC: shadow spelling of the same config split the
+    # fingerprint identity (c).
+    return unicodedata.normalize("NFC", value)
 
 
 # -- cancel token -----------------------------------------------------
@@ -227,9 +283,12 @@ def latency_ms(value: Any) -> float:
 
 def timestamp(value: Any) -> float:
     number = _finite_float(value)
-    if number is None or number < 0:
+    # Future last-health/last-used stamps (9999) pinned the
+    # endpoint fresh forever (c); 300s clock-skew tolerance.
+    if number is None or number < 0 \
+            or number > min(MAX_TIMESTAMP, time.time() + 300):
         return 0.0
-    return min(number, MAX_TIMESTAMP)
+    return number
 
 
 def flag(value: Any) -> bool:
@@ -267,11 +326,33 @@ _SENSITIVE_KEY_PARTS = (
     "apikey", "password", "passwd", "accesstoken", "authtoken",
     "token", "secret", "credential", "authorization", "privatekey",
 )
+_SENSITIVE_KEY_SEGMENTS = {
+    "cookie", "session", "bearer", "otp", "auth", "totp", "pin",
+}
 
 
 def _sensitive_key(key: str) -> bool:
     normalized = "".join(ch for ch in key.lower() if ch.isalnum())
-    return any(part in normalized for part in _SENSITIVE_KEY_PARTS)
+    if any(part in normalized for part in _SENSITIVE_KEY_PARTS):
+        return True
+    # cookie/session/bearer/otp/auth rode as metadata keys (c);
+    # segment judgement keeps "author" legitimate.
+    segments = []
+    current = ""
+    for ch in key:
+        if ch.isalnum():
+            if ch.isupper() and current and current[-1].islower():
+                segments.append(current.lower())
+                current = ch
+            else:
+                current += ch
+        elif current:
+            segments.append(current.lower())
+            current = ""
+    if current:
+        segments.append(current.lower())
+    return any(segment in _SENSITIVE_KEY_SEGMENTS
+               for segment in segments)
 
 
 def metadata(value: Any) -> Dict[str, Any]:
@@ -292,14 +373,16 @@ def metadata(value: Any) -> Dict[str, Any]:
         if type(item) is int:
             return item if abs(item) <= 10 ** 15 else None
         if type(item) is float:
-            return item if math.isfinite(item) else None
+            return item if math.isfinite(item) \
+                and abs(item) <= 10 ** 12 else None
         if type(item) is str:
             if len(item) > MAX_METADATA_STR or _unsafe_text(item) \
-                    or _secret_shaped(item) \
+                    or not _visible_substance(item) \
+                    or _secret_shaped(item) or _secret_compact(item) \
                     or len(item) > budget["chars"]:
                 return None
             budget["chars"] -= len(item)
-            return item
+            return unicodedata.normalize("NFC", item)
         if type(item) is dict:
             out: Dict[str, Any] = {}
             for key in list(dict.keys(item))[:MAX_METADATA_NODES]:
@@ -307,9 +390,15 @@ def metadata(value: Any) -> Dict[str, Any]:
                         or _unsafe_text(key) or _secret_shaped(key) \
                         or _sensitive_key(key):
                     continue
+                # Normalised duplicate keys (NFD/NFC, NBSP/space)
+                # double-presented; first wins (c).
+                canonical_key = _canonical(key)
+                if not canonical_key or canonical_key in out \
+                        or not _visible_substance(canonical_key):
+                    continue
                 judged = plain(dict.get(item, key), depth + 1)
                 if judged is not None:
-                    out[key] = judged
+                    out[canonical_key] = judged
             return out
         if type(item) in (list, tuple):
             out_list: List[Any] = []
@@ -346,7 +435,13 @@ def health_transition(current: str, ok: bool, consecutive_failures: int,
     """
     # Garbage ok ("false") read healthy, evil counts/thresholds
     # crashed or forged the transition (b).
-    state = current if type(current) is str else ""
+    # Shadow spelling ("unhealthy\u00a0", "UNHEALTHY") read
+    # healthy on one success, skipping recovery threshold (c).
+    state = ""
+    if type(current) is str and len(current) <= 64:
+        folded = _canonical(current).lower()
+        if folded in ("healthy", "degraded", "unhealthy"):
+            state = folded
     failures = count(consecutive_failures)
     successes = count(consecutive_successes)
     if ok is True:
