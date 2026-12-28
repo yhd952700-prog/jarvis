@@ -35,7 +35,8 @@ def test_neg_zero_and_giant_numbers():
     assert transform_scalar_text_or_none(-0.0) == "0.0"
     assert transform_number_or_none(10 ** 400) is None
     assert transform_scalar_text_or_none(10 ** 5000) is None
-    assert transform_key_or_none(-0.0) == (0.0,)
+    # Typed key shape (transform-check-c): True/1/1.0 distinct.
+    assert transform_key_or_none(-0.0) == ("float", 0.0)
 
 
 def test_shadow_duplicate_mapping_and_aggregations_rejected():

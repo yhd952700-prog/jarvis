@@ -1,5 +1,14 @@
 """Transform shape judgement sole authority (transform-check 2026-12-27).
 
+Transform-check-c (2026-12-28) residual shapes: True/1/1.0
+merged into one typed key (group/dedup/join), edge/encoded
+field spellings posed beside the bare field, shadow-blank
+enum/bool spellings read true, and shadow-duplicate type-map /
+normalize fields silently overwrote. Keys are typed, field
+shape delegates to the principal identity-shape authority,
+text strips OWS only, and type-map/normalize judgement lives
+here for init and tampered-config re-judgement alike.
+
 Stage-check (2026-12-28) residual shapes: rename mapping target
 collisions silently overwrote fields, reduce aggregation results
 rode inf/secret/container shapes and could overwrite the count /
@@ -33,7 +42,10 @@ import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.common.failure_value import failure_text_or_empty
-from src.common.principal_names import shadow_fold_text
+from src.common.principal_names import (
+    identity_shape_refused,
+    shadow_fold_text,
+)
 
 __all__ = [
     "transform_aggregations_or_none",
@@ -50,6 +62,9 @@ __all__ = [
     "transform_records_or_none",
     "transform_scalar_text_or_none",
     "transform_agg_result_or_none",
+    "transform_computed_ok",
+    "transform_normalize_fields_or_none",
+    "transform_type_map_or_none",
     "TRANSFORM_JOIN_CAP",
 ]
 
@@ -81,6 +96,16 @@ def transform_field_or_none(value: Any) -> Optional[str]:
         return None
     if not any(ch.isalnum() or ch == "\u2605" for ch in text):
         return None
+    # Edge/encoded/traversal/ADS/device spellings pose beside
+    # the bare field (transform-check-c); shape judgement
+    # delegates to the principal authority. Underscore/star
+    # edges keep (_id is a real column).
+    if identity_shape_refused(text) or ".." in text:
+        return None
+    for edge in (text[0], text[-1]):
+        category = unicodedata.category(edge)
+        if category[0] in "PS" and category != "So" and edge != "_":
+            return None
     return text
 
 
@@ -125,10 +150,18 @@ def transform_callable_or_none(value: Any) -> Optional[Callable[..., Any]]:
     return value if callable(value) else None
 
 
+def _shadow_blank(value: str) -> bool:
+    """Non-OWS whitespace padding (NFKC would fold it to space)."""
+    return any(ch.isspace() and ch not in " \t" for ch in value)
+
+
 def transform_enum_or_none(value: Any, allowed: Any) -> Optional[str]:
-    if type(value) is not str or len(value) > _MAX_FIELD_CHARS:
+    if type(value) is not str or len(value) > _MAX_FIELD_CHARS \
+            or _shadow_blank(value):
         return None
-    text = unicodedata.normalize("NFKC", value).strip()
+    # OWS only: shadow-blank padding is a second spelling,
+    # never stripped into the canonical enum.
+    text = unicodedata.normalize("NFKC", value).strip(" \t")
     if _shadow_spelling(text):
         return None
     try:
@@ -144,9 +177,13 @@ def transform_number_or_none(value: Any) -> Optional[float]:
             number = float(value)
         except OverflowError:
             return None
-    elif type(value) is str and len(value) <= 64:
+    elif type(value) is str and len(value) <= 64 \
+            and not _shadow_blank(value):
+        text = unicodedata.normalize("NFKC", value).strip(" \t")
+        if any(ch.isspace() for ch in text):
+            return None
         try:
-            number = float(unicodedata.normalize("NFKC", value).strip())
+            number = float(text)
         except ValueError:
             return None
     else:
@@ -162,8 +199,9 @@ def transform_bool_or_none(value: Any) -> Optional[bool]:
         return value
     if type(value) is int and value in (0, 1):
         return bool(value)
-    if type(value) is str and len(value) <= 64:
-        text = unicodedata.normalize("NFKC", value).strip().lower()
+    if type(value) is str and len(value) <= 64 \
+            and not _shadow_blank(value):
+        text = unicodedata.normalize("NFKC", value).strip(" \t").lower()
         if text in ("true", "1", "yes"):
             return True
         if text in ("false", "0", "no", ""):
@@ -185,25 +223,33 @@ def transform_scalar_text_or_none(value: Any) -> Optional[str]:
 
 
 def transform_key_or_none(value: Any) -> Optional[Tuple[Any, ...]]:
-    """Hashable scalar key wrapped in a tuple; unhashable reads None.
+    """Typed hashable scalar key; unhashable reads None.
 
-    Wrapping keeps a legitimate ``None`` group key distinct from
-    the garbage signal.
+    ``(tag, value)`` keeps True / 1 / 1.0 / "1" distinct --
+    untagged they hash-merged into one group/dedup/join key
+    (transform-check-c). A legitimate ``None`` key stays
+    distinct from the garbage signal. -0.0 normalises.
     """
-    if value is None or type(value) in (str, bool, int):
-        if type(value) is str and _shadow_spelling(value):
+    if value is None:
+        return ("none", None)
+    if type(value) is bool:
+        return ("bool", value)
+    if type(value) is int:
+        return ("int", value)
+    if type(value) is str:
+        if _shadow_spelling(value):
             return None
-        return (value,)
+        return ("str", value)
     if type(value) is float and math.isfinite(value):
-        return (value + 0.0 if value == 0 else value,)
+        return ("float", value + 0.0 if value == 0 else value)
     if type(value) is tuple:
         parts = []
         for item in value:
             judged = transform_key_or_none(item)
             if judged is None:
                 return None
-            parts.append(judged[0])
-        return (tuple(parts),)
+            parts.append(judged)
+        return ("tuple", tuple(parts))
     return None
 
 
@@ -260,6 +306,97 @@ def transform_range_or_none(value: Any) -> Optional[Tuple[float, float]]:
 
 
 TRANSFORM_JOIN_CAP = 10 ** 6
+
+
+def transform_computed_ok(value: Any) -> bool:
+    """Computed scalar/container shape only; secret/inf/evil no.
+
+    Map value_func and callable type-cast results rode secret
+    text and inf straight into records while aggregation
+    results were judged (transform-check-c). Exact containers
+    cross (a computed list field is legitimate); exact scalars
+    must be finite/judged text.
+    """
+    if value is None or type(value) is bool:
+        return True
+    if type(value) in (int, float):
+        return transform_number_or_none(value) is not None
+    if type(value) is str:
+        return bool(failure_text_or_empty(value, 8192)) or not value
+    if type(value) in (list, tuple, dict):
+        return len(value) <= _MAX_RECORDS
+    return False
+
+
+def transform_type_map_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Dict judged-field -> judged cast target only; else None.
+
+    Shadow-duplicate fields silently overwrote, and a tampered
+    ``dict`` target cast records into containers
+    (transform-check-c). Targets: int/float/str/bool (name or
+    type) or a non-type callable.
+    """
+    if type(value) is not dict or len(value) > _MAX_FIELDS:
+        return None
+    judged: Dict[str, Any] = {}
+    for field_name, target in value.items():
+        judged_field = transform_field_or_none(field_name)
+        if judged_field is None or judged_field in judged:
+            return None
+        if type(target) is str:
+            lowered = unicodedata.normalize("NFKC", target) \
+                .strip(" \t").lower()
+            if transform_enum_or_none(
+                    lowered, ("int", "float", "str", "bool")) is None:
+                return None
+            target = lowered
+        elif isinstance(target, type):
+            if target not in (int, float, str, bool):
+                return None
+        elif not callable(target):
+            return None
+        judged[judged_field] = target
+    return judged
+
+
+def transform_normalize_fields_or_none(
+    fields: Any, min_max: Any,
+) -> Optional[Tuple[Any, Any]]:
+    """Judged normalize fields/min_max pair only; else None.
+
+    Shadow-duplicate fields silently overwrote and a tampered
+    bare-string fields char-split into single-letter fields
+    (transform-check-c). Dict fields beside min_max is
+    ambiguous, never silently ignored.
+    """
+    if type(fields) is dict:
+        if min_max is not None:
+            return None
+        judged_fields: Dict[str, Tuple[float, float]] = {}
+        for field_name, bounds in fields.items():
+            judged_field = transform_field_or_none(field_name)
+            judged_range = transform_range_or_none(bounds)
+            if judged_field is None or judged_range is None \
+                    or judged_field in judged_fields:
+                return None
+            judged_fields[judged_field] = judged_range
+        return judged_fields, None
+    judged_names = transform_field_names_or_none(fields)
+    if not judged_names:
+        return None
+    if min_max is None:
+        return judged_names, None
+    if type(min_max) is not dict or len(min_max) > _MAX_FIELDS:
+        return None
+    judged_min_max: Dict[str, Tuple[float, float]] = {}
+    for field_name, bounds in min_max.items():
+        judged_field = transform_field_or_none(field_name)
+        judged_range = transform_range_or_none(bounds)
+        if judged_field is None or judged_range is None \
+                or judged_field in judged_min_max:
+            return None
+        judged_min_max[judged_field] = judged_range
+    return judged_names, judged_min_max
 
 
 def transform_agg_result_or_none(value: Any) -> Any:
