@@ -64,6 +64,7 @@ from src.common.document_value import (
     judged_document_method,
     judged_document_params,
     judged_document_refusal_params,
+    judged_document_refusal_reason,
     judged_document_space,
 )
 
@@ -102,7 +103,7 @@ class DocumentLimitsRefusalError(DocumentLimitsContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason if type(reason) is str else "refused"
+        self.reason = judged_document_refusal_reason(reason)
         self.params = judged_document_refusal_params(
             dict(params) if type(params) is dict else {})
         message = message if type(message) is str else self.reason
@@ -125,6 +126,9 @@ class DocumentLimitsRefusalError(DocumentLimitsContractError):
                               message or "")
             if match:
                 self.params["use_default"] = match.group(1) == "true"
+        from src.common.redaction import contains_secret
+        if contains_secret(message):
+            message = "document limits core refused"
         super().__init__(message[:2000] or self.reason)
 
 
@@ -359,5 +363,13 @@ def judge(
     if cleaned is None:
         raise DocumentLimitsContractError(
             "document limits params must be a mapping")
+    # Explicitly unbound (None/"") rides the legacy global
+    # bucket; a garbage Space must fail closed, never silently
+    # downgrade to global (document-check d).
+    if space_id is not None \
+            and not (type(space_id) is str and space_id == "") \
+            and judged_document_space(space_id) is None:
+        raise DocumentLimitsContractError(
+            "document limits space is invalid")
     return default_client().call(
         method, envelope_space_id(space_id), cleaned)

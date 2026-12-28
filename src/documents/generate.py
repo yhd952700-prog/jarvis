@@ -28,13 +28,14 @@ fail-closed 抛错、不编造文件。超限/非法抛 ``ValueError``
 from __future__ import annotations
 
 import io
-import re
 from typing import Any, List, Optional, Sequence
 
 from src.common.document_value import (
     document_verdict_or_none,
     judged_document_cell,
     judged_document_sequence,
+    judged_document_sheet_bad,
+    judged_document_sheet_key,
     judged_document_text,
     judged_document_title,
 )
@@ -45,9 +46,6 @@ _HINT = (
     "文档生成组件没装好：重装 Jarvis 随包依赖即可"
     "（reportlab / openpyxl / python-pptx），装好后重试。"
 )
-
-# 表名坏字符探针：只提取在位布尔，合法判定归 TS 核心。
-_SHEET_BAD_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 _MESSAGES = {
     "title_empty": "文档标题不能为空。",
@@ -271,9 +269,12 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     codes: dict = {}
 
     def code(text: str) -> int:
-        if text not in codes:
-            codes[text] = len(codes)
-        return codes[text]
+        # Excel compares sheet names case-insensitively; the
+        # opaque code fact must too (document-check d).
+        key = judged_document_sheet_key(text)
+        if key not in codes:
+            codes[key] = len(codes)
+        return codes[key]
 
     errors: dict = {}
     facts = []
@@ -296,7 +297,7 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
             "is_dict": is_dict,
             "name_error": name_error,
             "name_len": len(stripped),
-            "name_bad_char": bool(_SHEET_BAD_CHARS.search(stripped)),
+            "name_bad_char": judged_document_sheet_bad(stripped),
             "code_stripped": code(stripped),
             "code_default": code(default_name),
             "rows_error": rows_error,

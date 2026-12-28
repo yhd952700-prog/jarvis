@@ -30,7 +30,14 @@ __all__ = [
     "judged_document_method",
     "judged_document_params",
     "judged_document_refusal_params",
+    "judged_document_refusal_reason",
+    "judged_document_sheet_bad",
+    "judged_document_sheet_key",
     "judged_document_space",
+    "judged_document_status_count",
+    "judged_document_status_dims",
+    "judged_document_status_meta",
+    "judged_document_status_text",
 ]
 
 # XML 1.0 非法字符（openpyxl/pptx/pdf 共同底线）。
@@ -242,6 +249,14 @@ def document_error_parts(error):
     if parts["message"] == "model failure core refused":
         parts["message"] = "document limits core refused"
     parts["params"] = judged_document_refusal_params(parts["params"])
+    if parts.get("reason") is not None:
+        reason = judged_document_refusal_reason(parts["reason"])
+        parts["reason"] = None if reason == "refused" else reason
+    from src.common.redaction import contains_secret
+    if contains_secret(parts.get("message") or ""):
+        parts["message"] = "document limits core refused"
+    if contains_secret(parts.get("name") or ""):
+        parts["name"] = "Error"
     return parts
 
 
@@ -422,3 +437,89 @@ def document_verdict_or_none(method, verdict, expected_plans=None,
     if set(verdict) != {"ok"}:
         return None
     return {"ok": True}
+
+
+# --- document-check d: sheet-name facts / refusal / status ---
+
+_SHEET_BAD_CHARS = re.compile(r"[\[\]:*?/\\]")
+_REFUSAL_REASONS = {
+    "bullet_too_long", "bullets_too_many", "extraction_error",
+    "paragraph_too_long", "paragraphs_too_many",
+    "sheet_cell_too_long", "sheet_cols_too_many",
+    "sheet_name_duplicate", "sheet_name_invalid",
+    "sheet_not_object", "sheet_rows_too_many", "sheets_empty",
+    "sheets_too_many", "slide_not_object", "slides_too_many",
+    "space_missing", "space_mismatch", "table_cell_too_long",
+    "table_cols_too_many", "table_rows_too_many",
+    "title_empty", "title_too_long",
+}
+
+
+def judged_document_sheet_key(name):
+    """Excel sheet names compare case-insensitively; the opaque
+    code fact must too, or Data/data slips the duplicate gate
+    and Excel opens a corrupt workbook (document-check d)."""
+    return name.casefold() if type(name) is str else ""
+
+
+def judged_document_sheet_bad(name):
+    """Bad-char fact incl. Excel's reserved History name and
+    apostrophe edges, which openpyxl writes but Excel refuses."""
+    if type(name) is not str:
+        return True
+    return bool(
+        _SHEET_BAD_CHARS.search(name)
+        or name.casefold() == "history"
+        or name.startswith("'")
+        or name.endswith("'"))
+
+
+def judged_document_refusal_reason(value):
+    """Only the TS core's real refusal reasons; anything else
+    (incl. secret-shaped text) reads neutral refused."""
+    return value if type(value) is str \
+        and value in _REFUSAL_REASONS else "refused"
+
+
+def judged_document_status_text(value, limit=200):
+    """Status label text: exact bounded str only, else None;
+    containers never repr-ride into the status payload."""
+    if type(value) is not str:
+        return None
+    text = value.strip()
+    if not text or len(text) > limit or _ILLEGAL_XML.search(text):
+        return None
+    from src.common.redaction import contains_secret
+    return None if contains_secret(text) else text
+
+
+def judged_document_status_count(value):
+    """Exact non-negative count only; garbage reads 0."""
+    if type(value) is int and 0 <= value <= 10 ** 12:
+        return value
+    return 0
+
+
+def judged_document_status_dims(value):
+    """Dimension distribution: exact positive int dims/counts,
+    bounded entries; garbage rows dropped, never crash sorted()."""
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for dim, count in list(value.items())[:100]:
+        if type(dim) is int and 0 < dim <= 100000 \
+                and type(count) is int and 0 < count <= 10 ** 12:
+            out[dim] = count
+    return out
+
+
+def judged_document_status_meta(value):
+    """Index metadata: exact dict of bounded text values only."""
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for key in ("embedding_model", "embedding_dim"):
+        text = judged_document_status_text(value.get(key), 500)
+        if text is not None:
+            out[key] = text
+    return out

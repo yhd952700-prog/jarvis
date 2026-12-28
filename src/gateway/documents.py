@@ -20,7 +20,7 @@ from typing import Annotated, Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.common.engines import EngineUnavailableError
 from src.documents.generate import generate_pdf, generate_pptx, generate_xlsx
@@ -85,11 +85,49 @@ class XlsxRequest(BaseModel):
     sheets: List[Dict[str, Any]] = Field(..., min_length=1, max_length=20)
     space_id: str = Field(default="", max_length=200)
 
+    @field_validator("sheets")
+    @classmethod
+    def _inner_bounds(cls, sheets):
+        # Inner shapes were unbounded: 200k rows / 500k-char
+        # cells rode into extraction before the TS gate
+        # (document-check d). Bound only real list/str shapes;
+        # garbage shapes stay for generate judgement (400).
+        for sheet in sheets:
+            rows = sheet.get("rows") if type(sheet) is dict else None
+            if type(rows) is not list:
+                continue
+            if len(rows) > 5000:
+                raise ValueError("工作表行数太多（上限 5000 行）。")
+            for row in rows:
+                if type(row) is not list:
+                    continue
+                if len(row) > 64:
+                    raise ValueError("工作表列数太多（上限 64 列）。")
+                for cell in row:
+                    if type(cell) is str and len(cell) > 5000:
+                        raise ValueError("单元格太长（上限 5000 字）。")
+        return sheets
+
 
 class PptxRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     slides: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
     space_id: str = Field(default="", max_length=200)
+
+    @field_validator("slides")
+    @classmethod
+    def _inner_bounds(cls, slides):
+        for slide in slides:
+            bullets = slide.get("bullets") \
+                if type(slide) is dict else None
+            if type(bullets) is not list:
+                continue
+            if len(bullets) > 50:
+                raise ValueError("单页要点太多（上限 50 条）。")
+            for bullet in bullets:
+                if type(bullet) is str and len(bullet) > 5000:
+                    raise ValueError("单条要点太长（上限 5000 字）。")
+        return slides
 
 
 async def _generate(func, *args) -> bytes:

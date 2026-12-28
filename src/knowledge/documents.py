@@ -36,7 +36,11 @@ from ..common.pagination import clamp_limit, clamp_offset
 from src.common.ingest_value import (
     clean_ingest_mapping, judged_ingest_count, judged_ingest_pages,
     judged_ingest_text, judged_ingest_vectors)
-from src.common.document_value import clean_document_chunk, clean_document_row, judged_document_count, judged_document_id
+from src.common.document_value import (
+    clean_document_chunk, clean_document_row, judged_document_count,
+    judged_document_id, judged_document_status_count,
+    judged_document_status_dims, judged_document_status_meta,
+    judged_document_status_text)
 from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
 from src.common.search_value import search_abstain, search_limit, search_query_or_none
 from src.common.vector_value import threshold_or_raise
@@ -528,12 +532,22 @@ class KnowledgeDocumentService:
         local_model = False
         try:
             embedder = self._embedding()
-            provider = getattr(embedder, "name", type(embedder).__name__)
-            model = getattr(embedder, "model", None)
-            local_fallback = bool(getattr(embedder, "local_fallback", False))
-            local_model = bool(getattr(embedder, "local_model", False))
+            # Garbage embedder shapes never ride/crash status
+            # (document-check d): exact text/flags only.
+            provider = judged_document_status_text(
+                getattr(embedder, "name", None)) or judged_document_status_text(
+                type(embedder).__name__)
+            model = judged_document_status_text(
+                getattr(embedder, "model", None), 500)
+            local_fallback = getattr(
+                embedder, "local_fallback", False) is True
+            local_model = getattr(
+                embedder, "local_model", False) is True
         except EmbeddingUnavailableError as exc:
-            reason = str(exc)
+            reason = judged_document_status_text(str(exc), 500) \
+                or "知识库未启用"
+        except Exception as exc:  # status() never raises
+            reason = f"知识库未启用：{type(exc).__name__}"
         else:
             reason = None
 
@@ -543,10 +557,13 @@ class KnowledgeDocumentService:
         vector_backend = "local_sqlite"
         try:
             store = self._store()
-            vectors = store.count()
-            index_meta = store.get_index_meta() or {}
-            dims = store.dimension_distribution() or {}
-            vector_backend = str(getattr(store, "backend", "local_sqlite"))
+            vectors = judged_document_status_count(store.count())
+            index_meta = judged_document_status_meta(
+                store.get_index_meta())
+            dims = judged_document_status_dims(
+                store.dimension_distribution())
+            vector_backend = judged_document_status_text(
+                getattr(store, "backend", None)) or "local_sqlite"
         except Exception as exc:  # pragma: no cover - 存储首次打开失败
             logger.error("knowledge status: vector store unavailable (%s)", exc)
             reason = reason or f"向量库不可用：{type(exc).__name__}"
@@ -568,8 +585,8 @@ class KnowledgeDocumentService:
                 reason = f"向量库维度不一致（{detail}），请执行重建索引"
             else:
                 actual_dim = next(iter(dims))
-                recorded_dim = str(index_meta.get("embedding_dim") or "").strip()
-                if recorded_dim and recorded_dim.isdigit() and int(recorded_dim) != actual_dim:
+                recorded_dim = index_meta.get("embedding_dim") or ""
+                if recorded_dim and recorded_dim.isdigit() and len(recorded_dim) <= 10 and int(recorded_dim) != actual_dim:
                     reason = (
                         f"索引记录维度 {recorded_dim}，库内实际 {actual_dim} 维；"
                         "请执行重建索引"
@@ -581,8 +598,8 @@ class KnowledgeDocumentService:
                         index_meta["embedding_dim"] = str(actual_dim)
                     except Exception as exc:  # pragma: no cover - 台账写失败不拖垮状态
                         logger.warning("knowledge status: cannot record dimension (%s)", exc)
-        recorded_model = str(index_meta.get("embedding_model") or "").strip()
-        if reason is None and recorded_model and model and recorded_model != str(model):
+        recorded_model = index_meta.get("embedding_model") or ""
+        if reason is None and recorded_model and model and recorded_model != model:
             reason = (
                 f"索引使用嵌入模型 {recorded_model}，当前配置为 {model}；"
                 "请执行重建索引"
@@ -596,7 +613,7 @@ class KnowledgeDocumentService:
                 )
             elif local_model:
                 message = (
-                    f"知识库已启用（本地语义模型 {model}："
+                    f"知识库已启用（本地语义模型 {model or '本地模型'}："
                     "向量在本机生成，不出本机）"
                 )
             else:
@@ -615,7 +632,8 @@ class KnowledgeDocumentService:
             "index_model": recorded_model or None,
             "index_dimension": (
                 int(index_meta["embedding_dim"])
-                if str(index_meta.get("embedding_dim") or "").isdigit()
+                if (index_meta.get("embedding_dim") or "").isdigit()
+                and len(index_meta.get("embedding_dim") or "") <= 10
                 else None
             ),
             "dimensions": {str(dim): count for dim, count in sorted(dims.items())},
