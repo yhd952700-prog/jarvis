@@ -137,7 +137,19 @@ def _split_secret(text: str) -> bool:
     ]
     # A run of separators is one separator (``ghp/.`` + token
     # folds to the ``ghp_`` spelling, consent-check-h).
+    # Every punctuation separator is the same split
+    # (grant-check-j 20261228: ``sk-#``/``sk-\\``/``sk-@`` and
+    # the rest of ASCII punctuation rode reason/evidence/id
+    # past the soft/hard separator table; egress-check-e
+    # compact precedent).  Deleting the run or folding it to
+    # ``-``/``_`` all judge; prose without a secret shape
+    # (``docs/guide: intro``) keeps.
     import re
+
+    punct = re.compile(r"[^0-9A-Za-z\-_]+")
+    variants += [
+        [punct.sub(repl, token) for token in tokens]
+        for repl in ("", "-", "_")]
 
     for chars in (soft, hard):
         pattern = re.compile("[" + re.escape(chars) + "]+")
@@ -230,7 +242,9 @@ def grant_id_or_none(value: Any) -> Optional[str]:
             or _invisible(canonical) or _shadow_glyph(canonical) \
             or _windows_alias_stem(canonical) \
             or canonical.endswith(".") \
-            or "/" in canonical or "\\" in canonical:
+            or "/" in canonical or "\\" in canonical \
+            or any(ch in "\u2044\u2215\u29f8\u29f5\u2571"
+                   for ch in canonical):
         return None
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"

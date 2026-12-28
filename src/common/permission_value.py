@@ -60,9 +60,39 @@ def _reserved_or_invisible(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    # Separator-split secret is the same secret on every
+    # permission face (grant-check-j 20261228: ``sk-.``/
+    # ``sk-/``/``sk-#`` spellings rode title/detail/name past
+    # the exact scan); judgement delegates to the grant
+    # authority, no second separator table.
+    return secret_shaped_text(text) or _split_secret(text)
+
+
+_UNICODE_SLASHES = "\u2044\u2215\u29f8\u29f5\u2571"
+
+
+def _alias_identity(text: str, *, slash: bool = False) -> bool:
+    """Windows-alias / path / joiner second identity.
+
+    CON/con.txt/alice./../alice/a/b and joiner/unicode-slash
+    spellings rode the actor face beside the bare identity
+    while grant/approval/budget already refused them
+    (grant-check-j 20261228).  Spaced display names
+    (``Alice Smith``) and the bare ``system`` actor keep.
+    """
+    from src.common.path_value import _windows_alias_stem
+
+    if _windows_alias_stem(text) or text.endswith(".") \
+            or any(ch in "\u200c\u200d" for ch in text) \
+            or any(ch in _UNICODE_SLASHES for ch in text):
+        return True
+    if not slash and ("/" in text or "\\" in text):
+        return True
+    segments = text.replace("\\", "/").split("/")
+    return any(seg in (".", "..") for seg in segments)
 
 
 def _homoglyph_shadow(text: str) -> bool:
@@ -165,11 +195,16 @@ def id_or_none(value: Any) -> Optional[str]:
     # only a traversal segment or device stem refuses.
     segments = folded.replace("\\", "/").split("/")
     if any(seg in (".", "..") for seg in segments) \
-            or folded.endswith("."):
+            or folded.endswith(".") \
+            or any(ch in "\u200c\u200d" for ch in folded) \
+            or any(ch in _UNICODE_SLASHES for ch in folded):
         return None
     from src.common.path_value import _RESERVED_STEMS
 
-    if segments[-1].split(".", 1)[0].upper() in _RESERVED_STEMS:
+    # A device stem in ANY segment is the alias identity
+    # (``CON/alice`` rode beside ``alice``, grant-check-j).
+    if any(seg.split(".", 1)[0].upper() in _RESERVED_STEMS
+           for seg in segments):
         return None
     return folded
 
@@ -181,7 +216,8 @@ def actor_or_none(value: Any) -> Optional[str]:
     folded = unicodedata.normalize("NFKC", judged)
     if _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
-            or _secret_shaped(folded):
+            or _secret_shaped(folded) \
+            or _alias_identity(folded):
         return None
     return folded
 
@@ -195,6 +231,18 @@ def operation_or_none(value: Any) -> Optional[str]:
     # delete lookup, so the deny was lost (grant-check-h).
     op = shadow_fold_text(value.strip())
     if len(op) > MAX_OPERATION_CHARS or not _OPERATION_RE.match(op):
+        return None
+    # PUA/pure-punctuation/secret/traversal operations rode
+    # beside the real token (grant-check-j: ``payment``+PUA,
+    # ``!!!``, secret-shaped and ``../payment`` operations);
+    # Chinese operation names keep.
+    from src.common.approval_value import _invisible
+
+    if _invisible(op) or _secret_shaped(op) \
+            or not any(ch.isalnum() for ch in op) \
+            or op.endswith(".") \
+            or any(seg in (".", "..")
+                   for seg in op.replace("\\", "/").split("/")):
         return None
     return op
 
@@ -216,19 +264,38 @@ def grants_or_empty(grants: Any,
                             if type(act) is str}
     if type(grants) is not dict:
         return out
+    # Duplicate normalised category/action keys keep the
+    # stricter state (grant-check-j: ``file: granted`` beside
+    # fullwidth ``file: denied`` silently granted, the rules
+    # face already kept deny); a duplicate that is not a
+    # canonical grant denies.
+    seen = set()
+    denied = set()
     for cat, acts in grants.items():
         judged_cat = operation_or_none(cat)
         if judged_cat not in out or type(acts) is not dict:
             continue
         for act, state in acts.items():
             judged_act = operation_or_none(act)
-            if judged_act in out[judged_cat] \
-                    and type(state) is str \
-                    and not _reserved_or_invisible(state.strip()) \
-                    and shadow_fold_text(state.strip()) == "granted" \
-                    and unicodedata.normalize(
-                        "NFKC", state.strip()).islower():
+            if judged_act not in out[judged_cat]:
+                continue
+            key = (judged_cat, judged_act)
+            granted = type(state) is str \
+                and not _reserved_or_invisible(state.strip()) \
+                and shadow_fold_text(state.strip()) == "granted" \
+                and unicodedata.normalize(
+                    "NFKC", state.strip()).islower()
+            if key in seen and not granted:
+                denied.add(key)
+            elif key in denied:
+                pass
+            elif granted and key not in seen:
                 out[judged_cat][judged_act] = "granted"
+            elif granted and key in seen:
+                pass
+            seen.add(key)
+    for judged_cat, judged_act in denied:
+        out[judged_cat][judged_act] = "denied"
     return out
 
 
@@ -352,7 +419,8 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     # reserved scan missed pay_invoice (permission-check-e).
     folded = unicodedata.normalize("NFKC", judged)
     if _homoglyph_shadow(folded) or _invisible(folded) \
-            or _secret_shaped(folded):
+            or _secret_shaped(folded) \
+            or _alias_identity(folded, slash=True):
         return None
     return folded
 
@@ -379,21 +447,33 @@ def declared_operation_texts(value: Any) -> List[str]:
     # still declare: [["payment"]] / {"a": {"b": "payment"}}
     # downgraded a reserved declaration to call_tool/read
     # (permission-check-e); scan bounded depth/width.
+    # Set/frozenset/bytes declarations and padding/depth
+    # masking downgraded a reserved declaration to call_tool
+    # (grant-check-j: ``{"payment"}``, ``b"payment"``, 100
+    # filler entries before ``payment`` and depth-5 nesting
+    # all read no declaration).  Scan bounded but wide
+    # enough that filler cannot mask the declaration, and
+    # never copy a huge container whole to cap it.
+    from itertools import islice
+
     def _walk(item: Any, depth: int) -> None:
-        if len(out) >= 32 or depth > 4:
+        if len(out) >= 256 or depth > 8:
             return
         if type(item) is str:
             _add(item)
-        elif type(item) in (list, tuple):
-            for sub in list(item)[:16]:
+        elif type(item) is bytes:
+            if len(item) <= MAX_OPERATION_CHARS * 4:
+                _add(item.decode("utf-8", "ignore"))
+        elif type(item) in (list, tuple, set, frozenset):
+            for sub in islice(iter(item), 256):
                 _walk(sub, depth + 1)
         elif type(item) is dict:
-            for key, sub in list(dict.items(item))[:16]:
+            for key, sub in islice(dict.items(item), 256):
                 _walk(key, depth + 1)
                 _walk(sub, depth + 1)
 
     _walk(value, 0)
-    return out[:32]
+    return out[:256]
 
 
 _EVALUATION_FLAGS = (
@@ -412,6 +492,16 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     text, never repr. Non-dict reads None (gate denies).
     """
     if type(value) is not dict:
+        return None
+    # A shadow duplicate flag beside the exact one is a
+    # second unjudged claim (grant-check-j: ``allowed: true``
+    # beside fullwidth ``allowed: false`` read allowed);
+    # judgement delegates to the approval authority.
+    from src.common.approval_value import _shadow_conflict
+
+    if _shadow_conflict(
+            value, _EVALUATION_FLAGS + ("reason",
+                                        "approval_reason")):
         return None
     out: Dict[str, Any] = {
         flag: flag_is_true(value.get(flag))
