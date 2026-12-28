@@ -141,3 +141,43 @@ CI 为准）；screen-terminal 套因稀疏树缺 ui2-workbench/index.html
 残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、Windows 真机终端、真账号。
+
+## 续批 e：影子身份/路径/env/呈现残留（2026-12-28）
+
+范围：终端判定残留形状；首批/b/c、risk a/b/c 已判定面未重做，
+探针只临时目录先实证全中。判定仍归唯一权威
+`src/common/terminal_value.py`，命名空间委托 principal 权威、
+影子/拆分 secret 委托 org 权威、Windows 茎委托 path 权威，
+不另立副本。24 家嘲讽常开，本批还账点：终端身份/凭证路径
+换个拼写就是第二份、secret 还能从历史呈现骑行。
+
+真缺陷与修复：
+
+1. **evil 子类钩子崩/冒充**：argv/env/path/相对路径/pid/配置
+   限额的 str/dict/int 子类钩子崩判定；evil-eq status 把垃圾
+   读成 active/executed 呈现。现 exact 类型判定，状态 exact
+   str，审批 exact 先于相等。
+2. **命名空间第二身份**：`agent:alice`/`human/alice`/
+   `agent.alice`/`space:acme` 照作 bot/space/session 身份与
+   裸名并存。现 principal 权威拒绝；`llama3:8b`/café 保留。
+3. **相对凭证路径穿越/别名**：反斜杠穿越、百分号编码穿越、
+   `CON.txt`、ADS 冒号、PUA、尾点/尾空格照登记。现拒绝；
+   café/`console/` 保留。
+4. **env 影子重复覆盖**：`" PATH "` 覆盖 `PATH`，`Path`/`PATH`
+   并存（Windows 大小写不敏感）。现 clean 首写胜、write 面
+   拒绝重复。
+5. **呈现 secret/影子骑行**：history command/argv 的 secret
+   与分隔拆分 secret、reason/message/flag_env 的 secret/bidi、
+   assessment 的 PUA/行首标记/拆分 secret 原样上屏；-0.0
+   原样保留。现 command 读空、argv 项掩码、呈现文本读空、
+   -0.0 归一。命令判定拒 bidi/DEL/C1/影子字形。
+
+验证：守卫 `tests/test_terminal_check_e_20261228.py` 先红 5
+后绿 5；窄回归 terminal 首批/b/c/e+authority **35 passed**
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净；
+tests 零删除。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）。部署注意：命名空间终端身份、别名/
+编码凭证相对路径、env 影子重复今后拒绝。未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机终端、真账号。

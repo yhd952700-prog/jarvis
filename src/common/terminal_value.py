@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
+import unicodedata
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 
 from .session_value import session_id_or_none, session_timeout_or_none
@@ -42,15 +43,44 @@ def true_flag(value: Any) -> bool:
     return value is True
 
 
+def _shadow_text(text: str) -> bool:
+    # PUA/unassigned/enclosing/leading-mark shadow delegates to
+    # the org authority (terminal-check-e); empty is not shadow.
+    if not text:
+        return False
+    from .org_value import _shadow_text as judged
+
+    return judged(text)
+
+
+def _split_secret(text: str) -> bool:
+    # Separator-split secret delegates to the org authority,
+    # judged whole and per token (a benign prefix word glued
+    # by compaction hid the secret shape).
+    from .org_value import _split_secret as judged
+
+    return judged(text) or any(
+        judged(token) for token in text.split())
+
+
 def terminal_id_or_none(value: Any) -> Optional[str]:
-    return session_id_or_none(value)
+    judged = session_id_or_none(value)
+    if judged is None:
+        return None
+    # Namespace/reserved spellings (agent:alice, human/alice,
+    # agent.alice) posed as a second bot/space/session identity
+    # beside the bare one (terminal-check-e); judgement
+    # delegates to the principal authority, no second table.
+    from .principal_names import reserved_principal_identity
+
+    return None if reserved_principal_identity(judged) else judged
 
 
 def optional_terminal_id(value: Any) -> Optional[str]:
     """Optional bot/session id: blank reads ``""``, garbage None."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
-    return session_id_or_none(value)
+    return terminal_id_or_none(value)
 
 
 def argv_or_none(value: Any) -> Optional[List[str]]:
@@ -59,15 +89,21 @@ def argv_or_none(value: Any) -> Optional[List[str]]:
     A bare string is refused, never split into characters (or
     shell-split: execution is argv-only by design).
     """
-    if not isinstance(value, (list, tuple)):
+    # Exact containers/items only: evil subclass hooks crashed
+    # judgement (terminal-check-e).
+    if type(value) not in (list, tuple):
         return None
     if not value or len(value) > MAX_ARGV_ITEMS:
         return None
     argv: List[str] = []
     total = 0
     for item in value:
-        if not isinstance(item, str) or "\x00" in item \
+        if type(item) is not str or "\x00" in item \
                 or len(item) > MAX_ARGV_ITEM_CHARS:
+            return None
+        try:
+            item.encode("utf-8")
+        except UnicodeEncodeError:
             return None
         total += len(item)
         if total > MAX_ARGV_TOTAL_CHARS:
@@ -85,7 +121,7 @@ def terminal_timeout_or_none(value: Any, *, default: float,
 
 def config_timeout_or_none(value: Any) -> Optional[float]:
     """Configured ceiling: strict finite, clamped [1, 3600]."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number <= 0:
@@ -94,13 +130,13 @@ def config_timeout_or_none(value: Any) -> Optional[float]:
 
 
 def config_output_bytes_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    if type(value) is not int or value <= 0:
         return None
     return min(value, 16 * 1024 * 1024)
 
 
 def env_name_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     name = value.strip()
     if not name or len(name) > ENV_NAME_MAX_CHARS \
@@ -110,21 +146,33 @@ def env_name_or_none(value: Any) -> Optional[str]:
 
 
 def env_value_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or "\x00" in value \
+    if type(value) is not str or "\x00" in value \
             or len(value) > MAX_ENV_VALUE_CHARS:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
         return None
     return value
 
 
 def env_map_clean(value: Any) -> Dict[str, str]:
-    """Read-face env cleaning: garbage entries dropped, never repr."""
-    if not isinstance(value, dict):
+    """Read-face env cleaning: garbage entries dropped, never repr.
+
+    Shadow-duplicate names (``" PATH "``, case variants -- env
+    names are case-insensitive on Windows) never overwrite the
+    first spelling (terminal-check-e).
+    """
+    if type(value) is not dict:
         return {}
     env: Dict[str, str] = {}
+    seen = set()
     for raw_name, raw_value in list(value.items())[:MAX_ENV_ENTRIES]:
         name = env_name_or_none(raw_name)
         judged = env_value_or_none(raw_value)
-        if name is not None and judged is not None:
+        if name is not None and judged is not None \
+                and name.casefold() not in seen:
+            seen.add(name.casefold())
             env[name] = judged
     return env
 
@@ -133,26 +181,29 @@ def env_map_or_none(value: Any) -> Optional[Dict[str, str]]:
     """Write-face env (vault injection): any garbage refuses."""
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > MAX_ENV_ENTRIES:
+    if type(value) is not dict or len(value) > MAX_ENV_ENTRIES:
         return None
     env: Dict[str, str] = {}
+    seen = set()
     for raw_name, raw_value in value.items():
         name = env_name_or_none(raw_name)
         judged = env_value_or_none(raw_value)
-        if name is None or judged is None:
+        if name is None or judged is None \
+                or name.casefold() in seen:
             return None
+        seen.add(name.casefold())
         env[name] = judged
     return env
 
 
 def output_bytes_or_none(value: Any) -> Optional[bytes]:
-    if isinstance(value, (bytes, bytearray, memoryview)):
+    if type(value) in (bytes, bytearray, memoryview):
         return bytes(value)
     return None
 
 
 def pid_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 2 ** 31 - 1 else None
 
@@ -191,9 +242,9 @@ def assessment_text(value: Any, limit: int = 500) -> str:
         value.encode("utf-8")
     except UnicodeEncodeError:
         return ""
-    from .session_value import secret_shaped_text
-
-    if secret_shaped_text(value):
+    # PUA/unassigned/leading-mark shadow and separator-split
+    # secret rode assessment text (terminal-check-e).
+    if _shadow_text(value) or _split_secret(value):
         return ""
     return value[:limit]
 
@@ -205,9 +256,18 @@ def tier_or_default(value: Any) -> str:
 
 
 def command_text_or_none(value: Any, max_chars: int = 100_000) -> Optional[str]:
+    if type(max_chars) is not int or not 1 <= max_chars <= 1_000_000:
+        return None
     if type(value) is not str or len(value) > max_chars \
             or "\x00" in value:
         return None
+    # Bidi/DEL/C1/PUA shadow only disguises what detection and
+    # the approver read (terminal-check-e); tab/newline keep.
+    for ch in value:
+        code = ord(ch)
+        if 127 <= code <= 159 or ch in _BIDI_CONTROLS \
+                or unicodedata.category(ch) in ("Co", "Cn", "Me", "Zl", "Zp"):
+            return None
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:  # lone surrogates can never reach a shell
@@ -216,23 +276,53 @@ def command_text_or_none(value: Any, max_chars: int = 100_000) -> Optional[str]:
 
 
 def path_or_none(value: Any) -> Optional[Path]:
-    """Workspace/root path: str/Path only, never a repr directory."""
-    if isinstance(value, Path):
-        return value
-    if isinstance(value, str) and value.strip() and "\x00" not in value:
-        return Path(value.strip()).expanduser()
-    return None
+    """Workspace/root path: exact str/Path only, never a repr."""
+    if type(value) in (Path, PosixPath, WindowsPath):
+        text = str(value)
+    elif type(value) is str:
+        text = value.strip()
+    else:
+        return None
+    if not text or len(text) > 4096 or "\x00" in text \
+            or _shadow_text(text) \
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159
+                   or ch in _BIDI_CONTROLS for ch in text):
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return Path(text).expanduser()
+
+
+_ENCODED_TRAVERSAL = re.compile(r"%(?:2e|2f|5c|00)", re.IGNORECASE)
 
 
 def relative_path_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     rel = value.strip()
-    if not rel or rel == "." or len(rel) > 1024 or "\x00" in rel:
+    if value != rel or not rel or rel == "." \
+            or len(rel) > 1024 or "\x00" in rel:
         return None
+    # Backslash traversal, percent-encoded traversal, Windows
+    # alias/ADS segments and shadow glyphs rode credential
+    # relative paths (terminal-check-e); judgement of reserved
+    # stems delegates to the path authority.
+    if "\\" in rel or _ENCODED_TRAVERSAL.search(rel) \
+            or _shadow_text(rel):
+        return None
+    from .path_value import _RESERVED_STEMS
+
     parts = Path(rel).parts
     if Path(rel).is_absolute() or ".." in parts or not parts:
         return None
+    for part in parts:
+        if part == ".." or ":" in part \
+                or part != part.strip() or part.endswith(".") \
+                or re.split(r"[.:]", part, maxsplit=1)[0].upper() \
+                in _RESERVED_STEMS:
+            return None
     return rel
 
 
@@ -264,7 +354,8 @@ def terminal_command_or_none(value: Any,
     if type(value) is not str:
         return None
     command = value.strip()
-    if not command or len(command) > max_chars:
+    if not command or len(command) > max_chars \
+            or _shadow_text(command):
         return None
     for ch in command:
         code = ord(ch)
@@ -278,7 +369,13 @@ def terminal_command_or_none(value: Any,
 
 
 def _bounded_text(value: Any, limit: int) -> str:
-    if type(value) is not str:
+    # Presentation text: secret/split-secret/shadow/control
+    # never rides reason/message/flag_env (terminal-check-e).
+    if type(value) is not str or type(limit) is not int:
+        return ""
+    if any(ord(ch) < 32 or 127 <= ord(ch) <= 159
+           or ch in _BIDI_CONTROLS for ch in value) \
+            or _shadow_text(value) or _split_secret(value):
         return ""
     try:
         value.encode("utf-8")
@@ -293,7 +390,7 @@ def _finite_number(value: Any, *, low: float, high: float) -> Optional[float]:
     number = float(value)
     if not math.isfinite(number) or not low <= number <= high:
         return None
-    return number
+    return number + 0.0 if number == 0 else number
 
 
 def terminal_history_entry_presentation(value: Any) -> Optional[Dict[str, Any]]:
@@ -305,7 +402,12 @@ def terminal_history_entry_presentation(value: Any) -> Optional[Dict[str, Any]]:
 
     result = terminal_result_or_invalid(value)
     command = terminal_command_or_none(value.get("command"))
-    argv = argv_or_none(value.get("argv"))
+    if command and _split_secret(command):
+        command = None
+    raw_argv = argv_or_none(value.get("argv"))
+    argv = None if raw_argv is None else [
+        "[redacted]" if _split_secret(item) else item
+        for item in raw_argv]
     names = secret_names_or_none(value.get("secret_names"))
     timeout = _finite_number(value.get("timeout_seconds"),
                              low=0.0, high=3600.0)
@@ -349,7 +451,8 @@ def terminal_session_presentation(value: Any) -> Dict[str, Any]:
         "session_id": terminal_id_or_none(value.get("session_id")) or "",
         "bot_key": terminal_id_or_none(value.get("bot_key")) or "",
         "space_id": terminal_id_or_none(value.get("space_id")) or "",
-        "status": status if status in ("active", "closed") else "unknown",
+        "status": status if type(status) is str
+        and status in ("active", "closed") else "unknown",
         "created_at": created if created is not None else 0,
         "pending_approval_ids": sorted(judged_pending),
         "history": judged_history,
@@ -387,7 +490,8 @@ def terminal_command_result_presentation(value: Any) -> Dict[str, Any]:
     if type(value) is not dict:
         value = {}
     status = value.get("status")
-    if status not in ("pending_approval", "executed"):
+    if type(status) is not str \
+            or status not in ("pending_approval", "executed"):
         status = "unknown"
     entry = terminal_history_entry_presentation(value) or {}
     timeout = _finite_number(value.get("timeout_seconds"),
@@ -397,7 +501,7 @@ def terminal_command_result_presentation(value: Any) -> Dict[str, Any]:
         "session_id": terminal_id_or_none(value.get("session_id")) or "",
         "space_id": terminal_id_or_none(value.get("space_id")) or "",
         "risk": risk_or_unknown(value.get("risk")),
-        "command": terminal_command_or_none(value.get("command")) or "",
+        "command": entry.get("command") or "",
         "timeout_seconds": timeout if timeout is not None else 0,
     }
     approval_id = terminal_id_or_none(value.get("approval_id"))
@@ -426,16 +530,23 @@ def terminal_approval_judged(value: Any, *, kind: str,
     as never-expiring and executed; expiry must be a finite
     epoch in the future (bounded, never a string/bool/inf).
     """
-    if type(value) is not dict:
+    if type(value) is not dict or type(kind) is not str \
+            or type(session_id) is not str \
+            or type(space_id) is not str \
+            or type(now) not in (int, float) \
+            or not math.isfinite(float(now)):
         return False
-    if value.get("kind") != kind \
-            or type(value.get("kind")) is not str:
+    # Exact types before equality: evil __eq__ hooks posed /
+    # crashed (terminal-check-e).
+    if type(value.get("kind")) is not str \
+            or value.get("kind") != kind:
         return False
     if type(value.get("ref_id")) is not str \
             or value.get("ref_id") != session_id:
         return False
     approval_space = value.get("space_id")
-    if approval_space not in (None, ""):
+    if approval_space is not None and not (
+            type(approval_space) is str and approval_space == ""):
         if type(approval_space) is not str \
                 or approval_space != space_id:
             return False
