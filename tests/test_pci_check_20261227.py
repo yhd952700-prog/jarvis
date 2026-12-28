@@ -30,9 +30,11 @@ def test_fake_controls_never_inflate_report_or_ride():
         requirement_id="req_04", title="x", goal=PciDssGoal.GOAL_2,
         implemented=True)
     report = mgr.generate_report()
-    assert report.total_requirements == 11
+    # pci-check-b: denominator is the canonical 12, never shrunk by
+    # missing/tampered rows (missing reads not-implemented).
+    assert report.total_requirements == 12
     assert report.fully_implemented == 0
-    assert sum(v["total"] for v in report.by_goal.values()) == 11
+    assert sum(v["total"] for v in report.by_goal.values()) == 12
     assert SECRET not in repr(report)
     assert len(mgr.controls.list_controls()) == 11
     # tampered state fields sanitized, row identity kept

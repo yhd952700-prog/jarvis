@@ -239,11 +239,31 @@ class PciDssComplianceReport:
 _KNOWN_REQUIREMENTS = {r.value for r in PciDssRequirement}
 _SCAN_STATUSES = ("scheduled", "running", "completed", "failed")
 _PRIORITIES = ("critical", "high", "medium", "low")
+_REVIEW_TYPES = ("periodic", "quarterly", "on_change", "termination")
+_QUARTERLY_REVIEW_TYPES = ("periodic", "quarterly")
+# Canonical PCI DSS shape: 12 requirements over 6 goals. Report
+# denominators come from here, never from surviving store rows, so
+# deleting/tampering controls cannot inflate compliance (pci-check-b).
+_GOAL_TOTALS = {"goal_1": 2, "goal_2": 2, "goal_3": 2,
+                "goal_4": 3, "goal_5": 2, "goal_6": 1}
+_TOTAL_REQUIREMENTS = 12
 _MAX_ROWS = 10000
 
 
 def _clean_optional(value: Any) -> str:
     return compliance_exact_text_or_none(value) or ""
+
+
+def _past_epoch(value: Any) -> Optional[float]:
+    """Judged epoch not in the future (1-day clock skew), else None.
+
+    Date fields are cleaned through here so secret containers and
+    future-dated assessments/scans never ride back to callers
+    (pci-check-b)."""
+    epoch = compliance_exact_epoch(value)
+    if epoch is None or epoch > time.time() + 86400:
+        return None
+    return epoch
 
 
 def _clean_control(row: PciDssControl) -> bool:
@@ -264,7 +284,7 @@ def _clean_control(row: PciDssControl) -> bool:
         row.implementation_details)
     row.evidence = (compliance_exact_str_list(row.evidence) or []) \
         if type(row.evidence) in (list, tuple) else []
-    row.last_assessed_at = compliance_exact_epoch(row.last_assessed_at)
+    row.last_assessed_at = _past_epoch(row.last_assessed_at)
     row.assessor = compliance_exact_text_or_none(row.assessor)
     if compliance_exact_text_or_none(row.priority) not in _PRIORITIES:
         row.priority = "medium"
@@ -279,8 +299,10 @@ def _clean_component(row: CdeComponent) -> bool:
     row.pci_dss_requirements = [r for r in reqs
                                 if r in _KNOWN_REQUIREMENTS]
     row.owner = _clean_optional(row.owner)
-    row.last_scanned_at = compliance_exact_epoch(row.last_scanned_at)
-    row.last_patched_at = compliance_exact_epoch(row.last_patched_at)
+    if row.in_cde is True:
+        row.in_scope = True  # in the CDE is in scope by definition
+    row.last_scanned_at = _past_epoch(row.last_scanned_at)
+    row.last_patched_at = _past_epoch(row.last_patched_at)
     row.encryption_enabled = row.encryption_enabled is True
     row.metadata = compliance_metadata_or_empty(row.metadata)
     return True
@@ -289,6 +311,7 @@ def _clean_component(row: CdeComponent) -> bool:
 def _clean_scan(row: VulnerabilityScan) -> bool:
     if compliance_exact_id(row.component_id) is None:
         return False
+    row.scanned_at = _past_epoch(row.scanned_at)
     row.scanner = _clean_optional(row.scanner)
     for attr in ("critical_count", "high_count", "medium_count",
                  "low_count", "informational_count"):
@@ -303,6 +326,7 @@ def _clean_scan(row: VulnerabilityScan) -> bool:
 def _clean_pen_test(row: PenetrationTest) -> bool:
     if compliance_exact_text_or_none(row.test_type) is None:
         row.test_type = "unknown"
+    row.conducted_at = _past_epoch(row.conducted_at)
     row.conducted_by = _clean_optional(row.conducted_by)
     row.scope = _clean_optional(row.scope)
     for attr in ("critical_findings", "high_findings",
@@ -312,14 +336,20 @@ def _clean_pen_test(row: PenetrationTest) -> bool:
                              + row.high_findings + row.medium_findings
                              + row.low_findings)
     row.report_location = _clean_optional(row.report_location)
-    row.retest_complete = row.retest_complete is True
-    row.retest_date = compliance_exact_epoch(row.retest_date)
+    row.retest_date = _past_epoch(row.retest_date)
+    # A completed retest needs a judged date on/after the test.
+    row.retest_complete = row.retest_complete is True \
+        and row.conducted_at is not None \
+        and row.retest_date is not None \
+        and row.retest_date >= row.conducted_at
     return True
 
 
 def _clean_review(row: AccessReviewRecord) -> bool:
-    if compliance_exact_text_or_none(row.review_type) is None:
+    if compliance_exact_text_or_none(
+            row.review_type, cap=256) not in _REVIEW_TYPES:
         row.review_type = "unknown"
+    row.conducted_at = _past_epoch(row.conducted_at)
     row.conducted_by = _clean_optional(row.conducted_by)
     row.total_users_reviewed = compliance_exact_count(
         row.total_users_reviewed)
@@ -345,9 +375,11 @@ def _clean_question(row: SaqQuestion) -> bool:
     row.saq_types = types
     if type(row.answer) is not bool:
         row.answer = None
-    row.compensation_control = row.compensation_control is True
     row.notes = _clean_optional(row.notes)
     row.evidence_reference = _clean_optional(row.evidence_reference)
+    # A compensating control needs its worksheet reference on record.
+    row.compensation_control = row.compensation_control is True \
+        and bool(row.notes or row.evidence_reference)
     return True
 
 
@@ -383,7 +415,7 @@ class CdeManager:
             component_type=inventory_type(component_type, CdeComponentType),
             ip_address=inventory_ip(ip_address),
             in_cde=inventory_flag(in_cde),
-            in_scope=inventory_flag(in_scope),
+            in_scope=inventory_flag(in_cde) or inventory_flag(in_scope),
             network_zone=inventory_zone(network_zone),
             description=inventory_optional_text(description, "description"),
         )
@@ -750,13 +782,36 @@ class PciVulnerabilityManager:
             self._pen_tests, PenetrationTest, "test_id")
             if _clean_pen_test(t)]
 
+    def _open_scans(self) -> list:
+        """Scans whose findings are still open, per component.
+
+        The latest completed scan for a component supersedes earlier
+        ones (a clean rescan clears, findings are never double
+        counted across scans); with no completed scan, unremediated
+        scans count fail-closed so a failed scan cannot hide them.
+        """
+        by_component: dict[str, list] = {}
+        for scan in self._scan_rows():
+            by_component.setdefault(scan.component_id, []).append(scan)
+        open_scans = []
+        for scans in by_component.values():
+            completed = [s for s in scans if s.status == "completed"]
+            if completed:
+                latest = completed[-1]
+                if latest.remediated is not True:
+                    open_scans.append(latest)
+            else:
+                open_scans.extend(
+                    s for s in scans if s.remediated is not True)
+        return open_scans
+
     def get_open_high_critical(self) -> int:
-        """Open high/critical count; only exact True remediated
-        clears a scan, tampered counts read judged."""
+        """Open high/critical count from each component's latest
+        completed scan; tampered counts read judged."""
         return min(10_000_000, sum(
             compliance_exact_count(s.critical_count)
             + compliance_exact_count(s.high_count)
-            for s in self._scan_rows() if s.remediated is not True))
+            for s in self._open_scans()))
 
     def get_last_quarterly_scans(self) -> list[VulnerabilityScan]:
         """Scans from the last quarter (future/garbage dates skipped)."""
@@ -771,14 +826,16 @@ class PciVulnerabilityManager:
         return out
 
     def get_last_annual_pen_test(self) -> Optional[PenetrationTest]:
-        """Most recent penetration test (garbage/future dates skipped)."""
+        """Most recent penetration test inside the annual window;
+        older/garbage/future-dated tests never read as current."""
         now = time.time()
+        floor = now - (365 * 24 * 60 * 60)
         best = None
         best_at = -1.0
         for test in self._pen_rows():
             conducted = compliance_exact_epoch(test.conducted_at)
-            if conducted is not None and conducted <= now + 86400 \
-                    and conducted > best_at:
+            if conducted is not None and floor <= conducted \
+                    <= now + 86400 and conducted > best_at:
                 best, best_at = test, conducted
         return best
 
@@ -815,9 +872,12 @@ class PciAccessControlManager:
         scope: str = "",
     ) -> AccessReviewRecord:
         """Record a periodic access review (shapes judged)."""
+        judged_type = compliance_exact_text(review_type, "review_type")
+        if judged_type not in _REVIEW_TYPES:
+            raise ValueError("invalid compliance review_type")
         review = AccessReviewRecord(
             review_id=str(uuid.uuid4()),
-            review_type=compliance_exact_text(review_type, "review_type"),
+            review_type=judged_type,
             conducted_by=compliance_exact_optional(
                 conducted_by, "conducted_by"),
             total_users_reviewed=compliance_exact_count(total_users),
@@ -860,13 +920,17 @@ class PciAccessControlManager:
         return best
 
     def is_quarterly_review_current(self) -> bool:
-        """Quarterly review within 90 days (future never current)."""
-        last = self.get_last_review()
-        if last is None:
-            return False
-        conducted = compliance_exact_epoch(last.conducted_at)
-        return conducted is not None and \
-            0 <= time.time() - conducted <= (90 * 24 * 60 * 60)
+        """Periodic/quarterly review within 90 days; termination or
+        on-change reviews never satisfy the quarterly duty."""
+        for kind in _QUARTERLY_REVIEW_TYPES:
+            last = self.get_last_review(kind)
+            if last is None:
+                continue
+            conducted = compliance_exact_epoch(last.conducted_at)
+            if conducted is not None and \
+                    0 <= time.time() - conducted <= (90 * 24 * 60 * 60):
+                return True
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -937,6 +1001,9 @@ class SaqManager:
                 evidence, "evidence")
         except ValueError:
             return False
+        if compensation_control is True \
+                and not (judged_notes or judged_evidence):
+            return False  # compensating control needs its reference
         question.answer = judged_answer
         question.compensation_control = compensation_control is True
         question.notes = judged_notes
@@ -1038,35 +1105,34 @@ class PciDssComplianceManager:
         for goal in PciDssGoal:
             goal_controls = controls_mgr.get_requirements_for_goal(goal)
             by_goal[goal.value] = {
-                "total": len(goal_controls),
-                "implemented": sum(
-                    1 for c in goal_controls if c.implemented is True),
+                "total": _GOAL_TOTALS[goal.value],
+                "implemented": min(_GOAL_TOTALS[goal.value], sum(
+                    1 for c in goal_controls if c.implemented is True)),
             }
         cde_summary = cde_mgr.get_cde_summary()
         last_pen_test = vuln_mgr.get_last_annual_pen_test()
         last_access_review = access_mgr.get_last_review()
-        compliance_pct = (len(implemented) / len(all_controls) * 100) \
-            if all_controls else 0
-        open_scans = [s for s in vuln_mgr._scan_rows()
-                      if s.remediated is not True]
+        implemented_count = min(_TOTAL_REQUIREMENTS, len(implemented))
+        compliance_pct = implemented_count / _TOTAL_REQUIREMENTS * 100
+        open_scans = vuln_mgr._open_scans()
         open_critical = min(10_000_000, sum(
             compliance_exact_count(s.critical_count)
             for s in open_scans))
         open_high = min(10_000_000, sum(
             compliance_exact_count(s.high_count) for s in open_scans))
         summary = (
-            f"PCI DSS compliance report: {len(all_controls)} requirements, "
-            f"{len(implemented)} implemented ({compliance_pct:.1f}%). "
+            f"PCI DSS compliance report: {_TOTAL_REQUIREMENTS} requirements, "
+            f"{implemented_count} implemented ({compliance_pct:.1f}%). "
             f"CDE has {cde_summary['in_cde']} components. "
             f"{vuln_mgr.get_open_high_critical()} open high/critical vulnerabilities."
         )
         return PciDssComplianceReport(
             report_id=str(uuid.uuid4()),
             generated_at=time.time(),
-            total_requirements=len(all_controls),
-            fully_implemented=len(implemented),
+            total_requirements=_TOTAL_REQUIREMENTS,
+            fully_implemented=implemented_count,
             partially_implemented=0,
-            not_implemented=len(all_controls) - len(implemented),
+            not_implemented=_TOTAL_REQUIREMENTS - implemented_count,
             by_goal=by_goal,
             cde_components=compliance_exact_count(
                 cde_summary.get("in_cde")),
