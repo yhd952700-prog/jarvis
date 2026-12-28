@@ -275,11 +275,12 @@ class JwtManager:
         issuer: str = "jarvis-ai-os",
     ) -> None:
         from src.common.auth_value import (
-            auth_algorithm_or_none, auth_issuer_or_none,
-            auth_secret_or_none, auth_ttl_or_none)
+            HS_ALGORITHMS, auth_hs_secret_or_none,
+            auth_issuer_or_none, auth_ttl_or_none)
 
-        secret = auth_secret_or_none(secret_key)
-        algo = auth_algorithm_or_none(algorithm)
+        algo = algorithm if type(algorithm) is str \
+            and algorithm in HS_ALGORITHMS else None
+        secret = auth_hs_secret_or_none(secret_key, algo)
         access_ttl = auth_ttl_or_none(access_token_ttl, 30 * 86400)
         refresh_ttl = auth_ttl_or_none(refresh_token_ttl, 366 * 86400)
         iss = auth_issuer_or_none(issuer)
@@ -293,6 +294,37 @@ class JwtManager:
         self._issuer = iss
         self._revoked_tokens: set[str] = set()
         self._revoked_users: dict[str, float] = {}
+        # Judged config snapshot: tampering the public/private
+        # attributes afterwards (secret/algorithm/ttl/issuer or
+        # swapping the revocation containers) must not widen
+        # mint/verify (jwt-check-b).
+        self._judged_config = (
+            secret, algo, access_ttl, refresh_ttl, iss,
+            self._revoked_tokens, self._revoked_users)
+
+    def _cfg(self):
+        snapshot = self.__dict__.get("_judged_config")
+        if type(snapshot) is not tuple or len(snapshot) != 7:
+            return None
+        secret, algo, access_ttl, refresh_ttl, iss, \
+            revoked_tokens, revoked_users = snapshot
+        from src.common.auth_value import (
+            auth_hs_secret_or_none, auth_issuer_or_none,
+            auth_ttl_or_none)
+        if auth_hs_secret_or_none(secret, algo) != secret \
+                or auth_ttl_or_none(access_ttl, 30 * 86400) \
+                != access_ttl \
+                or auth_ttl_or_none(refresh_ttl, 366 * 86400) \
+                != refresh_ttl \
+                or auth_issuer_or_none(iss) != iss \
+                or type(revoked_tokens) is not set \
+                or type(revoked_users) is not dict \
+                or self.__dict__.get("_revoked_tokens") \
+                is not revoked_tokens \
+                or self.__dict__.get("_revoked_users") \
+                is not revoked_users:
+            return None
+        return snapshot
 
     def _mint(self, user_id, token_type, ttl, scopes, extra_claims):
         import jwt
@@ -301,6 +333,9 @@ class JwtManager:
             auth_scopes_or_none)
 
         user = auth_principal_or_none(user_id)
+        cfg = self._cfg()
+        if cfg is None:
+            raise ValueError("invalid jwt manager configuration")
         judged_scopes = auth_scopes_or_none(scopes)
         claims = auth_claims_or_none(extra_claims)
         if user is None or judged_scopes is None or claims is None:
@@ -313,12 +348,11 @@ class JwtManager:
             "iat": int(now),
             "exp": int(expires_at),
             "jti": str(uuid.uuid4()),
-            "iss": self._issuer,
+            "iss": cfg[4],
             "type": token_type.value,
             "scopes": judged_scopes,
         })
-        token = jwt.encode(payload, self._secret,
-                           algorithm=self._algorithm)
+        token = jwt.encode(payload, cfg[0], algorithm=cfg[1])
         return token, expires_at
 
     def create_access_token(
@@ -328,8 +362,11 @@ class JwtManager:
         extra_claims: Optional[dict[str, Any]] = None,
     ) -> tuple[str, float]:
         """Create a new access token (token, expires_at)."""
+        cfg = self._cfg()
+        if cfg is None:
+            raise ValueError("invalid jwt manager configuration")
         return self._mint(user_id, AuthTokenType.ACCESS,
-                          self._access_ttl, scopes, extra_claims)
+                          cfg[2], scopes, extra_claims)
 
     def create_refresh_token(
         self,
@@ -337,8 +374,11 @@ class JwtManager:
         extra_claims: Optional[dict[str, Any]] = None,
     ) -> tuple[str, float]:
         """Create a new refresh token."""
+        cfg = self._cfg()
+        if cfg is None:
+            raise ValueError("invalid jwt manager configuration")
         return self._mint(user_id, AuthTokenType.REFRESH,
-                          self._refresh_ttl, None, extra_claims)
+                          cfg[3], None, extra_claims)
 
     def verify_token(self, token: str) -> Optional[dict[str, Any]]:
         """Verify a JWT token; None if invalid/expired/revoked."""
@@ -347,14 +387,20 @@ class JwtManager:
             auth_token_or_none, judged_payload_or_none)
 
         judged = auth_token_or_none(token)
-        if judged is None:
+        cfg = self._cfg()
+        if judged is None or cfg is None:
+            return None
+        # Strict segments first: duplicate keys / jku headers
+        # must not ride PyJWT's last-wins decode (jwt-check-b).
+        from src.common.token_value import judged_jwt_payload
+        if judged_jwt_payload(judged, cfg[1]) is None:
             return None
         try:
             payload = jwt.decode(
                 judged,
-                self._secret,
-                algorithms=[self._algorithm],
-                issuer=self._issuer,
+                cfg[0],
+                algorithms=[cfg[1]],
+                issuer=cfg[4],
             )
         except jwt.InvalidTokenError:
             return None
@@ -362,9 +408,9 @@ class JwtManager:
         if payload is None:
             return None
         jti = payload.get("jti")
-        if jti and jti in self._revoked_tokens:
+        if jti and jti in cfg[5]:
             return None
-        revoked_at = self._revoked_users.get(payload["sub"])
+        revoked_at = cfg[6].get(payload["sub"])
         if revoked_at is not None:
             iat = payload.get("iat")
             if not isinstance(iat, (int, float)) or iat <= revoked_at:
@@ -380,8 +426,11 @@ class JwtManager:
                 payload.get("type") != AuthTokenType.REFRESH.value:
             return None
         jti = payload.get("jti")
+        cfg = self._cfg()
+        if cfg is None:
+            return None
         if jti:
-            self._revoked_tokens.add(jti)
+            cfg[5].add(jti)
         new_access, exp = self.create_access_token(payload["sub"])
         new_refresh, _ = self.create_refresh_token(payload["sub"])
         return new_access, new_refresh, exp
@@ -393,14 +442,18 @@ class JwtManager:
             auth_token_or_none, judged_payload_or_none)
 
         judged = auth_token_or_none(token)
-        if judged is None:
+        cfg = self._cfg()
+        if judged is None or cfg is None:
+            return False
+        from src.common.token_value import judged_jwt_payload
+        if judged_jwt_payload(judged, cfg[1]) is None:
             return False
         try:
             payload = jwt.decode(
                 judged,
-                self._secret,
-                algorithms=[self._algorithm],
-                issuer=self._issuer,
+                cfg[0],
+                algorithms=[cfg[1]],
+                issuer=cfg[4],
                 options={"verify_exp": False},
             )
         except jwt.InvalidTokenError:
@@ -408,9 +461,9 @@ class JwtManager:
         payload = judged_payload_or_none(payload)
         if payload is None or not payload.get("jti"):
             return False
-        if len(self._revoked_tokens) >= 100000:
-            self._revoked_tokens.clear()
-        self._revoked_tokens.add(payload["jti"])
+        if len(cfg[5]) >= 100000:
+            cfg[5].clear()
+        cfg[5].add(payload["jti"])
         return True
 
     def revoke_all_for_user(self, user_id: str) -> int:
@@ -422,11 +475,12 @@ class JwtManager:
         from src.common.auth_value import auth_principal_or_none
 
         user = auth_principal_or_none(user_id)
-        if user is None:
+        cfg = self._cfg()
+        if user is None or cfg is None:
             return 0
-        if len(self._revoked_users) >= 100000:
-            self._revoked_users.clear()
-        self._revoked_users[user] = time.time()
+        if len(cfg[6]) >= 100000:
+            cfg[6].clear()
+        cfg[6][user] = time.time()
         return 1
 
 

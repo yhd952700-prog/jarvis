@@ -63,6 +63,7 @@ from ..common.token_value import (
     metadata_clean,
     metadata_or_raise,
     optional_label_or_none,
+    rsa_key_pair_or_raise,
     revocation_expiry,
     revocation_kind_or_raise,
     subject_or_none,
@@ -200,7 +201,9 @@ class TokenPayload:
         """
         if type(data) is not dict:
             raise ValueError("token payload must be an object")
-        raw_type = data.get("token_type", "access")
+        # Missing token_type must not read access (jwt-check-b):
+        # a signed token without a type is malformed, not access.
+        raw_type = data.get("token_type")
         if type(raw_type) is TokenType:
             token_type = raw_type
         elif type(raw_type) is str:
@@ -211,7 +214,7 @@ class TokenPayload:
         else:
             raise ValueError("unknown token_type")
         iss = optional_label_or_none(data.get("iss"), 128)
-        aud = audience_clean(data.get("aud", "jarvis-api"))
+        aud = audience_clean(data.get("aud"))
         exp = epoch_claim_or_none(data.get("exp", 0))
         iat = epoch_claim_or_none(
             data.get("iat", int(stable_now_epoch())))
@@ -651,26 +654,38 @@ class JWTHandler:
         # Judged config snapshot (jwt-check): tampering the public
         # attributes afterwards (algorithm/issuer/audience/leeway/
         # keys/revocation store) must not widen validation.
+        # Audience list is copied into the snapshot as a tuple:
+        # appending to the public list must not widen validation
+        # through a shared alias (jwt-check-b).  The revocation
+        # store path is snapshotted too: repointing the store at
+        # an empty DB must not resurrect revoked tokens.
+        if type(self.audience) is list:
+            self.audience = list(self.audience)
         self._judged_config = (
-            self.algorithm, self.issuer, self.audience,
+            self.algorithm, self.issuer,
+            tuple(self.audience) if type(self.audience) is list
+            else self.audience,
             self.access_ttl, self.refresh_ttl, self.leeway,
             getattr(self, "_private_key", None),
             getattr(self, "_public_key", None),
             getattr(self, "_secret_key", None),
             self._revocations,
+            getattr(self._revocations, "path", None),
         )
 
     def _cfg(self) -> tuple:
         snapshot = self.__dict__.get("_judged_config")
-        if type(snapshot) is not tuple or len(snapshot) != 10:
+        if type(snapshot) is not tuple or len(snapshot) != 11:
             raise jwt.InvalidTokenError("handler configuration invalid")
         algorithm, issuer, audience, access_ttl, refresh_ttl, \
             leeway, private_key, public_key, secret_key, \
-            revocations = snapshot
+            revocations, revocation_path = snapshot
         try:
             algorithm = algorithm_or_raise(algorithm)
             issuer = issuer_or_raise(issuer)
-            audience = audience_or_raise(audience)
+            audience = audience_or_raise(
+                list(audience) if type(audience) is tuple
+                else audience)
             access_ttl = ttl_or_raise(access_ttl, "access_ttl")
             refresh_ttl = ttl_or_raise(refresh_ttl, "refresh_ttl")
             leeway = leeway_or_raise(leeway)
@@ -681,7 +696,13 @@ class JWTHandler:
             if key is not None and type(key) is not bytes:
                 raise jwt.InvalidTokenError(
                     "handler configuration invalid")
-        if not isinstance(revocations, RevocationStore):
+        if type(revocations) is not RevocationStore \
+                or type(revocation_path) is not str \
+                or revocations.__dict__.get("path") != revocation_path \
+                or any(name in revocations.__dict__ for name in (
+                    "contains", "add", "add_if_absent", "purge",
+                    "count", "probe", "interrupt_and_close",
+                    "_connect", "_read_conn", "_drop_read_conn")):
             raise jwt.InvalidTokenError("handler configuration invalid")
         return (algorithm, issuer, audience, access_ttl,
                 refresh_ttl, leeway, private_key, public_key,
@@ -708,11 +729,8 @@ class JWTHandler:
             if not is_rsa:
                 raise ValueError(
                     "PEM key pair requires an RS algorithm")
-            for _key in (private_key, public_key):
-                if type(_key) not in (str, bytes) or not _key:
-                    raise ValueError("PEM keys must be str or bytes")
-            self._private_key = private_key if type(private_key) is bytes else private_key.encode()
-            self._public_key = public_key if type(public_key) is bytes else public_key.encode()
+            self._private_key, self._public_key = \
+                rsa_key_pair_or_raise(private_key, public_key)
         elif secret_key:
             if not is_hs:
                 raise ValueError(
@@ -763,13 +781,20 @@ class JWTHandler:
         if self.algorithm.startswith("RS"):
             if not getattr(self, "_private_key", None) \
                     or not getattr(self, "_public_key", None):
+                # Never echo the path: it may itself be secret-shaped.
                 raise ValueError(
-                    f"key file {path} does not contain an RSA key pair")
+                    "key file does not contain an RSA key pair")
+            self._private_key, self._public_key = \
+                rsa_key_pair_or_raise(
+                    self._private_key, self._public_key)
         else:
             secret = getattr(self, "_private_key", None)
-            if not secret:
+            if not secret or b"PRIVATE KEY" in secret \
+                    or b"PUBLIC KEY" in secret:
+                # PEM text is not an HS secret: its headers counted
+                # toward the byte floor for a weak body.
                 raise ValueError(
-                    f"key file {path} does not contain a signing key")
+                    "key file does not contain a signing key")
             self._secret_key = hs_secret_or_raise(
                 secret, self.algorithm)
             secret = self._secret_key
@@ -801,9 +826,12 @@ class JWTHandler:
         if type(path) is not str or not path.strip():
             raise ValueError("key path must be a string")
         path = Path(path)
-        if path.is_symlink():
-            raise ValueError("key directory must not be a symlink")
-        path.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError("key path must be a directory")
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            raise ValueError("key directory is not writable") from None
         _alg, _iss, _aud, _at, _rt, _lw, private_key, \
             public_key, _secret, _rev = self._cfg()
         if private_key:
@@ -826,9 +854,22 @@ class JWTHandler:
         """Get JSON Web Key Set for public key distribution"""
         algorithm = self._cfg()[0]
         if algorithm.startswith("RS"):
-            from jwt import PyJWK
-            jwk = PyJWK.from_pem(self._cfg()[7])
-            return {"keys": [jwk.to_dict()]}
+            # PyJWT 2.15 has no PyJWK.from_pem (get_jwks crashed);
+            # RSAAlgorithm.to_jwk is the supported conversion.
+            from cryptography.hazmat.primitives import (
+                serialization)
+            from jwt.algorithms import RSAAlgorithm
+            try:
+                jwk = RSAAlgorithm.to_jwk(
+                    serialization.load_pem_public_key(
+                        self._cfg()[7]), as_dict=True)
+            except Exception:
+                raise jwt.InvalidTokenError(
+                    "public key is not usable") from None
+            if type(jwk) is not dict or jwk.get("kty") != "RSA":
+                raise jwt.InvalidTokenError(
+                    "public key is not usable")
+            return {"keys": [jwk]}
         else:
             # For HS256, return key ID only (symmetric key not exposed)
             return {"keys": [{"kty": "oct", "kid": "default", "alg": algorithm}]}
@@ -1373,7 +1414,13 @@ class JWTHandler:
         if judged is None:
             return 0
         subject = judged
-        jtis = self._subject_tokens.pop(subject, set())
+        if type(self.__dict__.get("_subject_tokens")) is not dict:
+            return 0
+        tracked = self._subject_tokens.pop(subject, set())
+        if type(tracked) is not set or len(tracked) > 10000:
+            return 0
+        jtis = {jti for jti in
+                (jti_or_none(item) for item in tracked) if jti}
         for _jti in jtis:
             self._subject_token_expiry.pop(_jti, None)
         expiry = self._revocation_ttl()
@@ -1401,16 +1448,24 @@ class JWTHandler:
         if judged is None:
             return 0
         subject = judged
-        if isinstance(keep_jtis, str):
+        # Exact bounded container only: an evil/unbounded iterator
+        # previously ran (and secret-scanned) without limit.
+        if type(keep_jtis) is str:
             keep_items = [keep_jtis]
+        elif type(keep_jtis) in (list, tuple, set, frozenset) \
+                and len(keep_jtis) <= 10000:
+            keep_items = list(keep_jtis)
         else:
-            try:
-                keep_items = list(keep_jtis or [])
-            except TypeError:
-                keep_items = []
+            raise ValueError("keep_jtis must be a bounded collection")
         keep = {item for item in
                 (jti_or_none(entry) for entry in keep_items) if item}
+        if type(self.__dict__.get("_subject_tokens")) is not dict:
+            return 0
         tracked = self._subject_tokens.get(subject, set())
+        if type(tracked) is not set or len(tracked) > 10000:
+            return 0
+        tracked = {jti for jti in
+                   (jti_or_none(item) for item in tracked) if jti}
         doomed = {jti for jti in tracked if jti not in keep}
         expiry = self._revocation_ttl()
         for jti in doomed:

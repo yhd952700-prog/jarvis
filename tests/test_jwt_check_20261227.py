@@ -35,7 +35,7 @@ SECRET = "sk-proj-" + "A" * 40
 def handler(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revoke.db"))
-    return JWTHandler(algorithm="HS256", secret_key="x" * 40)
+    return JWTHandler(algorithm="HS256", secret_key="jwt-check-strong-secret-0123456789abcdef")
 
 
 def _claims(**over):
@@ -158,14 +158,14 @@ def test_weak_secret_and_key_files(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         JWTHandler(algorithm="HS256", secret_key="x")
     with pytest.raises(ValueError):
-        JWTHandler(algorithm="HS512", secret_key="x" * 40)
+        JWTHandler(algorithm="HS512", secret_key="jwt-check-strong-secret-0123456789abcdef")
     real = tmp_path / "real.pem"
     real.write_text("PRIVATE KEY " + SECRET, encoding="utf-8")
     link = tmp_path / "link.pem"
     os.symlink(real, link)
     with pytest.raises(ValueError):
         JWTHandler(algorithm="HS256", key_file=str(link))
-    handler = JWTHandler(algorithm="HS256", secret_key="x" * 40)
+    handler = JWTHandler(algorithm="HS256", secret_key="jwt-check-strong-secret-0123456789abcdef")
     out = tmp_path / "out"
     out.mkdir()
     victim = tmp_path / "victim.txt"
@@ -187,7 +187,7 @@ def test_pair_scope_and_rotate_shapes(handler):
     pair = handler.create_token_pair(
         "alice", scopes=["read"], metadata={"kind": "human"})
     assert pair["scope"] == "read"
-    signed = pyjwt.encode(_claims(metadata={"client_id": SECRET}), "x" * 40, algorithm="HS256")
+    signed = pyjwt.encode(_claims(metadata={"client_id": SECRET}), "jwt-check-strong-secret-0123456789abcdef", algorithm="HS256")
     info = handler.introspect_token(signed)
     assert info["active"] is True
     assert info.get("client_id") is None

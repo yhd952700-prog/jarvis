@@ -37,7 +37,7 @@ def test_algorithm_and_hs_secret_neutral_canonical():
         tv.hs_secret_or_raise("x" * 40, [])
     with pytest.raises(ValueError):
         tv.hs_secret_or_raise("x" * 40, "HS512 ")
-    assert tv.hs_secret_or_raise("x" * 64, "HS512")
+    assert tv.hs_secret_or_raise("token-check-h-strong-secret-0123456789abcdef0123456789abcdef0123", "HS512")
     with pytest.raises(ValueError) as exc:
         tv.claim_list_or_raise("admin", SECRET)
     assert SECRET not in str(exc.value)

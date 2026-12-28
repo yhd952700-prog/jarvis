@@ -57,7 +57,7 @@ def jwt_handler(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revocation.db"))
     from src.security.jwt_handler import JWTHandler
 
-    return JWTHandler(algorithm="HS256", secret_key="k" * 32)
+    return JWTHandler(algorithm="HS256", secret_key="fault-hardening-strong-secret-0123456789")
 
 
 def test_stable_clock_ignores_forward_and_backward_jumps(clock):

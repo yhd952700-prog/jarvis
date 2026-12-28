@@ -41,6 +41,26 @@ def auth_secret_or_none(value: Any) -> Optional[str]:
     return value
 
 
+HS_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
+
+
+def auth_hs_secret_or_none(value: Any,
+                           algorithm: Any) -> Optional[bytes]:
+    """JwtManager secret: HS-only, judged by token_value.
+
+    RS/ES/EdDSA algorithms with a plain string secret previously
+    constructed fine and crashed at mint; short/repeated secrets
+    minted guessable tokens (jwt-check-b).
+    """
+    if type(algorithm) is not str or algorithm not in HS_ALGORITHMS:
+        return None
+    from src.common.token_value import hs_secret_or_raise
+    try:
+        return hs_secret_or_raise(value, algorithm)
+    except ValueError:
+        return None
+
+
 def auth_algorithm_or_none(value: Any) -> Optional[str]:
     # Exact str only: an evil-eq "none" previously matched the
     # allowlist by __eq__/__hash__ and rode as the algorithm.

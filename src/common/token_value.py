@@ -680,7 +680,8 @@ def token_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
 # --- jwt-check 2026-12-27: strict segments, epoch claims, HS key ---
 MAX_EPOCH_CLAIM = 4102444800  # 2100-01-01
 _JWT_HEADER_FORBIDDEN = ("crit", "jku", "x5u", "x5c", "jwk")
-_HS_MIN_KEY_BYTES = {"HS256": 32, "HS512": 64}
+_HS_MIN_KEY_BYTES = {"HS256": 32, "HS384": 48, "HS512": 64}
+_JWT_HEADER_ALLOWED = frozenset({"alg", "typ", "kid"})
 
 
 def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
@@ -691,7 +692,7 @@ def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
     """
     if type(algorithm) is not str \
             or algorithm not in _HS_MIN_KEY_BYTES:
-        raise ValueError("signing algorithm must be HS256 or HS512")
+        raise ValueError("signing algorithm must be HS256/384/512")
     if type(value) is str:
         if len(value) > 65536:
             raise ValueError("signing secret is too large")
@@ -711,7 +712,58 @@ def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
         raise ValueError(
             f"{algorithm} signing secret must be at least "
             f"{minimum} bytes")
+    # Length is not entropy: "a"*32 / "changeme"*4 met the byte
+    # floor and minted tokens anyone could guess (jwt-check-b).
+    # A short repeating period or a handful of distinct bytes is
+    # a known/placeholder secret, refused loudly like a short one.
+    if len(set(raw)) <= 4 or any(
+            len(raw) >= 3 * period
+            and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
+            for period in range(1, 17)):
+        raise ValueError(
+            "signing secret is a repeated/placeholder value; "
+            "use a random secret")
     return raw
+
+
+def rsa_key_pair_or_raise(private_key: Any,
+                          public_key: Any) -> Any:
+    """RSA PEM pair: bounded, parseable, >=2048-bit, matching.
+
+    Weak (1024-bit), mismatched, EC-as-RS, garbage and huge PEM
+    pairs previously constructed fine and crashed late at mint
+    (or minted tokens that could never verify).  Returns the
+    judged ``(private_bytes, public_bytes)`` pair.
+    """
+    judged = []
+    for value in (private_key, public_key):
+        if type(value) is str:
+            if len(value) > 65536:
+                raise ValueError("RSA key is too large")
+            try:
+                value = value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("RSA key must be valid text") from None
+        if type(value) is not bytes or not value \
+                or len(value) > 65536:
+            raise ValueError("RSA keys must be bounded PEM bytes")
+        judged.append(value)
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        private = serialization.load_pem_private_key(
+            judged[0], password=None)
+        public = serialization.load_pem_public_key(judged[1])
+    except Exception:
+        raise ValueError("RSA key pair is not parseable PEM") from None
+    if not isinstance(private, rsa.RSAPrivateKey) \
+            or not isinstance(public, rsa.RSAPublicKey):
+        raise ValueError("key pair must be RSA keys")
+    if private.key_size < 2048 or public.key_size < 2048:
+        raise ValueError("RSA keys must be at least 2048 bits")
+    if private.public_key().public_numbers() != public.public_numbers():
+        raise ValueError("RSA private/public keys do not match")
+    return judged[0], judged[1]
 
 
 def epoch_claim_or_none(value: Any) -> Optional[int]:
@@ -800,6 +852,10 @@ def judged_jwt_payload(token: Any,
     if typ is not None and typ != "JWT":
         return None
     if any(name in header for name in _JWT_HEADER_FORBIDDEN):
+        return None
+    # Unknown header params (zip/cty/...) are never minted here;
+    # other verifiers may act on them, so they do not ride.
+    if not set(header) <= _JWT_HEADER_ALLOWED:
         return None
     kid = header.get("kid")
     if kid is not None and _single_line(kid, MAX_CLAIM_CHARS) is None:
