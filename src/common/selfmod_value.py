@@ -14,6 +14,7 @@ empty/None and never crash or invent facts.  Path canonicalisation
 delegates to ``policy_value``; caps delegate to ``ledger_value``.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import math
 from typing import Any, Dict, List, Optional
@@ -215,8 +216,7 @@ def clean_text(value: Any, high: int = 10000) -> str:
 
 
 def proposal_status_text(value: Any) -> str:
-    raw = getattr(value, "value", value)
-    return raw if isinstance(raw, str) and raw in _PROPOSAL_STATUSES else ""
+    return canonical_enum_or_none(value, _PROPOSAL_STATUSES) or ""
 
 
 def hashes_or_empty(value: Any) -> Dict[str, Optional[str]]:

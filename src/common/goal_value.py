@@ -15,6 +15,7 @@ descriptions (``None`` -> caller raises), read faces fail closed --
 never str()-ified, never character-split.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import math
 import time
@@ -59,14 +60,12 @@ def goal_priority(value: Any) -> str:
 
 def goal_status_name(value: Any) -> str:
     """Exact goal status word (enum value or text), else pending."""
-    name = getattr(value, "value", value)
-    return name if name in GOAL_STATUSES else "pending"
+    return canonical_enum_or_none(value, GOAL_STATUSES) or "pending"
 
 
 def task_status_name(value: Any) -> str:
     """Exact task status word (enum value or text), else pending."""
-    name = getattr(value, "value", value)
-    return name if name in TASK_STATUSES else "pending"
+    return canonical_enum_or_none(value, TASK_STATUSES) or "pending"
 
 
 def task_type_name(value: Any) -> str:

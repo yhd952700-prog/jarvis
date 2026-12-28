@@ -7,6 +7,7 @@ Exact types only; hooks never run; garbage reads None for callers to
 refuse neutrally. Scope vocabulary delegates to executor_value.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import math
 import re
@@ -27,11 +28,7 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 def kernel_scope_or_none(value: Any) -> Optional[str]:
     """L0-L7 exact string (or enum carrying one) or None."""
-    if isinstance(value, Enum):
-        value = value.value
-    if type(value) is str and value in SCOPES:
-        return value
-    return None
+    return canonical_enum_or_none(value, SCOPES)
 
 
 def enum_or_none(value: Any, enum_cls: Type[Enum]) -> Optional[Enum]:

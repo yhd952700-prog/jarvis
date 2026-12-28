@@ -10,6 +10,7 @@ repr 身份骑行、假值字符串绝不读真、kwargs 绝不覆盖具名
 字段、approval_id 绝不进载荷、空应答绝不假连接。
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import json
 import math
@@ -134,7 +135,7 @@ def clickup_epoch_or_raise(value: Any, what: str) -> int:
 
 def clickup_priority_or_raise(value: Any) -> int:
     """写面优先级：枚举或真整数 1–4，文字/bool 拒绝。"""
-    raw = getattr(value, "value", value)
+    raw = enum_raw_or_none(value)
     if isinstance(raw, bool) or not isinstance(raw, int) \
             or raw not in (1, 2, 3, 4):
         raise ValueError("invalid clickup priority")

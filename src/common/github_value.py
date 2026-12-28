@@ -5,6 +5,7 @@ secret echo. Write payloads judged before any request; API response
 shapes cleaned, garbage reads empty/zero/False, never crash/repr.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 from urllib.parse import urlsplit
 from src.common.redaction import redact_secrets
 
@@ -66,8 +67,8 @@ def str_list(value, what, maximum=100):
 
 
 def enum_value(value, allowed, what):
-    raw = getattr(value, "value", value)
-    if type(raw) is not str or raw not in allowed:
+    raw = canonical_enum_or_none(value, allowed)
+    if raw is None:
         raise ValueError(f"invalid {what}")
     return raw
 

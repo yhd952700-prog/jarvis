@@ -14,6 +14,7 @@ the verdict backfill only accepts the shape the TS core really
 emits. Garbage fails closed, nothing echoes.
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 from enum import Enum
 from types import MappingProxyType
@@ -93,7 +94,7 @@ def decision_error_parts(error: Any) -> dict:
 def decision_kind_fact(value: Any) -> dict:
     """Kind enum fact: exact bounded text crosses, else typed."""
     if isinstance(value, Enum):
-        value = value.value
+        value = enum_raw_or_none(value)
     if type(value) is str and len(value) <= _MAX_KIND_TEXT:
         return {"kind": "text", "text": value}
     if isinstance(value, (list, dict)):

@@ -14,6 +14,7 @@ reports success.  Scope/ledger/attribution policy stays with the
 execution kernel.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import copy
 import math as _math
@@ -57,10 +58,7 @@ def optional_label_or_none(value: Any) -> Optional[str]:
 
 def scope_or_none(value: Any) -> Optional[str]:
     """Capability scope L0-L7 (enum value or exact string) or None."""
-    text = getattr(value, "value", value)
-    if isinstance(text, str) and text.strip() in SCOPES:
-        return text.strip()
-    return None
+    return canonical_enum_or_none(value, SCOPES, strip=True)
 
 
 def timeout_or_none(value: Any) -> Optional[int]:

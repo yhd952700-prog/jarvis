@@ -8,6 +8,7 @@ path_quote。垃圾写形状抛 ValueError，零调用拒绝；读面
 字符串绝不读真。
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_folded_or_none, enum_raw_or_none
 
 import json
 import re
@@ -86,7 +87,7 @@ def confluence_enum_or_raise(value: Any, what: str, allowed: tuple,
                              default: Optional[str] = None) -> str:
     """枚举词表：Enum/文字归一小写，未知拒绝不照发
     （status 字符串此前 AttributeError 崩）。"""
-    raw = getattr(value, "value", value)
+    raw = enum_raw_or_none(value)
     if (raw is None or raw == "") and default is not None:
         return default
     text = _clean(raw, 64)
@@ -262,10 +263,8 @@ def confluence_bool_value(data: dict, key: str,
 
 def confluence_enum_value(value: Any, allowed: tuple,
                           default: str) -> str:
-    raw = getattr(value, "value", value)
-    if isinstance(raw, str) and raw.strip().lower() in allowed:
-        return raw.strip().lower()
-    return default
+    raw = canonical_enum_folded_or_none(value, allowed)
+    return raw if raw is not None else default
 
 
 def confluence_string_list_value(value: Any) -> list:

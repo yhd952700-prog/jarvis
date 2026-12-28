@@ -13,6 +13,7 @@ every other session. Garbage now fails closed: it halts nothing
 extra, never proves stopped, never echoes.
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import re
 import threading
@@ -52,8 +53,8 @@ def label_or_unknown(value: Any) -> str:
     Never reprs the value: a tampered registry key must not ride
     into shutdown logs.
     """
-    raw = getattr(value, "value", value)
-    if isinstance(raw, str) and raw and len(raw) <= 64 \
+    raw = enum_raw_or_none(value)
+    if type(raw) is str and raw and len(raw) <= 64 \
             and all(32 <= ord(ch) < 127 for ch in raw):
         return raw
     return "unknown"

@@ -10,6 +10,7 @@ excerpt_value，不各写一份。垃圾写形状抛 ValueError
 存量坏行读面清洗不回写（删数据待 Hughes 批）。
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import json
 import re
@@ -85,7 +86,7 @@ def wp_enum_or_raise(value: Any, what: str, allowed: tuple,
                      default: Optional[str] = None) -> str:
     """枚举词表：Enum/文字归一小写，未知拒绝不照发
     （status 裸串此前 .value 崩、banana 此前照发）。"""
-    raw = getattr(value, "value", value)
+    raw = enum_raw_or_none(value)
     if (raw is None or raw == "") and default is not None:
         return default
     text = _clean(raw, 64)

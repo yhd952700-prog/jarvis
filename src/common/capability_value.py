@@ -19,8 +19,8 @@ caller raises); read faces clean garbage to empty/inactive and
 never match a real grant.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
-from enum import Enum
 from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .shell_value import (
@@ -85,10 +85,7 @@ def enum_value_or_none(value: Any,
     No case-folding: ``"l7"`` / ``"ACTIVE"`` are garbage, not a
     scope/status the caller may stumble into.
     """
-    raw = value.value if isinstance(value, Enum) else value
-    if type(raw) is str and raw in allowed:
-        return raw
-    return None
+    return canonical_enum_or_none(value, allowed)
 
 
 def actions_or_none(value: Any) -> Optional[FrozenSet[str]]:

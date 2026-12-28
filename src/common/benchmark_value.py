@@ -12,6 +12,7 @@ eval_value; TS keeps all benchmark judgement. Identity/space/
 method/params judgement delegates to quality_value.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import math
 from collections.abc import Mapping
@@ -68,8 +69,8 @@ def identity_or_none(value: Any) -> Optional[str]:
 
 def enum_value(value: Any, allowed: Any, name: str) -> str:
     """Enum .value only from a real enum member of the allowed set."""
-    raw = getattr(value, "value", None)
-    if not isinstance(raw, str) or raw not in allowed:
+    raw = canonical_enum_or_none(value, allowed)
+    if raw is None:
         raise TypeError(f"benchmark {name} must be a valid enum")
     return raw
 

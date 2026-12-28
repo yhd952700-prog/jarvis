@@ -8,6 +8,7 @@ offline-restore path and stays; STOPPED only refuses execute/resume.  Generic cl
 count_value / money_amount; this module only judges lifecycle shapes.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_folded_or_none
 
 import copy
 from typing import Any, Optional
@@ -37,17 +38,8 @@ def agent_status_value(value: Any) -> Optional[str]:
     """
     if value is None:
         return None
-    if isinstance(value, str):
-        text = value.strip().lower()
-        return text if text in AGENT_STATUS_VALUES else ""
-    try:
-        inner = getattr(value, "value", None)
-    except Exception:
-        return ""
-    if isinstance(inner, str):
-        text = inner.strip().lower()
-        return text if text in AGENT_STATUS_VALUES else ""
-    return ""
+    return canonical_enum_folded_or_none(
+        value, AGENT_STATUS_VALUES) or ""
 
 
 def clean_metadata(value: Any) -> dict:

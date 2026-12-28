@@ -9,6 +9,7 @@ a transition is legal stays with each surface's existing authority
 (TS cores); this module only judges shapes.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_folded_or_none
 
 import types
 from typing import Any, Optional
@@ -33,17 +34,8 @@ def lifecycle_state(value: Any) -> Optional[str]:
     """
     if value is None:
         return None
-    if isinstance(value, str):
-        text = value.strip().lower()
-        return text if text in LIFECYCLE_VALUES else ""
-    try:
-        inner = getattr(value, "value", None)
-    except Exception:
-        return ""
-    if isinstance(inner, str):
-        text = inner.strip().lower()
-        return text if text in LIFECYCLE_VALUES else ""
-    return ""
+    return canonical_enum_folded_or_none(
+        value, LIFECYCLE_VALUES) or ""
 
 
 def kernel_name_or_none(value: Any) -> Optional[str]:
@@ -127,17 +119,8 @@ def risk_tier_or_none(value: Any) -> Optional[str]:
     by their exact-string ``.value``.  Containers, numbers, unknown
     words and str subclasses with hooks are garbage.
     """
-    if type(value) is str:
-        text = value.strip().upper()
-        return text if text in RISK_TIER_VALUES else None
-    try:
-        inner = getattr(value, "value", None)
-    except Exception:
-        return None
-    if type(inner) is str:
-        text = inner.strip().upper()
-        return text if text in RISK_TIER_VALUES else None
-    return None
+    return canonical_enum_folded_or_none(
+        value, RISK_TIER_VALUES, upper=True)
 
 
 def judged_risk_row(row: Any) -> Optional[tuple]:

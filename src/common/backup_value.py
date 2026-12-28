@@ -9,6 +9,7 @@ backup_id/checksum/description，裸串 sources/exclude_names 绝不
 各自口径拒绝（直构 ValueError、sidecar 跳过、读面清洗）。
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import math
 from enum import Enum
@@ -107,7 +108,7 @@ def judged_optional_path_text(value: Any) -> Any:
 def judged_enum(value: Any, enum_cls: type) -> Optional[Enum]:
     if isinstance(value, enum_cls):
         return value
-    raw = value.value if isinstance(value, Enum) else value
+    raw = enum_raw_or_none(value)
     text = judged_text(raw)
     if text is None:
         return None

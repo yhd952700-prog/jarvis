@@ -28,6 +28,7 @@ dataclass boundary; read faces fail closed, never crash
 and never read garbage as within budget or free.
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import unicodedata
 from typing import Any, Optional
@@ -125,7 +126,7 @@ def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
     provider keeps its label so pricing reads unknown
     price, never free and never a fabricated cloud rate.
     """
-    raw = getattr(value, "value", value)
+    raw = enum_raw_or_none(value)
     label = cost_label_or_none(raw, MAX_COST_PROVIDER_CHARS)
     if label is None:
         return None
@@ -138,8 +139,8 @@ def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
 
 def cost_provider_label(value: Any) -> str:
     """Display label for a normalised provider (enum or str)."""
-    raw = getattr(value, "value", value)
-    return raw if isinstance(raw, str) else ""
+    raw = enum_raw_or_none(value)
+    return raw if type(raw) is str else ""
 
 
 def cost_policy_name_or_none(value: Any) -> Optional[str]:
@@ -277,8 +278,8 @@ def cost_threshold_or_none(value: Any) -> Optional[float]:
 
 def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
     """Optimizer budget period word (enum value or plain str)."""
-    raw = getattr(value, "value", value)
-    if not isinstance(raw, str):
+    raw = enum_raw_or_none(value)
+    if type(raw) is not str:
         return None
     period = unicodedata.normalize("NFC", raw.strip().lower())
     return period if period in COST_OPTIMIZER_PERIODS else None
@@ -409,9 +410,7 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
     from .usage_value import (
         MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS)
 
-    category = getattr(
-        getattr(record, "category", None), "value",
-        getattr(record, "category", None))
+    category = enum_raw_or_none(getattr(record, "category", None))
     if category not in COST_TRACKER_CATEGORIES:
         return None
     amount = cost_tracker_amount_or_none(
@@ -453,9 +452,7 @@ def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
         MAX_COST_DESCRIPTION_CHARS)
     savings = cost_tracker_amount_or_none(
         getattr(item, "estimated_savings", None))
-    category = getattr(
-        getattr(item, "category", None), "value",
-        getattr(item, "category", None))
+    category = enum_raw_or_none(getattr(item, "category", None))
     priority = getattr(item, "priority", None)
     actions = getattr(item, "action_items", None)
     if (title is None or description is None
@@ -520,8 +517,7 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
     period = cost_period_or_none(
         getattr(getattr(budget, "period", None), "value",
                 getattr(budget, "period", None)))
-    category_raw = getattr(budget, "category", None)
-    category = getattr(category_raw, "value", category_raw)
+    category = enum_raw_or_none(getattr(budget, "category", None))
     space = cost_label_or_none(
         getattr(budget, "space_id", None),
         MAX_COST_SPACE_CHARS, required=False)

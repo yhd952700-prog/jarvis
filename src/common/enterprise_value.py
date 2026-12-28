@@ -7,6 +7,7 @@ Jira/HubSpot/Zendesk 生产调用面（enterprise_apps）入参形状与
 str() 化 repr 身份骑行。
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import dataclasses
 import datetime
@@ -190,7 +191,7 @@ def ent_plain(value: Any, _depth: int = 0,
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, Enum):
-        return ent_plain(value.value, _depth + 1, _seen)
+        return ent_plain(enum_raw_or_none(value), _depth + 1, _seen)
     if isinstance(value, int):
         # 巨 int 此前原样进网关 JSON，json.dumps 触 4300 位上限崩面。
         return value if abs(value) <= 10 ** 15 else None

@@ -13,9 +13,9 @@ bare string per character or rode container items to callers.
 Judgement only; valid shapes pass through unchanged.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none
 
 import math
-from enum import Enum
 from typing import Any, Iterable, Optional
 
 from .log_value import judged_jsonable
@@ -44,13 +44,8 @@ def judged_text_or_none(value: Any) -> Optional[str]:
 def judged_enum_value(value: Any, allowed: Iterable[str],
                       default: Optional[str] = None) -> Optional[str]:
     """Enum instance or exact allowed text; garbage reads default."""
-    allowed_set = set(allowed)
-    if isinstance(value, Enum):
-        raw = value.value
-        return raw if isinstance(raw, str) and raw in allowed_set else default
-    if isinstance(value, str) and value in allowed_set:
-        return value
-    return default
+    raw = canonical_enum_or_none(value, allowed)
+    return raw if raw is not None else default
 
 
 def judged_ratio_or_none(value: Any) -> Optional[float]:

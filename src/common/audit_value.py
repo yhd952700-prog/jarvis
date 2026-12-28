@@ -21,6 +21,7 @@ delegates to ``redaction``.  Identity text is refused when
 overlong or control-bearing, never truncated into a collision.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_or_none, enum_raw_or_none
 
 import copy
 import unicodedata
@@ -111,11 +112,7 @@ def message_or_none(value: Any) -> Optional[str]:
 
 def vocab_or_none(value: Any, vocab) -> Optional[str]:
     """Exact vocabulary word (enum members read as their value)."""
-    if isinstance(value, Enum):
-        value = value.value
-    if type(value) is str and value in vocab:
-        return value
-    return None
+    return canonical_enum_or_none(value, vocab)
 
 
 def enum_or_none(value: Any, enum_cls):
@@ -143,7 +140,7 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
     if _depth > _NORMALIZE_MAX_DEPTH:
         return None
     if isinstance(value, Enum):
-        inner = value.value
+        inner = enum_raw_or_none(value)
         return inner if type(inner) in (str, int, float, bool) \
             or inner is None else None
     if type(value) in (dict, list, tuple):

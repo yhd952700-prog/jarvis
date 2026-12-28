@@ -8,6 +8,7 @@ config_error），零调用拒绝；读面垃圾清洗读空，绝不崩
 整表、绝不 repr 身份骑行、假值字符串绝不读真。
 """
 from __future__ import annotations
+from .enum_value import enum_raw_or_none
 
 import json
 import re
@@ -83,7 +84,7 @@ def zendesk_optional_text_or_raise(value: Any, what: str,
 def zendesk_enum_or_raise(value: Any, what: str, allowed: tuple,
                           default: Optional[str] = None) -> str:
     """枚举词表：Enum/文字归一小写，未知拒绝不照发。"""
-    raw = getattr(value, "value", value)
+    raw = enum_raw_or_none(value)
     if (raw is None or raw == "") and default is not None:
         return default
     text = _clean(raw, 64)

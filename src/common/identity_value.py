@@ -19,10 +19,10 @@ legacy read faces keep valid entries only -- never str()-ified,
 never character-split.
 """
 from __future__ import annotations
+from .enum_value import canonical_enum_folded_or_none
 
 import math
 import unicodedata
-from enum import Enum
 from urllib.parse import urlparse
 from typing import Any, Dict, Optional, Set
 
@@ -100,11 +100,8 @@ def scope_name_or_none(value: Any) -> Optional[str]:
     spellings of the name. Anything else -- ``"L9"``, ``3``,
     ``True`` -- is invalid, never defaulted to a wider scope.
     """
-    raw = value.value if isinstance(value, Enum) else value
-    if not isinstance(raw, str):
-        return None
-    name = raw.strip().upper()
-    return name if name in _SCOPE_NAMES else None
+    return canonical_enum_folded_or_none(
+        value, _SCOPE_NAMES, upper=True)
 
 
 def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
