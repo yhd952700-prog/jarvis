@@ -14,7 +14,9 @@ license_note 记录素材版权
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -25,6 +27,8 @@ from src.common.audio_value import (
     MAX_AUDIO_ID_CHARS,
     MAX_AUDIO_PATH_CHARS,
     MAX_PLAYLIST_POSITION,
+    MAX_PLAYLISTS_PER_SPACE,
+    MAX_TRACKS_PER_PLAYLIST,
     audio_action_or_raise,
     audio_duration_or_none,
     audio_duration_read_clean,
@@ -156,13 +160,30 @@ class PlaylistStore:
 
     def __init__(self, path: Union[str, Path]) -> None:
         self.path = audio_path_or_raise(path)
-        if self.path.is_dir():
+        # playlist-check: a symlinked/FIFO store path followed
+        # to a victim file / leaked raw sqlite errors; only a
+        # regular file (or a fresh path) is a store.
+        try:
+            mode = os.lstat(self.path).st_mode
+        except FileNotFoundError:
+            mode = None
+        except OSError as exc:
+            raise ValueError(
+                "playlist store path must be a file") from exc
+        if mode is not None and not stat.S_ISREG(mode):
             raise ValueError("playlist store path must be a file")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise ValueError(
                 "playlist store path must be a file") from exc
+        try:
+            self._init_schema()
+        except sqlite3.Error as exc:
+            raise ValueError(
+                "playlist store path must be a file") from exc
+
+    def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS music_playlists (
@@ -188,6 +209,36 @@ class PlaylistStore:
                 "CREATE INDEX IF NOT EXISTS idx_music_tracks_playlist "
                 "ON music_tracks(playlist_id, space_id)"
             )
+
+            # playlist-check: a tampered stock DB carried an
+            # AFTER INSERT trigger deleting other Spaces' rows
+            # and views/wrong columns leaked raw sqlite errors.
+            # Triggers/views on our tables and missing columns
+            # refuse neutrally; stock rows are never deleted.
+            objects = conn.execute(
+                "SELECT type, name, tbl_name FROM sqlite_master "
+                "WHERE tbl_name IN ('music_playlists', "
+                "'music_tracks')").fetchall()
+            for kind, name, _tbl in objects:
+                if kind == "trigger" or (
+                        name in ("music_playlists", "music_tracks")
+                        and kind != "table"):
+                    raise ValueError(
+                        "playlist store schema refused")
+            expected = {
+                "music_playlists": {
+                    "id", "space_id", "name", "created_at"},
+                "music_tracks": {
+                    "id", "playlist_id", "space_id", "title",
+                    "artist", "album", "duration_seconds",
+                    "source_path", "license_note", "position"},
+            }
+            for table, columns in expected.items():
+                actual = {row[1] for row in conn.execute(
+                    f"PRAGMA table_info({table})")}
+                if not columns <= actual:
+                    raise ValueError(
+                        "playlist store schema refused")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path))
@@ -224,14 +275,15 @@ class PlaylistStore:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM music_playlists WHERE space_id = ? "
-                "ORDER BY created_at, id", (space_id,),
+                "ORDER BY created_at, id LIMIT ?",
+                (space_id, MAX_PLAYLISTS_PER_SPACE),
             ).fetchall()
         return [playlist for row in rows
                 if (playlist := _playlist_from_row(row)) is not None]
 
     def get_playlist(self, space_id: str, playlist_id: str) -> Optional[Playlist]:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -241,7 +293,7 @@ class PlaylistStore:
 
     def delete_playlist(self, space_id: str, playlist_id: str) -> bool:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
         with self._connect() as conn:
             cur = conn.execute(
                 "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -273,7 +325,7 @@ class PlaylistStore:
         source_path: str = "", license_note: str = "",
     ) -> Track:
         cleaned = audio_text_or_raise(space_id, "space_id", MAX_AUDIO_ID_CHARS).strip()
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
         title = audio_text_or_raise(title, "title")
         artist = audio_text_or_raise(artist, "artist")
         album = audio_text_or_raise(album, "album")
@@ -292,9 +344,13 @@ class PlaylistStore:
                     (playlist_id, cleaned),
                 ).fetchone() is not None
                 if exists:
+                    # playlist-check: unscoped MAX let another
+                    # Space's tampered track inflate/block this
+                    # Space's position.
                     max_position = conn.execute(
                         "SELECT MAX(position) FROM music_tracks "
-                        "WHERE playlist_id = ?", (playlist_id,),
+                        "WHERE playlist_id = ? AND space_id = ?",
+                        (playlist_id, cleaned),
                     ).fetchone()[0]
         if max_position is not None and (
                 type(max_position) is not int
@@ -320,12 +376,26 @@ class PlaylistStore:
             duration_seconds=duration_seconds, source_path=source_path,
             license_note=license_note,
         )
+        position = audio_position_or_raise(
+            verdict.get("position"))
+        expected = 0 if max_position is None else max_position + 1
+        if position != expected:
+            raise ValueError("playlist position refused")
         with self._connect() as conn:
-            position = audio_position_or_raise(
-                verdict.get("position"))
-            expected = 0 if max_position is None \
-                else max_position + 1
-            if position != expected:
+            # playlist-check: exists/max were probed in an
+            # earlier connection; a concurrent delete/add
+            # orphaned the track or duplicated the position.
+            # Recheck under BEGIN IMMEDIATE, refuse on drift.
+            conn.execute("BEGIN IMMEDIATE")
+            still = conn.execute(
+                "SELECT 1 FROM music_playlists "
+                "WHERE id = ? AND space_id = ?",
+                (playlist_id, space_id)).fetchone()
+            current_max = conn.execute(
+                "SELECT MAX(position) FROM music_tracks "
+                "WHERE playlist_id = ? AND space_id = ?",
+                (playlist_id, space_id)).fetchone()[0]
+            if still is None or current_max != max_position:
                 raise ValueError("playlist position refused")
             conn.execute(
                 "INSERT INTO music_tracks VALUES "
@@ -338,13 +408,14 @@ class PlaylistStore:
 
     def list_tracks(self, space_id: str, playlist_id: str) -> List[Track]:
         space_id = _require_space(space_id)
-        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id", MAX_AUDIO_ID_CHARS).strip()
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, playlist_id, space_id, title, artist, album, "
                 "duration_seconds, source_path, license_note "
                 "FROM music_tracks WHERE playlist_id = ? AND space_id = ? "
-                "ORDER BY position, id", (playlist_id, space_id),
+                "ORDER BY position, id LIMIT ?",
+                (playlist_id, space_id, MAX_TRACKS_PER_PLAYLIST),
             ).fetchall()
         return [track for row in rows
                 if (track := _track_from_row(row)) is not None]

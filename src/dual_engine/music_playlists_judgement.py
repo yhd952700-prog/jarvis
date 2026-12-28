@@ -50,7 +50,6 @@ transport only.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -60,7 +59,6 @@ from .computer import (
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for unbound/empty-Space calls; mirrors
@@ -71,9 +69,14 @@ METHODS = frozenset({"music_playlists"})
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: judged space, else global bucket.
+
+    playlist-check: evil __str__/strip hooks and secret-shaped
+    ids rode the envelope verbatim; judgement is audio_value.
+    """
+    from src.common.audio_value import playlist_space_or_none
+
+    return playlist_space_or_none(space_id) or GLOBAL_SPACE
 
 
 CORE_PATH = (
@@ -93,9 +96,16 @@ class MusicPlaylistsRefusalError(MusicPlaylistsContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
-        super().__init__(message or reason)
+        from src.common.audio_value import (
+            playlist_error_parts, playlist_params_or_none)
+
+        parts = playlist_error_parts({
+            "name": "MusicPlaylistsCoreError", "reason": reason,
+            "message": message, "params": params})
+        self.reason = parts["reason"] or "refused"
+        judged = playlist_params_or_none(params)
+        self.params = judged if judged is not None else {}
+        super().__init__(parts["message"])
 
 
 def build_request(
@@ -103,28 +113,46 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    playlist-check: evil method/params hooks, secret-shaped
+    space/params and unbounded values never cross IPC; the
+    unknown method/space is never echoed.
+    """
+    from src.common.audio_value import (
+        playlist_method_or_none, playlist_params_or_none,
+        playlist_space_or_none)
+
+    judged_method = playlist_method_or_none(method, METHODS)
+    judged_space = playlist_space_or_none(space_id)
+    judged_params = playlist_params_or_none(params)
+    if judged_method is None or judged_space is None \
+            or judged_params is None:
         raise MusicPlaylistsContractError(
-            f"unknown music playlists method: {method}")
+            "music playlists request shape refused")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "music playlists core refused")
-    reason = error.get("reason")
-    if name == "MusicPlaylistsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise MusicPlaylistsRefusalError(reason, message, error.get("params"))
-    raise MusicPlaylistsContractError(f"{name}: {message}")
+    from src.common.audio_value import (
+        playlist_envelope_or_none, playlist_error_parts)
+
+    envelope = playlist_envelope_or_none(response)
+    if envelope is None:
+        raise MusicPlaylistsContractError(
+            "music playlists response shape refused")
+    if envelope["ok"] is True:
+        return envelope["result"]
+    parts = playlist_error_parts(envelope["error"])
+    if parts["name"] == "MusicPlaylistsCoreError" and parts["reason"]:
+        raise MusicPlaylistsRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise MusicPlaylistsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class MusicPlaylistsClient:
@@ -144,8 +172,12 @@ class MusicPlaylistsClient:
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
+            from src.common.audio_value import (
+                playlist_exception_name)
+
             raise SidecarUnavailableError(
-                f"music playlists sidecar unavailable: {exc}"
+                "music playlists sidecar unavailable: "
+                f"{playlist_exception_name(exc)}"
             ) from exc
         return unwrap_response(response)
 
@@ -158,8 +190,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.audio_value import (
+            playlist_exception_name, playlist_method_or_none,
+            playlist_outcome_or_none, playlist_params_or_none,
+            playlist_refusal_parts_or_none,
+            playlist_space_or_none)
+
+        if type(request) is not dict:
+            raise SidecarUnavailableError(
+                "music playlists op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = playlist_space_or_none(
+            dict.get(request, "space_id"))
+        method = playlist_method_or_none(
+            dict.get(request, "method"), METHODS)
+        params = playlist_params_or_none(
+            dict.get(request, "params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "music playlists op has no IPC envelope "
                 "without a Space"
@@ -169,25 +217,23 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "music.playlists",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
-                             message, re.S)
-            if match and match.group(1) == \
-                    "MusicPlaylistsCoreError":
-                return {"ok": False, "error": {
-                    "name": "MusicPlaylistsCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+            parts = playlist_refusal_parts_or_none(exc)
+            if parts is not None:
+                return {"ok": False, "error": parts}
             raise SidecarUnavailableError(
                 "music playlists sidecar unavailable: "
-                f"{message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+                f"{playlist_exception_name(exc)}") from exc
+        judged = playlist_outcome_or_none(outcome)
+        if judged is None:
+            raise SidecarUnavailableError(
+                "music playlists sidecar outcome refused")
+        return {"ok": True, "result": judged["outcome"]}
 
     return transport
 
@@ -299,5 +345,4 @@ def judge(
     """One judgement call to the TS core under the
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)

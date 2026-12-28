@@ -93,7 +93,9 @@ def audio_id_or_raise(value: Any, field: str) -> str:
     text = audio_text_or_raise(value, field, MAX_AUDIO_ID_CHARS)
     if not text.strip():
         raise ValueError(f"{field} must be text")
-    return text
+    # playlist-check: padded ids split identity from the
+    # stripped Space gate; identities store stripped.
+    return text.strip()
 
 
 def audio_text_read_clean(
@@ -292,3 +294,158 @@ def read_id3_tag_bytes(path: Path) -> bytes:
     finally:
         if fd >= 0:
             os.close(fd)
+
+
+# --- playlist contract本体 (playlist-check 20261227) ---
+# The music-playlists judgement adapter still stringified evil /
+# secret space ids into the IPC envelope, accepted evil method /
+# params hooks with secret-shaped and unbounded values, forged
+# ok/result through evil mapping hooks, echoed transport/sidecar
+# exception text and crashed on non-mapping outcomes. Shape
+# judgement delegates to failure_value; secret/bidi scan is the
+# session_value authority above (_bad_text), no second copy.
+
+MAX_PLAYLISTS_PER_SPACE = 10_000
+MAX_TRACKS_PER_PLAYLIST = 10_000
+
+
+def playlist_space_or_none(value: Any) -> str | None:
+    """Bounded exact Space token; garbage/secret reads None."""
+    from src.common.failure_value import failure_space_or_none
+
+    space = failure_space_or_none(value)
+    if space is None or _bad_text(space):
+        return None
+    return space
+
+
+def playlist_method_or_none(value: Any, methods: Any) -> str | None:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def playlist_params_or_none(value: Any) -> dict | None:
+    """Exact-dict params, secret-named keys dropped by the
+    failure authority; secret-shaped/bidi values under benign
+    keys and unbounded shapes fail closed (legit playlist facts
+    are phase/lengths/booleans/position only)."""
+    from types import MappingProxyType
+
+    from src.common.failure_value import failure_params_or_none
+
+    if value is not None and type(value) not in (dict, MappingProxyType):
+        return None
+    # Secret-named keys must refuse, not silently drop, here:
+    # the emitted facts never carry one.
+    if type(value) is dict:
+        for key in dict.keys(value):
+            if type(key) is not str or _bad_text(key):
+                return None
+    cleaned = failure_params_or_none(value)
+    if cleaned is None:
+        return None
+    if type(value) is dict and set(cleaned) != set(value):
+        return None
+    stack: list[Any] = [cleaned]
+    seen = 0
+    while stack:
+        seen += 1
+        if seen > 10_000:
+            return None
+        item = stack.pop()
+        if type(item) is str:
+            if len(item) > 4096 or _bad_text(item):
+                return None
+        elif type(item) is dict:
+            for key, sub in item.items():
+                if type(key) is str and _bad_text(key):
+                    return None
+                stack.append(sub)
+        elif type(item) is list:
+            stack.extend(item)
+    return cleaned
+
+
+def playlist_error_parts(error: Any) -> dict:
+    """Judged refusal parts; secret/bidi text reads neutral."""
+    from src.common.failure_value import failure_error_parts
+
+    if type(error) is not dict:
+        return {"name": "Error",
+                "message": "music playlists core refused",
+                "reason": None, "params": {}}
+    parts = failure_error_parts(error)
+    if _bad_text(parts["name"]):
+        parts["name"] = "Error"
+    if _bad_text(parts["message"]) or \
+            parts["message"] == "model failure core refused":
+        parts["message"] = "music playlists core refused"
+    if parts["reason"] and _bad_text(parts["reason"]):
+        parts["reason"] = None
+    params = playlist_params_or_none(parts["params"])
+    parts["params"] = params if params is not None else {}
+    return parts
+
+
+def playlist_envelope_or_none(value: Any) -> dict | None:
+    """Exact response envelope; evil mapping hooks never run."""
+    if type(value) is not dict:
+        return None
+    if dict.get(value, "ok") is True:
+        if set(value) != {"ok", "result"}:
+            return None
+        return {"ok": True, "result": dict.get(value, "result")}
+    if dict.get(value, "ok") is False:
+        if set(value) != {"ok", "error"}:
+            return None
+        return {"ok": False, "error": dict.get(value, "error")}
+    return None
+
+
+def playlist_outcome_or_none(value: Any) -> dict | None:
+    """Exact sidecar outcome envelope; hooks never run."""
+    if type(value) is not dict or set(value) != {"outcome"}:
+        return None
+    return {"outcome": dict.get(value, "outcome")}
+
+
+def playlist_exception_name(exc: Any) -> str:
+    """Bounded identifier type name; secret-shaped reads neutral."""
+    import re
+
+    name = getattr(type(exc), "__name__", None)
+    if type(name) is not str or len(name) > 128 \
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name) is None \
+            or _bad_text(name):
+        return "Error"
+    return name
+
+
+def playlist_refusal_parts_or_none(exc: Any) -> dict | None:
+    """Sidecar refusal from stored fields only: a message
+    property hook / evil str / unbounded text never crosses."""
+    import re
+
+    message = None
+    stored = getattr(exc, "__dict__", None)
+    if type(stored) is dict:
+        candidate = dict.get(stored, "message")
+        if type(candidate) is str:
+            message = candidate
+    if message is None:
+        args = getattr(exc, "args", None)
+        if type(args) is tuple and len(args) == 1 \
+                and type(args[0]) is str:
+            message = args[0]
+    if message is None or len(message) > 4096:
+        return None
+    match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                     message, re.S)
+    if not match or match.group(1) != "MusicPlaylistsCoreError":
+        return None
+    return playlist_error_parts({
+        "name": "MusicPlaylistsCoreError",
+        "reason": match.group(2),
+        "message": match.group(3),
+    })
