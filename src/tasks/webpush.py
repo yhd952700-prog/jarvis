@@ -102,6 +102,8 @@ PUSH_ENDPOINT_ALLOWED_HOSTS = (
 def _ip_is_public(ip_text: str) -> bool:
     """IP 是否为可路由公网地址（私网/回环/链路本地/metadata/保留/
     组播/未指定/CGNAT/文档段一律不算）。"""
+    if type(ip_text) is not str or len(ip_text) > 64:
+        return False
     try:
         ip = ipaddress.ip_address(ip_text)
     except ValueError:
@@ -128,6 +130,8 @@ def _resolve_host_ips(host: str) -> List[str]:
 
 
 def _host_allowed(host: str) -> bool:
+    if type(host) is not str or len(host) > 253:
+        return False
     for allowed in PUSH_ENDPOINT_ALLOWED_HOSTS:
         if allowed.startswith("."):
             if host.endswith(allowed):
@@ -233,6 +237,8 @@ def _b64url(data: bytes) -> str:
 
 
 def _b64url_decode(text: str) -> bytes:
+    if type(text) is not str or len(text) > 1024:
+        raise ValueError("base64url 文本不合法。")
     pad = "=" * (-len(text) % 4)
     return b64_decode_urlsafe(text + pad)
 
@@ -249,6 +255,19 @@ def _store_path() -> Path:
 
 def _key_path() -> Path:
     return push_dir() / "vapid_private.pem"
+
+
+def _judged_push_dir() -> Path:
+    """Push dir itself must not be a symlink (vapid-check).
+
+    A planted ``push -> elsewhere`` link put the VAPID private
+    key and subscription store outside the data directory.
+    Missing dir is fine (created on first key generation).
+    """
+    directory = push_dir()
+    if directory.is_symlink():
+        raise ValueError("推送数据目录是符号链接，拒绝使用。")
+    return directory
 
 
 # --------------------------------------------------------------------------- #
@@ -305,10 +324,12 @@ def _load_private_key_file(path: Path):
 def _load_or_create_private_key():
     from cryptography.hazmat.primitives.asymmetric import ec
 
+    _judged_push_dir()
     path = _key_path()
-    if path.is_file():
+    if path.is_file() or path.is_symlink():
         return _load_private_key_file(path)
-    push_dir().mkdir(parents=True, exist_ok=True)
+    _judged_push_dir().mkdir(parents=True, exist_ok=True)
+    _judged_push_dir()
     key = ec.generate_private_key(ec.SECP256R1())
     from cryptography.hazmat.primitives import serialization
 
@@ -359,9 +380,14 @@ def _vapid_authorization(audience: str) -> str:
     """
     from py_vapid import Vapid
 
+    from src.common.notify_value import vapid_audience_or_none
+
+    judged_audience = vapid_audience_or_none(audience)
+    if judged_audience is None:
+        raise ValueError("VAPID audience 不合法，拒绝签名。")
     headers = Vapid(private_key=_load_or_create_private_key()).sign(
         {
-            "aud": audience,
+            "aud": judged_audience,
             "exp": int(time.time()) + 12 * 3600,
             "sub": vapid_subject(),
         }
@@ -403,7 +429,21 @@ def encrypt_payload(
     对象（encode 不访问该地址），发送路径传真实端点。pywebpush
     缺失时 ImportError fail-closed，不回退手写实现。
     """
-    return _encrypt_payload_pywebpush(plaintext, endpoint, ua_public_b64, auth_b64)
+    from src.common.notify_value import (
+        push_plaintext_or_none,
+        push_post_url_or_none,
+        push_subscription_keys_or_none,
+    )
+
+    clean_plain = push_plaintext_or_none(plaintext)
+    clean_keys = push_subscription_keys_or_none(
+        {"p256dh": ua_public_b64, "auth": auth_b64})
+    clean_endpoint = push_post_url_or_none(endpoint)
+    if clean_plain is None or clean_keys is None or clean_endpoint is None:
+        raise ValueError("推送加密入参不合法。")
+    return _encrypt_payload_pywebpush(
+        clean_plain, clean_endpoint,
+        clean_keys["p256dh"], clean_keys["auth"])
 
 
 def decrypt_payload(body: bytes, ua_private_key: Any, auth_b64: str) -> bytes:
@@ -414,11 +454,24 @@ def decrypt_payload(body: bytes, ua_private_key: Any, auth_b64: str) -> bytes:
     """
     import http_ece
 
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from src.common.notify_value import (
+        push_auth_key_or_none,
+        push_ciphertext_or_none,
+    )
+
+    clean_body = push_ciphertext_or_none(body)
+    clean_auth = push_auth_key_or_none(auth_b64)
+    if clean_body is None or clean_auth is None or not isinstance(
+            ua_private_key, ec.EllipticCurvePrivateKey) or not isinstance(
+            ua_private_key.curve, ec.SECP256R1):
+        raise ValueError("推送解密入参不合法。")
     return bytes(
         http_ece.decrypt(
-            body,
+            clean_body,
             private_key=ua_private_key,
-            auth_secret=_b64url_decode(auth_b64),
+            auth_secret=_b64url_decode(clean_auth),
             version="aes128gcm",
         )
     )
@@ -450,6 +503,7 @@ def _load_store() -> Dict[str, Any]:
     )
 
     try:
+        _judged_push_dir()
         fd = os.open(str(_store_path()),
                      os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         try:
@@ -478,6 +532,7 @@ def _load_store() -> Dict[str, Any]:
 def _save_store(store: Dict[str, Any]) -> None:
     from src.common.atomic_write import atomic_write_text
 
+    _judged_push_dir()
     path = _store_path()
     atomic_write_text(
         path, json.dumps(store, ensure_ascii=False, indent=1))
@@ -657,6 +712,18 @@ Poster = Callable[[str, bytes, Dict[str, str]], int]
 
 def _default_poster(url: str, body: bytes, headers: Dict[str, str]) -> int:
     from src.common.http_client import http_request
+    from src.common.notify_value import (
+        judged_push_headers_or_none,
+        push_ciphertext_or_none,
+        push_post_url_or_none,
+    )
+
+    clean_url = push_post_url_or_none(url)
+    clean_body = push_ciphertext_or_none(body)
+    clean_headers = judged_push_headers_or_none(headers)
+    if clean_url is None or clean_body is None or clean_headers is None:
+        raise ValueError("推送发送入参不合法。")
+    url, body, headers = clean_url, clean_body, clean_headers
 
     # 不跟随重定向：白名单端点 3xx 跳内网是 SSRF 的经典绕法（P1 N2）。
     response = http_request(

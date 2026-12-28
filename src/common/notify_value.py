@@ -455,3 +455,105 @@ def judged_push_rows(rows: Any) -> list:
         seen.add(identity)
         out.append(clean)
     return out
+
+
+# --- vapid-check 2026-12-27: signing/encryption residual faces ---
+# The VAPID audience was signed verbatim (http/IP/bad-port/
+# secret-fragment/newline claims), encrypt/decrypt took evil
+# subclasses, unbounded plaintext/ciphertext and short auth
+# secrets, the default poster forwarded CRLF headers and
+# unbounded bodies to any URL, and a symlinked push directory
+# put the private key outside the data dir. Judgement stays
+# here; py-vapid/pywebpush remain the crypto authorities.
+
+#: Bounded plaintext (multi-record contract kept; the send
+#: path payload itself is judged far smaller). Unbounded
+#: plaintext encrypted 200KB+ bodies no push service accepts.
+PUSH_PLAINTEXT_MAX = 65536
+#: Ciphertext body cap (encrypt output is at most 4096).
+PUSH_CIPHERTEXT_MAX = 16384
+
+
+def vapid_audience_or_none(value: Any) -> Optional[str]:
+    """Judged VAPID aud: bare https origin, else None.
+
+    Exact str only; no userinfo/path/query/fragment, no IP or
+    localhost/underscore host, port only absent/443, never
+    secret-shaped or control-bearing. The send path already
+    whitelist-validates the endpoint; this stops a garbage or
+    secret-bearing audience ever being signed into a JWT.
+    """
+    if type(value) is not str or len(value) > 512 \
+            or _label(value, 512) != value or _secret_shaped(value):
+        return None
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(value, allowed_schemes=("https",))
+    except UrlParseError:
+        return None
+    host = parsed.host_ascii
+    if (parsed.has_userinfo or parsed.has_fragment
+            or parsed.path not in ("", "/") or parsed.query_string
+            or parsed.is_ip or not host
+            or "_" in host or "." not in host
+            or host == "localhost" or host.endswith(".localhost")
+            or parsed.explicit_port not in (None, 443)):
+        return None
+    return parsed.origin
+
+
+def push_plaintext_or_none(value: Any) -> Optional[bytes]:
+    """Exact bounded plaintext bytes (plain copy), else None."""
+    if type(value) is not bytes or not 1 <= len(value) <= PUSH_PLAINTEXT_MAX:
+        return None
+    return bytes(value)
+
+
+def push_ciphertext_or_none(value: Any) -> Optional[bytes]:
+    """Exact bounded ciphertext bytes (plain copy), else None."""
+    if type(value) is not bytes \
+            or not 1 <= len(value) <= PUSH_CIPHERTEXT_MAX:
+        return None
+    return bytes(value)
+
+
+def push_auth_key_or_none(value: Any) -> Optional[str]:
+    """Auth secret decoding to exactly 16 bytes, else None."""
+    keys = push_subscription_keys_or_none(
+        {"p256dh": "A" * 87, "auth": value})
+    return keys["auth"] if keys else None
+
+
+def judged_push_headers_or_none(headers: Any) -> Optional[dict]:
+    """Exact header dict, token keys, no CRLF/control values."""
+    if type(headers) is not dict or len(headers) > 16:
+        return None
+    out = {}
+    for key, val in headers.items():
+        if type(key) is not str or type(val) is not str \
+                or not re.fullmatch(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", key) \
+                or len(val) > 4096:
+            return None
+        if any(unicodedata.category(c) in ("Cc", "Cs", "Cf")
+               for c in val):
+            return None
+        out[key] = val
+    return out
+
+
+def push_post_url_or_none(value: Any) -> Optional[str]:
+    """Judged poster URL: https, no userinfo/fragment/secret."""
+    text = push_endpoint_text_or_none(value)
+    if text is None or _secret_shaped(text) \
+            or _label(text, PUSH_ENDPOINT_MAX) != text:
+        return None
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(text, allowed_schemes=("https",))
+    except UrlParseError:
+        return None
+    if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
+        return None
+    return text
