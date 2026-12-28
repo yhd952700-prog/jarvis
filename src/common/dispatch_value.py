@@ -10,7 +10,9 @@ memory_value，不另立副本。
 """
 from __future__ import annotations
 
+import re
 import time
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.common.delegate_value import (
@@ -36,17 +38,115 @@ def judged_dispatch_id(value: Any) -> str:
     return judged_delegate_id(value)
 
 
+# ── dispatch-check-e 20261227: shadow/invisible/consistency ──
+# Residual faces: shadow sensitive level downgraded to internal,
+# shadow completed never settled (claim live forever), shadow
+# human_hold/hidden keys bypassed hold/cross-Space gate, split
+# secret / noncharacter / filler / pure-punct text rode dispatch
+# faces, shadow duplicate overflow rows, evil int hooks, and
+# depends/overflow scans were unbounded O(n^2).  Shadow fold
+# delegates to principal_names, secret shape to session_value.
+
+def _shadow_fields(value: Any, known) -> Optional[Dict[str, Any]]:
+    """Known fields by exact or shadow spelling; conflicts garbage."""
+    if type(value) is not dict:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    folds = {shadow_fold_text(k): k for k in known}
+    out: Dict[str, Any] = {}
+    for key, item in value.items():
+        if type(key) is not str:
+            # Evil/non-str key hooks must never run; exact-str
+            # duplicate of a known field is a conflict, handled
+            # by the name-in-out check below for str subclasses
+            # via their exact copy.
+            if not isinstance(key, str):
+                continue
+            key = str.__str__(key)
+        if len(key) > 4096:
+            return None
+        name = key if key in known else folds.get(shadow_fold_text(key))
+        if name is None:
+            continue
+        if name in out:
+            return None
+        out[name] = item
+    return out
+
+
+def _split_secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text):
+        return True
+    tokens = text.split()
+    stripped = ["".join(ch for ch in token if ch not in "/|:._")
+                for token in tokens]
+    variants = ["".join(stripped[i:i + n])
+                for i in range(len(stripped))
+                if any(sep in tokens[i] for sep in "/|:-_.")
+                for n in (1, 2, 3, 4) if i + n <= len(stripped)
+                and len(stripped[i]) <= 512]
+    variants.append("".join(
+        ch for ch in text
+        if not unicodedata.category(ch).startswith("M")))
+    return any(secret_shaped_text(variant) for variant in variants)
+
+
+def _unsafe_text(text: str) -> bool:
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    for ch in text:
+        code = ord(ch)
+        if 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE:
+            return True
+        if ch in _INVISIBLE_FILLERS:
+            return True
+        category = unicodedata.category(ch)
+        if category in ("Zl", "Zp"):
+            return True
+        if category == "Cc" and ch not in "\n\t\r":
+            return True
+        if category == "Cf" and ch not in "\u200c\u200d":
+            return True
+    return False
+
+
 def judged_dispatch_text(value: Any, cap: int = 2000) -> str:
     # Exact text only: str-subclass hooks must never run (dispatch-d).
     if type(value) is not str:
         return ""
     if type(cap) is not int or cap < 0:
         cap = 2000
-    return value.strip()[:cap]
+    # Bounded scan: padding past cap+8192 is garbage, not text.
+    if len(value) > cap + 8192:
+        value = value[:cap + 8192]
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text).strip()
+    if cap <= 2000:
+        text = re.sub(r" +", " ", text)
+    text = text[:cap]
+    if not text or _unsafe_text(text) or _split_secret(text):
+        return ""
+    if not any(unicodedata.category(ch)[0] in "LNS" for ch in text):
+        return ""
+    return text
+
+
+def _vocab(value: Any, known) -> Optional[str]:
+    if type(value) is not str or len(value) > 4096:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(value).strip()
+    return folded if folded in known else None
 
 
 def judged_cap(value: Any, default: int, high: int = 100000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(default) is not int:
+        default = 0
+    if type(high) is not int or high < 0:
+        high = 100000
+    if type(value) is not int:
         return default
     return min(high, max(0, value))
 
@@ -61,10 +161,15 @@ def judged_dispatch_flag(value: Any) -> bool:
 
 
 def judged_approval_state(value: Any) -> Optional[str]:
-    """审批状态须为文本；容器/垃圾读 None（绝不读成已批准）。"""
-    if type(value) is not str:
+    """审批状态影子拼写读真值；容器/无实质垃圾读 None。"""
+    if type(value) is not str or len(value) > 4096:
         return None
-    return value.strip().lower()[:64]
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(value).strip()[:64]
+    if not folded or not any(
+            unicodedata.category(ch)[0] in "LN" for ch in folded):
+        return None
+    return folded
 
 
 def clean_dispatch_item(task: Any) -> Dict[str, Any]:
@@ -79,13 +184,22 @@ def clean_overflow(value: Any) -> List[Dict[str, Any]]:
     if type(value) is not list:
         return []
     out: List[Dict[str, Any]] = []
-    for item in value:
+    seen = set()
+    for item in value[:10000]:
         if type(item) is not dict:
             continue
-        item_id = judged_dispatch_id(item.get("id"))
-        if not item_id:
+        fields = _shadow_fields(item, ("id",))
+        if fields is None:
             continue
+        item_id = judged_dispatch_id(fields.get("id"))
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
         cleaned = clean_context(item)
+        for key in list(cleaned):
+            if type(key) is str and key != "id" and _shadow_fields(
+                    {key: 1}, ("id",)):
+                cleaned.pop(key, None)
         cleaned["id"] = item_id
         out.append(cleaned)
     return out
@@ -124,13 +238,13 @@ def dispatch_error_parts(error: Any) -> Dict[str, Any]:
 
 def judged_dispatch_count(value: Any) -> int:
     """Tampered-row count: real int only, clamped, else 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(1000000000, max(0, value))
 
 
 def judged_dispatch_status_code(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 500
     return value if 100 <= value <= 599 else 500
 
@@ -159,13 +273,20 @@ def judged_view_text(value: Any, cap: int = 2000) -> Optional[str]:
 
 def judged_dispatch_member(value: Any) -> Optional[Dict[str, Any]]:
     """Pool member: mapping only; id/space judged, hidden true-only."""
-    if type(value) is not dict:
+    fields = _shadow_fields(
+        value, ("id", "space_id", "hidden", "name"))
+    if fields is None:
         return None
     member = clean_context(value)
-    member["id"] = judged_dispatch_id(value.get("id"))
-    member["space_id"] = judged_dispatch_id(value.get("space_id"))
-    member["hidden"] = value.get("hidden") is True
-    name = judged_dispatch_text(value.get("name"), 200)
+    for key in list(member):
+        if type(key) is str and key not in (
+                "id", "space_id", "hidden", "name") and _shadow_fields(
+                {key: 1}, ("id", "space_id", "hidden", "name")):
+            member.pop(key, None)
+    member["id"] = judged_dispatch_id(fields.get("id"))
+    member["space_id"] = judged_dispatch_id(fields.get("space_id"))
+    member["hidden"] = fields.get("hidden") is True
+    name = judged_dispatch_text(fields.get("name"), 200)
     if name:
         member["name"] = name
     elif "name" in member:
@@ -175,26 +296,33 @@ def judged_dispatch_member(value: Any) -> Optional[Dict[str, Any]]:
 
 def clean_dispatch_spec(value: Any) -> Optional[Dict[str, Any]]:
     """Preassigned spec: judged id/text/depends/metadata or None."""
-    if type(value) is not dict:
+    fields = _shadow_fields(value, (
+        "id", "description", "task_type", "bot_id", "depends_on",
+        "metadata"))
+    if fields is None:
         return None
-    spec_id = judged_dispatch_id(value.get("id"))
+    spec_id = judged_dispatch_id(fields.get("id"))
     if not spec_id:
         return None
-    raw_meta = value.get("metadata")
+    raw_meta = fields.get("metadata")
     metadata = clean_context(raw_meta) if type(raw_meta) is dict else {}
     depends: List[str] = []
-    raw_depends = value.get("depends_on")
+    seen_deps = set()
+    raw_depends = fields.get("depends_on")
     if type(raw_depends) in (list, tuple):
-        for item in raw_depends:
+        for item in raw_depends[:10000]:
             dep = judged_dispatch_id(item)
-            if dep and dep not in depends:
+            if dep and dep not in seen_deps:
+                seen_deps.add(dep)
                 depends.append(dep)
+                if len(depends) >= 1000:
+                    break
     return {
         "id": spec_id,
-        "description": judged_dispatch_text(value.get("description"), 4000),
-        "task_type": judged_dispatch_text(value.get("task_type"), 64)
+        "description": judged_dispatch_text(fields.get("description"), 4000),
+        "task_type": judged_dispatch_text(fields.get("task_type"), 64)
         or "general",
-        "bot_id": judged_dispatch_id(value.get("bot_id")),
+        "bot_id": judged_dispatch_id(fields.get("bot_id")),
         "depends_on": depends,
         "metadata": metadata,
     }
@@ -205,21 +333,21 @@ _DATA_LEVELS = ("public", "internal", "sensitive")
 
 def judged_data_level(value: Any) -> Optional[str]:
     """Data level crossing IPC: known token or None (core: internal)."""
-    if type(value) is not str:
-        return None
-    level = value.strip().lower()[:64]
-    return level if level in _DATA_LEVELS else None
+    return _vocab(value, _DATA_LEVELS)
 
 
 def clean_dispatch_verdict(value: Any) -> Optional[Dict[str, Any]]:
     """Classify verdict: known fields only, flags real bool or None."""
-    if type(value) is not dict:
+    fields = _shadow_fields(value, (
+        "level", "channel", "model_policy", "cloud_fallback",
+        "credentials_in_context"))
+    if fields is None:
         return None
-    level = judged_data_level(value.get("level"))
-    channel = judged_dispatch_text(value.get("channel"), 64)
-    policy = judged_dispatch_text(value.get("model_policy"), 64)
-    cloud = value.get("cloud_fallback")
-    creds = value.get("credentials_in_context")
+    level = judged_data_level(fields.get("level"))
+    channel = judged_dispatch_text(fields.get("channel"), 64)
+    policy = judged_dispatch_text(fields.get("model_policy"), 64)
+    cloud = fields.get("cloud_fallback")
+    creds = fields.get("credentials_in_context")
     if (level is None or not channel or not policy
             or not isinstance(cloud, bool)
             or not isinstance(creds, bool)):
@@ -246,7 +374,10 @@ def dispatch_last_message(value: Any) -> str:
         return ""
     last = value[-1]
     if type(last) is dict:
-        return judged_dispatch_text(last.get("content"), 32000)
+        fields = _shadow_fields(last, ("content",))
+        if fields is None:
+            return ""
+        return judged_dispatch_text(fields.get("content"), 32000)
     return judged_dispatch_text(last, 32000)
 
 
@@ -263,22 +394,30 @@ def dispatch_task_facts(task: Any) -> Dict[str, Any]:
     if type(task) is not dict:
         return {"space_id": "", "agent_id": "", "human_hold": False,
                 "present": False}
-    assignee = task.get("assignee")
-    agent_id = (judged_dispatch_id(assignee.get("id"))
-                if type(assignee) is dict else "")
+    fields = _shadow_fields(
+        task, ("space_id", "assignee", "human_hold"))
+    if fields is None:
+        return {"space_id": "", "agent_id": "", "human_hold": True,
+                "present": True}
+    assignee = fields.get("assignee")
+    agent_fields = (_shadow_fields(assignee, ("id",))
+                    if type(assignee) is dict else None)
+    agent_id = (judged_dispatch_id(agent_fields.get("id"))
+                if agent_fields else "")
     return {
-        "space_id": judged_dispatch_id(task.get("space_id")),
+        "space_id": judged_dispatch_id(fields.get("space_id")),
         "agent_id": agent_id,
-        "human_hold": task.get("human_hold") is True,
+        "human_hold": fields.get("human_hold") is True,
         "present": True,
     }
 
 
 def dispatch_wake_id(value: Any) -> str:
     """Wake result -> judged wake_id or empty (never crash/repr)."""
-    if type(value) is not dict:
+    fields = _shadow_fields(value, ("wake_id",))
+    if fields is None:
         return ""
-    return judged_dispatch_id(value.get("wake_id"))
+    return judged_dispatch_id(fields.get("wake_id"))
 
 
 def dispatch_claim_result(value: Any) -> Dict[str, Any]:
@@ -291,12 +430,18 @@ def dispatch_claim_result(value: Any) -> Dict[str, Any]:
     if type(value) is not dict:
         return {"claimed": False, "run_id": "",
                 "reason": "dispatch_claim_unknown"}
-    claim = value.get("claim")
-    run_id = (judged_dispatch_id(claim.get("run_id"))
-              if type(claim) is dict else "")
-    if value.get("claimed") is True and run_id:
+    fields = _shadow_fields(value, ("claimed", "claim", "reason"))
+    if fields is None:
+        return {"claimed": False, "run_id": "",
+                "reason": "dispatch_claim_unknown"}
+    claim = fields.get("claim")
+    claim_fields = (_shadow_fields(claim, ("run_id",))
+                    if type(claim) is dict else None)
+    run_id = (judged_dispatch_id(claim_fields.get("run_id"))
+              if claim_fields else "")
+    if fields.get("claimed") is True and run_id:
         return {"claimed": True, "run_id": run_id, "reason": ""}
-    reason = judged_dispatch_text(value.get("reason"), 128)
+    reason = judged_dispatch_text(fields.get("reason"), 128)
     return {"claimed": False, "run_id": "",
             "reason": reason or "dispatch_claim_unknown"}
 
@@ -314,11 +459,28 @@ def dispatch_settle_facts(entry: Any, error: Any = "") -> Optional[Dict[str, Any
     judged, never a container repr.
     """
     if type(entry) is dict:
-        state = entry.get("state")
-        if type(state) is str and state and state not in _TERMINAL_STATES:
-            return None
-        outcome = "completed" if state == "completed" else "failed"
-        entry_error = entry.get("error")
+        fields = _shadow_fields(entry, ("state", "error"))
+        if fields is None:
+            outcome, entry_error = "failed", None
+            text = judged_dispatch_text(error, 2000) or "goal run failed"
+            return {"outcome": outcome, "error": text}
+        state = _vocab(fields.get("state"), _TERMINAL_STATES)
+        if state is None:
+            # Shadow/garbage distinction: a substantive folded
+            # non-terminal state is still running; pure-punct or
+            # container garbage settles failed (dispatch-d).
+            raw = fields.get("state")
+            if type(raw) is str and len(raw) <= 4096:
+                from src.common.principal_names import shadow_fold_text
+                folded = shadow_fold_text(raw).strip()
+                if folded and any(
+                        unicodedata.category(ch)[0] in "LN"
+                        for ch in folded):
+                    return None
+            outcome = "failed"
+        else:
+            outcome = "completed" if state == "completed" else "failed"
+        entry_error = fields.get("error")
     else:
         outcome, entry_error = "failed", None
     text = judged_dispatch_text(error, 2000) or judged_dispatch_text(
