@@ -47,7 +47,7 @@ from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
 from src.common.mail_value import (mail_connected_value, mail_exact_text,
-    mail_id_text, mail_plan_id, mail_strict_json)
+                                   mail_id_text, mail_plan_id, mail_strict_json)
 from src.common.rule_value import rule_text_or_none, stored_text_or_empty
 
 logger = logging.getLogger(__name__)

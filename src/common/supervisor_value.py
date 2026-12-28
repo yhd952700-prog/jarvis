@@ -177,7 +177,7 @@ def clean_kind(value: Any, allowed: Any) -> str | None:
     if type(allowed) not in (list, tuple) or len(allowed) > 64:
         return None
     return value if any(type(item) is str and item == value
-                         for item in allowed) else None
+                        for item in allowed) else None
 
 
 def judged_count_or_zero(value: Any) -> int:
@@ -263,7 +263,7 @@ def judged_state(value: Any) -> dict[str, Any] | None:
         out["state"] = clean_kind(value.get("state"), _STATES)
     if "pid" in value:
         out["pid"] = clean_count(value.get("pid"), minimum=1,
-                                  maximum=2**31 - 1)
+                                 maximum=2**31 - 1)
     for key in ("restart_count", "consecutive_failures"):
         if key in value:
             out[key] = judged_count_or_zero(value.get(key))

@@ -304,6 +304,7 @@ def metadata_or_none(value: Any) -> Optional[dict]:
     result = clean(value, 0)
     return result if type(result) is dict else None
 
+
 def request_fields_or_none(fields: dict) -> Optional[dict]:
     """Whole host-command request judged (shell-check-b).
 
@@ -341,7 +342,7 @@ def request_fields_or_none(fields: dict) -> Optional[dict]:
             return None
     correlation = fields.get("correlation_id")
     if correlation is not None and not (type(correlation) is str
-                                         and correlation == ""):
+                                        and correlation == ""):
         correlation = optional_token_or_none(correlation)
         if correlation is None:
             return None

@@ -426,7 +426,7 @@ class MLOpsModelRegistry:
     # ------------------------------------------------------------------
 
     def _record_transition(self, version_id, from_stage, to_stage,
-                             performed_by, reason):
+                           performed_by, reason):
         if type(self._transitions) is not list:
             self._transitions = []
         self._transitions.append(StageTransition(
@@ -466,9 +466,9 @@ class MLOpsModelRegistry:
         model_name = mv.identity(version.model_name)
         # Demote the current holder so production/staging stay unique.
         demote = {ModelStage.PRODUCTION: (
-                      self._production_versions, ModelStage.STAGING),
-                  ModelStage.STAGING: (
-                      self._staging_versions, ModelStage.DEVELOPMENT)}
+            self._production_versions, ModelStage.STAGING),
+            ModelStage.STAGING: (
+                self._staging_versions, ModelStage.DEVELOPMENT)}
         if target_stage in demote and model_name:
             tracker, demoted_to = demote[target_stage]
             holder_id = mv.lookup_key(tracker.get(model_name)) \

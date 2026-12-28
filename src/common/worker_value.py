@@ -199,7 +199,7 @@ def error_label(exc: BaseException) -> str:
     """错误只报类型，原文可含密钥绝不进审计/日志。"""
     name = type(exc).__name__
     if type(name) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",
-                                         name):
+                                          name):
         return name
     return "Exception"
 

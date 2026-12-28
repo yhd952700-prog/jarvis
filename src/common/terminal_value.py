@@ -211,7 +211,6 @@ def relative_path_or_none(value: Any) -> Optional[str]:
     return rel
 
 
-
 # -- terminal-check-c: gateway/service residual presentation shapes --
 # Fake/tampered terminal shapes rode verbatim through the gateway
 # (connected="false", history api_key, unbounded reason), a
@@ -219,7 +218,6 @@ def relative_path_or_none(value: Any) -> Optional[str]:
 # approval expiry executed.  Presentation faces below keep only
 # judged fields; garbage reads disconnected/unknown, never fake
 # active/executed, and secret/container fields never ride.
-
 _BIDI_CONTROLS = frozenset(
     chr(c) for c in list(range(0x202A, 0x202F))
     + list(range(0x2066, 0x206A)))

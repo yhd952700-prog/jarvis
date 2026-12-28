@@ -187,7 +187,7 @@ def box_datetime_or_raise(value: Any, what: str,
     except ValueError as exc:
         raise ValueError(f"invalid box {what}") from exc
     if parsed.tzinfo is None or (future and parsed
-                                  <= datetime.now(timezone.utc)):
+                                 <= datetime.now(timezone.utc)):
         raise ValueError(f"invalid box {what}")
     return text
 

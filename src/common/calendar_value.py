@@ -159,7 +159,7 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
     if parts.scheme not in ("http", "https") or not host \
             or parts.username or parts.password or parts.fragment \
             or "%" in host or (port is not None
-                                and not 1 <= port <= 65535):
+                               and not 1 <= port <= 65535):
         return None
     return url
 

@@ -866,7 +866,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         account = self._require(account_id)
         if account["service_id"] != "wordpress":
             raise ValueError("该账号不是 WordPress 服务，不能走此连接")
-        site_url = display_text_or(site_url) if type(site_url) is str and len(site_url)<=2048 else ""
+        site_url = display_text_or(site_url) if type(site_url) is str and len(site_url) <= 2048 else ""
         username = display_text_or(username)
         app_password = credential_or_none(app_password) or ""
         if not site_url or not username or not app_password:

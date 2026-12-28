@@ -387,6 +387,7 @@ def mail_attachments_or_raise(value: Any) -> list:
 
 # ---- email-check 20261227: gmail sync / policy verdict / typo ----
 
+
 def _exact_text(value: Any, cap: int, *, multiline: bool = False) -> str:
     """Exact str only (subclass hooks never run), bounded, no
     control/format chars; garbage reads empty, never repr."""
@@ -570,6 +571,7 @@ def mail_gmail_fields(message: Any, space_id: Any = None,
     }
 
 # ---- mail-check-c 20261227: rules process/store + gmail send/apply ----
+
 
 def mail_exact_text(value: Any, cap: int, *, multiline: bool = False) -> str:
     """Exact str only, bounded; garbage/subclass hooks read empty."""

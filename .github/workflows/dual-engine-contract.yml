@@ -14,6 +14,8 @@ on:
     branches: [main]
     paths:
       - "sidecar/**"
+      - "src/common/dashboard_value.py"
+      - "src/gateway/simulation_api.py"
       - "go-engine/**"
       - "src/common/go_engine.py"
       - "src/common/contract_value.py"
@@ -432,6 +434,8 @@ on:
   pull_request:
     paths:
       - "sidecar/**"
+      - "src/common/dashboard_value.py"
+      - "src/gateway/simulation_api.py"
       - "go-engine/**"
       - "src/common/go_engine.py"
       - "src/common/contract_value.py"

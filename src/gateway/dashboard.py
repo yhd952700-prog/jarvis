@@ -328,6 +328,7 @@ def _scoped_audit_stats(principals: Optional[List[str]]) -> Dict[str, Any]:
     stats["breakdown"] = breakdown
     return stats
 
+
 @router.get("/dashboard/summary")
 def dashboard_summary(payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """系统摘要：状态、运行时长、provider、会话、审计统计（账号作用域内）。"""

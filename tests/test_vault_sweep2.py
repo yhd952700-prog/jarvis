@@ -101,7 +101,9 @@ def test_vault_ownership_read_failure_does_not_widen():
     client.fail_reads = True
     # Ownership unreadable: must not fall back to legacy-global visibility.
     assert store.get("k", space_id="space-b") is None
-    assert store.get_ownership("k")["scope"] == "space"
+    ownership = store.get_ownership("k")
+    assert ownership["scope"] == "corrupt"
+    assert ownership["isolated"] is True
 
 
 def test_vault_list_relative_keys():

@@ -667,6 +667,7 @@ def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
 
     if callable_attr_or_none(scheduler, "register") is None:
         raise ValueError("invalid scheduler")
+
     async def _recovery(interval_seconds: Optional[float] = None,
                         slot: Optional[int] = None, **payload: Any) -> Dict[str, Any]:
         return await recovery_scan_local(

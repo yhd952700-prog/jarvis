@@ -678,6 +678,7 @@ def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthCon
     stored = {} if oauth_config is None else oauth_config
     if type(stored) is not dict:
         raise OAuthError("invalid_config", "落库 OAuth 配置形状不合法。")
+
     def _stored_label(key: str, high: int):
         raw = stored.get(key)
         if type(raw) is not str or not raw:

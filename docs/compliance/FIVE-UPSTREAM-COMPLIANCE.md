@@ -267,7 +267,7 @@ reuse Nous Research's registered client credentials.
   (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `77b891d7c3f1dd8b482bd8e0ba015b4d`, 33385 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `81479784a377d12211a7199fea785e01`, 33608 bytes, verbatim)
 
 ````json
 {
@@ -750,7 +750,7 @@ reuse Nous Research's registered client credentials.
       ],
       "license": "MIT",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
-      "modifications": "Tier1-E (2026-12-22): tools/skills_guard.py + tools/skills_guard_credentials.py + approval/threat_patterns.py ported with relative imports; provider-key env names adapted to Jarvis model-key names; gateway enforces community trust for imported packages (declared source_tier never trusted), dangerous hard-block, caution requires confirm_permissions, scanner failure fail-closed. Wired into skill preview/install/upgrade/chat/local/share gates via src/gateway/skill_packages.py and src/gateway/skills.py.",
+      "modifications": "Tier1-E (2026-12-22): tools/skills_guard.py + tools/skills_guard_credentials.py + approval/threat_patterns.py ported with relative imports; provider-key env names adapted to Jarvis model-key names; gateway enforces community trust for imported packages (declared source_tier never trusted), dangerous hard-block, caution requires confirm_permissions, scanner failure fail-closed. Wired into skill preview/install/upgrade/chat/local/share gates via src/gateway/skill_packages.py and src/gateway/skills.py. credential-check-c (2026-12-27): provider-key literal judgement (concatenated/parenthesized/triple-quoted/keyword/escaped names) and scan-shape judgement delegate to src.common.credential_value; garbage shapes fail closed.",
       "notice_file": null,
       "port_type": "Python direct port with Jarvis trust-policy adaptation",
       "upstream_paths": [

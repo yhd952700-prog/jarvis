@@ -76,11 +76,13 @@ components:
       properties:
         action:
           description: open | focus | close | foreground | list_windows
+          maxLength: 40
           title: Action
           type: string
         app:
           default: ''
           description: open 时的程序名：notepad | explorer | browser
+          maxLength: 200
           title: App
           type: string
         confirmed:
@@ -91,11 +93,13 @@ components:
         space_id:
           default: ''
           description: 逐 Space 本机桌面开关所属 Space（默认关）
+          maxLength: 200
           title: Space Id
           type: string
         window_title:
           default: ''
           description: focus / close 时的窗口标题（子串匹配）
+          maxLength: 512
           title: Window Title
           type: string
       required:
@@ -6990,11 +6994,13 @@ components:
         scope:
           default: window
           description: window | screen
+          maxLength: 20
           title: Scope
           type: string
         space_id:
           default: ''
           description: 逐 Space 本机桌面开关所属 Space（默认关）
+          maxLength: 200
           title: Space Id
           type: string
       title: ObserveRequest

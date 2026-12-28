@@ -24,8 +24,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Sequence
 
-logger = logging.getLogger(__name__)
-
 from src.common.analytics_value import (
     analytics_result_or_none,
     analytics_rows_or_none,
@@ -33,6 +31,8 @@ from src.common.analytics_value import (
     analytics_space_or_none,
     analytics_version,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _unavailable(reason: str) -> Dict[str, Any]:

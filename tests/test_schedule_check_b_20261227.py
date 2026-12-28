@@ -103,7 +103,7 @@ def test_natural_adapter_outcome_bounded():
 def test_intel_allow_network_only_true(monkeypatch):
     from src.intel import scheduling
     monkeypatch.setattr(scheduling, "_weekly_judge",
-                        lambda *a, **k: {"allow": False})
+                        lambda *a, **k: {"action": "explicit"})
     assert scheduling._allow_network(True) is True
     assert scheduling._allow_network(False) is False
     assert scheduling._allow_network("false") is False

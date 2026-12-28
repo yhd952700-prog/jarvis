@@ -40,6 +40,7 @@ allow_licenses:
   - PSF-2.0
   - Unlicense
   - CC0-1.0
+  - Zlib
   - MPL-2.0
   # ZPL-2.1（Zope Public License 2.1）：OSI 批准，与 BSD 同类的宽松许可，无
   # copyleft 传染。RestrictedPython 用它。以 PyPI 官方包形式按原样使用、不修改
@@ -117,7 +118,7 @@ components:
     action: 结构化日志唯一权威，保持；2026-12-19 全球扩展第三批分片 C 真接 src/reliability/structured_log.py（删手写 _JsonFormatter），随包版本 26.1.0，SPDX MIT OR Apache-2.0
   - name: prometheus-client
     import_name: prometheus_client
-    license: Apache-2.0
+    license: Apache-2.0 AND BSD-2-Clause
     category: observability
     used: "yes"
     risk: low
@@ -2158,7 +2159,7 @@ components:
 
   - name: numpy
     import_name: numpy
-    license: BSD License
+    license: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
     category: runtime-transitive
     used: "yes"
     risk: low

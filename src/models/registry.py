@@ -96,6 +96,7 @@ def _judged_copy(metadata):
     cleaned = clean_model_row(dict(raw))
     return ModelMetadata(**cleaned) if cleaned is not None else None
 
+
 #: 同进程内多个 registry 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
 

@@ -975,7 +975,13 @@ def generate(output: Path) -> None:
 
 def verify(sbom_path: Path) -> int:
     """Verify SBOM vs requirements.txt (fatal) and vs uv.lock (reported)."""
-    sbom = sbom_components(sbom_path)
+    try:
+        sbom = sbom_components(sbom_path)
+    except (OSError, ValueError) as exc:
+        # Duplicate/malformed components are a verification
+        # failure (rc 1), not a crash (ci28).
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
     raw = json.loads(sbom_path.read_text(encoding="utf-8"))
     raw_names = [str(c.get("name") or "")
                  for c in raw.get("components") or []]

@@ -490,9 +490,12 @@ def _retention_payload(log_dir: Path) -> dict[str, Any]:
         return {"status": "没有清理报告"}
     if type(report) is not dict:
         return {"status": "清理报告形状不合法"}
-    clean = {key: clean_scalar(value) for key, value in
-             list(report.items())[:64]
-             if type(key) is str and len(key) <= 64}
+    # read_retention_report already returns the judged whitelist
+    # shape; flattening scalars here wiped kept/deleted/failed
+    # row lists to None (ci28). Re-judge, keep the rows.
+    from src.common.settings_value import judged_retention_report
+
+    clean = judged_retention_report(report)
     clean["status"] = "ok"
     return clean
 
@@ -747,6 +750,7 @@ def _sbom_summary() -> Dict[str, Any]:
         len(components) if type(components) is list else 0)
     summary["product_version"] = judged_text(component.get("version"), 64)
     return summary
+
 
 @router.get("/about")
 def about(context=Depends(require_account_principal)) -> Dict[str, Any]:

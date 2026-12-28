@@ -11,6 +11,7 @@ paths = [
   '''(^|/)tests/fixtures/''',
   '''(^|/)node_modules/''',
   '''(^|/)\.venv/''',
+  '''(^|/)__pycache__/''',
 ]
 regexes = [
   '''AKIAFAKEFAKEFAKEFAKE''',

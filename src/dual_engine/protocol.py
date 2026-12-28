@@ -989,6 +989,7 @@ def parse_response(
             "sidecar response signature verification failed",
             status=status,
         )
+
     def _no_duplicates(pairs):
         out = {}
         for key, value in pairs:

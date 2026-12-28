@@ -16,10 +16,15 @@ execution kernel.
 from __future__ import annotations
 
 import copy
+import math as _math
+from datetime import datetime as _datetime
 from typing import Any, Dict, Optional
 
 from .catalog_value import label_or_empty, label_or_none
+from .log_value import judged_jsonable as _judged_jsonable
 from .policy_value import strict_bool, strict_int, true_bool
+from .redaction import contains_secret as _contains_secret
+from .redaction import redact_text as _redact_text_raw
 
 MAX_LABEL = 200
 MAX_ERROR = 2000
@@ -185,12 +190,6 @@ def flag_or_false(value: Any) -> bool:
 # is one entry (never its characters / a substring claim), containers
 # never repr-ride, secret-named keys never ride stored shapes.
 
-import math as _math
-from datetime import datetime as _datetime
-
-from .log_value import judged_jsonable as _judged_jsonable
-from .redaction import contains_secret as _contains_secret
-from .redaction import redact_text as _redact_text_raw
 
 MAX_TEXT = 20000
 MAX_NAME = 500

@@ -76,6 +76,8 @@ def _judged_schemes(allowed_schemes) -> Optional[frozenset]:
                 "scheme_not_allowed", "allowed_schemes shape is invalid")
         judged.add(entry.lower())
     return frozenset(judged)
+
+
 # 非规范 IPv4 形式：纯数字/十六进制标签拼成的点分串或单整数。
 _NUMERIC_LABEL_RE = re.compile(r"^(?:0[xX][0-9A-Fa-f]+|[0-9]+)$")
 

@@ -346,6 +346,7 @@ def _sanitize_url(url: str | None) -> str | None:
     """去掉 userinfo/query/fragment；垃圾/非 http(s) 读 None。"""
     return _judged_sanitize_url(url)
 
+
 def _tail_log(path: Path) -> str:
     try:
         data = tail_bytes(path, _MAX_LOG_BYTES)
@@ -379,9 +380,12 @@ def _collect_log_retention(log_dir: Path) -> dict[str, Any]:
         return {"status": "没有清理报告"}
     if type(report) is not dict:
         return {"status": "清理报告形状不合法"}
-    clean = {key: clean_scalar(value) for key, value in
-             list(report.items())[:64]
-             if type(key) is str and len(key) <= 64}
+    # read_retention_report already returns the judged whitelist
+    # shape; flattening scalars here wiped kept/deleted/failed
+    # row lists to None (ci28). Re-judge, keep the rows.
+    from src.common.settings_value import judged_retention_report
+
+    clean = judged_retention_report(report)
     clean["status"] = "ok"
     return clean
 
@@ -520,6 +524,7 @@ def _collect_ports(ports: list[int], owners: dict[int, dict[str, Any]] | None = 
         "port_conflicts": conflicts,
         "verdict": verdict,
     }
+
 
 def _collect_ready_probe(ports: list[int]) -> dict[str, Any]:
     """/v1/ready 与 /v1/health 的逐端口探测结果；服务未启动时也如实记录失败原因。"""

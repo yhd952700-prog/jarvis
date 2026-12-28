@@ -186,8 +186,8 @@ def judged_cleanup_result(result: Any, *, record_count: int,
                     or latest_version is None \
                     or item["latest_status"] not in (
                         _STATUSES | {"unknown"}) \
-                    or not (latest_size is None or
-                            exact_int_or_none(latest_size) is not None):
+                    or not (latest_size is None
+                            or exact_int_or_none(latest_size) is not None):
                 return None
             clean.update(path=path, versions=versions,
                          latest_version=latest_version,

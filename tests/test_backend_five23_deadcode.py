@@ -58,22 +58,30 @@ def _src(rel: str) -> str:
 def test_numeric_facts_single_authority():
     from src.common import descriptive_stats as ds
     from src.common import forecast as fc
+    from src.common.series_value import series_element_fact
 
-    # repr 字段差保留：描述统计带 repr、预测不带
+    # repr 字段差保留：描述统计带 repr、预测不带（ci28:
+    # 本体已迁 series_value，forecast 委托 forecast_value）
     assert ds._element_fact(3) == {"t": "number", "v": 3, "repr": "3"}
-    assert fc._element_fact(3) == {"t": "number", "v": 3}
+    assert series_element_fact(3, include_repr=False) == {
+        "t": "number", "v": 3}
     assert ds._element_fact(True) == {"t": "bool"}
-    assert fc._element_fact("x") == {"t": "str"}
+    assert series_element_fact("x", include_repr=False) == {"t": "str"}
     # nonfinite 两边都带 repr（核心拒绝文案）
-    assert fc._element_fact(float("inf")) == {"t": "nonfinite", "repr": "inf"}
+    assert series_element_fact(
+        float("inf"), include_repr=False) == {
+        "t": "nonfinite", "repr": "inf"}
     assert ds._element_fact(float("nan"))["t"] == "nonfinite"
     assert ds._values_facts(None) == {"values_kind": "none"}
     assert fc._values_facts([1, "a"])["values"][1] == {"t": "str"}
-    assert ds._values_facts(5)["values_kind"] == "other"
-    # 本体只在 descriptive_stats 一处
-    assert "def numeric_element_fact" in _src("src/common/descriptive_stats.py")
+    assert ds._values_facts(5) is None
+    # 本体只在 series_value 一处，descriptive/forecast 只委托
+    assert "def series_element_fact" in _src("src/common/series_value.py")
+    assert "series_element_fact" in _src(
+        "src/common/descriptive_stats.py")
     assert "def _element_fact" not in _src("src/common/forecast.py")
-    assert "def _values_facts" not in _src("src/common/forecast.py")
+    assert "forecast_values_facts_or_none" in _src(
+        "src/common/forecast.py")
 
 
 # ---------------------------------------------------------- pipelines

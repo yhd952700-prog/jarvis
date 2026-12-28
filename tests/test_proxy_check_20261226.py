@@ -113,7 +113,7 @@ def test_openai_proxy_judged_anthropic_proxy_wired(monkeypatch):
 
     from src.ai import providers as providers_mod
     src = inspect.getsource(AnthropicProvider._get_client)
-    assert "proxy=self.proxy" in src
+    assert "proxy=_pv.proxy_or_none(self.proxy)" in src
 
 
 def test_single_exit_explicit_proxy_judged():

@@ -394,7 +394,11 @@ def fulltext_hit_or_none(scopes: Any, doc_ids: Any, scope_id: Any,
     and inflated the count.  Only an exact single scope equal to
     this index, an exact bounded doc_id and a finite score pass.
     """
-    if type(scope_id) is not str or not scope_id:
+    # Legacy '' bucket is a real isolation scope (scope_id_or_none
+    # keeps it); rejecting it filtered every legacy hit and the
+    # knowledge search fell back to LIKE (ci28). Exact single
+    # scope equality below is the isolation check.
+    if type(scope_id) is not str or len(scope_id) > MAX_ID:
         return None
     if type(scopes) not in (list, tuple) or len(scopes) != 1:
         return None

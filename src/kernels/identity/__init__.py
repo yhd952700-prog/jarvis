@@ -2187,7 +2187,7 @@ class IdentityManager(Kernel):
                 source="self_service",
                 status=(initial_status
                         if activation_status_allowed(initial_status)
-                    else _accounts.ACCOUNT_STATUS_PENDING),
+                        else _accounts.ACCOUNT_STATUS_PENDING),
             )
             if not self._store_account(node):
                 self._rollback_new_account(principal, identity)

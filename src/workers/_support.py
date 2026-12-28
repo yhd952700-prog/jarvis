@@ -147,6 +147,7 @@ async def run_local_scheduler_host(
             logger.warning(
                 "system jobs have no delivery backend in this process: "
                 "local scheduler disabled or another host owns it")
+
         def _db_path():
             try:
                 return clean_detail_value(local.db_path) if local else None

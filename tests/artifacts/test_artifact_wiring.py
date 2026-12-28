@@ -157,6 +157,7 @@ def test_without_index_execution_is_unchanged(
         "path": os.path.join(workspace, "report.md"),
         "workspace_root": workspace,
         "capability": "file_write",
+        "executed": True,
     }
     assert (
         base_ctx.verification_results["task-1"].result

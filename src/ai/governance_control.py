@@ -505,6 +505,7 @@ class GovernanceControl:
             # Duplicate keys must not flip estop/pause (grant-check-d);
             # NaN/Infinity garbage still reaches _clean_state, which
             # judges timestamps/flags fail-closed per field.
+
             def _no_duplicates(pairs):
                 out = {}
                 for k, v in pairs:

@@ -163,7 +163,7 @@ def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
             raise ValueError("registry component is not a mapping")
         name = norm_name(comp.get("name"))
         if name is None or exact_text(comp.get("license"),
-                                       limit=MAX_EXPRESSION) is None:
+                                      limit=MAX_EXPRESSION) is None:
             raise ValueError("registry component lacks name/license")
         if "acknowledged" in comp and comp["acknowledged"] is not None \
                 and exact_text(comp["acknowledged"],

@@ -203,7 +203,7 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "without a Space")
         space_id = judged_decision_space(request.get("space_id"))
         method = judged_decision_method(request.get("method"),
-                                         METHODS)
+                                        METHODS)
         params = judged_intel_decision_params(request.get("params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(

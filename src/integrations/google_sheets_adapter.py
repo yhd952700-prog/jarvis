@@ -228,7 +228,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_values = gw_values_or_raise(values)
         clean_option = _value_input_option(value_input_option)
         self._gate().require("sheets.append_values", approval_id,
-                                    adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
+                             adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
         path = (f"spreadsheets/{quote_segment(clean_id)}"
                 f"/values/{quote_segment(clean_range)}:append")
         data = self._request("POST", path,
@@ -247,7 +247,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_values = gw_values_or_raise(values)
         clean_option = _value_input_option(value_input_option)
         self._gate().require("sheets.update_values", approval_id,
-                                    adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
+                             adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
         path = f"spreadsheets/{quote_segment(clean_id)}/values/{quote_segment(clean_range)}"
         data = self._request("PUT", path,
                              params={"valueInputOption": clean_option},

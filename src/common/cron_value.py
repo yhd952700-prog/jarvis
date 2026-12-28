@@ -47,6 +47,7 @@ def _clean_text(value: Any) -> Optional[str]:
         return None
     return value
 
+
 #: Gateway create contract (RoutineCreateRequest.schedule).
 MAX_CRON_EXPR_CHARS = 100
 MAX_TIMEZONE_CHARS = 100

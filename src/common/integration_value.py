@@ -429,7 +429,7 @@ def probe_result_or_none(value: Any) -> Optional[tuple]:
         detail = detail_text(value[1]) if len(value) > 1 else ""
         kind = display_text_or(value[2]) if len(value) > 2 else ""
         return (ok, detail or ("upstream_probe_ok" if ok
-                                else "probe_failed"),
+                               else "probe_failed"),
                 kind or ("" if ok else "probe_failed"))
     return None
 

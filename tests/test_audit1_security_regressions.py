@@ -53,6 +53,9 @@ def _approved_shell(tmp_path, monkeypatch, *, operation="shell.dangerous",
     )
     ran = []
     monkeypatch.setattr(automation, "_is_owner", lambda principal: True)
+    monkeypatch.setattr(
+        automation, "_resolve_shell_space",
+        lambda principal, explicit="": explicit)
     monkeypatch.setattr(automation, "is_shell_enabled", lambda: True)
     monkeypatch.setattr(
         automation,

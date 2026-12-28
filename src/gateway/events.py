@@ -481,7 +481,7 @@ async def stream_events(
                 yield ServerSentEvent(
                     data=json.dumps(_summarize(event), ensure_ascii=False),
                     event=frame_event_name(event.type),
-                        id=event_label(event.cursor) or "")
+                    id=event_label(event.cursor) or "")
         finally:
             bus.unsubscribe(sub_id)
 

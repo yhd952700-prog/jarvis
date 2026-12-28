@@ -115,7 +115,7 @@ def audit_health(value: Any) -> tuple[float, float]:
     age = duration_or_none(
         dict.get(value, "oldest_inflight_age_seconds"))
     return (age or 0.0), (1.0 if flag(dict.get(value, "failing"))
-                           else 0.0)
+                          else 0.0)
 
 
 def text_or_empty(value: Any) -> str:

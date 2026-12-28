@@ -130,11 +130,16 @@ def test_emergency_tampered_active_reason():
     e = EmergencyControl()
     e._active = "false"
     e._reason = {"k": "SECRET"}
-    assert e.is_active() is False
-    assert e.guard(lambda: 42) == 42
+    # Kill-switch fail-closed (threat-check-b): tampered
+    # non-bool state reads active; only exact False opens it.
+    assert e.is_active() is True
+    assert e.guard(lambda: 42)["blocked"] is True
     assert e.reason() is None
     e._active = 1
+    assert e.is_active() is True
+    e.deactivate()
     assert e.is_active() is False
+    assert e.guard(lambda: 42) == 42
     e.activate({"k": "SECRET"})
     assert e.is_active() is True
     out = e.guard(lambda: 42)

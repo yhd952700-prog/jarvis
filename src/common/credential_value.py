@@ -8,8 +8,10 @@
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+import ast as _ast
 import ipaddress as _ipaddress
+import re as _re
+from typing import Any, Optional
 import json as _json
 import math as _math
 from urllib.parse import urlsplit as _urlsplit
@@ -255,8 +257,6 @@ __all__ += [
 _MAX_SCAN_LINES = 100_000
 _MAX_ENV_LITERAL = 4096
 
-import ast as _ast
-import re as _re
 
 _ENV_CALL_RE = _re.compile(
     r"(?:\bgetenv|\benviron\s*\.\s*get)\s*\(|\benviron\s*\[")

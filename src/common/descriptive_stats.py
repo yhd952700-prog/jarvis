@@ -33,6 +33,7 @@ __all__ = [
     "zscore_outlier_indices",
 ]
 
+
 class DescriptiveStatsError(ValueError):
     """描述统计契约非法（fail-closed）。"""
 

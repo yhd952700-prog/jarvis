@@ -33,16 +33,18 @@ def test_json_safe_scalars_and_datetime():
 
 
 def test_json_safe_containers_rebuilt():
+    # Bounded payload judgement first: non-string keys and
+    # set shapes read placeholders, never repr (ci28).
     assert _json_safe({1: (2, 3), "a": {4}}) == {
-        "1": [2, 3], "a": [4]}
+        "[non-string key]": [2, 3], "a": "[unsupported]"}
     assert _json_safe([{"k": None}]) == [{"k": None}]
 
 
 def test_json_safe_dumps_identity_and_repr_fallback():
-    assert _json_safe(Decimal("1.5")) == "Decimal('1.5')"
-    assert _json_safe(b"bytes") == "b'bytes'"
+    assert _json_safe(Decimal("1.5")) == "[unsupported]"
+    assert _json_safe(b"bytes") == "[unsupported]"
     sentinel = object()
-    assert _json_safe(sentinel) == repr(sentinel)
+    assert _json_safe(sentinel) == "[unsupported]"
 
 
 def test_event_summary_text_branches():
@@ -51,7 +53,7 @@ def test_event_summary_text_branches():
     ) == "a=1; b=x; c=None"
     assert _event_summary_text(_Event("hello")) == "hello"
     assert _event_summary_text(_Event(None)) == ""
-    assert _event_summary_text(_Event("")) == "''"
+    assert _event_summary_text(_Event("")) == ""
     assert _event_summary_text(_Event({})) == "{}"
     assert _event_summary_text(_Event(0)) == "0"
 

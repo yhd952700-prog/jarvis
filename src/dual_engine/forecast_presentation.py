@@ -351,6 +351,7 @@ _ERROR_CLASSES = {
     "KeyError": KeyError,
 }
 
+
 def _error_fact(exc: Exception) -> dict[str, Any]:
     # presentation-check 2026-12-27: raw exception text
     # (secret series values included) rode IPC facts and

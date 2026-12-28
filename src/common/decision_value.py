@@ -344,7 +344,7 @@ def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:
                 or len(levels) != len(breached) \
                 or len(notes) != len(breached) \
                 or any(levels[i] != ("alert" if breached[i]
-                                      else "ok")
+                                     else "ok")
                        for i in range(len(breached))) \
                 or any(type(n) is not str
                        or n not in _INTEL_RISK_NOTES
