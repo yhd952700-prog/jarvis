@@ -208,7 +208,8 @@ class CalendarStore(SqlitePathConnectMixin):
                                    DESCRIPTION_MAX, allow_empty=True)
         source = text_or_none(fields.get("source"), SOURCE_MAX,
                               allow_empty=True)
-        uid = text_or_none(fields.get("uid"), UID_MAX, allow_empty=True)
+        uid = text_or_none(fields.get("uid"), UID_MAX, allow_empty=True,
+                           identity=True)
         account = account_or_none(fields.get("account_id"))
         raw_id = fields.get("id")
         event_id = "" if raw_id == "" and type(raw_id) is str \

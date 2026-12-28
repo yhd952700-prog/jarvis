@@ -120,3 +120,37 @@ passed + ledger 13 passed（`--noconftest` 高载标注，
 真机、真 CalDAV/真账号。存量坏行读面清洗/跳过不
 回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
 本线未删）。
+
+## 续批 e（2026-12-27）
+
+范围：日历残留 exact/secret/无界/隐形/一致性形状；
+首批/b/c/d 已判定面未重做，探针只临时目录先实证。
+
+真缺陷：Zl/Zp 行段分隔、CGJ、tag 字符拆影子拼写照进
+标题/账号，合法 ZWNJ/ZWJ 人名与家庭 emoji 反被拒；
+NFD/NFC 与 human: 拼写把同一账号拆影子，保留
+role:/principal:/__unassigned__ 账号照存；垃圾 max_len
+崩比较、天文 cap 扩宽；Windows 别名存储路径
+（CON.json/ADS 冒号/尾点）照过；CalDAV 空格主机/路径、
+空标签、连字符边缘标签照连；verdict staged facts
+evil-eq phase/outcome 钩子造分支、secret 形 stage 回吐、
+天文 count 照对账。
+
+修复：判定仍归唯一权威 `src/common/calendar_value.py`；
+文本 NFC 折叠、隐形判定（身份面另拒变体选择符，正文
+emoji 保留）；账号委托 principal 唯一权威（空串旧根
+保留）；cap exact 有界判定；路径每段委托 path 唯一
+权威别名判定（盘符段保留）；CalDAV 主机标签形状判定
+（IP 字面量/单标签 LAN 保留）；verdict facts exact
+类型、stage 判定标签、count 有界。
+
+验证：守卫 `tests/test_calendar_check_e_20261227.py`
+先红 6 后绿 6；窄回归 calendar b/c/d/e 25 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；其余
+calendar 套件 23 红为稀疏树缺 sidecar，stash 基线
+同红已核；ruff F,E9 净；tests 零删除。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真 CalDAV/真账号。存量坏行读面清洗/跳过不
+回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
+本线未删）。

@@ -40,21 +40,41 @@ __all__ = [
 
 
 def text_or_none(value: Any, max_len: int, *,
-                 allow_empty: bool = False) -> Optional[str]:
+                 allow_empty: bool = False,
+                 identity: bool = False) -> Optional[str]:
     """有界真文本（strip 后）；容器/超界/空（不许空时）读 None。
 
     calendar-check-c: exact str only, evil subclass strip
     hooks never run; the copy is a plain str."""
+    # calendar-check-e: a garbage cap crashed the comparison
+    # and an astronomical cap widened the bound; the cap is
+    # judged exact first.
+    if type(max_len) is not int or not 1 <= max_len <= 100000:
+        return None
     if type(value) is not str or len(value) > max_len:
         return None
-    text = str.strip(value)
+    # NFC fold: NFD/NFC spellings are one visual text, never
+    # two shadow titles/ids (calendar-check-e).
+    text = unicodedata.normalize("NFC", str.strip(value))
     if not text:
         return "" if allow_empty else None
     # calendar-check-d: control/format/surrogate chars and
     # secret-shaped text never ride into the store or back out.
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           and ch not in "\n\t" for ch in text):
-        return None
+    # calendar-check-e: Zl/Zp line/paragraph separators, CGJ
+    # and tag chars split shadow spellings too; legitimate
+    # ZWNJ/ZWJ (names, family emoji) are kept, and variation
+    # selectors are refused on identity surfaces only (emoji
+    # presentation in body text stays legitimate).
+    for ch in text:
+        code = ord(ch)
+        if code == 0x034F or 0xE0000 <= code <= 0xE007F:
+            return None
+        if identity and (0xFE00 <= code <= 0xFE0F
+                         or 0xE0100 <= code <= 0xE01EF):
+            return None
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+                and ch not in "\n\t\u200c\u200d":
+            return None
     from src.common.redaction import contains_secret
 
     if contains_secret(text):
@@ -63,12 +83,22 @@ def text_or_none(value: Any, max_len: int, *,
 
 
 def account_or_none(value: Any) -> Optional[str]:
-    """账号 principal：空串是分账前旧数据合法值，容器读 None。"""
-    return text_or_none(value, ACCOUNT_MAX, allow_empty=True)
+    """账号 principal：空串是分账前旧数据合法值，容器读 None。
+
+    calendar-check-e: non-empty accounts delegate to the
+    principal sole authority (human:/NFC fold to one account;
+    reserved role:/principal:/__unassigned__ and invisible
+    shadow spellings refused) instead of a second weaker
+    judgement here."""
+    if type(value) is str and not str.strip(value):
+        return ""
+    from src.common.principal_names import principal_or_none
+
+    return principal_or_none(value)
 
 
 def event_id_or_none(value: Any) -> Optional[str]:
-    return text_or_none(value, ID_MAX)
+    return text_or_none(value, ID_MAX, identity=True)
 
 
 def account_ids_or_none(value: Any) -> Optional[List[str]]:
@@ -137,7 +167,22 @@ def path_or_none(value: Any) -> Optional[Path]:
     # calendar-check-d: NUL/control/bidi/secret-shaped paths
     # are judged text first, never handed to the filesystem.
     text = text_or_none(value, 4096)
-    return Path(text) if text is not None else None
+    if text is None:
+        return None
+    # calendar-check-e: Windows aliases one store file under
+    # several spellings (CON.json, ADS colon, trailing dot);
+    # every segment delegates to the path sole authority.
+    from src.common.path_value import alias_component_or_none
+
+    for index, part in enumerate(text.replace("\\", "/").split("/")):
+        if part in ("", ".", ".."):
+            continue
+        if index == 0 and len(part) == 2 and part[1] == ":" \
+                and part[0].isascii() and part[0].isalpha():
+            continue  # Windows drive segment, not an ADS colon
+        if alias_component_or_none(part) is None:
+            return None
+    return Path(text)
 
 
 def caldav_url_or_none(value: Any) -> Optional[str]:
@@ -161,6 +206,26 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
             or "%" in host or (port is not None
                                and not 1 <= port <= 65535):
         return None
+    # calendar-check-e: whitespace anywhere and malformed host
+    # labels (empty label, leading/trailing hyphen) rode into
+    # the connector; IP literals and single-label LAN hosts
+    # (localhost, nextcloud.local) stay legitimate.
+    if any(ch.isspace() for ch in url):
+        return None
+    import ipaddress
+
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        labels = host.rstrip(".").split(".")
+        if not host.rstrip(".") or any(
+                not label or label.startswith("-")
+                or label.endswith("-")
+                or not all(ch.isascii() and (ch.isalnum()
+                                             or ch in "-_")
+                           for ch in label)
+                for label in labels):
+            return None
     return url
 
 
@@ -177,14 +242,25 @@ def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:
     action = verdict.get("action")
     if type(action) is not str:
         return None
-    if facts.get("outcome") == "error":
-        stage = facts.get("error_stage")
+    # calendar-check-e: staged facts are exact-typed first;
+    # an evil-eq phase/outcome hook forged the branch, a
+    # secret-shaped stage echoed back, and an astronomical
+    # count rode the reconciliation.
+    outcome = facts.get("outcome")
+    if outcome is not None and type(outcome) is not str:
+        return None
+    if outcome == "error":
+        stage = text_or_none(facts.get("error_stage"), SOURCE_MAX,
+                             identity=True)
         if set(verdict) == {"action", "source"} \
-                and action == "raise" and type(stage) is str \
+                and action == "raise" and stage is not None \
+                and type(verdict.get("source")) is str \
                 and verdict.get("source") == stage:
             return {"action": "raise", "source": stage}
         return None
     phase = facts.get("phase")
+    if type(phase) is not str:
+        return None
     expected = None
     if phase == "validate":
         title_empty = facts.get("title_empty")
@@ -198,7 +274,7 @@ def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:
         filtered = facts.get("filtered")
         count = facts.get("account_count")
         if type(filtered) is not bool or type(count) is not int \
-                or count < 0:
+                or not 0 <= count <= ACCOUNT_SET_MAX:
             return None
         expected = "empty" if filtered and count == 0 else "proceed"
     elif phase == "import_row":
@@ -212,7 +288,7 @@ def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:
         uid_empty = facts.get("uid_empty")
         match = facts.get("match_count")
         if type(uid_empty) is not bool or type(match) is not int \
-                or match < 0:
+                or not 0 <= match <= EVENT_SCAN_MAX:
             return None
         if uid_empty:
             expected = "insert_new"
