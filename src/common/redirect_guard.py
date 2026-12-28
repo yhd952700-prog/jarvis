@@ -49,6 +49,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "session", "cookie", "apikey", "key", "bearer", "jwt", "otp",
     "totp", "hotp", "mfa", "2fa", "hmac", "pat", "mnemonic",
     "pin", "dsn", "csrf", "xsrf", "csrftoken", "xsrftoken",
+    # redirect-check-d：pass/sig/cred/authenticate 同义词段。
+    "pass", "sig", "cred", "authenticate",
     # 粘连拼写（无分隔符/camelCase 的整段形）。
     "authtoken", "accesstoken", "refreshtoken", "idtoken",
     "sessionid", "sessionkey", "secretkey", "privatekey",
@@ -73,6 +75,14 @@ _CREDENTIAL_NAMES = frozenset({
 _ORIGIN_BOUND_NAMES = frozenset({
     "if-none-match", "if-modified-since", "if-match",
     "if-unmodified-since", "if-range", "referer", "referrer",
+    # redirect-check-d：Origin/Host 是原源的，跨源照带使目标
+    # 误认原源/虚拟主机混淆；Forwarded/X-Forwarded-*/X-Real-IP/
+    # Via 是转发身份，跨源照带即冒充；逐跳头属原连接，跨源
+    # 新连接照带可干扰目标代理判定。一律跨源剥。
+    "origin", "host", "forwarded", "x-forwarded-host",
+    "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port",
+    "x-real-ip", "via", "connection", "proxy-connection", "te",
+    "trailer", "transfer-encoding", "upgrade", "keep-alive",
 })
 
 
@@ -126,7 +136,8 @@ def _header_segments(name) -> list:
                 pass
             elif seg.endswith("ie"):
                 seg = seg[:-2] + "y"
-        elif seg.endswith("s") and len(seg) > 1:
+        elif seg.endswith("s") and not seg.endswith("ss") \
+                and len(seg) > 1:
             seg = seg[:-1]
         segments.append(seg)
     return segments
@@ -232,6 +243,8 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             is_credential_header(name) for name, _ in req.header_items())
         same_origin, refusal = check_redirect(
             judged_full, target, has_credential=has_credential,
+            has_body=(code in (307, 308)
+                      and getattr(req, "data", None) is not None),
             same_origin_only=self._same_origin_only,
             refuse_downgrade=self._refuse_downgrade)
         if refusal is not None:
