@@ -161,6 +161,12 @@ def _encoded_shadow(text: str) -> bool:
         decoded = nxt
     if decoded == text:
         return False
+    # Encoded-word shadow (e): alice%5fbob / %61lice / alice%20bob
+    # decode to a word/space identity beside the bare one
+    # (grant-check-k parity); a bare percent with no hex pair
+    # (``100%``) keeps.
+    if re.search(r"%[0-9a-fA-F]{2}", text):
+        return True
     if any(ch in decoded for ch in "/\\:\x00"):
         return True
     from src.common.principal_names import (
@@ -245,6 +251,12 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
         return None
     if len(value) > judged_cap + 1024:
         return None
+    # Single-line contract (e): newline/tab/control inside an
+    # id folded to a space ("a\nb" -> "a b"), a shadow of the
+    # spaced spelling; edge ASCII spaces still strip.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           and ch not in ("\u200c", "\u200d") for ch in value):
+        return None
     # NFKC identity (e): fullwidth/NFD spellings are the same
     # agent/avatar beside the canonical one (session parity);
     # Zs variants and space runs fold to one spelling.
@@ -297,6 +309,12 @@ def past_epoch_or_none(value: Any, now: Any,
     completed forever and defeated prune (mascot-check-c)."""
     epoch = epoch_or_none(value)
     moment = epoch_or_none(now)
+    # Skew itself is judged (e): nan/inf/huge skew pinned a
+    # far-future epoch as past forever, a string skew crashed
+    # the pure judge.  Garbage skew fails closed.
+    if type(skew) not in (int, float) or not math.isfinite(skew) \
+            or not 0 <= skew <= 86400:
+        return None
     if epoch is None or moment is None or epoch > moment + skew:
         return None
     return epoch
@@ -356,12 +374,17 @@ def collaborators_or_empty(value: Any) -> list[str]:
     if type(value) not in (list, tuple):
         return []
     result: list[str] = []
+    seen_folded: set[str] = set()
     # Prefix masking (e): 1000 garbage rows hid real
     # collaborators behind them; scan past cheap rows, the
     # output cap still bounds the result.
     for item in value[:10000]:
         judged = mascot_id_or_none(item)
-        if judged is not None and judged not in result:
+        # Case-shadow duplicate (e): alice/ALICE are one
+        # collaborator, not two load-bearing rows.
+        if judged is not None \
+                and judged.casefold() not in seen_folded:
+            seen_folded.add(judged.casefold())
             result.append(judged)
             if len(result) >= MAX_COLLABORATORS:
                 break
@@ -449,11 +472,12 @@ def _payload_mapping_or_none(value: Any, depth: int,
     seen_keys: set[str] = set()
     for key, item in value.items():
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None or judged_key in seen_keys:
-            # Duplicate normalized keys ("a " / "a") never
-            # silently overwrite the producer's first value.
+        if judged_key is None or judged_key.casefold() in seen_keys:
+            # Duplicate normalized/case-shadow keys ("a " / "a",
+            # "Alice" / "ALICE") never silently overwrite the
+            # producer's first value (e).
             return None
-        seen_keys.add(judged_key)
+        seen_keys.add(judged_key.casefold())
         if _secret_key(judged_key, item):
             continue  # secret material never rides journal/snapshot
         judged = _json_value_or_none(item, depth, budget)
@@ -494,10 +518,19 @@ def detail_or_empty(value: Any) -> dict:
     unknown = 0
     for key, item in islice(value.items(), 100000):
         judged_key = mascot_id_or_none(key, cap=100)
-        if (judged_key is None or judged_key in seen_keys
+        if (judged_key is None
+                or judged_key.casefold() in seen_keys
                 or _secret_key(judged_key, item)):
             continue
-        seen_keys.add(judged_key)
+        seen_keys.add(judged_key.casefold())
+        # Case-variant known key (e): "Prompt" hid the waiting
+        # prompt from exact-key readers; canonicalise known
+        # display keys, unknown keys keep their spelling.
+        if judged_key.casefold() in (
+                "prompt", "waiting_for", "reason", "waiting_on",
+                "employee_id", "task_id", "run_id", "session_id",
+                "seq"):
+            judged_key = judged_key.casefold()
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
         elif judged_key in ("employee_id", "task_id", "run_id",
@@ -614,8 +647,8 @@ def seen_ids_or_empty(value: Any) -> list[str]:
     # hid real seen ids; materialised rows are already paid.
     for item in value[:200000]:
         judged = mascot_id_or_none(item)
-        if judged is not None and judged not in seen:
-            seen.add(judged)
+        if judged is not None and judged.casefold() not in seen:
+            seen.add(judged.casefold())
             result.append(judged)
             if len(result) >= 10000:
                 break
@@ -629,7 +662,9 @@ def meta_seq_or_none(value: Any) -> int | None:
         return None
     text = value.strip()
     if (not text or len(text) > 19
+            or (len(text) > 1 and text.startswith("0"))
             or any(ch not in "0123456789" for ch in text)):
+        # Leading-zero spelling (e) is a second meta identity.
         return None
     return next_seq_or_none(int(text))
 
@@ -686,6 +721,8 @@ def presentation_verdict_or_none(
             or _has_control(static) or not _has_substance(static)
             or any(ch in _FILLERS for ch in static)
             or _homoglyph_shadow(static)
+            or _shadow_glyph(static)
+            or mascot_id_or_none(static, cap=64) is None
             or unicodedata.normalize("NFKC", static) != static
             or static != _canonical(static)
             or _secret_shaped(static)):
@@ -708,9 +745,18 @@ def presentation_verdict_or_none(
         cleaned = {}
         for key in _ACTIVITY_BADGE_KEYS:
             text = activity.get(key)
+            # Activity fields judge like the main badge (e):
+            # PUA/namespace icon/tone/animation rode verbatim
+            # while badge icon/tone went through mascot_id.
             if (type(text) is not str or not text.strip()
+                    or text != text.strip()
                     or len(text) > 128 or _has_control(text)
                     or not _has_substance(text)
+                    or _shadow_glyph(text)
+                    or _homoglyph_shadow(text)
+                    or unicodedata.normalize("NFKC", text) != text
+                    or text != _canonical(text)
+                    or mascot_id_or_none(text, cap=128) is None
                     or any(ch in _FILLERS for ch in text)
                     or _secret_shaped(text)):
                 return None
