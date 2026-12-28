@@ -47,22 +47,27 @@ __all__ = [
 
 
 def event_label(raw: Any, max_len: int = MAX_LABEL) -> Optional[str]:
-    """真文本标签：strip 后非空、有界、无控制符，否则 None。"""
-    if not isinstance(raw, str):
-        return None
-    text = raw.strip()
-    if not text or len(text) > max_len:
-        return None
-    if any(ord(c) < 32 or ord(c) == 127 for c in text):
-        return None
-    return text
+    """Canonical event label, delegating usage identity judgement.
+
+    event-check-e: fullwidth/NBSP spellings were second event/
+    source/space identities beside the canonical one, bidi/zero-
+    width fillers, pure punctuation, homoglyph, reserved and
+    separator-split-secret spellings rode in, and evil str hooks
+    crashed.  One identity via usage_label_or_none; cafe/star/
+    dotted types keep.
+    """
+    if type(raw) is str and raw.strip() in ("*", "\uff0a"):
+        return "*"  # subscription wildcard, canonical one spelling
+    from src.common.usage_value import usage_label_or_none
+    label = usage_label_or_none(raw, max_len)
+    return label or None
 
 
 def attribution_id(raw: Any) -> Optional[str]:
     """归属 ID：真文本/真 int 有界，容器/bool 读无归属。"""
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
+    if type(raw) is int:
+        if abs(raw) > 10 ** 18:
+            return None
         raw = str(raw)
     return event_label(raw, MAX_ID)
 
@@ -72,25 +77,74 @@ def only_true(raw: Any) -> bool:
     return raw is True
 
 
+def _enum_spelling(raw: Any) -> Optional[str]:
+    """Exact str / real Enum value only; evil .value hooks never run.
+
+    Shadow spellings (fullwidth/case) read the true enum word --
+    a fullwidth L0 used to read closed L7 and HIGH read normal.
+    """
+    from enum import Enum
+    if isinstance(raw, Enum):
+        raw = raw.value
+    label = event_label(raw, 32)
+    return label
+
+
 def scope_or_closed(raw: Any) -> str:
-    """事件 scope：合法枚举/标签原样，垃圾读 L7（最严，不扩散）。"""
-    value = getattr(raw, "value", raw)
+    """事件 scope：合法枚举/影子拼写读真值，垃圾读 L7（最严）。"""
+    label = _enum_spelling(raw)
+    value = label.upper() if label else None
     return value if value in SCOPES else "L7"
 
 
 def subscription_scope(raw: Any) -> str:
-    """订阅 scope：合法原样，垃圾读 L0（最严，少收）。"""
-    value = getattr(raw, "value", raw)
+    """订阅 scope：合法/影子拼写读真值，垃圾读 L0（最严，少收）。"""
+    label = _enum_spelling(raw)
+    value = label.upper() if label else None
     return value if value in SCOPES else "L0"
 
 
 def priority_or_normal(raw: Any) -> str:
-    value = getattr(raw, "value", raw)
+    label = _enum_spelling(raw)
+    value = label.lower() if label else None
     return value if value in PRIORITIES else "normal"
 
 
+_SENSITIVE_KEYS = frozenset({
+    "api_key", "apikey", "secret", "token", "password", "passwd",
+    "credential", "credentials", "authorization", "auth", "key",
+    "private_key", "access_token", "refresh_token",
+})
+
+
 def metadata_or_empty(raw: Any) -> dict:
-    return dict(raw) if isinstance(raw, dict) else {}
+    """Judged metadata: canonical keys, no shadow-sensitive or
+    duplicate-canonical keys, no split-secret string values.
+
+    event-check-e: a fullwidth api_key rode beside api_key and
+    canonical duplicates silently overwrote.  Bounded scan.
+    """
+    if type(raw) is not dict:
+        return {}
+    out: dict = {}
+    conflicts: set = set()
+    for key, value in list(raw.items())[:MAX_TAGS]:
+        name = event_label(key, MAX_ID)
+        if name is None:
+            continue
+        folded = name.casefold().replace("-", "_").replace(" ", "_")
+        if folded in _SENSITIVE_KEYS:
+            continue
+        if type(value) is str and event_label(value, 4096) is None \
+                and value.strip():
+            continue
+        if name in out:
+            conflicts.add(name)
+            continue
+        out[name] = value
+    for name in conflicts:
+        out.pop(name, None)
+    return out
 
 
 def tags_or_empty(raw: Any) -> set:
@@ -124,12 +178,13 @@ def max_history_or_default(raw: Any) -> int:
 
 def cursor_seq(stream_id: Any, raw: Any) -> Optional[int]:
     """`<stream>:<seq>` 游标：seq 只认 ASCII 数字有界。"""
-    value = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
+    value = raw[0] if type(raw) in (list, tuple) and raw else raw
     stream = event_label(stream_id, MAX_ID)
-    if stream is None or not isinstance(value, str) or not value:
+    if stream is None or type(value) is not str or not value \
+            or len(value) > MAX_LABEL:
         return None
     parts = value.split(":")
-    if len(parts) != 2 or parts[0] != stream:
+    if len(parts) != 2 or event_label(parts[0], MAX_ID) != stream:
         return None
     digits = parts[1]
     if not digits or len(digits) > 16 or not all(
@@ -140,14 +195,17 @@ def cursor_seq(stream_id: Any, raw: Any) -> Optional[int]:
 
 
 def pin_key(raw: Any) -> Optional[str]:
-    """pin key：真文本有界（允许 \\x00 分隔符既有口径）。"""
-    if not isinstance(raw, str):
+    """pin key: canonical segments (NUL separator kept).
+
+    event-check-e: fullwidth segments were a second pin beside
+    the canonical one; filler segments refuse.
+    """
+    if type(raw) is not str or not raw or len(raw) > MAX_LABEL:
         return None
-    if not raw or len(raw) > MAX_LABEL:
+    parts = [event_label(part, MAX_ID) for part in raw.split(chr(0))]
+    if any(part is None for part in parts):
         return None
-    if any((ord(c) < 32 and c != "\x00") or ord(c) == 127 for c in raw):
-        return None
-    return raw
+    return chr(0).join(parts)
 
 
 def counter_or_zero(raw: Any) -> int:

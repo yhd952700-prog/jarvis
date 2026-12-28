@@ -127,3 +127,15 @@ unwrap/client/sidecar/judge；首批/b 内核信封网关、TS 判定
 --noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
 残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
 常驻旧树、真 SSE 长连、Windows 真机、真账号。
+
+## 续批 e（2026-12-28）
+影子/隐形残留：全角/NBSP 事件标签第二身份、bidi/零宽填充、纯标点、
+拆分 secret、同形/保留归属照骑；影子 scope L0 读 L7、HIGH 读 normal；
+影子 frame/pin/cursor 流名不一致；evil str/enum 钩子崩；metadata 影子
+敏感键与规范重复键骑行。判定仍归唯一权威 `src/common/event_value.py`，
+身份委托 `usage_label_or_none`，通配 `*` 规范一拼写保留，café/★/点分
+类型保留。守卫 `tests/test_event_check_e_20261228.py` 红 5 后绿 5；
+event a–e 回归 26 passed（--noconftest 标注，AUDIT_DB_PATH 临时目录）。
+存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+部署注意：全角事件身份今后规范为一身份，同形/填充/保留/拆分 secret
+拒绝，影子 scope/priority 读真值。
