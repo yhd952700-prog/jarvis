@@ -16,6 +16,7 @@ garbage identity never widens scope.
 from __future__ import annotations
 
 import math
+from itertools import islice
 from typing import Any, List, Optional
 
 from .limit_value import clamped_limit
@@ -26,15 +27,16 @@ MAX_SEARCH_QUERY = 2000
 MAX_SEARCH_IDENTITY = 512
 MAX_KNOWN_PRINCIPALS = 1000
 MAX_SEARCH_TAGS = 100
+MAX_SEARCH_SCAN = 10000
+MAX_SEARCH_COUNT = 10 ** 12
 
 
 def _clean_text(value: Any, max_len: int) -> Optional[str]:
-    if not isinstance(value, str):
+    # Exact str only: an evil subclass strip() returned a secret
+    # as the judged query (search-check-e probe).
+    if type(value) is not str:
         return None
-    try:
-        text = value.strip()
-    except Exception:  # noqa: BLE001 - exploding str subclass
-        return None
+    text = str.strip(value)
     if not text or len(text) > max_len:
         return None
     # Surrogates/NUL crash sqlite binding; never a real query/id.
@@ -108,7 +110,7 @@ def known_principals_clean(value: Any) -> List[str]:
         return []
     out: List[str] = []
     seen = set()
-    for item in value:
+    for item in islice(value, MAX_SEARCH_SCAN):
         judged = _clean_text(item, MAX_SEARCH_IDENTITY)
         if judged and judged not in seen:
             seen.add(judged)
@@ -132,10 +134,64 @@ def search_tags_clean(value: Any) -> List[str]:
     if not isinstance(value, (list, tuple)):
         return []
     out: List[str] = []
-    for item in value:
+    for item in value[:MAX_SEARCH_SCAN]:
         judged = _clean_text(item, MAX_SEARCH_IDENTITY)
         if judged:
             out.append(judged)
             if len(out) >= MAX_SEARCH_TAGS:
                 break
     return out
+
+
+def search_count(value: Any) -> int:
+    """Store-verdict count: exact non-negative int or 0.
+
+    Garbage totals (list/str/bool/negative) crashed the gateway
+    merge int() or inflated totals (search-check-e probe).
+    """
+    if type(value) is not int or value < 0:
+        return 0
+    return min(value, MAX_SEARCH_COUNT)
+
+
+def search_text_or_empty(value: Any, max_len: int = 512) -> str:
+    """Exact bounded text or empty (notice/mode refill)."""
+    if type(value) is not str or len(value) > max_len:
+        return ""
+    if any(0xD800 <= ord(ch) <= 0xDFFF or ord(ch) == 0 for ch in value):
+        return ""
+    return value
+
+
+def search_epoch(value: Any) -> float:
+    """Exact finite epoch seconds in [0, 2100] or 0."""
+    if type(value) not in (int, float):
+        return 0.0
+    epoch = float(value)
+    if not math.isfinite(epoch) or epoch < 0 or epoch > 4102444800:
+        return 0.0
+    return epoch
+
+
+def search_hit_row(item: Any, account: Any) -> Optional[dict]:
+    """One merged session-search row, judged field by field.
+
+    A tampered store row (container session_id/role/snippet,
+    garbage created_at) crashed the merge sort or rode secret
+    reprs to the frontend.  Only the store's emitted shape
+    survives; a garbage session_id drops the row.
+    """
+    if type(item) is not dict:
+        return None
+    session_id = _clean_text(item.get("session_id"), MAX_SEARCH_IDENTITY)
+    if session_id is None:
+        return None
+    turn = item.get("turn")
+    return {
+        "session_id": session_id,
+        "turn": turn if type(turn) is int and 0 <= turn <= MAX_SEARCH_COUNT else 0,
+        "role": search_text_or_empty(item.get("role"), 64),
+        "snippet": search_text_or_empty(item.get("snippet"), 2000),
+        "created_at": search_epoch(item.get("created_at")),
+        "account": _clean_text(account, MAX_SEARCH_IDENTITY) or "",
+    }

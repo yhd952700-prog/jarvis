@@ -71,7 +71,7 @@ from ..common.trash_value import (
     judged_trash_area as _judged_trash_area,
 )
 from ..common.query_text import contains_folded, find_folded, fold_query
-from ..common.search_value import search_tags_clean
+from ..common.search_value import search_limit, search_tags_clean
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
 from . import file_space
@@ -794,6 +794,7 @@ def _search_workspace_files(
     （``search_all_files``）复用同一路，所以两处搜工作区的结果永远一致，
     不会各说各话。
     """
+    limit = search_limit(limit, default=_SEARCH_LIMIT, high=_SEARCH_LIMIT)
     hits: List[Dict[str, Any]] = []
     truncated = False
     root_real = os.path.realpath(physical_root)
@@ -957,6 +958,8 @@ def _search_roots(context: AccountContext, account: Optional[str],
 
 
 def _run_search_roots(needle, roots, limit, context):
+    # search-check-e: garbage limit crashed the walk comparison.
+    limit = search_limit(limit, default=_SEARCH_LIMIT, high=_SEARCH_LIMIT)
     hits: List[Dict[str, Any]] = []
     truncated = False
     seen = set()

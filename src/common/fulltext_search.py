@@ -40,6 +40,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .index_value import (
     clamped_limit_or_none,
     fingerprint_bytes,
+    fulltext_hit_or_none,
     identity_or_none,
     meta_extra_or_empty,
     scope_id_or_none,
@@ -319,16 +320,24 @@ class ScopedFullTextIndex:
                 searcher = index.searcher()
                 result = searcher.search(parsed, judged_limit)
                 hits: List[Tuple[str, float]] = []
-                for score, address in result.hits:
+                raw_hits = result.hits
+                if type(raw_hits) not in (list, tuple):
+                    raw_hits = []
+                filtered = 0
+                for score, address in list(raw_hits)[:judged_limit]:
                     doc = searcher.doc(address)
-                    # 隔离域二次核对：索引目录串域/残留行不进结果。
-                    scopes = doc.get_all("scope_id") or []
-                    if scopes and str(scopes[0]) != self._scope_id:
+                    # 隔离域二次核对：无 scope/串域/残留行不进结果
+                    # (index_value.fulltext_hit_or_none 唯一判定)。
+                    judged = fulltext_hit_or_none(
+                        doc.get_all("scope_id"), doc.get_all("doc_id"),
+                        self._scope_id, score)
+                    if judged is None:
+                        filtered += 1
                         continue
-                    doc_ids = doc.get_all("doc_id") or []
-                    if doc_ids:
-                        hits.append((str(doc_ids[0]), float(score)))
-                return hits, int(result.count)
+                    hits.append(judged)
+                count = result.count
+                total = count if type(count) is int and count >= 0 else 0
+                return hits, max(len(hits), total - filtered)
             except FullTextUnavailable:
                 raise
             except Exception as exc:  # noqa: BLE001 - 索引损坏降级

@@ -50,6 +50,13 @@ from ..common.attachment_value import (
     attachment_path_or_none, chat_attachment_paths)
 from ..common.limit_value import clamped_limit
 from ..common.query_value import query_offset
+from ..common.search_value import (
+    search_count,
+    search_flag,
+    search_hit_row,
+    search_limit,
+    search_text_or_empty,
+)
 from ..common.mood_value import mood_for_prompt
 from ..common.profile_value import profile_for_prompt
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
@@ -3090,6 +3097,8 @@ def _search_in_scope(
     """在当前可读范围内搜索；根账号合并子树并标出每条结果的归属。"""
     owners = _readable_session_owners(context)
     store = get_conversation_store()
+    limit = search_limit(limit, default=20, high=200)
+    offset = query_offset(offset)
     if len(owners) == 1:
         return store.search(
             owners[0],
@@ -3114,18 +3123,31 @@ def _search_in_scope(
             offset=0,
             known_principals=context.subtree,
         )
-        totals += int(result.get("total") or 0)
-        ready = ready and bool(result.get("ready", True))
-        degraded = degraded or bool(result.get("degraded"))
-        indexed += int(result.get("indexed") or 0)
-        index_total += int(result.get("index_total") or 0)
-        if result.get("notice"):
-            notices.append(str(result["notice"]))
-        if result.get("mode"):
-            modes.append(str(result["mode"]))
-        for item in result.get("results") or []:
-            merged.append({**item, "account": owner})
-    merged.sort(key=lambda item: float(item.get("created_at") or 0), reverse=True)
+        # search-check-e: store verdict refill judged (search_value);
+        # garbage totals crashed int(), "false" read ready/degraded,
+        # container notice/mode/rows rode secret reprs out.
+        if type(result) is not dict:
+            ready = False
+            continue
+        totals += search_count(result.get("total"))
+        ready = ready and search_flag(result.get("ready", True)) \
+            if "ready" in result else ready
+        degraded = degraded or search_flag(result.get("degraded"))
+        indexed += search_count(result.get("indexed"))
+        index_total += search_count(result.get("index_total"))
+        notice = search_text_or_empty(result.get("notice"))
+        if notice:
+            notices.append(notice)
+        mode = search_text_or_empty(result.get("mode"), 64)
+        if mode:
+            modes.append(mode)
+        rows = result.get("results")
+        if type(rows) in (list, tuple):
+            for item in list(rows)[:200]:
+                judged = search_hit_row(item, owner)
+                if judged is not None:
+                    merged.append(judged)
+    merged.sort(key=lambda item: item["created_at"], reverse=True)
     page = merged[offset:offset + limit]
     return {
         "results": page,
@@ -3189,22 +3211,30 @@ def search_sessions(
     kept: List[Dict[str, object]] = []
     result: Dict[str, object] = {}
     fetched = 0
-    while True:
+    while fetched < 100000:
         page = _search_in_scope(context, q, 200, fetched)
+        if type(page) is not dict:
+            break
         if not result:
             result = page
-        rows = page.get("results") or []
+        raw_rows = page.get("results")
+        rows = list(raw_rows)[:200] if type(raw_rows) in (list, tuple) else []
         for r in rows:
-            sid = str(r.get("session_id") or "")
+            if type(r) is not dict:
+                continue
+            sid = search_text_or_empty(r.get("session_id"))
+            if not sid:
+                continue
             if allowed is not None and sid not in allowed:
                 continue
-            owner = str(r.get("account") or context.principal)
+            owner = search_text_or_empty(r.get("account")) \
+                or context.principal
             if _session_space_denied(context, sid, owner,
                                      backfill=False):
                 continue
             kept.append(r)
         fetched += len(rows)
-        if not rows or fetched >= int(page.get("total") or 0):
+        if not rows or fetched >= search_count(page.get("total")):
             break
     result["results"] = kept[offset:offset + limit]
     result["count"] = len(result["results"])

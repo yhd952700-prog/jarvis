@@ -37,9 +37,9 @@ def _has_control(value: str) -> bool:
 
 
 def identity_or_none(value: Any, *, max_len: int = MAX_ID) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > max_len or _has_control(text):
         return None
     return text
@@ -274,3 +274,28 @@ def clamped_limit_or_none(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return max(1, min(MAX_LIMIT, value))
+
+
+def fulltext_hit_or_none(scopes: Any, doc_ids: Any, scope_id: Any,
+                         score: Any):
+    """One tantivy hit judged against its isolation scope.
+
+    A hit with NO scope_id used to pass the recheck (``if scopes
+    and mismatch``), so a ghost/cross-scope row entered results
+    and inflated the count.  Only an exact single scope equal to
+    this index, an exact bounded doc_id and a finite score pass.
+    """
+    if type(scope_id) is not str or not scope_id:
+        return None
+    if type(scopes) not in (list, tuple) or len(scopes) != 1:
+        return None
+    if type(scopes[0]) is not str or scopes[0] != scope_id:
+        return None
+    if type(doc_ids) not in (list, tuple) or not doc_ids:
+        return None
+    doc_id = identity_or_none(doc_ids[0], max_len=MAX_DOC_ID)
+    if doc_id is None or doc_id != doc_ids[0]:
+        return None
+    if type(score) not in (int, float) or not math.isfinite(float(score)):
+        return None
+    return doc_id, float(score)
