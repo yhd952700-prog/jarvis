@@ -1461,7 +1461,7 @@ def test_fe17_buttons_remaining_wired():
     skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
         encoding="utf-8")
     assert "void bridge.onLibraryStats()" in skills
-    assert ">技能分类</button>" in skills  # ci22 short label
+    assert ">分类统计</button>" in skills  # b113 rename, exact label
     for needle in ("function opsInboxView()",
                    "function opsKbView()",
                    "inbox:inb.text,inboxState:inb.state,inboxTag:inb.tag",

@@ -123,9 +123,9 @@ def test_profile_moved_to_drawer():
     assert profile.count('<div className="danger-zone">') == 2
     assert profile.count('<div className="dz-title">危险操作</div>') == 2
     assert profile.count(
-        "onClick={() => bridge.onArchive()}>归档员工</button>") == 2
+        "onClick={() => bridge.onArchive()}>归档</button>") == 2  # b72 rename, exact
     assert profile.count(
-        "onClick={() => bridge.onDelete()}>删除员工</button>") == 2
+        "onClick={() => bridge.onDelete()}>删除</button>") == 2  # b72 rename, exact
     assert "onArchive:()=>{unmountProfile();archiveEmp(e.id)}," in INDEX
     assert "onDelete:()=>{unmountProfile();deleteEmp(e.id)}," in INDEX
     # 旧抽屉标记不得回潮

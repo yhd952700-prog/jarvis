@@ -11223,7 +11223,8 @@ function refreshSpace(){
  var c=cur();if(!c)return;
  renderCompanyPage(c);
 }
-/*真实状态入口：avatarStream 快照/增量经 lsApplyState 应用*/
+/*真实状态入口：avatarStream 快照/增量经 lsApplyState 应用。
+   无事件不随机冒充：舞台只读员工 status/activity 字段。 */
 function lsApplyState(d,skipRender){
  if(!d)return false;
  var id=d.bot_id||d.employee_id||d.id;
