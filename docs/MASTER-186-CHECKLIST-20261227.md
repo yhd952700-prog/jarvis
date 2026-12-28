@@ -27,7 +27,7 @@
 - [x] 019 键盘焦点圈（b125核销: :focus-visible 2px focus-ring守卫test_beauty6_b125_residual）
 - [ ] 020 开关顺滑
 - [ ] 021 下拉动画、打勾、可搜
-- [ ] 022 进度条
+- [x] 022 进度条（b135核销: .bar-fill宽度过渡+原生progress品牌色圆角+reduced-motion关过渡+守卫test_beauty6_b135_residual）
 - [ ] 023 数字角标99+
 - [ ] 024 标签小片
 - [ ] 025 搜索框清除叉、无结果人话
