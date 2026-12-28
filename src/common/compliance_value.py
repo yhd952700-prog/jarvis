@@ -124,7 +124,15 @@ def _shadow_word(value: Any) -> Optional[str]:
         and not (0xFDD0 <= ord(ch) <= 0xFDEF)
         and ord(ch) & 0xFFFE != 0xFFFE)
     word = " ".join(text.split()).casefold()
-    return word or None
+    if not word:
+        return None
+    # Homoglyph shadow (compliance-check-d): "hіgh" with a
+    # Cyrillic і read garbage, hiding a pending duty while
+    # the fullwidth spelling already read true.  Shadow
+    # folding delegates the principal-names authority.
+    from src.common.principal_names import shadow_fold_text
+
+    return shadow_fold_text(word) or None
 
 
 def compliance_priority(value: Any) -> str:
@@ -205,10 +213,25 @@ def compliance_details(value: Any) -> dict:
         if type(item) is dict:
             if len(item) > 1000:
                 raise ValueError("invalid compliance details")
+            # Shadow-duplicate / reserved keys (compliance-
+            # check-d): {"name": .., fullwidth "name": ..}
+            # double-presented one field and a "null" key rode
+            # details while the text-dict face already refused
+            # both.  Shadow folding delegates principal-names;
+            # reserved judgement delegates approval authority.
+            from src.common.approval_value import _reserved_identity
+            from src.common.principal_names import shadow_fold_text
+
+            seen_keys = set()
             for key, sub in dict.items(item):
                 if type(key) is not str or len(key) > 256 \
-                        or _unsafe_text(key):
+                        or _unsafe_text(key) \
+                        or _reserved_identity(key.strip()):
                     raise ValueError("invalid compliance details")
+                folded = shadow_fold_text(key.strip())
+                if folded in seen_keys:
+                    raise ValueError("invalid compliance details")
+                seen_keys.add(folded)
                 chars[0] -= len(key)
                 if chars[0] < 0:
                     raise ValueError("invalid compliance details")
@@ -354,8 +377,10 @@ def _unsafe_text(text: str) -> bool:
     for ch in text:
         if ch in "\n\r\t":
             continue
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn") \
                 or ch == "\u034f" \
+                or 0x20D0 <= ord(ch) <= 0x20F0 \
                 or 0xFDD0 <= ord(ch) <= 0xFDEF \
                 or ord(ch) & 0xFFFE == 0xFFFE:
             return True
@@ -491,8 +516,25 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
     if text is None:
         return None
     from src.common.approval_value import _reserved_identity
+    from src.common.path_value import component_or_none
 
-    return None if _reserved_identity(text) else text
+    # Windows-alias / path identity (compliance-check-d):
+    # CON/con.txt/alice./slash rode the data-subject face
+    # beside the bare identity while the id face already
+    # refused them; component judgement delegates the path
+    # authority.  A colon external id (llama3:8b, gdpr-check-f
+    # precedent) keeps: judge it with the colon folded, but a
+    # reserved stem before the colon is still an alias.
+    if _reserved_identity(text):
+        return None
+    head = text.replace("\\", "/").split("/")[0]
+    stem = head.split(":")[0].split(".")[0].strip().upper()
+    from src.common.path_value import _RESERVED_STEMS
+
+    if stem in _RESERVED_STEMS \
+            or component_or_none(text.replace(":", "_")) is None:
+        return None
+    return text
 
 
 _NAMESPACE_PREFIXES = (
@@ -510,6 +552,20 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     resolve them instead of leaving personal data behind a
     second identity; reserved placeholders resolve to None."""
     text = compliance_scope_key(value)
+    if text is None and type(value) is str and len(value) <= 256:
+        # Stock enclosing/invisible shadow (compliance-check-d):
+        # "agent<enclosing>:alice" never resolved, leaving the
+        # row behind erasure; strip shadow marks and re-judge.
+        import unicodedata
+
+        cleaned = "".join(
+            ch for ch in value
+            if unicodedata.category(ch) not in ("Cf", "Cs", "Me")
+            and ch != "\u034f"
+            and not ("\ufe00" <= ch <= "\ufe0f")
+            and not (0x20D0 <= ord(ch) <= 0x20F0))
+        if cleaned != value:
+            text = compliance_scope_key(cleaned)
     if text is None:
         return None
     judged = compliance_identity_or_none(text)
@@ -531,27 +587,42 @@ def compliance_exact_count(value: Any) -> int:
 
 def compliance_exact_epoch(value: Any) -> Optional[float]:
     """Exact finite non-negative epoch, else None. Huge ints read
-    None, never OverflowError (pci-check)."""
+    None, never OverflowError (pci-check).  Beyond 2100 is
+    garbage, not a future deadline (compliance-check-d; the
+    2100 cap is the house convention, year-9999 evidence
+    presented as collected)."""
     if type(value) not in (int, float):
         return None
-    if type(value) is int and not 0 <= value <= 253402300799:
+    if type(value) is int and not 0 <= value <= 4102444800:
         return None
     number = float(value)
     if not math.isfinite(number) \
-            or not 0 <= number <= 253402300799:
+            or not 0 <= number <= 4102444800:
         return None
     return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def compliance_exact_enum(value: Any, enum_cls: Any) -> Any:
-    """Exact enum member or exact value text, else None."""
+    """Exact enum member or value text, else None.  A
+    recognizable shadow spelling (fullwidth / invisible /
+    homoglyph / case) reads its true member
+    (compliance-check-d), same principle as shadow risk
+    words: a tampered shadow status never reads unanswered
+    while the plain spelling counts."""
     if type(value) is enum_cls:
         return value
     if type(value) is str:
         try:
             return enum_cls(value.strip())
         except ValueError:
+            pass
+        word = _shadow_word(value)
+        if word is None:
             return None
+        matches = [member for member in enum_cls
+                   if type(member.value) is str
+                   and _shadow_word(member.value) == word]
+        return matches[0] if len(matches) == 1 else None
     return None
 
 
