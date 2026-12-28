@@ -1345,7 +1345,10 @@ class AgentPool:
 
         return {
             "pool_name": aggregate_name(getattr(self, "name", None)),
-            "employee_count": len(employees),
+            # aggregate-check-c: count matches the KPI rows
+            # beside it; a tampered registry entry with no
+            # judged KPI never inflates the pool.
+            "employee_count": len(employee_kpis),
             "total_tasks_submitted": total_submitted,
             "total_completed": total_completed,
             "total_failed": total_failed,

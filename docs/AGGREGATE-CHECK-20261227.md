@@ -46,3 +46,34 @@ regression aggregate a/b + ai_employee 13 passed
 (--noconftest, high-load labelled; terminal by CI).
 Stock bad rows not rewritten/deleted. Unverified: CI terminal,
 full conftest, resident old tree, Windows, real account.
+
+## Continuation c (aggregate-check-c)
+Scope: aggregate residual shadow/invisible/consistency shapes;
+a (envelope/judge container shapes), b (employee/pool
+exact/secret/unbounded) and kpi (shadow fields/derived rate)
+already judged, not redone. Probe-proven: shadow duplicate
+task ids double-counted, garbage/secret/reserved task keys
+counted, the row scan materialised the whole registry,
+multiline result text read blank while a secret straddling
+the truncation cut rode in part, pool employee_count
+disagreed with the KPI rows beside it, judged
+values/tokens/groups were unbounded with evil subclass hooks
+and shadow token/metric identities, a giant int crashed the
+numeric fact and evil int/float hooks fabricated operands,
+shadow verdict error hid a typed refusal, -0.0 rode
+verdicts, fabricated summary/CI/cost verdicts rode unchecked,
+and a fullwidth space/method was a second identity.
+Fix: judgement stays in src/common/aggregate_value.py
+(canonical task/token/metric identity, bounded exact
+containers, body text, num-fact/envelope/outcome/verdict
+whitelists delegating report/audit/principal authorities);
+evaluation_aggregate delegates and refuses inconsistent
+summary/CI/cost/std-dev verdicts; pool count matches its
+KPI rows. Guard tests/test_aggregate_check_c_20261227.py
+red 7 -> green 7; narrow regression aggregate a/b/c + kpi +
+dual-engine evaluation-aggregate 27 passed (--noconftest,
+high-load labelled; terminal by CI); test_ai_employee 3 red
+are sparse-tree missing error_types, stash baseline same
+red. Ruff F,E9 clean. Stock bad rows not rewritten/deleted.
+Unverified: CI terminal, full conftest, resident old tree,
+Windows, real account/sidecar.
