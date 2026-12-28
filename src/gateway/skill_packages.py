@@ -485,7 +485,7 @@ def enforce_skill_guard(
         raise SkillPackageError(
             f"技能安全扫描不可用，已拒绝安装：{exc}") from exc
     allowed, reason = should_allow_install(
-        result, force=bool(confirm_permissions))
+        result, force=confirm_permissions is True)
     payload = scan_result_payload(result)
     if allowed is not True:
         top = "; ".join(

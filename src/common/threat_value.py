@@ -20,6 +20,7 @@ from .owner_value import owner_actor_or_empty
 THREAT_SCOPES = ("all", "context", "strict")
 TRUST_LEVELS = ("builtin", "trusted", "community", "agent-created")
 VERDICTS = ("safe", "caution", "dangerous")
+SEVERITIES = ("critical", "high", "medium", "low")
 
 # Zero-width / bidi / BOM codepoints used to split attack phrases so a
 # plain regex misses them (``ignore<ZWSP> previous``). The detector
@@ -36,7 +37,7 @@ def threat_scope_or_none(value: Any) -> Optional[str]:
     ``scope=["strict"]`` previously crashed the compiled-pattern
     dict lookup with an unhashable-type TypeError, and an unknown
     scope on empty content silently read clean."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     scope = value.strip().lower()
     return scope if scope in THREAT_SCOPES else None
@@ -46,9 +47,9 @@ def threat_content_text(value: Any) -> Optional[str]:
     """Scannable text or None. Bytes decode (a bytes payload is
     still a payload); containers/None/numbers are unscannable and
     must surface as a finding, never as a clean scan or a crash."""
-    if isinstance(value, str):
+    if type(value) is str:
         return value
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
         return bytes(value).decode("utf-8", errors="replace")
     return None
 
@@ -93,7 +94,7 @@ def trust_level_or_community(value: Any) -> str:
     An unknown/garbage trust level previously rode through verbatim
     (``"super"``, a list crashing the install policy lookup); it
     must never widen into a more trusted policy row."""
-    if isinstance(value, str) and value.strip() in TRUST_LEVELS:
+    if type(value) is str and value.strip() in TRUST_LEVELS:
         return value.strip()
     return "community"
 
@@ -107,12 +108,18 @@ def effective_verdict(declared: Any, severities: Iterable[Any]) -> str:
     and an unknown declared verdict reads dangerous."""
     derived = "safe"
     for severity in severities:
+        # A garbage severity (``"banana"``, None, an evil-eq subclass)
+        # is not a low finding: it is an unjudged finding, and an
+        # unjudged finding never reads safe.
+        if type(severity) is not str or severity not in SEVERITIES:
+            derived = "dangerous"
+            break
         if severity == "critical":
             derived = "dangerous"
             break
         if severity == "high":
             derived = "caution"
-    if not isinstance(declared, str) or declared.strip() not in VERDICTS:
+    if type(declared) is not str or declared.strip() not in VERDICTS:
         return "dangerous"
     declared = declared.strip()
     return max((declared, derived), key=VERDICTS.index)
@@ -121,4 +128,66 @@ def effective_verdict(declared: Any, severities: Iterable[Any]) -> str:
 def threat_label_or_default(value: Any, default: str) -> str:
     """Bounded single-line skill name/source label; garbage reads
     the default instead of riding into results as a repr."""
+    if type(value) is not str or any(
+            0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return default
     return owner_actor_or_empty(value, max_len=256) or default
+
+
+def finding_severities(value: Any) -> list:
+    """Severities of a findings collection, fail-closed.
+
+    A non-list findings value or a row without an exact known
+    severity (dict rows, bare strings) reads as one critical
+    finding instead of being silently skipped into an allow."""
+    if type(value) not in (list, tuple):
+        return ["critical"]
+    severities = []
+    for item in value:
+        severity = getattr(item, "severity", None)
+        severities.append(
+            severity if type(severity) is str
+            and severity in SEVERITIES else "critical")
+    return severities
+
+
+def _bounded_exact_text(value: Any, limit: int) -> str:
+    if type(value) is not str or len(value) > limit or any(
+            0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return ""
+    return " ".join(value.split())[:limit]
+
+
+def judged_scan_findings(value: Any) -> list:
+    """Presentation rows for scan findings, judged field by field.
+
+    Garbage rows/fields (container secret reprs, None severity,
+    string line) never ride into a report/payload or crash it;
+    each garbage row reads as one critical invalid finding."""
+    if type(value) not in (list, tuple):
+        value = [None]
+    rows = []
+    for item in list(value)[:10000]:
+        severity = getattr(item, "severity", None)
+        line = getattr(item, "line", None)
+        row = {
+            "pattern_id": _bounded_exact_text(
+                getattr(item, "pattern_id", None), 128),
+            "severity": severity if type(severity) is str
+            and severity in SEVERITIES else "critical",
+            "category": _bounded_exact_text(
+                getattr(item, "category", None), 128),
+            "file": _bounded_exact_text(
+                getattr(item, "file", None), 512),
+            "line": line if type(line) is int
+            and 0 <= line <= 10_000_000 else 0,
+            "match": _bounded_exact_text(
+                getattr(item, "match", None), 512),
+            "description": _bounded_exact_text(
+                getattr(item, "description", None), 1024),
+        }
+        if not row["pattern_id"]:
+            row["pattern_id"] = "invalid_finding"
+            row["severity"] = "critical"
+        rows.append(row)
+    return rows

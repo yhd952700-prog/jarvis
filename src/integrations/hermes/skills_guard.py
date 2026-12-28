@@ -14,15 +14,19 @@ import re
 import codecs
 import hashlib
 import io
-import json
 import tokenize
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, UTC
 from pathlib import Path
 
+from src.common.atomic_value import strict_json_loads
+from src.common.atomic_write import atomic_write_json
 from src.common.threat_value import (
+    SEVERITIES,
     effective_verdict,
+    finding_severities,
+    judged_scan_findings,
     threat_content_text,
     threat_label_or_default,
     trust_level_or_community,
@@ -1111,20 +1115,44 @@ def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[SkillsGu
     return _padded_code_findings(data.decode("utf-8-sig", errors="replace").split("\n"), rel_path)
 
 
+_MAX_SCAN_BYTES = 2_000_000
+
+
+def _judged_path(value) -> Path | None:
+    """Exact str / true pathlib path; subclasses (evil ``__fspath__``
+    / ``strip`` hooks) and containers read as no path."""
+    if type(value) is str:
+        return Path(value)
+    if type(value) is type(Path()):
+        return value
+    return None
+
+
 def scan_file(file_path: Path, rel_path: str = "", *, skill: bool = False) -> list[SkillsGuardFinding]:
     """Threat-pattern + invisible-unicode scan of one file; *rel_path* is the display path (default: file
     name). Regex findings dedupe per pattern per line; invisible chars yield one per line. *skill* adds the
     skill-only credential rules (``tools.skills_guard_credentials``)."""
-    if not isinstance(file_path, (str, Path)):
+    judged = _judged_path(file_path)
+    if judged is None:
         return [_unreadable_finding(threat_label_or_default(rel_path, "file"))]
-    file_path = Path(file_path)
+    file_path = judged
+    skill = skill is True
     rel_path = threat_label_or_default(rel_path, file_path.name or "file")
     if file_path.suffix.lower() not in SCANNABLE_EXTENSIONS and file_path.name != "SKILL.md":
         return _unscanned_text_padded_code(file_path, rel_path)
     try:
-        raw = file_path.read_bytes()
+        # Bounded read: an oversized scannable file previously read
+        # whole into memory and regex-scanned without limit (a
+        # multi-MB file hung the install gate).  Unscanned reads
+        # critical, never clean.
+        with file_path.open("rb") as handle:
+            raw = handle.read(_MAX_SCAN_BYTES + 1)
     except OSError:
         return [_unreadable_finding(rel_path)]
+    if len(raw) > _MAX_SCAN_BYTES:
+        return [SkillsGuardFinding(
+            "oversized_unscanned", "critical", "structural", rel_path, 0,
+            "oversized", "file too large to scan; refusing to read it clean")]
     suffix = file_path.suffix.lower()
     texts, findings = _decoded_views(raw, rel_path, suffix)
     merged = _scan_text(texts[0], rel_path, suffix, skill)
@@ -1170,10 +1198,11 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
     # the trust resolver, an unknown trust level rode through
     # verbatim, and a nonexistent path scanned as safe/allowed.
     source = threat_label_or_default(source, "community")
-    trust = (trust_level_or_community(trust_level) if trust_level
+    trust = (trust_level_or_community(trust_level)
+             if trust_level is not None
              else _resolve_trust_level(source))
     findings: list[SkillsGuardFinding] = []
-    if not isinstance(skill_path, (str, Path)):
+    if _judged_path(skill_path) is None:
         name = "skill"
         findings.append(_unreadable_finding(name))
         verdict = _determine_verdict(findings)
@@ -1186,21 +1215,29 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
             datetime.now(UTC).isoformat(),
             _build_summary(name, source, trust, verdict, findings),
         )
-    skill_path = Path(skill_path)
+    skill_path = _judged_path(skill_path)
     name = threat_label_or_default(skill_path.name, "skill")
     if skill_path.is_dir():
         findings.extend(_check_structure(skill_path))
         if files is None:
             targets = [f for f in skill_path.rglob("*") if f.is_file()]
             for f in targets:
+                # A symlink escaping the skill is already a critical
+                # structural finding; never scan (and leak matched
+                # lines from) the outside target's content.
+                if f.is_symlink():
+                    with suppress(OSError, RuntimeError):
+                        if not f.resolve().is_relative_to(
+                                skill_path.resolve()):
+                            continue
                 findings.extend(scan_file(
                     f, str(f.relative_to(skill_path)), skill=True))
         else:
-            for f in files if isinstance(files, (list, tuple)) else [files]:
-                if not isinstance(f, (str, Path)):
+            for entry in files if type(files) in (list, tuple) else [None]:
+                f = _judged_path(entry)
+                if f is None:
                     findings.append(_unreadable_finding(name))
                     continue
-                f = Path(f)
                 try:
                     rel = str(f.relative_to(skill_path))
                 except ValueError:
@@ -1210,8 +1247,17 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
                         "outside skill dir",
                         "scan target escapes the skill directory"))
                     continue
-                if f.is_file():
+                escaped_link = False
+                if f.is_symlink():
+                    try:
+                        escaped_link = not f.resolve().is_relative_to(
+                            skill_path.resolve())
+                    except (OSError, RuntimeError):
+                        escaped_link = True
+                if f.is_file() and not escaped_link:
                     findings.extend(scan_file(f, rel, skill=True))
+                elif escaped_link:
+                    continue  # structural symlink_escape already recorded
                 else:
                     findings.append(_unreadable_finding(rel))
     elif skill_path.is_file():
@@ -1237,16 +1283,29 @@ def _content_digest(skill_path: Path) -> str:
     case-insensitive on Windows and diverged from ``skills_hub.bundle_content_hash`` (every installed skill then
     reported ``update_available`` forever). String order keeps both sides byte-symmetric.
 
-    Ordering by ``sorted(rglob(...))`` diverged from the bundle side on Windows: Path comparison is
-    case-insensitive there (normcase), while ``bundle_content_hash`` sorts plain strings — the same skill
-    hashed to different digests and every installed skill reported ``update_available`` forever (#62310).
-    """
+    Symlinks hash their target text, never the outside target's
+    bytes; special files hash a type marker.  Reads are chunked so
+    a huge file is not loaded whole."""
     if not skill_path.is_dir():
-        return hashlib.sha256(skill_path.read_bytes()).hexdigest()
+        h = hashlib.sha256()
+        with skill_path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
     h = hashlib.sha256()
-    for rel, p in sorted((p.relative_to(skill_path).as_posix(), p) for p in skill_path.rglob("*") if p.is_file()):
+    entries = []
+    for entry in skill_path.rglob("*"):
+        if entry.is_symlink() or entry.is_file():
+            entries.append((entry.relative_to(skill_path).as_posix(), entry))
+    for rel, entry in sorted(entries):
         h.update(rel.encode("utf-8") + b"\x00")
-        h.update(p.read_bytes())
+        if entry.is_symlink():
+            h.update(b"symlink\x00" + str(entry.readlink()).encode(
+                "utf-8", errors="replace"))
+            continue
+        with entry.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                h.update(chunk)
     return h.hexdigest()
 
 
@@ -1256,25 +1315,38 @@ def content_hash(skill_path: Path) -> str:
     return f"sha256:{_content_digest(skill_path)[:16]}"
 
 
+_CACHE_KEYS = frozenset({
+    "bundle_hash", "scanner_version", "source", "source_url",
+    "trust_level", "verdict", "findings", "rules", "scanned_at",
+    "summary", "fresh"})
+_FINDING_KEYS = frozenset({
+    "pattern_id", "severity", "category", "file", "line",
+    "match", "description"})
+
+
 def _cached_findings(value) -> list[SkillsGuardFinding] | None:
     """Cached finding rows judged field by field; any garbage row
     invalidates the cache entry (rescan) instead of crashing
-    ``SkillsGuardFinding(**item)`` or riding in as a repr finding."""
-    if not isinstance(value, list) or len(value) > 10000:
+    ``SkillsGuardFinding(**item)`` or riding in as a repr finding.
+    Severity must be a known level: a ``"banana"`` severity with a
+    declared safe verdict previously installed as allowed."""
+    if type(value) is not list or len(value) > 10000:
         return None
     findings = []
     for item in value:
-        if not isinstance(item, dict):
+        if type(item) is not dict or set(item) != _FINDING_KEYS:
             return None
         fields = {}
-        for key in ("pattern_id", "severity", "category", "file",
+        for key in ("pattern_id", "category", "file",
                     "match", "description"):
-            if not isinstance(item.get(key), str) or len(item[key]) > 4096:
+            if type(item.get(key)) is not str or len(item[key]) > 4096:
                 return None
             fields[key] = item[key]
+        if item.get("severity") not in SEVERITIES:
+            return None
+        fields["severity"] = item["severity"]
         line = item.get("line")
-        if isinstance(line, bool) or not isinstance(line, int) \
-                or not 0 <= line <= 10_000_000:
+        if type(line) is not int or not 0 <= line <= 10_000_000:
             return None
         findings.append(SkillsGuardFinding(line=line, **fields))
     return findings
@@ -1283,29 +1355,53 @@ def _cached_findings(value) -> list[SkillsGuardFinding] | None:
 def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url: str = "",
                       cache_dir: Path | None = None, trust_level: str | None = None) -> tuple[SkillsGuardScanResult, dict]:
     """Scan plus attestation dict; the cache (keyed by content digest + source identity) only serves exact
-    current content under the current scanner version."""
+    current content under the current scanner version.
+
+    Only an explicitly supplied *cache_dir* is trusted: the old
+    package-adjacent ``.scan-cache`` default was plantable by the
+    package being scanned (digest and source identity are both
+    computable by its author), so a planted safe entry served a
+    dangerous skill as clean.  No cache_dir means a fresh scan."""
     source = threat_label_or_default(source, "community")
     source_url = threat_label_or_default(source_url, "")
-    trust = (trust_level_or_community(trust_level) if trust_level
+    trust = (trust_level_or_community(trust_level)
+             if trust_level is not None
              else _resolve_trust_level(source))
-    if not isinstance(skill_path, (str, Path)):
+    judged = _judged_path(skill_path)
+    if judged is None or not (judged.is_dir() or judged.is_file()):
         result = scan_skill(skill_path, source=source, trust_level=trust)
         return result, {"fresh": True, "verdict": result.verdict,
                         "trust_level": result.trust_level}
-    skill_path = Path(skill_path)
-    digest = _content_digest(skill_path)
-    cache_root = Path(cache_dir) if isinstance(cache_dir, (str, Path)) \
-        else skill_path.parent / ".scan-cache"
+    skill_path = judged
+    try:
+        digest = _content_digest(skill_path)
+    except OSError:
+        result = scan_skill(skill_path, source=source, trust_level=trust)
+        return result, {"fresh": True, "verdict": result.verdict,
+                        "trust_level": result.trust_level}
+    cache_root = _judged_path(cache_dir) if cache_dir is not None else None
     source_identity = hashlib.sha256(f"{source}\0{source_url}".encode()).hexdigest()[:16]
-    cache_file = cache_root / f"{digest}-{source_identity}.json"
     expected = {"bundle_hash": f"sha256:{digest}", "scanner_version": SCANNER_VERSION, "source": source,
                 "source_url": source_url, "trust_level": trust}
     cached = None
-    with suppress(OSError, json.JSONDecodeError):
-        cached = json.loads(cache_file.read_text(encoding="utf-8-sig"))
+    cache_file = None
+    if cache_root is not None and not cache_root.is_symlink():
+        cache_file = cache_root / f"{digest}-{source_identity}.json"
+        if not cache_file.is_symlink():
+            with suppress(OSError):
+                with cache_file.open("rb") as handle:
+                    raw = handle.read(8_000_001)
+                if len(raw) <= 8_000_000:
+                    ok, parsed = strict_json_loads(
+                        raw.decode("utf-8-sig", errors="replace"))
+                    cached = parsed if ok else None
     cached_findings = _cached_findings(cached.get("findings")) \
-        if isinstance(cached, dict) else None
-    if isinstance(cached, dict) and cached_findings is not None \
+        if type(cached) is dict else None
+    if type(cached) is dict and set(cached) == _CACHE_KEYS \
+            and cached_findings is not None \
+            and type(cached.get("fresh")) is bool \
+            and cached.get("rules") == sorted(
+                {f.pattern_id for f in cached_findings}) \
             and all(cached.get(k) == v for k, v in expected.items()):
         verdict = effective_verdict(
             cached.get("verdict"),
@@ -1315,16 +1411,26 @@ def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url
             trust, verdict, cached_findings,
             threat_label_or_default(cached.get("scanned_at"), ""),
             threat_label_or_default(cached.get("summary"), ""))
-        provenance = {**cached, "verdict": verdict, "fresh": False}
+        # Provenance is rebuilt from judged fields only: extra
+        # cached keys (a planted api_key) never ride through.
+        provenance = {**expected, "verdict": verdict,
+                      "findings": [asdict(f) for f in cached_findings],
+                      "rules": cached["rules"],
+                      "scanned_at": result.scanned_at,
+                      "summary": result.summary, "fresh": False}
     else:
         result = scan_skill(skill_path, source=source, trust_level=trust)
         findings = [asdict(item) for item in result.findings]
         provenance = {**expected, "verdict": result.verdict, "trust_level": result.trust_level, "findings": findings,
                       "rules": sorted({item["pattern_id"] for item in findings}), "scanned_at": result.scanned_at,
                       "summary": result.summary, "fresh": True}
-        with suppress(OSError):
-            cache_root.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
+        if cache_file is not None and not cache_file.is_symlink():
+            # Atomic replace via the sole authority: a planted
+            # symlink at the cache path is replaced itself, never
+            # followed onto its target.
+            with suppress(OSError, ValueError):
+                atomic_write_json(cache_file, provenance,
+                                  trailing_newline=True)
     result.scan_provenance = provenance
     return result, provenance
 
@@ -1337,12 +1443,13 @@ def should_allow_install(result: SkillsGuardScanResult, force: bool = False) -> 
     # level, or force="false" must never widen into an allow.
     trust = trust_level_or_community(getattr(result, "trust_level", None))
     findings = getattr(result, "findings", None)
-    findings = findings if isinstance(findings, (list, tuple)) else []
+    # Garbage findings (dict rows, a bare string) read critical,
+    # never silently skipped into an allow.
+    severities = finding_severities(findings)
     verdict = effective_verdict(
-        getattr(result, "verdict", None),
-        [getattr(f, "severity", None) for f in findings])
+        getattr(result, "verdict", None), severities)
     decision = INSTALL_POLICY[trust][VERDICT_INDEX[verdict]]
-    n = len(findings)
+    n = len(severities)
     hard_block = verdict == "dangerous" and trust in ("community", "trusted")
     if decision == "allow":
         return True, f"Allowed ({trust} source, {verdict} verdict)"
@@ -1355,12 +1462,23 @@ def should_allow_install(result: SkillsGuardScanResult, force: bool = False) -> 
 
 
 def format_scan_report(result: SkillsGuardScanResult) -> str:
-    """Compact multi-line report for CLI/chat display; findings sorted critical → low."""
-    lines = [f"Scan: {result.skill_name} ({result.source}/{result.trust_level})  Verdict: {result.verdict.upper()}"]
-    if result.findings:
-        for f in sorted(result.findings, key=lambda f: _SEVERITY_ORDER.get(f.severity, 4)):
-            lines.append(f"  {f.severity.upper().ljust(8)} {f.category.ljust(14)} "
-                         f"{f'{f.file}:{f.line}'.ljust(30)} \"{f.match[:60]}\"")
+    """Compact multi-line report for CLI/chat display; findings sorted critical → low.
+
+    Every field is judged first: a garbage result (None severity,
+    container match/name) previously crashed the report or rode
+    into it as a secret repr."""
+    trust = trust_level_or_community(getattr(result, "trust_level", None))
+    rows = judged_scan_findings(getattr(result, "findings", None))
+    verdict = effective_verdict(
+        getattr(result, "verdict", None),
+        [row["severity"] for row in rows])
+    name = threat_label_or_default(getattr(result, "skill_name", None), "skill")
+    source = threat_label_or_default(getattr(result, "source", None), "community")
+    lines = [f"Scan: {name} ({source}/{trust})  Verdict: {verdict.upper()}"]
+    if rows:
+        for row in sorted(rows, key=lambda r: _SEVERITY_ORDER[r["severity"]]):
+            lines.append(f"  {row['severity'].upper().ljust(8)} {row['category'].ljust(14)} "
+                         f"{f'{row['file']}:{row['line']}'.ljust(30)} \"{row['match'][:60]}\"")
         lines.append("")
     allowed, reason = should_allow_install(result)
     status = "ALLOWED" if allowed is True else "NEEDS CONFIRMATION" if allowed is None else "BLOCKED"
@@ -1376,14 +1494,22 @@ def _check_structure(skill_dir: Path) -> list[SkillsGuardFinding]:
     file_count = total_size = 0
     for f in skill_dir.rglob("*"):
         rel = str(f.relative_to(skill_dir))
+        if f.is_dir() and not f.is_symlink():
+            continue
         if not (f.is_file() or f.is_symlink()):
+            # FIFO/socket/device: previously invisible to the scan
+            # (verdict safe) while install/copy could hang on it.
+            add("special_file", "critical", "structural", rel,
+                "special file",
+                "special file (fifo/socket/device) should not be in a skill")
             continue
         file_count += 1
         if f.is_symlink():
             try:
                 resolved = f.resolve()
                 if not resolved.is_relative_to(skill_dir.resolve()):
-                    add("symlink_escape", "critical", "traversal", rel, f"symlink -> {resolved}",
+                    add("symlink_escape", "critical", "traversal", rel,
+                        "symlink escapes skill directory",
                         "symlink points outside the skill directory")
             except OSError:
                 add("broken_symlink", "medium", "traversal", rel, "broken symlink", "broken or circular symlink")
@@ -1417,7 +1543,7 @@ _SOURCE_PREFIX_ALIASES = ("skills-sh/", "skills.sh/", "skils-sh/", "skils.sh/")
 def _resolve_trust_level(source: str) -> str:
     """Source id -> trust level. "official" is provenance, not a user-controlled GitHub id like "official/<repo>";
     trusted repos match exactly or as a skill path inside the repo — never a sibling sharing the prefix."""
-    if not isinstance(source, str):
+    if type(source) is not str:
         return "community"
     src = source[len(next((p for p in _SOURCE_PREFIX_ALIASES if source.startswith(p)), "")):]
     if src == "agent-created":
@@ -1441,25 +1567,34 @@ def _build_summary(name: str, source: str, trust: str, verdict: str, findings: l
 
 def scan_staged_package(root, *, name: str = "") -> SkillsGuardScanResult:
     """Scan every file under a staged package dir as community trust."""
-    result = scan_skill(Path(root) if isinstance(root, (str, Path)) else root,
+    result = scan_skill(root,
                         source="community", trust_level="community")
-    if name:
+    if name is not None:
         result.skill_name = threat_label_or_default(name, result.skill_name)
     return result
 
 
 def scan_result_payload(result: SkillsGuardScanResult) -> dict:
-    """JSON-safe preview payload; match text truncated, no file content."""
+    """JSON-safe preview payload; match text truncated, no file content.
+
+    Fields are judged: garbage trust/verdict/summary/findings
+    previously rode into the payload verbatim (container secret
+    reprs included) or crashed it."""
+    rows = judged_scan_findings(getattr(result, "findings", None))
     return {
         "scanner_version": SCANNER_VERSION,
-        "trust_level": result.trust_level,
-        "verdict": result.verdict,
-        "summary": result.summary,
+        "trust_level": trust_level_or_community(
+            getattr(result, "trust_level", None)),
+        "verdict": effective_verdict(
+            getattr(result, "verdict", None),
+            [row["severity"] for row in rows]),
+        "summary": threat_label_or_default(
+            getattr(result, "summary", None), ""),
         "findings": [
-            {"pattern_id": f.pattern_id, "severity": f.severity,
-             "category": f.category, "file": f.file, "line": f.line,
-             "description": f.description}
-            for f in result.findings
+            {key: row[key] for key in
+             ("pattern_id", "severity", "category", "file", "line",
+              "description")}
+            for row in rows
         ],
     }
 
