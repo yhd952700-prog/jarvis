@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 
 from .clock_value import monotonic_or_none, monotonic_reading
-from .duration_value import bounded_duration
+from .ttl_value import judged_ttl
 from .cache_value import cache_key_or_none
 from .limit_value import bounded_limit
 from typing import Any, Callable, Dict, Iterator
@@ -34,10 +34,13 @@ class BoundedTtlDict(dict):
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        ttl = bounded_duration(ttl_seconds, low=0.0)
+        # ttl-check-d: exact/canonical TTL via the TTL authority;
+        # evil float/int subclass hooks forged ttl/max_entries.
+        ttl = judged_ttl(ttl_seconds)
         if ttl is None or ttl <= 0:
             raise ValueError("ttl_seconds must be finite and > 0")
-        entries = bounded_limit(max_entries, high=1000000)
+        entries = bounded_limit(max_entries, high=1000000) \
+            if type(max_entries) is int else None
         if entries is None:
             raise ValueError("max_entries must be finite, >= 1 and <= 1000000")
         super().__init__()
@@ -102,6 +105,38 @@ class BoundedTtlDict(dict):
             raise KeyError(key)
         super().__delitem__(key)
         self._stamps.pop(key, None)
+
+    def popitem(self):  # type: ignore[override]
+        # ttl-check-d: dict.popitem returned expired entries.
+        self._prune_expired()
+        item = super().popitem()
+        self._stamps.pop(item[0], None)
+        return item
+
+    def __eq__(self, other: Any) -> bool:
+        # ttl-check-d: expired entries compared equal to live.
+        self._prune_expired()
+        return super().__eq__(other)
+
+    def __ne__(self, other: Any) -> bool:
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    def __reversed__(self):  # type: ignore[override]
+        self._prune_expired()
+        return super().__reversed__()
+
+    @classmethod
+    def fromkeys(cls, iterable, value=None):  # type: ignore[override]
+        # Bounded scan; keys judged by __setitem__ as before.
+        result = cls()
+        count = 0
+        for key in iterable:
+            count += 1
+            if count > 100000:
+                raise ValueError("fromkeys batch too large")
+            result[key] = value
+        return result
 
     def clear(self) -> None:
         super().clear()

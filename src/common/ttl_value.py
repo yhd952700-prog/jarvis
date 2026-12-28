@@ -21,7 +21,9 @@ neither mint permanent tokens nor crash expiry arithmetic.
 """
 from __future__ import annotations
 
+import math
 import os
+import re
 from datetime import timedelta
 from typing import Any, Optional
 
@@ -35,6 +37,12 @@ __all__ = ["approval_timeout_or_raise", "dedupe_seen_at",
            "env_ttl_seconds", "judged_now_or_raise", "judged_ttl",
            "judged_ttl_timedelta", "ttl_or_raise"]
 
+# ttl-check-d: only canonical decimal text is a TTL spelling.
+# Fullwidth/Arabic digits, underscores, signs, leading zeros and
+# exponent spellings were second spellings float() silently
+# accepted; exact types only, so subclass hooks never forge one.
+_CANONICAL_TTL_TEXT = re.compile(r"^(0|[1-9]\d*)(\.\d+)?$")
+
 
 def judged_ttl(
     value: Any,
@@ -47,7 +55,15 @@ def judged_ttl(
     Zero is judged (callers own its meaning); garbage is None.
     ``allow_zero`` is accepted for call-site readability.
     """
-    return bounded_duration(value, low=0.0, high=high)
+    if type(value) is str:
+        if len(value) > 32 or not _CANONICAL_TTL_TEXT.match(value):
+            return None
+    elif type(value) not in (int, float):
+        return None
+    judged = bounded_duration(value, low=0.0, high=high)
+    if judged is None:
+        return None
+    return 0.0 if judged == 0 else judged
 
 
 def ttl_or_raise(
@@ -71,11 +87,35 @@ def env_ttl_seconds(
     low: float = 0.0,
     high: float = MAX_DURATION_SECONDS,
 ) -> float:
-    """Env TTL seconds: finite clamps into [low, high], else default."""
+    """Env TTL seconds: finite clamps into [low, high], else default.
+
+    ttl-check-d: the window and default are judged too -- a
+    garbage/inf/negative/huge default used to ride out as a
+    permanent or crashing TTL, and shadow-digit env spellings
+    were accepted. Garbage window reads the shipped bounds,
+    garbage default reads ``low`` (shortest, fail closed), a
+    finite default clamps into the window.
+    """
+    judged_low = low if type(low) in (int, float) \
+        and math.isfinite(low) and 0.0 <= low <= MAX_DURATION_SECONDS \
+        else 0.0
+    judged_high = high if type(high) in (int, float) \
+        and math.isfinite(high) \
+        and judged_low <= high <= MAX_DURATION_SECONDS \
+        else MAX_DURATION_SECONDS
+    if type(default) in (int, float) and math.isfinite(default):
+        judged_default = min(max(float(default), judged_low),
+                             judged_high)
+    else:
+        judged_default = float(judged_low)
+    if type(name) is not str:
+        return judged_default
     raw = (os.environ.get(name) or "").strip()
-    if not raw:
-        return float(default)
-    return clamped_duration(raw, default=float(default), low=low, high=high)
+    if not raw or len(raw) > 32 \
+            or not _CANONICAL_TTL_TEXT.match(raw):
+        return judged_default
+    return clamped_duration(
+        raw, default=judged_default, low=judged_low, high=judged_high)
 
 
 def judged_ttl_timedelta(value: Any) -> Optional[timedelta]:
@@ -86,8 +126,10 @@ def judged_ttl_timedelta(value: Any) -> Optional[timedelta]:
     negative timedeltas were born expired, huge ones near-permanent,
     timedelta(0) silently read the tier default.
     """
-    if isinstance(value, timedelta):
+    if type(value) is timedelta:
         value = value.total_seconds()
+    elif isinstance(value, timedelta):
+        return None  # subclass total_seconds hooks forge TTLs
     judged = judged_ttl(value)
     return None if judged is None else timedelta(seconds=judged)
 
@@ -99,8 +141,7 @@ def approval_timeout_or_raise(value: Any) -> Optional[float]:
     Garbage never crashes int() and huge values never mint a
     near-permanent approval; the garbage value never rides.
     """
-    if value is None or value == 0 and not isinstance(value, bool) \
-            and isinstance(value, (int, float)):
+    if value is None or type(value) in (int, float) and value == 0:
         return None
     judged = judged_ttl(value)
     if judged is None or judged <= 0:
@@ -134,7 +175,12 @@ def dedupe_seen_at(value: Any, now: float) -> float:
     """
     from .expiry_value import epoch_or_none
 
+    judged_now = epoch_or_none(now)
+    if judged_now is None or judged_now <= 0:
+        # No judged clock: never pin a tampered row, never crash
+        # sorting; callers judge ``now`` (judged_now_or_raise).
+        return 0.0
     judged = epoch_or_none(value)
-    if judged is None or judged > now:
-        return float(now)
-    return judged
+    if judged is None or judged > judged_now:
+        return float(judged_now)
+    return 0.0 if judged == 0 else judged
