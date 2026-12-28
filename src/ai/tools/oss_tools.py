@@ -401,7 +401,21 @@ def translate_argos(text: str = "", from_code: str = "zh",
     to_tag = translate_target_or_none(to_code)
     if from_tag is None or to_tag is None:
         return _fail("failed", "语言代码不合法（如 zh、en）。")
-    if from_tag.split("-", 1)[0] == to_tag.split("-", 1)[0]:
+    # Same-language by primary refused zh-CN -> zh-TW, a real
+    # script translation (translate-check-c 2026-12-28).
+    def _zh_traditional(tag):
+        parts = [part.upper() for part in tag.split("-")[1:]]
+        if "HANT" in parts:
+            return True
+        if "HANS" in parts:
+            return False
+        return bool(parts) and parts[0] in ("TW", "HK", "MO")
+
+    if from_tag == to_tag or (
+            from_tag.split("-", 1)[0] == to_tag.split("-", 1)[0]
+            and not (from_tag.split("-", 1)[0] == "zh"
+                     and _zh_traditional(from_tag)
+                     != _zh_traditional(to_tag))):
         return _fail("failed", "源语言和目标语言相同，不用翻译。")
     try:
         import argostranslate.translate as _argos

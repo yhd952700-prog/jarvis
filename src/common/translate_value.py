@@ -89,16 +89,33 @@ def supported_translate_language_or_none(
     tag = translate_target_or_none(value)
     if tag is None:
         return None
-    codes = set(supported)
+    # Supported shape judged (translate-check-c 2026-12-28):
+    # None crashed, a bare string iterated per character, an
+    # unbounded iterable scanned forever, evil str codes rode
+    # their hooks. Exact containers, bounded, plain copies.
+    if type(supported) not in (list, tuple, set, frozenset, dict):
+        return None
+    if len(supported) > 1000:
+        return None
+    codes = {str.__str__(code) for code in supported
+             if isinstance(code, str) and len(code) <= 64}
     if tag in codes:
         return tag
     primary, _, rest = tag.partition("-")
     if primary in codes:
         return primary
     if primary == "zh":
-        region = rest.split("-", 1)[0].upper() if rest else ""
-        candidate = ("zh-TW" if region in _ZH_TRADITIONAL_REGIONS
-                     else "zh-CN")
+        subtags = [part.upper() for part in rest.split("-") if part]
+        # Script beats region (translate-check-c): zh-Hant read
+        # Simplified, zh-Hans-TW must stay Simplified.
+        if "HANT" in subtags:
+            candidate = "zh-TW"
+        elif "HANS" in subtags:
+            candidate = "zh-CN"
+        elif subtags and subtags[0] in _ZH_TRADITIONAL_REGIONS:
+            candidate = "zh-TW"
+        else:
+            candidate = "zh-CN"
         if candidate in codes:
             return candidate
     return None
@@ -113,11 +130,17 @@ def translate_cache_size_or_default(
     eviction comparison or unbounded the cache; a bad size
     keeps the shipped default instead.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
+    # Exact int + bounded default (translate-check-c): evil
+    # int hooks crashed comparison, a junk default (10**9)
+    # unbounded the cache it was meant to bound.
+    safe_default = (default if type(default) is int
+                    and 1 <= default <= MAX_TRANSLATE_CACHE_SIZE
+                    else DEFAULT_TRANSLATE_CACHE_SIZE)
+    if type(value) is not int:
+        return safe_default
     if 1 <= value <= MAX_TRANSLATE_CACHE_SIZE:
         return value
-    return default
+    return safe_default
 
 
 def translate_text_or_none(value: Any) -> Optional[str]:
@@ -131,11 +154,14 @@ def translate_text_or_none(value: Any) -> Optional[str]:
         return None
     if len(value) > MAX_TRANSLATE_TEXT_CHARS:
         return None
+    # Plain copy (translate-check-c): evil str encode hooks
+    # crashed judgement and rode downstream.
+    plain = str.__str__(value)
     try:
-        value.encode("utf-8")
+        plain.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return value
+    return plain
 
 
 def translated_text_or_none(value: Any) -> Optional[str]:
@@ -146,9 +172,20 @@ def translated_text_or_none(value: Any) -> Optional[str]:
     """
     if not isinstance(value, str):
         return None
-    text = value.strip()
+    # Plain copy first (translate-check-c): evil strip hooks
+    # crashed. Bidi/format controls refuse: a provider reply
+    # carrying U+202E spoofs displayed order; ZWNJ/ZWJ and
+    # newlines/tabs are real text and stay.
+    text = str.__str__(value).strip()
     if not text or len(text) > MAX_TRANSLATED_TEXT_CHARS:
         return None
+    import unicodedata
+
+    for char in text:
+        if char in "\n\t\u200c\u200d":
+            continue
+        if unicodedata.category(char) in ("Cc", "Cf"):
+            return None
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
