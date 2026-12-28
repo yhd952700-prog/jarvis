@@ -18,7 +18,6 @@ Bot 终端另有逐命令审批的更严本地策略（见 service.py），四�
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from src.computer.terminal.detection.patterns import (
@@ -32,72 +31,6 @@ from src.computer.terminal.detection.remote_vcs import detect_remote_writes
 RISKS = ("safe", "dangerous", "sensitive", "hardline")
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 
-# Privilege escalation, incl. wrapper chains (env/command/xargs/timeout/
-# nice/nohup/eval ...) and doas/pkexec: previously env sudo / pkexec read
-# safe (risk-check-b). Wrapper args are flags, durations or assignments.
-# Wrapper args: flags (some taking a value: env -u FOO, watch -n 2,
-# nsenter -t 1), assignments, durations, plain paths (flock /tmp/x,
-# chroot /). Assignment prefixes and quoted command words are shell
-# spellings of the same command (FOO=bar sudo, 'sudo').
-_WRAPPER_ARG = (r"(?:-\S+(?:\s+(?!-\S)\S+)?|\d+(?:\.\d+)?[smhd]?|"
-                r"[A-Za-z_]\w*=\S*|/\S*|\.{1,2}/\S*)")
-_SUDO_RE = re.compile(
-    r"(?:^|[\n;&|]\s*)"
-    r"(?:[A-Za-z_]\w*=\S*\s+)*"
-    r"(?:(?:\S+/)?(?:env|command|exec|xargs|timeout|nice|nohup|eval|"
-    r"stdbuf|setsid|busybox|toybox|ionice|flock|watch|time|chroot|"
-    r"nsenter)(?:\s+" + _WRAPPER_ARG + r")*\s+)*"
-    r"['\"\\]?(?:\S+/)?(?:s\\?u\\?d\\?o|d\\?o\\?a\\?s|"
-    r"p\\?k\\?e\\?x\\?e\\?c)['\"]?(?:\s|$)",
-    re.IGNORECASE)
-_SUDO_STDIN_RE = re.compile(r"\bsudo\b[^;&|\n]*\s-\w*S\b|--stdin\b", re.IGNORECASE)
-# 对外发送/发布与凭证面：命令形态的敏感第六类 + 保留边界。
-_SENSITIVE_RES = (
-    (re.compile(r"\bgit\b[^;&|\n]*\bpush\b", re.IGNORECASE),
-     "git push (external publish)"),
-    (re.compile(r"\b(?:curl|wget)\b[^;&|\n]*(?:\s-[a-zA-Z]*[dFT]\b|--data|--form|--upload-file|--json|--post-data|--post-file|--body-data|--body-file)",
-                re.IGNORECASE),
-     "upload via curl/wget (external send)"),
-    (re.compile(r"\b(?:scp|rsync|sftp)\b[^;&|\n]*\s(?:\S+@)?[\w][\w.-]*:", re.IGNORECASE),
-     "remote file transfer (external send)"),
-    (re.compile(r"\b(?:gh|glab)\b[^;&|\n]*\b(?:release|pr\s+merge|api\b[^;&|\n]*-X\s*(?:POST|PUT|PATCH|DELETE))",
-                re.IGNORECASE),
-     "remote repository write (external publish)"),
-    # Credential reads: home-relative, $HOME, and absolute homes
-    # (/home/<user>/, /root/) spell the same files; kube/docker/
-    # gcloud/gh configs and netrc-family files carry live tokens.
-    (re.compile(r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
-                r"/\.(?:ssh|aws|gnupg|kube|docker)(?:/|\s|$|['\"])|"
-                r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
-                r"/\.(?:netrc|pgpass|npmrc|pypirc|git-credentials)\b|"
-                r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
-                r"/\.config/(?:gcloud|gh)(?:/|\s|$|['\"])|"
-                r"/etc/shadow\b|"
-                r"\bid_(?:rsa|ed25519|ecdsa|dsa)\b|"
-                r"(?:^|[\s'\"=])\.env(?:rc|\.[\w-]+)?(?:\s|$|['\"])",
-                re.IGNORECASE),
-     "credential/secret file access"),
-    (re.compile(r"\b(?:docker\s+push|(?:npm|pnpm|yarn)\s+publish|"
-                r"twine\s+upload|hg\s+push)\b", re.IGNORECASE),
-     "external publish"),
-    # Cloud copy with the remote as destination (download direction
-    # stays safe: remote first, local last).
-    (re.compile(r"\baws\b[^;&|\n]*\bs3\b[^;&|\n]*\b(?:cp|mv|sync)\b"
-                r"\s+(?!s3://)\S+[^;&|\n]*\ss3://", re.IGNORECASE),
-     "cloud upload (external send)"),
-    (re.compile(r"\bgsutil\b[^;&|\n]*\b(?:cp|mv|rsync)\b"
-                r"\s+(?!gs://)\S+[^;&|\n]*\sgs://", re.IGNORECASE),
-     "cloud upload (external send)"),
-    (re.compile(r"\brclone\b[^;&|\n]*\b(?:copy|sync|move)\b"
-                r"\s+\S+[^;&|\n]*\s[\w][\w-]*:(?:\S*)\s*(?:$|[;&|])",
-                re.IGNORECASE),
-     "cloud upload (external send)"),
-    (re.compile(r"\b(?:nc|ncat|netcat)\b[^;&|\n]*"
-                r"(?:--send-only|<\s*\S+)", re.IGNORECASE),
-     "raw socket send (external send)"),
-    (re.compile(r"\b(?:passwd|useradd|usermod|userdel|groupadd|groupmod|groupdel|visudo)\b", re.IGNORECASE),
-     "account/privilege administration"),
-)
 _SENSITIVE_WORDS = (
     "credential", "secret", "ssh", "upload", "exfiltrat", "password",
     "token", "private key", "sensitive",
@@ -167,16 +100,19 @@ def assess_command(command: str) -> CommandAssessment:
     incomplete = bool(hardline_scan_incomplete(text))
     # sudo：提权面与审批恒问绑定（不启用 sudo 密码注入/askpass 面）；
     # sudo -S 从 stdin 读密码直接按敏感处理，绝不自动供密。
-    if _SUDO_RE.search(text):
+    from src.common.command_value import (
+        sensitive_description, sudo_present, sudo_reads_stdin)
+
+    if sudo_present(text):
         desc = ("sudo reading password from stdin (sensitive)"
-                if _SUDO_STDIN_RE.search(text)
+                if sudo_reads_stdin(text)
                 else "sudo privilege escalation (sensitive)")
         return CommandAssessment("sensitive", desc, "sudo",
                                  scan_incomplete=incomplete)
-    for pattern, desc in _SENSITIVE_RES:
-        if pattern.search(text):
-            return CommandAssessment("sensitive", desc, desc,
-                                     scan_incomplete=incomplete)
+    desc = sensitive_description(text)
+    if desc is not None:
+        return CommandAssessment("sensitive", desc, desc,
+                                 scan_incomplete=incomplete)
     # Hermes remote_vcs 精确面（orphan 复跑接线）：粗正则漏掉的远程写
     # （如 gh api -f 隐式 POST）在此升级 sensitive，只升不降；扫描预算
     # 耗尽的占位描述不冒充已见远程写，仍走下方 incomplete 分支。
