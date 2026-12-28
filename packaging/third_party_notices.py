@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from itertools import islice
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -62,6 +63,8 @@ CLASSIFIER_ALIASES = {
 }
 
 #: 包内许可证文本可能的名字（大小写不敏感比较）。
+CLASSIFIER_ALIASES_CI = {k.lower(): v for k, v in CLASSIFIER_ALIASES.items()}
+
 LICENSE_NAME_PATTERN = re.compile(r"^(licen[cs]e|copying|notice)", re.IGNORECASE)
 
 #: 嵌入层（二进制/子包）里的弱 copyleft 组件：顶层 dist 清单看不到，
@@ -197,7 +200,12 @@ class Distribution:
 
 
 def _parse_headers(text: str) -> Dict[str, List[str]]:
-    """解析 METADATA 头部（支持重复字段），值里的换行按 RFC 822 续行处理。"""
+    """解析 METADATA 头部（支持重复字段），值里的换行按 RFC 822 续行处理。
+
+    字段名大小写不敏感（RFC 822）：``license-expression: GPL``
+    与 ``License-Expression: MIT`` 是同一字段的重复声明，绝不
+    能靠大小写遮盖第二行。键形状不合法即中止，不静默忽略。
+    """
     headers: Dict[str, List[str]] = {}
     current: Optional[str] = None
     for line in text.splitlines():
@@ -205,19 +213,24 @@ def _parse_headers(text: str) -> Dict[str, List[str]]:
             if current is not None:
                 break
             continue
-        if line[:1] in (" ", "\t") and current:
+        if line[:1] in (" ", "\t"):
+            if not current:
+                raise SystemExit("METADATA 续行无所属字段，声明无法判定")
             headers[current][-1] += " " + line.strip()
             continue
         if ":" not in line:
-            continue
+            raise SystemExit("METADATA 头部行无法判定")
         key, value = line.split(":", 1)
-        current = key.strip()
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", key):
+            raise SystemExit("METADATA 字段名无法判定")
+        current = key.casefold()
         headers.setdefault(current, []).append(value.strip())
     return headers
 
 
 def _single(headers: Dict[str, List[str]], key: str) -> Optional[str]:
-    values = headers.get(key) or []
+    values = headers.get(key.casefold()) or []
     if len(values) > 1:
         raise SystemExit(f"METADATA 字段重复，声明无法判定：{key}")
     return values[0] if values else None
@@ -231,19 +244,22 @@ def _declared_licenses(headers: Dict[str, List[str]]) -> List[str]:
     license_field = _single(headers, "License")
     if license_field:
         declared.append(license_field)
-    for classifier in headers.get("Classifier") or []:
-        if classifier.startswith("License ::"):
+    for classifier in headers.get("classifier") or []:
+        if classifier.casefold().startswith("license ::"):
             tail = classifier.split(" :: ")[-1].strip()
             # Legacy trove bucket (e.g. qrcode BSD): not a declaration
             # when a real source exists; sole source still aborts.
-            if tail == "Other/Proprietary License" and declared:
+            if tail.casefold() == "other/proprietary license" and declared:
                 continue
-            declared.append(CLASSIFIER_ALIASES.get(tail, tail))
+            declared.append(CLASSIFIER_ALIASES_CI.get(tail.casefold(), tail))
     # A copyright line in License is not a license name; ignore it
-    # only when a classifier/expression actually declares the terms.
+    # only when a classifier/expression actually declares the terms
+    # and the line itself declares no restrictive terms (a
+    # "Copyright ..., licensed under GPL" line must not be dropped).
     if len(declared) > 1:
         declared = [d for d in declared
-                    if not d.lower().startswith("copyright")]
+                    if not d.lower().startswith("copyright")
+                    or notice_value.copyright_masks_license(d)]
     return declared
 
 
@@ -254,10 +270,10 @@ def _short_license(headers: Dict[str, List[str]]) -> str:
     declared = _single(headers, "License")
     if declared and len(declared) <= 80:
         return declared
-    for classifier in headers.get("Classifier") or []:
-        if classifier.startswith("License ::"):
+    for classifier in headers.get("classifier") or []:
+        if classifier.casefold().startswith("license ::"):
             tail = classifier.split(" :: ")[-1].strip()
-            return CLASSIFIER_ALIASES.get(tail, tail)
+            return CLASSIFIER_ALIASES_CI.get(tail.casefold(), tail)
     if declared:
         return declared
     return "见随包文本"
@@ -266,7 +282,7 @@ def _short_license(headers: Dict[str, List[str]]) -> str:
 def _home_page(headers: Dict[str, List[str]]) -> str:
     preferred = ("homepage", "source", "repository", "documentation")
     candidates: List[Tuple[str, str]] = []
-    for entry in headers.get("Project-URL") or []:
+    for entry in headers.get("project-url") or []:
         if "," not in entry:
             continue
         label, url = entry.split(",", 1)
@@ -293,9 +309,10 @@ def _license_files(dist_info: Path, site_packages: Path) -> List[str]:
     found: List[str] = []
     licenses_dir = dist_info / "licenses"
     if licenses_dir.is_dir() and not licenses_dir.is_symlink():
-        entries = sorted(licenses_dir.rglob("*"))
+        entries = list(islice(licenses_dir.rglob("*"), 1001))
         if len(entries) > 1000:
             raise SystemExit("许可证文本条目无界，声明无法判定")
+        entries.sort()
         for entry in entries:
             if entry.is_symlink():
                 continue
@@ -311,9 +328,10 @@ def _license_files(dist_info: Path, site_packages: Path) -> List[str]:
 def collect(site_packages: Path) -> List[Distribution]:
     if not site_packages.is_dir() or site_packages.is_symlink():
         raise SystemExit("找不到 site-packages（或为符号链接）")
-    entries = sorted(site_packages.iterdir())
+    entries = list(islice(site_packages.iterdir(), 10001))
     if len(entries) > 10000:
         raise SystemExit("site-packages 条目无界，声明无法判定")
+    entries.sort()
     items: List[Distribution] = []
     seen: set = set()
     for dist_info in entries:
@@ -407,7 +425,7 @@ def render_table(items: Iterable[Distribution]) -> str:
                 version=_cell(dist.version),
                 license=_cell(dist.license),
                 files=_license_cell(dist),
-                home=_cell(dist.home or "（元数据未提供）"),
+                home=dist.home or "（元数据未提供）",
                 status=status,
             )
         )
