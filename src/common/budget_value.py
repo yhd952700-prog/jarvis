@@ -57,8 +57,12 @@ def _secret_shaped(text: str) -> bool:
 
 
 def _unsafe_text(text: str) -> bool:
+    # Me enclosing marks (U+20D0-U+20F0) split one visual
+    # identity into shadow spellings (redteam-check-e;
+    # redteam-d fixed member/space, budget missed it).
     return any(unicodedata.category(ch)[0] == "C"
-               or unicodedata.category(ch) in ("Zl", "Zp")
+               or unicodedata.category(ch) in ("Zl", "Zp", "Me")
+               or 0x20D0 <= ord(ch) <= 0x20F0
                for ch in text)
 
 
@@ -101,16 +105,25 @@ def _canonical_text(text: str) -> str:
 
 
 def _shadow_unsafe(text: str) -> bool:
+    # Variation selectors are shadow suffixes on identity /
+    # verdict-key faces (reason body text keeps emoji VS).
     return (_unsafe_text(text)
             or _filler_or_noncharacter(text)
-            or _mixed_homoglyph(text))
+            or _mixed_homoglyph(text)
+            or any(0xFE00 <= ord(ch) <= 0xFE0F
+                   or 0xE0100 <= ord(ch) <= 0xE01EF
+                   for ch in text))
 
 
 def _reserved_identity(text: str) -> bool:
     from src.common.principal_names import shadow_fold_text
 
     squashed = "".join(shadow_fold_text(text).split())
-    return squashed in ("global_legacy", "__unassigned__") or \
+    # Reserved placeholders every other authority refuses
+    # rode as budget identities (redteam-check-e).
+    return squashed in ("global_legacy", "__unassigned__",
+                        "null", "none", "undefined",
+                        "n/a") or \
         squashed.startswith(("role:", "principal:", "human:"))
 
 

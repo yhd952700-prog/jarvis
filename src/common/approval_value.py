@@ -87,7 +87,10 @@ def _invisible(text: str, *, body: bool = False) -> bool:
         if not body and 0xFE00 <= code <= 0xFE0F:
             return True
         category = unicodedata.category(char)
-        if category in ("Cc", "Cs", "Zl", "Zp"):
+        # Me enclosing marks (U+20D0-U+20F0) are shadow
+        # suffixes on every approval face (redteam-check-e).
+        if category in ("Cc", "Cs", "Zl", "Zp", "Me") \
+                or 0x20D0 <= code <= 0x20F0:
             return True
         if category == "Cf" and char not in _FORMAT_KEEP:
             return True
@@ -118,8 +121,21 @@ def _reserved_identity(text: str) -> bool:
     from .principal_names import shadow_fold_text
 
     squashed = "".join(shadow_fold_text(text).split())
+    # human:alice was a second identity beside alice on
+    # every approval face (redteam-check-e; budget already
+    # refused the human: prefix).
     return squashed in _RESERVED_IDENTITIES or squashed.startswith(
-        ("role:", "principal:"))
+        ("role:", "principal:", "human:"))
+
+
+def _joiner(text: str) -> bool:
+    """Joiner inside an identity token splits the identity.
+
+    Subject/body labels keep legitimate ZWNJ names; identity
+    tokens (space/approval/binding/scope/status) refuse it
+    (redteam-check-e, record-check-c token rule).
+    """
+    return any(ch in _FORMAT_KEEP for ch in text)
 
 
 def _canonical_token(text: str) -> str:
@@ -178,7 +194,8 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
     if _exact_text(value, MAX_SPACE_ID_CHARS) is None \
-            or _invisible(value) or _noncharacter(value):
+            or _invisible(value) or _noncharacter(value) \
+            or _joiner(value):
         return None
     raw = draft_label_or_none(value)
     text = _canonical_token(raw) if raw else raw
@@ -195,7 +212,8 @@ def space_id_or_none(value: Any) -> Optional[str]:
 def approval_id_or_none(value: Any) -> Optional[str]:
     """Approval id token, or None (bad ids read as missing)."""
     if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None \
-            or _invisible(value) or _noncharacter(value):
+            or _invisible(value) or _noncharacter(value) \
+            or _joiner(value):
         return None
     text = _canonical_token(value)
     if not _ID_RE.fullmatch(text) or _secret(text) \
@@ -292,7 +310,7 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
             return None
         text = _canonical_token(raw)
         if len(text) > cap or _secret(text) or _invisible(text) \
-                or _noncharacter(text) \
+                or _noncharacter(text) or _joiner(text) \
                 or any(ch.isspace() for ch in text):
             return None
         if text and (_reserved_identity(text)
@@ -380,7 +398,8 @@ def identity_or_invalid(value: Any) -> str:
     if value is None or (type(value) is str and value == ""):
         return ""
     if _exact_text(value, MAX_IDENTITY_CHARS) is None \
-            or _invisible(value) or _noncharacter(value):
+            or _invisible(value) or _noncharacter(value) \
+            or _joiner(value):
         return INVALID_IDENTITY
     raw = draft_label_or_none(value)
     text = _canonical_token(raw) if raw else raw
@@ -416,7 +435,7 @@ def targets_or_none(value: Any) -> Optional[list]:
         raw = draft_label_or_none(item)
         text = _canonical_label(raw) if raw else raw
         if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
-                or _invisible(text):
+                or _invisible(text) or not _has_substance(text):
             return None
         out.append(text)
     return sorted(set(out))
@@ -512,7 +531,8 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     out["targets"] = sorted({
         _canonical_label(t) for t in (
             text_or_empty(i, MAX_TARGET_CHARS)
-            for i in list(targets)[:MAX_TARGETS]) if t})
+            for i in list(targets)[:MAX_TARGETS])
+        if t and _has_substance(t)})
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
             dict.get(value, "space_id"))
@@ -690,7 +710,8 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
     no whitespace/control/surrogate chars is a token.
     """
     if type(value) is not str or len(value) > cap \
-            or _invisible(value) or _noncharacter(value):
+            or _invisible(value) or _noncharacter(value) \
+            or _joiner(value):
         return ""
     text = _canonical_token(value)
     if not text or len(text) > cap:
