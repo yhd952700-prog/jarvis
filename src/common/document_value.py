@@ -270,7 +270,10 @@ def judged_document_refusal_params(value):
         if type(v) is int and 0 <= v <= 100000:
             out[key] = v
     stage = value.get("stage")
-    if type(stage) is str and re.fullmatch(r"[a-z_]{1,32}", stage):
+    # refusal-check 2026-12-28: punctuation-only / trailing-
+    # underscore stage tokens rode as typed refusal params.
+    if type(stage) is str and len(stage) <= 32 and re.fullmatch(
+            r"[a-z]+(?:_[a-z]+)*", stage):
         out["stage"] = stage
     if type(value.get("use_default")) is bool:
         out["use_default"] = value["use_default"]

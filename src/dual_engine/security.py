@@ -108,10 +108,12 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
     # reads as a plain contract error, never a refusal echo.
     reason = sandbox_refusal_reason_or_none(parts["reason"])
     if parts["name"] == "SandboxSecurityError" and reason:
-        kind = error.get("kind") if isinstance(error, Mapping) else None
+        # refusal-check 2026-12-28: kind rode raw (secret/bidi/
+        # evil str) beside the judged reason; same token judge.
+        kind = error.get("kind") if type(error) is dict else None
         raise SecurityRefusalError(
             reason, parts["message"],
-            kind if isinstance(kind, str) and len(kind) <= 128 else None)
+            sandbox_refusal_reason_or_none(kind))
     raise SecurityContractError(f"{parts['name']}: {parts['message']}")
 
 

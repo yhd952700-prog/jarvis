@@ -254,15 +254,18 @@ def sandbox_blocked_reason_or_invalid(result: Any) -> Optional[str]:
     Missing/garbage reason reads ``invalid_verdict`` (blocked),
     never safe.
     """
-    if not isinstance(result, dict) or "reason" not in result:
+    # refusal-check 2026-12-28: evil dict/str hooks crashed the
+    # verdict read and secret/bidi reason text rode raw. Exact
+    # container only; text judgement delegates to failure_value
+    # (NFKC one spelling, split-secret/invisible never ride).
+    if type(result) is not dict or "reason" not in result:
         return "invalid_verdict"
     reason = result["reason"]
     if reason is None:
         return None
-    if isinstance(reason, str) and reason and len(reason) <= 4096 \
-            and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in reason):
-        return reason
-    return "invalid_verdict"
+    from src.common.failure_value import failure_text_or_empty
+    text = failure_text_or_empty(reason, 4096)
+    return text or "invalid_verdict"
 
 
 def sandbox_mount_rows_or_none(value: Any) -> Optional[list]:
@@ -299,10 +302,23 @@ def sandbox_env_mapping_or_none(value: Any) -> Optional[dict]:
 
 
 def sandbox_refusal_reason_or_none(value: Any) -> Optional[str]:
-    """Machine refusal reason: bounded snake_case token only."""
-    if not isinstance(value, str) or not value or len(value) > 128:
+    """Machine refusal reason: bounded ASCII snake_case token only.
+
+    refusal-check 2026-12-28: an evil str subclass crashed the
+    read, fullwidth/ß spellings were a second identity beside
+    the true token (``islower`` is Unicode-wide), and a
+    secret-shaped token rode as the reason despite the
+    caller's never-echo-secret contract. Exact str, NFKC one
+    spelling, ASCII token, split-secret screen delegates to
+    audit_value.
+    """
+    if type(value) is not str or not value or len(value) > 128:
         return None
-    if not value[0].islower() or not all(
-            c.islower() or c.isdigit() or c == "_" for c in value):
+    import re
+    import unicodedata
+    text = unicodedata.normalize("NFKC", value)
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", text) \
+            or len(text) > 128:
         return None
-    return value
+    from src.common.audit_value import _split_secret
+    return None if _split_secret(text) else text
