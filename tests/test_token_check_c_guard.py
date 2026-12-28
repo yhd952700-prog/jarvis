@@ -49,10 +49,14 @@ def test_invite_status_garbage_rows_fail_closed(state_file):
 
 
 def test_invite_status_cleans_riding_fields(state_file):
+    # Live expiry: expiry-check-e caps stored invite stamps at
+    # 90 days, so a 2999 fixture now reads invalid, not valid.
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
     row = {
         "principal": "member1", "role": "viewer", "created_by": "owner",
-        "created_at": "2026-12-01T00:00:00+00:00",
-        "expires_at": "2999-01-01T00:00:00+00:00",
+        "created_at": now.isoformat(),
+        "expires_at": (now + timedelta(days=7)).isoformat(),
         "used": False, "used_at": None,
         "token": "secret-riding", "approval_id": "appr-1",
         "extra": {"token": "nested"},

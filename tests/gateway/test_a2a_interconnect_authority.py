@@ -107,6 +107,10 @@ def test_invite_token_never_stored_or_echoed(state_file):
 
 
 def test_invite_legacy_plaintext_key_migrates_on_present(state_file):
+    # Live expiry: expiry-check-e caps stored invite stamps at
+    # 90 days, so a 2999 fixture now reads invalid, not valid.
+    from datetime import datetime, timedelta, timezone
+    _now = datetime.now(timezone.utc)
     legacy_token = "legacy-plaintext-token"
     state_file.write_text(
         json.dumps(
@@ -117,8 +121,8 @@ def test_invite_legacy_plaintext_key_migrates_on_present(state_file):
                         "principal": "member1",
                         "role": "viewer",
                         "created_by": "owner",
-                        "created_at": "2026-12-01T00:00:00+00:00",
-                        "expires_at": "2999-01-01T00:00:00+00:00",
+                        "created_at": _now.isoformat(),
+                        "expires_at": (_now + timedelta(days=7)).isoformat(),
                         "used": False,
                         "used_at": None,
                     }

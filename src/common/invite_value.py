@@ -11,6 +11,11 @@ Stored faces clean garbage fail-closed: a malformed hash reads
 empty (no live code), a malformed expiry reads None (expired),
 and a malformed attempt count reads as exhausted.
 
+Invite-check-d (2026-12-27): exact types only.  A str subclass
+encode()/__format__ hook rode into generated codes and hash
+keys, an int subclass __lt__/__gt__ hook bypassed the attempt
+cap and account counters, and the hash key was unbounded.
+
 Invite-check-b (2026-12-27) extends the same authority to the
 one-time-code helpers themselves (prefix / presented code / hash
 key) and the account-row counters beside the invite fields:
@@ -34,6 +39,9 @@ _PREFIX_RE = re.compile(r"[A-Z]{1,8}")
 #: refuses abuse/garbage, never a real code.
 MAX_ONE_TIME_CODE_CHARS = 256
 
+#: Hash keys are operator secrets, never megabytes of text.
+MAX_CODE_HASH_KEY_CHARS = 4096
+
 
 def stored_code_hash_or_empty(value: Any) -> str:
     """Only a real ``sha256:<64 hex>`` digest is a live code hash.
@@ -42,7 +50,7 @@ def stored_code_hash_or_empty(value: Any) -> str:
     ``recovery_hash`` container/banana string used to ride the
     account record verbatim.
     """
-    if isinstance(value, str) and _HASH_RE.fullmatch(value):
+    if type(value) is str and _HASH_RE.fullmatch(value):
         return value
     return ""
 
@@ -58,7 +66,7 @@ def code_prefix_or_default(value: Any, default: str = "LH") -> str:
     huge, lowercase, punctuated) reads the default instead of
     riding a repr into the code shown to the invitee.
     """
-    if isinstance(value, str) and _PREFIX_RE.fullmatch(value):
+    if type(value) is str and _PREFIX_RE.fullmatch(value):
         return value
     return default
 
@@ -83,7 +91,7 @@ def code_hash_key_or_none(value: Any) -> Optional[str]:
     downgrading to the unkeyed hash would weaken the integrity
     binding, so garbage refuses the hash instead.
     """
-    if isinstance(value, str):
+    if type(value) is str and len(value) <= MAX_CODE_HASH_KEY_CHARS:
         return value
     return None
 
@@ -95,7 +103,7 @@ def account_count_or_zero(value: Any, high: int) -> int:
     inf/nan/negative reads 0 instead of crashing ``int()``
     (OverflowError on inf) or riding a tampered negative epoch.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or type(high) is not int:
         return 0
     if value < 0 or value > high:
         return 0
@@ -118,7 +126,7 @@ def activation_expires_or_none(value: Any) -> Optional[str]:
 
 def activation_attempts_or_none(value: Any, cap: int) -> Optional[int]:
     """True int within ``0..cap`` only; bool/float/str/negative is garbage."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or type(cap) is not int:
         return None
     if value < 0 or value > cap:
         return None
@@ -128,4 +136,6 @@ def activation_attempts_or_none(value: Any, cap: int) -> Optional[int]:
 def activation_attempts_stored(value: Any, cap: int) -> int:
     """Stored attempt count: garbage reads exhausted, never extra tries."""
     judged = activation_attempts_or_none(value, cap)
-    return cap if judged is None else judged
+    if judged is not None:
+        return judged
+    return cap if type(cap) is int and cap > 0 else 0

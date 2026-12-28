@@ -191,6 +191,11 @@ _MISSED_RULE_TEXT = (
 
 _STATE_ENV = "JARVIS_A2A_STATE_FILE"
 _state_lock = threading.Lock()
+# Invite create/status/redeem hold this across load-modify-save
+# (invite-c); save_state also holds it while merging invites so a
+# stale whole-state writer cannot race a redeem/create either
+# (invite-check-d).  RLock: invite paths call save_state inside.
+_invite_lock = threading.RLock()
 
 
 # ---------------------------------------------------------------------------
@@ -227,12 +232,81 @@ def load_state() -> Dict[str, Any]:
     return load_json_state(_state_path(), _default_state)
 
 
+def _merged_invites(caller: Any, disk: Any) -> Dict[str, Any]:
+    """Invite table for a whole-state save (invite-check-d).
+
+    Every a2a writer load-modify-saves one file; only invite
+    paths held the invite lock, so a settings save loaded before
+    a redeem/create resurrected the redeemed one-time link and
+    deleted the new one.  Invites therefore merge with disk on
+    every save: union of keys, a used row always wins, expired
+    judged rows drop (create already prunes them), a legacy
+    plaintext key whose digest row exists stays migrated, and
+    garbage rows are preserved (stock deletion is a listed
+    batch), never silently wiped by a stale/garbage caller.
+    """
+    caller_map = caller if type(caller) is dict else {}
+    disk_map = disk if type(disk) is dict else {}
+
+    def digest_of(key: Any) -> Optional[str]:
+        if type(key) is str and 0 < len(key) <= 512:
+            return hashlib.sha256(key.encode("utf-8")).hexdigest()
+        return None
+
+    def judged(row: Any) -> Optional[Dict[str, Any]]:
+        clean = invite_row_clean(row)
+        if clean is None:
+            return None
+        from src.common.expiry_value import iso_expiry_or_none
+        parsed = iso_expiry_or_none(clean.get("expires_at"), 90 * 86400.0)
+        if parsed is not None and time.time() > parsed.timestamp():
+            return None  # expired: never valid again, prune
+        return clean
+
+    merged: Dict[str, Any] = {}
+    for source, other in ((disk_map, caller_map), (caller_map, disk_map)):
+        for key, row in source.items():
+            if type(key) is not str:
+                continue
+            digest = digest_of(key)
+            if digest is not None and digest != key and digest in other:
+                continue  # legacy plaintext key already migrated
+            clean = judged(row)
+            if clean is None and invite_row_clean(row) is not None:
+                merged.pop(key, None)  # judged-expired row
+                continue
+            existing = merged.get(key)
+            if existing is None:
+                merged[key] = clean if clean is not None else row
+                continue
+            existing_clean = judged(existing)
+            if clean is not None and clean.get("used") is True:
+                merged[key] = clean  # used always wins
+            elif existing_clean is not None \
+                    and existing_clean.get("used") is True:
+                continue
+            elif source is caller_map and existing_clean is not None:
+                continue  # disk row is newer than a stale caller
+            elif clean is not None:
+                merged[key] = clean
+    return merged
+
+
 def save_state(state: Dict[str, Any]) -> None:
     from ..common.atomic_write import save_json_state
 
-    save_json_state(
-        _state_path(), state, lock=_state_lock, description="A2a 状态"
-    )
+    with _invite_lock:
+        if type(state) is dict:
+            try:
+                disk = load_state()
+            except Exception:
+                disk = {}
+            disk_invites = disk.get("invites") if type(disk) is dict else None
+            state = {**state, "invites": _merged_invites(
+                state.get("invites"), disk_invites)}
+        save_json_state(
+            _state_path(), state, lock=_state_lock, description="A2a 状态"
+        )
 
 
 _ORIGINAL_LOAD_STATE = load_state
@@ -1260,7 +1334,8 @@ FILE_WRITE_QUEUE = FileWriteQueue()
 # Invite create/status/redeem are load-modify-save over one state
 # file; without one lock concurrent redeems of a one-time link all
 # succeeded and concurrent creates lost most invites (invite-c).
-_invite_lock = threading.RLock()
+# The lock itself lives with the state file above so save_state
+# merges invites under the same lock (invite-check-d).
 _MAX_INVITES = 10000
 
 
