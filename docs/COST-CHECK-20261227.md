@@ -138,3 +138,36 @@ dual cost-cli+comprehensive 53 passed（--noconftest
 只跳过不回写不删（Hughes 已批删，须备份+清单+CI
 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、Windows 真机、真模型结算。
+
+## 续批 e（同日）
+
+范围：`src/common/cost_value.py` 唯一权威本体残留
+exact/secret/无界形状；cost a/b/c/d 已判定面未重做，
+探针只临时目录先实证。
+
+真缺陷：evil str 子类 strip/lower 把 bogus period 读成
+daily、二十万空格 period 照收；policy name 查询键
+secret 形/二十万字/bidi 照收；secret 形 label 照进
+记录与报告；evil int 比较钩子把 10^30 count 读进界、
+evil float `__float__` 把负 CLI 金额造 0.5；evil dict
+`get()` 造 anomaly verdict、evil-eq tier 原样骑行、
+bots 无界逐行 sidecar 调用；secret/bidi/surrogate
+description 文本照骑行；suggestion priority/forecast
+trend evil-eq 造规范词；`_fact` evil int `__str__`/
+`__float__` 钩子与巨 int 整段 str 转换。
+
+修复：判定仍归唯一权威 `cost_value`——label/period/
+policy-name exact str、原始长度先判、secret 形委托
+`session_value.secret_shaped_text` 拒绝；count/money/
+threshold/cli-money exact 数值类型、界 exact 有界；
+anomaly verdict exact dict/list 封顶 10000、词表 exact
+str；文本 exact 且拒 secret/Cf/Cs；视图词表/容器 exact；
+`_fact` exact int/float、bit_length 先判溢出。
+
+验证：守卫 `tests/test_cost_check_e_20261227.py` 先红 5
+后绿 5；窄回归守卫+cost 20261226/27/b/c/d 35 passed、
+comprehensive 50 passed（--noconftest 高载标注，终态
+以 CI 为准）；ruff F,E9 净；tests 零删除。存量坏行
+读面清洗不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真模型结算。

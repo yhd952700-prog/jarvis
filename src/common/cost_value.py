@@ -44,11 +44,29 @@ MAX_COST_TIMESTAMP = 4102444800.0
 COST_PERIODS = ("daily", "weekly", "monthly")
 
 
+def _unsafe_text(value: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(value) or any(
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        for ch in value)
+
+
 def cost_label_or_none(value: Any, cap: int,
                        *, required: bool = True) -> Optional[str]:
-    """Single-line label; required labels refuse blank."""
+    """Single-line label; required labels refuse blank.
+
+    Exact str only (evil strip/lower hooks never run), raw
+    length judged before trimming, secret-shaped labels
+    refuse instead of riding into records/reports."""
+    if type(cap) is not int or not 1 <= cap <= 4096:
+        return None
+    if value is not None and (
+            type(value) is not str or len(value) > cap + 64):
+        return None
     label = usage_label_or_none(value, cap)
-    if label is None or (required and not label):
+    if label is None or (required and not label) \
+            or _unsafe_text(label):
         return None
     return label
 
@@ -62,17 +80,15 @@ def _fact(value: Any) -> dict:
         return {"kind": "none", "int": None, "float": None}
     if isinstance(value, bool):
         return {"kind": "bool", "int": None, "float": None}
-    if isinstance(value, int):
-        text = str(value)
-        int_fact = text if len(text.lstrip("-")) <= 19 else (
-            "overflow_neg" if value < 0 else "overflow_pos")
-        try:
-            float_fact = repr(float(value))
-        except OverflowError:
-            float_fact = "overflow"
-        return {"kind": "int", "int": int_fact,
-                "float": float_fact}
-    if isinstance(value, float):
+    if type(value) is int:
+        if value.bit_length() > 63:
+            return {"kind": "int",
+                    "int": "overflow_neg" if value < 0
+                    else "overflow_pos",
+                    "float": "overflow"}
+        return {"kind": "int", "int": str(value),
+                "float": repr(float(value))}
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value)}
     return {"kind": "invalid", "int": None, "float": None}
@@ -112,7 +128,7 @@ def cost_timestamp_or_none(value: Any) -> Optional[float]:
 
 def cost_period_or_none(value: Any) -> Optional[str]:
     """daily/weekly/monthly, case/space normalised."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 32:
         return None
     period = unicodedata.normalize("NFC", value.strip().lower())
     return period if period in COST_PERIODS else None
@@ -131,8 +147,15 @@ def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
     if label is None:
         return None
     lowered = label.lower()
-    for member in provider_enum:
-        if member.value == lowered:
+    try:
+        members = list(provider_enum)
+    except Exception:
+        return None
+    if len(members) > 1000:
+        return None
+    for member in members:
+        raw_member = enum_raw_or_none(member)
+        if type(raw_member) is str and raw_member == lowered:
             return member
     return lowered
 
@@ -145,7 +168,8 @@ def cost_provider_label(value: Any) -> str:
 
 def cost_policy_name_or_none(value: Any) -> Optional[str]:
     """Lookup key shape: non-string/unhashable reads None."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_COST_NAME_CHARS \
+            or _unsafe_text(value):
         return None
     return value
 
@@ -252,8 +276,8 @@ def cost_money_or_none(value: Any) -> Optional[float]:
     strings keep that module's setter contract)."""
     from .money_amount import finite_nonnegative
 
-    if isinstance(value, bool) or isinstance(
-            value, (dict, list, tuple, set)):
+    if type(value) not in (int, float, str) or (
+            type(value) is str and len(value) > 64):
         return None
     return finite_nonnegative(value)
 
@@ -261,7 +285,9 @@ def cost_money_or_none(value: Any) -> Optional[float]:
 def cost_count_or_none(value: Any, *, minimum: int = 0,
                        cap: int = MAX_COST_COUNT) -> Optional[int]:
     """True-int count in [minimum, cap]; bool/float/str refuse."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or type(minimum) is not int \
+            or type(cap) is not int or minimum > cap \
+            or abs(minimum) > 10**15 or abs(cap) > 10**15:
         return None
     return value if minimum <= value <= cap else None
 
@@ -270,8 +296,7 @@ def cost_threshold_or_none(value: Any) -> Optional[float]:
     """Unit-ratio alert threshold via ``ratio_value``."""
     from .ratio_value import unit_ratio
 
-    if isinstance(value, bool) or isinstance(
-            value, (dict, list, tuple, set, str)):
+    if type(value) not in (int, float):
         return None
     return unit_ratio(value)
 
@@ -279,7 +304,7 @@ def cost_threshold_or_none(value: Any) -> Optional[float]:
 def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
     """Optimizer budget period word (enum value or plain str)."""
     raw = enum_raw_or_none(value)
-    if type(raw) is not str:
+    if type(raw) is not str or len(raw) > 32:
         return None
     period = unicodedata.normalize("NFC", raw.strip().lower())
     return period if period in COST_OPTIMIZER_PERIODS else None
@@ -336,21 +361,23 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
     median/mean pair and vocabulary basis. An anomaly row
     without a judged median downgrades to insufficient_data
     (never a pause on unjudged numbers)."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     tier = value.get("tier")
     bots = value.get("bots")
-    if tier not in COST_ANOMALY_TIERS or not isinstance(bots, list):
+    if type(tier) is not str or tier not in COST_ANOMALY_TIERS \
+            or type(bots) is not list or len(bots) > 10000:
         return None
     cleaned = {}
     for item in bots:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         index = cost_count_or_none(item.get("index"), cap=10_000_000)
         if index is None or index in cleaned:
             continue
         bot_tier = item.get("tier")
-        if bot_tier not in COST_ANOMALY_BOT_TIERS:
+        if type(bot_tier) is not str \
+                or bot_tier not in COST_ANOMALY_BOT_TIERS:
             bot_tier = "insufficient_data"
         entry: dict = {"tier": bot_tier}
         median = cost_money_or_none(item.get("median_daily_cost"))
@@ -361,7 +388,7 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
         elif bot_tier == "anomaly":
             entry["tier"] = "insufficient_data"
         basis = item.get("judgement_basis")
-        if basis in COST_ANOMALY_BASES:
+        if type(basis) is str and basis in COST_ANOMALY_BASES:
             entry["judgement_basis"] = basis
         cleaned[index] = entry
     return {"tier": tier, "bots": cleaned}
@@ -393,9 +420,10 @@ def cost_tracker_amount_or_none(value: Any) -> Optional[float]:
 
 
 def _cost_text_or_none(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > cap:
+    if type(value) is not str or type(cap) is not int \
+            or not 1 <= cap <= 100000 or len(value) > cap:
         return None
-    if any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
+    if _unsafe_text(value.replace("\n", "").replace("\t", "")):
         return None
     return value
 
@@ -411,7 +439,8 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
         MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS)
 
     category = enum_raw_or_none(getattr(record, "category", None))
-    if category not in COST_TRACKER_CATEGORIES:
+    if type(category) is not str \
+            or category not in COST_TRACKER_CATEGORIES:
         return None
     amount = cost_tracker_amount_or_none(
         getattr(record, "amount", None))
@@ -432,7 +461,7 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
     if (amount is None or provider is None or stamp is None
             or resource is None or description is None
             or record_id is None
-            or not isinstance(metadata, dict)):
+            or type(metadata) is not dict):
         return None
     return {
         "record_id": record_id, "timestamp": stamp,
@@ -457,9 +486,11 @@ def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
     actions = getattr(item, "action_items", None)
     if (title is None or description is None
             or savings is None
+            or type(category) is not str
             or category not in COST_TRACKER_CATEGORIES
+            or type(priority) is not str
             or priority not in COST_PRIORITIES
-            or not isinstance(actions, (list, tuple))
+            or type(actions) not in (list, tuple)
             or len(actions) > MAX_COST_ACTION_ITEMS):
         return None
     cleaned = []
@@ -478,8 +509,7 @@ def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
 def cost_forecast_view_or_none(item: Any) -> Optional[dict]:
     """Cleaned cost-forecast view, else None."""
     period = cost_period_or_none(
-        getattr(getattr(item, "period", None), "value",
-                getattr(item, "period", None)))
+        enum_raw_or_none(getattr(item, "period", None)))
     projected = cost_tracker_amount_or_none(
         getattr(item, "projected_cost", None))
     historical = cost_tracker_amount_or_none(
@@ -490,7 +520,8 @@ def cost_forecast_view_or_none(item: Any) -> Optional[dict]:
     basis = cost_count_or_none(
         getattr(item, "basis_points", None))
     if (period is None or projected is None
-            or historical is None or trend not in COST_TRENDS
+            or historical is None or type(trend) is not str
+            or trend not in COST_TRENDS
             or confidence is None or basis is None):
         return None
     return {
@@ -515,8 +546,7 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
     spend = cost_money_or_none(
         getattr(budget, "current_spend", None))
     period = cost_period_or_none(
-        getattr(getattr(budget, "period", None), "value",
-                getattr(budget, "period", None)))
+        enum_raw_or_none(getattr(budget, "period", None)))
     category = enum_raw_or_none(getattr(budget, "category", None))
     space = cost_label_or_none(
         getattr(budget, "space_id", None),
@@ -525,12 +555,14 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
     if (name is None or limit is None or spend is None
             or period is None or space is None
             or (category is not None
-                and category not in COST_TRACKER_CATEGORIES)
-            or not isinstance(fired_raw, (set, list, tuple))):
+                and (type(category) is not str
+                     or category not in COST_TRACKER_CATEGORIES))
+            or type(fired_raw) not in (set, list, tuple)
+            or len(fired_raw) > 1000):
         return None
     fired = set()
     for raw in fired_raw:
-        if isinstance(raw, bool):
+        if type(raw) not in (int, float):
             return None
         ratio = bounded_ratio(raw, low=0.0, high=1.0)
         if ratio is None or ratio == 0:
@@ -542,6 +574,12 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
         "space_id": space, "alerts_fired": fired}
 
 
+#: Body residual faces (cost-check-e 2026-12-27): evil
+#: str/int/float/dict hooks impersonated period/count/money/
+#: verdict shapes, secret-shaped labels/text rode into
+#: records, policy-name lookup was unbounded, anomaly bots
+#: unbounded (a sidecar call per row).
+#:
 #: CLI budget/alert faces (cost-check-d 2026-12-27): the
 #: in-memory CLI manager accepted negative amount/spent
 #: (spent below zero reads as headroom), junk period words,
@@ -556,8 +594,7 @@ def _cost_cli_money_or_none(value: Any) -> Optional[float]:
 
     Unlike ``cost_money_or_none`` numeric strings refuse:
     the CLI dataclass contract never accepted them."""
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         amount = float(value)
@@ -574,7 +611,7 @@ def _cost_cli_stamp_or_none(value: Any) -> Optional[str]:
     """ISO datetime stamp text, else None (junk refuses)."""
     from datetime import datetime
 
-    if not isinstance(value, str) or len(value) > 64:
+    if type(value) is not str or len(value) > 64:
         return None
     try:
         datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -624,7 +661,7 @@ def cost_cli_budget_view_or_none(budget: Any) -> Optional[dict]:
             or period is None \
             or (category_raw is not None and not category) \
             or created_at is None \
-            or not isinstance(alerts_raw, list) \
+            or type(alerts_raw) is not list \
             or len(alerts_raw) > MAX_COST_CLI_ALERTS:
         return None
     alerts = []
