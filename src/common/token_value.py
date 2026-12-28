@@ -43,17 +43,51 @@ def _secret_shaped(text: str) -> bool:
     return contains_secret(text)
 
 
-def _single_line(value: Any, cap: int) -> Optional[str]:
+def _is_variation_selector(ch: str) -> bool:
+    return "\ufe00" <= ch <= "\ufe0f" \
+        or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def _is_noncharacter(ch: str) -> bool:
+    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+
+
+def _invisible(ch: str, *, display: bool = False) -> bool:
+    # CGJ / variation selectors / tag chars / noncharacters split
+    # the same visual identity into shadow spellings (jwt-check-c,
+    # same rule as auth-check-d).  Display text (user_agent) keeps
+    # emoji variation selectors; identity faces refuse them.
+    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+        return False
+    if ch == "\u034f" or "\U000e0000" <= ch <= "\U000e007f" \
+            or _is_noncharacter(ch):
+        return True
+    if _is_variation_selector(ch):
+        return not display
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+
+
+def _canonical_text(value: str) -> str:
+    # NFC + Zs folding: NFD/NFC and NBSP spellings are one identity.
+    return unicodedata.normalize("NFC", "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in value)).strip()
+
+
+def _single_line(value: Any, cap: int,
+                 *, display: bool = False) -> Optional[str]:
     # Exact str only: an evil subclass strip() must not turn a
     # benign label into a secret-shaped subject/claim.
     if type(value) is not str or type(cap) is not int \
             or not 1 <= cap <= 100000 or len(value) > cap + 64:
         return None
-    text = unicodedata.normalize("NFC", value.strip())
+    text = _canonical_text(value)
     if not text or len(text) > cap or _secret_shaped(text):
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-           and ch not in ("\u200c", "\u200d") for ch in text):
+    if any(_invisible(ch, display=display) for ch in text):
+        return None
+    # Pure combining marks / joiners are an invisible identity.
+    if not any(unicodedata.category(ch)[0] in "LNP" for ch in text):
         return None
     return text
 
@@ -67,10 +101,11 @@ def jti_or_none(value: Any) -> Optional[str]:
     return _single_line(value, MAX_JTI_CHARS)
 
 
-def optional_label_or_none(value: Any, cap: int) -> Optional[str]:
+def optional_label_or_none(value: Any, cap: int,
+                           *, display: bool = False) -> Optional[str]:
     if value is None or (type(value) is str and value == ""):
         return None
-    return _single_line(value, cap)
+    return _single_line(value, cap, display=display)
 
 
 _BEARER_TOKEN_CHARS = frozenset(
@@ -159,16 +194,26 @@ _WEAK_SECRET_WORDS = (
 
 def _placeholder_secret(token: str) -> bool:
     raw = token.encode("utf-8", "ignore")
+    # Two exact tilings of a period up to 32 are a placeholder
+    # ("0123456789abcdef" twice met the HS256 floor, jwt-check-c);
+    # a random secret tiling exactly is negligible.
     if len(set(raw)) <= 4 or any(
-            len(raw) >= 3 * period
+            len(raw) >= 2 * period
             and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
-            for period in range(1, 17)):
+            for period in range(1, 33)):
         return True
     lowered = token.lower()
-    for seq in ("0123456789", "abcdefghijklmnopqrstuvwxyz",
-                "qwertyuiop", "asdfghjkl", "zxcvbnm"):
+    for seq, window in (("0123456789", 12),
+                        ("abcdefghijklmnopqrstuvwxyz", 12),
+                        ("qwertyuiop", 10), ("asdfghjkl", 9),
+                        ("zxcvbnm", 7)):
         doubled = seq * 3
         if len(lowered) >= 12 and lowered in doubled:
+            return True
+        # A long keyboard/alphabet run anywhere dominates entropy
+        # ("qwertyuiopasdfghjkl..." is not a random secret).
+        if any(doubled[i:i + window] in lowered
+               for i in range(len(doubled) - window + 1)):
             return True
     # A weak word repeated / padded to length is still the weak
     # word; a random secret merely containing one once is not
@@ -219,63 +264,113 @@ def _metadata_text_ok(value: str) -> bool:
     # huge token (20k chars took seconds), so never scan first.
     if len(value) > MAX_METADATA_BYTES:
         return False
-    if any(unicodedata.category(ch) in ("Cf", "Cs")
-           or (unicodedata.category(ch) == "Cc"
-               and ch not in ("\n", "\t", "\r"))
-           for ch in value):
+    if any(ch not in ("\n", "\t", "\r")
+           and _invisible(ch, display=True) for ch in value):
         return False
     return not _secret_shaped(value)
-
-
-def _json_native(value: Any, depth: int = 0) -> bool:
-    if depth > 8:
-        return False
-    if value is None or type(value) is bool:
-        return True
-    if type(value) is str:
-        return _metadata_text_ok(value)
-    if type(value) is int:
-        return abs(value) <= 10 ** 18
-    if type(value) is float:
-        return math.isfinite(value)
-    if type(value) in (list, tuple):
-        return len(value) <= 256 and all(
-            _json_native(item, depth + 1) for item in value)
-    if type(value) is dict:
-        return len(value) <= 256 and all(
-            type(key) is str
-            and len(key) <= MAX_METADATA_KEY_CHARS
-            and not _sensitive_metadata_key(key)
-            and _json_native(item, depth + 1)
-            for key, item in value.items())
-    return False
 
 
 _SENSITIVE_METADATA_PARTS = (
     "secret", "password", "passwd", "api_key", "apikey",
     "credential", "private_key", "access_token", "refresh_token",
     "authorization")
+# Segment-exact sensitive names (jwt-check-c, auth-check-d rule):
+# cookie/bearer/otp/auth/x-api-key rode verbatim; "author" stays.
+_SENSITIVE_METADATA_SEGMENTS = frozenset({
+    "cookie", "bearer", "otp", "auth", "session"})
 
 
 def _sensitive_metadata_key(key: str) -> bool:
-    lowered = key.lower()
-    return _secret_shaped(key) or any(
-        part in lowered for part in _SENSITIVE_METADATA_PARTS)
+    lowered = key.lower().replace("-", "_")
+    if _secret_shaped(key) or any(
+            part in lowered for part in _SENSITIVE_METADATA_PARTS):
+        return True
+    segments = [seg for seg in
+                key.replace("-", " ").replace("_", " ").split()
+                if seg]
+    # CamelCase segments too: "sessionId" / "authToken".
+    camel = []
+    for seg in segments:
+        start = 0
+        for i in range(1, len(seg)):
+            if seg[i].isupper() and not seg[i - 1].isupper():
+                camel.append(seg[start:i].lower())
+                start = i
+        camel.append(seg[start:].lower())
+    return any(seg in _SENSITIVE_METADATA_SEGMENTS for seg in camel)
 
 
-def _metadata_clean_obj(value: Any, depth: int = 0) -> Any:
+def _canonical_metadata_key(key: Any) -> Optional[str]:
+    if type(key) is not str or len(key) > MAX_METADATA_KEY_CHARS + 16:
+        return None
+    canonical = _canonical_text(key)
+    if not canonical or len(canonical) > MAX_METADATA_KEY_CHARS \
+            or any(_invisible(ch) for ch in canonical):
+        return None
+    return canonical
+
+
+def _json_native(value: Any, depth: int = 0,
+                 budget: Any = None) -> bool:
+    # Shared node budget: a shared DAG previously expanded
+    # exponentially before the encoded-size check (jwt-check-c).
+    if budget is None:
+        budget = [2000, 16384]
+    budget[0] -= 1
+    if depth > 8 or budget[0] < 0:
+        return False
+    if value is None or type(value) is bool:
+        return True
+    if type(value) is str:
+        if len(value) > MAX_METADATA_BYTES:
+            return False
+        budget[1] -= len(value)
+        return budget[1] >= 0 and _metadata_text_ok(value)
+    if type(value) is int:
+        return abs(value) <= 10 ** 18
+    if type(value) is float:
+        return math.isfinite(value)
+    if type(value) in (list, tuple):
+        return len(value) <= 256 and all(
+            _json_native(item, depth + 1, budget) for item in value)
+    if type(value) is dict:
+        if len(value) > 256:
+            return False
+        seen = set()
+        for key, item in value.items():
+            canonical = _canonical_metadata_key(key)
+            if canonical is None or canonical in seen \
+                    or _sensitive_metadata_key(canonical) \
+                    or not _json_native(item, depth + 1, budget):
+                return False
+            seen.add(canonical)
+        return True
+    return False
+
+
+def _metadata_clean_obj(value: Any, depth: int = 0,
+                        budget: Any = None) -> Any:
     """Signed/stored metadata: drop secret entries, keep the rest.
 
     Returning {} for any secret entry would also drop the
     ``kind`` claim refresh relies on; dropping only the secret
     entries keeps the token usable and the secret out.
+    Canonical keys, first-wins on normalised duplicates, shared
+    node budget against DAG expansion (jwt-check-c).
     """
-    if depth > 8:
+    if budget is None:
+        budget = [2000, 16384]
+    budget[0] -= 1
+    if depth > 8 or budget[0] < 0:
         return None
     if value is None or type(value) is bool:
         return value
     if type(value) is str:
-        return value if _metadata_text_ok(value) else None
+        if len(value) > MAX_METADATA_BYTES:
+            return None
+        budget[1] -= len(value)
+        return value if budget[1] >= 0 \
+            and _metadata_text_ok(value) else None
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else None
     if type(value) is float:
@@ -283,22 +378,22 @@ def _metadata_clean_obj(value: Any, depth: int = 0) -> Any:
     if type(value) in (list, tuple):
         if len(value) > 256:
             return None
-        return [_metadata_clean_obj(item, depth + 1) for item in value]
+        return [_metadata_clean_obj(item, depth + 1, budget)
+                for item in value]
     if type(value) is dict:
         if len(value) > 256:
             return None
         out: Dict[str, Any] = {}
         for key, item in value.items():
-            if type(key) is not str \
-                    or len(key) > MAX_METADATA_KEY_CHARS \
-                    or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-                           for ch in key) \
-                    or _sensitive_metadata_key(key):
+            canonical = _canonical_metadata_key(key)
+            if canonical is None or canonical in out \
+                    or _sensitive_metadata_key(canonical):
                 continue
-            cleaned_item = _metadata_clean_obj(item, depth + 1)
+            cleaned_item = _metadata_clean_obj(
+                item, depth + 1, budget)
             if cleaned_item is None and item is not None:
                 continue
-            out[key] = cleaned_item
+            out[canonical] = cleaned_item
         return out
     return None
 
@@ -621,7 +716,7 @@ def _token_param_clean(value: Any, depth: int = 0,
     read None.
     """
     if budget is None:
-        budget = [10000]
+        budget = [2000, 16384]
     budget[0] -= 1
     if depth > 6 or budget[0] < 0:
         return None
@@ -764,12 +859,14 @@ def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
             f"{minimum} bytes")
     # Length is not entropy: "a"*32 / "changeme"*4 met the byte
     # floor and minted tokens anyone could guess (jwt-check-b).
-    # A short repeating period or a handful of distinct bytes is
-    # a known/placeholder secret, refused loudly like a short one.
-    if len(set(raw)) <= 4 or any(
-            len(raw) >= 3 * period
-            and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
-            for period in range(1, 17)):
+    # Same placeholder judgement as shared secrets (sole
+    # authority): repeated periods, weak words and keyboard
+    # runs are refused loudly like a short secret (jwt-check-c).
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = ""
+    if len(set(raw)) <= 4 or (text and _placeholder_secret(text)):
         raise ValueError(
             "signing secret is a repeated/placeholder value; "
             "use a random secret")
@@ -910,6 +1007,23 @@ def judged_jwt_payload(token: Any,
     kid = header.get("kid")
     if kid is not None and _single_line(kid, MAX_CLAIM_CHARS) is None:
         return None
+    # Shadow reserved spellings ("sub ", NBSP/NFD variants) and
+    # normalised duplicate keys must not ride beside the judged
+    # claims for another consumer to read differently
+    # (jwt-check-c, auth-check-d rule).
+    reserved = frozenset({
+        "sub", "iss", "aud", "exp", "iat", "nbf", "jti",
+        "token_type", "type", "scopes", "roles", "permissions",
+        "metadata", "device_id", "session_id", "ip_address",
+        "user_agent"})
+    seen = set()
+    for key in payload:
+        canonical = _canonical_text(key)
+        folded = canonical.lower()
+        if not canonical or canonical in seen \
+                or (folded in reserved and key not in reserved):
+            return None
+        seen.add(canonical)
     return payload
 
 
@@ -919,3 +1033,16 @@ def cleaned_jwt_info(payload: Any) -> Optional[Dict[str, Any]]:
         return None
     cleaned = _metadata_clean_obj(payload)
     return cleaned if isinstance(cleaned, dict) else None
+
+
+def store_path_or_raise(value: Any) -> str:
+    """Revocation store path: exact bounded text, no invisibles.
+
+    An int/evil path crashed construction bare and a bidi path
+    created a shadow-spelled store file (jwt-check-c).
+    """
+    if type(value) is not str or not value.strip() \
+            or len(value) > 4096 \
+            or any(_invisible(ch) for ch in value):
+        raise ValueError("revocation store path is malformed")
+    return value

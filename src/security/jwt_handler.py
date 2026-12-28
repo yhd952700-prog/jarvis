@@ -66,6 +66,7 @@ from ..common.token_value import (
     rsa_key_pair_or_raise,
     revocation_expiry,
     revocation_kind_or_raise,
+    store_path_or_raise,
     subject_or_none,
     token_text_or_none,
     ttl_or_raise,
@@ -207,20 +208,23 @@ class TokenPayload:
         if type(raw_type) is TokenType:
             token_type = raw_type
         elif type(raw_type) is str:
+            # Exact spelling only: " ACCESS " shadow spellings
+            # must not read as the minted type (jwt-check-c).
             try:
-                token_type = TokenType(raw_type.strip().lower())
+                token_type = TokenType(raw_type)
             except ValueError:
                 raise ValueError("unknown token_type") from None
         else:
             raise ValueError("unknown token_type")
         iss = optional_label_or_none(data.get("iss"), 128)
         aud = audience_clean(data.get("aud"))
-        exp = epoch_claim_or_none(data.get("exp", 0))
-        iat = epoch_claim_or_none(
-            data.get("iat", int(stable_now_epoch())))
+        exp = epoch_claim_or_none(data.get("exp"))
+        # Missing iat must not invent "now" (jwt-check-c).
+        iat = epoch_claim_or_none(data.get("iat"))
         nbf = epoch_claim_or_none(data.get("nbf", 0))
         if iss is None or aud is None or exp is None \
-                or iat is None or nbf is None:
+                or iat is None or nbf is None \
+                or exp <= iat or nbf >= exp:
             raise ValueError("token payload claims are malformed")
         return cls(
             sub=subject_or_none(data.get("sub")) or "",
@@ -238,7 +242,8 @@ class TokenPayload:
             device_id=optional_label_or_none(data.get("device_id"), 128),
             session_id=optional_label_or_none(data.get("session_id"), 128),
             ip_address=optional_label_or_none(data.get("ip_address"), 64),
-            user_agent=optional_label_or_none(data.get("user_agent"), 512),
+            user_agent=optional_label_or_none(
+                data.get("user_agent"), 512, display=True),
         )
 
     def is_expired(self, leeway: int = 0) -> bool:
@@ -358,7 +363,10 @@ class RevocationStore:
     """
 
     def __init__(self, path: Optional[str] = None):
-        explicit = path or os.environ.get(JWT_REVOCATION_DB_ENV)
+        explicit = path if path is not None else os.environ.get(
+            JWT_REVOCATION_DB_ENV)
+        if explicit is not None:
+            explicit = store_path_or_raise(explicit)
         self.path = explicit or _default_revocation_path()
         if explicit is None:
             # 只在走默认路径时领养仓库根旧库；显式路径是调用方有意的落点，
@@ -844,7 +852,10 @@ class JWTHandler:
             private_path = path / "private.pem"
             atomic_write_bytes(private_path, private_key)
             restrict_to_current_user(private_path)
-        if public_key:
+        if public_key and _alg.startswith("RS"):
+            # HS public_key IS the secret: writing it to
+            # public.pem disclosed the signing key to anyone
+            # handed the "public" file (jwt-check-c).
             # Atomic replace, never write through a planted
             # public.pem symlink into its target.
             from src.common.atomic_write import atomic_write_bytes
@@ -923,15 +934,18 @@ class JWTHandler:
         for _name, _value, _cap in (
                 ("device_id", device_id, 128),
                 ("session_id", session_id, 128),
-                ("ip_address", ip_address, 64),
-                ("user_agent", user_agent, 512)):
+                ("ip_address", ip_address, 64)):
             if _value is not None and optional_label_or_none(
                     _value, _cap) is None:
                 raise ValueError(f"{_name} must be a bounded label")
+        if user_agent is not None and optional_label_or_none(
+                user_agent, 512, display=True) is None:
+            raise ValueError("user_agent must be a bounded label")
         device_id = optional_label_or_none(device_id, 128)
         session_id = optional_label_or_none(session_id, 128)
         ip_address = optional_label_or_none(ip_address, 64)
-        user_agent = optional_label_or_none(user_agent, 512)
+        user_agent = optional_label_or_none(
+            user_agent, 512, display=True)
         now = int(stable_now_epoch())
 
         if ttl is None:
@@ -985,9 +999,30 @@ class JWTHandler:
         if type(self.__dict__.get("_subject_token_expiry")) is not dict:
             self._subject_token_expiry = {}
         tracked = self._subject_tokens.setdefault(subject, set())
-        if type(tracked) is not set:
+        if type(tracked) is not set or len(tracked) > 10000:
+            # Tampered/huge index: reset rather than prune with
+            # an O(n^2) min() loop (jwt-check-c).
             tracked = set()
             self._subject_tokens[subject] = tracked
+        if len(self._subject_token_expiry) > 20000:
+            # Global bound: expired entries for subjects that
+            # never return otherwise grow without limit.
+            for _jti, _exp in list(
+                    self._subject_token_expiry.items()):
+                if type(_exp) not in (int, float) or _exp <= now:
+                    self._subject_token_expiry.pop(_jti, None)
+            _excess = len(self._subject_token_expiry) - 10000
+            if _excess > 0:
+                _doomed = [item for item, _ in sorted(
+                    self._subject_token_expiry.items(),
+                    key=lambda kv: kv[1]
+                    if type(kv[1]) in (int, float) else 0)[:_excess]]
+                for _oldest in _doomed:
+                    self._subject_token_expiry.pop(_oldest, None)
+                _doomed_set = set(_doomed)
+                for _set in self._subject_tokens.values():
+                    if type(_set) is set:
+                        _set.difference_update(_doomed_set)
         # Prune expired JTIs so the in-memory index cannot grow
         # without bound over a long-lived process; cap per
         # subject as a backstop (oldest first).
