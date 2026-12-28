@@ -382,29 +382,61 @@ def _decode(value: Any) -> float | None:
 def _decode_completion(verdict: dict[str, Any]) -> dict[str, Any]:
     from src.common.task_value import task_count, task_mapping
     verdict = task_mapping(verdict)
+    counts = {name: task_count(verdict.get(name)) for name in (
+        "total", "completed", "failed", "cancelled",
+        "terminal", "open")}
+    # A tampered verdict fabricated counts/rates that never
+    # reconciled (completed > total, rate 9.5) (task-check-d).
+    # Terminal is its parts; open+terminal cannot exceed total
+    # (the remainder is the other category); rates must match
+    # the counts they claim (producer rounds to 4 decimals).
+    if (counts["completed"] + counts["failed"]
+            + counts["cancelled"] != counts["terminal"]
+            or counts["terminal"] + counts["open"] > counts["total"]):
+        counts = dict.fromkeys(counts, 0)
+
+    def rate(value: Any, numerator: int, denominator: int,
+             empty: Any) -> Any:
+        decoded = _decode(value)
+        if denominator == 0:
+            return empty if decoded in (None, 0.0) else None
+        if decoded is None or not 0.0 <= decoded <= 1.0:
+            return None
+        if abs(decoded - numerator / denominator) > 0.00006:
+            return None
+        return decoded
+
     return {
-        "total": task_count(verdict.get("total")),
-        "completed": task_count(verdict.get("completed")),
-        "failed": task_count(verdict.get("failed")),
-        "cancelled": task_count(verdict.get("cancelled")),
-        "terminal": task_count(verdict.get("terminal")),
-        "open": task_count(verdict.get("open")),
-        "completion_rate_terminal": _decode(
-            verdict.get("completion_rate_terminal")),
-        "completion_rate_all": _decode(
-            verdict.get("completion_rate_all")),
+        **counts,
+        "completion_rate_terminal": rate(
+            verdict.get("completion_rate_terminal"),
+            counts["completed"], counts["terminal"], None),
+        "completion_rate_all": rate(
+            verdict.get("completion_rate_all"),
+            counts["completed"], counts["total"], 0.0),
     }
 
 
 def _decode_cycle(verdict: dict[str, Any]) -> dict[str, Any]:
     from src.common.task_value import task_count, task_mapping
     verdict = task_mapping(verdict)
+    sample = task_count(verdict.get("sample"))
+    p50 = _decode(verdict.get("p50_hours"))
+    p90 = _decode(verdict.get("p90_hours"))
+    mean = _decode(verdict.get("mean_hours"))
+    # Negative hours and p50 > p90 fabricated cycle stats (d).
+    if any(v is not None and v < 0 for v in (p50, p90, mean)) \
+            or (p50 is not None and p90 is not None and p50 > p90) \
+            or (sample == 0 and any(
+                v not in (None, 0.0) for v in (p50, p90, mean))):
+        p50 = p90 = mean = None
     return {
-        "sample": task_count(verdict.get("sample")),
-        "excluded_no_time": task_count(verdict.get("excluded_no_time")),
-        "p50_hours": _decode(verdict.get("p50_hours")),
-        "p90_hours": _decode(verdict.get("p90_hours")),
-        "mean_hours": _decode(verdict.get("mean_hours")),
+        "sample": sample,
+        "excluded_no_time": task_count(
+            verdict.get("excluded_no_time")),
+        "p50_hours": p50,
+        "p90_hours": p90,
+        "mean_hours": mean,
     }
 
 
@@ -417,23 +449,24 @@ def _decode_cycle(verdict: dict[str, Any]) -> dict[str, Any]:
 def _status_codes(statuses: list[Any], completed: str,
                   failed: str, cancelled: str,
                   open_set: Any) -> list[int]:
-    codes: list[int | None] = []
-    for status in statuses:
-        if status == completed:
-            codes.append(0)
-        elif status == failed:
-            codes.append(1)
-        elif status == cancelled:
-            codes.append(2)
-        else:
-            codes.append(None)
+    # Exact str only: an evil str subclass eq/hash hook crashed
+    # extraction with the secret in the error (task-check-d).
     out: list[int] = []
-    for status, code in zip(statuses, codes, strict=True):
-        try:
-            is_open = status in open_set
-        except TypeError:
-            is_open = False
-        out.append(code if code is not None else (3 if is_open else 4))
+    for status in statuses:
+        if type(status) is not str:
+            out.append(4)
+        elif status == completed:
+            out.append(0)
+        elif status == failed:
+            out.append(1)
+        elif status == cancelled:
+            out.append(2)
+        else:
+            try:
+                is_open = status in open_set
+            except Exception:
+                is_open = False
+            out.append(3 if is_open is True else 4)
     return out
 
 
@@ -483,11 +516,12 @@ def _distribution(verdict: Any, names: list[str]):
         # Garbage index/count clamped to 0 fabricated the first
         # status row; duplicates overwrote counts (task-check-c).
         index = task_index_or_none(row[0], len(names))
-        if index is None or index in seen \
-                or type(row[1]) is not int or row[1] < 0:
+        if (index is None or index in seen
+                or type(row[1]) is not int
+                or not 0 <= row[1] <= 1000000000):
             continue
         seen.add(index)
-        out.append((index, min(1000000000, row[1])))
+        out.append((index, row[1]))
     return out
 
 
@@ -542,29 +576,16 @@ def judge_dimensions(tasks: Any, assignee_id: Any,
     # group completion hashed every status in sorted
     # group order; the TS core surfaces that TypeError
     # per group, so extraction only flags it here.
-    codes: list[int | None] = []
-    for status in statuses:
-        if status == completed:
-            codes.append(0)
-        elif status == failed:
-            codes.append(1)
-        elif status == cancelled:
-            codes.append(2)
-        else:
-            codes.append(None)
+    codes = _status_codes(statuses, completed, failed,
+                          cancelled, open_set)
     rows: list[dict[str, Any]] = []
     for i, status in enumerate(statuses):
-        try:
-            is_open = status in open_set
-            unhashable = False
-            unhashable_type = ""
-        except TypeError:
-            is_open = False
-            unhashable = True
-            unhashable_type = type(status).__name__
-        code = codes[i]
+        unhashable = type(status) in (list, dict, set)
+        unhashable_type = (
+            task_key_text(type(status).__name__, "other")
+            if unhashable else "")
         rows.append({
-            "code": code if code is not None else (3 if is_open else 4),
+            "code": codes[i],
             "status_index": status_idx[i],
             "status_rank": status_rank[i],
             "assignee_index": assignee_idx[i],

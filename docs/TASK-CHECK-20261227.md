@@ -118,3 +118,14 @@ sidecar 入口（`--noconftest` 高载标注，终态以 CI 为准）；
 ruff F,E9 净。存量坏行只清洗不回写不删；任务表六件破坏性
 改动未执行。未验：CI 终态、全量 conftest、常驻旧树、
 Windows 真机、真 sidecar/账号。
+
+## 续批 d (2026-12-27)
+残留影子/组合标记拆分 secret/verdict 一致性形状；a/b/c 已判定面未重做，探针只临时目录先实证全中。判定仍归唯一权威 `src/common/task_value.py`。
+1. 组合标记拆分 secret 绕 exact 脱敏进 text/id/goal message，现去标记 compact 同判，合法重音正文保留。
+2. task_mapping 影子键（NFD/NBSP/secret/invisible）双呈现、嵌套行别名判定后回填，现 canonical 判定键首行胜 + plain 有界拷贝。
+3. 天文 count 钳成编造十亿、分布巨 count 同钳，现 exact 有界拒绝/跳行；-0.0 归一、填充数字串拒绝。
+4. completion verdict 编造（completed>total、rate 9.5/-1）照呈现，现 terminal=三部分、terminal+open≤total、rate 与计数对账（生产者 4 位舍入容差），不一致整份归零/rate 读空。
+5. cycle 负小时/p50>p90/零样本带小时编造，现读空。
+6. status evil eq/hash 钩子崩提取且 secret 进错误，现 exact str 才判定，judge_dimensions 复用同一判定，unhashable 类型名判定。
+守卫 `tests/test_task_check_d_guards.py` 先红 6 后绿 6；窄回归 a/b/c/d+dimensions 24 passed / 2 红稀疏树缺 sidecar（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净；tests 零删除（c 守卫 count 断言同步 fail-closed 只加强）。
+存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）；任务表六件破坏性未执行。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真 sidecar/账号。

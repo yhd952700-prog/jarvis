@@ -60,7 +60,9 @@ def test_mapping_exact_bounded_no_alias():
 
 def test_count_number_exact_bounded_ascii():
     assert tv.task_count(EvilInt(5)) == 0
-    assert tv.task_count(10 ** 400) == 1000000000
+    # task-check-d: astronomical count refuses, never clamps
+    # into a fabricated billion.
+    assert tv.task_count(10 ** 400) == 0
     assert tv.task_count(7) == 7
     assert tv.task_number_or_none(10 ** 400) is None
     assert tv.task_number_or_none(EvilFloat(1.5)) is None

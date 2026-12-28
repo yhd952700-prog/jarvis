@@ -23,6 +23,7 @@ the secret in the error.
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Mapping, Optional
 
 from .catalog_value import label_or_none, principals_or_empty
@@ -55,7 +56,19 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
     secret-shaped/bidi/invisible text and garbage/astronomical
     caps refuse instead of fabricating, riding or widening (c).
     """
-    return label_or_none(value, max_chars) or ""
+    text = label_or_none(value, max_chars) or ""
+    if text:
+        # A combining mark inserted into a secret split it past
+        # the exact secret shape (task-check-d); judge the
+        # de-marked compact spelling too. Accented prose whose
+        # de-marked form is not secret-shaped stays.
+        from src.common.session_value import secret_shaped_text
+        demarked = "".join(
+            ch for ch in unicodedata.normalize("NFD", text)
+            if not unicodedata.category(ch).startswith("M"))
+        if secret_shaped_text(demarked.replace(" ", "")):
+            return ""
+    return text
 
 
 def task_id_text(value: Any) -> str:
@@ -75,8 +88,42 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
     """
     if type(value) is not dict or len(value) > 10000:
         return {}
-    return {key: item for key, item in dict.items(value)
-            if type(key) is str and len(key) <= 256}
+    # Shadow keys (NFD/NBSP spellings, secret/invisible keys)
+    # presented twice and nested rows aliased the caller, so a
+    # judged row could be refilled after judgement (d).
+    # Canonical judged keys, first wins, plain bounded copy.
+    budget = [10000]
+
+    def plain(item: Any, depth: int) -> Any:
+        if budget[0] <= 0 or depth > 8:
+            return None
+        budget[0] -= 1
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            return item if item.bit_length() <= 1024 else None
+        if type(item) is float:
+            import math
+            return item if math.isfinite(item) else None
+        if type(item) is str:
+            return item if len(item) <= 100000 else None
+        if type(item) is dict:
+            out = {}
+            for k, v in dict.items(item):
+                key = label_or_none(k, 256)
+                if key and key not in out:
+                    out[key] = plain(v, depth + 1)
+            return out
+        if type(item) in (list, tuple):
+            return [plain(v, depth + 1) for v in item[:10000]]
+        return None
+
+    out: dict[str, Any] = {}
+    for key, item in dict.items(value):
+        judged = label_or_none(key, 256)
+        if judged and judged not in out:
+            out[judged] = plain(item, 0)
+    return out
 
 
 def _exc_field(exc: Any, name: str) -> Any:
@@ -156,9 +203,9 @@ def task_contract_error_parts(error: Any, fallback: str) -> dict:
 
 def task_count(value: Any) -> int:
     """Tampered verdict count: exact int only, clamped, else 0."""
-    if type(value) is not int:
+    if type(value) is not int or not 0 <= value <= 1000000000:
         return 0
-    return min(1000000000, max(0, value))
+    return value
 
 
 def task_index_or_none(value: Any, bound: Any) -> Optional[int]:
@@ -181,7 +228,7 @@ def task_number_or_none(value: Any) -> Optional[float]:
         # text only (Arabic digits / underscores parsed silently).
         if len(value) > 64:
             return None
-        text = value.strip()
+        text = value
         if not re.fullmatch(
                 r"-?(?:[0-9]+)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?",
                 text):
@@ -193,7 +240,9 @@ def task_number_or_none(value: Any) -> Optional[float]:
         value = float(value)
     elif type(value) is not float:
         return None
-    return value if math.isfinite(value) else None
+    if not math.isfinite(value):
+        return None
+    return 0.0 if value == 0 else value
 
 
 def task_key_text(value: Any, fallback: str) -> str:
