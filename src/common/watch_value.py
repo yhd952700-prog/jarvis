@@ -53,19 +53,19 @@ def judged_flag_true(value: Any) -> bool:
 
 
 def judged_confirm(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return min(1000, max(1, value))
 
 
 def judged_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(1000000, max(0, value))
 
 
 def judged_min_free(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0
     number = float(value)
     if not math.isfinite(number) or number < 0:
@@ -82,33 +82,47 @@ def judged_threshold(value: Any, default: int) -> int:
 
 
 def judged_watch_dir(value: Any, default: Path) -> Path:
-    if isinstance(value, (str, Path)):
+    if type(value) is str:
+        text = value.strip()
+    elif type(value) is Path:
         text = str(value).strip()
     else:
         return default
-    if not text or any(ord(ch) < 32 for ch in text):
+    if not text or len(text) > 4096 or _unsafe_text(text):
         return default
     return Path(text)
 
 
+def _unsafe_text(text: str) -> bool:
+    import unicodedata
+    if any(ord(ch) < 32 or unicodedata.category(ch) in ("Cf", "Cs")
+           for ch in text):
+        return True
+    from src.common.audit_value import _split_secret
+    from src.common.redaction import contains_secret
+    return _split_secret(text) or contains_secret(text)
+
+
 def judged_error_text(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+    if type(value) is not str or len(value) > 10000:
         return None
     text = value.strip()
-    return text[:500] or None
+    if not text or _unsafe_text(text):
+        return None
+    return text[:500]
 
 
 def judged_ts_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    # 2100-01-01 cap: beyond is tampered, never a real probe ts.
+    return number if math.isfinite(number) \
+        and 0 <= number <= 4102444800.0 else None
 
 
 def judged_action(value: Any) -> str:
-    return value if isinstance(value, str) and value in _ACTIONS else "ok"
+    return value if type(value) is str and value in _ACTIONS else "ok"
 
 
 # ── watchdog-check 20261227: residual watchdog surfaces ──
@@ -127,7 +141,7 @@ WATCHDOG_LEASE_MAX_EPOCH = 4102444800.0
 
 def judged_parent_pid(value: Any) -> Optional[int]:
     """Parent pid: real int in [1, 2**31-1], else None (no watch)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 2147483647 else None
 
