@@ -29,6 +29,11 @@ Shadow folding delegates to ``principal_names`` and split-
 secret/unsafe judgement to ``audit_value``; path components
 delegate to ``path_value``. No second tables.
 
+Pipeline-check-d (2026-12-28) residual shapes: namespace/
+ADS/encoded/Windows/slash/edge identity spellings rode beside
+the canonical node, case spellings were second nodes/variables,
+and config stage types were case-sensitive second identities.
+
 Source-check-d (2026-12-28) residual shapes: URL credentials,
 underscore/inet_aton hosts and encoded traversal or split-
 secret paths rode beside the canonical endpoint, percent-
@@ -58,6 +63,8 @@ __all__ = [
     "pipeline_duration_or_zero",
     "pipeline_error_text",
     "pipeline_name_or_default",
+    "pipeline_label_or_none",
+    "pipeline_warning_or_none",
     "pipeline_node_id_or_none",
     "pipeline_node_refs_or_none",
     "pipeline_started_at_or_none",
@@ -141,14 +148,73 @@ def _label_or_none(value: Any, cap: int = _MAX_NAME_CHARS
     return text
 
 
+def pipeline_label_or_none(value: Any) -> Optional[str]:
+    """Canonical bounded label (data columns); garbage None."""
+    return _label_or_none(value)
+
+
+_DEVICE_STEMS = frozenset({
+    "con", "prn", "aux", "nul", "conin$", "conout$", "clock$",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10))})
+
+
+def _identity_or_none(value: Any) -> Optional[str]:
+    """One canonical pipeline identity; second spellings refuse.
+
+    Namespace (``agent:``), ADS (``alice:ads``/``::$DATA``),
+    percent-encoded, Windows-device, slash/traversal and
+    edge/double-dot spellings rode beside the canonical node
+    (pipeline-check-d).  Legit café/space/model-colon
+    (``llama3:8b``)/dotted-type/email/``__merge_key__`` keep.
+    """
+    text = _label_or_none(value)
+    if text is None:
+        return None
+    squashed = "".join(text.casefold().split())
+    if squashed.startswith("agent:"):
+        return None
+    if "/" in text or "\\" in text or ".." in text:
+        return None
+    if re.search(r"%[0-9a-fA-F]{2}", text):
+        return None
+    if not (text[0].isalnum() or text[0] in "_★"
+            or unicodedata.category(text[0]).startswith("S")):
+        return None
+    if not (text[-1].isalnum() or text[-1] == "_"):
+        return None
+    segments = text.split(":")
+    if any(not seg or seg.casefold() == "ads"
+           or seg.startswith("$") for seg in segments[1:]):
+        return None
+    stem = segments[0].split(".")[0].casefold()
+    if stem in _DEVICE_STEMS:
+        return None
+    return text
+
+
 def pipeline_name_or_default(value: Any, default: str) -> str:
-    """Canonical bounded single-line name; garbage the default."""
-    return _label_or_none(value) or default
+    """Canonical bounded identity name; garbage the default."""
+    return _identity_or_none(value) or default
 
 
 def pipeline_node_id_or_none(value: Any) -> Optional[str]:
-    """Canonical bounded single-line node id; garbage None."""
-    return _label_or_none(value)
+    """Canonical bounded identity node id; garbage None."""
+    return _identity_or_none(value)
+
+
+def pipeline_warning_or_none(value: Any) -> Optional[str]:
+    """Bounded warning prose; secret/garbage reads None.
+
+    Warnings are prose (``a/b error: ValueError``), never node
+    identities (pipeline-check-d).
+    """
+    if type(value) is not str or len(value) > 512:
+        return None
+    text = pipeline_error_text(value)
+    if text == "pipeline error" and value.strip() != text:
+        return None
+    return text
 
 
 def pipeline_node_refs_or_none(value: Any) -> Optional[List[str]]:
@@ -168,8 +234,9 @@ def pipeline_node_refs_or_none(value: Any) -> Optional[List[str]]:
         ref = pipeline_node_id_or_none(item)
         if ref is None:
             return None
-        if ref not in seen:
-            seen.add(ref)
+        folded = ref.casefold()
+        if folded not in seen:
+            seen.add(folded)
             refs.append(ref)
     return refs
 
@@ -290,6 +357,9 @@ def pipeline_config_or_none(value: Any):
         stage_type = pipeline_node_id_or_none(row_view.get("type"))
         if stage_type is None:
             return None
+        # Case spelling is the canonical stage type, never a
+        # second unknown identity (pipeline-check-d).
+        stage_type = stage_type.casefold()
         params_raw = {
             key: item for key, item in raw.items()
             if _label_or_none(key, 64) != "type"}
@@ -807,9 +877,11 @@ def pipeline_context_map(value: Any) -> dict:
             if type(key) is str:
                 view[key] = dict.__getitem__(value, key)
     out = {}
+    seen = set()
     for key, item in view.items():
         judged = _label_or_none(key, 256)
-        if judged is not None and judged not in out:
+        if judged is not None and judged.casefold() not in seen:
+            seen.add(judged.casefold())
             out[judged] = item
     return out
 

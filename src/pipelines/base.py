@@ -49,6 +49,7 @@ from src.common.pipeline_value import (
     pipeline_node_refs_or_none,
     pipeline_result_verdict,
     pipeline_started_at_or_none,
+    pipeline_warning_or_none,
 )
 from src.common.topo_sort import TopoCycleError, topological_order
 
@@ -111,7 +112,14 @@ def validate_text_encoding(encoding: Any, stage_name: str) -> str:
     """
     name = pipeline_node_id_or_none(encoding) or ""
     try:
-        codecs.lookup(name)
+        info = codecs.lookup(name)
+        # Data-loss / escape codecs are not text encodings for
+        # pipeline files: idna wrote café and read back empty,
+        # unicode_escape mangled newlines (pipeline-check-d).
+        if info.name in ("idna", "punycode", "unicode-escape",
+                         "raw-unicode-escape", "utf-7") or not getattr(
+                info, "_is_text_encoding", False):
+            raise LookupError(name)
         "".encode(name)
         b"".decode(name)
     except (LookupError, UnicodeError) as exc:
@@ -158,7 +166,7 @@ class PipelineContext:
                         if isinstance(e, PipelineError)]
                        if type(self.errors) is list else [])
         self.warnings = ([w for w in
-                          (pipeline_node_id_or_none(w)
+                          (pipeline_warning_or_none(w)
                            for w in list(self.warnings)[:10000]) if w]
                          if type(self.warnings) is list else [])
         started = pipeline_started_at_or_none(self.started_at)
@@ -187,7 +195,8 @@ class PipelineContext:
         if judged is not None:
             if not isinstance(self.stage_history, list):
                 self.stage_history = []
-            self.stage_history.append(judged)
+            if len(self.stage_history) < 10000:
+                self.stage_history.append(judged)
 
     def add_error(self, error: PipelineError) -> None:
         """Add an error to the context.
@@ -197,8 +206,10 @@ class PipelineContext:
         """
         if not isinstance(self.errors, list):
             self.errors = []
-        self.errors.append(error if isinstance(error, PipelineError)
-                           else PipelineError("pipeline error"))
+        if len(self.errors) < 10000:
+            self.errors.append(
+                error if isinstance(error, PipelineError)
+                else PipelineError("pipeline error"))
 
     def add_warning(self, warning: str) -> None:
         """Add a warning message to the context.
@@ -206,11 +217,12 @@ class PipelineContext:
         Args:
             warning: The warning message to record.
         """
-        judged = pipeline_node_id_or_none(warning)
+        judged = pipeline_warning_or_none(warning)
         if judged is not None:
             if not isinstance(self.warnings, list):
                 self.warnings = []
-            self.warnings.append(judged)
+            if len(self.warnings) < 10000:
+                self.warnings.append(judged)
 
     def has_errors(self) -> bool:
         """Check if any errors have been recorded."""
@@ -227,7 +239,14 @@ class PipelineContext:
         if judged is not None:
             if type(self.variables) is not dict:
                 self.variables = pipeline_context_map(self.variables)
-            self.variables[judged] = value
+            existing = next(
+                (k for k in self.variables
+                 if type(k) is str
+                 and k.casefold() == judged.casefold()), None)
+            if existing is not None:
+                self.variables[existing] = value
+            elif len(self.variables) < 10000:
+                self.variables[judged] = value
 
     def get_variable(self, key: str, default: Any = None) -> Any:
         """Get a variable from the context.
@@ -244,7 +263,12 @@ class PipelineContext:
             return default
         if type(self.variables) is not dict:
             self.variables = pipeline_context_map(self.variables)
-        return dict.get(self.variables, judged, default)
+        existing = next(
+            (k for k in self.variables
+             if type(k) is str
+             and k.casefold() == judged.casefold()), None)
+        return (dict.get(self.variables, existing, default)
+                if existing is not None else default)
 
 
 @dataclass
@@ -309,6 +333,12 @@ class PipelineResult:
         Re-judged on read: post-construction tampering with
         counts/status must not fabricate success.
         """
+        ctx = self.context
+        if isinstance(ctx, PipelineContext):
+            # Errors added after construction (or a tampered
+            # error list) must not read fake success.
+            if type(ctx.errors) is not list or ctx.errors:
+                return False
         return pipeline_result_verdict(
             self.status is PipelineStatus.COMPLETED,
             self.error_count, self.stages_completed,
@@ -617,12 +647,19 @@ class Pipeline:
                else pipeline_node_id_or_none(stage.name))
         if nid is None:
             raise ValueError("Invalid pipeline node id")
-        if nid in self._nodes:
+        if any(existing.casefold() == nid.casefold()
+               for existing in self._nodes):
             raise ValueError(f"Node '{nid}' already exists in pipeline '{self.name}'")
         preds = pipeline_node_refs_or_none(after)
         succs = pipeline_node_refs_or_none(before)
         if preds is None or succs is None:
             raise ValueError("Invalid pipeline node references")
+        # Case spellings resolve to the one canonical node,
+        # never a second/ghost identity (pipeline-check-d).
+        by_fold = {existing.casefold(): existing
+                   for existing in self._nodes}
+        preds = [by_fold.get(ref.casefold(), ref) for ref in preds]
+        succs = [by_fold.get(ref.casefold(), ref) for ref in succs]
         for pred_id in preds:
             if pred_id == nid or pred_id not in self._nodes:
                 raise ValueError(
@@ -666,6 +703,10 @@ class Pipeline:
         """
         src = pipeline_node_id_or_none(from_node)
         dst = pipeline_node_id_or_none(to_node)
+        by_fold = {existing.casefold(): existing
+                   for existing in self._nodes}
+        src = by_fold.get(src.casefold(), src) if src else None
+        dst = by_fold.get(dst.casefold(), dst) if dst else None
         if src is None or src not in self._nodes:
             raise ValueError("Source node not found")
         if dst is None or dst not in self._nodes:
@@ -705,15 +746,29 @@ class Pipeline:
         (pipeline-check-c).
         """
         out: Dict[str, List[str]] = {}
+        succ_map: Dict[str, List[str]] = {}
         for nid, node in self._nodes.items():
             refs = pipeline_node_refs_or_none(node.predecessors)
             succs = pipeline_node_refs_or_none(node.successors)
+            # Asymmetric/duplicate edges and key/node mismatch
+            # silently rewired inputs and exits (pipeline-check-d).
             if refs is None or succs is None or nid in refs \
+                    or node.node_id != nid \
+                    or not isinstance(node.stage, PipelineStage) \
+                    or len(refs) != len(node.predecessors) \
+                    or len(succs) != len(node.successors) \
                     or any(r not in self._nodes for r in refs) \
                     or any(r not in self._nodes for r in succs):
                 raise ValueError(
                     f"Invalid pipeline node references in '{self.name}'")
             out[nid] = refs
+            succ_map[nid] = succs
+        for nid, refs in out.items():
+            if any(nid not in succ_map[ref] for ref in refs) \
+                    or any(nid not in out[succ]
+                           for succ in succ_map[nid]):
+                raise ValueError(
+                    f"Invalid pipeline node references in '{self.name}'")
         return out
 
     def _validate_no_cycles(self) -> None:

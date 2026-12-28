@@ -21,7 +21,6 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
@@ -29,6 +28,7 @@ from src.common.pipeline_value import (
     pipeline_config_or_none,
     pipeline_items_or_none,
     pipeline_node_id_or_none,
+    source_json_loads,
 )
 
 from .aggregation import (
@@ -133,6 +133,8 @@ class _BranchBuilder:
                    name: Optional[str] = None) -> "_BranchBuilder":
         """分支 stage 添加唯一判定（backend-five23）：transform/
         validate/aggregate/sink 此前四份逐字复制。"""
+        if self._ended:
+            raise ValueError("Pipeline branch already ended")
         _judged_stage(stage)
         node_id = _node_id(name, f"{self._branch_name}_{stage.name}")
         after = [self._last_node] if self._last_node else [self._from_node]
@@ -165,9 +167,22 @@ class _BranchBuilder:
         Returns:
             The parent PipelineBuilder.
         """
+        if self._ended:
+            raise ValueError("Pipeline branch already ended")
         if merge_into is not None:
-            _judged_name(merge_into, "merge target")
-        if self._last_node and not self._ended:
+            # merge_into was judged then silently ignored, ghost
+            # targets included (pipeline-check-d): really connect
+            # the branch tail into the named existing node.
+            target = _judged_name(merge_into, "merge target")
+            nodes = self._builder._pipeline._nodes
+            canonical = next(
+                (nid for nid in nodes
+                 if nid.casefold() == target.casefold()), None)
+            if canonical is None:
+                raise ValueError("Pipeline merge target not found")
+            tail = self._last_node or self._from_node
+            self._builder._pipeline.connect(tail, canonical)
+        elif self._last_node:
             if self._last_node not in self._builder._pending_merges:
                 self._builder._pending_merges.append(self._last_node)
         self._ended = True
@@ -564,7 +579,9 @@ class PipelineBuilder:
         if text is None:
             raise ValueError("pipeline json unreadable or oversize")
         try:
-            config = json.loads(text)
+            # Strict JSON sole authority: duplicate keys last-won
+            # and NaN rode the plain loads (pipeline-check-d).
+            config = source_json_loads(text)
         except Exception as exc:  # noqa: BLE001 - neutral, no echo
             raise ValueError("Invalid pipeline config file") from exc
         return cls.from_config(config)

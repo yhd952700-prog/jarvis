@@ -679,8 +679,8 @@ class DatabaseSource(BaseSource):
         if self._cursor.description:
             for desc in self._cursor.description:
                 from src.common.pipeline_value import (
-                    pipeline_node_id_or_none)
-                name = pipeline_node_id_or_none(
+                    pipeline_label_or_none)
+                name = pipeline_label_or_none(
                     desc[0] if isinstance(desc, (list, tuple)) and desc
                     else None)
                 if name is None or name in columns:
