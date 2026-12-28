@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.series_value import (
+    judged_series_envelope_or_none,
     judged_series_method,
     judged_series_params,
     judged_series_space,
@@ -79,6 +80,16 @@ CORE_PATH = (
 
 class DescriptiveStatsContractError(ComputerContractError):
     """Contract/transport failure. Fail closed on any of these."""
+
+
+def _exc_name(exc: BaseException) -> str:
+    name = type(exc).__name__
+    if type(name) is str and 0 < len(name) <= 64 and all(
+            c.isalnum() or c in "._" for c in name):
+        from src.common.redaction import contains_secret
+        if not contains_secret(name):
+            return name
+    return "Exception"
 
 
 class DescriptiveStatsRefusalError(DescriptiveStatsContractError):
@@ -120,12 +131,14 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # series-check-b: evil mapping hooks forged ok/result.
+    envelope = judged_series_envelope_or_none(response)
+    if envelope is None:
         raise DescriptiveStatsContractError(
             "descriptive stats core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = series_error_parts(response.get("error"))
+    if envelope["ok"] is True:
+        return envelope["result"]
+    parts = series_error_parts(envelope.get("error"))
     if parts["name"] == "DescriptiveStatsCoreError" \
             and parts["reason"]:
         raise DescriptiveStatsRefusalError(
@@ -152,7 +165,7 @@ class DescriptiveStatsClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
                 "descriptive stats sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
+                f"{_exc_name(exc)}") from exc
         return unwrap_response(response)
 
 
@@ -166,13 +179,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
     def transport(request: dict[str, Any]) -> dict[str, Any]:
         # series-check: garbage envelope rode IPC and touched
         # the sidecar; judge first.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "descriptive stats op has no IPC envelope "
                 "without a Space")
-        space_id = judged_series_space(request.get("space_id"))
-        method = judged_series_method(request.get("method"), METHODS)
-        params = judged_series_params(request.get("params"))
+        space_id = judged_series_space(dict.get(request, "space_id"))
+        method = judged_series_method(
+            dict.get(request, "method"), METHODS)
+        params = judged_series_params(dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "descriptive stats op has no IPC envelope "
@@ -185,24 +199,34 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back
-            message = str(getattr(exc, "message", exc))
+            store = getattr(exc, "__dict__", None)
+            raw = None
+            if type(store) is dict:
+                raw = store.get("message") or store.get("reason")
+            if type(raw) is not str and type(exc.args) is tuple \
+                    and len(exc.args) == 1:
+                raw = exc.args[0]
+            message = raw if type(raw) is str else ""
             match = re.match(
                 r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == \
                     "DescriptiveStatsCoreError":
-                return {"ok": False, "error": {
+                parts = series_error_parts({
                     "name": "DescriptiveStatsCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": {
+                    "name": parts["name"],
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "descriptive stats sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+                f"{_exc_name(exc)}") from exc
+        if type(outcome) is not dict or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "descriptive stats sidecar unavailable: "
                 "malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": dict.get(outcome, "outcome")}
 
     return transport
 

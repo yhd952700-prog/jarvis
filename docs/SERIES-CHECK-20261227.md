@@ -10,3 +10,16 @@
 5. **verdict 回填未判定**：NaN mean、负 std、bool/999 count、-1/999/bool/重复 outlier 下标照收。现只认 TS 发射形状并与 staged 样本数对账（count/空单点一致性、min≤median/mean≤max、sum≈mean×count、下标严格递增界内），垃圾中性拒绝。
 
 验证见 journal。存量坏行不删；CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号未验。
+
+## 续批 b（20261227）
+
+范围：序列残留 exact/secret/无界形状；首批已判定面未重做，探针只临时目录先实证全中。判定仍归唯一权威 `src/common/series_value.py`。
+
+真缺陷与修复：
+1. **evil Mapping 信封造假**：evil Mapping/dict `get()` 钩子伪造 ok/result、outcome、request 照过。现信封/请求/outcome 只认 exact dict 发射形状，钩子永不跑；transport 异常类型名判定。
+2. **secret/bidi 骑行**：secret 形 space、良性键下 secret params 值、error name/message/reason secret+bidi 原文、sidecar 拒绝 message secret、secret 形类名进 IPC 事实/values_type 全照骑。现权威处拒绝/中性化，类型名只认有界标识符。
+3. **params 静默截断**：values 事实表 2000 条被清洗截到 1000，大序列必被 verdict 对账拒。现 values 逐事实判定封顶 1,000,000 整表保留，通用超限容器拒绝不截断。
+4. **verdict 编造**：std 999（range 2）、min==max 而 std 5、count-2 median≠mean 照收。现 sample std 受 range 上界（Popoviciu ddof=1）、count-2 中位/std 精确、中心容差收紧。
+5. **evil 容器迭代钩子**：list 子类 `__iter__` 产出不同样本。现 list/tuple/set/frozenset 子类只读存储内容。
+
+验证见 journal。存量坏行不删；CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号未验。
