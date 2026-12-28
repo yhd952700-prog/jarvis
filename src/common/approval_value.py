@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import math
 import re
+import time
+import unicodedata
 from typing import Any, Optional
 
 from .draft_value import (
@@ -69,6 +71,29 @@ def _exact_text(value: Any, cap: int) -> Optional[str]:
     return value
 
 
+# approval-check-g: draft_value refuses Cc/Cf only, so Zl/Zp line
+# separators, CGJ and variation-selector/tag suffixes split one
+# visual identity into shadow spellings on every approval face.
+_FORMAT_KEEP = frozenset("\u200c\u200d")
+
+
+def _invisible(text: str, *, body: bool = False) -> bool:
+    for char in text:
+        code = ord(char)
+        if body and char in "\n\t":
+            continue
+        if code == 0x034F or 0xE0000 <= code <= 0xE01EF:
+            return True
+        if not body and 0xFE00 <= code <= 0xFE0F:
+            return True
+        category = unicodedata.category(char)
+        if category in ("Cc", "Cs", "Zl", "Zp"):
+            return True
+        if category == "Cf" and char not in _FORMAT_KEEP:
+            return True
+    return False
+
+
 def _judged_cap(cap: Any) -> Optional[int]:
     if type(cap) is not int or not 1 <= cap <= MAX_ACTION_CHARS:
         return None
@@ -77,10 +102,12 @@ def _judged_cap(cap: Any) -> Optional[int]:
 
 def subject_or_none(value: Any) -> Optional[str]:
     """Non-empty single-line subject within cap, or None."""
-    if _exact_text(value, MAX_SUBJECT_CHARS) is None:
+    if _exact_text(value, MAX_SUBJECT_CHARS) is None \
+            or _invisible(value):
         return None
     text = draft_label_or_none(value)
-    if not text or len(text) > MAX_SUBJECT_CHARS or _secret(text):
+    if not text or len(text) > MAX_SUBJECT_CHARS or _secret(text) \
+            or _invisible(text):
         return None
     return text
 
@@ -90,7 +117,8 @@ def action_or_none(value: Any) -> Optional[str]:
     if _exact_text(value, MAX_ACTION_CHARS) is None:
         return None
     text = draft_body_or_none(value)
-    if not text or len(text) > MAX_ACTION_CHARS or _secret(text):
+    if not text or len(text) > MAX_ACTION_CHARS or _secret(text) \
+            or _invisible(text, body=True):
         return None
     return text
 
@@ -103,10 +131,12 @@ def space_id_or_none(value: Any) -> Optional[str]:
     """
     if value is None:
         return ""
-    if _exact_text(value, MAX_SPACE_ID_CHARS) is None:
+    if _exact_text(value, MAX_SPACE_ID_CHARS) is None \
+            or _invisible(value):
         return None
     text = draft_label_or_none(value)
-    if text is None or len(text) > MAX_SPACE_ID_CHARS or _secret(text):
+    if text is None or len(text) > MAX_SPACE_ID_CHARS or _secret(text) \
+            or _invisible(text):
         return None
     if any(ch.isspace() for ch in text):
         return None
@@ -115,10 +145,11 @@ def space_id_or_none(value: Any) -> Optional[str]:
 
 def approval_id_or_none(value: Any) -> Optional[str]:
     """Approval id token, or None (bad ids read as missing)."""
-    if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None:
+    if _exact_text(value, MAX_APPROVAL_ID_CHARS) is None \
+            or _invisible(value):
         return None
     text = value.strip()
-    if not _ID_RE.fullmatch(text) or _secret(text):
+    if not _ID_RE.fullmatch(text) or _secret(text) or _invisible(text):
         return None
     return text
 
@@ -166,7 +197,7 @@ def clean_stored_subject(value: Any) -> str:
         return ""
     text = clean_draft_label(value[:MAX_SUBJECT_CHARS * 4],
                              MAX_SUBJECT_CHARS)
-    return "" if _secret(text) else text
+    return "" if _secret(text) or _invisible(text) else text
 
 
 def clean_stored_action(value: Any) -> str:
@@ -175,7 +206,7 @@ def clean_stored_action(value: Any) -> str:
         return ""
     text = clean_draft_body(value[:MAX_ACTION_CHARS * 4],
                             MAX_ACTION_CHARS)
-    return "" if _secret(text) else text
+    return "" if _secret(text) or _invisible(text, body=True) else text
 
 
 #: Desktop approval-binding record caps (approval-check-c).
@@ -207,7 +238,7 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
         if _exact_text(raw, cap) is None:
             return None
         text = raw.strip()
-        if len(text) > cap or _secret(text) \
+        if len(text) > cap or _secret(text) or _invisible(text) \
                 or any(ch.isspace() for ch in text):
             return None
         if not text and not allow_empty:
@@ -233,6 +264,19 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
         if consumed_at is None:
             return None
         out["consumed_at"] = consumed_at
+    # Time consistency: a binding created in the future, expiring
+    # before it was created, or consumed before creation / without
+    # the consumed flag is tampered stock, never a live binding.
+    now = time.time() + 300
+    created_at = out.get("created_at")
+    if created_at is not None and (created_at > now
+                                   or out["expires_at"] < created_at):
+        return None
+    if "consumed_at" in out and (
+            not out["consumed"] or out["consumed_at"] > now
+            or (created_at is not None
+                and out["consumed_at"] < created_at)):
+        return None
     return out
 
 
@@ -246,13 +290,15 @@ MAX_TARGETS = 100
 INVALID_IDENTITY = "\x00invalid"
 
 
-def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS) -> str:
+def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS,
+                  *, body_vs: bool = False) -> str:
     """Bounded clean single-line text, "" for containers/garbage."""
     judged = _judged_cap(cap)
     if judged is None or type(value) is not str:
         return ""
     text = clean_draft_label(value[:judged * 4], judged)
-    return "" if _secret(text) else text
+    return "" if _secret(text) or _invisible(
+        text, body=body_vs) else text
 
 
 def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
@@ -261,7 +307,7 @@ def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
     if judged is None or type(value) is not str:
         return ""
     text = clean_draft_body(value[:judged * 4], judged)
-    return "" if _secret(text) else text
+    return "" if _secret(text) or _invisible(text, body=True) else text
 
 
 def identity_or_invalid(value: Any) -> str:
@@ -274,10 +320,12 @@ def identity_or_invalid(value: Any) -> str:
     """
     if value is None or (type(value) is str and value == ""):
         return ""
-    if _exact_text(value, MAX_IDENTITY_CHARS) is None:
+    if _exact_text(value, MAX_IDENTITY_CHARS) is None \
+            or _invisible(value):
         return INVALID_IDENTITY
     text = draft_label_or_none(value)
-    if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text):
+    if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text) \
+            or _invisible(text):
         return INVALID_IDENTITY
     if any(ch.isspace() for ch in text):
         return INVALID_IDENTITY
@@ -301,13 +349,15 @@ def targets_or_none(value: Any) -> Optional[list]:
         return None
     out = []
     for item in items:
-        if _exact_text(item, MAX_TARGET_CHARS) is None:
+        if _exact_text(item, MAX_TARGET_CHARS) is None \
+                or _invisible(item):
             return None
         text = draft_label_or_none(item)
-        if not text or len(text) > MAX_TARGET_CHARS or _secret(text):
+        if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
+                or _invisible(text):
             return None
         out.append(text)
-    return sorted(out)
+    return sorted(set(out))
 
 
 def count_or_zero(value: Any) -> int:
@@ -324,9 +374,14 @@ def scope_is_valid(approval: Any) -> bool:
     if identity_or_invalid(dict.get(approval, "space_id")) \
             == INVALID_IDENTITY:
         return False
-    agent = (dict.get(approval, "agent_id")
-             or dict.get(approval, "proposer")
-             or dict.get(approval, "submitted_by"))
+    # A present-but-garbage agent_id must not fall through to a
+    # proposer claim (0/False/[] are claims, not unset).
+    agent = None
+    for field in ("agent_id", "proposer", "submitted_by"):
+        raw_agent = dict.get(approval, field)
+        if raw_agent is not None and raw_agent != "":
+            agent = raw_agent
+            break
     if identity_or_invalid(agent) == INVALID_IDENTITY:
         return False
     if targets_or_none(dict.get(approval, "targets")) is None:
@@ -338,7 +393,9 @@ def scope_is_valid(approval: Any) -> bool:
         if raw is not None and _exact_text(raw, cap) is None:
             return False
         if type(raw) is str and (len(raw.strip()) > cap
-                                  or _secret(raw.strip())):
+                                  or _secret(raw.strip())
+                                  or _invisible(raw.strip(),
+                                                body=True)):
             return False
     return True
 
@@ -380,9 +437,9 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         targets = [targets]
     if type(targets) not in (list, tuple):
         targets = []
-    out["targets"] = sorted(
+    out["targets"] = sorted({
         t for t in (text_or_empty(i, MAX_TARGET_CHARS)
-                    for i in list(targets)[:MAX_TARGETS]) if t)
+                    for i in list(targets)[:MAX_TARGETS]) if t})
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
             dict.get(value, "space_id"))
@@ -399,10 +456,10 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         else:
             amount = float(cap)
             out["amount_cap"] = (
-                amount if math.isfinite(amount) and amount >= 0
-                else INVALID_IDENTITY)
+                amount if math.isfinite(amount)
+                and 0 <= amount <= 10**18 else INVALID_IDENTITY)
     created = epoch_or_none(dict.get(value, "created_at"))
-    if created is not None:
+    if created is not None and created <= time.time() + 300:
         out["created_at"] = created
     return out
 
@@ -430,25 +487,33 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         return None
     from .log_value import judged_jsonable
 
+    budget = [10000]
+
     def _has_secret(node: Any, depth: int = 0) -> bool:
-        if depth > 8:
+        # Full scan of the judged copy (no 64-item slice a secret
+        # could hide behind), node-budgeted; a "<redacted>" key is
+        # a secret-shaped key judged_jsonable renamed -- refuse,
+        # never execute a silently renamed payload.
+        budget[0] -= 1
+        if depth > 8 or budget[0] < 0:
             return True
         if type(node) is str:
             return _secret(node)
         if type(node) is dict:
-            return any(_has_secret(k, depth + 1)
+            return any(k == "<redacted>"
+                       or _has_secret(k, depth + 1)
                        or _has_secret(v, depth + 1)
-                       for k, v in list(node.items())[:64])
+                       for k, v in node.items())
         if type(node) is list:
-            return any(_has_secret(v, depth + 1)
-                       for v in node[:64])
+            return any(_has_secret(v, depth + 1) for v in node)
         return False
 
     out: dict = {}
     for key, item in dict.items(value):
         if type(key) is not str or not key or len(key) > 64:
             return None
-        if key in DECISION_RESERVED_INPUT_KEYS:
+        if key in DECISION_RESERVED_INPUT_KEYS or _secret(key) \
+                or _invisible(key):
             return None
         # secret-named key: judged_jsonable drops it -- a dropped
         # key refuses the whole建单, never silently executes less.
@@ -502,10 +567,9 @@ def host_summary_clean(value: Any) -> dict:
         # Legacy summaries missing source read the legacy default;
         # a present-but-garbage source reads "other", never matches
         # a real source claim.
-        "source": (dict.get(value, "source")
-                   if token_or_none(dict.get(value, "source"), 64)
-                   else "owner_direct" if "source" not in value
-                   else "other"),
+        "source": (token_or_none(dict.get(value, "source"), 64)
+                   or ("owner_direct" if "source" not in value
+                       else "other")),
         "space_id": space if space is not None else "\x00invalid-stored",
         "bot_key": bot if bot is not None else "\x00invalid-stored",
         "secret_names": sorted(secrets) if secrets is not None
@@ -546,13 +610,13 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
     repr identities. Only a true ``str`` within cap, stripped, with
     no whitespace/control/surrogate chars is a token.
     """
-    if type(value) is not str or len(value) > cap:
+    if type(value) is not str or len(value) > cap \
+            or _invisible(value):
         return ""
     text = value.strip()
     if not text or len(text) > cap:
         return ""
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+    if _invisible(text) or any(ch.isspace() for ch in text):
         return ""
     return text
 
@@ -572,7 +636,7 @@ def presentation_text_or_empty(value: Any, cap: int = 500) -> str:
     """
     if type(value) is not str:
         return ""
-    text = text_or_empty(value, cap)
+    text = text_or_empty(value, cap, body_vs=True)
     if not text:
         return ""
     return "" if _secret(text) else text
