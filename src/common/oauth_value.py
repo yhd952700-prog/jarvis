@@ -52,6 +52,78 @@ RESERVED_AUTHORIZE_PARAMS = frozenset({
 })
 
 
+def _squashed(text: str) -> str:
+    return "".join(ch for ch in shadow_fold_text(text)
+                   if ch.isascii() and ch.isalnum())
+
+
+_SQUASHED_RESERVED = frozenset(
+    _squashed(name) for name in RESERVED_AUTHORIZE_PARAMS)
+
+
+def _is_reserved_authorize_key(text: str) -> bool:
+    # pkce-check-c: separator spellings (code-challenge,
+    # code challenge, code.challenge) are the reserved param
+    # in shadow form; squashed comparison refuses them all.
+    return text.lower() in RESERVED_AUTHORIZE_PARAMS \
+        or _squashed(text) in _SQUASHED_RESERVED
+
+
+def authorize_url_has_reserved_query(value: Any) -> bool:
+    """Pre-existing reserved query in an authorization URL.
+
+    pkce-check-c: ?code_challenge=evil&code_challenge_method=
+    plain already in the configured URL duplicated the real
+    params appended later; first-value servers read the evil
+    pair and PKCE/state protection is void. Percent-encoded,
+    case and separator shadow keys count too.
+    """
+    if type(value) is not str or len(value) > MAX_ENDPOINT:
+        return True
+    query = value.partition("?")[2].partition("#")[0]
+    if not query:
+        return False
+    from urllib.parse import unquote_plus
+    for pair in re.split(r"[&;]", query)[:128]:
+        key = unquote_plus(pair.partition("=")[0])
+        if key and _is_reserved_authorize_key(key):
+            return True
+    return False
+
+
+_DISCOVERY_FIELDS = frozenset({
+    "issuer", "authorization_endpoint", "token_endpoint",
+    "response_types_supported", "code_challenge_methods_supported",
+    "scopes_supported",
+})
+_SQUASHED_DISCOVERY_FIELDS = frozenset(
+    _squashed(name) for name in _DISCOVERY_FIELDS)
+
+
+def discovery_doc_or_none(value: Any) -> Optional[dict]:
+    """OIDC discovery document: exact dict, exact str keys.
+
+    pkce-check-c: a shadow spelling of a declaration key
+    (ZWSP/fullwidth code_challenge_methods_supported) hid a
+    plain-only issuer -- the S256 check was skipped and
+    pkce_s256 read unknown; an evil subclass key ran its eq
+    hook in lookups. Shadow spellings of known fields refuse
+    the whole document; unknown exact fields pass through.
+    """
+    if type(value) is not dict or len(value) > 512:
+        return None
+    out: dict = {}
+    for key, item in value.items():
+        if type(key) is not str or len(key) > 256:
+            return None
+        if key not in _DISCOVERY_FIELDS and (
+                shadow_fold_text(key) in _DISCOVERY_FIELDS
+                or _squashed(key) in _SQUASHED_DISCOVERY_FIELDS):
+            return None
+        out[key] = item
+    return out
+
+
 def _has_control(text: str) -> bool:
     return any(unicodedata.category(ch).startswith("C") for ch in text)
 
@@ -195,7 +267,7 @@ def extra_params_judged(value: Any) -> Optional[dict]:
         if judged_key is not None:
             judged_key = _canonical_identity(judged_key)
         if judged_key is None or judged_key in out \
-                or judged_key.lower() in RESERVED_AUTHORIZE_PARAMS:
+                or _is_reserved_authorize_key(judged_key):
             return None
         if type(item) is not str or len(item) > MAX_EXTRA_VALUE \
                 or _has_control(item) or _secret_shaped(item):
@@ -441,11 +513,12 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
     if len(fields) != len(value):
         return None
     created = pending_created_or_none(fields.get("created_at"), now)
-    verifier = fields.get("verifier")
-    if created is None or type(verifier) is not str \
-            or not 43 <= len(verifier) <= 128 \
-            or any(ch.isspace() for ch in verifier) \
-            or _has_control(verifier):
+    # pkce-check-c: verifier charset delegates to the pkce
+    # sole authority -- length/space alone let a tampered
+    # pending verifier pass here and fail only at exchange.
+    from src.common.pkce_value import verifier_or_none
+    verifier = verifier_or_none(fields.get("verifier"))
+    if created is None or verifier is None:
         return None
     out: dict = {"verifier": verifier, "created_at": created}
     for key, high in (("preset_id", 100), ("client_id", MAX_CLIENT_ID),

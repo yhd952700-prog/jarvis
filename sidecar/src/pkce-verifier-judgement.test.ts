@@ -63,9 +63,9 @@ test("out-of-shape verifiers reject", () => {
   });
 });
 
-test("legacy trailing-newline quirk preserved", () => {
-  assert.deepEqual(call(facts(44, 1, true)), { action: "accept" });
-  assert.deepEqual(call(facts(129, 1, true)), { action: "accept" });
+test("trailing newline refused (pkce-check-c consistency)", () => {
+  assert.deepEqual(call(facts(44, 1, true)), { action: "reject" });
+  assert.deepEqual(call(facts(129, 1, true)), { action: "reject" });
   assert.deepEqual(call(facts(43, 1, true)), { action: "reject" });
   assert.deepEqual(call(facts(45, 2, true)), { action: "reject" });
 });

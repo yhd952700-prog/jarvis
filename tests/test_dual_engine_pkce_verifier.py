@@ -31,9 +31,10 @@ def test_shape_gate_bounds_and_charset():
     assert code_challenge_s256("A" * 43)
     assert code_challenge_s256("A" * 128)
     assert code_challenge_s256("Az09-._~" * 6)
-    # Legacy regex quirk: one trailing newline after
-    # 43-128 unreserved characters was accepted.
-    assert code_challenge_s256("A" * 43 + "\n")
+    # pkce-check-c: trailing newline refused, matching
+    # the exchange face (verifier_or_none).
+    with pytest.raises(ValueError, match="RFC 7636"):
+        code_challenge_s256("A" * 43 + "\n")
     for bad in ("", "A" * 42, "A" * 129, "A" * 42 + "+",
                 "A" * 43 + "\n\n", "A" * 43 + "\r",
                 " " + "A" * 43, None, 42, b"A" * 43):

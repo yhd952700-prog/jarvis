@@ -55,6 +55,29 @@ def method_or_none(value: Any) -> Optional[str]:
     return "S256" if _plain(value, 4) == "S256" else None
 
 
+_METHOD_TOKEN_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
+
+
+def declared_s256_or_none(value: Any) -> Optional[bool]:
+    """Discovery code_challenge_methods_supported -> S256 declared?
+
+    pkce-check-c: exact tokens only -- a fullwidth/shadow
+    spelling canonicalized by generic label judgement
+    fabricated pkce_s256=True for a plain-only issuer.
+    Malformed declarations read None (caller refuses).
+    """
+    if type(value) is not list or len(value) > 128:
+        return None
+    declared = False
+    for item in value:
+        text = _plain(item, 64)
+        if text is None or not _METHOD_TOKEN_RE.fullmatch(text):
+            return None
+        if text == "S256":
+            declared = True
+    return declared
+
+
 def authorize_redirect_or_none(value: Any) -> Optional[str]:
     """Authorize-flow redirect_uri: exact http(s) URL text.
 

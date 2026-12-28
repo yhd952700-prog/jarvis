@@ -37,15 +37,12 @@
 // JARVIS adaptations, registered not hidden
 // (carried over from the deleted Python
 // judgement): the rule is JARVIS's own RFC 7636
-// gate, moved here verbatim. Quirks preserved:
-// the legacy regex was anchored with "$", which
-// also matches before a single trailing newline,
-// so 43-128 unreserved characters plus one
-// trailing "\n" is accepted (and the challenge
-// is then computed over the string including
-// that newline, locally); a trailing "\r", two
-// trailing newlines, or a newline anywhere else
-// is refused; non-string values are refused,
+// gate, moved here verbatim. pkce-check-c: the
+// legacy "$" anchor trailing-newline quirk is
+// removed -- it minted a challenge for a verifier
+// the exchange face (verifier_or_none) refused,
+// so mint and exchange disagreed; any newline
+// anywhere is refused; non-string values refused,
 // never coerced. Narrowing registered: evil
 // str-subclass __len__ / __iter__ / __getitem__
 // overrides keep no probe locally -- counts are
@@ -162,15 +159,10 @@ function pkceVerifier(params: Record<string, unknown>): Verdict {
       "pkce verifier trailing newline without an other-class count",
     );
   }
-  // Legacy "$" anchor quirk: one trailing newline
-  // after the unreserved run does not count
-  // against the shape gate.
-  const effectiveLength = trailingNewline ? length - 1 : length;
-  const effectiveOther = trailingNewline ? other - 1 : other;
+  // pkce-check-c: no trailing-newline exemption --
+  // mint and exchange judge the same verifier shape.
   const accepted =
-    effectiveOther === 0 &&
-    effectiveLength >= 43 &&
-    effectiveLength <= 128;
+    other === 0 && length >= 43 && length <= 128;
   return { action: accepted ? "accept" : "reject" };
 }
 

@@ -40,8 +40,10 @@ from src.common.hub_value import (
 from src.common.oauth_value import (
     MAX_CODE, MAX_EXPIRES_AHEAD, MAX_NAME, MAX_STATE,
     bundle_raw_or_none,
+    authorize_url_has_reserved_query,
     client_id_or_none, declared_list_or_none,
-    discovery_scopes_cleaned, error_code_or_default,
+    discovery_doc_or_none, discovery_scopes_cleaned,
+    error_code_or_default,
     error_message_or_default, extra_params_judged,
     oauth_label_or_none, opaque_or_none, scopes_judged,
     endpoint_text_or_none, secret_name_or_none, secret_ref_or_none,
@@ -49,7 +51,8 @@ from src.common.oauth_value import (
     timeout_or_none, token_payload_judged,
 )
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
-from src.common.pkce_value import challenge_or_none, verifier_or_none
+from src.common.pkce_value import (
+    challenge_or_none, declared_s256_or_none, verifier_or_none)
 from src.common.session_value import scope_id_or_none
 from src.common.preset_value import (
     preset_id_for_message,
@@ -514,6 +517,12 @@ def validate_custom_oauth_config(config: CustomOAuthConfig) -> CustomOAuthConfig
     authorization_url = _validate_endpoint(
         fields.get("authorization_url"), "authorization_url",
         allow_http_loopback=True)
+    # pkce-check-c: a reserved param already in the URL query
+    # duplicates the real state/PKCE pair appended later.
+    if authorize_url_has_reserved_query(authorization_url):
+        raise OAuthError(
+            "invalid_config",
+            "authorization_url 查询串不得预置 state/PKCE 等保留参数。")
     token_url = _validate_endpoint(
         fields.get("token_url"), "token_url", allow_http_loopback=True)
     redirect_uri = _validate_endpoint(
@@ -771,7 +780,9 @@ def discover_oidc_config(
     # str()-ify into endpoints, bare-string declarations never
     # silently skip the code-flow / PKCE checks.
     status, raw_doc = _resp_fields(resp)
-    doc = raw_doc if type(raw_doc) is dict else None
+    # pkce-check-c: shadow declaration keys / evil keys refuse
+    # the whole document instead of hiding plain-only PKCE.
+    doc = discovery_doc_or_none(raw_doc)
     if status != 200 or doc is None:
         raise OAuthError(
             "oidc_discovery_failed",
@@ -802,9 +813,11 @@ def discover_oidc_config(
                 "该 issuer 不支持 authorization code 流程，无法用订阅授权连接。",
             )
     if "code_challenge_methods_supported" in doc:
-        methods = declared_list_or_none(
+        # pkce-check-c: exact S256 token only; a shadow spelling
+        # must not fabricate S256 support.
+        declared_s256 = declared_s256_or_none(
             doc.get("code_challenge_methods_supported"))
-        if methods is None or "S256" not in methods:
+        if declared_s256 is not True:
             raise OAuthError(
                 "oidc_unsupported",
                 "该 issuer 不支持 PKCE S256，Jarvis 不降级为无 PKCE 授权。",
