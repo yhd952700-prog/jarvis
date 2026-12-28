@@ -42,3 +42,18 @@
 
 验证：守卫 `tests/test_member_check_e_20261227.py` 先红 5 后绿 5；回归 member 四批+space ownership+share+group 40 passed、backend five23-25 space 负测 9 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 f（2026-12-27）影子/隐形/一致性残留
+
+范围：成员残留影子/隐形/一致性形状；member a-e（membership/小队/ai 队员/双引擎契约/space_guard 门）已判定面未重做，探针只临时目录先实证。判定仍归唯一权威 `src/common/member_value.py`（影子折叠委托 `principal_names.shadow_fold_text`，角色词表 `company_space.roles`）。
+
+真缺陷与修复：
+1. 巨 int epoch 崩 `float()`、未来 epoch 钉死成员行永鲜、-0.0 非规范。现 exact 数值有界判定，未来（>now+300s）读 0，-0.0 归一。
+2. evil dict/role 钩子崩 membership/squad/team 行读，影子键与判定键双身份。现 exact-str-key 行视图，影子字段键整行拒绝；存量影子行仍跳过不提升。
+3. 全角 space/gate/owner id 是规范身份旁的第二身份（Space 面已 NFKC、成员面未折）。现成员面同折一身份；保留/secret 形/隐形/纯标点 space id 拒绝。
+4. 影子角色/状态拼写（全角/零宽）读垃圾/idle，藏住真角色与 running。现词表影子判定读真值。
+5. 纯标点 kind/name/owner 照存。现须字母/数字/符号实质，café/★ 合法名保留；updated 早于 created 现不早于创建呈现。
+6. required_roles 无界迭代挂门、gate names 集合全物化。现有界扫描，超限拒绝不截断放行。
+
+验证：守卫 `tests/test_member_check_f_20261227.py` 先红 5（+无界集合挂起）后绿 6；窄回归 member 五批 28 passed、space/squad/principal/owner/share 相关 32 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：未来 created/updated 读 0、global_legacy/role: 不再是成员 space id。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

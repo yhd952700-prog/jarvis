@@ -63,48 +63,129 @@ missing is_root read unlimited scope, and a garbage principal
 read root in a zero-account tree.  Only real True is root;
 present-but-garbage ids/names/collections fail closed, while
 genuinely unset (empty/None) keeps the legacy owner rule.
+
+Member residual f (member-check-f 2026-12-27): shadow/invisible/
+consistency shapes -- a giant-int epoch crashed float(), future
+epochs pinned member rows fresh, evil dict/role hooks crashed
+row reads, fullwidth space/gate ids were second identities
+beside the canonical Space (the Space face already folded
+NFKC, the member face did not), shadow role/status spellings
+read garbage/idle, pure-punctuation names and secret-shaped or
+reserved space ids rode in, and required-role / gate-name
+collections scanned unbounded (an endless iterable hung the
+gate).  Identity folding delegates to ``principal_names``
+shadow judgement; stored shadow rows still skip fail-closed,
+never promoted.
 """
 
 from __future__ import annotations
 
 import math
+import time
+import unicodedata
+from itertools import islice
 from typing import Any, Dict, Optional, Tuple
 
 from ..company_space.roles import SPACE_ROLES, parse_space_role
 from .catalog_value import base_url_or_none, flag_or_none, label_or_none
-from .principal_names import principal_or_none
+from .principal_names import principal_or_none, shadow_fold_text
 from .record_value import record_id_or_none
 
 #: Same epoch ceiling as the other *_value authorities (2100-01-01).
 MEMBER_EPOCH_MAX = 4102444800.0
 
 
+_RESERVED_SPACE_IDS = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED_SPACE_PREFIXES = ("role:", "principal:")
+_RAW_ID_MAX = 4096
+
+
+def _invisible_char(ch: str) -> bool:
+    if ch in ("\u200c", "\u200d"):
+        return False
+    code = ord(ch)
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        or ch == "\u034f" or 0xFE00 <= code <= 0xFE0F \
+        or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F \
+        or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+
+
+def _secret_variant(text: str) -> bool:
+    from .session_value import secret_shaped_text
+    compact = "".join(
+        ch for ch in shadow_fold_text(text) if not ch.isspace())
+    return secret_shaped_text(text) or secret_shaped_text(compact)
+
+
+def _row_view(row: Any, fields: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+    """Exact-str-key view of a stored row, or None.
+
+    Evil dict/str-subclass hooks never run (unbound items
+    iteration); a shadow spelling of a known field beside the
+    exact field refuses the whole row instead of presenting
+    two identities (member-check-f)."""
+    if type(row) is not dict:
+        return None
+    out: Dict[str, Any] = {}
+    for key, value in dict.items(row):
+        if type(key) is not str:
+            return None
+        if key not in fields and shadow_fold_text(key).strip() in fields:
+            return None
+        out[key] = value
+    return out
+
+
 def member_space_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-token space id, or None (empty is invalid)."""
-    if isinstance(value, str):
-        value = str.__str__(value)
-    ident = record_id_or_none(value)
-    return ident or None
+    """Canonical bounded single-token space id, or None.
+
+    Fullwidth/NFD spellings fold to the one identity the Space
+    face already uses; reserved, secret-shaped, invisible and
+    substanceless ids are refused (member-check-f)."""
+    if not isinstance(value, str) or str.__len__(value) > _RAW_ID_MAX:
+        return None
+    text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
+    ident = record_id_or_none(text)
+    if not ident or any(_invisible_char(ch) for ch in ident) \
+            or not _has_substance(ident) or _secret_variant(ident):
+        return None
+    squashed = "".join(shadow_fold_text(ident).split())
+    if squashed in _RESERVED_SPACE_IDS \
+            or squashed.startswith(_RESERVED_SPACE_PREFIXES):
+        return None
+    return ident
 
 
 def member_epoch(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return 0.0
+    if type(value) is int and value.bit_length() > 63:
         return 0.0
     result = float(value)
-    if not math.isfinite(result) or result < 0 or result > MEMBER_EPOCH_MAX:
+    if not math.isfinite(result) or result < 0 \
+            or result > MEMBER_EPOCH_MAX or result > time.time() + 300:
         return 0.0
-    return result
+    return result + 0.0
 
 
 def member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one stored membership row, or None when it is not a
     canonical membership (legacy shadow/reserved/garbage rows are
     skipped fail-closed, never promoted)."""
-    if not isinstance(row, dict):
+    row = _row_view(
+        row, ("space_id", "principal_id", "role", "created_at",
+              "company_id"))
+    if row is None:
         return None
     space_id = member_space_id_or_none(row.get("space_id"))
     principal = principal_or_none(row.get("principal_id"))
     role = row.get("role")
+    if type(role) is not str:
+        return None
     if space_id is None or space_id != row.get("space_id"):
         return None
     if principal is None or principal != row.get("principal_id"):
@@ -137,8 +218,13 @@ def required_roles_or_none(value: Any) -> Optional[Tuple[str, ...]]:
         role = parse_space_role(value)
         return (role,) if role else ()
     try:
-        items = list(value)
+        # Bounded scan (member-check-f): an endless/huge iterable
+        # hung the gate; over-cap specified roles deny, never
+        # silently truncate into an allow.
+        items = list(islice(iter(value), 65))
     except TypeError:
+        return ()
+    if len(items) > 64:
         return ()
     if not items:
         return None
@@ -161,19 +247,26 @@ MEMBER_FAILURES_MAX = 1000000
 TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
 
 
+def _judged_label(value: Any, cap: int, *, fold: bool = False) -> Optional[str]:
+    if fold and type(value) is str and len(value) <= cap + 1024:
+        value = unicodedata.normalize("NFKC", value)
+    text = label_or_none(value, cap)
+    if text is None or not _has_substance(text):
+        return None
+    return text
+
+
 def member_text_or_none(value: Any, cap: int) -> Optional[str]:
     """Bounded single-line member text, else None (no str() ride)."""
-    if isinstance(value, str):
-        value = str.__str__(value)
-    return label_or_none(value, cap)
+    return _judged_label(value, cap)
 
 
 def member_owner_or_none(value: Any) -> Optional[str]:
-    return label_or_none(value, MEMBER_OWNER_MAX)
+    return _judged_label(value, MEMBER_OWNER_MAX, fold=True)
 
 
 def member_id_or_none(value: Any) -> Optional[str]:
-    return label_or_none(value, MEMBER_AGENT_ID_MAX)
+    return _judged_label(value, MEMBER_AGENT_ID_MAX, fold=True)
 
 
 def member_flag_or_none(value: Any) -> Optional[bool]:
@@ -187,7 +280,7 @@ def member_optional_text(value: Any, cap: int) -> Optional[str]:
         return ""
     if isinstance(value, str) and not value.strip():
         return ""
-    return label_or_none(value, cap)
+    return _judged_label(value, cap, fold=True)
 
 
 def member_model_id_or_none(value: Any) -> Optional[str]:
@@ -195,13 +288,16 @@ def member_model_id_or_none(value: Any) -> Optional[str]:
     sentinel via ``member_model_id_judged``; here None = unset."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    return label_or_none(value, MEMBER_MODEL_ID_MAX)
+    return _judged_label(value, MEMBER_MODEL_ID_MAX, fold=True)
 
 
 def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one stored squad-member row, or None when it is not a
     judged member (legacy garbage rows skipped fail-closed)."""
-    if not isinstance(row, dict):
+    row = _row_view(
+        row, ("member_id", "owner", "kind", "name", "agent_id",
+              "model_id", "active", "created_at", "updated_at"))
+    if row is None:
         return None
     member_id = member_id_or_none(row.get("member_id"))
     owner = member_owner_or_none(row.get("owner"))
@@ -225,6 +321,8 @@ def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
             return None
     else:
         model_id = None
+    created = member_epoch(row.get("created_at"))
+    updated = member_epoch(row.get("updated_at"))
     return {
         "member_id": member_id,
         "owner": owner,
@@ -233,23 +331,27 @@ def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
         "agent_id": agent_id,
         "model_id": model_id,
         "active": 1 if active else 0,
-        "created_at": member_epoch(row.get("created_at")),
-        "updated_at": member_epoch(row.get("updated_at")),
+        "created_at": created,
+        "updated_at": max(updated, created),
     }
 
 
 def public_member_out(member: Any) -> Dict[str, Any]:
     """Gateway member projection: judged fields only, never repr."""
-    row = member if isinstance(member, dict) else {}
+    row = _row_view(
+        member, ("member_id", "kind", "name", "model_id", "active",
+                 "created_at", "updated_at")) or {}
     active = flag_or_none(row.get("active"))
+    created = member_epoch(row.get("created_at"))
+    updated = member_epoch(row.get("updated_at"))
     return {
         "member_id": member_id_or_none(row.get("member_id")) or "",
         "kind": member_text_or_none(row.get("kind"), MEMBER_KIND_MAX) or "",
         "name": member_text_or_none(row.get("name"), MEMBER_NAME_MAX) or "",
         "model_id": member_model_id_or_none(row.get("model_id")),
         "active": bool(active),
-        "created_at": member_epoch(row.get("created_at")),
-        "updated_at": member_epoch(row.get("updated_at")),
+        "created_at": created,
+        "updated_at": max(updated, created),
     }
 
 
@@ -257,12 +359,21 @@ def team_member_row_out(row: Any, roles: Tuple[str, ...]) -> Optional[Dict[str, 
     """Clean one stored ai-team member row, or None for a row whose
     role is not a team role.  Garbage status/failures/escalated/
     epochs/model fields read safe defaults, never raw."""
-    if not isinstance(row, dict):
+    row = _row_view(
+        row, ("role", "agent_id", "display_name", "status",
+              "consecutive_failures", "escalated", "updated_at",
+              "model_config_id", "model_provider", "model_name",
+              "model_base_url"))
+    if row is None:
         return None
-    role = row.get("role")
+    raw_role = row.get("role")
+    role = shadow_fold_text(raw_role).strip() \
+        if type(raw_role) is str and len(raw_role) <= 256 else None
     if role not in roles:
         return None
-    status = row.get("status")
+    raw_status = row.get("status")
+    status = shadow_fold_text(raw_status).strip() \
+        if type(raw_status) is str and len(raw_status) <= 256 else None
     failures = row.get("consecutive_failures")
     if type(failures) is not int or failures < 0:
         failures = 0
@@ -350,7 +461,7 @@ def member_gate_id(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    judged = label_or_none(text, MEMBER_AGENT_ID_MAX)
+    judged = _judged_label(text, MEMBER_AGENT_ID_MAX, fold=True)
     if judged is None or any(ch.isspace() for ch in judged):
         return None
     return judged
@@ -365,7 +476,7 @@ def member_gate_name(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    return label_or_none(text, MEMBER_NAME_MAX)
+    return _judged_label(text, MEMBER_NAME_MAX)
 
 
 def member_gate_rows(value: Any) -> Optional[list]:
@@ -401,8 +512,8 @@ def member_gate_names(value: Any) -> Optional[list]:
         items = list.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1))
     elif type(value) is tuple:
         items = list(tuple.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1)))
-    elif type(value) is set:
-        items = list(value)[:MEMBER_GATE_ROWS_MAX + 1]
+    elif type(value) in (set, frozenset):
+        items = list(islice(iter(value), MEMBER_GATE_ROWS_MAX + 1))
     else:
         return None
     if len(items) > MEMBER_GATE_ROWS_MAX:

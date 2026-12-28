@@ -23,6 +23,8 @@ gateway / integrations 各自手写（member_policy 注释自认「独立定义
 """
 from __future__ import annotations
 
+import unicodedata
+
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
 ROLE_MEMBER = "member"
@@ -46,10 +48,17 @@ def parse_space_role(value):
     invalid, never str()-ified into a role (role-sweep
     2026-12-26: writes rejected " Owner " instead of
     normalizing, unlike every other role surface).
+    Shadow spellings (fullwidth / zero-width / combining marks,
+    member-check-f) read the true role, never a second word.
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 256:
         return None
-    word = value.strip().casefold()
+    folded = unicodedata.normalize("NFKD", value)
+    word = "".join(
+        ch for ch in folded
+        if not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+    ).strip().casefold()
     return word if word in SPACE_ROLES else None
 
 
