@@ -32,7 +32,7 @@ from src.common.metadata_value import (
 )
 from src.common.skill_value import (
     clean_skill_record, skill_body_or_none, skill_flag_or_none,
-    skill_id_or_none, skill_label_or_none,
+    skill_id_or_none, skill_label_or_none, skill_source_or_none,
 )
 
 logger = logging.getLogger(__name__)
@@ -113,10 +113,10 @@ def _list_facts(
     """Typed facts + locally cleaned items for a string list."""
     if values is None:
         return {"kind": "none", "iter_ref": None, "items": []}, []
-    if isinstance(values, str):
+    if type(values) is str:
         raw_items: Any = [values]
         kind = "str"
-    elif isinstance(values, (list, tuple, set)):
+    elif type(values) in (list, tuple, set, frozenset):
         raw_items = values
         kind = "list"
     else:
@@ -130,6 +130,11 @@ def _list_facts(
     except BaseException as exc:  # noqa: BLE001 - 按旧序重放
         iter_ref = facts.ref(exc)
     while iterator is not None:
+        if len(items) >= 10_000:
+            # Bounded facts: unbounded iteration crashed the
+            # sidecar body limit instead of a clean refusal.
+            iter_ref = facts.ref(ValueError("列表条目过多。"))
+            break
         try:
             item = next(iterator)
         except StopIteration:
@@ -138,9 +143,12 @@ def _list_facts(
             iter_ref = facts.ref(exc)
             break
         try:
-            if item is not None and not isinstance(item, str):
+            if item is not None and type(item) is not str:
                 raise ValueError("列表条目必须是文本。")
-            text = str(item or "").strip()
+            judged = skill_label_or_none(item, 512)
+            if judged is None:
+                raise ValueError("列表条目形状无效。")
+            text = judged
             fact = {
                 "conv_ref": None, "empty": not text,
                 "token": facts.token(text),
@@ -159,7 +167,7 @@ def _deps_facts(
     values: Any, facts: _SkillStoreFacts,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Typed facts + locally cleaned rows for storage dependencies."""
-    if not isinstance(values, (list, tuple)):
+    if type(values) not in (list, tuple):
         return {"kind": "other", "iter_ref": None, "items": []}, []
     items: list[dict[str, Any]] = []
     local: list[dict[str, str]] = []
@@ -170,6 +178,9 @@ def _deps_facts(
     except BaseException as exc:  # noqa: BLE001 - 按旧序重放
         iter_ref = facts.ref(exc)
     while iterator is not None:
+        if len(items) >= 1_000:
+            iter_ref = facts.ref(ValueError("依赖条目过多。"))
+            break
         try:
             item = next(iterator)
         except StopIteration:
@@ -177,7 +188,7 @@ def _deps_facts(
         except BaseException as exc:  # noqa: BLE001 - 按旧序重放
             iter_ref = facts.ref(exc)
             break
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             items.append({
                 "is_dict": False, "conv_ref": None,
                 "version_ref": None, "empty": True, "token": -1,
@@ -185,10 +196,11 @@ def _deps_facts(
             local.append({"name": "", "version": ""})
             continue
         try:
-            if item.get("name") is not None and not isinstance(
-                    item.get("name"), str):
-                raise ValueError("依赖名必须是文本。")
-            dep_name = str(item.get("name") or "").strip()
+            judged_name = skill_label_or_none(
+                dict.get(item, "name"), 512)
+            if judged_name is None:
+                raise ValueError("依赖名形状无效。")
+            dep_name = judged_name
             fact = {
                 "is_dict": True, "conv_ref": None,
                 "version_ref": None, "empty": not dep_name,
@@ -203,10 +215,11 @@ def _deps_facts(
         version = ""
         if fact["conv_ref"] is None and dep_name:
             try:
-                if item.get("version") is not None and not isinstance(
-                        item.get("version"), str):
-                    raise ValueError("依赖版本必须是文本。")
-                version = str(item.get("version") or "").strip()
+                judged_version = skill_label_or_none(
+                    dict.get(item, "version"), 512)
+                if judged_version is None:
+                    raise ValueError("依赖版本形状无效。")
+                version = judged_version
             except BaseException as exc:  # noqa: BLE001 - 按旧序重放
                 fact["version_ref"] = facts.ref(exc)
         items.append(fact)
@@ -236,7 +249,7 @@ def _return_record(record: Any) -> dict[str, Any]:
     cleaned = clean_skill_record(record)
     if cleaned is not None:
         return cleaned
-    raw_id = record.get("id") if isinstance(record, dict) else None
+    raw_id = dict.get(record, "id") if type(record) is dict else None
     return {"id": skill_id_or_none(raw_id) or ""}
 
 
@@ -306,31 +319,44 @@ def normalize_dependencies(values: Any) -> list[dict[str, str]]:
     return [local[i] for i in verdict.get("keep") or []]
 
 
-def _check_source(source: Any) -> None:
+def _check_source(source: Any) -> str:
+    # Exact canonical source only: an evil-eq object passed
+    # every comparison, then crashed late at document write.
+    canonical = skill_source_or_none(source)
+    if canonical is None:
+        raise ValueError("未知来源。")
     facts = _SkillStoreFacts()
-    eq: list[bool] = []
-    conv_ref = None
-    for allowed in _ALLOWED_SOURCES:
-        try:
-            eq.append(bool(source == allowed))
-        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
-            conv_ref = facts.ref(exc)
-            break
-    verdict = _judge("source", {"conv_ref": conv_ref, "eq": eq})
+    eq = [canonical == allowed for allowed in _ALLOWED_SOURCES]
+    verdict = _judge("source", {"conv_ref": None, "eq": eq})
     facts.replay(verdict)
     if verdict.get("outcome") == "invalid":
         raise ValueError("未知来源。")
+    return canonical
+
+
+def _folded_name(value: Any) -> str:
+    label = skill_label_or_none(value, 100_000)
+    if not label:
+        return ""
+    return " ".join(label.split()).casefold()
 
 
 def _check_conflict(
-    entries: list[tuple[bool, Any]], clean_name: str, message: Any,
+    entries: list[tuple[bool, Any, Any]],
+    clean_name: str, message: Any,
 ) -> None:
-    """Same-name conflict scan; ``entries`` are (skip, record)."""
+    """Same-name conflict scan; entries are (skip, key, record).
+
+    Only identity-reconciled rows count, and names fold with
+    whitespace collapsed (stock "a  b" blocked creating
+    "a b" -- before, the variant escaped and duplicated).
+    """
     facts = _SkillStoreFacts()
-    target = facts.token(clean_name.casefold())
+    target = facts.token(_folded_name(clean_name))
     existing: list[dict[str, Any]] = []
-    for skip, record in entries:
-        if not isinstance(record, dict):
+    for skip, key, record in entries:
+        cleaned = clean_skill_record(record)
+        if cleaned is None or cleaned["id"] != key:
             existing.append({
                 "is_dict": False, "skip": skip,
                 "conv_ref": None, "token": -1,
@@ -342,23 +368,16 @@ def _check_conflict(
                 "conv_ref": None, "token": -1,
             })
             continue
-        try:
-            folded = str(record.get("name") or "").casefold()
-            existing.append({
-                "is_dict": True, "skip": False, "conv_ref": None,
-                "token": facts.token(folded),
-            })
-        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
-            existing.append({
-                "is_dict": True, "skip": False,
-                "conv_ref": facts.ref(exc), "token": -1,
-            })
+        existing.append({
+            "is_dict": True, "skip": False, "conv_ref": None,
+            "token": facts.token(_folded_name(cleaned["name"])),
+        })
     verdict = _judge("conflict", {
         "target_token": target, "existing": existing,
     })
     facts.replay(verdict)
     if verdict.get("outcome") == "conflict":
-        record = entries[int(verdict["index"])][1]
+        record = entries[int(verdict["index"])][2]
         raise SkillConflict(message(record))
 
 
@@ -373,6 +392,8 @@ class SkillStore(JsonDocumentStoreMixin):
     _document_error = SkillStoreError
 
     def __init__(self, path: Optional[str] = None) -> None:
+        if path is not None and (type(path) is not str or not path):
+            raise SkillStoreError("技能库路径形状无效。")
         self.path = path or self._default_store_path()
         self._lock = threading.RLock()
 
@@ -388,9 +409,15 @@ class SkillStore(JsonDocumentStoreMixin):
     # ------------------------------------------------------------------ #
     def list_records(self) -> list[dict[str, Any]]:
         document = self._load_document()
+        # Identity reconciled: a row whose key disagrees with
+        # its id listed under an id get() could not find (and
+        # duplicated another row's id); such stock rows are
+        # skipped on read, never deleted here.
         records = [
-            cleaned for rec in document["skills"].values()
+            cleaned
+            for key, rec in document["skills"].items()
             if (cleaned := clean_skill_record(rec)) is not None
+            and cleaned["id"] == key
         ]
         records.sort(key=lambda rec: rec.get("created_at") or "")
         return records
@@ -402,21 +429,36 @@ class SkillStore(JsonDocumentStoreMixin):
         document = self._load_document()
         cleaned = clean_skill_record(
             document["skills"].get(judged_id))
-        if cleaned is None:
+        if cleaned is None or cleaned["id"] != judged_id:
             raise SkillNotFound(judged_id)
         return cleaned
+
+    @staticmethod
+    def _record_or_raise(
+            document: dict[str, Any], skill_id: str) -> dict[str, Any]:
+        """Mutable stock row, or NotFound for bad/mismatched rows.
+
+        Before, mutations trusted any dict row: set_enabled on
+        a tampered row fake-succeeded and update resurrected it.
+        """
+        record = document["skills"].get(skill_id)
+        cleaned = clean_skill_record(record)
+        if cleaned is None or cleaned["id"] != skill_id:
+            raise SkillNotFound(skill_id)
+        return record
 
     def find_by_name(self, name: str) -> Optional[dict[str, Any]]:
         clean_name = normalize_name(name)
         records = self.list_records()
         facts = _SkillStoreFacts()
-        target = facts.token(clean_name.casefold())
+        target = facts.token(_folded_name(clean_name))
         rows: list[dict[str, Any]] = []
         for record in records:
             try:
-                folded = str(record.get("name") or "").casefold()
                 rows.append({
-                    "conv_ref": None, "token": facts.token(folded),
+                    "conv_ref": None,
+                    "token": facts.token(
+                        _folded_name(record.get("name"))),
                 })
             except BaseException as exc:  # noqa: BLE001 - 按旧序重放
                 rows.append({
@@ -466,7 +508,7 @@ class SkillStore(JsonDocumentStoreMixin):
         source_tier: Any = "",
         category: Any = "",
     ) -> dict[str, Any]:
-        _check_source(source)
+        source = _check_source(source)
         clean_content = skill_body_or_none(content)
         if content is not None and clean_content is None:
             raise ValueError("技能内容形状无效或过长。")
@@ -480,8 +522,8 @@ class SkillStore(JsonDocumentStoreMixin):
             with self._lock:
                 document = self._load_document()
                 _check_conflict(
-                    [(False, record)
-                     for record in document["skills"].values()],
+                    [(False, key, record) for key, record
+                     in document["skills"].items()],
                     clean_name,
                     lambda record: (
                         f"已经存在同名技能「{skill_label_or_none(record.get('name'), 80) or '已有技能'}」，"
@@ -504,7 +546,7 @@ class SkillStore(JsonDocumentStoreMixin):
                     declared_permissions, facts)
                 manifest_fact: dict[str, Any] = {
                     "conv_ref": None,
-                    "is_dict": isinstance(permission_manifest, dict),
+                    "is_dict": type(permission_manifest) is dict,
                 }
                 local["permission_manifest"] = {}
                 if manifest_fact["is_dict"]:
@@ -545,9 +587,9 @@ class SkillStore(JsonDocumentStoreMixin):
                 params["allowed_tools"], local["allowed_tools"] = (
                     _list_facts(allowed_tools, facts))
                 params["metadata"] = {
-                    "is_dict": isinstance(metadata, dict)}
+                    "is_dict": type(metadata) is dict}
                 params["raw_frontmatter"] = {
-                    "is_dict": isinstance(raw_frontmatter, dict)}
+                    "is_dict": type(raw_frontmatter) is dict}
                 try:
                     flag = skill_flag_or_none(has_scripts)
                     if flag is None:
@@ -565,11 +607,11 @@ class SkillStore(JsonDocumentStoreMixin):
                     _text_fact(
                         lambda: _judged_label(name_source), facts))
                 params["import_report"] = {
-                    "is_list": isinstance(import_report, list),
+                    "is_list": type(import_report) is list,
                     "rows": [
-                        isinstance(row, dict)
+                        type(row) is dict
                         for row in import_report[:_IMPORT_REPORT_LIMIT]
-                    ] if isinstance(import_report, list) else [],
+                    ] if type(import_report) is list else [],
                 }
                 params["source_tier"], local["source_tier"] = (
                     _text_fact(
@@ -663,14 +705,12 @@ class SkillStore(JsonDocumentStoreMixin):
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 if name is not None:
                     clean_name = normalize_name(name)
                     _check_conflict(
                         [
-                            (other_id == skill_id, other)
+                            (other_id == skill_id, other_id, other)
                             for other_id, other
                             in document["skills"].items()
                         ],
@@ -715,9 +755,7 @@ class SkillStore(JsonDocumentStoreMixin):
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 facts = _SkillStoreFacts()
                 params: dict[str, Any] = {}
                 local: dict[str, Any] = {}
@@ -770,7 +808,7 @@ class SkillStore(JsonDocumentStoreMixin):
                     local["declared_permissions"] = cleaned
                 manifest_fact: dict[str, Any] = {
                     "present": True, "conv_ref": None,
-                    "is_dict": isinstance(permission_manifest, dict),
+                    "is_dict": type(permission_manifest) is dict,
                 }
                 local["permission_manifest"] = {}
                 if manifest_fact["is_dict"]:
@@ -825,14 +863,12 @@ class SkillStore(JsonDocumentStoreMixin):
         if judged_id is None:
             raise SkillNotFound("unknown")
         skill_id = judged_id
-        if not isinstance(updates, dict):
+        if type(updates) is not dict:
             raise ValueError("metadata 更新形状无效")
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 metadata = metadata_merged_or_none(
                     record.get("metadata"), updates)
                 if metadata is None:
@@ -851,14 +887,12 @@ class SkillStore(JsonDocumentStoreMixin):
         if judged_id is None:
             raise SkillNotFound("unknown")
         skill_id = judged_id
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             raise ValueError("metadata 追加形状无效")
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 metadata = metadata_appended_or_none(
                     record.get("metadata"), key, item, keep)
                 if metadata is None:
@@ -877,9 +911,7 @@ class SkillStore(JsonDocumentStoreMixin):
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 del document["skills"][skill_id]
                 self._write_document(document)
                 return _return_record(record)
@@ -892,9 +924,7 @@ class SkillStore(JsonDocumentStoreMixin):
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                record = document["skills"].get(skill_id)
-                if not isinstance(record, dict):
-                    raise SkillNotFound(skill_id)
+                record = self._record_or_raise(document, skill_id)
                 flag = skill_flag_or_none(enabled)
                 if flag is None:
                     raise ValueError("enabled 形状无效。")

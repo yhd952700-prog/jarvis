@@ -27,6 +27,7 @@ from src.common.bool_value import parse_bool, parse_bool_or_none
 from src.common.draft_value import clean_draft_body, clean_draft_label
 from src.common.draft_value import draft_label_or_none
 from src.common.metadata_value import metadata_or_empty
+from src.common.session_value import secret_shaped_text
 
 __all__ = [
     "binding_verdict_or_none", "clean_skill_record",
@@ -34,7 +35,7 @@ __all__ = [
     "judged_skill_space", "library_verdict_or_none",
     "skill_body_or_none", "skill_error_parts",
     "skill_flag_or_none", "skill_id_or_none",
-    "skill_label_or_none",
+    "skill_label_or_none", "skill_source_or_none",
     "MAX_SKILL_CONTENT", "MAX_SKILL_FIELD",
 ]
 
@@ -49,11 +50,29 @@ _FORMAT_KEEP = frozenset("\u200c\u200d")
 def skill_label_or_none(
     value: Any, limit: int = MAX_SKILL_FIELD,
 ) -> Optional[str]:
-    """Bounded single-line label, "" unset, None invalid."""
+    """Bounded single-line label, "" unset, None invalid.
+
+    Exact str only (evil strip/__str__ hooks forged labels),
+    raw length judged before strip, secret-shaped refused.
+    """
+    if type(limit) is not int or not 1 <= limit <= 1_000_000:
+        return None
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > limit + 1024:
+        return None
     label = draft_label_or_none(value)
-    if label is None or len(label) > limit:
+    if label is None or len(label) > limit \
+            or secret_shaped_text(label):
         return None
     return label
+
+
+def skill_source_or_none(value: Any) -> Optional[str]:
+    """Canonical skill source; evil-eq objects never pass."""
+    if type(value) is str and value in _ALLOWED_SOURCES:
+        return value
+    return None
 
 
 def skill_body_or_none(
@@ -66,9 +85,11 @@ def skill_body_or_none(
     surrogates and bidi/format chars refuse; text itself is
     never stripped or rewritten.
     """
-    if value is None or not isinstance(value, str):
+    if type(limit) is not int or not 1 <= limit <= 1_000_000:
         return None
-    if len(value) > limit:
+    if value is None or type(value) is not str:
+        return None
+    if len(value) > limit or secret_shaped_text(value):
         return None
     for char in value:
         if char in "\n\t\r":
@@ -97,30 +118,43 @@ def skill_id_or_none(value: Any) -> Optional[str]:
     return label
 
 
+def _clean_label(value: Any, limit: int) -> str:
+    label = clean_draft_label(value, limit) \
+        if type(value) is str else ""
+    return "" if secret_shaped_text(label) else label
+
+
+def _clean_body(value: Any, limit: int) -> str:
+    body = clean_draft_body(value, limit) \
+        if type(value) is str else ""
+    return "" if secret_shaped_text(body) else body
+
+
 def _clean_str_list(value: Any, limit: int = 50) -> list[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: list[str] = []
     for item in value[:limit]:
-        label = clean_draft_label(item, MAX_SKILL_FIELD)
+        label = _clean_label(item, MAX_SKILL_FIELD)
         if label and label not in out:
             out.append(label)
     return out
 
 
 def _clean_dependencies(value: Any) -> list[dict[str, str]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: list[dict[str, str]] = []
     for row in value[:20]:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
-        name = clean_draft_label(row.get("name"), MAX_SKILL_FIELD)
+        name = _clean_label(
+            dict.get(row, "name"), MAX_SKILL_FIELD)
         if name:
             out.append({
                 "name": name,
-                "version": clean_draft_label(
-                    row.get("version"), MAX_SKILL_FIELD),
+                "version": _clean_label(
+                    dict.get(row, "version"), MAX_SKILL_FIELD),
             })
     return out
 
@@ -133,65 +167,65 @@ def clean_skill_record(record: Any) -> Optional[dict[str, Any]]:
     A row without a clean id+name is skipped by readers; the
     stock row itself stays on disk untouched.
     """
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return None
-    skill_id = skill_id_or_none(record.get("id"))
-    name = clean_draft_label(record.get("name"), 80)
+    skill_id = skill_id_or_none(dict.get(record, "id"))
+    name = _clean_label(dict.get(record, "name"), 80)
     if skill_id is None or not name:
         return None
-    source = clean_draft_label(record.get("source"), 32)
-    content = record.get("content")
-    report = record.get("import_report")
+    source = _clean_label(dict.get(record, "source"), 32)
+    content = dict.get(record, "content")
+    report = dict.get(record, "import_report")
     return {
         "id": skill_id,
         "name": name,
-        "description": clean_draft_body(
-            record.get("description"), 2000),
+        "description": _clean_body(
+            dict.get(record, "description"), 2000),
         "source": source if source in _ALLOWED_SOURCES else "user",
-        "version": clean_draft_label(
-            record.get("version"), MAX_SKILL_FIELD),
-        "author": clean_draft_label(record.get("author"), 80),
+        "version": _clean_label(
+            dict.get(record, "version"), MAX_SKILL_FIELD),
+        "author": _clean_label(dict.get(record, "author"), 80),
         "dependencies": _clean_dependencies(
-            record.get("dependencies")),
-        "capabilities": _clean_str_list(record.get("capabilities")),
+            dict.get(record, "dependencies")),
+        "capabilities": _clean_str_list(dict.get(record, "capabilities")),
         "declared_permissions": _clean_str_list(
-            record.get("declared_permissions")),
+            dict.get(record, "declared_permissions")),
         "permission_manifest": metadata_or_empty(
-            record.get("permission_manifest")),
-        "declared_risk": clean_draft_label(
-            record.get("declared_risk"), MAX_SKILL_FIELD),
+            dict.get(record, "permission_manifest")),
+        "declared_risk": _clean_label(
+            dict.get(record, "declared_risk"), MAX_SKILL_FIELD),
         "content": (
             skill_body_or_none(content)
-            if isinstance(content, str) else None),
-        "origin": clean_draft_label(
-            record.get("origin"), MAX_SKILL_FIELD) or None,
-        "enabled": parse_bool(record.get("enabled")),
-        "created_at": clean_draft_label(
-            record.get("created_at"), 64),
-        "updated_at": clean_draft_label(
-            record.get("updated_at"), 64),
-        "format": clean_draft_label(
-            record.get("format"), 64) or "manual",
-        "license": clean_draft_label(
-            record.get("license"), MAX_SKILL_FIELD),
+            if type(content) is str else None),
+        "origin": _clean_label(
+            dict.get(record, "origin"), MAX_SKILL_FIELD) or None,
+        "enabled": parse_bool(dict.get(record, "enabled")),
+        "created_at": _clean_label(
+            dict.get(record, "created_at"), 64),
+        "updated_at": _clean_label(
+            dict.get(record, "updated_at"), 64),
+        "format": _clean_label(
+            dict.get(record, "format"), 64) or "manual",
+        "license": _clean_label(
+            dict.get(record, "license"), MAX_SKILL_FIELD),
         "allowed_tools": _clean_str_list(
-            record.get("allowed_tools")),
-        "metadata": metadata_or_empty(record.get("metadata")),
+            dict.get(record, "allowed_tools")),
+        "metadata": metadata_or_empty(dict.get(record, "metadata")),
         "raw_frontmatter": metadata_or_empty(
-            record.get("raw_frontmatter")),
-        "has_scripts": parse_bool(record.get("has_scripts")),
-        "script_refs": _clean_str_list(record.get("script_refs")),
-        "files": _clean_str_list(record.get("files")),
-        "name_source": clean_draft_label(
-            record.get("name_source"), MAX_SKILL_FIELD),
+            dict.get(record, "raw_frontmatter")),
+        "has_scripts": parse_bool(dict.get(record, "has_scripts")),
+        "script_refs": _clean_str_list(dict.get(record, "script_refs")),
+        "files": _clean_str_list(dict.get(record, "files")),
+        "name_source": _clean_label(
+            dict.get(record, "name_source"), MAX_SKILL_FIELD),
         "import_report": [
             metadata_or_empty(row)
-            for row in report[:50] if isinstance(row, dict)
-        ] if isinstance(report, list) else [],
+            for row in report[:50] if type(row) is dict
+        ] if type(report) is list else [],
         "execution_allowed": False,
-        "source_tier": clean_draft_label(
-            record.get("source_tier"), MAX_SKILL_FIELD),
-        "category": clean_draft_label(record.get("category"), 40),
+        "source_tier": _clean_label(
+            dict.get(record, "source_tier"), MAX_SKILL_FIELD),
+        "category": _clean_label(dict.get(record, "category"), 40),
     }
 
 
