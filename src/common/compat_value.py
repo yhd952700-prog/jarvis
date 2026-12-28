@@ -34,8 +34,10 @@ def _clean_name(value: Any) -> Optional[str]:
 
 
 def judged_env_name(value: Any) -> Optional[str]:
-    """环境变量名：真文本、无控制字符/等号，其余读 None。"""
-    return _clean_name(value)
+    """环境变量名：exact 形状唯一权威 env_value（env-check：
+    填充/全角/边缘拼写是第二身份，不再剥空白认领）。"""
+    from src.common.env_value import judged_env_name as _judged
+    return _judged(value)
 
 
 def judged_config_key(value: Any) -> Optional[str]:

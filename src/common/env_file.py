@@ -35,6 +35,10 @@ from .config_value import judged_env_entries, judged_env_text
 
 def parse_env_line(body: str) -> Optional[Tuple[str, str]]:
     """解析单行 ``KEY=value``；无值/注释/畸形返回 ``None``。"""
+    # env-check: a multi-line body is not one line; returning
+    # only the first entry silently dropped the rest.
+    if type(body) is str and ("\n" in body or "\r" in body):
+        return None
     judged = judged_env_text(body, line=True)
     if judged is None:
         return None

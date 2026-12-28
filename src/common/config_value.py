@@ -233,16 +233,32 @@ def judged_env_text(value: Any, *, line: bool = False) -> Optional[str]:
 def judged_env_entries(
         values: Any) -> Dict[str, str]:
     """Parsed env entries: bounded real key/value strings only."""
-    if type(values) is not dict or len(values) > MAX_ENV_ENTRIES:
+    if type(values) is not dict:
         return {}
+    # env-check: garbage-prefix rows must not hide real rows;
+    # bounded scan collects judged entries to the cap.  Exact
+    # env-name shape (env_value) rejects shadow keys, and a
+    # case-variant duplicate (same name on Windows) is dropped
+    # after the first judged spelling.
+    from itertools import islice
+    from .env_value import judged_env_name
     out: Dict[str, str] = {}
-    for key, value in values.items():
-        if key_or_none(key) is None:
+    seen_casefold = set()
+    for key, value in islice(values.items(), 100_000):
+        if len(out) >= MAX_ENV_ENTRIES:
+            break
+        if judged_env_name(key) is None:
+            continue
+        if key.casefold() in seen_casefold:
             continue
         if type(value) is not str or len(value) > MAX_ENV_LINE:
             continue
         if judged_env_text(value, line=True) is None:
             continue
+        from .env_value import env_text_unsafe
+        if env_text_unsafe(value):
+            continue
+        seen_casefold.add(key.casefold())
         out[key] = value
     return out
 

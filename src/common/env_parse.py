@@ -32,17 +32,20 @@ OFF_VALUES = ("0", "false", "no", "off", "disabled")
 # defaults were returned verbatim (nan/container/"false" read
 # as usable values), evil int/float hooks ran in clamps and
 # comparisons, and an evil/container env name crashed lookup.
-_MAX_ENV_NAME = 256
 _MAX_ENV_RAW = 65536
-_MAX_ENV_NUMERIC_RAW = 256
 
-
-def _judged_name(name) -> str | None:
-    if type(name) is not str or not name or len(name) > _MAX_ENV_NAME:
-        return None
-    if "=" in name or "\x00" in name:
-        return None
-    return name
+# env-check: shape/numeric judgement sole authority env_value;
+# local copies deleted (shadow names/numerals posed beside bare).
+from src.common.env_value import (
+    env_text_unsafe as _env_text_unsafe,
+    judged_env_bound as _exact_bound,
+    judged_env_float as _exact_float,
+    judged_env_int as _exact_int,
+    judged_env_name as _judged_name,
+    judged_numeric_raw as _judged_numeric_raw,
+    parse_env_float_text as _parse_float_text,
+    parse_env_int_text as _parse_int_text,
+)
 
 
 def _raw_env(name) -> str | None:
@@ -56,29 +59,7 @@ def _raw_env(name) -> str | None:
 
 
 def _numeric_raw(name) -> str:
-    value = _raw_env(name)
-    if value is None or len(value) > _MAX_ENV_NUMERIC_RAW:
-        return ""
-    return value.strip()
-
-
-def _exact_int(value, fallback: int = 0) -> int:
-    return value if type(value) is int else fallback
-
-
-def _exact_bound(value) -> int | None:
-    return value if type(value) is int else None
-
-
-def _exact_float(value, fallback: float = 0.0) -> float:
-    if type(value) in (int, float):
-        try:
-            number = float(value)
-        except OverflowError:
-            return fallback
-        if math.isfinite(number):
-            return number
-    return fallback
+    return _judged_numeric_raw(_raw_env(name))
 
 
 def env_str(name: str, default: str | None = "") -> str | None:
@@ -87,7 +68,9 @@ def env_str(name: str, default: str | None = "") -> str | None:
     judged_default = default if default is None or (
         type(default) is str
         and len(default) <= _MAX_ENV_RAW) else ""
-    value = (_raw_env(name) or "").strip()
+    value = (_raw_env(name) or "").strip(" \t")
+    if value and _env_text_unsafe(value):
+        return judged_default
     return value or judged_default
 
 
@@ -137,14 +120,17 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     default = _exact_int(default)
     minimum = _exact_bound(minimum)
     maximum = _exact_bound(maximum)
+    if minimum is not None and maximum is not None \
+            and minimum > maximum:
+        minimum = maximum = None
     raw = _numeric_raw(name)
     if not raw:
         value = default
         return _clamp_env_int(value, minimum, maximum) \
             if (clamp_default or empty_clamps_default) else value
-    try:
-        value = int(float(raw)) if parse_float else int(raw)
-    except (ValueError, OverflowError):
+    parsed = _parse_float_text(raw) if parse_float \
+        else _parse_int_text(raw)
+    if parsed is None:
         if isinstance(warn_logger, logging.Logger):
             warn_logger.warning(
                 warn_message if type(warn_message) is str
@@ -152,7 +138,7 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
                 _judged_name(name) or "?", default)
         return _clamp_env_int(default, minimum, maximum) \
             if clamp_default else default
-    return _clamp_env_int(value, minimum, maximum)
+    return _clamp_env_int(int(parsed), minimum, maximum)
 
 
 def _clamp_env_int(value: int, minimum: int | None,
@@ -166,14 +152,11 @@ def _clamp_env_int(value: int, minimum: int | None,
 
 def env_float(name: str, default: float) -> float:
     default = _exact_float(default)
-    try:
-        value = float(_numeric_raw(name) or default)
-    except ValueError:
+    raw = _numeric_raw(name)
+    if not raw:
         return default
-    # nan/inf are not usable durations/factors (duration-sweep):
-    # nan comparisons are all False, so clamps downstream would
-    # silently pick an endpoint. Treat as illegal -> default.
-    return value if math.isfinite(value) else default
+    value = _parse_float_text(raw)
+    return default if value is None else value
 
 
 def env_positive_float(name: str, default: float, *,
@@ -196,12 +179,11 @@ def env_positive_float(name: str, default: float, *,
         return default
     log = logger if isinstance(logger, logging.Logger) \
         else logging.getLogger(__name__)
-    try:
-        value = float(raw)
-    except ValueError:
+    value = _parse_float_text(raw)
+    if value is None:
         log.warning("%s 不是合法秒数，使用默认 %.0fs", _judged_name(name) or "?", default)
         return default
-    if not math.isfinite(value) or value <= 0:
+    if value <= 0:
         log.warning("%s 必须为正数，使用默认 %.0fs", _judged_name(name) or "?", default)
         return default
     return value
@@ -222,16 +204,16 @@ def env_interval_seconds(name: str, default: float,
     minimum = _exact_float(minimum, float("nan"))
     if not math.isfinite(minimum):
         raise ValueError("minimum must be finite")
-    default = _exact_float(default)
+    default = _exact_float(default, float("nan"))
     raw = _numeric_raw(name)
     if not raw:
+        if not math.isfinite(default) or default < minimum:
+            raise ValueError(
+                f"{name} default must be >= {minimum:g}s")
         return default
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be a number") from exc
-    if not math.isfinite(value):
-        raise ValueError(f"{name} must be finite")
+    value = _parse_float_text(raw)
+    if value is None:
+        raise ValueError(f"{name} must be a number")
     if value < minimum:
         raise ValueError(f"{name} must be >= {minimum:g}s")
     return value
@@ -248,15 +230,13 @@ def env_clamped_float(name: str, default: float, minimum: float, *,
     三口径刻意分离。告警 logger 由调用方绑定（绑模块名）。
     """
     minimum = _exact_float(minimum)
-    default = _exact_float(default, minimum)
+    default = max(minimum, _exact_float(default, minimum))
     raw = _numeric_raw(name)
     if raw:
-        try:
-            value = float(raw)
-            if not math.isfinite(value):
-                raise ValueError(raw)
+        value = _parse_float_text(raw)
+        if value is not None:
             return max(minimum, value)
-        except ValueError:
+        else:
             log = logger if isinstance(logger, logging.Logger) \
                 else logging.getLogger(__name__)
             log.warning("%s 不是数字，按默认 %gs",
@@ -272,11 +252,8 @@ def env_hour(name: str, default: int) -> int:
         default = 0
     raw = _numeric_raw(name)
     if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            return default
-        if 0 <= value <= 23:
+        value = _parse_int_text(raw)
+        if value is not None and 0 <= value <= 23:
             return value
     return default
 
@@ -292,14 +269,16 @@ def env_failfast_int(name: str, default: int, minimum: int,
     if _judged_name(name) is None or type(minimum) is not int \
             or (maximum is not None and type(maximum) is not int):
         raise ValueError("env bounds must be integers")
-    default = _exact_int(default)
+    default = _exact_int(default, minimum - 1)
     raw = _numeric_raw(name)
     if not raw:
+        if default < minimum or (maximum is not None
+                                  and default > maximum):
+            raise ValueError(f"{name} default out of bounds")
         return default
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
+    value = _parse_int_text(raw)
+    if value is None:
+        raise ValueError(f"{name} must be an integer")
     if value < minimum:
         # bool-check-c: str.format ran attribute access
         # ({value.__class__}) and crashed on {0}; only the

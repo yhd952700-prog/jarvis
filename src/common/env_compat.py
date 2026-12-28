@@ -71,13 +71,15 @@ def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
     （``LIUHAO_*``）；``name`` 本身就是旧名时直接读它。调用方一律传新名。
     """
     judged = judged_env_name(name)
-    if judged is None:
-        return default if isinstance(default, str) else None
-    name = judged
-    if default is not None and not isinstance(default, str):
+    # env-check: exact bounded default; evil subclass never rides.
+    if type(default) is not str or len(default) > 65536:
         default = None
-    raw = os.environ.get(name)
-    if raw:
+    if judged is None:
+        return default
+    name = judged
+    from src.common.env_value import judged_env_raw
+    raw = judged_env_raw(os.environ.get(name))
+    if raw is not None:
         return raw
     counterpart = (
         legacy_env_name(name)
@@ -85,8 +87,8 @@ def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
         else new_env_name(name)
     )
     if counterpart != name:
-        raw = os.environ.get(counterpart)
-        if raw:
+        raw = judged_env_raw(os.environ.get(counterpart))
+        if raw is not None:
             return raw
     return default
 
@@ -106,8 +108,10 @@ def resolve_config_key(
     mapping: Mapping[str, Any], key: str, default: Any = None
 ) -> Any:
     """从配置映射读键：新键优先，旧键回退。"""
-    if not isinstance(mapping, Mapping) or judged_config_key(key) is None:
+    judged_key = judged_config_key(key)
+    if type(mapping) is not dict or judged_key is None:
         return default
+    key = judged_key
     if key in mapping:
         return mapping[key]
     legacy = legacy_config_key(key)
