@@ -57,7 +57,7 @@ def _unsafe(char: str, *, body: bool = False) -> bool:
     if body and char in "\n\t\r":
         return False
     category = unicodedata.category(char)
-    if category == "Cc":
+    if category in ("Cc", "Co"):
         return True
     return category == "Cf" and char not in _FORMAT_KEEP
 
@@ -88,23 +88,15 @@ def _exact_view(value: Any) -> Optional[dict]:
 
 
 def _split_secret(text: str) -> bool:
+    """Split-secret judgement delegates to grant authority.
+
+    Local separator table missed dot splits (``s.k-<token>``
+    rode text/details/stats, audit-check-g); grant judges
+    every separator spelling.
+    """
+    from src.common.grant_value import _split_secret as _grant_split
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(text):
-        return True
-    # Separator-split spellings judge the same (principal shape):
-    # ``sk-|<token>`` / ``sk-: <token>`` rode past the exact scan.
-    tokens = text.split()
-    stripped = ["".join(ch for ch in token if ch not in "/|:")
-                for token in tokens]
-    variants = ["".join(stripped[i:i + n])
-                for i in range(len(stripped))
-                if any(sep in tokens[i] for sep in "/|:-_")
-                for n in (1, 2, 3, 4) if i + n <= len(stripped)
-                and len(stripped[i]) <= 512]
-    variants.append("".join(
-        ch for ch in text
-        if not unicodedata.category(ch).startswith("M")))
-    return any(secret_shaped_text(variant) for variant in variants)
+    return secret_shaped_text(text) or _grant_split(text)
 
 
 def _shadow_fields(value: Any, known) -> Optional[dict]:
@@ -158,6 +150,25 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
         return None
     if _shadow_spelling(text) or _split_secret(text):
         return None
+    # Second identities (audit-check-g): percent-encoded, ADS,
+    # principal-namespace, Windows device and edge/traversal
+    # spellings are not a second actor/action beside the bare
+    # one.  Encoded/colon judgement delegates to grant, device
+    # stems to path.
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+    lowered = text.casefold()
+    if _encoded_shadow(text) or _colon_shadow(text) \
+            or lowered.endswith((":ads", "::$data")) \
+            or ":ads:" in lowered or "::$data:" in lowered \
+            or lowered.startswith(("agent:", "human:", "role:",
+                                   "agent/", "human/", "role/")) \
+            or text[0] in ".-@" or text[-1] in ".-@" \
+            or ".." in text or "//" in text or "/./" in text \
+            or text.startswith("../") or text.endswith("/..") \
+            or any(_windows_alias_stem(seg)
+                   for seg in text.replace("\\", "/").split("/")):
+        return None
     return text
 
 
@@ -178,6 +189,11 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     if type(value) is not str or len(value) > cap:
         return None
     if any(_unsafe(char) or char in "\n\r" for char in value):
+        return None
+    if value.strip() and unicodedata.category(
+            value.strip()[0]).startswith("M"):
+        return None
+    if _split_secret(value):
         return None
     # NFC + Zs variants read as plain spaces: one text identity,
     # never an NBSP shadow beside the spaced spelling.
@@ -201,6 +217,9 @@ def message_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_MESSAGE:
         return None
     if any(_unsafe(char, body=True) for char in value):
+        return None
+    if value.strip() and unicodedata.category(
+            value.strip()[0]).startswith("M"):
         return None
     # A split secret (``sk- <token>``) rode the chain verbatim:
     # redact_text alone cannot see it.  Benign messages stay
@@ -262,7 +281,7 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
                 # second field beside it; shadow duplicates of
                 # one field are garbage, not last-wins.
                 name = unicodedata.normalize("NFKC", key)
-                if name in out:
+                if name in out or _shadow_spelling(name):
                     return None
                 cleaned = _normalize_json(item, _depth + 1, _seen)
                 if cleaned is None and item is not None:
@@ -281,6 +300,17 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
     if type(value) is str:
         if any(_unsafe(c, body=True) for c in value):
             return None
+        if value.strip() and unicodedata.category(
+                value.strip()[0]).startswith("M"):
+            return None
+        # Split secret rides details verbatim otherwise; trail
+        # details redact after normalize, so mask here only
+        # when the caller is not redacting is impossible to
+        # know -- mask to placeholder, evidence shape kept.
+        if _split_secret(value):
+            cleaned = redact_text(value)
+            return cleaned if not _split_secret(cleaned) \
+                else "[redacted]"
         return value
     if type(value) in (int, bool) or value is None:
         return value
@@ -298,6 +328,20 @@ def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
     if value is None:
         return {}
     if type(value) is not dict:
+        return None
+    def _has_split(node, depth=0):
+        if depth > 32:
+            return True
+        if type(node) is str:
+            return _split_secret(node)
+        if type(node) is dict:
+            return any(_has_split(k, depth + 1)
+                       or _has_split(v, depth + 1)
+                       for k, v in node.items())
+        if type(node) in (list, tuple):
+            return any(_has_split(v, depth + 1) for v in node)
+        return False
+    if _has_split(value):
         return None
     normalized = _normalize_json(value)
     if normalized is None or not bounded_value_ok(
@@ -351,6 +395,14 @@ def duration_ms_or_none(value: Any):
 # walk lives here over the shared key judgement + redact_text.
 from src.common.redaction import _is_secret_key  # noqa: E402
 
+_SENSITIVE_SYNONYMS = frozenset(
+    {"csrf", "jwt", "signature", "pass_word", "pass-word"})
+
+
+def _sensitive_key(key: str) -> bool:
+    folded = unicodedata.normalize("NFKC", key).casefold()
+    return _is_secret_key(key) or folded in _SENSITIVE_SYNONYMS
+
 _EXPORT_MAX_DEPTH = 32
 
 
@@ -368,12 +420,17 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
         if len(obj) > 10000:
             return None
         out = {}
+        seen_names = set()
         for key, value in obj.items():
             if type(key) is not str or len(key) > 1024 \
                     or any(_unsafe(c) for c in key) \
                     or contains_secret(key):
                 return None
-            if _is_secret_key(key):
+            name = unicodedata.normalize("NFKC", key)
+            if name in seen_names:
+                return None
+            seen_names.add(name)
+            if _sensitive_key(key):
                 out[key] = "[redacted]"
                 continue
             cleaned = export_redact_or_none(value, _depth + 1)
@@ -474,9 +531,15 @@ def projection_redact(value: Any, *, max_items: int = 20,
         result: dict = {}
         total = len(value)
         items = list(value.items())[:max_items]
+        seen_names = set()
         for key, item in items:
+            if type(key) is str:
+                folded = unicodedata.normalize("NFKC", key)
+                if folded in seen_names:
+                    continue
+                seen_names.add(folded)
             name = key if type(key) is str else "[non-string key]"
-            if type(key) is str and _is_secret_key(key):
+            if type(key) is str and _sensitive_key(key):
                 result[name] = "[redacted]"
             else:
                 result[name] = projection_redact(
@@ -529,7 +592,8 @@ def db_path_or_none(value: Any) -> Optional[str]:
             "PosixPath", "WindowsPath"):
         value = os.fspath(value)
     if type(value) is not str or not value.strip() or "\x00" in value \
-            or any(_unsafe(c) for c in value):
+            or any(_unsafe(c) for c in value) \
+            or _split_secret(value):
         return None
     return value
 
@@ -612,7 +676,7 @@ def report_dir_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip() \
             or len(value) > 4096 or "\x00" in value:
         return None
-    if any(_unsafe(c) for c in value):
+    if any(_unsafe(c) for c in value) or _split_secret(value):
         return None
     return value
 
