@@ -30,16 +30,32 @@ _ID_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 
 def device_id_or_none(value: Any) -> Optional[str]:
-    """Device/relay id: the relay-header id shape, exact."""
+    """Device/relay id: the relay-header id shape, exact.
+
+    Reserved placeholders (``null``/``global_legacy``),
+    Windows device aliases (``COM1``/``LPT9``) and pure
+    punctuation rode as device ids beside real devices while
+    the relay face already refused them (device-check-d);
+    judgement delegates to the principal/path authorities.
+    """
     if type(value) is not str:
         return None
     text = value.strip()
-    return text if _ID_RE.fullmatch(text) else None
+    if not _ID_RE.fullmatch(text) \
+            or not any(ch.isalnum() for ch in text):
+        return None
+    from .path_value import _windows_alias_stem
+    from .principal_names import reserved_principal_identity
+
+    if _windows_alias_stem(text) \
+            or reserved_principal_identity(text):
+        return None
+    return text
 
 
 def device_name_or_default(value: Any) -> str:
     """Display name: bounded single line, garbage reads default."""
-    return optional_label_or_none(
+    return _display_text(
         value, MAX_DEVICE_NAME_CHARS) or DEFAULT_DEVICE_NAME
 
 
@@ -76,6 +92,29 @@ def revoked_flag(value: Any) -> bool:
     return bool(value)
 
 
+def _display_text(value: Any, cap: int) -> Optional[str]:
+    """Display label: split-secret/shadow glyphs never ride.
+
+    ``s.k-<token>`` and PUA/enclosing spellings rode the
+    public device name/source/reason verbatim
+    (device-check-d); split-secret judgement delegates to
+    the auth authority.
+    """
+    import unicodedata
+
+    text = optional_label_or_none(value, cap)
+    if text is None:
+        return None
+    from .auth_value import _split_secret
+
+    if _split_secret(text) or any(
+            unicodedata.category(ch) in ("Me", "Co", "Cn")
+            or "\u20d0" <= ch <= "\u20f0"
+            or "\ufe20" <= ch <= "\ufe2f" for ch in text):
+        return None
+    return text
+
+
 def clean_public_device(d: Any) -> Dict[str, Any]:
     """Stored device row -> public shape, garbage cleaned.
 
@@ -89,20 +128,23 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
         for b in raw_bindings[:256]:
             if type(b) is not dict:
                 continue
-            agent_id = subject_or_none(b.get("agent_id"))
+            from .principal_names import principal_or_none
+
+            agent_id = principal_or_none(b.get("agent_id"))
             if not agent_id:
                 continue
             bindings.append({
                 "agent_id": agent_id,
-                "space_id": subject_or_none(b.get("space_id")) or "",
+                "space_id": principal_or_none(
+                    b.get("space_id")) or "",
                 "bound_at": epoch_or_none(b.get("bound_at")),
             })
-    source = optional_label_or_none(row.get("source"), 64)
+    source = _display_text(row.get("source"), 64)
     state = optional_label_or_none(row.get("connection_state"), 32)
-    reason = optional_label_or_none(row.get("disconnect_reason"), 128)
+    reason = _display_text(row.get("disconnect_reason"), 128)
     return {
         "device_id": device_id_or_none(row.get("device_id")) or "",
-        "name": optional_label_or_none(
+        "name": _display_text(
             row.get("name"), MAX_DEVICE_NAME_CHARS) or "",
         "principal": subject_or_none(row.get("principal")) or "",
         "source": source or "pairing-code",

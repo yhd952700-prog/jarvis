@@ -15,6 +15,7 @@ import datetime
 import enum
 import itertools
 import re
+import unicodedata
 from typing import Any, Dict, List, Set
 
 from .heartbeat_value import heartbeat_text, now_or_default
@@ -30,18 +31,48 @@ MAX_BINDINGS = 256
 
 
 def _secret_shaped(text: str) -> bool:
-    from .redaction import contains_secret
+    # Separator-split secret is the same secret (device-check-d):
+    # ``s.k-<token>`` rode id/principal/entity/audit faces past
+    # the exact scan; judgement delegates to the auth authority.
+    from .auth_value import _split_secret
 
-    return contains_secret(text)
+    return _split_secret(text)
+
+
+def _shadow_glyph(text: str) -> bool:
+    # Enclosing/private-use/unassigned glyphs split one visual
+    # identity/text into shadows (device-check-d; auth/secret
+    # faces already refused Me/Co/Cn, device faces did not).
+    return any(unicodedata.category(ch) in ("Me", "Co", "Cn")
+               or "\u20d0" <= ch <= "\u20f0"
+               or "\ufe20" <= ch <= "\ufe2f" for ch in text)
 
 
 def _clean_text(value: Any, limit: int = 256) -> str:
-    """Exact single-line text; secret/bidi shapes read empty."""
+    """Exact single-line text; secret/bidi/shadow read empty."""
     text = heartbeat_text(value, limit=limit)
     if not text or any(ch in _BIDI for ch in text) \
-            or _secret_shaped(text):
+            or _shadow_glyph(text) or _secret_shaped(text):
         return ""
     return text
+
+
+def _identity_text(value: Any, limit: int = 256) -> str:
+    """Identity face: principal authority decides.
+
+    Namespace/reserved/Windows-alias/slash spellings
+    (``agent:alice``/``null``/``CON``/``a/b``) rode device id
+    lists, bindings and the LAN principal beside the bare
+    identity while approval/member faces refused them
+    (device-check-d).  Canonical principal or empty;
+    café/Chinese/space names keep.
+    """
+    text = _clean_text(value, limit=limit)
+    if not text:
+        return ""
+    from .principal_names import principal_or_none
+
+    return principal_or_none(text) or ""
 
 
 def device_now(value: Any) -> float:
@@ -54,7 +85,8 @@ def secret_hash_or_raise(value: Any) -> str:
     (hash_value mints sha256 hex), never a container."""
     if type(value) is not str or not _HASH_RE.fullmatch(value) \
             or any(ch in _BIDI or ord(ch) < 32 or ord(ch) == 127
-                   for ch in value) or _secret_shaped(value):
+                   for ch in value) or _shadow_glyph(value) \
+            or _secret_shaped(value):
         raise ValueError("secret_hash must be a bounded digest")
     return value
 
@@ -73,10 +105,15 @@ def clean_id_list(value: Any) -> List[str]:
         return []
     out: List[str] = []
     seen = set()
+    from .principal_names import shadow_fold_text
+
     for item in value[:MAX_ID_LIST]:
-        text = _clean_text(item)
-        if text and text not in seen:
-            seen.add(text)
+        text = _identity_text(item)
+        # Case/fullwidth spellings are one identity, not three
+        # notified agents (device-check-d).
+        key = shadow_fold_text(text).strip() if text else ""
+        if text and key not in seen:
+            seen.add(key)
             out.append(text)
     return out
 
@@ -103,7 +140,8 @@ def audit_text(value: Any, cap: int = 256) -> str:
     if type(cap) is not int or not 1 <= cap <= 4096:
         cap = 256
     text = optional_label_or_none(value, cap) or ""
-    if any(ch in _BIDI for ch in text) or _secret_shaped(text):
+    if any(ch in _BIDI for ch in text) or _shadow_glyph(text) \
+            or _secret_shaped(text):
         return ""
     return text
 
@@ -114,20 +152,33 @@ def audit_details(value: Any) -> Dict[str, Any]:
     if type(value) is not dict:
         return {}
     out: Dict[str, Any] = {}
+    seen = set()
+    from .auth_value import _sensitive_key
+    from .principal_names import shadow_fold_text
+
     for key, item in list(dict.items(value))[:32]:
         name = audit_text(key, 64)
         lower = name.lower()
-        if not name or lower in ("token", "key", "hash") or any(
+        # Sensitive synonyms (pwd/cvv/authorization/signature/
+        # csrf) rode audit details verbatim (device-check-d);
+        # judgement delegates to the auth authority, segment-
+        # exact so ``author`` keeps.  A shadow duplicate key
+        # (``ok`` + fullwidth) overwrote the first value;
+        # first wins.
+        folded = shadow_fold_text(name).strip() if name else ""
+        if not name or folded in seen or _sensitive_key(name) \
+                or lower in ("token", "key", "hash") or any(
                 s in lower for s in _SENSITIVE_KEYS) or lower.endswith(
                 _SENSITIVE_SUFFIXES):
             continue
+        seen.add(folded)
         if type(item) is bool:
             out[name] = item
         elif type(item) is int and abs(item) <= 10 ** 12:
             out[name] = item
         elif type(item) is float and item == item \
-                and abs(item) != float("inf"):
-            out[name] = item
+                and abs(item) <= 10 ** 12:
+            out[name] = item + 0.0  # -0.0 reads 0.0
         else:
             text = audit_text(item, 128)
             if text:
@@ -161,8 +212,8 @@ def subnet_or_none(value: Any):
 
 
 def principal_or_empty(value: Any) -> str:
-    """Stored principal: judged single-line text, never repr."""
-    return _clean_text(value, limit=256)
+    """Stored principal: judged identity, never repr/namespace."""
+    return _identity_text(value, limit=256)
 
 
 def snapshot_urls(value: Any) -> List[str]:
@@ -172,13 +223,17 @@ def snapshot_urls(value: Any) -> List[str]:
     out: List[str] = []
     for item in list(value)[:16]:
         text = _clean_text(item, limit=512)
-        if text and text not in out:
+        # LAN/pair URLs are http(s) only; a stored
+        # ``javascript:`` URL rode the snapshot verbatim
+        # (device-check-d).
+        if text and text.lower().startswith(
+                ("http://", "https://")) and text not in out:
             out.append(text)
     return out
 
 
 def pair_code_or_none(value: Any):
-    text = heartbeat_text(value, limit=128)
+    text = _clean_text(value, limit=128)
     return text or None
 
 
@@ -189,7 +244,7 @@ def expires_in_or_zero(value: Any) -> float:
     number = float(value)
     if number != number:
         return 0
-    return number
+    return number + 0.0  # -0.0 reads 0.0
 
 
 def judged_device_rows(value: Any) -> List[Dict[str, Any]]:
@@ -215,7 +270,7 @@ def trust_score_or_none(value: Any):
     number = float(value)
     if number != number:
         return None
-    return number
+    return number + 0.0  # -0.0 reads 0.0
 
 
 def enum_text(value: Any) -> str:
@@ -251,18 +306,21 @@ def judged_bindings(value: Any) -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     seen = set()
+    from .principal_names import shadow_fold_text
+
     for entry in value[:MAX_BINDINGS]:
         if type(entry) is not dict:
             continue
-        agent_id = _clean_text(dict.get(entry, "agent_id"))
-        if not agent_id or agent_id in seen:
+        agent_id = _identity_text(dict.get(entry, "agent_id"))
+        key = shadow_fold_text(agent_id).strip() if agent_id else ""
+        if not agent_id or key in seen:
             continue
-        seen.add(agent_id)
+        seen.add(key)
         out.append({
             "agent_id": agent_id,
-            "space_id": _clean_text(dict.get(entry, "space_id")),
+            "space_id": _identity_text(dict.get(entry, "space_id")),
             "bound_at": last_seen_or_none(dict.get(entry, "bound_at")),
-            "bound_by": _clean_text(dict.get(entry, "bound_by")),
+            "bound_by": _identity_text(dict.get(entry, "bound_by")),
         })
     return out
 
@@ -287,7 +345,14 @@ def relay_secret_or_none(value: Any):
     text = value.strip()
     if not 32 <= len(text) <= 512:
         return None
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127
-           or ch in _BIDI for ch in text):
+    # Generated secrets are token_urlsafe: that charset only.
+    # A repeated/periodic/weak-word/PUA spelling met the length
+    # floor and authenticated (device-check-d); weak judgement
+    # delegates to the token authority.
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        return None
+    from .token_value import _placeholder_secret
+
+    if _placeholder_secret(text):
         return None
     return text
