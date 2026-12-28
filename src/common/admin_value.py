@@ -10,6 +10,7 @@ host 假可信；容器 host/条目崩；label/reason 十万字与换行照收
 from __future__ import annotations
 
 import ipaddress
+import itertools
 import math
 import socket
 import unicodedata
@@ -63,7 +64,8 @@ def _has_invisible_shadow(text: str, *, allow_emoji_vs: bool = False) -> bool:
 
 def host_text_or_none(value: Any) -> Optional[str]:
     """主机文本：只认有界真字符串，容器/垃圾读 None 不崩不回吐。"""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_HOST_TEXT + 1024:
+        # egress-check-d: unbounded padding strip-copied/scanned first.
         return None
     text = value.strip()
     if not text or len(text) > MAX_HOST_TEXT:
@@ -136,10 +138,14 @@ def internal_hostname_shape(host: Any) -> bool:
 
 def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
     """label/reason：有界单行真文本，换行/控制符/超限读 None。"""
-    if type(value) is not str:
+    if type(value) is not str or type(limit) is not int \
+            or not 1 <= limit <= 10000 or len(value) > limit + 1024:
         return None
     text = value.strip()
     if not text or len(text) > limit:
+        return None
+    # egress-check-d: pure combining marks / punctuation is no label.
+    if not any(ch.isalnum() for ch in text):
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
         return None
@@ -151,9 +157,11 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
     # space/NBSP-split secret reassembles past the exact scan.
     from src.common.redaction import contains_secret
 
+    # egress-check-d: combining-mark-split secret reassembles too.
     compact = "".join(
-        ch for ch in text
-        if not ch.isspace() and ch not in ("\u200c", "\u200d"))
+        ch for ch in unicodedata.normalize("NFKC", text)
+        if not ch.isspace() and ch not in ("\u200c", "\u200d")
+        and not unicodedata.category(ch).startswith("M"))
     if contains_secret(text) or contains_secret(compact):
         return None
     return text
@@ -164,7 +172,8 @@ def extra_host_items(value: Any) -> List[str]:
     if type(value) is str:
         return [value]
     if type(value) in (list, tuple, set, frozenset):
-        return [item for item in list(value)[:MAX_EXTRA_HOSTS]
+        # egress-check-d: never materialize the whole container first.
+        return [item for item in itertools.islice(value, MAX_EXTRA_HOSTS)
                 if type(item) is str]
     return []
 
@@ -179,7 +188,7 @@ def url_text_or_none(value: Any) -> Optional[str]:
 
     exact 空串返回 ""（调用方既有 no-op 口径），与垃圾 None 区分。
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_URL_TEXT + 1024:
         return None
     text = value.strip()
     if len(text) > MAX_URL_TEXT:
@@ -296,6 +305,25 @@ _NAT64_NETWORKS = (
 )
 
 
+def embedded_ipv4_addresses(value: Any) -> Tuple[Any, ...]:
+    """全部嵌入 IPv4（Teredo 服务器+外部端点两枚，其余一枚）。
+
+    egress-check-d: ISATAP 接口标识嵌入回环读 C 类、SIIT translated
+    与 Teredo 嵌入元数据读 B 类（可信 DNS 可骑行）；与 mapped/6to4/
+    NAT64/compatible 同归本权威，分类按最严一枚。
+    """
+    judged = judged_address_or_none(value)
+    if judged is None or judged.version != 6:
+        return ()
+    number = int(judged)
+    if number >> 96 == 0x20010000:  # Teredo 2001:0000::/32
+        external = ipaddress.IPv4Address((~number) & 0xFFFFFFFF)
+        server = ipaddress.IPv4Address((number >> 64) & 0xFFFFFFFF)
+        return (external, server)
+    single = embedded_ipv4_or_none(judged)
+    return (single,) if single is not None else ()
+
+
 def embedded_ipv4_or_none(value: Any):
     """嵌入 IPv4 的 IPv6 形判定唯一权威：mapped/6to4/NAT64/compatible。
 
@@ -307,6 +335,16 @@ def embedded_ipv4_or_none(value: Any):
     if judged is None or judged.version != 6:
         return None
     embedded = judged.ipv4_mapped or judged.sixtofour
+    number = int(judged)
+    if embedded is None and number >> 32 == 0xFFFF0000:
+        # SIIT translated ::ffff:0:a.b.c.d
+        embedded = ipaddress.IPv4Address(number & 0xFFFFFFFF)
+    if embedded is None and (number >> 32) & 0xFFFFFFFF == 0x00005EFE:
+        # ISATAP interface identifier 0000:5efe:a.b.c.d
+        embedded = ipaddress.IPv4Address(number & 0xFFFFFFFF)
+    if embedded is None and number >> 96 == 0x20010000:
+        # Teredo external endpoint (low 32 bits XOR all-ones).
+        embedded = ipaddress.IPv4Address((~number) & 0xFFFFFFFF)
     if embedded is None and any(judged in net for net in _NAT64_NETWORKS):
         embedded = ipaddress.IPv4Address(int(judged) & 0xFFFFFFFF)
     if embedded is None and int(judged) >> 32 == 0 and int(judged) > 1:

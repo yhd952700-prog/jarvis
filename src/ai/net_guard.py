@@ -64,6 +64,7 @@ from src.common.admin_value import (
     context_text_or_default,
     credential_flag,
     egress_hostname_shape_ok,
+    embedded_ipv4_addresses,
     embedded_ipv4_or_none,
     extra_host_items,
     host_text_or_none,
@@ -241,9 +242,12 @@ def _classify_address(address) -> Tuple[str, str]:
     # egress-check-c: NAT64/6to4/compatible embedding metadata/
     # loopback/RFC1918 read class B and trusted DNS rode it in;
     # classify by the embedded IPv4 (sole authority admin_value).
-    embedded = embedded_ipv4_or_none(judged)
-    if embedded is not None:
-        return _classify_address(embedded)
+    embedded = embedded_ipv4_addresses(judged)
+    if embedded:
+        # egress-check-d: Teredo embeds server+external; worst wins.
+        ranked = sorted((_classify_address(item) for item in embedded),
+                        key=lambda item: "ABC".index(item[0]))
+        return ranked[0]
     address = judged
     for network in _CLASS_A_NETWORKS:
         if address.version == network.version and address in network:
@@ -739,6 +743,9 @@ def is_local_inference_port(raw: Optional[str]) -> bool:
         parsed = urlparse(text)
     except ValueError:
         return False
+    # egress-check-d: ftp:// loopback read as local inference.
+    if parsed.scheme not in ("http", "https"):
+        return False
     if not _host_is_loopback(parsed.hostname):
         return False
     try:
@@ -830,13 +837,28 @@ def _pinned_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         if builtins.type(family) not in (int, socket.AddressFamily) or family not in (
                 0, socket.AF_UNSPEC, socket.AF_INET, socket.AF_INET6):
             raise socket.gaierror(socket.EAI_NONAME, "bad address family")
-        if not ((builtins.type(port) is int and 0 <= port <= 65535)
-                or (builtins.type(port) is str and 0 < len(port) <= 32
-                    and all(ch.isascii() and (ch.isalnum() or ch == "-")
-                            for ch in port))):
+        # egress-check-d: create_connection passes SOCK_STREAM
+        # (SocketKind enum) and service-name/None ports; judge the
+        # real shapes, convert service names like the system does,
+        # and never ignore evil/huge flags.
+        if port is None:
+            port = 0
+        elif builtins.type(port) is str and 0 < len(port) <= 32 \
+                and all(ch.isascii() and (ch.isalnum() or ch == "-")
+                        for ch in port):
+            try:
+                port = socket.getservbyname(port)
+            except OSError:
+                raise socket.gaierror(
+                    socket.EAI_NONAME, "bad port") from None
+        if builtins.type(port) is not int or not 0 <= port <= 65535:
             raise socket.gaierror(socket.EAI_NONAME, "bad port")
-        if builtins.type(type) is not int or not 0 <= type <= 65535 \
-                or builtins.type(proto) is not int or not 0 <= proto <= 65535:
+        if builtins.type(type) not in (int, socket.SocketKind) \
+                or not 0 <= int(type) <= 65535 \
+                or builtins.type(proto) is not int \
+                or not 0 <= proto <= 65535 \
+                or builtins.type(flags) is not int \
+                or not 0 <= flags <= 65535:
             raise socket.gaierror(socket.EAI_NONAME, "bad socket type")
         results = []
         for address_family, address_text in entries:
@@ -964,7 +986,8 @@ def assert_safe_runtime_target(
             f"{context}地址只支持 http/https，已按安全策略拒绝。",
             kind="scheme",
         )
-    if parsed.username or parsed.password:
+    # egress-check-d: empty userinfo (https://@host) is still userinfo.
+    if parsed.username or parsed.password or "@" in parsed.netloc:
         raise RuntimeTargetRejected(
             f"{context}地址不能包含用户名或密码，请把凭据单独填在 Key 里。",
             kind="credential",

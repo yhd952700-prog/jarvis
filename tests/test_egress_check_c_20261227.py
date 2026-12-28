@@ -86,7 +86,8 @@ def test_empty_pin_never_overwrites_and_tampered_record_judged():
         ng._pinned_getaddrinfo("example.com", 443, family=EvilInt(2))
     with pytest.raises(socket.gaierror):
         ng._pinned_getaddrinfo("example.com", SECRET)
-    assert ng._pinned_getaddrinfo("example.com", "https")[0][4][1] == "https"
+    # egress-check-d: service-name port resolves numeric like system.
+    assert ng._pinned_getaddrinfo("example.com", "https")[0][4][1] == 443
 
 
 def test_admin_text_shadow_and_split_secret():
