@@ -40,10 +40,12 @@ from ..common.quit_value import join_thread_quietly, menu_id_or_none, menu_items
 from ..common.retry_value import delay_ms_or_default
 from ..common.show_value import display_text
 from ..common.tray_value import (
+    action_name_or_empty,
     count_or_none,
     duration_or_default,
     paused_or_false,
     state_name_or_none,
+    status_or_empty,
     tray_text_for_display,
     tray_text_or_empty,
 )
@@ -186,7 +188,21 @@ def tray_class_name(instance_key: str) -> str:
     ``instance_key`` 取数据目录：同一份数据 = 同一个实例，不同数据目录互不干扰。
     """
     judged_key = display_text(instance_key, 1024)
-    digest = hashlib.sha1(judged_key.lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
+    # One data directory, one class name (tray-check-b):
+    # separator / trailing-slash / dot-segment spellings
+    # of the same Windows path each minted a different
+    # class, so a second instance never found the first.
+    parts = []
+    for segment in judged_key.replace("\\", "/").split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(segment)
+    canonical = "/".join(parts).casefold()
+    digest = hashlib.sha1(canonical.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
     return f"{TRAY_CLASS_PREFIX}_{digest}"
 
 
@@ -329,24 +345,25 @@ def write_state_icon(
     非法尺寸/颜色 fail-closed 抛 ValueError 且不落半成品文件；调用方
     （``_ensure_icon``）已捕获一切异常退回系统图标，托盘不因此拖垮。
     """
+    # Exact types (tray-check-b): subclass hooks in
+    # channel/size comparisons crashed icon writing.
     if (
-        not isinstance(rgb, (tuple, list))
+        type(rgb) not in (tuple, list)
         or len(rgb) != 3
         or any(
-            isinstance(channel, bool)
-            or not isinstance(channel, int)
+            type(channel) is not int
             or not 0 <= channel <= 255
             for channel in rgb
         )
     ):
-        raise ValueError(f"rgb 必须是三个 0-255 整数: {rgb!r}")
-    if not sizes or any(
-        isinstance(size, bool)
-        or not isinstance(size, int)
+        raise ValueError("rgb 必须是三个 0-255 整数")
+    if type(sizes) not in (tuple, list) or not sizes \
+            or len(sizes) > 32 or any(
+        type(size) is not int
         or not 1 <= size <= 256
         for size in sizes
     ):
-        raise ValueError(f"sizes 必须是 1-256 的整数元组: {sizes!r}")
+        raise ValueError("sizes 必须是 1-256 的整数元组")
     unique_sizes = tuple(sorted(set(sizes)))
 
     from PIL import Image, ImageDraw
@@ -377,7 +394,11 @@ class SystemTray:
         data_dir: Path | None = None,
     ) -> None:
         self._on_action = on_action
-        self._menu_items = MENU_ITEMS if menu_items is None else tuple(menu_items)
+        # Garbage menu shape falls back to the canonical
+        # menu (tray-check-b): tuple("quit") split the
+        # string into one-letter menu rows.
+        cleaned = menu_items_clean(menu_items) if menu_items is not None else ()
+        self._menu_items = cleaned or MENU_ITEMS
         self._tooltip = tray_text_for_display(tooltip, _TIP_MAX)
         #: 图标资产目录的兜底根（测试/多实例可显式传入；None 时读 DATA_DIR）。
         self._data_dir = data_dir
@@ -421,7 +442,8 @@ class SystemTray:
             return True
         self._running = True
         self._ready.clear()
-        self._ready_deadline = time.monotonic() + max(0.0, timeout)
+        timeout = duration_or_default(timeout, 5.0, low=0.0, high=60.0)
+        self._ready_deadline = time.monotonic() + timeout
         self._thread = threading.Thread(target=self._run, name="jarvis-tray", daemon=True)
         self._thread.start()
         self._ready.wait(timeout)
@@ -541,6 +563,10 @@ class SystemTray:
         失败（图标未添加、图标文件不可读）时只返回 False，不抛异常 ——
         状态图标是**辅助信息**，不能因为它把服务或消息循环拖垮。
         """
+        # Shadow spellings fold to the one state
+        # (tray-check-b): fullwidth idle was refused and
+        # the icon kept the previous colour.
+        state = status_or_empty(state)
         if state not in STATE_COLORS:
             return False
         self._state = state
@@ -822,9 +848,9 @@ class SystemTray:
             with self._menu_lock:
                 raw_disabled = self._disabled_actions
                 disabled = (
-                    {item for item in raw_disabled
-                     if isinstance(item, str) and item}
-                    if isinstance(raw_disabled, (set, frozenset, list, tuple))
+                    {name for item in list(raw_disabled)[:256]
+                     if (name := action_name_or_empty(item))}
+                    if type(raw_disabled) in (set, frozenset, list, tuple)
                     else set()
                 )
                 items = menu_items_clean(self._menu_items)
@@ -855,8 +881,9 @@ class SystemTray:
     def set_disabled_actions(self, actions: set[str] | frozenset[str] | None) -> None:
         """设置右键菜单里要置灰的动作（启动/停止进行中防连点）。"""
         judged = (
-            {item for item in actions if isinstance(item, str) and item}
-            if isinstance(actions, (set, frozenset, list, tuple))
+            {name for item in list(actions)[:256]
+             if (name := action_name_or_empty(item))}
+            if type(actions) in (set, frozenset, list, tuple)
             else set()
         )
         with self._menu_lock:
@@ -871,7 +898,8 @@ class SystemTray:
         judged_label = tray_text_or_empty(label, 128)
         if not judged_label:
             return
-        if not display_text(action, 128):
+        action = action_name_or_empty(action)
+        if not action:
             return
         with self._menu_lock:
             self._menu_items = tuple(

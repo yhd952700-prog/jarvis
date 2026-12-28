@@ -43,12 +43,14 @@ from urllib.request import Request
 from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
 from src.common.thread_stop import StoppableThreadMixin
+from src.common.open_value import judged_base_url
 from src.common.tray_value import (
     agent_id_or_none,
     count_or_none,
     duration_or_default,
     expires_or_zero,
     paused_or_false,
+    paused_payload_or_false,
     status_or_empty,
     token_or_empty,
     tray_text_for_display,
@@ -77,15 +79,29 @@ def _paused_path(data_dir: Path | str) -> Path:
 
 
 def read_paused(data_dir: Path | str) -> bool:
-    """读取"AI 员工接活已暂停"的持久化意图；读不到按未暂停处理。"""
+    """读取"AI 员工接活已暂停"的持久化意图；读不到按未暂停处理。
+
+    Duplicate / shadow-spelled keys judge through the
+    tray authority (any real true wins); deep nesting
+    reads unpaused instead of crashing startup with
+    RecursionError (tray-check-b).
+    """
     try:
         path = _paused_path(data_dir)
         if path.stat().st_size > 65536:
             return False
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        pairs = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=lambda items: items,
+            parse_constant=_reject_constant,
+        )
+    except (OSError, ValueError, RecursionError):
         return False
-    return paused_or_false(payload.get("paused")) if isinstance(payload, dict) else False
+    return paused_payload_or_false(pairs)
+
+
+def _reject_constant(value: str) -> Any:
+    raise ValueError(f"non-JSON constant: {value}")
 
 
 def write_paused(data_dir: Path | str, paused: bool, *, employees: int | None = None) -> None:
@@ -119,7 +135,16 @@ def _request_json(
 
     只记录状态码，不记录响应体（可能含账号名）。网络失败返回 ``(0, None)``。
     """
-    url = base_url.rstrip("/") + path
+    # Tray-check-b: the bearer token only ever goes to a
+    # judged loopback base on a canonical /v1 path -- a
+    # tampered/external/credential base or traversal path
+    # sent the local-session token off-box / off-route.
+    base = judged_base_url(base_url)
+    if not base or not _judged_tray_path(path):
+        return 0, None
+    token = token_or_empty(token)
+    timeout = duration_or_default(timeout, HTTP_TIMEOUT, low=0.1, high=60.0)
+    url = base + path
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
@@ -131,35 +156,73 @@ def _request_json(
     try:
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 - 本机回环
             raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
-                return int(getattr(response, "status", 200) or 200), None
-            status = int(getattr(response, "status", 200) or 200)
+            status = getattr(response, "status", 200)
+            if type(status) is not int or not 100 <= status <= 599:
+                return 0, None
+            if type(raw) is not bytes or len(raw) > 2_000_000:
+                return status, None
     except HTTPError as exc:
-        return int(exc.code), None
-    except (URLError, OSError):
-        return 0, None
-    except ValueError:
+        code = exc.code
+        return (code if type(code) is int and 100 <= code <= 599 else 0), None
+    except (URLError, OSError, ValueError):
         return 0, None
     try:
-        body = json.loads(raw.decode("utf-8")) if raw else {}
-    except (ValueError, UnicodeDecodeError):
+        # Duplicate keys refuse the body (last-wins let a
+        # second count replace the judged one) and deep
+        # nesting / NaN constants refuse instead of
+        # crashing the poller (tray-check-b).
+        body = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_strict_object,
+            parse_constant=_reject_constant,
+        ) if raw else {}
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return status, None
-    return status, body if isinstance(body, dict) else None
+    return status, body if type(body) is dict else None
+
+
+def _strict_object(pairs: list) -> dict:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _judged_tray_path(path: Any) -> bool:
+    if type(path) is not str or not path.startswith("/v1/") \
+            or len(path) > 1024 or "\\" in path or "?" in path \
+            or "#" in path or "//" in path:
+        return False
+    return all(segment not in ("", ".", "..")
+               and "%2e" not in segment.casefold()
+               and "%2f" not in segment.casefold()
+               and "%5c" not in segment.casefold()
+               for segment in path.split("/")[1:])
+
+
+#: Agent rows scanned per poll (tray-check-b): an
+#: unbounded list was scanned whole every 4 seconds.
+_MAX_AGENT_ROWS = 10_000
 
 
 def _agent_rows(body: dict[str, Any] | None) -> list[dict[str, Any]]:
-    rows = body.get("agents") if isinstance(body, dict) else None
-    if not isinstance(rows, list):
+    rows = body.get("agents") if type(body) is dict else None
+    if type(rows) is not list:
         return []
     seen: set[str] = set()
     result: list[dict[str, Any]] = []
-    for row in rows:
-        if not isinstance(row, dict):
+    for row in rows[:_MAX_AGENT_ROWS]:
+        if type(row) is not dict:
             continue
         agent_id = agent_id_or_none(row.get("id"))
-        if agent_id is None or agent_id in seen:
+        # Case/fullwidth/human spellings are one employee
+        # (tray-check-b), never a second pause request.
+        key = agent_id.casefold() if agent_id else ""
+        if agent_id is None or key in seen:
             continue
-        seen.add(agent_id)
+        seen.add(key)
         result.append({**row, "id": agent_id})
     return result
 
@@ -171,7 +234,9 @@ def _employee_count(body: dict[str, Any] | None) -> int | None:
     if count is not None:
         return count
     employees = body.get("employees")
-    return len(employees) if isinstance(employees, list) else None
+    # Exact list, count-capped (tray-check-b): a
+    # 10,000,001-row list presented as the employee count.
+    return count_or_none(len(employees)) if type(employees) is list else None
 
 
 def pause_all(base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
@@ -412,10 +477,11 @@ def fetch_snapshot(
             "failed_agents": 0,
             "error": None,
         }
-    goals = (goals_body or {}).get("goals") if isinstance(goals_body, dict) else None
-    goals = goals if isinstance(goals, list) else []
+    goals = (goals_body or {}).get("goals") if type(goals_body) is dict else None
+    goals = goals if type(goals) is list else []
     running = sum(
-        1 for item in goals if isinstance(item, dict) and item.get("state") == "running"
+        1 for item in goals[:_MAX_AGENT_ROWS]
+        if type(item) is dict and status_or_empty(item.get("state")) == "running"
     )
     api_error = goals_status != 200 or not isinstance(goals_body, dict)
 
