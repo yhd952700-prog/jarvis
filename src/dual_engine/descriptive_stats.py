@@ -48,12 +48,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.series_value import (
+    judged_series_method,
+    judged_series_params,
+    judged_series_space,
+    series_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -83,9 +90,10 @@ class DescriptiveStatsRefusalError(DescriptiveStatsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+    series-check 2026-12-27: container space stringified
+    (secret included); garbage reads global."""
+    return judged_series_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -93,27 +101,37 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the
+    TS core's. series-check: unhashable method crashed,
+    unknown echoed, secret params rode. All judged."""
+    judged_method = judged_series_method(method, METHODS)
+    if judged_method is None:
         raise DescriptiveStatsContractError(
-            f"unknown descriptive stats method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown descriptive stats method")
+    judged_space = judged_series_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_series_params(params)
+    if judged_params is None:
+        raise DescriptiveStatsContractError(
+            "descriptive stats params must be a mapping")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise DescriptiveStatsContractError(
+            "descriptive stats core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "descriptive stats core refused")
-    reason = error.get("reason")
-    if name == "DescriptiveStatsCoreError" and isinstance(reason, str) and reason:
-        raise DescriptiveStatsRefusalError(reason, message)
-    raise DescriptiveStatsContractError(f"{name}: {message}")
+    parts = series_error_parts(response.get("error"))
+    if parts["name"] == "DescriptiveStatsCoreError" \
+            and parts["reason"]:
+        raise DescriptiveStatsRefusalError(
+            parts["reason"], parts["message"])
+    raise DescriptiveStatsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class DescriptiveStatsClient:
@@ -133,7 +151,8 @@ class DescriptiveStatsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"descriptive stats sidecar unavailable: {exc}") from exc
+                "descriptive stats sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -145,31 +164,44 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # series-check: garbage envelope rode IPC and touched
+        # the sidecar; judge first.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "descriptive stats op has no IPC envelope without a Space"
-            )
+                "descriptive stats op has no IPC envelope "
+                "without a Space")
+        space_id = judged_series_space(request.get("space_id"))
+        method = judged_series_method(request.get("method"), METHODS)
+        params = judged_series_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "descriptive stats op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "stats.descriptive",
-                {
-                    "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
-                },
+                {"space_id": space_id, "op": method,
+                 "payload": params},
                 space_id=space_id,
             )
-        except Exception as exc:  # map typed refusal back to envelope
+        except Exception as exc:  # map typed refusal back
             message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
-            if match and match.group(1) == "DescriptiveStatsCoreError":
+            match = re.match(
+                r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
+            if match and match.group(1) == \
+                    "DescriptiveStatsCoreError":
                 return {"ok": False, "error": {
                     "name": "DescriptiveStatsCoreError",
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"descriptive stats sidecar unavailable: {message}") from exc
+                "descriptive stats sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "descriptive stats sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

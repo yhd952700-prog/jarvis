@@ -24,7 +24,6 @@ fail-closed：样本含非有限/非数值/bool/超 float 范围巨整数、阈�
 
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, Iterable, List, Tuple
 
 __all__ = [
@@ -34,70 +33,39 @@ __all__ = [
     "zscore_outlier_indices",
 ]
 
-_SAFE_INT = 2**53 - 1
-
-
 class DescriptiveStatsError(ValueError):
     """描述统计契约非法（fail-closed）。"""
 
 
 def numeric_element_fact(value: Any, *, include_repr: bool = True) -> Dict[str, Any]:
-    """数值样本事实编码唯一判定（backend-five23）：描述统计与预测
-    此前各写一份，仅 repr 字段差（统计 number/bigint 带 repr、
-    预测不带；nonfinite 两边都带 repr 供核心拼拒绝文案），由
-    include_repr 绑定；只送类型/数值，不送内容。"""
-    if isinstance(value, bool):
-        return {"t": "bool"}
-    if isinstance(value, int):
-        if abs(value) <= _SAFE_INT:
-            fact: Dict[str, Any] = {"t": "number", "v": value}
-        else:
-            fact = {"t": "bigint", "text": str(value)}
-        if include_repr:
-            fact["repr"] = repr(value)
-        return fact
-    if isinstance(value, float):
-        if math.isfinite(value):
-            fact = {"t": "number", "v": value}
-        else:
-            fact = {"t": "nonfinite"}
-        if include_repr or not math.isfinite(value):
-            fact["repr"] = repr(value)
-        return fact
-    if value is None:
-        return {"t": "none"}
-    if isinstance(value, str):
-        return {"t": "str"}
-    if isinstance(value, list):
-        return {"t": "list"}
-    if isinstance(value, dict):
-        return {"t": "dict"}
-    return {"t": "other", "type": type(value).__name__}
+    """Numeric sample fact: series_value sole authority
+    (series-check 20261227 exact-type/bounded judgement)."""
+    from src.common.series_value import series_element_fact
+    return series_element_fact(value, include_repr=include_repr)
 
 
-def numeric_values_facts(values: Any, *, include_repr: bool = True) -> Dict[str, Any]:
-    """序列形态 + 逐样本编码唯一判定（backend-five23，见
-    numeric_element_fact）。"""
-    if values is None:
-        return {"values_kind": "none"}
-    if isinstance(values, str):
-        return {"values_kind": "str"}
-    if isinstance(values, bytes):
-        return {"values_kind": "bytes"}
-    if isinstance(values, dict):
-        return {"values_kind": "dict"}
-    try:
-        samples = [numeric_element_fact(v, include_repr=include_repr) for v in values]
-    except TypeError:
-        return {
-            "values_kind": "other",
-            "values_type": type(values).__name__,
-        }
-    return {"values_kind": "sequence", "values": samples}
+def numeric_values_facts(values: Any, *, include_repr: bool = True):
+    """Bounded series walk or None (evil/over-cap); the caller
+    refuses neutrally, raw errors never propagate."""
+    from src.common.series_value import series_values_facts_or_none
+    return series_values_facts_or_none(
+        values, include_repr=include_repr)
 
 
 _element_fact = numeric_element_fact
 _values_facts = numeric_values_facts
+
+
+def _facts_or_raise(values: Any) -> Dict[str, Any]:
+    facts = _values_facts(values)
+    if facts is None:
+        raise DescriptiveStatsError("样本序列不合法或超上限")
+    return facts
+
+
+def _staged_count(facts: Dict[str, Any]):
+    values = facts.get("values")
+    return len(values) if type(values) is list else None
 
 
 def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -123,22 +91,27 @@ def descriptive_summary(values: Iterable[Any]) -> Dict[str, float]:
     结果。非法样本/结果溢出一律 :class:`DescriptiveStatsError`；
     核心不可用上抛（fail-closed），绝不编造统计。
     """
-    result = _call("summary", _values_facts(values))
-    return {
-        "count": float(result["count"]),
-        "mean": float(result["mean"]),
-        "median": float(result["median"]),
-        "std": float(result["std"]),
-        "min": float(result["min"]),
-        "max": float(result["max"]),
-        "sum": float(result["sum"]),
-    }
+    facts = _facts_or_raise(values)
+    result = _call("summary", facts)
+    from src.common.series_value import series_summary_verdict_or_none
+    judged = series_summary_verdict_or_none(
+        result, _staged_count(facts))
+    if judged is None:
+        raise DescriptiveStatsError("描述统计结果不合法")
+    return judged
 
 
 def mean_sample_std(values: Iterable[Any]) -> Tuple[float, float]:
     """(mean, 样本 std)；空集 ``(0.0, 0.0)``、单点 ``(value, 0.0)``。"""
-    result = _call("mean_std", _values_facts(values))
-    return float(result["mean"]), float(result["std"])
+    facts = _facts_or_raise(values)
+    result = _call("mean_std", facts)
+    from src.common.series_value import (
+        series_mean_std_verdict_or_none)
+    judged = series_mean_std_verdict_or_none(
+        result, _staged_count(facts))
+    if judged is None:
+        raise DescriptiveStatsError("描述统计结果不合法")
+    return judged
 
 
 def zscore_outlier_indices(
@@ -150,7 +123,13 @@ def zscore_outlier_indices(
     （空集也不掩盖，核心先判阈值）；非法样本同理 fail-closed，
     不静默无异常。
     """
+    facts = _facts_or_raise(values)
     params: Dict[str, Any] = {"threshold": _element_fact(threshold)}
-    params.update(_values_facts(values))
+    params.update(facts)
     result = _call("outliers", params)
-    return [int(i) for i in result["indices"]]
+    from src.common.series_value import series_indices_verdict_or_none
+    judged = series_indices_verdict_or_none(
+        result, _staged_count(facts))
+    if judged is None:
+        raise DescriptiveStatsError("描述统计结果不合法")
+    return judged
