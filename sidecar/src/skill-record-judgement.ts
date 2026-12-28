@@ -174,7 +174,7 @@ function listScan(
     const replay = replayOrNull(items[i], "conv_ref");
     if (replay) return replay;
     if (items[i].empty === true) continue;
-    const tok = token(items[i], "token");
+    const tok = token(items[i], "code");
     if (seen.has(tok)) continue;
     seen.add(tok);
     keep.push(i);
@@ -206,7 +206,7 @@ function dependencies(params: Obj): Obj {
     const replay = replayOrNull(items[i], "conv_ref");
     if (replay) return replay;
     if (items[i].empty === true) continue;
-    const tok = token(items[i], "token");
+    const tok = token(items[i], "code");
     if (seen.has(tok)) continue;
     const versionReplay = replayOrNull(items[i], "version_ref");
     if (versionReplay) return versionReplay;
@@ -219,14 +219,14 @@ function dependencies(params: Obj): Obj {
 }
 
 function conflict(params: Obj): Obj {
-  const target = token(params, "target_token");
+  const target = token(params, "target_code");
   const existing = asList(params.existing);
   for (let i = 0; i < existing.length; i += 1) {
     if (existing[i].is_dict !== true) continue;
     if (existing[i].skip === true) continue;
     const replay = replayOrNull(existing[i], "conv_ref");
     if (replay) return replay;
-    if (token(existing[i], "token") === target) {
+    if (token(existing[i], "code") === target) {
       return { outcome: "conflict", index: i };
     }
   }
@@ -234,12 +234,12 @@ function conflict(params: Obj): Obj {
 }
 
 function find(params: Obj): Obj {
-  const target = token(params, "target_token");
+  const target = token(params, "target_code");
   const records = asList(params.records);
   for (let i = 0; i < records.length; i += 1) {
     const replay = replayOrNull(records[i], "conv_ref");
     if (replay) return replay;
-    if (token(records[i], "token") === target) {
+    if (token(records[i], "code") === target) {
       return { outcome: "ok", index: i };
     }
   }

@@ -31,7 +31,8 @@ from src.common.metadata_value import (
     metadata_or_empty,
 )
 from src.common.skill_value import (
-    clean_skill_record, skill_body_or_none, skill_flag_or_none,
+    clean_skill_record, record_verdict_or_none,
+    skill_body_or_none, skill_flag_or_none,
     skill_id_or_none, skill_label_or_none, skill_source_or_none,
 )
 
@@ -83,7 +84,17 @@ class SkillConflict(ValueError):
 def _judge(op: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import skill_record as contract
 
-    return contract.judge(op, contract.GLOBAL_SPACE, params)
+    # skill-check-c: verdict backfill was unjudged (keep=[-1]
+    # wrapped, keep=[999] crashed, garbage outcome read ok).
+    # Only the exact TS shape consistent with the staged
+    # facts passes; anything else fails closed, no record
+    # is fabricated and nothing is stored.
+    verdict = record_verdict_or_none(
+        op, contract.judge(op, contract.GLOBAL_SPACE, params),
+        params)
+    if verdict is None:
+        raise SkillStoreError("技能判定结果形状无效。")
+    return verdict
 
 
 class _SkillStoreFacts:
@@ -104,7 +115,11 @@ class _SkillStoreFacts:
 
     def replay(self, verdict: dict[str, Any]) -> None:
         if verdict.get("outcome") == "replay":
-            raise self.errors[int(verdict["ref"])]
+            ref = verdict.get("ref")
+            if type(ref) is not int \
+                    or not 0 <= ref < len(self.errors):
+                raise SkillStoreError("技能判定结果形状无效。")
+            raise self.errors[ref]
 
 
 def _list_facts(
@@ -151,12 +166,12 @@ def _list_facts(
             text = judged
             fact = {
                 "conv_ref": None, "empty": not text,
-                "token": facts.token(text),
+                "code": facts.token(text),
             }
         except BaseException as exc:  # noqa: BLE001 - 按旧序重放
             text = ""
             fact = {
-                "conv_ref": facts.ref(exc), "empty": True, "token": -1,
+                "conv_ref": facts.ref(exc), "empty": True, "code": -1,
             }
         items.append(fact)
         cleaned.append(text)
@@ -191,7 +206,7 @@ def _deps_facts(
         if type(item) is not dict:
             items.append({
                 "is_dict": False, "conv_ref": None,
-                "version_ref": None, "empty": True, "token": -1,
+                "version_ref": None, "empty": True, "code": -1,
             })
             local.append({"name": "", "version": ""})
             continue
@@ -204,13 +219,13 @@ def _deps_facts(
             fact = {
                 "is_dict": True, "conv_ref": None,
                 "version_ref": None, "empty": not dep_name,
-                "token": facts.token(dep_name.casefold()),
+                "code": facts.token(dep_name.casefold()),
             }
         except BaseException as exc:  # noqa: BLE001 - 按旧序重放
             dep_name = ""
             fact = {
                 "is_dict": True, "conv_ref": facts.ref(exc),
-                "version_ref": None, "empty": True, "token": -1,
+                "version_ref": None, "empty": True, "code": -1,
             }
         version = ""
         if fact["conv_ref"] is None and dep_name:
@@ -359,21 +374,21 @@ def _check_conflict(
         if cleaned is None or cleaned["id"] != key:
             existing.append({
                 "is_dict": False, "skip": skip,
-                "conv_ref": None, "token": -1,
+                "conv_ref": None, "code": -1,
             })
             continue
         if skip:
             existing.append({
                 "is_dict": True, "skip": True,
-                "conv_ref": None, "token": -1,
+                "conv_ref": None, "code": -1,
             })
             continue
         existing.append({
             "is_dict": True, "skip": False, "conv_ref": None,
-            "token": facts.token(_folded_name(cleaned["name"])),
+            "code": facts.token(_folded_name(cleaned["name"])),
         })
     verdict = _judge("conflict", {
-        "target_token": target, "existing": existing,
+        "target_code": target, "existing": existing,
     })
     facts.replay(verdict)
     if verdict.get("outcome") == "conflict":
@@ -457,15 +472,15 @@ class SkillStore(JsonDocumentStoreMixin):
             try:
                 rows.append({
                     "conv_ref": None,
-                    "token": facts.token(
+                    "code": facts.token(
                         _folded_name(record.get("name"))),
                 })
             except BaseException as exc:  # noqa: BLE001 - 按旧序重放
                 rows.append({
-                    "conv_ref": facts.ref(exc), "token": -1,
+                    "conv_ref": facts.ref(exc), "code": -1,
                 })
         verdict = _judge("find", {
-            "target_token": target, "records": rows,
+            "target_code": target, "records": rows,
         })
         facts.replay(verdict)
         index = int(verdict.get("index", -1))

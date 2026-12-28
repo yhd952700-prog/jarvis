@@ -33,6 +33,7 @@ __all__ = [
     "binding_verdict_or_none", "clean_skill_record",
     "judged_skill_method", "judged_skill_params",
     "judged_skill_space", "library_verdict_or_none",
+    "record_verdict_or_none",
     "skill_body_or_none", "skill_error_parts",
     "skill_flag_or_none", "skill_id_or_none",
     "skill_label_or_none", "skill_source_or_none",
@@ -247,9 +248,16 @@ def clean_skill_record(record: Any) -> Optional[dict[str, Any]]:
 # fails closed -- this never becomes a second decision path.
 
 def judged_skill_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
+    """Bounded single-token envelope Space; garbage reads None.
+
+    skill-check-c: a secret-shaped space rode the envelope;
+    a real Space id is never secret-shaped.
+    """
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    space = failure_space_or_none(value)
+    if space is None or secret_shaped_text(space):
+        return None
+    return space
 
 
 def judged_skill_method(value, methods):
@@ -698,6 +706,334 @@ def library_verdict_or_none(verdict, params):
     if type(verdict) is not dict or type(params) is not dict:
         return None
     expected = _library_expected(params)
+    if expected is None or not _exact_shape(verdict, expected):
+        return None
+    return verdict
+
+
+# --- skill record verdict judgement (skill-check-c 20261227) ---
+# The record adapter was the one skill dual seam left
+# unjudged after skill-check-b: caller backfill trusted the
+# verdict verbatim (keep=[-1] wrapped to the last item,
+# keep=[999] crashed, a garbage outcome read ok, replay
+# ref=999 crashed, a non-mapping verdict crashed). Only the
+# exact TS shape consistent with the staged facts passes;
+# garbage facts or verdicts read None and the caller fails
+# closed -- this never becomes a second decision path.
+
+def _ref_or_bad(fact, key="conv_ref"):
+    """Replay ref: None unset, exact int, else "bad"."""
+    if type(fact) is not dict:
+        return "bad"
+    value = fact.get(key)
+    if value is None:
+        return None
+    if type(value) is int and 0 <= value <= 100000:
+        return value
+    return "bad"
+
+
+def _replay(fact, key="conv_ref"):
+    ref = _ref_or_bad(fact, key)
+    if ref == "bad":
+        return "bad"
+    if ref is None:
+        return None
+    return {"outcome": "replay", "ref": ref}
+
+
+def _record_list_expected(fact, cap):
+    if type(fact) is not dict:
+        return None
+    kind = fact.get("kind")
+    if kind not in ("none", "str", "list", "other") \
+            or type(kind) is not str:
+        return None
+    if _ref_or_bad(fact, "iter_ref") == "bad":
+        return None
+    if kind == "none":
+        return {"outcome": "ok", "keep": []}
+    if kind == "other":
+        return ({"outcome": "ok", "keep": []} if cap is None
+                else {"outcome": "invalid", "code": "not_list"})
+    items = fact.get("items")
+    if type(items) is not list or len(items) > 100000:
+        return None
+    keep, seen = [], set()
+    for index, item in enumerate(items):
+        if type(item) is not dict:
+            return None
+        replay = _replay(item)
+        if replay == "bad":
+            return None
+        if replay:
+            return replay
+        empty = _fact_bool(item, "empty")
+        token = _fact_int(item, "code", minimum=-1)
+        if empty is None or token is None:
+            return None
+        if empty or token in seen:
+            continue
+        seen.add(token)
+        keep.append(index)
+    iter_replay = _replay(fact, "iter_ref")
+    if iter_replay:
+        return iter_replay
+    if cap is not None and len(keep) > cap:
+        return {"outcome": "invalid", "code": "too_many"}
+    return {"outcome": "ok", "keep": keep}
+
+
+def _record_deps_expected(fact):
+    if type(fact) is not dict:
+        return None
+    kind = fact.get("kind")
+    if kind not in ("list", "other") or type(kind) is not str:
+        return None
+    if _ref_or_bad(fact, "iter_ref") == "bad":
+        return None
+    if kind != "list":
+        return {"outcome": "ok", "keep": []}
+    items = fact.get("items")
+    if type(items) is not list or len(items) > 100000:
+        return None
+    keep, seen = [], set()
+    for index, item in enumerate(items):
+        if type(item) is not dict:
+            return None
+        is_dict = _fact_bool(item, "is_dict")
+        if is_dict is None:
+            return None
+        if not is_dict:
+            continue
+        replay = _replay(item)
+        if replay == "bad":
+            return None
+        if replay:
+            return replay
+        empty = _fact_bool(item, "empty")
+        token = _fact_int(item, "code", minimum=-1)
+        if empty is None or token is None:
+            return None
+        if empty or token in seen:
+            continue
+        version_replay = _replay(item, "version_ref")
+        if version_replay == "bad":
+            return None
+        if version_replay:
+            return version_replay
+        seen.add(token)
+        keep.append(index)
+    iter_replay = _replay(fact, "iter_ref")
+    if iter_replay:
+        return iter_replay
+    return {"outcome": "ok", "keep": keep[:20]}
+
+
+def _record_field(plan, key, fact):
+    replay = _replay(fact)
+    if replay == "bad":
+        return "bad"
+    if replay:
+        return replay
+    plan[key] = True
+    return None
+
+
+def _record_shape(plan, key, kind, fact, package=False):
+    """One create/package shaping field; verdict or None."""
+    if type(fact) is not dict:
+        return "bad"
+    if kind in ("list", "deps"):
+        verdict = (_record_deps_expected(fact) if kind == "deps"
+                   else _record_list_expected(fact, None))
+        if verdict is None:
+            return "bad"
+        if verdict["outcome"] != "ok":
+            return verdict
+        plan[key] = verdict["keep"]
+        return None
+    if kind in ("author", "category"):
+        verdict = _record_field(plan, key, fact)
+        if verdict:
+            return verdict
+        length = _fact_int(fact, "length")
+        if length is None or length > 1000000:
+            return "bad"
+        plan[f"{key}_keep"] = min(
+            length, 80 if kind == "author" else 40)
+        return None
+    if kind == "manifest":
+        verdict = _record_field(plan, key, fact)
+        if verdict:
+            return verdict
+        is_dict = _fact_bool(fact, "is_dict")
+        if is_dict is None:
+            return "bad"
+        plan[key] = ("copy" if is_dict
+                     else "skip" if package else "empty")
+        return None
+    if kind == "dict":
+        is_dict = _fact_bool(fact, "is_dict")
+        if is_dict is None:
+            return "bad"
+        plan[key] = "passthrough" if is_dict else "empty"
+        return None
+    if kind == "fmt":
+        verdict = _record_field(plan, key, fact)
+        if verdict:
+            return verdict
+        present = _fact_bool(fact, "present")
+        if present is None:
+            return "bad"
+        plan[key] = "use" if present else "default"
+        return None
+    if kind == "report":
+        is_list = _fact_bool(fact, "is_list")
+        rows = fact.get("rows")
+        if is_list is None or type(rows) is not list \
+                or len(rows) > 100000 or any(
+                    type(row) is not bool for row in rows):
+            return "bad"
+        plan[key] = [i for i, row in enumerate(rows[:50])
+                     if is_list and row]
+        return None
+    if kind == "description":
+        verdict = _record_expected("description", fact)
+        if verdict is None:
+            return "bad"
+        if verdict["outcome"] == "ok":
+            plan[key] = True
+            return None
+        return verdict
+    return _record_field(plan, key, fact)
+
+
+_CREATE_ORDER = [
+    ("version", "field"), ("author", "author"),
+    ("dependencies", "deps"),
+    ("declared_permissions", "list"),
+    ("permission_manifest", "manifest"),
+    ("declared_risk", "field"), ("enabled", "field"),
+    ("fmt", "fmt"), ("license", "field"),
+    ("allowed_tools", "list"), ("metadata", "dict"),
+    ("raw_frontmatter", "dict"), ("has_scripts", "field"),
+    ("script_refs", "list"), ("files", "list"),
+    ("name_source", "field"), ("import_report", "report"),
+    ("source_tier", "field"), ("category", "category"),
+]
+_PACKAGE_ORDER = [
+    ("version", "field"), ("author", "author"),
+    ("dependencies", "deps"), ("description", "description"),
+    ("source_tier", "field"), ("category", "category"),
+    ("declared_permissions", "list"),
+    ("permission_manifest", "manifest"),
+]
+
+
+def _record_expected(op, params):
+    if type(params) is not dict:
+        return None
+    if op == "source":
+        replay = _replay(params)
+        if replay == "bad":
+            return None
+        if replay:
+            return replay
+        eq = params.get("eq")
+        if type(eq) is not list or len(eq) > 100 or any(
+                type(item) is not bool for item in eq):
+            return None
+        return ({"outcome": "ok"} if any(eq)
+                else {"outcome": "invalid",
+                      "code": "unknown_source"})
+    if op in ("name", "description"):
+        replay = _replay(params)
+        if replay == "bad":
+            return None
+        if replay:
+            return replay
+        length = _fact_int(params, "length")
+        if length is None or length > 1000000:
+            return None
+        if op == "name":
+            empty = _fact_bool(params, "empty")
+            if empty is None:
+                return None
+            if empty:
+                return {"outcome": "invalid", "code": "empty"}
+            if length > 80:
+                return {"outcome": "invalid",
+                        "code": "too_long"}
+        elif length > 2000:
+            return {"outcome": "invalid", "code": "too_long"}
+        return {"outcome": "ok"}
+    if op == "capabilities":
+        return _record_list_expected(params, 50)
+    if op == "str_list":
+        return _record_list_expected(params, None)
+    if op == "dependencies":
+        return _record_deps_expected(params)
+    if op in ("conflict", "find"):
+        target = _fact_int(params, "target_code", minimum=-1)
+        rows = params.get(
+            "existing" if op == "conflict" else "records")
+        if target is None or type(rows) is not list \
+                or len(rows) > 100000:
+            return None
+        for index, row in enumerate(rows):
+            if type(row) is not dict:
+                return None
+            if op == "conflict":
+                is_dict = _fact_bool(row, "is_dict")
+                skip = _fact_bool(row, "skip")
+                if is_dict is None or skip is None:
+                    return None
+                if not is_dict or skip:
+                    continue
+            replay = _replay(row)
+            if replay == "bad":
+                return None
+            if replay:
+                return replay
+            token = _fact_int(row, "code", minimum=-1)
+            if token is None:
+                return None
+            if token == target:
+                return ({"outcome": "conflict", "index": index}
+                        if op == "conflict"
+                        else {"outcome": "ok", "index": index})
+        return ({"outcome": "ok"} if op == "conflict"
+                else {"outcome": "ok", "index": -1})
+    if op in ("create_fields", "package_fields"):
+        package = op == "package_fields"
+        plan = {}
+        for key, kind in (_PACKAGE_ORDER if package
+                          else _CREATE_ORDER):
+            fact = params.get(key)
+            if type(fact) is not dict:
+                return None
+            if package:
+                present = _fact_bool(fact, "present")
+                if present is None:
+                    return None
+                if not present:
+                    continue
+            verdict = _record_shape(
+                plan, key, kind, fact, package=package)
+            if verdict == "bad":
+                return None
+            if verdict:
+                return verdict
+        return {"outcome": "ok", "plan": plan}
+    return None
+
+
+def record_verdict_or_none(op, verdict, params):
+    """Exact TS record verdict consistent with staged facts."""
+    if type(op) is not str or type(verdict) is not dict:
+        return None
+    expected = _record_expected(op, params)
     if expected is None or not _exact_shape(verdict, expected):
         return None
     return verdict
