@@ -626,7 +626,19 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
 
 _OPENAPI_METHODS = ("get", "post", "put", "delete", "patch", "head",
                     "options", "trace")
-_OPENAPI_VERSION_RE = re.compile(r"3\.[0-9]{1,3}(\.[0-9]{1,3})?\Z")
+_OPENAPI_VERSION_RE = re.compile(
+    r"3\.(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2}))?\Z")
+_OPERATION_ID_RE = re.compile(
+    r"[A-Za-z0-9]([A-Za-z0-9_.\-]*[A-Za-z0-9])?\Z")
+_PARAMETER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*\Z")
+_OPENAPI_OPERATION_KEYS = {
+    "operationId", "summary", "description", "parameters",
+    "requestBody", "responses", "tags", "deprecated", "security",
+    "servers", "externalDocs", "callbacks"}
+_OPENAPI_PARAMETER_KEYS = {
+    "name", "in", "required", "schema", "description", "deprecated",
+    "example", "examples", "content", "style", "explode",
+    "allowEmptyValue", "allowReserved"}
 _TEMPLATE_VAR_RE = re.compile(r"[A-Za-z0-9_]+\Z")
 
 
@@ -656,17 +668,33 @@ def _openapi_path_ok(path: str) -> bool:
         return False
     if any(ch in path for ch in ' \t"\\?#<>`|^'):
         return False
+    # Shadow whitespace (NBSP/ideographic space) and fullwidth
+    # slash/backslash are the same separator dressing
+    # (openapi-check 20261228): they rode verbatim into the
+    # generated client as a route no server matches.
+    if any(unicodedata.category(ch) == "Zs" for ch in path):
+        return False
+    if any(ch not in "/\\" and unicodedata.normalize("NFKC", ch)
+           in ("/", "\\") for ch in path):
+        return False
     if "//" in path:
         return False
     # Encoded traversal is the same traversal (schema-check-d):
     # ``/%2e%2e/admin`` and ``%2f``/``%5c`` segment smuggling rode
     # the literal dot-segment check into the generated client.
+    # Double-encoded (``%252e%252e``) and encoded template braces
+    # (``%7Bid%7D``) are the same smuggling one decode later
+    # (openapi-check 20261228).
     from urllib.parse import unquote
 
     for segment in path.split("/"):
         decoded = unquote(segment)
         if decoded in (".", "..") \
                 or any(ch in decoded for ch in "/\\\x00"):
+            return False
+        if re.search(r"%(2e|2f|5c)", decoded, re.IGNORECASE):
+            return False
+        if re.search(r"%(7b|7d)", segment, re.IGNORECASE):
             return False
     seen_vars = set()
     index = 0
@@ -706,6 +734,171 @@ def _canonical_openapi_path(path: str) -> str:
     return re.sub(r"\{[^}]+\}", "{}", folded)
 
 
+def _unsafe_prose(text: str) -> bool:
+    """Multiline description prose judgement.
+
+    Descriptions are not emitted into the generated client and
+    legitimately span lines; the plain secret scan also
+    false-positives on Chinese prose (``Key：验活…`` /
+    ``令牌：…`` read as key:value) in the real contract, so
+    prose is judged for control/bidi/surrogate dressing only,
+    newline/tab excepted (openapi-check 20261228).  Summary
+    stays under the full ``_unsafe_text`` judgement.
+    """
+    return any(ch not in "\n\t" and unicodedata.category(ch)
+               in _UNSAFE_CATEGORIES for ch in text)
+
+
+def _openapi_parameters_ok(value: Any) -> bool:
+    """Judged parameter list (path-item or operation level).
+
+    Entries used to be shape-only dicts: a secret-shaped name, a
+    duplicate (name, in) pair, ``in: body`` and ``required:
+    "false"`` all rode spec acceptance (openapi-check 20261228).
+    """
+    if type(value) is not list or len(value) > 256:
+        return False
+    seen = set()
+    for entry in value:
+        if type(entry) is not dict:
+            return False
+        for key in entry:
+            if type(key) is not str:
+                return False
+            if key.startswith("x-") and len(key) <= 128:
+                continue
+            if key not in _OPENAPI_PARAMETER_KEYS:
+                # $ref (unresolved here), shadow spellings and any
+                # other key would silently lose the parameter.
+                return False
+        name = entry.get("name")
+        where = entry.get("in")
+        if type(name) is not str or len(name) > 128 \
+                or not _PARAMETER_NAME_RE.match(name) \
+                or _unsafe_text(name):
+            return False
+        if where not in ("query", "header", "path", "cookie"):
+            return False
+        required = entry.get("required", False)
+        if type(required) is not bool:
+            return False
+        if where == "path" and required is not True:
+            return False
+        for flag in ("deprecated", "explode", "allowEmptyValue",
+                     "allowReserved"):
+            if flag in entry and type(entry[flag]) is not bool:
+                return False
+        if "description" in entry:
+            text = entry["description"]
+            if type(text) is not str or len(text) > 4096 \
+                    or _unsafe_prose(text):
+                return False
+        if "schema" in entry \
+                and json_schema_or_none(entry["schema"]) is None:
+            return False
+        identity = (squashed_key(name), where)
+        if identity in seen:
+            return False
+        seen.add(identity)
+    return True
+
+
+def _openapi_servers_ok(value: Any) -> bool:
+    """Judged server list: garbage/secret URLs never ride.
+
+    A localhost http server is the real contract's own entry and
+    keeps; ``javascript:``/space/secret-shaped URLs are garbage
+    declarations (openapi-check 20261228).
+    """
+    if type(value) is not list or len(value) > 64:
+        return False
+    for entry in value:
+        if type(entry) is not dict:
+            return False
+        for key in entry:
+            if type(key) is not str:
+                return False
+            if key.startswith("x-") and len(key) <= 128:
+                continue
+            if key not in ("url", "description", "variables"):
+                return False
+        url = entry.get("url")
+        if type(url) is not str or not url or len(url) > 2048 \
+                or _unsafe_text(url) \
+                or any(ch in url for ch in ' \t"\\<>`|^') \
+                or any(unicodedata.category(ch) == "Zs" for ch in url):
+            return False
+        if url.startswith(("http://", "https://")):
+            authority = url.split("://", 1)[1].split("/", 1)[0]
+            if not authority or "@" in authority:
+                return False
+        elif not url.startswith("/") or url.startswith("//"):
+            return False
+        if "description" in entry:
+            text = entry["description"]
+            if type(text) is not str or len(text) > 4096 \
+                    or _unsafe_prose(text):
+                return False
+    return True
+
+
+def _openapi_operation_ok(value: Dict[str, Any]) -> Optional[str]:
+    """Judged operationId ("" when absent), else None.
+
+    Shadow operation keys beside the exact key were silently
+    dropped, operation summary split-secret / parameters garbage
+    / ``deprecated: "false"`` were unjudged, and garbage
+    operationId shapes (space/edge/wrapped/injection/unicode)
+    were mangled silently into the generated TS name
+    (openapi-check 20261228).
+    """
+    for key in value:
+        if type(key) is not str:
+            return None
+        if key.startswith("x-") and len(key) <= 128:
+            continue
+        if key not in _OPENAPI_OPERATION_KEYS:
+            return None
+    operation_id = value.get("operationId", "")
+    if operation_id is None:
+        operation_id = ""
+    if type(operation_id) is not str or len(operation_id) > 512 \
+            or _unsafe_text(operation_id) \
+            or (operation_id
+                and not _OPERATION_ID_RE.match(operation_id)):
+        return None
+    if "summary" in value:
+        text = value["summary"]
+        if type(text) is not str or len(text) > 4096 \
+                or _unsafe_text(text):
+            return None
+    if "description" in value:
+        text = value["description"]
+        if type(text) is not str or len(text) > 16384 \
+                or _unsafe_prose(text):
+            return None
+    if "deprecated" in value and type(value["deprecated"]) is not bool:
+        return None
+    if "tags" in value:
+        tags = value["tags"]
+        if type(tags) is not list or len(tags) > 64 or any(
+                type(tag) is not str or not tag or len(tag) > 128
+                or _unsafe_text(tag) for tag in tags):
+            return None
+    if "parameters" in value \
+            and not _openapi_parameters_ok(value["parameters"]):
+        return None
+    if "servers" in value and not _openapi_servers_ok(value["servers"]):
+        return None
+    for dict_key in ("requestBody", "responses", "externalDocs",
+                     "callbacks"):
+        if dict_key in value and type(value[dict_key]) is not dict:
+            return None
+    if "security" in value and type(value["security"]) is not list:
+        return None
+    return operation_id
+
+
 def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
     """Judged ``{path: {method: operationId}}`` from an OpenAPI spec.
 
@@ -721,8 +914,17 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
     """
     if type(spec) is not dict:
         return None
+    # A shadow top-level spelling beside the exact key is a second
+    # contract row silently ignored (openapi-check 20261228).
+    for key in spec:
+        if type(key) is not str:
+            return None
+        if shadow_known_key(key, ("openapi", "paths")):
+            return None
     paths = spec.get("paths")
-    if type(paths) is not dict or len(paths) > 4096:
+    # An empty paths map is a fake-empty contract reading
+    # available with zero operations, never a real contract.
+    if type(paths) is not dict or not paths or len(paths) > 4096:
         return None
     out: Dict[str, Dict[str, str]] = {}
     seen_ids = set()
@@ -742,13 +944,8 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
             if key in _OPENAPI_METHODS:
                 if type(value) is not dict:
                     return None
-                operation_id = value.get("operationId", "")
+                operation_id = _openapi_operation_ok(value)
                 if operation_id is None:
-                    operation_id = ""
-                if type(operation_id) is not str \
-                        or len(operation_id) > 512 \
-                        or _unsafe_text(operation_id) \
-                        or operation_id != operation_id.strip():
                     return None
                 route = (_canonical_openapi_path(path), key)
                 if route in seen_routes:
@@ -767,12 +964,10 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
                         or _unsafe_text(value):
                     return None
             elif key == "parameters":
-                if type(value) is not list or len(value) > 256 \
-                        or any(type(entry) is not dict for entry in value):
+                if not _openapi_parameters_ok(value):
                     return None
             elif key == "servers":
-                if type(value) is not list or len(value) > 64 \
-                        or any(type(entry) is not dict for entry in value):
+                if not _openapi_servers_ok(value):
                     return None
             elif key.startswith("x-") and len(key) <= 128:
                 continue
