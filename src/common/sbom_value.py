@@ -13,6 +13,7 @@ import unicodedata
 from functools import lru_cache
 from typing import Any
 
+from .notice_value import known_exception
 from .session_value import secret_shaped_text
 
 MAX_COMPONENTS = 100_000
@@ -45,6 +46,23 @@ _COMPONENT_VERSION = re.compile(
     r"|\d+:\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)$")
 _ECOSYSTEM = re.compile(
     r"^[A-Za-z][A-Za-z0-9]*(?:[ .:_/-][A-Za-z0-9]+)*$")
+# CycloneDX component identity vocabularies: a present-but-garbage
+# type/scope/purl/hash/supplier used to ride a passing SBOM
+# unseen (sbom-check-c).  Absent fields stay absent.
+_COMPONENT_TYPES = {
+    "application", "framework", "library", "container",
+    "operating-system", "device", "firmware", "file",
+    "archive", "machine-learning-model", "data",
+    "cryptographic-asset", "platform", "device-driver"}
+_COMPONENT_SCOPES = {"required", "optional", "excluded"}
+_HASH_LENGTHS = {"MD5": 32, "SHA-1": 40, "SHA-256": 64,
+                 "SHA-384": 96, "SHA-512": 128, "SHA3-256": 64,
+                 "SHA3-384": 96, "SHA3-512": 128,
+                 "BLAKE2b-256": 64, "BLAKE2b-384": 96,
+                 "BLAKE2b-512": 128, "BLAKE3": 64}
+_PURL = re.compile(r"^pkg:[a-z][a-z0-9.+-]*/\S+@[^\s@]+$")
+_VULN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+_SEVERITY_TYPES = {"CVSS_V2", "CVSS_V3", "CVSS_V4"}
 
 
 def _version_ok(version: str) -> bool:
@@ -97,6 +115,11 @@ def _text_cached(value: str) -> str | None:
         return None
     if secret_shaped_text(text):
         return None
+    # A space-split secret ("sk- <token>") reassembles in every
+    # downstream join; judge the compact spelling too.
+    compact = re.sub(r"\s+", "", text)
+    if compact != text and secret_shaped_text(compact):
+        return None
     return text
 
 
@@ -125,6 +148,7 @@ def _expression_ok(expr: str) -> bool:
         return False
     depth = 0
     expect_operand = True
+    after_with = False
     for tok in tokens:
         if tok == "(":
             if not expect_operand:
@@ -139,13 +163,19 @@ def _expression_ok(expr: str) -> bool:
             if expect_operand:
                 return False
             expect_operand = True
+            after_with = tok == "WITH"
         else:
+            # WITH binds a known exception only: an invented
+            # exception name is no judged grant (sbom-check-c,
+            # sole list in notice_value).
             if not expect_operand \
                     or not re.fullmatch(
                         r"[A-Za-z0-9][A-Za-z0-9.+-]*", tok) \
-                    or _no_license(tok):
+                    or _no_license(tok) \
+                    or (after_with and not known_exception(tok)):
                 return False
             expect_operand = False
+            after_with = False
     return depth == 0 and not expect_operand
 
 
@@ -168,6 +198,54 @@ def _license_ok(licenses: Any) -> bool:
     return False
 
 
+def _component_identity_ok(comp: dict) -> bool:
+    """Present identity fields must judge; absent stays absent."""
+    for key, vocab in (("type", _COMPONENT_TYPES),
+                       ("scope", _COMPONENT_SCOPES)):
+        if key in comp and comp[key] is not None:
+            val = _text(comp.get(key))
+            if val is None or val not in vocab:
+                return False
+    if "purl" in comp and comp["purl"] is not None:
+        purl = _text(comp.get("purl"))
+        if purl is None or not _PURL.fullmatch(purl):
+            return False
+    if "bom-ref" in comp and comp["bom-ref"] is not None:
+        if _text(comp.get("bom-ref")) is None:
+            return False
+    if "hashes" in comp and comp["hashes"] is not None:
+        hashes = comp["hashes"]
+        if type(hashes) is not list or not hashes \
+                or len(hashes) > 64:
+            return False
+        for entry in hashes:
+            if type(entry) is not dict:
+                return False
+            alg = _text(entry.get("alg"))
+            content = _text(entry.get("content"))
+            if alg not in _HASH_LENGTHS or content is None \
+                    or len(content) != _HASH_LENGTHS[alg] \
+                    or not re.fullmatch(r"[0-9a-fA-F]+", content):
+                return False
+    for key in ("supplier", "author", "publisher"):
+        if key in comp and comp[key] is not None:
+            party = comp[key]
+            if type(party) is str and key != "supplier":
+                if _text(party) is None:
+                    return False
+            elif type(party) is dict:
+                names = [party.get(k) for k in
+                         ("name", "organization", "contact")
+                         if party.get(k) is not None]
+                if not names or any(type(n) is not str
+                                    or _text(n) is None
+                                    for n in names):
+                    return False
+            else:
+                return False
+    return True
+
+
 def judged_sbom(sbom: Any) -> dict[str, Any]:
     # Exact type before equality: an evil str subclass must not run
     # its __eq__ hook against the format marker (sbom-check-b).
@@ -188,6 +266,7 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
     duplicates: list[str] = []
     seen: set[str] = set()
     dup_seen: set[str] = set()
+    ref_seen: set[str] = set()
     for comp in sbom["components"]:
         if type(comp) is not dict:
             missing.append("unknown")
@@ -200,9 +279,18 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
         if name is None or version is None \
                 or name.lower() in _NO_LICENSE \
                 or version.lower() in _NO_LICENSE | {"latest", "*"} \
-                or not _version_ok(version):
+                or not _version_ok(version) \
+                or "://" in name or name.startswith(("/", ".")) \
+                or ".." in name.split("/") \
+                or not _component_identity_ok(comp):
             missing.append(name or "unknown")
             continue
+        ref = _text(comp.get("bom-ref"))
+        if ref is not None:
+            if ref in ref_seen and name not in dup_seen:
+                dup_seen.add(name)
+                duplicates.append(name)
+            ref_seen.add(ref)
         norm = re.sub(r"[-_.\s]+", "-", name).lower()
         if norm in seen and norm not in dup_seen:
             dup_seen.add(norm)
@@ -395,8 +483,13 @@ def judged_lockfile(text: Any) -> dict[str, Any]:
                     opt if _text(opt) else "option")
         match = _PINNED.match(code)
         version = match.group(3) if match else None
+        extras = match.group(2) if match else None
+        extras_norm = [re.sub(r"[-_.]+", "-", e.strip()).lower()
+                       for e in extras.split(",")] \
+            if extras else []
         if match and _VERSION.fullmatch(version) \
                 and _text(match.group(1)) is not None \
+                and len(extras_norm) == len(set(extras_norm)) \
                 and _remainder_ok(code[match.end():]):
             pinned += 1
             name = match.group(1)
@@ -480,8 +573,20 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
             for vuln in pkg["vulnerabilities"]:
                 fixed = _text(vuln.get("fixed")) \
                     if type(vuln) is dict else None
+                vuln_id = _text(vuln.get("id")) \
+                    if type(vuln) is dict else None
+                aliases = vuln.get("aliases") \
+                    if type(vuln) is dict else None
                 if type(vuln) is not dict \
-                        or _text(vuln.get("id")) is None \
+                        or vuln_id is None \
+                        or not _VULN_ID.fullmatch(vuln_id) \
+                        or (aliases is not None and (
+                            type(aliases) is not list
+                            or len(aliases) > 64
+                            or any(_text(a) is None
+                                   or not _VULN_ID.fullmatch(
+                                       _text(a) or "")
+                                   for a in aliases))) \
                         or ("fixed" in vuln
                             and vuln["fixed"] is not None
                             and (fixed is None
@@ -505,8 +610,9 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                                 r"\d{1,2}(?:\.\d{1,2})?", score):
                         score = float(score)
                     if type(score) in (int, float) \
+                            and type(score) is not bool \
                             and score == score \
-                            and 0 < score <= 10:
+                            and 0 <= score <= 10:
                         candidates.append(
                             "critical" if score >= 9 else
                             "high" if score >= 7 else
@@ -520,7 +626,11 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                     if not stated or len(stated) > 16:
                         unjudged = True
                     for entry in stated[:16]:
+                        # A garbage severity type cannot mint a
+                        # judged low score (sbom-check-c).
                         if type(entry) is dict \
+                                and entry.get("type") \
+                                in _SEVERITY_TYPES \
                                 and "score" in entry:
                             by_score(entry.get("score"),
                                      allow_str=True)
@@ -550,7 +660,7 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                 vuln_seen += 1
                 if vuln_seen > MAX_RESULTS:
                     return fail
-                key = (name, _text(vuln.get("id")))
+                key = (name, vuln_id)
                 prior = findings.get(key)
                 if prior is None:
                     findings[key] = {

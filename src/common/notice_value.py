@@ -100,6 +100,13 @@ _KNOWN_EXCEPTIONS = {
 }
 
 
+def known_exception(value: Any) -> bool:
+    """SPDX WITH exception judgement (sbom-check-c reuses the
+    sole known-exception list instead of a second copy)."""
+    return type(value) is str \
+        and value.strip().lower() in _KNOWN_EXCEPTIONS
+
+
 def _invisible(text: str) -> bool:
     for ch in text:
         code = ord(ch)
