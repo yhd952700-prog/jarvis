@@ -27,6 +27,17 @@ rode whole.  Labels are exact-str only here (the usage label
 authority still trims/caps), created_at must carry a real
 date, and the verdict must reconcile or read None.
 
+Residual (analytics-check-d): namespace/reserved
+(``agent:``/``bot:``/``space:``/``human/``/``owner:``...)
+and Windows-alias/colon/encoded actor/Space spellings were
+second identities beside the bare name, PUA/enclosing/
+leading-mark glyphs rode labels, and a verdict with more
+calls than the row cap (or per-call tokens past the stored
+cap) reconciled impossible.  Reserved judgement delegates
+to ``principal_names.reserved_principal_identity``, Windows
+stem to ``path_value``, colon/encoded/leading-mark to
+``grant_value``; model scope colon/slash keeps.
+
 Residual (analytics-check-c): fullwidth/NBSP/multi-space
 spellings were second model/actor/Space identities (fullwidth
 ``global`` a fake Space), homoglyph/filler/noncharacter/
@@ -50,7 +61,8 @@ from src.common.audit_value import (
     _split_secret,
     _unsafe as _audit_unsafe,
 )
-from src.common.principal_names import shadow_fold_text
+from src.common.principal_names import (
+    reserved_principal_identity, shadow_fold_text)
 from src.common.usage_value import (
     MAX_STORED_TOKENS,
     usage_label_or_none,
@@ -134,8 +146,46 @@ def _label(value: Any, cap: int) -> Optional[str]:
     return analytics_label_or_none(value, cap)
 
 
+def _shadow_glyph(text: str) -> bool:
+    """PUA/unassigned/enclosing/leading-mark shadow spelling."""
+    from src.common.grant_value import _leading_mark
+    if _leading_mark(text):
+        return True
+    return any(unicodedata.category(ch) in ("Co", "Cn", "Me")
+               for ch in text)
+
+
+def _identity_label(value: Any, cap: int) -> Optional[str]:
+    """Actor/Space identity: namespace/alias/encoded refuse.
+
+    ``agent:alice`` beside ``alice`` (and ``CON``/``alice.``/
+    ``alice%3aads`` beside their bare names) grouped as a
+    second person/Space in the report while approval/member
+    faces already refused them (analytics-check-d).
+    """
+    from src.common.grant_value import _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+    label = analytics_label_or_none(value, cap)
+    if not label:
+        return label
+    if _shadow_glyph(label) or reserved_principal_identity(label) \
+            or _windows_alias_stem(label) \
+            or label.endswith(".") or "/" in label \
+            or "\\" in label or ":" in label \
+            or _encoded_shadow(label):
+        return None
+    return label
+
+
+def _model_label(value: Any, cap: int) -> Optional[str]:
+    label = analytics_label_or_none(value, cap)
+    if label and _shadow_glyph(label):
+        return None
+    return label
+
+
 def _space(value: Any) -> Optional[str]:
-    space = analytics_label_or_none(value, MAX_USAGE_SPACE_CHARS)
+    space = _identity_label(value, MAX_USAGE_SPACE_CHARS)
     if space is None:
         return None
     # Fullwidth/NBSP ``global`` is the legacy bucket too.
@@ -199,7 +249,7 @@ def analytics_error_name(exc: BaseException) -> str:
 
 def analytics_version(value: Any) -> str:
     """Engine version text: canonical bounded label, else empty."""
-    return analytics_label_or_none(value, _VERSION_CHARS) or ""
+    return _model_label(value, _VERSION_CHARS) or ""
 
 
 def analytics_space_or_none(value: Any) -> Optional[str]:
@@ -262,10 +312,10 @@ def analytics_rows_or_none(rows: Any) -> Optional[list]:
         if fields is None:
             continue
         created = _created(fields.get("created_at"))
-        model = _label(fields.get("model"),
-                       MAX_USAGE_MODEL_CHARS) or ""
-        actor = _label(fields.get("actor"),
-                       MAX_USAGE_ID_CHARS) or ""
+        model = _model_label(fields.get("model"),
+                             MAX_USAGE_MODEL_CHARS) or ""
+        actor = _identity_label(fields.get("actor"),
+                                MAX_USAGE_ID_CHARS) or ""
         space = _space(fields.get("space_id")) or ""
         out.append((created, model, actor, space,
                     _tokens(fields.get("tokens_in")),
@@ -318,7 +368,8 @@ def analytics_result_or_none(totals: Any, daily: Any) -> Optional[dict]:
     if None in (calls, total_tokens, cost_known, unpriced) \
             or (p95_raw is not None and p95 is None):
         return None
-    if unpriced > calls:
+    if unpriced > calls or calls > MAX_ANALYTICS_ROWS \
+            or total_tokens > calls * 2 * MAX_STORED_TOKENS:
         return None
     if calls == 0:
         if total_tokens or cost_known or unpriced \
@@ -339,7 +390,7 @@ def analytics_result_or_none(totals: Any, daily: Any) -> Optional[dict]:
         if type(entry) not in (list, tuple) or len(entry) != 8:
             return None
         date = _exact_text(entry[0], _CREATED_CHARS)
-        model = _label(entry[1], MAX_USAGE_MODEL_CHARS)
+        model = _model_label(entry[1], MAX_USAGE_MODEL_CHARS)
         row_calls = _count(entry[2])
         row_in = _count(entry[3])
         row_out = _count(entry[4])
@@ -353,7 +404,9 @@ def analytics_result_or_none(totals: Any, daily: Any) -> Optional[dict]:
         if date and not _valid_date(date):
             return None
         if row_calls < 1 or row_unpriced > row_calls \
-                or row_total != row_in + row_out:
+                or row_total != row_in + row_out \
+                or row_in > row_calls * MAX_STORED_TOKENS \
+                or row_out > row_calls * MAX_STORED_TOKENS:
             return None
         # SUM(cost) is NULL only when every row is unpriced.
         if (row_cost is None) != (row_unpriced == row_calls):
