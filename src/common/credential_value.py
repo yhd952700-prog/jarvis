@@ -76,6 +76,17 @@ def _identity_line(value: Any, cap: int) -> str:
     text = _single_line(folded, cap)
     if not text:
         return ""
+    # Multi-space spelling was a second identity beside the
+    # single-space one; the principal authority collapses runs
+    # (credential-check-f).
+    text = " ".join(text.split())
+    # Enclosing/combining-overlay marks render as a shadow suffix
+    # on the same visual identity; principal authority refuses
+    # the same ranges (credential-check-f).
+    if any(_unicodedata.category(ch) == "Me"
+           or "\u20d0" <= ch <= "\u20f0"
+           or "\ufe20" <= ch <= "\ufe2f" for ch in text):
+        return ""
     # Pure punctuation is not an identity (check-e).
     if not any(_unicodedata.category(ch)[0] in ("L", "N")
                for ch in text):
@@ -173,6 +184,8 @@ def _canonical_keys(value: Any, depth: int, budget: list) -> Any:
         return out
     if type(value) is list:
         return [_canonical_keys(v, depth + 1, budget) for v in value]
+    if type(value) is float and value == 0:
+        return 0.0  # -0.0 second zero (credential-check-f)
     return value
 
 
@@ -245,6 +258,10 @@ def plain_body_or_empty(value: Any) -> dict:
             for k, v in item.items():
                 if type(k) is not str or len(k) > 1024:
                     continue
+                # Invisible/surrogate key is a shadow field spelling
+                # (credential-check-f).
+                if any(_invisible(ch) for ch in k):
+                    continue
                 # Shadow duplicate keys rode beside the real key
                 # (check-e); whole body reads empty fail-closed.
                 folded = _shadow_key(k)
@@ -257,6 +274,12 @@ def plain_body_or_empty(value: Any) -> dict:
         if type(item) is list:
             return [_copy(v, depth + 1) for v in item[:1000]]
         if type(item) in (str, int, float, bool) or item is None:
+            # Giant ints crash repr/JSON downstream (check-f).
+            if type(item) is int and not -(2 ** 63) <= item < 2 ** 63:
+                return None
+            if type(item) is str and any(
+                    _unicodedata.category(ch) == "Cs" for ch in item):
+                return None
             if type(item) is float and not _math.isfinite(item):
                 return None
             if type(item) is float and item == 0:
@@ -314,7 +337,14 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
         nodes += 1
         if nodes > 10_000 or depth > 32:
             return None
+        # Lone surrogates crash encode downstream (check-f).
+        if type(item) is str and any(
+                _unicodedata.category(ch) == "Cs" for ch in item):
+            return None
         if type(item) is dict:
+            if any(any(_unicodedata.category(ch) == "Cs" for ch in k)
+                   for k in item):
+                return None
             stack.extend((v, depth + 1) for v in item.values())
         elif type(item) is list:
             stack.extend((v, depth + 1) for v in item)
@@ -453,8 +483,18 @@ _MAX_SCAN_LINES = 100_000
 _MAX_ENV_LITERAL = 4096
 
 
+def _ident_re(word: str) -> str:
+    # Python identifiers are NFKC-normalised in source, so the
+    # fullwidth spelling is the same name (credential-check-f).
+    return "".join(
+        "[" + ch + chr(ord(ch) - ord("a") + 0xFF41) + "]"
+        if "a" <= ch <= "z" else ch for ch in word)
+
+
 _ENV_CALL_RE = _re.compile(
-    r"(?:\bgetenv|\benviron\s*\.\s*get)\s*\(|\benviron\s*\[")
+    r"(?:\b" + _ident_re("getenv") + r"|\b" + _ident_re("environ")
+    + r"\s*\.\s*" + _ident_re("get") + r")\s*\(|\b"
+    + _ident_re("environ") + r"\s*\[")
 _ENV_NAME_RE = _re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
@@ -485,7 +525,7 @@ def _literal_at(text: str, i: int):
     while i < len(text) and text[i] in "rRbBuUfF":
         i += 1
     prefix = text[start:i].lower()
-    if "b" in prefix or "f" in prefix:
+    if "b" in prefix:
         return None, start
     if i >= len(text) or text[i] not in "\"'":
         return None, start
@@ -511,6 +551,13 @@ def _literal_at(text: str, i: int):
         nxt = j + 1
     if len(token) > _MAX_ENV_LITERAL:
         return None, start
+    if "f" in prefix:
+        # Constant f-string (no interpolation) is a literal name;
+        # interpolated f-strings are not (credential-check-f).
+        if "{" in token or "}" in token:
+            return None, start
+        token = token[:len(prefix)].replace("f", "").replace(
+            "F", "") + token[len(prefix):]
     try:
         value = _ast.literal_eval(token)
     except (ValueError, SyntaxError, MemoryError, RecursionError):
@@ -567,8 +614,9 @@ def env_read_literal_names(line: Any) -> list:
     out = []
     for match in _ENV_CALL_RE.finditer(line):
         i = _skip_ws(line, match.end())
-        # Keyword form: getenv(key="...") / environ.get(key="...")
-        if line.startswith("key", i):
+        # Keyword form: getenv(key="...") / environ.get(key="...");
+        # fullwidth keyword spelling is the same identifier.
+        if _unicodedata.normalize("NFKC", line[i:i + 3]) == "key":
             j = _skip_ws(line, i + 3)
             if j < len(line) and line[j] == "=" and not line.startswith(
                     "==", j):

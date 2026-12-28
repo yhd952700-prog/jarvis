@@ -51,16 +51,22 @@ _SENSITIVE = {
     "accesstoken", "refreshtoken", "authtoken", "sessiontoken",
     "clientsecret", "accesskey", "secretkey", "auth", "bearer",
     "cookie", "session", "otp",
+    # credential-check-f: password/key synonyms rode into imported
+    # records (pwd is already a password synonym in browser_tools).
+    "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
+    "seedphrase", "recoverycode", "mfacode", "encryptionkey",
+    "signingkey",
 }
 _SENSITIVE_SUFFIXES = (
     "apikey", "accesstoken", "refreshtoken", "authtoken",
     "sessiontoken", "clientsecret", "secretkey", "privatekey",
     "password", "passwd", "authorization", "credential",
-    "credentials",
+    "credentials", "passphrase", "passcode", "pwd",
 )
 _SENSITIVE_SEGMENTS = {
     "token", "password", "passwd", "secret", "auth", "bearer",
     "cookie", "session", "otp", "credential", "credentials",
+    "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
 }
 _RAW_SLACK = 1024
 _CONTEXT_NODES = 10000
