@@ -22,6 +22,13 @@ MAX_RETAINED_LINE = 4000
 # too, not only per line; excess is honestly marked truncated.
 MAX_NDJSON_EVENTS = 10_000
 MAX_NDJSON_UNPARSED = 1_000
+# protocol-check-e: bounded scan counts blank lines too and
+# collects judged events past a garbage prefix to the caps.
+MAX_NDJSON_SCAN_LINES = 100_000
+# Total judged text in one frame, not only node count: a
+# frame that can never encode within MAX_FRAME_BYTES refuses
+# at judgement instead of after a giant dumps.
+MAX_FRAME_TEXT_CHARS = MAX_FRAME_BYTES
 MAX_METHOD_CHARS = 256
 MAX_ID_CHARS = 256
 MAX_ERROR_MESSAGE_CHARS = 4000
@@ -72,6 +79,9 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
             raise ValueError("non-finite number in frame")
         return 0.0 if value == 0 else value
     if type(value) is str:
+        budget[1] -= len(value)
+        if budget[1] < 0:
+            raise ValueError("frame text too large")
         try:
             value.encode("utf-8")
         except UnicodeEncodeError as exc:
@@ -85,11 +95,16 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
         for key, item in value.items():
             if type(key) is not str:
                 raise ValueError("frame keys must be text")
+            budget[1] -= len(key)
+            if budget[1] < 0:
+                raise ValueError("frame text too large")
             # protocol-check-c: invisible/bidi keys and shadow
             # duplicate keys (``a`` beside ``ａ``) never ride a
             # frame as a second identity for the same field.
+            # protocol-check-e: private-use/unassigned glyphs
+            # are the same invisible second identity.
             if any(unicodedata.category(ch) in
-                   ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   ("Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn")
                    or 0xFDD0 <= ord(ch) <= 0xFDEF
                    or (ord(ch) & 0xFFFE) == 0xFFFE for ch in key):
                 raise ValueError("invisible frame key")
@@ -104,7 +119,21 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
 
 def clean_json_value(value: Any) -> Any:
     """Deep-clean a JSON-native value or raise ValueError."""
-    return _clean(value, 0, [MAX_NODES])
+    return _clean(value, 0, [MAX_NODES, MAX_FRAME_TEXT_CHARS])
+
+
+def _identity_shape_refused(label: str) -> bool:
+    """Edge/encoded/injection spelling beside the bare name.
+
+    Shape and edge judgement delegate to the principal
+    authority; ``ping;rm`` / ``alice|bob`` injection
+    characters refuse on this face too.
+    """
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return identity_shape_refused(label) \
+        or identity_edge_refused(label) \
+        or any(ch in label for ch in ";|<>?#,")
 
 
 def _judged_id(value: Any) -> Tuple[bool, Any]:
@@ -120,7 +149,8 @@ def _judged_id(value: Any) -> Tuple[bool, Any]:
         # trimmed one; the canonical label must be the raw id
         # up to fullwidth/Zs folding.
         if not label or label != " ".join(
-                unicodedata.normalize("NFKC", value).split()):
+                unicodedata.normalize("NFKC", value).split()) \
+                or _identity_shape_refused(label):
             return False, None
         return True, label
     return False, None
@@ -132,7 +162,7 @@ def _judged_method(value: Any) -> Optional[str]:
     from src.common.usage_value import usage_label_or_none
     label = usage_label_or_none(value, MAX_METHOD_CHARS)
     if not label or " " in label or label != unicodedata.normalize(
-            "NFKC", value):
+            "NFKC", value) or _identity_shape_refused(label):
         return None
     return label
 
@@ -148,6 +178,11 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
     frame = _canonical_fields(frame, _ENVELOPE_FIELDS)
     if frame is None:
         return None
+    # protocol-check-e: an unknown envelope field is a second
+    # payload beside the judged frame, never extension data
+    # this authority silently rides.
+    if any(key not in _ENVELOPE_FIELDS for key in frame):
+        return None
     version = frame.get("jsonrpc")
     if type(version) is not str or unicodedata.normalize(
             "NFKC", version) != "2.0":
@@ -159,6 +194,10 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
             return None
         frame["id"] = judged
     if "method" in frame:
+        # A request id is never null; null is the parse-error
+        # response id only, a notification omits id entirely.
+        if frame.get("id", 0) is None:
+            return None
         method = _judged_method(frame["method"])
         if method is None:
             return None
@@ -174,12 +213,17 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
         return None
     if ("result" in frame) == ("error" in frame):
         return None
+    # A null-id result matches no request and fakes success;
+    # only an error (parse failure) may carry the null id.
+    if "result" in frame and frame["id"] is None:
+        return None
     if "error" in frame:
         error = frame["error"]
         if type(error) is not dict:
             return None
         error = _canonical_fields(error, _ERROR_FIELDS)
-        if error is None:
+        if error is None or any(key not in _ERROR_FIELDS
+                                for key in error):
             return None
         code = error.get("code")
         message = error.get("message")
@@ -187,8 +231,16 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
                 or type(message) is not str \
                 or not message.strip() \
                 or len(message) > MAX_ERROR_MESSAGE_CHARS \
-                or any(unicodedata.category(ch) in ("Cf", "Cs")
+                or any(unicodedata.category(ch) in
+                       ("Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+                       or (unicodedata.category(ch) == "Cc"
+                           and ch not in "\n\t")
                        for ch in message):
+            return None
+        # Display text never carries a secret shape (plain,
+        # split or encoded; distill authority judges).
+        from src.common.distill_value import secret_shaped
+        if secret_shaped(message):
             return None
         frame["error"] = error
     return frame
@@ -221,7 +273,9 @@ def _reject_constant(name: str) -> Any:
 
 
 def decode_jsonrpc_frame(line: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(line, (bytes, bytearray)) \
+    # Exact types only: an evil bytes subclass __len__ hook
+    # crashed judgement instead of failing closed.
+    if type(line) not in (bytes, bytearray) \
             or len(line) > MAX_FRAME_BYTES:
         return None
     try:
@@ -236,10 +290,16 @@ def decode_jsonrpc_frame(line: Any) -> Optional[Dict[str, Any]]:
 def _retained_line(line: str) -> str:
     """Honest retained line: invisible controls stripped and
     secret shapes redacted by the redaction authority."""
+    from src.common.distill_value import secret_shaped
     from src.common.redaction import redact_text
     cleaned = "".join(
         ch for ch in line[:MAX_RETAINED_LINE]
-        if unicodedata.category(ch) not in ("Cf", "Cs", "Zl", "Zp"))
+        if unicodedata.category(ch) not in
+        ("Cf", "Cs", "Zl", "Zp", "Co", "Cn"))
+    # Split/encoded secret shapes redact_text alone missed;
+    # the whole retained line reads as a marker, never rides.
+    if secret_shaped(cleaned):
+        return "<redacted line>"
     return redact_text(cleaned)[:MAX_RETAINED_LINE]
 
 
@@ -260,16 +320,23 @@ def parse_ndjson_event_lines(value: Any) -> Tuple[List[Dict[str, Any]], List[str
     truncated = False
     scanned = 0
     for line in text.splitlines():
-        if not line.strip():
-            continue
+        # Blank lines count toward the bounded scan: an
+        # unbounded blank prefix scanned without limit, and
+        # a garbage prefix hid later real events.  Scan is
+        # bounded, judged events collect to their cap, and
+        # anything past the scan is honestly truncated.
         scanned += 1
-        if scanned > MAX_NDJSON_EVENTS + MAX_NDJSON_UNPARSED:
+        if scanned > MAX_NDJSON_SCAN_LINES:
             truncated = True
             break
-        retained = _retained_line(line)
-        if len(line.encode("utf-8", errors="replace")) > MAX_FRAME_BYTES:
+        if not line.strip():
+            continue
+        if len(line) > MAX_FRAME_BYTES or (
+                len(line) > MAX_FRAME_BYTES // 4 and len(
+                    line.encode("utf-8", errors="replace"))
+                > MAX_FRAME_BYTES):
             if len(unparsed) < MAX_NDJSON_UNPARSED:
-                unparsed.append(retained)
+                unparsed.append(_retained_line(line))
             else:
                 truncated = True
             continue
@@ -279,7 +346,7 @@ def parse_ndjson_event_lines(value: Any) -> Tuple[List[Dict[str, Any]], List[str
             cleaned = clean_json_value(obj)
         except (ValueError, RecursionError):
             if len(unparsed) < MAX_NDJSON_UNPARSED:
-                unparsed.append(retained)
+                unparsed.append(_retained_line(line))
             else:
                 truncated = True
             continue
@@ -289,7 +356,7 @@ def parse_ndjson_event_lines(value: Any) -> Tuple[List[Dict[str, Any]], List[str
             else:
                 truncated = True
         elif len(unparsed) < MAX_NDJSON_UNPARSED:
-            unparsed.append(retained)
+            unparsed.append(_retained_line(line))
         else:
             truncated = True
     if truncated:
