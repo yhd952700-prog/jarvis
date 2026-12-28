@@ -73,8 +73,10 @@ def test_mobile_touch_targets_at_least_44px():
     assert "body.mobile .chip,body.mobile .suggest-chip{min-height:var(--ctl)}" in INDEX
     assert 'body.mobile input:not([type="checkbox"]),body.mobile select,body.mobile textarea{min-height:var(--ctl)}' in INDEX
     # 触控块内不得出现无 body.mobile 前缀的全局按钮/输入尺寸规则
-    # F-03: 18 style 块并回主样式，触控段以 section 头为界
-    block = INDEX.split("accept2 手机触控目标", 1)[1].split("/* =====", 1)[0].split("</style>", 1)[0]
+    # ci27: accept2 section 头注释已退役，触控段以首末 body.mobile
+    # 规则为界（summary..chip 五规则），段内仍须全 body.mobile 作用域
+    block = INDEX.split("body.mobile summary{min-height:var(--ctl)}", 1)[1].split(
+        "body.mobile .chip,body.mobile .suggest-chip{min-height:var(--ctl)}", 1)[0]
     for line in block.splitlines():
         line = line.strip()
         if "{" in line and not line.startswith(("/*", "*", "body.mobile")):

@@ -25,7 +25,7 @@ def test_task_rows_open_detail_demo_and_board():
     assert TASK.count('className="work-task-open"') >= 2
     assert "onDetail={bridge.onDetail}" in TASK
     assert 'aria-label="任务详情"' in TASK
-    assert "关闭详情" in TASK
+    assert 'aria-label="收起"' in TASK  # ci26 exact: task detail close label
     # 演示详情走本机真数据，诚实说明无步骤/验证
     assert "st.demoTasks.filter" in INDEX
     assert "没有执行步骤与验证结论" in TASK
