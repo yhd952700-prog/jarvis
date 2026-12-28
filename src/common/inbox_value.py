@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import time
 import unicodedata
 from typing import Any, Optional
 
@@ -23,6 +25,17 @@ _LABEL_MAX = 512
 _TITLE_MAX = 998
 _TEXT_MAX = 200_000
 _DRAFT_MAX = 100_000
+_ENCODED_SHADOW = re.compile(r"%(?:2e|2f|3a|5c|00)", re.IGNORECASE)
+_IDENTITY_KEYS = ("bot", "space_id", "owner_account_id")
+
+
+def _shadow_or_secret(text: str) -> bool:
+    # PUA/unassigned/leading-mark shadow and separator-split
+    # secret are the same ride (inbox-check-b); judgement
+    # delegates to the org authority, no second copy.
+    from .org_value import _shadow_text, _split_secret
+
+    return bool(text) and (_shadow_text(text) or _split_secret(text))
 
 
 def _exact(value: Any) -> Optional[str]:
@@ -43,9 +56,26 @@ def inbox_id_or_none(value: Any) -> Optional[str]:
     text = _exact(value)
     if text is None:
         return None
-    text = text.strip()
+    # Fullwidth spelling is the one identity, never a second
+    # beside it; namespace/ADS/encoded/Windows/traversal
+    # spellings posed as a second inbox/dedupe identity a
+    # removal or dedupe claim for the bare id never reached
+    # (inbox-check-b). Composite channel:conversation:id and
+    # model-colon ids keep.
+    text = unicodedata.normalize("NFKC", text.strip())
     if not text or len(text) > _ID_MAX or _bad_chars(text) \
             or any(ch.isspace() for ch in text):
+        return None
+    from .path_value import _windows_alias_stem, mixed_homoglyph
+    from .principal_names import reserved_principal_identity
+
+    if "/" in text or "\\" in text or text.endswith(".") \
+            or _ENCODED_SHADOW.search(text) \
+            or text.casefold().endswith((":ads", ":$data")) \
+            or reserved_principal_identity(text) \
+            or _windows_alias_stem(text) \
+            or _windows_alias_stem(text.split(":", 1)[0]) \
+            or mixed_homoglyph(text) or _shadow_or_secret(text):
         return None
     return text
 
@@ -54,7 +84,8 @@ def inbox_label_or_empty(value: Any, limit: int = _LABEL_MAX) -> str:
     text = _exact(value)
     if text is None or len(text) > limit or _bad_chars(text):
         return ""
-    return text.strip()
+    text = text.strip()
+    return "" if _shadow_or_secret(text) else text
 
 
 def inbox_text_or_empty(value: Any, limit: int = _TEXT_MAX) -> str:
@@ -70,10 +101,11 @@ def inbox_created_or_none(value: Any) -> Any:
     if type(value) is str:
         text = value.strip()
         return text if text and len(text) <= 128 \
-            and not _bad_chars(text) else None
+            and not _bad_chars(text) \
+            and not _shadow_or_secret(text) else None
     if type(value) in (int, float) and math.isfinite(value) \
-            and abs(value) <= 253402300799:
-        return value
+            and 0 <= value <= time.time() + 7 * 86400:
+        return value + 0.0
     return None
 
 
@@ -86,7 +118,8 @@ def _label_or_raise(value: Any, what: str, limit: int = _LABEL_MAX,
     if value is None or value == "":
         return default
     text = _exact(value)
-    if text is None or len(text.strip()) > limit or _bad_chars(text):
+    if text is None or len(text.strip()) > limit or _bad_chars(text) \
+            or _shadow_or_secret(text.strip()):
         raise ValueError(f"invalid inbox {what}")
     return text.strip() or default
 
@@ -135,7 +168,14 @@ def judged_external_record(record: Any, *, synthesize) -> dict:
         "read": read is True,
     }
     for key in OPTIONAL:
-        value = _label_or_raise(record.get(key), key)
+        raw = record.get(key)
+        if key in _IDENTITY_KEYS and raw not in (None, ""):
+            judged = inbox_id_or_none(raw)
+            if judged is None:
+                raise ValueError(f"invalid inbox {key}")
+            entry[key] = judged
+            continue
+        value = _label_or_raise(raw, key)
         if value:
             entry[key] = value
     return entry
@@ -166,11 +206,12 @@ def clean_triage(value: Any) -> Optional[dict]:
 
             def _has_secret(node):
                 if type(node) is dict:
-                    return any((type(k) is str and _is_secret_key(k))
+                    return any((type(k) is str and (_is_secret_key(k)
+                               or _shadow_or_secret(k)))
                                or _has_secret(v) for k, v in node.items())
                 if type(node) is list:
                     return any(_has_secret(v) for v in node)
-                return False
+                return type(node) is str and _shadow_or_secret(node)
             if len(encoded) > 10_000 or _has_secret(receipt):
                 receipt = None
             else:
@@ -269,6 +310,11 @@ def clean_external_row(row: Any) -> Optional[dict]:
         "read": inbox_flag(row.get("read")),
     }
     for key in OPTIONAL:
+        if key in _IDENTITY_KEYS:
+            judged = inbox_id_or_none(row.get(key))
+            if judged:
+                entry[key] = judged
+            continue
         value = inbox_label_or_empty(row.get(key))
         if value:
             entry[key] = value
@@ -285,9 +331,15 @@ def clean_dedupe_row(row: Any) -> Optional[dict]:
     if key is None:
         return None
     state = inbox_label_or_empty(row.get("state"), 64)
-    return {"key": key, "seen_at": row.get("seen_at"),
+    seen = row.get("seen_at")
+    seen = inbox_created_or_none(seen) \
+        if type(seen) in (int, float) else None
+    ttl = row.get("ttl")
+    ttl = ttl + 0.0 if type(ttl) in (int, float) \
+        and math.isfinite(ttl) and 0 < ttl <= 7 * 86400 else None
+    return {"key": key, "seen_at": seen,
             "state": state if state in ("claimed", "committed") else "claimed",
-            "ttl": row.get("ttl")}
+            "ttl": ttl}
 
 
 def judged_dedupe_key(value: Any) -> str:
