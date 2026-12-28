@@ -35,6 +35,7 @@ import ipaddress
 import json
 import math
 import re
+import unicodedata
 from typing import Any, Dict, Optional
 
 __all__ = [
@@ -88,26 +89,23 @@ _TOKEN_RE = re.compile(r"^\S{1,128}$")
 
 
 def dict_or_empty(value: Any) -> Dict[str, Any]:
-    """容器形状先判：非 dict 读空 dict，不崩调用方。"""
-    return value if isinstance(value, dict) else {}
+    """容器形状先判：exact dict 平副本，evil 子类/非 dict 读空。"""
+    return dict(value) if type(value) is dict else {}
 
 
 def _single_line(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text or len(text) > limit:
-        return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
-        return None
-    return text
+    # Identity judgement delegates to usage_label authority:
+    # NFKC/Zs one identity, homoglyph/filler/secret refuse,
+    # exact str only (evil strip hooks forged identity).
+    from src.common.usage_value import usage_label_or_none
+
+    label = usage_label_or_none(value, limit)
+    return label or None
 
 
 def callback_id_or_empty(value: Any) -> str:
     """平台 id（chat/from/message）：str/int 单 token 有界，坏读空。"""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, int):
+    if type(value) is int:
         value = str(value)
     text = _single_line(value, _MAX_ID)
     if text is None or any(ch.isspace() for ch in text):
@@ -122,9 +120,15 @@ def callback_label_or_empty(value: Any) -> str:
 
 def callback_text_or_none(value: Any) -> Optional[str]:
     """入站正文：字符串、去空白非空、≤10000；超界/非字符串读 None。"""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_CALLBACK_TEXT * 2:
         return None
-    text = value.strip()
+    # Bidi/format controls never ride into displayed text;
+    # newline/tab/ZWNJ/ZWJ are legitimate message shaping.
+    text = "".join(
+        ch for ch in value
+        if ch in "\n\t\u200c\u200d"
+        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    ).strip()
     if not text or len(text) > MAX_CALLBACK_TEXT:
         return None
     return text
@@ -132,12 +136,8 @@ def callback_text_or_none(value: Any) -> Optional[str]:
 
 def approval_id_or_none(value: Any) -> Optional[str]:
     """审批 id：单 token ≤128、无空白控制字符，坏读 None。"""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not _TOKEN_RE.match(text):
-        return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    text = _single_line(value, _MAX_ID)
+    if text is None or not _TOKEN_RE.match(text):
         return None
     return text
 
@@ -156,12 +156,12 @@ def _num_fact(value: Any) -> dict:
     """Probe: kind + float() repr string; verdict in TS."""
     if value is None:
         return {"kind": "none", "value": None}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool_true" if value else "bool_false",
                 "value": None}
-    if isinstance(value, str):
+    if type(value) is str:
         return {"kind": "str", "value": None}
-    if not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return {"kind": "invalid", "value": None}
     try:
         return {"kind": "value", "value": repr(float(value))}
@@ -171,7 +171,7 @@ def _num_fact(value: Any) -> dict:
 
 def _int_fact(value: Any) -> dict:
     """Probe: true-int kind + integer string; verdict in TS."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return {"kind": "other", "value": None}
     return {"kind": "int", "value": str(value)}
 
@@ -199,7 +199,7 @@ def telegram_secret_or_none(value: Any) -> Optional[str]:
     配置带首尾空白先去空白再判；空白/含空格/超长读未配
     （fail-closed），绝不让可猜的空白成为密钥。
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     return text if _TELEGRAM_SECRET_RE.match(text) else None
@@ -212,7 +212,7 @@ def webhook_url_or_none(value: Any) -> Optional[str]:
     必须是公网地址。域名解析与重定向复检在真实发送前走
     net_guard/redirect_guard 既有权威。
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > MAX_WEBHOOK_URL:
@@ -237,8 +237,20 @@ def webhook_url_or_none(value: Any) -> Optional[str]:
 
 def webhook_payload_text_or_none(value: Any) -> Optional[str]:
     """投递 payload：dict、JSON 可序列化、≤256KiB，坏读 None。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict or len(value) > 1000:
         return None
+    judged: Dict[str, Any] = {}
+    for key, item in value.items():
+        if type(key) is not str or len(key) > 256:
+            return None
+        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+               for ch in key):
+            return None
+        norm = unicodedata.normalize("NFKC", key)
+        if norm in judged:
+            return None
+        judged[norm] = item
+    value = judged
     try:
         # allow_nan=False：NaN/Infinity 不是合法 JSON，接收方解析
         # 必失败，不许冒充可投递 payload 落盘。
@@ -293,7 +305,8 @@ def delivery_secret_or_none(value: Any) -> Optional[str]:
         return ""
     if not value.strip() or len(value) > _MAX_DELIVERY_SECRET:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in value):
         return None
     return value
 
@@ -356,6 +369,8 @@ def delivery_counts_or_empty(rows: Any) -> Dict[str, int]:
         if type(row) not in (list, tuple) or len(row) != 2:
             continue
         status, count = row
+        if type(status) is str:
+            status = unicodedata.normalize("NFKC", status).strip()
         if status not in out or type(count) is not int or count < 0:
             continue
         out[status] = min(count, 10 ** 12)
@@ -399,6 +414,10 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
             return None
         if not key or len(key) > _MAX_FORM_KEY or len(value) > _MAX_FORM_VALUE:
             return None
+        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+               for ch in key):
+            return None
+        key = unicodedata.normalize("NFKC", key)
         if key in out:
             return None
         out[key] = value
@@ -500,8 +519,12 @@ def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
     """hook 名判定：字符串去空白后须在合法集，余者 None。"""
     if type(value) is not str or type(valid) not in (list, tuple):
         return None
-    text = value.strip()
-    return text if text in valid else None
+    text = unicodedata.normalize("NFKC", value).strip()
+    for name in valid[:1000]:
+        if type(name) is str and \
+                unicodedata.normalize("NFKC", name).strip() == text:
+            return unicodedata.normalize("NFKC", name).strip()
+    return None
 
 
 def callback_timeout_or_default(value: Any, default: float = 10.0,
