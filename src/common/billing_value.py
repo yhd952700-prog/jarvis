@@ -267,6 +267,11 @@ def judged_metering_amount(value):
         return None
     if type(value) is float and value == 0:
         return 0.0
+    if type(value) is str:
+        # metering-check-c: fullwidth amount was a second
+        # spelling reading garbage beside the true value.
+        import unicodedata
+        value = unicodedata.normalize("NFKC", value).strip()
     from src.common.money_amount import finite_nonnegative
     amount = finite_nonnegative(value)
     return 0.0 if amount == 0 else amount
@@ -308,3 +313,71 @@ def judged_metering_flag(value):
         value = shadow_fold_text(value).strip()
     from src.common.bool_value import parse_bool
     return parse_bool(value, False)
+
+
+# --- metering-check-c 2026-12-27: shadow/consistency ---
+# Shadow status/outcome fields hid capped/cost/savings/
+# enabled/tokens behind exact-name reads (cap read
+# uncapped), a shadow error_source swallowed probe
+# errors, cost>=cap read uncapped with a lying ratio,
+# and savings rode inconsistent with its own costs /
+# unknown models. Shadow reading delegates to
+# audit_value; reconciliation lives here, one authority.
+
+
+def metering_shadow_fields(value, known):
+    """Known fields by exact/shadow spelling; conflict None."""
+    if type(value) is not dict:
+        return {}
+    from src.common.audit_value import _shadow_fields
+    return _shadow_fields(value, known)
+
+
+def metering_outcome_word(value, vocab):
+    """Outcome vocabulary word by exact/shadow spelling."""
+    return _shadow_word(value, vocab)
+
+
+def reconcile_metering_cap(capped, warning, cap, cost,
+                           complete, unknown):
+    """Consistent cap view; never uncapped past the cap.
+
+    Known cost at/past a known cap is capped whatever the
+    flags claim, ratio derives from cost/cap, warning is
+    the 80% band below the cap, and unknown models mean
+    the cost is never complete. A capped flag with no
+    known amounts stays capped (stored bad cap fails
+    closed upstream). Returns a dict of judged values.
+    """
+    ratio = None
+    if cap is not None and cost is not None:
+        if cap > 0:
+            ratio = cost / cap
+            if ratio == 0:
+                ratio = 0.0
+        if cost >= cap:
+            capped = True
+    if capped:
+        warning = False
+    elif ratio is not None and ratio >= 0.8:
+        warning = True
+    if unknown:
+        complete = False
+    return {"capped": bool(capped), "warning": bool(warning),
+            "usage_ratio": ratio, "cost_complete": bool(complete)}
+
+
+def reconcile_metering_savings(unknown, actual, baseline,
+                               status="priced"):
+    """Consistent savings: unknown never prices, diff derives.
+
+    Returns (savings, pricing_status). Any unknown model
+    or missing cost reads unknown_price with no savings;
+    two known costs derive baseline-actual (round6, -0.0
+    normalised), never a tampered savings figure.
+    """
+    if unknown or actual is None or baseline is None \
+            or status != "priced":
+        return None, "unknown_price"
+    savings = round(baseline - actual, 6)
+    return (0.0 if savings == 0 else savings), "priced"

@@ -60,10 +60,23 @@ def _raise_selected(outcome: dict[str, Any],
 
     # billing-check-c: evil __bool__ source crashed/echoed;
     # exact known source only, checked before truthiness.
-    source = dict.get(outcome, "error_source") \
-        if type(outcome) is dict else None
+    # metering-check-c: shadow error_source field/word
+    # swallowed the probe error entirely.
+    from src.common.billing_value import (
+        metering_outcome_word, metering_shadow_fields)
+
+    fields = metering_shadow_fields(outcome, ("error_source",))
+    source = metering_outcome_word(
+        fields.get("error_source") if fields else None,
+        tuple(METERING_ERROR_SOURCES)) \
+        if fields and fields.get("error_source") is not None \
+        else None
+    if fields is None or \
+            (fields.get("error_source") is not None
+             and source is None):
+        raise RuntimeError("cost metering probe failed")
     if source is not None:
-        if type(source) is str and source in METERING_ERROR_SOURCES:
+        if True:
             exc = errors.get(source)
             if exc is not None:
                 raise exc
@@ -73,8 +86,10 @@ def _raise_selected(outcome: dict[str, Any],
 def mock_metering_enabled() -> bool:
     outcome = _judge("mock_enabled",
                      {"env_raw": os.environ.get(MOCK_ENV)})
-    return type(outcome) is dict \
-        and dict.get(outcome, "enabled") is True
+    from src.common.billing_value import metering_shadow_fields
+
+    fields = metering_shadow_fields(outcome, ("enabled",))
+    return bool(fields) and fields.get("enabled") is True
 
 
 def record_mock_usage(
@@ -132,10 +147,16 @@ def record_mock_usage(
     tokens_in, tokens_out = judged_in, judged_out
     # billing-check-c: evil-eq prefix_action forged "keep",
     # leaving mock usage unlabelled; exact kind only.
-    prefix_action = dict.get(outcome, "prefix_action") \
-        if type(outcome) is dict else None
-    mock_model = model if type(prefix_action) is str \
-        and prefix_action == "keep" \
+    # metering-check-c: shadow prefix_action field/word
+    # double-prefixed an already-mock model.
+    from src.common.billing_value import (
+        metering_outcome_word, metering_shadow_fields)
+
+    gate_fields = metering_shadow_fields(
+        outcome, ("prefix_action",)) or {}
+    prefix_action = metering_outcome_word(
+        gate_fields.get("prefix_action"), ("keep", "prepend"))
+    mock_model = model if prefix_action == "keep" \
         else MOCK_MODEL_PREFIX + model
     actor = str(bot_id)
     key_owner = str(bot_id)
@@ -160,10 +181,16 @@ def record_mock_usage(
         judged_metering_verdict_tokens, metering_gate_failure)
 
     metering_gate_failure(tokens)
+    from src.common.billing_value import metering_shadow_fields
+
+    token_fields = metering_shadow_fields(
+        tokens, ("tokens_in", "tokens_out"))
+    if token_fields is None:
+        raise RuntimeError("cost metering verdict malformed")
     verdict_in = judged_metering_verdict_tokens(
-        tokens.get("tokens_in"))
+        token_fields.get("tokens_in"))
     verdict_out = judged_metering_verdict_tokens(
-        tokens.get("tokens_out"))
+        token_fields.get("tokens_out"))
     if verdict_in != tokens_in or verdict_out != tokens_out:
         raise RuntimeError("cost metering verdict malformed")
     from src.gateway.account_usage import _default_space_resolver, record_usage
@@ -263,34 +290,46 @@ def savings_estimate(
         "actual_float": actual_exc, "baseline_float": baseline_exc,
         "actual_model": actual_model_exc,
         "baseline_model": baseline_model_exc})
-    if type(outcome) is not dict:
-        outcome = {}
-    unknown = []
-    if dict.get(outcome, "unknown_actual") is True:
-        unknown.append(actual_model)
-    if dict.get(outcome, "unknown_baseline") is True:
-        unknown.append(baseline_model)
-    # savings-check: tampered outcome numbers read unknown,
-    # never NaN/inf savings or a container crash.
-    from src.common.billing_value import judged_pricing_status
+    # metering-check-c: shadow outcome fields hid mock/
+    # unknown/costs; savings inconsistent with its own
+    # costs or unknown models rode raw.
+    from src.common.billing_value import (
+        metering_outcome_word, metering_shadow_fields,
+        reconcile_metering_savings)
     from src.common.savings_value import judged_savings
 
+    fields = metering_shadow_fields(outcome, (
+        "mock", "unknown_actual", "unknown_baseline",
+        "actual_cost", "baseline_cost", "savings",
+        "pricing_status", "message_kind")) or {}
+    unknown = []
+    if fields.get("unknown_actual") is True:
+        unknown.append(actual_model)
+    if fields.get("unknown_baseline") is True:
+        unknown.append(baseline_model)
+    actual_cost = judged_savings(fields.get("actual_cost"))
+    baseline_cost = judged_savings(fields.get("baseline_cost"))
+    from src.common.billing_value import judged_pricing_status
+
+    savings, pricing_status = reconcile_metering_savings(
+        unknown, actual_cost, baseline_cost,
+        judged_pricing_status(fields.get("pricing_status"))
+        if metering_outcome_word(
+            fields.get("pricing_status"),
+            ("priced", "unknown_price")) else "unknown_price")
+    message_kind = metering_outcome_word(
+        fields.get("message_kind"), ("unknown", "empty"))
     return {
-        "mock": dict.get(outcome, "mock") is True,
+        "mock": fields.get("mock") is True,
         "actual_model": actual_model,
         "baseline_model": baseline_model,
-        "actual_cost": judged_savings(
-            dict.get(outcome, "actual_cost")),
-        "baseline_cost": judged_savings(
-            dict.get(outcome, "baseline_cost")),
-        "savings": judged_savings(dict.get(outcome, "savings")),
-        # metering-check: tampered pricing_status rode raw.
-        "pricing_status": judged_pricing_status(
-            dict.get(outcome, "pricing_status")),
+        "actual_cost": actual_cost,
+        "baseline_cost": baseline_cost,
+        "savings": savings,
+        "pricing_status": pricing_status,
         "unknown_models": unknown,
         "message": "未知价：价格表没有该模型，节省无法计算（不报 0）"
-        if type(dict.get(outcome, "message_kind")) is str
-        and dict.get(outcome, "message_kind") == "unknown"
+        if message_kind == "unknown"
         else "",
     }
 
@@ -310,6 +349,17 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     status = bot_cap_status(bot_id)
     if type(status) is not dict:
         status = {}
+    # metering-check-c: shadow status fields hid capped/
+    # cost (cap read uncapped); exact+shadow conflict
+    # fails closed capped, amounts unknown.
+    from src.common.billing_value import metering_shadow_fields
+
+    status_fields = metering_shadow_fields(status, (
+        "capped", "warning", "cap_usd", "cost",
+        "cost_complete", "unknown_models", "usage_ratio"))
+    status_conflict = status_fields is None
+    if status_conflict:
+        status_fields = {}
     errors: dict[str, BaseException | None] = {}
     params: dict[str, Any] = {}
     values: dict[str, Any] = {}
@@ -326,7 +376,7 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
 
     def _field(name: str, key: str, needs_truthy: bool) -> None:
         try:
-            value = status.get(key)
+            value = status_fields.get(key)
         except Exception as exc:  # noqa: BLE001 - outcome is the fact
             params[name] = {"get_error": True, "truthy": False,
                             "truthy_error": False}
@@ -364,33 +414,45 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     _field("cost_complete_again", "cost_complete", True)
     outcome = _judge("cap_fuse", params)
     _raise_selected(outcome, errors)
-    if type(outcome) is not dict:
-        outcome = {}
-    # metering-check: status amounts/flags rode raw
-    # (secret container cap, NaN cost, inf ratio).
+    # metering-check-c: shadow outcome fields/words hid
+    # capped/warning/unknown/note; cost>=cap read
+    # uncapped and a lying ratio rode raw.
     from src.common.billing_value import (
         judged_metering_amount, judged_metering_flag,
-        judged_metering_ratio)
+        metering_outcome_word, metering_shadow_fields,
+        reconcile_metering_cap)
 
+    fields = metering_shadow_fields(outcome, (
+        "capped", "warning", "unknown_source",
+        "note_kind")) or {}
+    cap = judged_metering_amount(values["cap_usd"])
+    cost = judged_metering_amount(values["cost"])
+    unknown = values["unknown_models"] \
+        if metering_outcome_word(
+            fields.get("unknown_source"),
+            ("status", "empty")) == "status" \
+        or values["unknown_models"] else []
+    view = reconcile_metering_cap(
+        fields.get("capped") is True or status_conflict,
+        fields.get("warning") is True,
+        cap, cost,
+        judged_metering_flag(values["cost_complete"]),
+        unknown)
+    note_kind = metering_outcome_word(
+        fields.get("note_kind"), ("unpriced", "empty"))
     return {
         "bot_id": bot_id_text,
-        "capped": dict.get(outcome, "capped") is True,
-        "warning": dict.get(outcome, "warning") is True,
-        "cap_usd": judged_metering_amount(values["cap_usd"]),
-        "cost": judged_metering_amount(values["cost"]),
-        "cost_complete": judged_metering_flag(
-            values["cost_complete"]),
-        "unknown_models": values["unknown_models"]
-        if type(dict.get(outcome, "unknown_source")) is str
-        and dict.get(outcome, "unknown_source") == "status"
-        else [],
-        "usage_ratio": judged_metering_ratio(
-            values["usage_ratio"]),
+        "capped": view["capped"],
+        "warning": view["warning"],
+        "cap_usd": cap,
+        "cost": cost,
+        "cost_complete": view["cost_complete"],
+        "unknown_models": unknown,
+        "usage_ratio": view["usage_ratio"],
         "note": (
             "未定价模型只统计用量、不参与预算拦截（费用未知，既不按 0 元放行，"
             "也不因缺价拒绝）"
-            if type(dict.get(outcome, "note_kind")) is str
-            and dict.get(outcome, "note_kind") == "unpriced"
+            if note_kind == "unpriced"
             else ""
         ),
     }
