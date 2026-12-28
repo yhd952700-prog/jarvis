@@ -58,13 +58,23 @@ _INVISIBLE = frozenset(
     "\u00ad\u034f\u061c\u180e\ufe0e\ufe0f")
 
 
+def _is_invisible(ch: str) -> bool:
+    # Variation selectors (FE00-FE0F, E0100-E01EF) and tag
+    # characters split one visual identity into shadow ids
+    # (mascot-check-b); FE0E/FE0F alone were judged before.
+    code = ord(ch)
+    return (ch in _INVISIBLE or 0xFE00 <= code <= 0xFE0F
+            or 0xE0100 <= code <= 0xE01EF
+            or 0xE0000 <= code <= 0xE007F)
+
+
 def _has_control(text: str) -> bool:
     # ZWJ/ZWNJ stay legal (emoji sequences); other format/control
     # characters (incl. bidi overrides, soft hyphen, CGJ, ALM,
     # variation selectors) do not ride into ids/text.
     return any(
         ch not in ("\u200d", "\u200c")
-        and (ch in _INVISIBLE
+        and (_is_invisible(ch)
              or unicodedata.category(ch)
              in ("Cc", "Cf", "Cs", "Zl", "Zp"))
         for ch in text)
@@ -131,7 +141,7 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     text = "".join(
         ch for ch in window
         if ch in ("\n", "\t")
-        or (ch not in _INVISIBLE
+        or (not _is_invisible(ch)
             and unicodedata.category(ch)
             not in ("Cc", "Cf", "Cs", "Zl", "Zp")))
     return text[:judged_cap]
@@ -215,10 +225,14 @@ def _payload_mapping_or_none(value: Any, depth: int,
             or len(value) > _MAX_PAYLOAD_KEYS):
         return None
     result: dict[str, Any] = {}
+    seen_keys: set[str] = set()
     for key, item in value.items():
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None:
+        if judged_key is None or judged_key in seen_keys:
+            # Duplicate normalized keys ("a " / "a") never
+            # silently overwrite the producer's first value.
             return None
+        seen_keys.add(judged_key)
         if _secret_key(judged_key, item):
             continue  # secret material never rides journal/snapshot
         judged = _json_value_or_none(item, depth, budget)
@@ -247,10 +261,13 @@ def detail_or_empty(value: Any) -> dict:
         return {}
     result: dict[str, Any] = {}
     budget = [10000, 1000000]
+    seen_keys: set[str] = set()
     for key, item in list(value.items())[:1000]:
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None or _secret_key(judged_key, item):
+        if (judged_key is None or judged_key in seen_keys
+                or _secret_key(judged_key, item)):
             continue
+        seen_keys.add(judged_key)
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
         elif judged_key in ("employee_id", "task_id", "run_id",
@@ -323,6 +340,8 @@ def seen_ids_or_empty(value: Any) -> list[str]:
         if judged is not None and judged not in seen:
             seen.add(judged)
             result.append(judged)
+            if len(result) >= 10000:
+                break
     return result
 
 
@@ -345,17 +364,30 @@ _ACTIVITY_BADGE_KEYS = (
     "reduced_motion_class", "static_badge")
 
 
-def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
+_DETAIL_KEYS_BY_STATE = {
+    "waiting_for_input": ["waiting_prompt"],
+    "blocked": ["blocked_reason", "blocked_waiting_on"],
+}
+_VERDICT_KEYS = frozenset({
+    "state", "badge", "animation_class", "reduced_motion_class",
+    "static_badge", "activity_badge", "detail_keys"})
+
+
+def presentation_verdict_or_none(
+        value: Any, state: str,
+        collaborating: bool = False) -> dict | None:
     """TS presentation verdict backfill: only the shape the core
     really emits; tampered badge/class/detail_keys read None so
     the caller fails closed instead of riding containers or
     crashing on unknown detail keys."""
     if (type(value) is not dict or type(state) is not str
+            or type(collaborating) is not bool
+            or not set(value) <= _VERDICT_KEYS
             or type(value.get("state", state)) is not str
             or value.get("state", state) != state):
         return None
     badge = value.get("badge")
-    if type(badge) is not dict:
+    if type(badge) is not dict or set(badge) != {"icon", "tone"}:
         return None
     icon = mascot_id_or_none(badge.get("icon"), cap=64)
     tone = mascot_id_or_none(badge.get("tone"), cap=64)
@@ -364,18 +396,22 @@ def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
     static = value.get("static_badge")
     if (icon is None or tone is None or animation is None
             or reduced is None or type(static) is not str
-            or not static.strip() or len(static) > 64
+            or not static.strip() or static != static.strip()
+            or len(static) > 64
+            or not animation.startswith("mascot-anim-")
+            or reduced != "mascot-static"
             or _has_control(static) or _secret_shaped(static)):
         return None
     detail_keys = value.get("detail_keys")
+    # Detail fields surface only in their own state (TS core
+    # contract): a tampered verdict never surfaces a waiting
+    # prompt / blocked reason on an idle mascot.
     if (type(detail_keys) is not list
-            or len(detail_keys) > len(_PRESENTATION_DETAIL_KEYS)
-            or any(type(k) is not str
-                   or k not in _PRESENTATION_DETAIL_KEYS
-                   for k in detail_keys)
-            or len(detail_keys) != len(set(detail_keys))):
+            or detail_keys != _DETAIL_KEYS_BY_STATE.get(state, [])):
         return None
     activity = value.get("activity_badge")
+    if collaborating != (activity is not None):
+        return None
     if activity is not None:
         if type(activity) is not dict or set(activity) != set(
                 _ACTIVITY_BADGE_KEYS):
@@ -388,6 +424,14 @@ def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
                     or _secret_shaped(text)):
                 return None
             cleaned[key] = text
+        if (cleaned["activity"] != "collaborating"
+                or not cleaned["animation_class"].startswith(
+                    "mascot-anim-")
+                or cleaned["reduced_motion_class"] != "mascot-static"
+                or cleaned["label_zh"] != cleaned["label_zh"].strip()
+                or cleaned["static_badge"]
+                != cleaned["static_badge"].strip()):
+            return None
         activity = cleaned
     return {
         "badge": {"icon": icon, "tone": tone},

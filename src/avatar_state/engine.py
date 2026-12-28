@@ -267,6 +267,10 @@ _NO_AVATAR_CHANGE = frozenset({"task.queued"})
 #: 资源上限（E13 验收）：去重窗与异常留痕均有界，长跑不无限增长。
 MAX_SEEN_EVENT_IDS = 10000
 MAX_RETAINED_ERRORS = 100
+#: import_state 存量行上限（mascot-check-b）：坏快照不无界物化。
+MAX_IMPORT_AGENTS = 20000
+MAX_IMPORT_SCOPES = 1000
+MAX_IMPORT_TASKS = 1000
 
 #: 事件 -> 任务层状态（带 task_id 时生效；未列出者不改变任务层）。
 _TASK_STATUS_BY_EVENT: Dict[str, AvatarTaskStatus] = {
@@ -1045,6 +1049,12 @@ class AvatarStateEngine:
                 if key is not None
             }
         )
+        def _detail_seq(scope, agent):
+            judged = seq_or_none(scope.detail.get("seq"))
+            if judged is None or judged > max(agent.last_seq, 0):
+                return None
+            return judged
+
         blocked_tasks = tuple(
             MappingProxyType(
                 {
@@ -1052,9 +1062,11 @@ class AvatarStateEngine:
                     "task_id": key,
                     "reason": detail_text(scope.detail.get("reason")),
                     "waiting_on": detail_text(scope.detail.get("waiting_on")),
-                    "run_id": scope.detail.get("run_id"),
-                    "session_id": scope.detail.get("session_id"),
-                    "seq": scope.detail.get("seq"),
+                    "run_id": mascot_id_or_none(
+                        scope.detail.get("run_id")),
+                    "session_id": mascot_id_or_none(
+                        scope.detail.get("session_id")),
+                    "seq": _detail_seq(scope, agent),
                 }
             )
             for key, scope in agent.scopes.items()
@@ -1069,9 +1081,11 @@ class AvatarStateEngine:
                     "waiting_for": detail_text(
                         scope.detail.get("waiting_for"))
                     or detail_text(scope.detail.get("prompt")),
-                    "run_id": scope.detail.get("run_id"),
-                    "session_id": scope.detail.get("session_id"),
-                    "seq": scope.detail.get("seq"),
+                    "run_id": mascot_id_or_none(
+                        scope.detail.get("run_id")),
+                    "session_id": mascot_id_or_none(
+                        scope.detail.get("session_id")),
+                    "seq": _detail_seq(scope, agent),
                 }
             )
             for key, scope in agent.scopes.items()
@@ -1187,10 +1201,12 @@ class AvatarStateEngine:
                 for agent_id, agent in list(
                         agents_raw.items())[:100000]:
                     judged_id = mascot_id_or_none(agent_id)
-                    if judged_id is None or type(agent) is not _Agent:
+                    if (judged_id is None or judged_id in agents
+                            or type(agent) is not _Agent):
                         continue
                     last_seq = seq_or_none(agent.last_seq)
                     scopes = []
+                    seen_scope_keys = set()
                     if isinstance(agent.scopes, dict):
                         for key, scope in list(
                                 agent.scopes.items())[:100000]:
@@ -1204,6 +1220,9 @@ class AvatarStateEngine:
                                 task_id = mascot_id_or_none(key)
                                 if task_id is None:
                                     continue
+                            if task_id in seen_scope_keys:
+                                continue
+                            seen_scope_keys.add(task_id)
                             scopes.append({
                                 "task_id": task_id,
                                 "state": state,
@@ -1214,6 +1233,7 @@ class AvatarStateEngine:
                                     scope.activity),
                             })
                     tasks = []
+                    seen_task_ids = set()
                     if isinstance(agent.tasks, dict):
                         for task_id_raw, task in list(
                                 agent.tasks.items())[:100000]:
@@ -1222,8 +1242,10 @@ class AvatarStateEngine:
                             task_id = mascot_id_or_none(task_id_raw)
                             status = _enum_value(
                                 task.status, AvatarTaskStatus)
-                            if task_id is None or status is None:
+                            if (task_id is None or status is None
+                                    or task_id in seen_task_ids):
                                 continue
+                            seen_task_ids.add(task_id)
                             task_seq = seq_or_none(task.last_seq)
                             tasks.append({
                                 "task_id": task_id,
@@ -1265,25 +1287,27 @@ class AvatarStateEngine:
         形状逐项判定，坏状态/坏截止/坏 detail 只丢该行，好行保留
         （mascot-check 2026-12-26）。顶层非映射读空。
         """
-        if not isinstance(data, Mapping):
+        if type(data) not in (dict, MappingProxyType):
             data = {}
         with self._lock:
             next_seq = seq_or_none(data.get("next_seq"))
             self._next_seq = next_seq if next_seq and next_seq >= 1 else 1
             self._seen_event_ids = {}
             seen = data.get("seen_event_ids")
-            if isinstance(seen, (list, tuple)):
+            if type(seen) in (list, tuple):
                 for seen_id in seen[-MAX_SEEN_EVENT_IDS:]:
                     judged = mascot_id_or_none(seen_id)
                     if judged is not None:
                         self._seen_event_ids[judged] = None
             self._agents = {}
             agents = data.get("agents")
-            if not isinstance(agents, Mapping):
+            if type(agents) not in (dict, MappingProxyType):
                 return
-            for agent_id, raw in agents.items():
+            max_last_seq = 0
+            for agent_id, raw in list(agents.items())[:MAX_IMPORT_AGENTS]:
                 judged_id = mascot_id_or_none(agent_id)
-                if judged_id is None or not isinstance(raw, Mapping):
+                if (judged_id is None or judged_id in self._agents
+                        or type(raw) not in (dict, MappingProxyType)):
                     continue
                 last_seq = seq_or_none(raw.get("last_seq"))
                 agent = _Agent(
@@ -1292,14 +1316,19 @@ class AvatarStateEngine:
                         raw.get("last_event_id")),
                     updated_at=epoch_or_none(raw.get("updated_at")),
                 )
+                max_last_seq = max(max_last_seq, agent.last_seq)
                 agent.scopes = {}
                 scopes = raw.get("scopes")
-                if isinstance(scopes, (list, tuple)):
-                    for scope_raw in scopes:
-                        if not isinstance(scope_raw, Mapping):
+                if type(scopes) in (list, tuple):
+                    for scope_raw in scopes[:MAX_IMPORT_SCOPES]:
+                        if type(scope_raw) not in (
+                                dict, MappingProxyType):
+                            continue
+                        state_raw = scope_raw.get("state")
+                        if type(state_raw) is not str:
                             continue
                         try:
-                            state = AvatarState(scope_raw.get("state"))
+                            state = AvatarState(state_raw)
                         except ValueError:
                             continue
                         task_id = scope_raw.get("task_id")
@@ -1307,6 +1336,8 @@ class AvatarStateEngine:
                             task_id = mascot_id_or_none(task_id)
                             if task_id is None:
                                 continue
+                        if task_id in agent.scopes:
+                            continue
                         agent.scopes[task_id] = _Scope(
                             state=state,
                             completed_deadline=epoch_or_none(
@@ -1318,15 +1349,18 @@ class AvatarStateEngine:
                 agent.scopes.setdefault(None, _Scope())
                 agent.tasks = {}
                 tasks = raw.get("tasks")
-                if isinstance(tasks, (list, tuple)):
-                    for item in tasks:
-                        if not isinstance(item, Mapping):
+                if type(tasks) in (list, tuple):
+                    for item in tasks[:MAX_IMPORT_TASKS]:
+                        if type(item) not in (dict, MappingProxyType):
                             continue
                         task_id = mascot_id_or_none(item.get("task_id"))
-                        if task_id is None:
+                        if task_id is None or task_id in agent.tasks:
+                            continue
+                        status_raw = item.get("status")
+                        if type(status_raw) is not str:
                             continue
                         try:
-                            status = AvatarTaskStatus(item.get("status"))
+                            status = AvatarTaskStatus(status_raw)
                         except ValueError:
                             continue
                         task_seq = seq_or_none(item.get("last_seq"))
@@ -1339,6 +1373,9 @@ class AvatarStateEngine:
                                 item.get("updated_at")),
                         )
                 self._agents[judged_id] = agent
+            # next_seq 永不回退到已用 seq 之下（序号不重复）。
+            if max_last_seq >= self._next_seq:
+                self._next_seq = max_last_seq + 1
 
     def expire_transient_on_restore(
         self, now: float | None = None

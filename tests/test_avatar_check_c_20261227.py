@@ -73,7 +73,8 @@ def test_payload_and_detail_are_total_bounded():
 
 def _verdict(**over):
     base = {"state": "idle", "badge": {"icon": "i", "tone": "t"},
-            "animation_class": "a", "reduced_motion_class": "r",
+            "animation_class": "mascot-anim-idle",
+            "reduced_motion_class": "mascot-static",
             "static_badge": "s", "detail_keys": []}
     base.update(over)
     return base

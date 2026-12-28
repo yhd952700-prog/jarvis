@@ -56,8 +56,10 @@ def _present_batch(items: list[dict]) -> list[dict]:
     return presentations
 
 
-def _assemble(avatar_id, state, raw_verdict, detail) -> dict:
-    verdict = presentation_verdict_or_none(raw_verdict, state.value)
+def _assemble(avatar_id, state, raw_verdict, detail,
+              collaborating=False) -> dict:
+    verdict = presentation_verdict_or_none(
+        raw_verdict, state.value, collaborating=collaborating)
     label = STATE_LABELS_ZH[state]
     if verdict is None or verdict["static_badge"] != label:
         raise ValueError("avatar presentation core refused")
@@ -92,14 +94,16 @@ def presentation_for(
     if type(state) is not AvatarState:
         raise ValueError("state must be an AvatarState")
     clean_avatar = mascot_id_or_none(avatar_id) or ""
+    collaborating = bool(
+        type(activity) is dict
+        and activity.get("type") == "collaborating")
     verdict = _present_batch([{
         "mascot_index": _mascot_index(clean_avatar),
         "state": state.value,
-        "activity_collaborating": bool(
-            type(activity) is dict
-            and activity.get("type") == "collaborating"),
+        "activity_collaborating": collaborating,
     }])[0]
-    return _assemble(clean_avatar, state, verdict, detail)
+    return _assemble(clean_avatar, state, verdict, detail,
+                     collaborating=collaborating)
 
 
 def full_presentation_matrix() -> dict[str, dict[str, dict]]:
