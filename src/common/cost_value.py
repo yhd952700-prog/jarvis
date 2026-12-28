@@ -48,7 +48,8 @@ def _unsafe_text(value: str) -> bool:
     from .session_value import secret_shaped_text
 
     return secret_shaped_text(value) or any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me")
+        unicodedata.category(ch)
+        in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn")
         or 0x20D0 <= ord(ch) <= 0x20F0
         or ord(ch) == 0x034F
         or 0xFE00 <= ord(ch) <= 0xFE0F
@@ -57,12 +58,19 @@ def _unsafe_text(value: str) -> bool:
 
 
 def cost_label_or_none(value: Any, cap: int,
-                       *, required: bool = True) -> Optional[str]:
+                       *, required: bool = True,
+                       identity: bool = True) -> Optional[str]:
     """Single-line label; required labels refuse blank.
 
     Exact str only (evil strip/lower hooks never run), raw
     length judged before trimming, secret-shaped labels
-    refuse instead of riding into records/reports."""
+    refuse instead of riding into records/reports.
+    Identity labels (policy/provider/model/space/record)
+    also refuse namespace-prefix second identities
+    (``agent:alice`` beside bare ``alice``; approval
+    authority) and Windows device/trailing-dot aliases
+    (``CON``/``con.txt``/``alice.``; path authority stems).
+    Free-text titles pass ``identity=False``."""
     if type(cap) is not int or not 1 <= cap <= 4096:
         return None
     if value is not None and (
@@ -77,6 +85,17 @@ def cost_label_or_none(value: Any, cap: int,
         squashed = "".join(shadow_fold_text(label).split())
         if squashed in ("null", "none", "undefined", "n/a"):
             return None
+        if identity:
+            from .approval_value import _reserved_identity
+            from .path_value import _RESERVED_STEMS
+            if _reserved_identity(label):
+                return None
+            stem = label.split(".", 1)[0]
+            if " " not in label and "/" not in label \
+                    and stem.upper() in _RESERVED_STEMS:
+                return None
+            if label.endswith("."):
+                return None
     return label
 
 
@@ -510,7 +529,8 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
 def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
     """Cleaned optimization-suggestion view, else None."""
     title = cost_label_or_none(
-        getattr(item, "title", None), MAX_COST_MODEL_CHARS)
+        getattr(item, "title", None), MAX_COST_MODEL_CHARS,
+        identity=False)
     description = _cost_text_or_none(
         getattr(item, "description", None),
         MAX_COST_DESCRIPTION_CHARS)
