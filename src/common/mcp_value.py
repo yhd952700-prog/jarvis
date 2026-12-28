@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from .catalog_value import base_url_or_none, label_or_none
+from .principal_names import shadow_fold_text
 
 MAX_NAME = 64
 MAX_TOOL_NAME = 200
@@ -106,18 +107,8 @@ def _secret(text: str) -> bool:
     return False
 
 
-# Cyrillic/Greek lookalikes folded for classification judgement
-# only (mcp-check-d): "p\u0430th" / "\u0430ny file" read as the
-# locator/marker they visually are, never as a safe spelling.
-_HOMOGLYPHS = {
-    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
-    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
-    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
-    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
-    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
-    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
-    "\u03c7": "x", "\u03c9": "w",
-}
+# Shadow judgement fold is the one authority in principal_names
+# (principal-check-h deleted the mcp-check-d table copy).
 
 
 def mcp_classify_text(value: Any, cap: int = 8192) -> str:
@@ -132,19 +123,7 @@ def mcp_classify_text(value: Any, cap: int = 8192) -> str:
     if type(value) is not str or type(cap) is not int \
             or not 1 <= cap <= 65536:
         return ""
-    folded = unicodedata.normalize("NFKD", value[:cap]).casefold()
-    out = []
-    for ch in folded:
-        ch = _HOMOGLYPHS.get(ch, ch)
-        if unicodedata.category(ch) == "Zs":
-            out.append(" ")
-        elif unicodedata.category(ch).startswith("M") \
-                or unicodedata.category(ch) in ("Cf", "Zl", "Zp") \
-                or ch == "\u034f" or _noncharacter(ch):
-            continue
-        else:
-            out.append(ch)
-    return "".join(out)
+    return shadow_fold_text(value[:cap])
 
 
 def mcp_secret_text(value: Any) -> bool:

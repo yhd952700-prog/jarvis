@@ -14,6 +14,7 @@ from functools import lru_cache
 from typing import Any
 
 from .notice_value import known_exception
+from .principal_names import shadow_fold_text as _fold_shadow
 from .session_value import secret_shaped_text
 
 MAX_COMPONENTS = 100_000
@@ -63,37 +64,8 @@ _HASH_LENGTHS = {"MD5": 32, "SHA-1": 40, "SHA-256": 64,
 _PURL = re.compile(r"^pkg:[a-z][a-z0-9.+-]*/\S+@[^\s@]+$")
 _VULN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _SEVERITY_TYPES = {"CVSS_V2", "CVSS_V3", "CVSS_V4"}
-# Cyrillic/Greek lookalikes folded for judgement only
-# (sbom-check-d): a fullwidth/homoglyph spelling of a component
-# name, bom-ref or CVE id split one identity into shadow rows
-# that dodged duplicate checks, while shadow vocabulary
-# (type/scope/severity/license) read as garbage.  Stored and
-# presented text is never rewritten; only judgement folds.
-_HOMOGLYPHS = {
-    "а": "a", "е": "e", "о": "o", "р": "p",
-    "с": "c", "х": "x", "у": "y", "і": "i",
-    "ј": "j", "ѕ": "s", "һ": "h", "к": "k",
-    "м": "m", "н": "h", "т": "t", "в": "b",
-    "А": "a", "В": "b", "С": "c", "Е": "e",
-    "Н": "h", "К": "k", "М": "m", "О": "o",
-    "Р": "p", "Т": "t", "Х": "x",
-    "α": "a", "ο": "o", "ε": "e", "ι": "i",
-    "κ": "k", "ν": "v", "ρ": "p", "τ": "t",
-    "χ": "x", "ω": "w", "Α": "a", "Β": "b",
-    "Ε": "e", "Η": "h", "Ι": "i", "Κ": "k",
-    "Μ": "m", "Ν": "n", "Ο": "o", "Ρ": "p",
-    "Τ": "t", "Χ": "x", "Ζ": "z",
-}
-
-
-def _fold_shadow(text: str) -> str:
-    """Canonical judgement spelling: NFKD, homoglyphs, no marks."""
-    folded = unicodedata.normalize("NFKD", text).casefold()
-    return "".join(
-        _HOMOGLYPHS.get(ch, ch) for ch in folded
-        if not unicodedata.category(ch).startswith("M")
-        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
-        and ch != "\u034f")
+# Shadow judgement fold is the one authority in principal_names
+# (principal-check-h deleted the sbom-check-d table copy).
 
 
 def _identity(text: str) -> str:

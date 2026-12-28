@@ -14,6 +14,8 @@ import unicodedata
 from datetime import date
 from typing import Any
 
+from .principal_names import shadow_fold_text as _fold_shadow
+
 MAX_COMPONENTS = 100_000
 MAX_FILES = 1_000_000
 MAX_TEXT = 512
@@ -95,35 +97,8 @@ def _invisible(ch: str) -> bool:
         or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
-# Cyrillic/Greek lookalikes folded for judgement only
-# (license-check-e): a fullwidth/homoglyph/combining spelling of
-# AGPL read warn instead of block and split registry/SBOM
-# identities; stored/display text is never rewritten.
-_HOMOGLYPHS = {
-    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
-    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
-    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
-    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
-    "\u0410": "a", "\u0412": "b", "\u0421": "c", "\u0415": "e",
-    "\u041d": "h", "\u041a": "k", "\u041c": "m", "\u041e": "o",
-    "\u0420": "p", "\u0422": "t", "\u0425": "x",
-    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
-    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
-    "\u03c7": "x", "\u03c9": "w", "\u0391": "a", "\u0392": "b",
-    "\u0395": "e", "\u0397": "h", "\u0399": "i", "\u039a": "k",
-    "\u039c": "m", "\u039d": "n", "\u039f": "o", "\u03a1": "p",
-    "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
-}
-
-
-def _fold_shadow(text: str) -> str:
-    """Canonical judgement spelling: NFKD, homoglyphs, no marks."""
-    folded = unicodedata.normalize("NFKD", text).casefold()
-    return "".join(
-        _HOMOGLYPHS.get(ch, ch) for ch in folded
-        if not unicodedata.category(ch).startswith("M")
-        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
-        and ch != "\u034f")
+# Shadow judgement fold is the one authority in principal_names
+# (principal-check-h deleted the license-check-e table copy).
 
 
 def _exact_items(data: Any) -> dict | None:

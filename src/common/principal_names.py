@@ -41,6 +41,71 @@ MAX_PRINCIPAL_RAW_CHARS = 4096
 RESERVED_PRINCIPAL_PREFIX = "principal:"
 UNASSIGNED_PRINCIPAL = "__unassigned__"
 
+#: Total entries scanned for a visibility set: garbage/duplicate
+#: prefix rows must not mask real principals past the output cap
+#: (principal-check-h, grant-check-g prefix-masking shape), but
+#: the scan itself stays bounded.
+MAX_PRINCIPALS_SCAN = 10000
+
+#: Invisible filler characters with a visible category (So/Lo/Mn):
+#: braille blank, Hangul fillers, object replacement, Khmer
+#: inherent vowels.  A pure-filler name, or a filler suffix on a
+#: real name, is a shadow identity (principal-check-h).
+_INVISIBLE_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+# Cyrillic/Greek lookalikes folded for judgement only.  This is
+# the one shadow-fold authority: grant/license/mcp judgement
+# delegates here instead of carrying its own table copy
+# (principal-check-h; grant-g/license-e/mcp-d tables deleted).
+_HOMOGLYPHS = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u0410": "a", "\u0412": "b", "\u0421": "c", "\u0415": "e",
+    "\u041d": "h", "\u041a": "k", "\u041c": "m", "\u041e": "o",
+    "\u0420": "p", "\u0422": "t", "\u0425": "x",
+    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
+    "\u03c7": "x", "\u03c9": "w", "\u0391": "a", "\u0392": "b",
+    "\u0395": "e", "\u0397": "h", "\u0399": "i", "\u039a": "k",
+    "\u039c": "m", "\u039d": "n", "\u039f": "o", "\u03a1": "p",
+    "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
+    "\u03c5": "u", "\u03b7": "n", "\u03b2": "b",
+}
+
+
+def shadow_fold_text(text: str) -> str:
+    """Judgement spelling: NFKD, homoglyphs, no marks/invisibles.
+
+    A fullwidth/homoglyph/combining spelling of a reserved or
+    ``human:`` identity is that identity, never a second one
+    beside it.  Judgement only -- stored/display text is never
+    rewritten by this fold.  Zs variants read as plain spaces;
+    noncharacters drop out of the judgement spelling.
+    """
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    out = []
+    for ch in folded:
+        ch = _HOMOGLYPHS.get(ch, ch)
+        category = unicodedata.category(ch)
+        if category == "Zs":
+            out.append(" ")
+        elif category.startswith("M") \
+                or category in ("Cf", "Zl", "Zp") \
+                or ch == "\u034f" \
+                or 0xFDD0 <= ord(ch) <= 0xFDEF \
+                or (ord(ch) & 0xFFFE) == 0xFFFE:
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _squashed_shadow(text: str) -> str:
+    return "".join(shadow_fold_text(text).split())
+
 
 def normalize_principal(principal: object) -> str:
     """Principal 唯一归一权威：空白与 ``human:`` 前缀的任意拼写同一主体。
@@ -75,9 +140,25 @@ def normalize_principal(principal: object) -> str:
     value = " ".join(value.split())
     while True:
         match = re.match(r"human *:", value)
-        if not match:
+        if match:
+            value = value[match.end():].strip()
+            continue
+        # Shadow human prefix (principal-check-h): fullwidth /
+        # homoglyph / combining / space-split spellings of
+        # ``human:`` are the same namespace -- ``human：role:admin``
+        # posed as a principal beside ``role:admin`` and a
+        # fullwidth ``human：alice`` was a second alice.  The
+        # squashed judgement spelling decides; the original text
+        # is stripped through its first colon-variant.
+        if not _squashed_shadow(value).startswith(HUMAN_ID_PREFIX):
             return value
-        value = value[match.end():].strip()
+        colon = next(
+            (i for i, ch in enumerate(value)
+             if unicodedata.normalize("NFKC", ch) == ":"),
+            None)
+        if colon is None:
+            return value
+        value = value[colon + 1:].strip()
 
 
 def principal_or_none(value: Any) -> Optional[str]:
@@ -90,6 +171,11 @@ def principal_or_none(value: Any) -> Optional[str]:
     ZWNJ/ZWJ kept) never land in a stored principal.
     """
     if not isinstance(value, str):
+        return None
+    # Raw length first: a megabyte spelling was whole-scanned
+    # for unsafe characters before any bound applied
+    # (principal-check-h).
+    if str.__len__(value) > MAX_PRINCIPAL_RAW_CHARS:
         return None
     # Raw unsafe check before normalize collapses whitespace:
     # a newline/tab/Zl principal must not launder into a space
@@ -119,13 +205,18 @@ def principal_or_none(value: Any) -> Optional[str]:
     if any(ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
            or "\U000e0100" <= ch <= "\U000e01ef" for ch in canonical):
         return None
+    # Invisible fillers with visible categories (braille blank,
+    # Hangul fillers, object replacement) are shadow identity
+    # padding (principal-check-h).
+    if any(ch in _INVISIBLE_FILLERS for ch in canonical):
+        return None
     if is_reserved_role_principal(canonical):
         return None
-    # Owner-check-h: fullwidth/space-shadow reserved spellings
-    # (fullwidth role:/principal:/__unassigned__, "role :admin")
-    # and global_legacy posed as owner principals.
-    squashed = unicodedata.normalize(
-        "NFKC", canonical).replace(" ", "").casefold()
+    # Owner-check-h + principal-check-h: fullwidth/space-shadow
+    # and homoglyph/combining reserved spellings (role:/
+    # principal:/__unassigned__/global_legacy) posed as
+    # principals beside the reserved identities.
+    squashed = _squashed_shadow(canonical)
     if squashed in (UNASSIGNED_PRINCIPAL, "global_legacy") or squashed.startswith(
             (RESERVED_PRINCIPAL_PREFIX, RESERVED_ROLE_PREFIX)):
         return None
@@ -142,6 +233,14 @@ def principal_or_none(value: Any) -> Optional[str]:
     variants.append("".join(
         ch for ch in canonical
         if not unicodedata.category(ch).startswith("M")))
+    # Separator-split spellings judge the same (principal-check-h,
+    # grant-check-g shape): ``sk-/ <token>`` / ``sk-|<token>`` /
+    # ``sk-: <token>`` rode past the space-join scan.
+    stripped = ["".join(ch for ch in token if ch not in "/|:")
+                for token in tokens]
+    variants += ["".join(stripped[i:i + n])
+                 for i in range(len(stripped))
+                 for n in (1, 2, 3, 4) if i + n <= len(stripped)]
     if any(secret_shaped_text(variant) for variant in variants):
         return None
     return canonical
@@ -164,19 +263,22 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
         return frozenset()
     if isinstance(value, (list, tuple)):
         # Unbound copy: evil subclass __iter__ hooks never run.
-        items = list.__getitem__(value, slice(MAX_PRINCIPALS)) \
+        items = list.__getitem__(value, slice(MAX_PRINCIPALS_SCAN)) \
             if isinstance(value, list) \
-            else tuple.__getitem__(value, slice(MAX_PRINCIPALS))
+            else tuple.__getitem__(value, slice(MAX_PRINCIPALS_SCAN))
     elif isinstance(value, (set, frozenset)):
         # Unbound iteration: evil subclass __iter__ hooks never run
         # (principal-check-g; catalog set crashed with the secret).
         base = set if isinstance(value, set) else frozenset
         items = list(itertools.islice(
-            base.__iter__(value), MAX_PRINCIPALS))
+            base.__iter__(value), MAX_PRINCIPALS_SCAN))
     else:
         try:
             # Bounded pull: a generator was materialised whole
-            # before the cap applied (principal-check-g).
+            # before the cap applied (principal-check-g).  The
+            # pull cap stays MAX_PRINCIPALS -- prefix-masking
+            # scan-past applies to materialised collections,
+            # whose rows are already paid for.
             items = list(itertools.islice(value, MAX_PRINCIPALS))
         except Exception:
             # Garbage iterable hooks fail closed, secret-bearing
@@ -184,6 +286,11 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
             return frozenset()
     out = set()
     for item in items:
+        # Prefix masking (principal-check-h): 1000 garbage or
+        # duplicate rows hid every real principal behind them;
+        # only distinct valid principals consume the output cap.
+        if len(out) >= MAX_PRINCIPALS:
+            break
         canonical = principal_or_none(item)
         if canonical:
             out.add(canonical)
@@ -231,6 +338,8 @@ def is_reserved_role_principal(principal: object) -> bool:
     if not isinstance(principal, str):
         return False
     exact = str.__str__(principal)
-    squashed = unicodedata.normalize(
-        "NFKC", exact).replace(" ", "").casefold()
+    # Only the head can carry the prefix; a megabyte spelling
+    # was folded whole before the check (principal-check-h).
+    # Homoglyph/combining spellings are the reserved prefix too.
+    squashed = _squashed_shadow(exact[:256])
     return squashed.startswith(RESERVED_ROLE_PREFIX)
