@@ -31,7 +31,7 @@ _ID_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 def device_id_or_none(value: Any) -> Optional[str]:
     """Device/relay id: the relay-header id shape, exact."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     return text if _ID_RE.fullmatch(text) else None
@@ -82,12 +82,12 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
     Never carries secret/hash; container name/principal/id
     never ride as repr, garbage timestamps read None.
     """
-    row = d if isinstance(d, dict) else {}
+    row = d if type(d) is dict else {}
     bindings = []
     raw_bindings = row.get("employee_bindings")
-    if isinstance(raw_bindings, list):
-        for b in raw_bindings:
-            if not isinstance(b, dict):
+    if type(raw_bindings) is list:
+        for b in raw_bindings[:256]:
+            if type(b) is not dict:
                 continue
             agent_id = subject_or_none(b.get("agent_id"))
             if not agent_id:

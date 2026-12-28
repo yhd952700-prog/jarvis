@@ -17,7 +17,6 @@
 """
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import threading
@@ -29,7 +28,9 @@ from typing import Deque, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..common.device_value import true_flag
+from ..common.atomic_value import strict_json_loads
+from ..common.device_value import relay_secret_or_none, true_flag
+from ..common.remote_value import bounded_text_file_or_none
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.session_value import (
     device_id_or_none,
@@ -91,45 +92,42 @@ def relay_dir() -> Path:
 
 
 def load_relay_secret() -> str:
-    """读取（必要时创建）中继共享密钥；文件权限收紧到当前用户。"""
+    """读取（必要时创建）中继共享密钥；文件权限收紧到当前用户。
+
+    Bounded no-symlink read (remote_value authority): a
+    symlinked/weak/oversized secret file never authenticates
+    and never overwrites its target; it is replaced in place
+    via atomic_write (0600, no symlink follow).
+    """
     global _secret_cache, _secret_mtime, _secret_stamp
     path = relay_dir() / SECRET_FILE
     with _secret_lock:
         try:
             stat = path.stat()
-            mtime = stat.st_mtime
             stamp = (str(path), stat.st_mtime_ns, stat.st_size,
                      stat.st_ino)
         except OSError:
-            mtime = 0.0
             stamp = None
-        if _secret_cache and stamp is not None and stamp == _secret_stamp:
+        if _secret_cache and stamp is not None and stamp == _secret_stamp \
+                and relay_secret_or_none(_secret_cache):
             return _secret_cache
-        try:
-            value = (path.read_text(encoding="utf-8") or "").strip()
-        except (OSError, UnicodeDecodeError):
-            value = ""
-        # A corrupt secret (whitespace/control inside, oversized)
-        # can never match a header; regenerate instead of
-        # permanently refusing every relay request.
-        if value and (len(value) > 512
-                      or any(ch.isspace() or ord(ch) < 32
-                             for ch in value)):
-            value = ""
+        raw = bounded_text_file_or_none(path, 4096)
+        value = relay_secret_or_none(raw) if raw is not None else None
         if not value:
             value = secrets.token_urlsafe(32)
-            path.write_text(value, encoding="utf-8")
+            from src.common.atomic_write import atomic_write_text
+
+            atomic_write_text(path, value)
             try:
                 os.chmod(path, 0o600)
             except OSError:
                 pass
             restrict_to_current_user(path)
             stat = path.stat()
-            mtime = stat.st_mtime
             stamp = (str(path), stat.st_mtime_ns, stat.st_size,
                      stat.st_ino)
         _secret_cache = value
-        _secret_mtime = mtime
+        _secret_mtime = stamp[1] / 1e9 if stamp else 0.0
         _secret_stamp = stamp
         return value
 
@@ -169,7 +167,12 @@ def _device_principal() -> Optional[str]:
     找不到时退回本机根账号。两者都没有就返回 ``None``：不猜、不降级成匿名。
     """
     try:
-        settings = json.loads((relay_dir() / "lan_access.json").read_text(encoding="utf-8"))
+        raw = bounded_text_file_or_none(
+            relay_dir() / "lan_access.json", 1024 * 1024)
+        ok, settings = strict_json_loads(raw) if raw is not None \
+            else (False, None)
+        if not ok:
+            settings = None
         # Corrupt config (JSON list, list principal) falls back
         # to root; it previously crashed token issue with
         # AttributeError or issued for a repr principal.
@@ -187,19 +190,31 @@ def device_principal() -> Optional[str]:
 
 
 def _root_principal() -> Optional[str]:
-    """本机最高权限账号；没有账号树时返回 ``None``（不猜、不降级）。"""
+    """本机最高权限账号；没有账号树时返回 None（不猜、不降级）。"""
     try:
         from ..kernels.identity import get_identity_manager
 
         nodes = get_identity_manager().account_nodes()
     except Exception:  # noqa: BLE001 - 账号内核不可用按"没有可登录账号"处理
         return None
-    roots = sorted(
-        judged for node in nodes.values()
-        if true_flag(getattr(node, "is_root", False))
-        for judged in [session_label_or_none(
-            getattr(node, "principal", None), 256)]
-        if judged)
+    if type(nodes) is not dict:
+        return None
+    roots = []
+    for node in list(dict.values(nodes))[:10000]:
+        try:
+            # Instance-dict read: property hooks never run/crash.
+            fields = object.__getattribute__(node, "__dict__")
+        except Exception:  # noqa: BLE001 - garbage node skipped
+            continue
+        if type(fields) is not dict:
+            continue
+        if not true_flag(dict.get(fields, "is_root", False)):
+            continue
+        judged = session_label_or_none(
+            dict.get(fields, "principal"), 256)
+        if judged:
+            roots.append(judged)
+    roots.sort()
     return roots[0] if roots else None
 
 
@@ -242,10 +257,17 @@ def _rate_limited(device_id: str) -> bool:
     with _issue_lock:
         # Purge expired device entries so the history cannot
         # grow without bound across device ids.
-        for key in list(_issue_history):
-            entries = _issue_history[key]
-            while entries and now - entries[0] > _ISSUE_WINDOW_SECONDS:
+        for key in list(_issue_history)[:_ISSUE_MAX_DEVICES + 1]:
+            entries = _issue_history.get(key)
+            if type(entries) is not deque:
+                _issue_history.pop(key, None)
+                continue
+            while entries and type(entries[0]) in (int, float) \
+                    and now - entries[0] > _ISSUE_WINDOW_SECONDS:
                 entries.popleft()
+            if entries and type(entries[0]) not in (int, float):
+                _issue_history.pop(key, None)
+                continue
             if not entries and key != device_id:
                 _issue_history.pop(key, None)
         if device_id not in _issue_history \

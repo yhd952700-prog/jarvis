@@ -43,7 +43,13 @@ import os
 import threading
 from typing import Any, Dict, List, Optional
 
-from src.common.device_value import audit_text, clean_id_list, online_id_set
+from src.common.device_value import (
+    audit_text,
+    clean_id_list,
+    connection_state_or_unknown,
+    judged_bindings,
+    online_id_set,
+)
 from src.common.heartbeat_value import (
     device_timeout_seconds,
     heartbeat_text,
@@ -95,27 +101,14 @@ def heartbeat_timeout_seconds() -> float:
 
 
 def bindings_of(device: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """规范化设备上的员工绑定列表（旧记录无字段 -> 空）。"""
-    out: List[Dict[str, Any]] = []
-    if not isinstance(device, dict):
-        return out
-    raw_bindings = device.get("employee_bindings")
-    if not isinstance(raw_bindings, (list, tuple)):
-        return out
-    for entry in raw_bindings:
-        if not isinstance(entry, dict):
-            continue
-        # 容器身份绝不 repr 骑行（heartbeat_value 判定）。
-        agent_id = heartbeat_text(entry.get("agent_id"))
-        if not agent_id or any(b["agent_id"] == agent_id for b in out):
-            continue
-        out.append({
-            "agent_id": agent_id,
-            "space_id": heartbeat_text(entry.get("space_id")),
-            "bound_at": last_seen_or_none(entry.get("bound_at")),
-            "bound_by": heartbeat_text(entry.get("bound_by")),
-        })
-    return out
+    """规范化设备上的员工绑定列表（旧记录无字段 -> 空）。
+
+    Judgement delegates to device_value.judged_bindings:
+    exact rows only, capped, evil containers never fabricate.
+    """
+    if type(device) is not dict:
+        return []
+    return judged_bindings(device.get("employee_bindings"))
 
 
 def validate_binding(agent_id: str, space_id: str) -> bool:
@@ -124,6 +117,8 @@ def validate_binding(agent_id: str, space_id: str) -> bool:
     jarvis 本体无员工行、无 Space，绑定快照 space_id 须为空。
     查不到员工库一律不成立（不猜归属）。
     """
+    if type(agent_id) is not str or type(space_id) is not str:
+        return False
     if agent_id == "jarvis":
         return not space_id
     try:
@@ -133,9 +128,10 @@ def validate_binding(agent_id: str, space_id: str) -> bool:
     except Exception:  # noqa: BLE001 - 员工库不可用不猜归属
         logger.warning("device binding lookup failed", exc_info=True)
         return False
-    if bot is None or bot.get("archived"):
+    if type(bot) is not dict or bot.get("archived"):
         return False
-    return str(bot.get("space_id") or "") == str(space_id or "")
+    bot_space = bot.get("space_id")
+    return (bot_space if type(bot_space) is str else "") == space_id
 
 
 def _effective_last_seen(device: Dict[str, Any],
@@ -159,11 +155,11 @@ def _relay_last_seen_map() -> Dict[str, float]:
     except Exception:  # noqa: BLE001 - relay 表不可读按无信号处理
         logger.warning("relay last_seen read failed", exc_info=True)
         return out
-    if not isinstance(entries, (list, tuple)):
+    if type(entries) not in (list, tuple):
         return out
-    for entry in entries:
+    for entry in entries[:10000]:
         # 单条坏行只跳过自己，不拖垮整表信号。
-        if not isinstance(entry, dict):
+        if type(entry) is not dict:
             continue
         relay_id = heartbeat_text(entry.get("relay_device_id"))
         last = last_seen_or_none(entry.get("last_seen_at"))
@@ -191,9 +187,9 @@ def _other_device_online(data: Dict[str, Any], device: Dict[str, Any],
                          online_ids: set) -> bool:
     """该员工是否还有另一台绑定设备新鲜在线（则不标 offline）。"""
     timeout = heartbeat_timeout_seconds()
-    rows = data.get("devices") if isinstance(data, dict) else None
-    for other in rows if isinstance(rows, list) else []:
-        if not isinstance(other, dict) or other is device \
+    rows = data.get("devices") if type(data) is dict else None
+    for other in rows[:10000] if type(rows) is list else []:
+        if type(other) is not dict or other is device \
                 or other.get("revoked_at"):
             continue
         if not any(b["agent_id"] == agent_id for b in bindings_of(other)):
@@ -201,7 +197,8 @@ def _other_device_online(data: Dict[str, Any], device: Dict[str, Any],
         relay_id = heartbeat_text(other.get("relay_device_id"))
         if relay_id and relay_id in online_ids:
             return True
-        if str(other.get("connection_state") or "") != "connected":
+        if connection_state_or_unknown(
+                other.get("connection_state")) != "connected":
             continue
         last = _effective_last_seen(other, relay_last_seen)
         if last is not None and now - last <= timeout:
@@ -215,7 +212,7 @@ def _emit_lost(agent_id: str, device: Dict[str, Any], reason: str) -> bool:
     applied = notify_connection_lost(agent_id, payload={
         "source_event": "connection.lost",
         "source": "device",
-        "device_id": str(device.get("device_id") or ""),
+        "device_id": audit_text(device.get("device_id"), 128),
         "reason": reason,
     })
     if applied:
@@ -241,7 +238,8 @@ def _drop_unbound() -> None:
 def _transition_disconnected(device: Dict[str, Any], reason: str,
                              now: float) -> bool:
     """把设备置 disconnected；已是该状态返回 False（不重复通知）。"""
-    if str(device.get("connection_state") or "") == "disconnected":
+    if connection_state_or_unknown(
+            device.get("connection_state")) == "disconnected":
         return False
     device["connection_state"] = "disconnected"
     device["disconnect_reason"] = reason
@@ -281,10 +279,9 @@ def _record_notified(device_id: str, notified: List[str]) -> None:
 
     def _record(data):
         device = device_registry.find_device(data, device_id)
-        if device is not None and (
-                str(device.get("connection_state") or "")
-                == "disconnected"):
-            device["disconnect_notified_agent_ids"] = list(notified)
+        if device is not None and connection_state_or_unknown(
+                device.get("connection_state")) == "disconnected":
+            device["disconnect_notified_agent_ids"] = clean_id_list(notified)
 
     try:
         device_registry.mutate(_record)
@@ -303,8 +300,8 @@ def note_device_disconnected(device_id: str, *, reason: str,
         existing = device_registry.load()
         device = device_registry.find_device(existing, device_id) or (
             device_registry.find_by_relay_id(existing, device_id))
-        if device is None or str(
-                device.get("connection_state") or "") == "disconnected":
+        if device is None or connection_state_or_unknown(
+                device.get("connection_state")) == "disconnected":
             return result
         captured: Dict[str, Any] = {}
 
@@ -316,7 +313,9 @@ def note_device_disconnected(device_id: str, *, reason: str,
             if not _transition_disconnected(device, reason, now):
                 return
             captured["device"] = dict(device)
-            captured["data"] = {"devices": [dict(d) for d in data["devices"]]}
+            captured["data"] = {"devices": [
+                dict(d) for d in data["devices"][:10000]
+                if type(d) is dict]}
 
         device_registry.mutate(_mutate)
         if "device" not in captured:
@@ -354,7 +353,8 @@ def note_device_connected(device_id: str, *, source: str,
         if device.get("revoked_at"):
             _bump("dropped_revoked_signal")
             return result
-        if str(device.get("connection_state") or "") == "connected":
+        if connection_state_or_unknown(
+                device.get("connection_state")) == "connected":
             return result
         captured: Dict[str, Any] = {}
 
@@ -366,7 +366,8 @@ def note_device_connected(device_id: str, *, source: str,
             if device.get("revoked_at"):
                 captured["revoked"] = True
                 return
-            previous = str(device.get("connection_state") or "unknown")
+            previous = connection_state_or_unknown(
+                device.get("connection_state"))
             device["last_seen_at"] = now
             if previous == "connected":
                 return
@@ -424,7 +425,7 @@ def note_device_connected(device_id: str, *, source: str,
             applied = notify_connection_restored(agent_id, payload={
                 "source_event": "connection.restored",
                 "source": "device",
-                "device_id": str(device.get("device_id") or ""),
+                "device_id": audit_text(device.get("device_id"), 128),
                 "reason": source,
             })
             if applied:
@@ -457,10 +458,11 @@ def evaluate_heartbeat_timeouts(
         snapshot = device_registry.load()
         has_candidate = False
         snap_rows = snapshot.get("devices") \
-            if isinstance(snapshot, dict) else None
-        for device in snap_rows if isinstance(snap_rows, list) else []:
-            if not isinstance(device, dict) or device.get("revoked_at") or str(
-                    device.get("connection_state") or "") == "disconnected":
+            if type(snapshot) is dict else None
+        for device in snap_rows[:10000] if type(snap_rows) is list else []:
+            if type(device) is not dict or device.get("revoked_at") \
+                    or connection_state_or_unknown(
+                        device.get("connection_state")) == "disconnected":
                 continue
             relay_id = heartbeat_text(device.get("relay_device_id"))
             if relay_id and relay_id in online_ids:
@@ -474,12 +476,12 @@ def evaluate_heartbeat_timeouts(
         captured: List[Dict[str, Any]] = []
 
         def _mutate(data):
-            rows = data.get("devices") if isinstance(data, dict) else None
-            for device in rows if isinstance(rows, list) else []:
-                if not isinstance(device, dict) or device.get("revoked_at"):
+            rows = data.get("devices") if type(data) is dict else None
+            for device in rows[:10000] if type(rows) is list else []:
+                if type(device) is not dict or device.get("revoked_at"):
                     continue
-                if str(device.get("connection_state") or "") == (
-                        "disconnected"):
+                if connection_state_or_unknown(
+                        device.get("connection_state")) == "disconnected":
                     continue
                 relay_id = heartbeat_text(device.get("relay_device_id"))
                 if relay_id and relay_id in online_ids:
@@ -492,8 +494,8 @@ def evaluate_heartbeat_timeouts(
                     captured.append({
                         "device": dict(device),
                         "data": {"devices": [dict(d)
-                                             for d in data["devices"]
-                                             if isinstance(d, dict)]},
+                                             for d in data["devices"][:10000]
+                                             if type(d) is dict]},
                     })
 
         device_registry.mutate(_mutate)

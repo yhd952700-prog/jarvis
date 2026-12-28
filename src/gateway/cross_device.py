@@ -86,6 +86,7 @@ from src.common.device_value import (
     audit_details,
     audit_text,
     collection_total,
+    judged_bindings,
     secret_hash_or_none,
     true_flag,
 )
@@ -757,7 +758,10 @@ def bind_device_employee(
         raise HTTPException(409, detail={
             "code": "device_revoked",
             "message": "这台设备已被撤销，不能再绑定员工。"})
-    agent_id = agent_id.strip()
+    agent_id = audit_text(agent_id.strip(), 128)
+    if not agent_id:
+        raise HTTPException(404, detail={
+            "code": "employee_not_found", "message": "找不到这位员工。"})
     if agent_id == "jarvis":
         if not _is_owner(ctx):
             raise HTTPException(403, detail={
@@ -799,10 +803,10 @@ def bind_device_employee(
         if device.get("revoked_at"):
             outcome["error"] = "device_revoked"
             return
-        bindings = device.setdefault("employee_bindings", [])
+        bindings = judged_bindings(device.get("employee_bindings"))
+        device["employee_bindings"] = bindings
         existing = next(
-            (b for b in bindings
-             if isinstance(b, dict) and b.get("agent_id") == agent_id),
+            (b for b in bindings if b.get("agent_id") == agent_id),
             None,
         )
         if existing is not None and str(
@@ -813,6 +817,9 @@ def bind_device_employee(
             existing["bound_at"] = now
             existing["bound_by"] = ctx.principal
             outcome["already_bound"] = False
+        elif len(bindings) >= 256:
+            outcome["error"] = "device_binding_limit"
+            return
         else:
             bindings.append({
                 "agent_id": agent_id,
@@ -828,6 +835,10 @@ def bind_device_employee(
         raise HTTPException(409, detail={
             "code": "device_revoked",
             "message": "这台设备已被撤销，不能再绑定员工。"})
+    if outcome.get("error") == "device_binding_limit":
+        raise HTTPException(409, detail={
+            "code": "device_binding_limit",
+            "message": "这台设备绑定的员工已达上限。"})
     if outcome.get("error"):
         raise HTTPException(404, detail={
             "code": "device_not_found", "message": "找不到这台设备。"})
@@ -862,7 +873,7 @@ def unbind_device_employee(
     """
     _require_local_or_relay(request)
     target = _binding_target_device(device_id, ctx)
-    agent_id = agent_id.strip()
+    agent_id = audit_text(agent_id.strip(), 128)
     outcome: Dict[str, Any] = {}
 
     def _unbind(data):
@@ -871,18 +882,16 @@ def unbind_device_employee(
         if device is None:
             outcome["error"] = "device_not_found"
             return
-        bindings = device.get("employee_bindings") or []
-        kept = [
-            b for b in bindings
-            if not (isinstance(b, dict)
-                    and b.get("agent_id") == agent_id)
-        ]
+        bindings = judged_bindings(device.get("employee_bindings"))
+        kept = [b for b in bindings if b.get("agent_id") != agent_id]
         outcome["removed"] = len(kept) != len(bindings)
         device["employee_bindings"] = kept
         # 断连通知名单同步清掉，恢复信号不再归属已解绑员工。
+        from src.common.device_value import clean_id_list
+
         device["disconnect_notified_agent_ids"] = [
-            item for item in (
-                device.get("disconnect_notified_agent_ids") or [])
+            item for item in clean_id_list(
+                device.get("disconnect_notified_agent_ids"))
             if item != agent_id
         ]
         outcome["device"] = device_registry.public_device(device)

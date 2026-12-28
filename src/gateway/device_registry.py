@@ -44,13 +44,17 @@ from ..common.pairing_value import (
     device_name_or_default,
     epoch_or_none,
 )
+from ..common.atomic_value import strict_json_loads
 from ..common.device_value import device_now, secret_hash_or_raise
+from ..common.remote_value import bounded_text_file_or_none
 from ..common.token_value import jti_or_none, subject_or_none
 from .device_sessions import relay_dir
 
 STORE_FILE = "gateway_devices.json"
 LEGACY_STORE_FILE = "devices.json"
 MAX_TOKEN_JTIS_PER_DEVICE = 20
+MAX_STORE_BYTES = 16 * 1024 * 1024
+MAX_DEVICE_ROWS = 10000
 
 _lock = threading.Lock()
 
@@ -64,20 +68,24 @@ def _legacy_path() -> Path:
 
 
 def hash_value(value: str) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 4096:
         raise ValueError("hash input must be text")
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    try:
+        raw = value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("hash input must be text") from None
+    return hashlib.sha256(raw).hexdigest()
 
 
 def _clean_token_jtis(value: Any) -> List[Dict[str, Any]]:
     """Stored token_jtis cleaned fail-closed (token-check-b):
     a bare string / garbage rows never crash record/revoke
     and never str()-ify into repr JTIs."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out: List[Dict[str, Any]] = []
-    for entry in value:
-        if not isinstance(entry, dict):
+    for entry in value[-200:]:
+        if type(entry) is not dict:
             continue
         access = jti_or_none(entry.get("access_jti")) or ""
         refresh = jti_or_none(entry.get("refresh_jti")) or ""
@@ -107,38 +115,42 @@ def _isolate_corrupt(path: Path) -> None:
 
 def _load_locked() -> Dict[str, Any]:
     path = store_path()
-    try:
-        raw = path.read_text(encoding="utf-8")
-        data = json.loads(raw)
-    except FileNotFoundError:
-        data = None
-    except (OSError, ValueError):
+    raw = bounded_text_file_or_none(path, MAX_STORE_BYTES)
+    data = None
+    if raw is not None:
+        ok, parsed = strict_json_loads(raw)
+        if ok and type(parsed) is dict:
+            # Only the two registry keys survive: extra keys
+            # (secret-shaped or not) never ride or re-save.
+            data = {
+                "pairing_codes": parsed.get("pairing_codes")
+                if type(parsed.get("pairing_codes")) is list else [],
+                "devices": parsed.get("devices")
+                if type(parsed.get("devices")) is list else [],
+            }
+            return data
         _isolate_corrupt(path)
-        data = None
-    if isinstance(data, dict):
-        # 形状清洗只在内存读面：devices 垃圾不连带丢有效配对码，
-        # pairing_codes 垃圾读空；存量坏行不回写（mutate 落盘时
-        # 才随整表保存，垃圾行在各读面已被过滤）。
-        if not isinstance(data.get("devices"), list):
-            data["devices"] = []
-        if not isinstance(data.get("pairing_codes"), list):
-            data["pairing_codes"] = []
-        return data
-    if data is not None:
+    elif path.is_symlink() or path.exists():
+        # Symlink/oversized/non-regular store: isolate the
+        # link/file itself, never follow it outside.
         _isolate_corrupt(path)
     # 一次性迁移：旧版网关注册表与 relay 共用 devices.json，
     # 只取网关自己的两个键，relay 设备键不动。
-    try:
-        legacy = json.loads(_legacy_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        legacy = None
+    legacy = None
+    legacy_raw = bounded_text_file_or_none(
+        _legacy_path(), MAX_STORE_BYTES)
+    if legacy_raw is not None:
+        ok, parsed = strict_json_loads(legacy_raw)
+        if ok and type(parsed) is dict:
+            legacy = parsed
     data = _empty()
-    if isinstance(legacy, dict):
-        if isinstance(legacy.get("pairing_codes"), list):
-            data["pairing_codes"] = legacy["pairing_codes"]
-        if isinstance(legacy.get("devices"), list):
+    if type(legacy) is dict:
+        if type(legacy.get("pairing_codes")) is list:
+            data["pairing_codes"] = legacy["pairing_codes"][:MAX_DEVICE_ROWS]
+        if type(legacy.get("devices")) is list:
             data["devices"] = [
-                d for d in legacy["devices"] if isinstance(d, dict) and d.get("device_id")
+                d for d in legacy["devices"][:MAX_DEVICE_ROWS]
+                if type(d) is dict and device_id_or_none(d.get("device_id"))
             ]
     if data["pairing_codes"] or data["devices"]:
         _save_locked(data)
@@ -174,11 +186,11 @@ def public_device(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _device_rows(data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    rows = data.get("devices") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    rows = data.get("devices") if type(data) is dict else None
+    if type(rows) is not list:
         return []
-    return [d for d in rows
-            if isinstance(d, dict) and device_id_or_none(d.get("device_id"))]
+    return [d for d in rows[:MAX_DEVICE_ROWS]
+            if type(d) is dict and device_id_or_none(d.get("device_id"))]
 
 
 def find_device(data: Dict[str, Any], device_id: str) -> Optional[Dict[str, Any]]:
@@ -215,14 +227,29 @@ def register_relay_device(
 ) -> Dict[str, Any]:
     """relay 配对/换令牌时登记设备；已撤销的 tombstone 不复活。"""
     now = device_now(now)
-    if device_id_or_none(relay_device_id) is None:
+    judged_relay = device_id_or_none(relay_device_id)
+    if judged_relay is None:
         raise ValueError("relay_device_id must be a bounded id")
+    relay_device_id = judged_relay
     judged_principal = subject_or_none(principal)
     if judged_principal is None:
         raise ValueError("device principal must be a bounded label")
     principal = judged_principal
     name = device_name_or_default(name)
-    existing = find_by_relay_id(data, relay_device_id)
+    if type(data) is not dict:
+        raise ValueError("device registry must be a dict")
+    if type(data.get("devices")) is not list:
+        data["devices"] = []
+    matches = [
+        d for d in _device_rows(data)
+        if d.get("relay_device_id") == relay_device_id
+        or d.get("device_id") == relay_device_id
+    ]
+    # A duplicate revoked tombstone anywhere wins: register /
+    # token issue must never revive via the first live row.
+    existing = next(
+        (d for d in matches if d.get("revoked_at")),
+        matches[0] if matches else None)
     if existing is not None:
         if not existing.get("revoked_at"):
             existing["last_seen_at"] = now
@@ -286,8 +313,14 @@ def bind_pairing_claim(
       设备任何信息（跨主体不可见口径保持）。
     """
     now = device_now(now)
-    if device_id_or_none(relay_device_id) is None:
+    judged_relay = device_id_or_none(relay_device_id)
+    if judged_relay is None:
         raise ValueError("relay_device_id must be a bounded id")
+    relay_device_id = judged_relay
+    if type(data) is not dict:
+        raise ValueError("device registry must be a dict")
+    if type(data.get("devices")) is not list:
+        data["devices"] = []
     judged_principal = subject_or_none(principal)
     if judged_principal is None:
         raise ValueError("device principal must be a bounded label")
@@ -398,6 +431,8 @@ def revoke_device_record(device: Dict[str, Any], now: Optional[float] = None) ->
     仍会挡住后续使用，但这里如实少计，不假装吊销成功。
     """
     now = device_now(now)
+    if type(device) is not dict:
+        return 0
     if not device.get("revoked_at"):
         device["revoked_at"] = now
     revoked = 0
@@ -427,18 +462,21 @@ def relay_store_devices() -> List[Dict[str, Any]]:
 
     用于设备列表合并「已配对 relay 但还没登记到网关」的存量设备，
     以及撤销时拿到 relay 存的令牌逐个吊销。读不到按空处理。
+    Bounded strict read: duplicate keys never swap a device,
+    a symlinked/oversized table reads empty, rows/tokens capped.
     """
-    try:
-        raw = json.loads(_legacy_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    raw_text = bounded_text_file_or_none(
+        _legacy_path(), MAX_STORE_BYTES)
+    if raw_text is None:
         return []
-    if not isinstance(raw, dict):
+    ok, raw = strict_json_loads(raw_text)
+    if not ok or type(raw) is not dict:
         return []
     out = []
-    for key, value in raw.items():
+    for key, value in list(dict.items(raw))[:MAX_DEVICE_ROWS]:
         if key in ("pairing_codes", "devices"):
             continue
-        if isinstance(value, dict) and value.get("secret"):
+        if type(value) is dict and value.get("secret"):
             relay_id = device_id_or_none(value.get("id")) or \
                 device_id_or_none(key)
             if relay_id is None:
@@ -452,9 +490,10 @@ def relay_store_devices() -> List[Dict[str, Any]]:
                     "last_seen_at": epoch_or_none(value.get("last_seen_at")),
                     # 裸串 tokens 绝不逐字拆成单字符令牌。
                     "tokens": [
-                        t for t in tokens
-                        if isinstance(t, str) and t.strip()
-                    ] if isinstance(tokens, list) else [],
+                        t for t in tokens[:100]
+                        if type(t) is str and t.strip()
+                        and len(t) <= 4096
+                    ] if type(tokens) is list else [],
                 }
             )
     return out
