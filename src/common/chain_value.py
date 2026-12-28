@@ -17,6 +17,14 @@ repr 落盘、暂停旗标 ``"false"`` 绝不真值读成已暂停。
 委托 principal_names.shadow_fold_text、secret 判定委托
 session_value.secret_shaped_text，不另立副本；通用旗标
 判定委托 upgrade_value。
+
+续批 d（边缘/编码/垃圾前缀/拆分 secret 残留）：边缘标点/
+穿越/实体/百分编码/ADS/$设备身份在本权威仍是第二身份
+（delegate 层已修、链层未修），标点/实体拆分 secret 照骑
+id/文本/记录键值，影子空白填充算法照收，垃圾前缀吃光链
+扫描帽藏真 id，记录自带 prev_hash 被静默覆盖/影子 prev_hash
+双面，实体重复键并存。现形状委托 principal 权威、secret
+委托 discovery/grant 权威，不另立副本。
 """
 from __future__ import annotations
 
@@ -37,11 +45,14 @@ __all__ = [
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 _ID_MAX = 200
 _RAW_PAD = 4096
-_CHAIN_SCAN = 10000
+_CHAIN_SCAN = 100000
+_CHAIN_CAP = 10000
 _RECORD_NODES = 20000
 _RECORD_CHARS = 262144
 _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
-_RESERVED = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED = frozenset({
+    "globallegacy", "unassigned", "null", "none", "undefined",
+    "nan"})
 _RESERVED_PREFIXES = ("role:", "principal:", "human:")
 
 
@@ -62,19 +73,20 @@ def _unsafe(char: str) -> bool:
 
 
 def _secret(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(text):
-        return True
-    compact = "".join(ch for ch in text
-                      if ch not in " \t\r\n/|:.\u00a0_-")
-    return compact != text and secret_shaped_text(compact)
+    # Exact + punctuation/entity/percent split secret judgement
+    # delegates to the discovery authority (which delegates the
+    # split scan to grant); the local compact table missed
+    # ``s,k-…``/``&#115;k-…`` (chain-check-d).
+    from src.common.discovery_value import _secret_shaped
+    return _secret_shaped(text)
 
 
 def _reserved(text: str) -> bool:
     from src.common.principal_names import shadow_fold_text
-    squashed = "".join(shadow_fold_text(text).split())
-    return squashed in _RESERVED or squashed.startswith(
-        _RESERVED_PREFIXES)
+    folded = shadow_fold_text(text)
+    squashed = "".join(ch for ch in folded if ch.isalnum())
+    return squashed in _RESERVED or "".join(
+        folded.split()).startswith(_RESERVED_PREFIXES)
 
 
 def _mixed_lookalike(text: str) -> bool:
@@ -93,7 +105,10 @@ def judged_alg(value: Any, known: Any) -> Optional[str]:
     text = _exact_text(value, 128)
     if text is None:
         return None
-    text = text.strip()
+    # Only OWS (space/tab) padding is transport spelling; shadow
+    # whitespace (NBSP/U+3000/VT/FF/CR/LF) padding is a second
+    # spelling beside the declared algorithm (chain-check-d).
+    text = text.strip(" \t")
     return text if text in known else None
 
 
@@ -136,7 +151,8 @@ def _normalize_record(value: Any, depth: int,
         budget[1] -= len(value)
         if budget[1] < 0 or any(_unsafe(ch) for ch in value
                                 if ch not in "\n\t\r\u200c\u200d"
-                                and not 0xFE00 <= ord(ch) <= 0xFE0F):
+                                and not 0xFE00 <= ord(ch) <= 0xFE0F) \
+                or _secret(value):
             return (False, None)
         return (True, value)
     if type(value) in (list, tuple):
@@ -153,9 +169,21 @@ def _normalize_record(value: Any, depth: int,
         seen = set()
         for key, item in value.items():
             if type(key) is not str or len(key) > 512 \
-                    or any(_unsafe(ch) for ch in key):
+                    or any(_unsafe(ch) for ch in key) \
+                    or _secret(key):
                 return (False, None)
-            folded = "".join(shadow_fold_text(key).split())
+            # Entity/percent decoded spelling is the same key
+            # beside the bare key (``a`` + ``&#97;``).
+            decoded = key
+            if any(ch in decoded for ch in "%&\\"):
+                import html as _html
+                from urllib.parse import unquote
+                for _ in range(3):
+                    nxt = _html.unescape(unquote(decoded))
+                    if nxt == decoded:
+                        break
+                    decoded = nxt
+            folded = "".join(shadow_fold_text(decoded).split())
             if folded in seen:
                 return (False, None)
             seen.add(folded)
@@ -183,6 +211,13 @@ def record_canonical(record_dict: dict, prev_hash: str) -> Optional[bytes]:
     if judged is None or judged_digest(prev_hash) is None \
             and prev_hash != "genesis":
         return None
+    # A record carrying its own prev_hash (exact or shadow
+    # spelling) would be silently overwritten / sit beside the
+    # real link -- two prev_hash faces in one canonical form.
+    from src.common.principal_names import shadow_fold_text
+    if any("".join(shadow_fold_text(key).split()) == "prev_hash"
+           for key in judged):
+        return None
     payload = dict(judged)
     payload["prev_hash"] = prev_hash
     try:
@@ -209,6 +244,19 @@ def judged_id(value: Any) -> str:
             or _mixed_lookalike(text) or _reserved(text) \
             or _secret(text):
         return ""
+    # Edge/traversal/entity/encoded/ADS/$-device spellings are
+    # second identities beside the bare id (``.alice`` child
+    # bypasses the alice cycle judgement at this authority;
+    # delegate-e fixed its own layer only).  Shape judgement
+    # delegates to the principal authority, Windows alias stem
+    # to path authority -- no local copy.
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    if identity_shape_refused(text) or identity_edge_refused(text) \
+            or _windows_alias_stem(
+                text.split(":", 1)[0].split("/")[0]):
+        return ""
     return text
 
 
@@ -232,8 +280,9 @@ def judged_text(value: Any, cap: int = 500) -> str:
 def judged_chain_ids(value: Any) -> Tuple[str, ...]:
     """裸串是一个 id；序列逐项判定去重，容器/空白项丢弃。
 
-    扫描有界：超长链截到扫描上限仍远超委派深度上限，
-    深度判定 fail-closed，环判定不因截断放行。
+    扫描有界收集判定项至上限：垃圾前缀不得吃光扫描帽藏掉
+    链中真 id（环判定漏检，chain-check-d）；收集上限仍远超
+    委派深度上限，深度判定 fail-closed。
     """
     if value is None:
         return ()
@@ -241,13 +290,16 @@ def judged_chain_ids(value: Any) -> Tuple[str, ...]:
         one = judged_id(value)
         return (one,) if one else ()
     if type(value) in (list, tuple):
+        from itertools import islice
         out: List[str] = []
         seen = set()
-        for item in value[:_CHAIN_SCAN]:
+        for item in islice(iter(value), _CHAIN_SCAN):
             judged = judged_id(item)
             if judged and judged not in seen:
                 seen.add(judged)
                 out.append(judged)
+                if len(out) >= _CHAIN_CAP:
+                    break
         return tuple(out)
     return ()
 

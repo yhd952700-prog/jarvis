@@ -172,15 +172,20 @@ class HashChainStoreMixin:
                 "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
             )
         records = self._chain_records()
-        if not isinstance(records, dict):
+        if type(records) is not dict or not all(
+                type(key) is str and key for key in records):
             raise ValueError("hash chain records must be a dict")
         chain: List[str] = []
         prev_hash = "genesis"
-        for record_id in sorted(records.keys(), key=str):
+        for record_id in sorted(records.keys()):
             record = records[record_id]
             to_dict = getattr(record, "to_dict", None)
-            record_data = record_canonical(
-                to_dict() if callable(to_dict) else None, prev_hash)
+            try:
+                raw = to_dict() if callable(to_dict) else None
+            except Exception:
+                raise ValueError(
+                    "hash chain record shape invalid") from None
+            record_data = record_canonical(raw, prev_hash)
             if record_data is None:
                 raise ValueError("hash chain record shape invalid")
             record_hash = compute_hash(alg, record_data)
@@ -193,22 +198,30 @@ class HashChainStoreMixin:
     def verify_integrity(self) -> bool:
         """Verify the hash chain integrity (fail-closed, P0-8c)."""
         records = self._chain_records()
-        if not isinstance(records, dict):
+        if type(records) is not dict or not all(
+                type(key) is str and key for key in records):
             return False
-        if not records:
-            return True  # Empty or not loaded yet is considered valid
-        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
         chain = self._hash_chain
-        if alg is None or not isinstance(chain, (list, tuple)):
+        if not records:
+            # Empty/not loaded is valid only with an empty chain;
+            # records deleted beside a surviving chain is tamper,
+            # never valid (chain-check-d).
+            return chain is None or (
+                type(chain) in (list, tuple) and len(chain) == 0)
+        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
+        if alg is None or type(chain) not in (list, tuple):
             return False
         if len(chain) != len(records):
             return False
         prev_hash = "genesis"
-        for i, record_id in enumerate(sorted(records.keys(), key=str)):
+        for i, record_id in enumerate(sorted(records.keys())):
             record = records[record_id]
             to_dict = getattr(record, "to_dict", None)
-            record_data = record_canonical(
-                to_dict() if callable(to_dict) else None, prev_hash)
+            try:
+                raw = to_dict() if callable(to_dict) else None
+            except Exception:
+                return False
+            record_data = record_canonical(raw, prev_hash)
             if record_data is None:
                 return False
             ok, _reason = verify_declared_hash(alg, record_data, chain[i])

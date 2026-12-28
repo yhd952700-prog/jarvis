@@ -165,6 +165,14 @@ def _split_secret(text: str) -> bool:
     variants += [
         [punct.sub(repl, token) for token in tokens]
         for repl in ("", "-", "_")]
+    # Deleting every punctuation run also deletes the canonical
+    # ``-``/``_`` inside the credential (``s,k-…`` -> ``sk…``,
+    # never the ``sk-…`` shape; chain-check-d found delegate-e
+    # red after ci39).  Deleting only the non-canonical
+    # separators reassembles ``sk-…``/``ghp_…`` exactly.
+    punct_other = re.compile(r"[!-,\./:-@\[-^`{-~]+")
+    variants.append(
+        [punct_other.sub("", token) for token in tokens])
 
     for chars in (soft, hard):
         pattern = re.compile("[" + re.escape(chars) + "]+")
