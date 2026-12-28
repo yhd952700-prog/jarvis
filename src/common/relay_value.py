@@ -86,19 +86,34 @@ def connection_tokens(values: Iterable[Any]) -> set:
     return out
 
 
+def _header_judgement(name: str) -> str:
+    """头名判定拼写：分隔符影子同判（relay-check-d）。
+
+    ``x_jarvis_token``/``x.jarvis.token`` 与中继自己写入的
+    ``X-Jarvis-Token`` 并发给网关，下游若按分隔符归一读头
+    就是第二枚身份头；判定折 ``_``/``.`` 为 ``-`` 并剥
+    两端空白，存储/转发名不改写。普通自定义头
+    （``x_custom_header``）折后不在剥离名单，照常转发。
+    """
+    return name.strip(" \t").lower().replace("_", "-").replace(".", "-")
+
+
 def strip_upstream_header(name: Any, conn_tokens: Iterable[str] = ()) -> bool:
     if type(name) is not str:
         return True
-    lowered = name.lower()
-    tokens = {t for t in list(conn_tokens)[:1000] if type(t) is str} \
+    lowered = _header_judgement(name)
+    tokens = {_header_judgement(t)
+              for t in list(conn_tokens)[:1000] if type(t) is str} \
         if type(conn_tokens) in (list, tuple, set, frozenset) else set()
     if lowered in _STRIP_EXACT or lowered in tokens:
         return True
     # x-forwarded-* 全族（for/host/proto/port/server 等）手机自报不采信。
     # x-jarvis-* 全族同理：中继自己写入真值，未知内部头不透传给
     # 带共享密钥的网关请求（relay-check-c）；唯一例外是前端选
-    # 空间的 x-jarvis-space-id（网关侧仍须核成员资格）。
-    if lowered == "x-jarvis-space-id":
+    # 空间的 x-jarvis-space-id（网关侧仍须核成员资格），且只认
+    # 规范拼写，分隔符影子 ``x_jarvis_space_id`` 照剥。
+    if lowered == "x-jarvis-space-id" \
+            and "_" not in name and "." not in name:
         return False
     return lowered.startswith(("x-forwarded-", "x-jarvis-"))
 
@@ -108,17 +123,22 @@ def strip_response_header(name: Any, value: Any,
                           relay_cookie_name: str = "") -> bool:
     if type(name) is not str:
         return True
-    lowered = name.lower()
-    tokens = {t for t in list(conn_tokens)[:1000] if type(t) is str} \
+    lowered = _header_judgement(name)
+    tokens = {_header_judgement(t)
+              for t in list(conn_tokens)[:1000] if type(t) is str} \
         if type(conn_tokens) in (list, tuple, set, frozenset) else set()
     if lowered in _HOP_BY_HOP or lowered in tokens:
         return True
-    if lowered in ("x-jarvis-relay", "x-jarvis-token"):
+    # 响应面内部头全族不下发手机（relay-check-d）：此前只剥
+    # relay/token 两枚，local-proof/signature/metrics-token
+    # 等内部证明头照样泄漏到局域网手机。
+    if lowered.startswith("x-jarvis-"):
         return True
     if lowered == "set-cookie" and relay_cookie_name and type(value) is str:
         cookie_name = value.split("=", 1)[0].strip()
+        # 大小写影子名同判：第二枚影子 Cookie 不下发。
         if type(relay_cookie_name) is str \
-                and cookie_name == relay_cookie_name:
+                and cookie_name.casefold() == relay_cookie_name.casefold():
             return True
     return False
 
@@ -199,8 +219,17 @@ def _single_line(value: Any, limit: int) -> Optional[str]:
         return None
     # 控制/代理/Cf（bidi 覆盖等）一律拒绝：代理字符进 json.dumps
     # 后 .encode("utf-8") 直接崩面，bidi 展示名可冒充（relay-check-c）。
+    # 私用/未分配/包围标记/行段分隔同拒（relay-check-d）：
+    # 影子字形展示名与真名并存冒充；行首组合标记无基字同拒。
+    # café/中文/emoji 照常保留。
+    if unicodedata.category(text[0]).startswith("M"):
+        return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7f
-           or unicodedata.category(ch) in ("Cs", "Cf") for ch in text):
+           or unicodedata.category(ch)
+           in ("Cs", "Cf", "Co", "Cn", "Me", "Zl", "Zp")
+           or 0x20D0 <= ord(ch) <= 0x20F0
+           or 0xFE20 <= ord(ch) <= 0xFE2F
+           for ch in text):
         return None
     return text
 
@@ -210,8 +239,15 @@ def _display_line(value: Any, limit: int) -> Optional[str]:
     text = _single_line(value, limit)
     if text is None:
         return None
+    from src.common.audit_value import _split_secret
     from src.common.redaction import contains_secret
-    return None if contains_secret(text) else text
+    # 分隔拆分 secret（s.k-<token>）与原形同判（relay-check-d），
+    # 判定委托 audit 既有权威，不另立副本。
+    compact = "".join(ch for ch in text if ch not in ".|:_/")
+    if contains_secret(text) or _split_secret(text) \
+            or (compact != text and _split_secret(compact)):
+        return None
+    return text
 
 
 def _finite_number(value: Any) -> Optional[float]:
@@ -222,7 +258,8 @@ def _finite_number(value: Any) -> Optional[float]:
         return None
     if not -253402300799 <= value <= 253402300799:
         return None
-    return float(value)
+    # -0.0 归一正零（relay-check-d）：非规范零不进状态面。
+    return float(value) + 0.0
 
 
 def clean_token(value: Any) -> Optional[str]:
@@ -244,14 +281,20 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
     permissions = value.get("permissions")
     cleaned_permissions = []
     if type(permissions) in (list, tuple):
+        from src.common.principal_names import shadow_fold_text
+        seen_permissions = set()
         for item in list(permissions)[:200]:
             text = _display_line(item, 200)
-            if text:
+            # 影子拼写权限与原形同一条，只留首形（relay-check-d）。
+            if text and shadow_fold_text(text) not in seen_permissions:
+                seen_permissions.add(shadow_fold_text(text))
                 cleaned_permissions.append(text)
     principal = value.get("principal")
     cleaned_principal = None
     if type(principal) is dict:
+        from src.common.principal_names import shadow_fold_text
         cleaned_principal = {}
+        seen_principal_keys = set()
         for key in list(dict.keys(principal))[:50]:
             # 敏感键名（api_key/token/secret/password 等）整项丢弃，
             # 键本身 secret/bidi/代理形同样不骑行（relay-check-c）。
@@ -259,8 +302,18 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
                 if type(key) is str else set()
             if _display_line(key, 100) is None or segments & {
                     "apikey", "token", "secret", "password", "passwd",
-                    "credential", "credentials", "auth", "key"}:
+                    "credential", "credentials", "auth", "key",
+                    # cookie/jwt/session/bearer 同为凭证键
+                    # （relay-check-d），此前照骑 principal 面。
+                    "cookie", "jwt", "session", "bearer",
+                    "authorization"}:
                 continue
+            # 影子重复键（name + 全角 name）只留首形，
+            # 第二拼写不冒充同一字段（relay-check-d）。
+            folded_key = shadow_fold_text(key)
+            if folded_key in seen_principal_keys:
+                continue
+            seen_principal_keys.add(folded_key)
             item = dict.get(principal, key)
             if type(item) in (str, int, float, bool) or item is None:
                 if type(item) is str and (
@@ -269,8 +322,11 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
                     continue
                 if type(item) is int and abs(item) > 10 ** 12:
                     continue
-                if type(item) is float and not math.isfinite(item):
+                if type(item) is float and (
+                        not math.isfinite(item) or abs(item) > 10 ** 12):
                     continue
+                if type(item) is float:
+                    item = item + 0.0  # -0.0 归一正零
                 cleaned_principal[key] = item
     return {
         "access_token": token,
@@ -300,7 +356,7 @@ def session_fresh(session: Any, now: Optional[float] = None) -> bool:
 
 def clean_device_record(key: Any, value: Any) -> Optional[Dict[str, Any]]:
     """设备表行清洗：垃圾行读 None（不崩整表、不冒充设备）。"""
-    if type(key) is not str or not _ID_RE.match(key):
+    if clean_device_id(key) is None:
         return None
     if type(value) is not dict:
         return None
@@ -332,7 +388,24 @@ def clean_device_record(key: Any, value: Any) -> Optional[Dict[str, Any]]:
 
 
 def clean_device_id(value: Any) -> Optional[str]:
-    return value if type(value) is str and _ID_RE.match(value) else None
+    """设备身份判定：保留/Windows 别名/命名空间分隔形拒绝。
+
+    ``null``/``global_legacy`` 占位、``CON``/``con.txt``/
+    ``progra~1`` 别名、尾点、``device.alice``/``agent.alice``
+    分隔命名空间此前照作设备身份与真设备并存（relay-check-d）；
+    保留判定委托 principal 权威、别名茎委托 path 权威。
+    ``console``/``auxiliary``/``mary-ann`` 照常保留。
+    """
+    if type(value) is not str or not _ID_RE.match(value):
+        return None
+    if value.endswith("."):
+        return None
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+    if _windows_alias_stem(value) \
+            or reserved_principal_identity(value):
+        return None
+    return value
 
 
 def revoked_ids_or_empty(payload: Any) -> set:
@@ -344,8 +417,9 @@ def revoked_ids_or_empty(payload: Any) -> set:
         return set()
     out = set()
     for item in list(raw)[:10000]:
-        if type(item) is str and _ID_RE.match(item):
-            out.add(item)
+        judged = clean_device_id(item)
+        if judged is not None:
+            out.add(judged)
     return out
 
 
