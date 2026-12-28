@@ -40,7 +40,7 @@ def test_scheduler_owner_judged_and_status_honest(tmp_path):
     s._conn.execute(
         "INSERT INTO local_scheduler_host_lease"
         " (id,owner,token,heartbeat_at,expires_at)"
-        " VALUES (1,'other','othertok','2026-01-01','2999-01-01')")
+        " VALUES (1,'other','othertok','2026-01-01','2027-01-01')")
     s._conn.commit()
     s._host_lease_token = "mytok"
     status = s.host_lease_status()

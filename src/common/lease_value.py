@@ -12,6 +12,8 @@ delegates to ``capability_value`` -- no second numeric/text authority.
 """
 from __future__ import annotations
 
+import math
+import unicodedata
 from typing import Any, List, Optional, Tuple
 
 from src.common.capability_value import single_line_or_none, text_or_none
@@ -22,16 +24,33 @@ MAX_PATH_CHARS = 4096
 MAX_CAPABILITIES = 128
 
 
+def _unsafe_text(text: str) -> bool:
+    # Bidi/format/surrogate/line-separator characters disguise an
+    # identity in logs and UIs; secret-shaped text is not an id.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in text):
+        return True
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
 def id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line identity, or None (never a repr)."""
-    return single_line_or_none(value, MAX_ID_CHARS)
+    judged = single_line_or_none(value, MAX_ID_CHARS)
+    if judged is None or _unsafe_text(judged):
+        return None
+    return judged
 
 
 def optional_text_or_none(value: Any) -> Optional[str]:
     """Optional bounded path/label text; None/empty reads empty."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
-    return text_or_none(value, MAX_PATH_CHARS)
+    judged = text_or_none(value, MAX_PATH_CHARS)
+    if judged is None or _unsafe_text(judged):
+        return None
+    return judged
 
 
 def true_flag(value: Any) -> bool:
@@ -60,7 +79,7 @@ def epoch_seconds_or_none(value: Any) -> Optional[float]:
 
 def fence_or_none(value: Any) -> Optional[int]:
     """Non-negative fencing counter (real int only), or None."""
-    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2**63 - 1:
+    if type(value) is int and 0 <= value <= 2**63 - 1:
         return value
     return None
 
@@ -81,10 +100,10 @@ def capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
     """Granted capabilities: bare string is ONE, garbage is None."""
     if value is None:
         return ()
-    if isinstance(value, str):
+    if type(value) is str:
         one = id_or_none(value)
         return (one,) if one else None
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
         return None
     if len(value) > MAX_CAPABILITIES:
         return None
@@ -100,7 +119,7 @@ def capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
 
 def id_list_or_none(value: Any) -> Optional[List[str]]:
     """Verdict id list: only a real list/tuple of identities."""
-    if not isinstance(value, (list, tuple)) or len(value) > 1024:
+    if type(value) not in (list, tuple) or len(value) > 1024:
         return None
     out: List[str] = []
     for item in value:
@@ -118,12 +137,18 @@ def heartbeat_interval_seconds(value: Any, default: float = 300.0) -> float:
     renewer busy-looped heartbeats; a container/string interval
     crashed the thread. Only a finite real number is honoured.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
+    # The default itself is judged: a NaN/negative/evil default
+    # returned verbatim re-created the busy-loop it guards against.
+    if type(default) in (int, float) and math.isfinite(default) \
+            and default > 0:
+        judged_default = min(max(float(default), 0.01), 600.0)
+    else:
+        judged_default = 300.0
+    if type(value) not in (int, float):
+        return judged_default
     number = float(value)
-    if number != number or number in (float("inf"), float("-inf")) \
-            or number <= 0:
-        return default
+    if not math.isfinite(number) or number <= 0:
+        return judged_default
     return min(max(number, 0.01), 600.0)
 
 
@@ -133,21 +158,75 @@ def expiry_ms_or_none(value: Any) -> Optional[int]:
     ``int("123")``/``int(True)``/``int(1.9)`` coerced garbage verdicts
     into a held lease expiry; NaN crashed the caller.
     """
-    if isinstance(value, int) and not isinstance(value, bool) \
-            and 0 <= value <= 2**63 - 1:
+    if type(value) is int and 0 <= value <= 2**63 - 1:
         return value
     return None
 
 
+def _plain_snapshot(value: Any, depth: int, budget: List[int]):
+    """Exact bounded plain-JSON snapshot, or None (fail closed).
+
+    A shallow ``dict(item)`` aliased nested input (later mutation
+    rewrote the judged lease, secret included), evil dict hooks
+    fabricated rows, and unbounded/deep/NaN values rode into IPC.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 6:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if -(2**63) <= value <= 2**63 - 1 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is str:
+        if len(value) > MAX_PATH_CHARS or _unsafe_text(value):
+            return None
+        return value
+    if type(value) in (list, tuple):
+        if len(value) > 1024:
+            return None
+        out_list = []
+        for item in value:
+            judged = _plain_snapshot(item, depth + 1, budget)
+            if judged is None and item is not None:
+                return None
+            out_list.append(judged)
+        return out_list
+    if type(value) is dict:
+        if len(value) > 128:
+            return None
+        out_dict = {}
+        for key, item in value.items():
+            if type(key) is not str or not key \
+                    or len(key) > MAX_ID_CHARS or _unsafe_text(key):
+                return None
+            judged = _plain_snapshot(item, depth + 1, budget)
+            if judged is None and item is not None:
+                return None
+            out_dict[key] = judged
+        return out_dict
+    return None
+
+
+def mapping_or_none(value: Any) -> Optional[dict]:
+    """One lease mapping: exact dict, judged plain snapshot."""
+    if type(value) is not dict:
+        return None
+    judged = _plain_snapshot(value, 0, [8192])
+    return judged if type(judged) is dict else None
+
+
 def mapping_list_or_none(value: Any) -> Optional[List[dict]]:
     """Lease snapshot list: only a real list/tuple of mappings."""
-    if not isinstance(value, (list, tuple)) or len(value) > 4096:
+    if type(value) not in (list, tuple) or len(value) > 4096:
         return None
     out: List[dict] = []
     for item in value:
-        if not isinstance(item, dict):
+        judged = mapping_or_none(item)
+        if judged is None:
             return None
-        out.append(dict(item))
+        out.append(judged)
     return out
 
 
@@ -158,7 +237,7 @@ def bool_or_none(value: Any) -> Optional[bool]:
     ``bool("false")`` read an abandoned-claim verdict as abandoned --
     the claim-steal direction. Garbage must refuse, not coerce.
     """
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def epoch_ms_or_none(value: Any) -> Optional[int]:
@@ -168,7 +247,7 @@ def epoch_ms_or_none(value: Any) -> Optional[int]:
     claim check or multiplied into garbage; judged via the epoch
     authority and bounded non-negative.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     judged = epoch_seconds_or_none(value)
     if judged is None or judged < 0:
@@ -187,7 +266,7 @@ def endpoint_list_or_none(value: Any) -> Optional[List[str]]:
     A bare string split per character (``"localhost:2379"`` became
     14 one-char endpoints); container entries repr-rode into keys.
     """
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > 64:
         return None
     out: List[str] = []
@@ -219,6 +298,8 @@ def redis_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
     Lua returns the fencing token as text and INCR/epoch rows are
     stored decimal; bool/subclass/float/huge/negative never count.
     """
+    if type(low) is not int or not 0 <= low <= MAX_REDIS_COUNTER:
+        return None
     if type(value) is int:
         return value if low <= value <= MAX_REDIS_COUNTER else None
     if type(value) is bytes:
@@ -248,6 +329,8 @@ def redis_flag_or_none(value: Any) -> Optional[bool]:
 
 def redis_text_or_none(value: Any, max_len: int = 4096) -> Optional[str]:
     """Exact bounded redis text/bytes decoded, or None."""
+    if type(max_len) is not int or not 1 <= max_len <= 1048576:
+        return None
     if type(value) is bytes:
         if len(value) > max_len:
             return None
@@ -308,16 +391,7 @@ def redis_capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
 
 def redis_holder_or_none(value: Any) -> Optional[str]:
     """Stored lease holder: judged identity, never secret/bidi."""
-    import unicodedata
-
-    from src.common.redaction import contains_secret
-
     judged = id_or_none(value)
     if judged is None or "|" in judged:
-        return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in judged):
-        return None
-    if contains_secret(judged):
         return None
     return judged

@@ -984,12 +984,14 @@ class ComputerRecoveryClient:
         own: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         from src.common.lease_value import (
-            expiry_ms_or_none, id_or_none, mapping_list_or_none)
+            expiry_ms_or_none, id_or_none, mapping_list_or_none,
+            mapping_or_none)
         judged_leases = mapping_list_or_none(leases)
+        judged_own = mapping_or_none(own) if own is not None else None
         if judged_leases is None or id_or_none(computer_id) is None \
                 or id_or_none(bot_id) is None \
                 or expiry_ms_or_none(now_ms) is None \
-                or (own is not None and not isinstance(own, Mapping)):
+                or (own is not None and judged_own is None):
             raise ComputerContractError("invalid computer lease check shape")
         return self.call(
             "lease_check",
@@ -999,7 +1001,7 @@ class ComputerRecoveryClient:
                 "computerId": computer_id,
                 "botId": bot_id,
                 "nowMs": now_ms,
-                "own": dict(own) if own is not None else None,
+                "own": judged_own,
             },
         )
 
@@ -1010,14 +1012,15 @@ class ComputerRecoveryClient:
         now_ms: int,
         hold_for_takeover: bool = False,
     ) -> int | None:
-        from src.common.lease_value import expiry_ms_or_none
-        if not isinstance(lease, Mapping) \
+        from src.common.lease_value import expiry_ms_or_none, mapping_or_none
+        judged_lease = mapping_or_none(lease)
+        if judged_lease is None \
                 or expiry_ms_or_none(now_ms) is None:
             raise ComputerContractError("invalid computer lease renew shape")
         result = self.call(
             "lease_renew",
             space_id,
-            {"lease": dict(lease), "nowMs": now_ms,
+            {"lease": judged_lease, "nowMs": now_ms,
              "holdForTakeover": hold_for_takeover is True},
         )
         if not isinstance(result, dict) or "expiresAtMs" not in result:
@@ -1035,12 +1038,14 @@ class ComputerRecoveryClient:
     def lease_release(
         self, space_id: str, lease: Mapping[str, Any], now_ms: int
     ) -> dict[str, Any]:
-        from src.common.lease_value import expiry_ms_or_none
-        if not isinstance(lease, Mapping) \
+        from src.common.lease_value import expiry_ms_or_none, mapping_or_none
+        judged_lease = mapping_or_none(lease)
+        if judged_lease is None \
                 or expiry_ms_or_none(now_ms) is None:
             raise ComputerContractError("invalid computer lease release shape")
         result = self.call(
-            "lease_release", space_id, {"lease": dict(lease), "nowMs": now_ms}
+            "lease_release", space_id,
+            {"lease": judged_lease, "nowMs": now_ms}
         )
         if not isinstance(result, dict) \
                 or not isinstance(result.get("lease"), dict):
