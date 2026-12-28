@@ -8,6 +8,7 @@
 Moved verbatim from :mod:`src.computer.terminal.detection.patterns` (size ratchet); see `_quoted_grep_pattern_spans` there.
 """
 
+from src.common.shell_value import detection_command_or_none, token_start_or_none
 from src.computer.terminal.detection.parser_budget import _scan_shell
 
 
@@ -30,6 +31,9 @@ def _shell_tokens_with_spans(segment: str, start: int):
     command's closing quote, read as unbalanced quoting, and reported as a hardline block (546
     blocked turns in one run, every one a false positive; ``sed -n "$(grep -n X f | cut -d: -f1),+3p" f``
     is the canonical shape)."""
+    if detection_command_or_none(segment) is None \
+            or token_start_or_none(start, len(segment)) is None:
+        return None
     tokens, value, token_start, quote = [], [], None, None
     depth = 0  # $(...) nesting opened AFTER start; a closer at depth 0 ends the enclosing substitution
     # A backtick opened AFTER start is an operand substitution (``grep -e `cmd` f``); the matching

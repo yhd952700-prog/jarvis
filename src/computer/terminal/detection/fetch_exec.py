@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 
 from src.computer.terminal.detection.pipe_launchers import _PIPE_LAUNCHER_VALUE_FLAGS, _PIPE_PATH_PREFIX_RE, _pipe_launcher_re
+from src.common.shell_value import detection_command_or_none, detection_flag, shell_names_re_or_none
 from src.computer.terminal.detection.shell_heredoc import mask_heredoc_bodies_for_shell_scan
 
 _FETCH_RE = re.compile(r"\b(?:curl|wget)\b", re.IGNORECASE)
@@ -199,8 +200,11 @@ def heredoc_scan_sources(command: str, shell_names_re: str, *, floors: bool = Fa
     run, a variable, `make`, git hooks, a bin dir, rc files), so recognizing runs cannot keep a body
     off the floors; only the dangerous-prompt layer, where a miss costs a prompt, drops it. The
     dropped copies still expose a command after the terminator that a body quote hid (#140704)."""
+    if detection_command_or_none(command) is None \
+            or shell_names_re_or_none(shell_names_re) is None:
+        raise ValueError("invalid command")
     data_dropped = mask_heredoc_bodies_for_shell_scan(command, code_consumers=False)
-    if floors:
+    if detection_flag(floors):
         code_dropped = mask_heredoc_bodies_for_shell_scan(command, code_consumers=True)
         return tuple(dict.fromkeys((data_dropped, code_dropped, command)))
     if shell_names_re not in _CAT_WRITERS:

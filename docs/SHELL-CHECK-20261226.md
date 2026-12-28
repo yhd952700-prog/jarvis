@@ -194,3 +194,32 @@ facts 一致，垃圾中性 contract 拒绝 fail-closed）：
 （`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
 存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 f 2026-12-27
+范围：detection shell 残留面（shell_heredoc 公开入口、
+shell_tokens lexer、fetch_exec heredoc_scan_sources）；
+host-command/CLI REPL/适配信封/verdict 前五批未重做，
+探针只临时目录先实证全中。
+
+真缺陷与修复（判定扩唯一权威 `src/common/shell_value.py`
+detection_command_or_none/detection_flag/token_start_or_none/
+shell_names_re_or_none）：
+1. **假值串旗标遮代码体**：`mask_code_consumers="false"` 真值，
+   扫描器要求 python/osascript 体可见却被遮掉；
+   `code_consumers="false"` 同。现只有真 True 遮代码体，
+   垃圾读严格可见侧，cat 数据体照遮。
+2. 非字符串命令崩 masker 或读假空（无 heredoc 体）、容器
+   secret 骑行、evil str 子类 hook 进扫描器。现 exact str
+   （无长度上限，parser budget 界扫描量），垃圾中性
+   ValueError 零回吐；spans 垃圾读 None（不能判定）绝不假空。
+3. tokens `start=-1` 回绕造假 span、True 读 1、容器崩。
+   现 exact int 界内，垃圾读 None（调用方 fail-closed）。
+4. scan_sources `floors` 垃圾真值、shell_names_re 容器崩
+   缓存。现 floors 只认真 True，pattern exact 有界文本。
+
+守卫 `tests/test_shell_check_f_20261227.py` 先红 4 后绿 5；
+回归守卫+shell a/b/c/d/e+dual shell-cli+terminal-check
+39 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，须
+备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真账号。

@@ -565,3 +565,50 @@ def enablement_echo(value: Any) -> str:
         return ""
     word = value.strip().lower()
     return word if word in _ENABLE_KNOWN else ""
+
+
+def detection_command_or_none(value: Any) -> Optional[str]:
+    """Exact command text for the approval-detection scanners.
+
+    shell-check-f: a list/dict command crashed the heredoc
+    maskers or read as fake-empty (no bodies), and an evil str
+    subclass ran its hooks inside the scanner.  Exact ``str``
+    only, no length cap here (the parser budget bounds scan
+    work; long legitimate scripts must still scan), NUL and
+    lone surrogates can never reach a shell.
+    """
+    if type(value) is not str or "\x00" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def detection_flag(value: Any) -> bool:
+    """Only a real True widens heredoc masking to code bodies.
+
+    shell-check-f: ``mask_code_consumers="false"`` was truthy,
+    so a scanner asking to keep python/osascript bodies visible
+    got them blanked.  Garbage reads the strict (visible) side.
+    """
+    return value is True
+
+
+def token_start_or_none(value: Any, length: Any) -> Optional[int]:
+    """Exact in-range lexer start; -1/True never wrap/fabricate."""
+    if type(value) is not int or type(length) is not int:
+        return None
+    if value < 0 or value > length:
+        return None
+    return value
+
+
+def shell_names_re_or_none(value: Any) -> Optional[str]:
+    """Exact bounded shell-names pattern text for scan sources."""
+    if type(value) is not str or not value or len(value) > 4096:
+        return None
+    if "\x00" in value:
+        return None
+    return value

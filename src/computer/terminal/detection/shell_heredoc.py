@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import re
 
+from src.common.shell_value import detection_command_or_none, detection_flag
+
 # Non-shell interpreters whose quoted heredoc bodies are data for THAT interpreter; optional
 # VAR=... assignments, ``env`` and a path prefix allowed. Narrow on purpose: unmatched = visible.
 # ``python``/``osascript`` bodies are code, not data (``os.system``/``do shell script`` reach a
@@ -243,6 +245,8 @@ def iter_heredoc_bodies(command: str):
     are visible); ``body`` joins that line's heredoc bodies without terminator lines. Stops at the
     first unparsable or unterminated heredoc: callers use this to scan MORE text, never less.
     """
+    if detection_command_or_none(command) is None:
+        raise ValueError("invalid command")
     if "<<" not in command:
         return
     command_start = 0
@@ -271,6 +275,8 @@ def heredoc_body_spans(command: str) -> list[tuple[int, int]] | None:
     """``(start, end)`` of every heredoc body, quoted delimiter or not, without its terminator line.
     ``None`` when an opener cannot be parsed or a body is unterminated: the caller cannot tell the
     command's words from body text then."""
+    if detection_command_or_none(command) is None:
+        return None
     spans: list[tuple[int, int]] = []
     command_start = 0 if "<<" in command else len(command)
     while command_start < len(command):
@@ -345,7 +351,9 @@ def strip_inert_heredoc_bodies(command: str, *, mask_code_consumers: bool = True
     (``python``, ``osascript``) visible: their payload executes at runtime, so a scanner that
     looks for forbidden substrings must not have them blanked (#127698).
     """
-    consumer_re = _INERT_HEREDOC_CONSUMER_RE if mask_code_consumers else _STRICT_INERT_HEREDOC_CONSUMER_RE
+    if detection_command_or_none(command) is None:
+        raise ValueError("invalid command")
+    consumer_re = _INERT_HEREDOC_CONSUMER_RE if detection_flag(mask_code_consumers) else _STRICT_INERT_HEREDOC_CONSUMER_RE
     return _replace_ranges(command, _inert_heredoc_body_ranges(command, consumer_re), keep_newlines=True)
 
 
@@ -357,7 +365,9 @@ def mask_heredoc_bodies_for_shell_scan(command: str, *, code_consumers: bool) ->
     raw one. Removed, not blanked: long whitespace runs make ``\\s*`` command-position prefixes
     backtrack quadratically.
     """
-    consumer_re = _INERT_HEREDOC_CONSUMER_RE if code_consumers else _DATA_HEREDOC_CONSUMER_RE
+    if detection_command_or_none(command) is None:
+        raise ValueError("invalid command")
+    consumer_re = _INERT_HEREDOC_CONSUMER_RE if detection_flag(code_consumers) else _DATA_HEREDOC_CONSUMER_RE
     # The terminator line stays: an opener left without it pairs with a later heredoc's terminator
     # and hides the commands in between from the command-start scan.
     bodies = [(start, max(start, command.rfind("\n", start, end - 1) + 1))
