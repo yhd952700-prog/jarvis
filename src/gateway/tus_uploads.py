@@ -221,10 +221,11 @@ def _save_record(record: Dict[str, Any]) -> None:
         raise ValueError("invalid upload record")
     record = judged
     os.makedirs(_tus_dir(), exist_ok=True)
-    tmp = _record_path(record["id"]) + f".{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(record, fh, ensure_ascii=False)
-    os.replace(tmp, _record_path(record["id"]))
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(
+        _record_path(record["id"]),
+        json.dumps(record, ensure_ascii=False))
 
 
 def _discard(upload_id: str) -> None:

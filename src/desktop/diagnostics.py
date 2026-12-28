@@ -788,16 +788,22 @@ def _probe_directory_writable(path: Path) -> dict[str, Any]:
         except OSError as exc:
             payload["error"] = {**_probe_error(exc, path, "create_directory"), "missing": True}
             return payload
-    probe = path / f".jarvis-diag-{os.getpid()}-{time.time_ns()}.tmp"
+    probe = None
     try:
-        with open(probe, "wb") as handle:
+        import tempfile
+
+        fd, probe_name = tempfile.mkstemp(
+            dir=str(path), prefix=".jarvis-diag-", suffix=".tmp")
+        probe = Path(probe_name)
+        with os.fdopen(fd, "wb") as handle:
             handle.write(b"jarvis diagnostics writable probe")
         payload["writable"] = True
     except OSError as exc:
         payload["error"] = _probe_error(exc, path, "write_temp_file")
     finally:
-        with contextlib.suppress(OSError):
-            probe.unlink(missing_ok=True)
+        if probe is not None:
+            with contextlib.suppress(OSError):
+                probe.unlink(missing_ok=True)
     return payload
 
 
@@ -2877,15 +2883,15 @@ def create_bundle(
 
     target = _resolve_output(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    try:
-        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, content in sorted(texts.items()):
-                archive.writestr(name, content)
-        os.replace(tmp, target)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+    import io
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in sorted(texts.items()):
+            archive.writestr(name, content)
+    from src.common.atomic_write import atomic_write_bytes
+
+    atomic_write_bytes(target, buffer.getvalue())
 
     violations = verify_bundle(target)
     if violations:

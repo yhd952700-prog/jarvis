@@ -207,28 +207,15 @@ def _write_file(path: Path, key: bytes) -> bool:
         payload = _DPAPI_PREFIX + base64.b64encode(encrypted)
     else:
         payload = _RAW_PREFIX + base64.b64encode(key)
-    tmp = path.with_name(path.name + ".tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Windows 上 os.open 默认是文本模式（会把 \n 改写成 \r\n，并破坏
-        # 二进制密文），所以必须显式带 O_BINARY。
-        fd = os.open(
-            str(tmp),
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
-            0o600,
-        )
-        try:
-            os.write(fd, payload)
-        finally:
-            os.close(fd)
-        os.replace(tmp, path)
+        # temp-check: predictable .tmp followed planted symlinks;
+        # atomic authority writes binary payload, new file 0600.
+        from src.common.atomic_write import atomic_write_bytes
+
+        atomic_write_bytes(path, payload)
     except OSError:
         logger.warning("审计链密钥写入失败：%s（本次退回无密钥追加）", path,
                        exc_info=True)
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
         return False
     try:
         from src.common.windows_acl import tighten_current_user_only

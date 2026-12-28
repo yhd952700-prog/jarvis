@@ -335,19 +335,9 @@ def write_report(report: Dict[str, Any], path: str) -> str:
                       sort_keys=True, allow_nan=False) + "\n"
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
-    tmp_path = f"{path}.tmp-{os.getpid()}"
-    try:
-        with open(tmp_path, "w", encoding="utf-8") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(path, text)
     return path
 
 

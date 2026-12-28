@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
@@ -184,13 +183,10 @@ def save_state(state: Dict[str, Any]) -> None:
     with _LOCK:
         path = _state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        tmp.replace(path)
+        from ..common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            path, json.dumps(state, ensure_ascii=False, indent=1))
 
 
 def hash_token(token: str) -> str:

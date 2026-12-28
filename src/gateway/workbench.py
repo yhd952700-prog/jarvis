@@ -30,7 +30,6 @@ from __future__ import annotations
 import copy
 
 import logging
-import os
 import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
@@ -2071,16 +2070,10 @@ async def upload_bot_avatar(
     directory.mkdir(parents=True, exist_ok=True)
     stem = _safe_avatar_stem(bot_id)
     # 先写临时文件再改名：写一半崩了也不会留一张坏图顶掉旧头像。
-    tmp_path = directory / f".{stem}.tmp-{os.getpid()}"
     final_path = directory / f"{stem}.{extension}"
-    try:
-        tmp_path.write_bytes(content)
-        os.replace(tmp_path, final_path)
-    finally:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    from src.common.atomic_write import atomic_write_bytes
+
+    atomic_write_bytes(final_path, content)
     # 换了格式时旧格式的文件删掉，一个 Bot 只留一张头像。
     for old in store.avatar_dir().glob(f"{stem}.*"):
         if old.name != final_path.name:

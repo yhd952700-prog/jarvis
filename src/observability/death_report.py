@@ -683,26 +683,14 @@ def write_report(report_dir: Path | str, report: dict[str, Any]) -> Path:
     filename = f"{name}-{pid_part}-{stamp}.json"
     json_path = directory / filename
     payload = json.dumps(report, ensure_ascii=False, indent=2)
-    tmp_path = directory / f".{filename}.tmp-{os.getpid()}"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        fh.write(payload)
-    os.replace(tmp_path, json_path)
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(json_path, payload)
     summary = render_summary(report)
     md_path = json_path.with_suffix(".md")
-    md_tmp = directory / f".{md_path.name}.tmp-{os.getpid()}"
-    with open(md_tmp, "w", encoding="utf-8") as fh:
-        fh.write(summary)
-    os.replace(md_tmp, md_path)
-    latest_path = directory / f"{name}-latest.json"
-    latest_tmp = directory / f".{name}-latest.json.tmp-{os.getpid()}"
-    with open(latest_tmp, "w", encoding="utf-8") as fh:
-        fh.write(payload)
-    os.replace(latest_tmp, latest_path)
-    latest_md_path = directory / f"{name}-latest.md"
-    latest_md_tmp = directory / f".{name}-latest.md.tmp-{os.getpid()}"
-    with open(latest_md_tmp, "w", encoding="utf-8") as fh:
-        fh.write(summary)
-    os.replace(latest_md_tmp, latest_md_path)
+    atomic_write_text(md_path, summary)
+    atomic_write_text(directory / f"{name}-latest.json", payload)
+    atomic_write_text(directory / f"{name}-latest.md", summary)
     report["report_path"] = str(json_path)
     return json_path
 

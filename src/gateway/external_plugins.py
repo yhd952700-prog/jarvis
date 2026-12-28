@@ -154,10 +154,11 @@ def _load_registry() -> Dict[str, Any]:
 def _save_registry(data: Dict[str, Any]) -> None:
     root = _plugins_root()
     root.mkdir(parents=True, exist_ok=True)
-    tmp = root / "registry.json.tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, indent=2)
-    os.replace(tmp, _registry_path())
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(
+        _registry_path(),
+        json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def _public(record: Dict[str, Any]) -> Dict[str, Any]:

@@ -16,7 +16,6 @@ order by per-Space running count; global max_queue backpressure).
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import time
@@ -272,11 +271,12 @@ class ContentAddressedStore:
         digest = hashlib.sha256(data).hexdigest()
         blob = self.blobs / digest[:2] / digest
         blob.parent.mkdir(parents=True, exist_ok=True)
-        deduplicated = blob.exists()
+        # temp-check: a planted symlink blob is not stored content.
+        deduplicated = blob.is_file() and not blob.is_symlink()
         if not deduplicated:
-            tmp = blob.with_suffix(".tmp")
-            tmp.write_bytes(data)
-            os.replace(tmp, blob)
+            from .atomic_write import atomic_write_bytes
+
+            atomic_write_bytes(blob, data)
         index = self._load()
         versions = index.setdefault("versions", {})
         entry = versions.setdefault(name, [])

@@ -677,15 +677,12 @@ def scrub_log_file(path: Path, *, max_bytes: int = _MAX_SCRUB_BYTES) -> bool:
     cleaned = redact_log_text(original)
     if cleaned == original:
         return False
-    temp = path.with_name(f".{path.name}.scrub.tmp")
     try:
-        with temp.open("w", encoding="utf-8", newline="") as handle:
-            handle.write(cleaned)
-        replace_with_retry(str(temp), str(path))
+        # temp-check: predictable scrub tmp followed planted symlinks.
+        atomic_write_text(path, cleaned)
         return True
     except OSError:
-        with contextlib.suppress(OSError):
-            temp.unlink()
+        pass
     # Windows 上文件被另一个句柄占用时不允许改名（``WinError 32``）。桌面壳
     # 自己的 ``desktop.log`` 在启动清理时就是这种状态，退回就地改写：写入方
     # 以 append 模式打开，下次写会落到新的文件末尾。

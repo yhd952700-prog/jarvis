@@ -203,14 +203,11 @@ class CheckpointedBatch:
     def _write_checkpoint(self, records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         """Atomically write the checkpoint file (tmp + replace + fsync)."""
         payload = self._checkpoint_payload(records)
-        tmp = self.checkpoint_path.with_suffix(".tmp")
-        self.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.checkpoint_path)
-        _fsync_dir(self.checkpoint_path.parent)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            self.checkpoint_path,
+            json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
         return payload
 
     def _load_checkpoint(self) -> Optional[Dict[str, Any]]:

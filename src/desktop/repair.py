@@ -208,9 +208,9 @@ def _read_config() -> dict[str, Any]:
 def _write_config(data: dict[str, Any]) -> Path:
     path = desktop_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
     return path
 
 

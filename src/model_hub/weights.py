@@ -161,10 +161,11 @@ class LocalWeightsManager:
 
     def _save(self, rows: List[Dict[str, Any]]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self._registry_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"weights": rows}, ensure_ascii=False,
-                                  indent=1), encoding="utf-8")
-        os.replace(tmp, self._registry_path)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            self._registry_path,
+            json.dumps({"weights": rows}, ensure_ascii=False, indent=1))
 
     def _public(self, row: Dict[str, Any]) -> Dict[str, Any]:
         # hub-check: whitelist view -- tampered registry rows never

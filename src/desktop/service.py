@@ -125,15 +125,23 @@ def _probe_directory_writable(path: Path) -> dict[str, Any]:
     except OSError as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
-    probe = path / f".jarvis-start-{os.getpid()}.tmp"
+    probe = None
     try:
-        probe.write_bytes(b"jarvis startup writable probe")
+        # temp-check: predictable probe name followed planted symlinks.
+        import tempfile
+
+        fd, probe_name = tempfile.mkstemp(
+            dir=str(path), prefix=".jarvis-start-", suffix=".tmp")
+        probe = Path(probe_name)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(b"jarvis startup writable probe")
         result["writable"] = True
     except OSError as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
     finally:
-        with contextlib.suppress(OSError):
-            probe.unlink(missing_ok=True)
+        if probe is not None:
+            with contextlib.suppress(OSError):
+                probe.unlink(missing_ok=True)
     return result
 
 
@@ -196,13 +204,14 @@ def save_saved_port(port: int) -> Path:
         raise ValueError(f"端口 {port} 超出合法范围（1-65535）")
     target = desktop_port_file()
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(target.name + ".tmp")
     payload = {
         "port": value,
         "updated_at": datetime.now().isoformat(timespec="seconds"),
     }
-    temporary.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(temporary, target)
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(
+        target, json.dumps(payload, ensure_ascii=False) + "\n")
     return target
 
 

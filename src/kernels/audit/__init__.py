@@ -3825,9 +3825,13 @@ class AuditStore(Kernel):
             os.link(self._backup_path, first)
         except OSError:
             import shutil  # local: fallback only, hot path stays import-light
-            staging = f"{first}.tmp-{os.getpid()}"
-            shutil.copyfile(self._backup_path, staging)
-            os.replace(staging, first)
+            staging = f"{first}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+            try:
+                shutil.copyfile(self._backup_path, staging)
+                os.replace(staging, first)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(staging)
 
     def _prune_backup_generations(self) -> None:
         """Bound retained generations by count and age; never the newest.

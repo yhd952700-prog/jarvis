@@ -489,15 +489,16 @@ class ChainHeadNotary:
         if not ok:
             raise ValueError(
                 "refusing to save an inconsistent notary: %s" % reason)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            for i, leaf in enumerate(self._leaves):
-                fh.write(
-                    json.dumps({"t": "leaf", "i": i, "h": leaf.hex()}) + "\n"
-                )
-            for r in self._roots:
-                fh.write(json.dumps({"t": "root", **r.to_record()}) + "\n")
-        os.replace(tmp, path)
+        lines = [
+            json.dumps({"t": "leaf", "i": i, "h": leaf.hex()})
+            for i, leaf in enumerate(self._leaves)
+        ]
+        lines += [
+            json.dumps({"t": "root", **r.to_record()}) for r in self._roots
+        ]
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(path, "".join(line + "\n" for line in lines))
 
     @classmethod
     def load(cls, path: str, checkpoint_interval: int = 64) -> "ChainHeadNotary":

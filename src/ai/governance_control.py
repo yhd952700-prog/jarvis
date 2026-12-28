@@ -33,7 +33,6 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -474,9 +473,11 @@ class GovernanceControl:
     def _save(self, state: Dict[str, Any]) -> None:
         state["updated_at"] = time.time()
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(self._path.suffix + ".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self._path)
+        from src.common.atomic_write import atomic_write_text
+
+        # temp-check: predictable .tmp name followed planted symlinks.
+        atomic_write_text(
+            self._path, json.dumps(state, ensure_ascii=False, indent=2))
 
     # -- pause ------------------------------------------------------------
     def pause(self, *, scope: str = "all", target: str = "", actor: str = "",

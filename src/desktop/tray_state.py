@@ -97,9 +97,9 @@ def write_paused(data_dir: Path | str, paused: bool, *, employees: int | None = 
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "employees": count_or_none(employees),
     }
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False))
     logger.info("evt=employees.pause_flag paused=%s employees=%s", payload["paused"], payload["employees"])
 
 

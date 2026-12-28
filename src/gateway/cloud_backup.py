@@ -136,18 +136,13 @@ def _write_settings(settings: Dict[str, Any]) -> None:
 
     settings = clean_settings(settings)
     target = _settings_path()
-    tmp = target.with_suffix(".json.tmp")
     try:
         snapshots_dir().mkdir(parents=True, exist_ok=True)
-        tmp.write_text(
-            json.dumps(settings, ensure_ascii=False, indent=2),
-            encoding="utf-8")
-        tmp.replace(target)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            target, json.dumps(settings, ensure_ascii=False, indent=2))
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
         raise _error(500, "CLOUD_BACKUP_SETTINGS_FAILED",
                      "云备份设置保存失败，请重试")
 

@@ -816,10 +816,9 @@ class ProcessSupervisor(DeadLetterHooksMixin):
     def _persist(self) -> None:
         path = self.state_dir / f"{self.name}.json"
         payload = json.dumps(self._state, ensure_ascii=False, indent=2)
-        tmp_path = path.with_name(f".{self.name}.json.tmp-{os.getpid()}")
-        with open(tmp_path, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-        os.replace(tmp_path, path)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(path, payload)
 
     def _audit(self, action: str, outcome: str, details: dict[str, Any]) -> None:
         if self._audit_sink is None:

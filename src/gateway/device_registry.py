@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import secrets
 import threading
 import time
@@ -148,13 +147,10 @@ def _load_locked() -> Dict[str, Any]:
 
 def _save_locked(data: Dict[str, Any]) -> None:
     path = store_path()
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    tmp.replace(path)
+    from src.common.atomic_write import atomic_write_text
+
+    # temp-check: atomic authority (new file 0600, no symlink follow).
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False))
 
 
 def load() -> Dict[str, Any]:

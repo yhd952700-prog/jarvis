@@ -160,9 +160,10 @@ class ScopedFullTextIndex:
 
     def _write_meta(self, meta: Dict[str, Any]) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
-        tmp = self._meta_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._meta_path)
+        from .atomic_write import atomic_write_text
+
+        atomic_write_text(
+            self._meta_path, json.dumps(meta, ensure_ascii=False))
 
     @property
     def fingerprint(self) -> str:

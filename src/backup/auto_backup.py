@@ -186,17 +186,15 @@ def _load_or_create_backup_key(data_dir: Path) -> bytes:
     key = secrets.token_bytes(32)
     wrapped = wrap_machine_bound(key, purpose=BACKUP_KEY_DPAPI_PURPOSE)
     data_dir.mkdir(parents=True, exist_ok=True)
-    tmp = key_path.with_name(key_path.name + ".tmp")
+    from src.common.atomic_write import atomic_write_bytes
+
+    # temp-check: predictable .tmp followed planted symlinks;
+    # atomic authority creates the key file 0600.
+    atomic_write_bytes(key_path, wrapped)
     try:
-        tmp.write_bytes(wrapped)
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass  # Windows 上没有 Unix 权限位，DPAPI 本身就是保护
-        os.replace(tmp, key_path)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass  # Windows 上没有 Unix 权限位，DPAPI 本身就是保护
     logger.info("已生成新的备份密钥：%s", key_path)
     return key
 

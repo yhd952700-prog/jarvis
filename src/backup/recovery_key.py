@@ -153,17 +153,15 @@ def import_recovery_key(
             )
     data_dir.mkdir(parents=True, exist_ok=True)
     wrapped = wrap_machine_bound(key, purpose=BACKUP_KEY_DPAPI_PURPOSE)
-    tmp = key_path.with_name(key_path.name + ".tmp")
+    from src.common.atomic_write import atomic_write_bytes
+
+    # temp-check: predictable .tmp followed planted symlinks;
+    # atomic authority creates the key file 0600.
+    atomic_write_bytes(key_path, wrapped)
     try:
-        tmp.write_bytes(wrapped)
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass  # Windows 无 Unix 权限位，DPAPI 本身即保护
-        os.replace(tmp, key_path)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass  # Windows 无 Unix 权限位，DPAPI 本身即保护
     # 落盘后立即回读校验：写进去的必须能解回同一把密钥。
     if load_backup_key(data_dir) != key:
         raise ValueError("恢复钥匙已写入但回读校验不一致，请勿使用这把钥匙恢复。")
