@@ -14,6 +14,8 @@ trusted* -- fail-closed for credential-bearing requests.
 from __future__ import annotations
 
 import ipaddress
+import re
+import socket
 import unicodedata
 import urllib.parse
 from typing import Any, Iterable, Optional, Tuple
@@ -84,6 +86,31 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
         return None
     if "@" in parsed.netloc and not parsed.username:
         return None
+    # Unencoded second @ / bad %-escape in userinfo: parsers split
+    # or decode userinfo differently than httpx (proxy-check-d).
+    if parsed.netloc.count("@") > 1:
+        return None
+    if "@" in parsed.netloc and re.search(
+            r"%(?![0-9a-fA-F]{2})",
+            parsed.netloc.rsplit("@", 1)[0]):
+        return None
+    # Bracket hosts must be IP literals (IPvFuture [v1...] crashes
+    # httpx), and name hosts must IDNA-encode: leading combining
+    # marks and over-long labels/domains judged good here crashed
+    # httpx client build (proxy-check-d).
+    if parsed.netloc.rsplit("@", 1)[-1].startswith("[") \
+            and _coerce_ip(host) is None:
+        return None
+    if _coerce_ip(host) is None:
+        bare_host = host.lower().rstrip(".")
+        if len(bare_host) > 253 or any(
+                label and unicodedata.category(label[0]) == "Mn"
+                for label in bare_host.split(".")):
+            return None
+        try:
+            bare_host.encode("idna")
+        except (UnicodeError, ValueError):
+            return None
     # Shadow host identities (proxy-check-c): fullwidth spelling
     # crashes httpx IDNA, a mixed homoglyph host is a different
     # domain than it reads as, and inet_aton numeric spellings
@@ -132,14 +159,35 @@ def _normalize_host(host: Any) -> str:
         "NFKC", host.strip()).lower().rstrip(".")
     if value.startswith("[") and value.endswith("]"):
         value = value[1:-1]
+    if "%" in value and _coerce_ip(value.split("%", 1)[0]) is not None:
+        value = value.split("%", 1)[0]
+    # IDN and punycode spellings are one host (proxy-check-d).
+    if not value.isascii():
+        try:
+            value = value.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            pass
     return value
+
+
+_NUMERIC_HOST = re.compile(r"^[0-9a-fx.]+$")
 
 
 def _coerce_ip(value: str):
     try:
         addr = ipaddress.ip_address(value)
     except ValueError:
-        return None
+        # inet_aton spellings (2130706433 / 0x7f000001 / 127.1 / 0)
+        # are the same host as the canonical IP to every resolver;
+        # identity checks must read them as that IP (proxy-check-d).
+        lowered = value.lower()
+        if not _NUMERIC_HOST.match(lowered) \
+                or not any(ch.isdigit() for ch in lowered):
+            return None
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(lowered))
+        except OSError:
+            return None
     if isinstance(addr, ipaddress.IPv6Address) \
             and addr.ipv4_mapped is not None:
         return addr.ipv4_mapped
@@ -174,6 +222,8 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
             return True
         if "://" in entry:
             entry = entry.split("://", 1)[1].split("/", 1)[0]
+            if "@" in entry:
+                entry = entry.rsplit("@", 1)[1]
         if "/" in entry:
             try:
                 network = ipaddress.ip_network(entry, strict=False)
@@ -239,29 +289,56 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
             continue
         # Scheme/path entries mount in httpx as patterns that
         # never match the host: bypass silently lost. Rewrite to
-        # the host the operator meant (CIDR entries keep).
+        # the host the operator meant (CIDR entries keep,
+        # normalized to the network address).
         if "://" in entry:
-            entry = entry.split("://", 1)[1]
-        if "/" in entry:
+            entry = entry.split("://", 1)[1].split("/", 1)[0]
+            if "@" in entry:
+                entry = entry.rsplit("@", 1)[1]
+        elif "/" in entry:
             try:
-                ipaddress.ip_network(entry, strict=False)
+                entry = str(ipaddress.ip_network(entry, strict=False))
+                kept.append(entry)
+                continue
             except ValueError:
                 entry = entry.split("/", 1)[0]
         if not entry or "@" in entry:
+            continue
+        if entry == "*":
+            kept.append(entry)
             continue
         if entry.startswith("["):
             closing = entry.find("]")
             if closing <= 0:
                 continue
-            inner = entry[1:closing]
-            if _coerce_ip(inner) is None:
+            inner = entry[1:closing].split("%", 1)[0]
+            addr = _coerce_ip(inner)
+            if addr is None:
                 continue
-            entry = inner
-        elif entry.count(":") == 1 and "://" not in entry \
-                and "/" not in entry:
-            host_part, _, port_part = entry.partition(":")
-            if not port_part.isdigit():
-                entry = host_part
+            entry = str(addr)
+        elif _coerce_ip(entry.split("%", 1)[0]) is not None \
+                and (":" in entry or "%" in entry
+                     or entry.replace(".", "").isdigit()
+                     or entry.lower().startswith("0x")):
+            # IP literal (incl. inet_aton spelling / zone id):
+            # canonical form is what httpx patterns match.
+            entry = str(_coerce_ip(entry.split("%", 1)[0]))
+        else:
+            # Host entry: ports never match httpx patterns
+            # (443/99999/0/080 all miss, host:port:port crashes
+            # client build), and *./leading-dot/trailing-dot
+            # forms miss the apex. Bare host keeps the bypass
+            # (proxy-check-d).
+            entry = entry.split(":", 1)[0]
+            entry = entry.lstrip("*").lstrip(".").rstrip(".")
+            if not entry or len(entry) > 253 or any(
+                    label and unicodedata.category(label[0]) == "Mn"
+                    for label in entry.split(".")):
+                continue
+            try:
+                entry = entry.encode("idna").decode("ascii")
+            except (UnicodeError, ValueError):
+                continue
         if entry:
             kept.append(entry)
     return ",".join(kept) or None
@@ -290,7 +367,7 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
         return None
     from src.common.loopback import is_loopback_host
 
-    if is_loopback_host(host):
+    if is_loopback_host(host) or is_loopback_host(host.rstrip(".")):
         return None
     # RFC 6761: *.localhost resolves loopback (proxy-check-c);
     # the bind-face authority does not claim the name, but a
@@ -299,8 +376,8 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
         "NFKC", host).lower().rstrip(".")
     if bare_host == "localhost" or bare_host.endswith(".localhost"):
         return None
-    addr = _coerce_ip(host.lower())
-    if addr is not None and addr.is_unspecified:
+    addr = _coerce_ip(host.lower().rstrip("."))
+    if addr is not None and (addr.is_unspecified or addr.is_loopback):
         return None
     try:
         import urllib.request as _request
@@ -358,6 +435,15 @@ def trusted_networks(values: Any) -> Tuple:
         if network.prefixlen == 0 or network in networks:
             continue
         networks.append(network)
+    # Trust-everything reassembled from pieces (two /1 halves,
+    # four /2 quarters) is the refused /0 by another spelling:
+    # drop that version whole, XFF reads untrusted (proxy-check-d).
+    for version in (4, 6):
+        same = [net for net in networks if net.version == version]
+        if same and list(ipaddress.collapse_addresses(same))[0] \
+                .prefixlen == 0:
+            networks = [net for net in networks
+                        if net.version != version]
     return tuple(networks)
 
 
