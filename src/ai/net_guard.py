@@ -42,7 +42,6 @@ DNS rebinding（TOCTOU）
 from __future__ import annotations
 
 import ipaddress
-import json
 import logging
 import os
 import re
@@ -67,7 +66,10 @@ from src.common.admin_value import (
     host_text_or_none,
     hostname_shape_ok,
     info_address_text_or_none,
+    judged_address_or_none,
+    percent_host_ok,
     permit_flag,
+    port_shape_ok,
     pin_record_entries_or_none,
     url_text_or_none,
 )
@@ -227,7 +229,12 @@ def _classify_address(address) -> Tuple[str, str]:
     既非 A 也非 B、但 ``is_global`` 为 False 的未知地址按 B 处理
     （向可信收敛，不默认放行）。
     """
-    address = _coerce_address(address)
+    judged = judged_address_or_none(address)
+    if judged is None:
+        # egress-check-b: garbage/evil-subclass address crashed and
+        # echoed property exception text; unreadable reads class A.
+        return "A", "invalid"
+    address = _coerce_address(judged)
     for network in _CLASS_A_NETWORKS:
         if address.version == network.version and address in network:
             if address.is_loopback:
@@ -340,10 +347,10 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
     或 ISO 时间）。返回的条目只含 ``host``/``label``/``reason``/
     ``expires_at`` 四个字段。
     """
-    if not isinstance(entry, dict):
+    if type(entry) is not dict:
         return None, "条目必须是对象"
     raw_host = entry.get("host")
-    if not isinstance(raw_host, str) or not raw_host.strip():
+    if type(raw_host) is not str or not raw_host.strip():
         return None, "host 必填"
     host = _normalize_host(raw_host)
     if (
@@ -378,7 +385,7 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
         return None, "reason 必填（写清为什么要加）"
     expires_at = entry.get("expires_at")
     if expires_at is not None:
-        if not isinstance(expires_at, str) or not expires_at.strip():
+        if type(expires_at) is not str or not expires_at.strip():
             return None, "expires_at 须为空或日期"
         # admin-check: sidecar/parse failure is invalid, never a 500;
         # an already-expired entry must not add as fake success.
@@ -391,7 +398,7 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
             "host": host,
             "label": label,
             "reason": reason,
-            "expires_at": (expires_at.strip() if isinstance(expires_at, str) else None),
+            "expires_at": (expires_at.strip() if type(expires_at) is str else None),
         },
         None,
     )
@@ -429,7 +436,7 @@ def _expiry_moment(raw: object) -> Optional[datetime]:
 def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] = None) -> bool:
     # admin-check: tampered entry/now shapes fail closed, never crash
     # and never resurrect an entry.
-    if not isinstance(entry, dict):
+    if type(entry) is not dict:
         return True
     raw = entry.get("expires_at")
     if raw is None or raw == "":
@@ -472,12 +479,15 @@ def _load_owner_allowlist_uncached(path: str) -> Tuple[Set[str], List[Dict[str, 
     except UnicodeDecodeError:
         _logger.error("net_guard allowlist not utf-8; empty allowlist")
         return set(), []
-    try:
-        payload = json.loads(raw)
-    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+    # egress-check-b: duplicate JSON keys last-wins flipped the
+    # entries/host; strict parse (dup keys / NaN rejected) fail-closed.
+    from src.common.atomic_value import strict_json_loads
+
+    ok, payload = strict_json_loads(raw)
+    if not ok:
         _logger.error(
             "net_guard allowlist corrupt error=%s; empty allowlist",
-            type(exc).__name__,
+            "strict-json",
         )
         return set(), []
     if not isinstance(payload, dict) or not allowlist_version_ok(
@@ -598,7 +608,7 @@ def request_uses_proxy(
         scheme = (parsed.scheme or "").lower()
     except ValueError:
         return False
-    if not host:
+    if not host or not percent_host_ok(host):
         return False
     if _host_is_loopback(host):
         return False
@@ -951,9 +961,21 @@ def assert_safe_runtime_target(
             kind="key_http",
         )
     host = parsed.hostname
-    if not host:
+    if not host or not percent_host_ok(host):
         raise RuntimeTargetRejected(
             f"{context}地址缺少合法主机名，已拒绝请求。",
+            kind="hostname",
+        )
+    try:
+        written_port = parsed.port
+    except ValueError:
+        written_port = -1
+    if not port_shape_ok(written_port):
+        # egress-check-b: :99999/:443abc/:0 rode the proxied DNS
+        # skip (port only read on the direct path); shape layer
+        # judges the written port before any layer skip.
+        raise RuntimeTargetRejected(
+            f"{context}地址端口不合法，已拒绝请求。",
             kind="hostname",
         )
     normalized_host = _normalize_host(host)
@@ -1133,7 +1155,7 @@ def resolve_connection_target(
             f"{context}地址形状不合法，已拒绝请求。", kind="hostname"
         ) from None
     host = parsed.hostname
-    if not host:
+    if not host or not percent_host_ok(host):
         raise RuntimeTargetRejected(
             f"{context}地址缺少合法主机名，已拒绝请求。",
             kind="hostname",

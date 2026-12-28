@@ -25,6 +25,15 @@ MAX_URL_TEXT = 16384
 MAX_CONTEXT_TEXT = 64
 MAX_PIN_ENTRIES = 64
 
+# bidi/format controls: display spoofing in labels, hosts, contexts.
+_BIDI_FORMAT = frozenset(
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069\ufeff")
+
+
+def _has_bidi_format(text: str) -> bool:
+    return any(ch in _BIDI_FORMAT for ch in text)
+
 
 def host_text_or_none(value: Any) -> Optional[str]:
     """主机文本：只认有界真字符串，容器/垃圾读 None 不崩不回吐。"""
@@ -34,6 +43,8 @@ def host_text_or_none(value: Any) -> Optional[str]:
     if not text or len(text) > MAX_HOST_TEXT:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        return None
+    if _has_bidi_format(text):
         return None
     return text
 
@@ -61,6 +72,14 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
         return None
+    if _has_bidi_format(text):
+        return None
+    # egress-check-b: secret-shaped label/reason/context rode the
+    # allowlist file and audit log verbatim.
+    from src.common.redaction import contains_secret
+
+    if contains_secret(text):
+        return None
     return text
 
 
@@ -68,7 +87,7 @@ def extra_host_items(value: Any) -> List[str]:
     """补充名单容器判定：裸串是一个条目，绝不逐字拆。"""
     if type(value) is str:
         return [value]
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         return [item for item in list(value)[:MAX_EXTRA_HOSTS]
                 if type(item) is str]
     return []
@@ -168,3 +187,29 @@ def info_address_text_or_none(info: Any) -> Optional[str]:
     if type(text) is not str or not text or len(text) > 64:
         return None
     return text
+
+
+def judged_address_or_none(value: Any):
+    """地址对象判定：只认 exact IPv4/IPv6 对象，子类钩子不跑。
+
+    egress-check-b: classify_address 对垃圾/evil 对象崩且回吐
+    property 异常文案；判定不了读 None，调用方 fail-closed。
+    """
+    if type(value) in (ipaddress.IPv4Address, ipaddress.IPv6Address):
+        return value
+    return None
+
+
+def percent_host_ok(host: Any) -> bool:
+    """主机百分号判定：编码主机绝不按域名跳过 DNS 层。
+
+    egress-check-b: ``%31%32%37.0.0.1`` / ``127.0.0.1%09`` 不是
+    字面量、走代理时整层跳过 DNS，代理/客户端解码后直连回环。
+    百分号主机（含 IPv6 zone 形）一律形状拒绝，fail-closed。
+    """
+    return type(host) is str and "%" not in host
+
+
+def port_shape_ok(port: Any) -> bool:
+    """URL 端口判定：None（未写/空端口）或 1..65535 exact int。"""
+    return port is None or (type(port) is int and 1 <= port <= 65535)
