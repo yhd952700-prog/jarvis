@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import datetime
 import re
+import unicodedata
 from typing import Any, Optional
 
 from src.common.policy_value import (
@@ -41,22 +42,68 @@ MAX_TTL_DAYS = 36_500.0
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ ]\d{2}:\d{2}:\d{2}$")
 
+# --- retention-check-e: shadow/second identities + split secret ---
+# Probes: a fullwidth ``global`` legal-hold scope stored as a record
+# scope and protected nothing else (fail-open), namespace/ADS/
+# encoded/Windows record ids posed as second identities beside the
+# bare one, split-secret/shadow text rode reason/warnings/anchor
+# kind (PUA was stripped to a clean-looking identity), encoded/
+# Windows/ADS archive segments and secret hashes rode the witness,
+# sensitive-synonym extra keys rode metadata, and evil str/list/
+# dict hooks crashed judgement with secret text.  Shadow/split-
+# secret judgement delegates to the grant authority, sensitive keys
+# to auth, Windows stems to path; no second copy here.
+
+
+def _shadow_or_split(text: str) -> bool:
+    from src.common.grant_value import (
+        _leading_mark, _shadow_glyph, _split_secret)
+    if _leading_mark(text) or _shadow_glyph(text) \
+            or _split_secret(text):
+        return True
+    if text and (text[0] in ("\u200c", "\u200d")
+                 or text[-1] in ("\u200c", "\u200d")):
+        return True
+    return any(
+        unicodedata.category(ch) in ("Me", "Cf")
+        and ch not in ("\u200c", "\u200d")
+        or ch == "\u034f"
+        for ch in text)
+
 
 def record_id_or_none(value: Any) -> Optional[str]:
-    """One bounded single-line record/hold identity, else None."""
-    if not isinstance(value, str):
+    """One bounded record/hold identity, canonical, else None.
+
+    Identity judgement delegates to the grant authority
+    (namespace/ADS/encoded/Windows/shadow/split-secret second
+    spellings refused, fullwidth folds to the one identity);
+    edge punctuation / double dots are label shadows beside the
+    bare record (retention-check-e).
+    """
+    from src.common.grant_value import grant_id_or_none
+    text = grant_id_or_none(value)
+    if text is None or len(text) > MAX_RECORD_ID:
         return None
-    text = single_line_text(value, MAX_RECORD_ID)
-    if not text or len(value.strip()) > MAX_RECORD_ID:
+    if not text[0].isalnum() or not text[-1].isalnum() \
+            or ".." in text:
         return None
     return text
 
 
 def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
-    """Bounded single-line text (reason/placed_by/note), else None."""
-    if not isinstance(value, str) or len(value) > cap:
+    """Bounded single-line text (reason/placed_by/note), else None.
+
+    Split-secret/shadow text is refused, never stripped into a
+    clean-looking line (retention-check-e); cafe/Chinese keep.
+    """
+    if type(value) is not str or type(cap) is not int \
+            or len(value) > cap or _shadow_or_split(value):
         return None
-    return single_line_text(value, cap)
+    text = single_line_text(value, cap)
+    if text:
+        return text
+    # Empty description is a shape; secret/control-only text is not.
+    return "" if not value.strip() else None
 
 
 def epoch_or_none(value: Any) -> Optional[float]:
@@ -123,7 +170,7 @@ def index_list_or_none(value: Any, length: int) -> Optional[list]:
     out-of-range index crashed mid-deletion after earlier files
     were already gone.  Duplicates collapse, order is kept.
     """
-    if not isinstance(value, (list, tuple)) or len(value) > length:
+    if type(value) not in (list, tuple) or len(value) > length:
         return None
     out = []
     seen = set()
@@ -141,10 +188,10 @@ def hold_ids_or_none(value: Any) -> Optional[list]:
     """Legal-hold id list; a bare string is one hold, never chars."""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         one = record_id_or_none(value)
         return [one] if one else None
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_HOLDS:
+    if type(value) not in (list, tuple) or len(value) > MAX_HOLDS:
         return None
     out = []
     for item in value:
@@ -156,11 +203,40 @@ def hold_ids_or_none(value: Any) -> Optional[list]:
     return out
 
 
+def _extra_clean(value: Any) -> bool:
+    """No sensitive-synonym/shadow-duplicate keys, no split secret.
+
+    ``csrf``/nested ``jwt`` keys and separator-split secret values
+    rode lifecycle metadata past the bounded-JSON scan, and a
+    fullwidth ``Author`` beside ``author`` was a second key
+    (retention-check-e).  Sensitive judgement delegates to auth.
+    """
+    from src.common.auth_value import _sensitive_key
+    if type(value) is str:
+        return not _shadow_or_split(value)
+    if type(value) in (list, tuple, set, frozenset):
+        return all(_extra_clean(item) for item in value)
+    if type(value) is dict:
+        seen = set()
+        for key, item in value.items():
+            if type(key) is not str or _sensitive_key(key) \
+                    or _shadow_or_split(key):
+                return False
+            folded = unicodedata.normalize("NFKC", key).casefold()
+            if folded in seen:
+                return False
+            seen.add(folded)
+            if not _extra_clean(item):
+                return False
+    return True
+
+
 def extra_copy_or_none(value: Any) -> Optional[dict]:
     """Bounded JSON-like metadata dict, deep-copied, else None."""
     if value is None:
         return {}
-    if not isinstance(value, dict) or not bounded_value_ok(value):
+    if type(value) is not dict or not bounded_value_ok(value) \
+            or not _extra_clean(value):
         return None
     return copy.deepcopy(value)
 
@@ -183,10 +259,10 @@ def warnings_or_none(value: Any) -> Optional[list]:
     """Warning list; a bare string is one warning, never chars."""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         one = text_or_none(value)
         return [one] if one is not None else None
-    if not isinstance(value, (list, tuple)) or len(value) > 1000:
+    if type(value) not in (list, tuple) or len(value) > 1000:
         return None
     out = []
     for item in value:
@@ -198,7 +274,7 @@ def warnings_or_none(value: Any) -> Optional[list]:
 
 
 def payload_bytes_or_none(value: Any) -> Optional[bytes]:
-    if isinstance(value, (bytes, bytearray, memoryview)):
+    if type(value) in (bytes, bytearray, memoryview):
         return bytes(value)
     return None
 
@@ -256,13 +332,19 @@ def seq_or_none(value: Any) -> Optional[int]:
 
 
 def hash_text_or_none(value: Any) -> Optional[str]:
-    """One bounded hash token: nonempty, no whitespace/control."""
-    if not isinstance(value, str) or not value or len(value) > MAX_HASH:
+    """One bounded hash token, canonical, else None.
+
+    A secret/split-secret hash rode the anchor witness file and a
+    fullwidth spelling was a second hash identity
+    (retention-check-e); fullwidth folds to the one token.
+    """
+    if type(value) is not str or not value or len(value) > MAX_HASH:
         return None
-    if value != value.strip() or any(
-            ch.isspace() or not ch.isprintable() for ch in value):
+    text = unicodedata.normalize("NFKC", value)
+    if text != text.strip() or _shadow_or_split(text) or any(
+            ch.isspace() or not ch.isprintable() for ch in text):
         return None
-    return value
+    return text
 
 
 def anchor_record_or_none(value: Any, *, require_ts: bool = False
@@ -274,7 +356,9 @@ def anchor_record_or_none(value: Any, *, require_ts: bool = False
     a NaN ts previously poisoned the witness corrupt-forever (or
     read back as valid).  Unknown keys are garbage, not history.
     """
-    if not isinstance(value, dict) or set(value) - _ANCHOR_KEYS:
+    if type(value) is not dict \
+            or any(type(k) is not str for k in value) \
+            or set(value) - _ANCHOR_KEYS:
         return None
     floor = seq_or_none(value.get("pruned_through_seq"))
     tail = seq_or_none(value.get("tail_seq"))
@@ -289,9 +373,10 @@ def anchor_record_or_none(value: Any, *, require_ts: bool = False
     for key in ("pruned_through_hash", "pruned_through_link_hash",
                 "tail_hash"):
         raw = value.get(key)
-        if raw is not None and hash_text_or_none(raw) is None:
+        judged = hash_text_or_none(raw) if raw is not None else None
+        if raw is not None and judged is None:
             return None
-        out[key] = raw
+        out[key] = judged
     if "ts" in value or require_ts:
         ts = epoch_or_none(value.get("ts"))
         if ts is None:
@@ -306,12 +391,16 @@ def archive_segment_or_none(value: Any) -> Optional[str]:
     ``../escape`` previously wrote/read outside the archive root
     and a container date became a repr filename.
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    text = value.strip()
-    if (not text or len(text) > 128 or text != value
-            or text.startswith(".") or "/" in text or "\\" in text
-            or "\x00" in text
+    text = unicodedata.normalize("NFKC", value)
+    from src.common.grant_value import _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+    if (not text or len(text) > 128 or text != text.strip()
+            or text.startswith(".") or text.endswith(".")
+            or "/" in text or "\\" in text or ":" in text
+            or "\x00" in text or _shadow_or_split(text)
+            or _encoded_shadow(text) or _windows_alias_stem(text)
             or any(not ch.isprintable() for ch in text)):
         return None
     return text
@@ -510,7 +599,9 @@ def judged_briefs_verdict(
     want_runs = [i for i, raw in enumerate(run_dates)
                  if _brief_iso_or_none(raw) is not None
                  and raw < cutoff_date]
-    if value["expired_file_indexes"] != want_files \
+    if type(value["expired_file_indexes"]) is not list \
+            or type(value["expired_run_indexes"]) is not list \
+            or value["expired_file_indexes"] != want_files \
             or value["expired_run_indexes"] != want_runs:
         return None
     return want_files, want_runs

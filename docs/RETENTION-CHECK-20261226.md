@@ -197,3 +197,50 @@ deletion; backup + list + CI-green round, not done here);
 legal-hold durability residual unchanged; CI terminal / full
 conftest / resident old tree / Windows unverified (`--noconftest`,
 host load).
+
+## Retention-check-e residual faces
+
+First batch covered kernels/retention + data_retention prune, b the
+anchor witness / claim sweeper / dated archive, c the planning /
+backup-retention contracts, d the data-retention adapter verdict
+backfill. This batch covers the retention authority's own
+shadow/second-identity and split-secret faces. Probes first (temp
+dirs only); guard `tests/test_retention_check_e_20261228.py`
+red 6 -> green 6. Judgement stays in the sole authority
+`src/common/retention_value.py`, delegating shadow/split-secret to
+grant, sensitive keys to auth, Windows stems to path.
+
+True defects fixed:
+
+1. **Global legal hold fail-open**: a fullwidth `global` scope
+   stored as a record scope and protected nothing else. Record
+   identity now delegates to the grant authority (fullwidth folds
+   to the one identity), so shadow `global` is the global hold.
+2. **Record second identities**: namespace/ADS/encoded/Windows/
+   edge-punctuation/double-dot ids posed beside the bare record;
+   fullwidth hold ids duplicated the bare hold. Refused/folded;
+   cafe/Chinese/email/model-colon ids keep.
+3. **Split-secret/shadow text**: separator-split secret and
+   PUA/leading-mark/CGJ/bidi text rode reason/warnings/anchor
+   kind, PUA stripped into a clean-looking identity. Refused,
+   never stripped; empty description stays a shape.
+4. **Archive segment**: percent-encoded traversal, Windows
+   device stems and ADS colon segments rode the dated archive.
+   Refused; date/cafe segments keep.
+5. **Hash/extra secret faces**: a secret/split-secret hash rode
+   the anchor witness, fullwidth hash was a second identity
+   (now folds), sensitive-synonym (`csrf`/nested `jwt`) and
+   shadow-duplicate extra keys plus split-secret values rode
+   lifecycle metadata. Refused; `author` keeps.
+6. **Evil hooks**: evil str/list/dict subclasses crashed segment/
+   hash/index/hold/warning/anchor judgement with secret text.
+   Exact types only; briefs verdict lists exact.
+
+Residuals: stored bad rows not rewritten/deleted (Hughes approved
+deletion; backup + list + CI-green round, not done here);
+legal-hold durability residual unchanged; CI terminal / full
+conftest / resident old tree / Windows unverified (`--noconftest`,
+host load). Deployment: namespace/ADS/encoded/Windows record ids,
+split-secret/shadow text, encoded/Windows archive segments and
+sensitive extra keys are refused from now on; fullwidth record/
+hash spellings fold to the one identity.
