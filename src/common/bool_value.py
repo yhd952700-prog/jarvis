@@ -106,7 +106,6 @@ def judged_bool_word(value: Any) -> Optional[str]:
             if ch not in _SEPARATORS)
     return word or None
 
-
 def _fact(value: Any):
     """Probe: kind + typed fact; verdict in TS."""
     if value is None:

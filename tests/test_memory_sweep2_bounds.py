@@ -66,7 +66,8 @@ def test_import_bounds_and_tag_caps(isolated):
     from src.gateway.data_portability import import_memories
 
     result = import_memories(_context(), [
-        {"text": "正常", "tags": ["t" * 300] * 60,
+        {"text": "正常",
+         "tags": [(f"t{i}" + "t" * 300) for i in range(60)],
          "created_at": "2026-12-01T09:00:00" + "x" * 100},
         {"text": "x" * 100001},
     ])

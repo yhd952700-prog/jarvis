@@ -574,7 +574,7 @@ def drill_text_or_none(value: Any) -> Optional[str]:
     container identity can never match its repr filter.
     """
     if type(value) is str and len(value) <= MAX_DRILL_TEXT_CHARS \
-            and not _unsafe_text(value) \
+            and not _unsafe_text(value.replace("\t", "")) \
             and not _secret_shaped(value):
         return value
     return None

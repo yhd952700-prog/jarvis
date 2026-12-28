@@ -1312,7 +1312,7 @@ class AvatarStateEngine:
         with self._lock:
             next_seq = next_seq_or_none(data.get("next_seq"))
             self._next_seq = next_seq if next_seq is not None else 1
-            import_now = wall_reading(self._clock)
+            import_now = wall_reading(getattr(self, "_clock", None) or time.time)
             self._seen_event_ids = {}
             seen = data.get("seen_event_ids")
             if type(seen) in (list, tuple):

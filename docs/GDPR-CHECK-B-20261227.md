@@ -38,10 +38,12 @@ Defects fixed (probe-proven):
    never reported), exact store/data only.
 6. Processing ended records still mutated via update_record;
    huge-int started/ended OverflowError crashed Article 30/update.
-   Now ended records immutable, update judges before applying,
+   Now ended records immutable (src/common/compliance_value.py),
+   update judges before applying,
    report reads stored fields with exact epoch/text.
 7. DPIA completed still accepted risk assessment/mitigation;
    tampered string status transitioned. Now completed immutable
+   (src/common/compliance_value.py)
    for assess/mitigate, current status must be an exact enum.
 8. Breach evil-eq/tampered status resolved/notified/closed;
    secret consequences/measures rode. Now exact enum status

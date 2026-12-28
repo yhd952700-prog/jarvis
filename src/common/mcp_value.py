@@ -80,6 +80,7 @@ def _secret(text: str) -> bool:
     # into argv / approval records. Compacted spelling judges
     # the same; legitimate accented text keeps its marks in the
     # stored form, only this check folds them.
+
     def _compact(chunk: str) -> str:
         return "".join(
             ch for ch in unicodedata.normalize("NFKD", chunk)

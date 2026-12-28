@@ -89,9 +89,10 @@ def _split_secret(text: str) -> bool:
     from .redaction import contains_secret
 
     raw = text.split()
-    tokens = ["".join(ch for ch in token
-                       if not unicodedata.category(ch).startswith("M"))
-              for token in raw]
+    tokens = ["".join(
+        ch for ch in token
+        if not unicodedata.category(ch).startswith("M"))
+        for token in raw]
     # Callers already exact-scanned the whole text: only joins
     # and mark-stripped spellings are new shapes to judge.
     candidates = [token for token, orig in zip(tokens, raw)

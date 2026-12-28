@@ -10,7 +10,6 @@ None/False 由调用方按各自口径拒绝。
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import math
@@ -592,7 +591,8 @@ def _judged_archive_entry(entry: Any) -> bool:
         if type(content_b64) is not str:
             return False
         try:
-            raw = base64.b64decode(content_b64, validate=True)
+            from src.common.base64_codec import b64_decode
+            raw = b64_decode(content_b64)
         except Exception:
             return False
         if size is not None and size != len(raw):

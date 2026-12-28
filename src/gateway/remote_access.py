@@ -79,6 +79,8 @@ def _startup_mode() -> Optional[str]:
     word = judged_bool_word(
         os.environ.get("JARVIS_REMOTE_MODE_ACTIVE") or "")
     return word if word in REMOTE_MODES else None
+
+
 #: Tailscale 虚拟地址所在的 CGNAT 段。
 TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 

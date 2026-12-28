@@ -44,6 +44,7 @@ def test_price_source_exact_text_only():
                               "price_source": bad})
         assert c["price_source"] == "unknown", bad
     ok = judged_candidate({"model_id": "a", "model_name": "A",
+                           "price_per_1k_tokens": 0.5,
                            "price_source": "catalog_proxy"})
     assert ok["price_source"] == "catalog_proxy"
 

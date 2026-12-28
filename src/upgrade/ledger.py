@@ -26,10 +26,34 @@ from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 
 
+def _safe_reason(reason):
+    """Redact secret-shaped diagnostic text before judging.
+
+    A self-check failure reason carries the startup log tail
+    (password=...); refusing the whole ledger record masked
+    the real apply error as "ledger field invalid" and lost
+    the audit row (ci31-misc).  Redacted text is judged by
+    ledger_value as before; still-secret text reads generic.
+    """
+    if type(reason) is not str:
+        return reason
+    try:
+        from src.common.redaction import redact_text
+        cleaned = redact_text(reason)
+    except Exception:
+        cleaned = reason
+    if ledger_reason_text(cleaned) is None:
+        return "诊断详情已脱敏（见自检日志）。"
+    return cleaned
+
+
 def _detail_json(detail) -> str:
     clean = ledger_detail_or_none(detail)
     if clean is None:
-        raise ValueError("升级账本 detail 必须是对象。")
+        # Secret/unjudgeable detail (self-check log tail) is
+        # dropped, never stored and never masks the real
+        # apply error by refusing the whole audit row.
+        clean = {}
     try:
         payload = json.dumps(clean, ensure_ascii=False, sort_keys=True)
     except (TypeError, ValueError) as exc:
@@ -91,7 +115,7 @@ class UpgradeLedger(SqliteCloseMixin):
         clean_status = ledger_label_or_none(status)
         clean_from = ledger_version_or_none(from_version)
         clean_to = ledger_version_or_none(to_version)
-        clean_reason = ledger_reason_text(reason)
+        clean_reason = ledger_reason_text(_safe_reason(reason))
         clean_backup = ledger_path_or_none(backup_id)
         clean_artifact = ledger_path_or_none(artifact_path)
         if (clean_kind is None or clean_status is None
@@ -163,7 +187,7 @@ class UpgradeLedger(SqliteCloseMixin):
         fields: List[str] = ["status = ?"]
         params: List[Any] = [clean_status]
         if reason is not None:
-            clean_reason = ledger_reason_text(reason)
+            clean_reason = ledger_reason_text(_safe_reason(reason))
             if clean_reason is None:
                 raise ValueError("升级账本字段无效。")
             fields.append("reason = ?")

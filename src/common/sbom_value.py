@@ -98,6 +98,8 @@ def _view(data: Any) -> dict | None:
 def _version_ok(version: str) -> bool:
     return bool(_VERSION.fullmatch(version)
                 or _COMPONENT_VERSION.fullmatch(version))
+
+
 _UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 _MARKER_VARS = {"python_version", "python_full_version",
                 "sys_platform", "platform_system", "platform_machine",

@@ -70,6 +70,8 @@ def _single_line(value: Any, max_len: int,
     # spellings are one provider/model, not shadow identities;
     # pure combining marks/ZWJ have no visible substance, and a
     # secret split by a space still reads secret compacted.
+    if any(unicodedata.category(ch) == "Cc" for ch in value):
+        return ""
     text = unicodedata.normalize("NFC", value)
     text = " ".join(
         "".join(" " if unicodedata.category(ch) == "Zs" else ch
@@ -108,8 +110,11 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
         return None
     # Traversal segments escape the vault prefix (h); nested
     # refs like connctr/github stay legitimate.
-    if any(segment in ("", ".", "..")
-           for segment in text.split("/")):
+    # vault://space/ref is the canonical credential ref shape;
+    # the empty segment is the scheme separator, not traversal.
+    body = text[len("vault://"):] if text.startswith("vault://") else text
+    if not body or any(segment in ("", ".", "..")
+                       for segment in body.split("/")):
         return None
     return text
 

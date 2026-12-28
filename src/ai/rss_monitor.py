@@ -198,7 +198,7 @@ def _load(path: Optional[Path] = None) -> dict[str, Any]:
         text = read_text_with_retry(target)
     except FileNotFoundError:
         return {"subscriptions": [], "entries": [], "seen_keys": []}
-    except (OSError, UnicodeDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise RssError(
             f"RSS 账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc

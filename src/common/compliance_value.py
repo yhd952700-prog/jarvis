@@ -305,9 +305,9 @@ def exact_store_values(store: Any, row_cls: Any,
         return []
     from itertools import islice
 
-    return [row for row in islice(dict.values(store),
-                                      _judged_cap(cap))
-            if type(row) is row_cls]
+    return [row for row in islice(
+        dict.values(store), _judged_cap(cap))
+        if type(row) is row_cls]
 
 
 def compliance_exact_store_rows(store: Any, row_cls: Any,

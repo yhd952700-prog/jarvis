@@ -94,10 +94,13 @@ def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     # repr); exact-type entry judgement dropped them, so the
     # echoed secret survived scrubbing. Read the underlying
     # plain str directly (subclass hooks never run).
-    try:
-        items = list(values)[:1000]
-    except Exception:
-        items = []
+    if isinstance(values, str):
+        items = [values]
+    else:
+        try:
+            items = list(values)[:1000]
+        except Exception:
+            items = []
     for value in items:
         if isinstance(value, str):
             needle = str.__str__(value)

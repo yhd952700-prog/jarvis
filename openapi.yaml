@@ -6709,20 +6709,24 @@ components:
       properties:
         expires_at:
           anyOf:
-          - type: string
+          - maxLength: 1088
+            type: string
           - type: 'null'
           description: 到期时间（YYYY-MM-DD 或 ISO 时间），空为永不过期
           title: Expires At
         host:
           description: 单个主机名，如 api.example-vendor.com
+          maxLength: 1536
           title: Host
           type: string
         label:
           description: 这是什么端点
+          maxLength: 1224
           title: Label
           type: string
         reason:
           description: 为什么要加
+          maxLength: 1524
           title: Reason
           type: string
       required:
@@ -6737,6 +6741,7 @@ components:
         entries:
           items:
             $ref: '#/components/schemas/NetGuardAllowlistEntryIn'
+          maxItems: 1000
           title: Entries
           type: array
       title: NetGuardAllowlistReplaceIn
@@ -9369,6 +9374,7 @@ components:
           items:
             $ref: '#/components/schemas/OptionBody'
           maxItems: 64
+          minItems: 1
           title: Options
           type: array
         seed:

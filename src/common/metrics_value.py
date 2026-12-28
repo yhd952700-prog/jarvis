@@ -706,7 +706,7 @@ def prf_verdict_or_none(value: Any) -> Optional[dict]:
     # zero precision or recall forces f1 == 0. A fabricated
     # f1 above that bound is a fake score.
     if cleaned["f1"] > (cleaned["precision"]
-                         + cleaned["recall"]) / 2 + 1e-9:
+                        + cleaned["recall"]) / 2 + 1e-9:
         return None
     if (cleaned["precision"] == 0.0
             or cleaned["recall"] == 0.0) \

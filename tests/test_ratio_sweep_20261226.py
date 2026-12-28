@@ -174,11 +174,11 @@ def test_provider_success_rate_is_a_unit_ratio():
         for bad in BAD_RATIOS:
             with pytest.raises(ValueError):
                 repo.record(ProviderMetric(
-                    provider="p", model="m", timestamp="t",
+                    provider="p", model="m", timestamp="2026-01-01T00:00:00Z",
                     latency_ms=1.0, success_rate=bad))
         assert repo.count() == 0
         repo.record(ProviderMetric(
-            provider="p", model="m", timestamp="t",
+            provider="p", model="m", timestamp="2026-01-01T00:00:00Z",
             latency_ms=1.0, success_rate="0.99"))
         assert repo.list_recent()[0]["success_rate"] == 0.99
     finally:

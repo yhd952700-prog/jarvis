@@ -430,8 +430,10 @@ def usage(
     buckets: Dict[int, Dict[str, int]] = {}
     for position in kept:
         dir_id = dir_enc.id(directories[position])
-        bucket = buckets.setdefault(
-            dir_id, {"dir": dir_id, "files": 0, "bytes": 0})
+        bucket = buckets.get(dir_id)
+        if bucket is None:
+            bucket = buckets[dir_id] = {
+                "dir": dir_id, "files": 0, "bytes": 0}
         bucket["files"] += 1
         bucket["bytes"] += states[position].size or 0
     expected_dirs = sorted(

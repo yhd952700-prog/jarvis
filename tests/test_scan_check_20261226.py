@@ -73,4 +73,4 @@ def test_intel_scan_inputs():
     with pytest.raises(ValueError): s.scan([],category=["x"],write_report_file=False)
     with pytest.raises(ValueError): s.scan([],budget=False,write_report_file=False)
     r=s.scan([123,None],write_report_file=False)
-    assert len(r.candidates)==2
+    assert len(r.candidates)==1  # invalid deduped (intel-check-c)

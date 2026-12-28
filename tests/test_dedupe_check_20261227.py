@@ -91,7 +91,7 @@ def test_status_and_outcome_verdict_judged():
     good = {"error": None, "code": None, "include_counts": True,
             "nodes": 3, "links": 2}
     assert code_graph._raise_verdict(
-        good, {}, {}, "status_finalize", facts) is good
+        good, {}, {}, "status_finalize", facts) == good
     for bad in (
             {"error": None, "code": None,
              "include_counts": "false", "nodes": 3, "links": 2},

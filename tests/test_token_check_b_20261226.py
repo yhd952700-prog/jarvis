@@ -86,11 +86,13 @@ def test_leeway_direction_and_handler_config(handler, tmp_path, monkeypatch):
     now = int(stable_now_epoch())
     # Expired 10s ago, leeway 30: still valid. Expiring in 10s: valid.
     assert handler.validate_access_token(
-        _sign(handler, exp=now - 10)).sub == "alice"
+        _sign(handler, exp=now - 10, iat=now - 600,
+              nbf=now - 600)).sub == "alice"
     assert handler.validate_access_token(
         _sign(handler, exp=now + 10)).sub == "alice"
     with pytest.raises(Exception):
-        handler.validate_access_token(_sign(handler, exp=now - 100))
+        handler.validate_access_token(_sign(
+            handler, exp=now - 100, iat=now - 600, nbf=now - 600))
     monkeypatch.setenv(
         "JARVIS_JWT_REVOCATION_DB", str(tmp_path / "r2.db"))
     for kwargs in (

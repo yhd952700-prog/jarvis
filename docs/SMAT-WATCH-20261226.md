@@ -32,7 +32,8 @@ first and never run/installed/copied before licence audit.
   requires a handover note and a choice: inherit conversation
   history or start fresh), and publish / search / edit-in-place /
   delete entries on a shared notes board. Harness only executes
-  those operations and enforces resource caps; organisation
+  those operations and enforces resource caps (UNVERIFIED,
+  paper claim); organisation
   decisions belong to the model.
 - ProgramBench five hardest tasks: average 16.5 members beat a
   fixed 32-agent team by 8.9 points at about 43% lower cost.

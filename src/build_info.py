@@ -70,7 +70,6 @@ _FIELDS = (
 )
 
 
-
 def _no_git_requested() -> bool:
     """Explicit NO_GIT=1; shadow spelling reads as itself.
 
@@ -81,6 +80,7 @@ def _no_git_requested() -> bool:
     from src.common.env_parse import truthy_in
     return truthy_in(os.environ.get("JARVIS_BUILD_INFO_NO_GIT", ""),
                      ("1",))
+
 
 def _judge(params, errors):
     from src.dual_engine.build_info_judgement import (

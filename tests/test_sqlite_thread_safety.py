@@ -24,7 +24,7 @@ def test_metrics_repo_concurrent_record_and_query(tmp_path):
                 ProviderMetric(
                     provider="ollama",
                     model="qwen2.5:3b",
-                    timestamp=f"2026-09-09T00:0{i}:00",
+                    timestamp=f"2026-09-09T00:{i:02d}:00",
                     latency_ms=float(i),
                     success_rate=1.0,
                 )

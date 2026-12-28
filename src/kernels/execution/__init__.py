@@ -639,7 +639,6 @@ def reset_dedupe_advisories() -> None:
 SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
 
-
 def simulated_execution_enabled() -> bool:
     """Whether the simulated capability path has been explicitly opted in.
 

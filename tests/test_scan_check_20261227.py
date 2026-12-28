@@ -27,7 +27,7 @@ def test_fake_empty_and_evil_shapes_fail_closed():
         def __lt__(self, o): raise RuntimeError("SECRET123")
     assert count_or_zero(EvilInt(5)) == 0
     assert "SECRET123456" not in str(repo_urls_clean([{"api_key": "SECRET123456"}]))
-    assert repo_urls_clean([123, None]) == ["invalid", "invalid"]
+    assert repo_urls_clean([123, None]) == ["invalid"]  # deduped (intel-check-c)
 
 def test_credential_fields_and_evasion_views():
     for s in ("pas" "sword=hunter2sec" "ret99", '"pas' 'sword": "hunter2sec' 'ret99"',

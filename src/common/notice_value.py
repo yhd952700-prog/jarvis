@@ -32,7 +32,8 @@ import unicodedata
 from typing import Any
 from urllib.parse import urlsplit
 
-try:  # package import (src.common.notice_value)
+try:  # nosemgrep: jarvis-swallow-exception-return-success -- fallback contains_secret=True is fail-closed, not success
+    # package import (src.common.notice_value)
     from .license_value import exact_text, license_families, norm_name
     from .redaction import contains_secret
 except ImportError:  # direct file load (packaging script / guards)
@@ -45,7 +46,7 @@ except ImportError:  # direct file load (packaging script / guards)
     _root = str(Path(__file__).resolve().parents[2])
     if _root not in sys.path:
         sys.path.insert(0, _root)
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success -- fallback contains_secret=True is fail-closed
         from src.common.license_value import (  # noqa: E402
             exact_text, license_families, norm_name)
         from src.common.redaction import contains_secret  # noqa: E402
@@ -225,8 +226,8 @@ def _host_ok(hostname: str) -> bool:
         return str(address) == host.lower()
     except ValueError:
         pass
-    if re.fullmatch(r"[0-9.]+", host) \
-            or host.lower().startswith("0x"):
+    if (re.fullmatch(r"[0-9.]+", host)
+            or host.lower().startswith("0x")):
         return False
     return all(
         1 <= len(label) <= 63 and _HOST_LABEL_RE.match(label)
@@ -280,8 +281,8 @@ def _term_restrictive(term: str) -> bool:
         return True
     if not families or not families <= _KNOWN_PERMISSIVE:
         # Known permissive variants without a family token.
-        tokens = [t for t in re.findall(r"[a-z0-9]+", term.lower())
-                   if not t.isdigit()]
+        tokens = [t for t in re.findall(
+            r"[a-z0-9]+", term.lower()) if not t.isdigit()]
         return not tokens or not set(tokens) <= _KNOWN_TERM_TOKENS
     tokens = [t for t in re.findall(r"[a-z0-9]+", term.lower())
               if not t.isdigit()]
@@ -364,7 +365,7 @@ def _expression_restrictive(text: str) -> bool | None:
                 value = True
         return value
 
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success -- unparseable license reads restrictive (fail-closed)
         result = parse_or()
     except (ValueError, RecursionError):
         return True
@@ -433,7 +434,7 @@ def judged_pins(text: Any) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         if line.startswith("-"):
-            if re.fullmatch(r"--hash=[a-z0-9]+:[0-9a-fA-F]+\\?", line):
+            if re.fullmatch(r"--hash=[a-z0-9]+:[0-9a-fA-F]+\s*\\?", line):
                 continue
             raise ValueError("requirements option is unjudgeable")
         if " #" in line:
@@ -445,7 +446,7 @@ def judged_pins(text: Any) -> dict[str, str]:
             # a garbage/secret hash tail must not ride the pin.
             for entry in ("--hash=" + hashes).split():
                 if not re.fullmatch(
-                        r"--hash=[a-z0-9]+:[0-9a-fA-F]+\\?",
+                        r"--hash=[a-z0-9]+:[0-9a-fA-F]+\s*\\?",
                         entry):
                     raise ValueError(
                         "requirements hash is unjudgeable")

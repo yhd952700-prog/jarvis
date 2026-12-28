@@ -84,7 +84,9 @@ def fence_or_none(value: Any) -> Optional[int]:
     read its underlying int value directly so subclass hooks
     cannot manufacture a different counter. Bool never counts.
     """
-    if type(value) is bool or not isinstance(value, int):
+    if type(value) is not int and not (
+            type(value).__name__ == "FencingToken"
+            and type(value).__module__ == "src.distribution.coordination"):
         return None
     number = int.__int__(value)
     if 0 <= number <= 2**63 - 1:

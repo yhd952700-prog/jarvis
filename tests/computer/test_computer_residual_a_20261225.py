@@ -185,6 +185,7 @@ def test_expired_binding_never_executes_and_is_pruned(tmp_path):
     bindings = tmp_path / "run" / "desktop_approval_bindings.json"
     data = json.loads(bindings.read_text())
     data["bindings"][aid]["expires_at"] = time.time() - 10
+    data["bindings"][aid]["created_at"] = time.time() - 1000
     bindings.write_text(json.dumps(data))
     svc = _make(tmp_path, store)
     sid = _start(svc)
