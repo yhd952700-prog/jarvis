@@ -41,9 +41,31 @@ JARVIS_DATA_ROOT="${JARVIS_DATA_ROOT:-$JARVIS_HOME/../jarvis-data}"
 JARVIS_GATEWAY_PORTS="${JARVIS_GATEWAY_PORTS:-8991 8992 8993}"
 JARVIS_VENV="${JARVIS_VENV:-$JARVIS_HOME/../venv-v6/bin/python}"
 RSS_LIMIT_KB="${RSS_LIMIT_KB:-1258291}"
+# Judged (watchdog-check-e): garbage/negative/float/huge RSS limit
+# silently disabled proactive replacement or churned a replacement
+# every shift. Canonical decimal KB only, else the default; a small
+# explicit limit stays (test contract RSS_LIMIT_KB=1).
+case "$RSS_LIMIT_KB" in
+  ''|*[!0-9]*) RSS_LIMIT_KB=1258291 ;;
+  *) if [ "${#RSS_LIMIT_KB}" -gt 12 ]; then RSS_LIMIT_KB=1258291;
+     else RSS_LIMIT_KB=$((10#$RSS_LIMIT_KB));
+          [ "$RSS_LIMIT_KB" -ge 1 ] || RSS_LIMIT_KB=1258291; fi ;;
+esac
 WATCHDOG_LOG="${WATCHDOG_LOG:-$JARVIS_DATA_ROOT/watchdog.log}"
 mkdir -p "$JARVIS_DATA_ROOT" "$(dirname "$WATCHDOG_LOG")"
 log(){ echo "[$(date '+%F %T')] $*" >> "$WATCHDOG_LOG"; }
+
+# Judged port (watchdog-check-e): canonical decimal 1-65535 only.
+# Garbage ports traversed gw-<port>.* paths (sample/miss/log/pid),
+# injected into the listener grep, and 08991 was a second identity
+# for 8991. Echoes the canonical port, or nothing when invalid.
+valid_port(){
+  case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 5 ] || return 1
+  local n=$((10#$1))
+  [ "$n" -ge 1 ] && [ "$n" -le 65535 ] || return 1
+  echo "$n"
+}
 
 # Death report (Phase 4): every gateway death / planned replacement leaves a
 # structured report (schema v1, src/observability/death_report.py) in
@@ -63,34 +85,75 @@ death_report(){
 # so the last heartbeat and the RSS peak survive the death.
 # Args: port pid probe-code rss_kb-or-empty
 record_gw_sample(){
-  local port=$1 pid=$2 probe=$3 rss_kb=$4
+  local port pid=$2 probe=$3 rss_kb=$4
+  port=$(valid_port "$1") || return 1
   "$JARVIS_VENV" - "$JARVIS_DATA_ROOT/gw-$port.sample" "$port" "$pid" "$probe" "$rss_kb" <<'PYEOF' \
     >>"$WATCHDOG_LOG" 2>&1 || log "gateway $port sample write failed (non-fatal)"
 import json
+import os
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 path, port, pid, probe, rss = sys.argv[1:6]
+
+
+def judged_int(value, low, high):
+    # Exact int (never bool) or canonical decimal text, bounded;
+    # anything else reads None instead of crashing the write and
+    # leaving a tampered sample in place forever (watchdog-check-e).
+    if type(value) is int:
+        number = value
+    elif type(value) is str and value.isascii() and value.isdigit() \
+            and len(value) <= 12:
+        number = int(value)
+    else:
+        return None
+    return number if low <= number <= high else None
+
+
 prev = {}
 try:
-    prev = json.load(open(path, encoding="utf-8"))
+    with open(path, encoding="utf-8") as fh:
+        loaded = json.load(fh)
+    if type(loaded) is dict:
+        prev = loaded
 except Exception:
     prev = {}
-rss_kb = int(rss) if rss else None
-peak = prev.get("peak_rss_kb") or 0
+rss_kb = judged_int(rss, 0, 1 << 31)
+# Stored peak: exact int only -- a text peak is tampered, not a peak.
+stored_peak = prev.get("peak_rss_kb")
+peak = stored_peak if type(stored_peak) is int \
+    and 0 <= stored_peak <= (1 << 31) else 0
 if rss_kb is not None:
     peak = max(peak, rss_kb)
+probe = probe if type(probe) is str and len(probe) == 3 \
+    and probe.isascii() and probe.isdigit() else "000"
 sample = {
     "port": int(port),
-    "pid": int(pid) if pid else None,
+    "pid": judged_int(pid, 1, 2147483647),
     "at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "probe": probe,
     "ready": probe == "200",
     "rss_kb": rss_kb,
     "peak_rss_kb": peak or None,
 }
-with open(path, "w", encoding="utf-8") as fh:
-    json.dump(sample, fh)
+# Atomic replace: a death mid-write must not truncate the sample,
+# and replace swaps a symlink itself instead of writing through it.
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".",
+                           prefix=".gw-sample-")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(sample, fh, allow_nan=False)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+except BaseException:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
 PYEOF
 }
 
@@ -105,11 +168,17 @@ daemon_spawn(){
 
 # Ready probe: single attempt, 10s timeout. A single timeout never means
 # dead (probe_miss counts consecutive misses; see the main loop).
-ready(){ [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$1/v1/ready")" = "200" ]; }
+ready(){
+  local port
+  port=$(valid_port "$1") || return 1
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$port/v1/ready")" = "200" ]
+}
 
 port_listener_pid(){
   # Print the pid listening on 127.0.0.1:$1, or nothing.
-  ss -ltnp 2>/dev/null | grep -E "127\\.0\\.0\\.1:$1[[:space:]]" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2
+  local port
+  port=$(valid_port "$1") || return 1
+  ss -ltnp 2>/dev/null | grep -E "127\\.0\\.0\\.1:$port[[:space:]]" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2
 }
 
 gw_cwd(){
@@ -138,17 +207,37 @@ gw_proc_for_dir(){
 
 old_gone(){
   # Old process has exited (including zombie state: the kernel has already
-  # released the fcntl single-instance lock).
-  ! kill -0 "$1" 2>/dev/null || [ "$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')" = "Z" ]
+  # released the fcntl single-instance lock). Zombie stat carries
+  # suffixes (Zs session leader, Z+ foreground); exact "Z" read a
+  # zombie as alive and replacement never proceeded (watchdog-check-e).
+  ! kill -0 "$1" 2>/dev/null && return 0
+  case "$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')" in
+    Z*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 probe_miss(){
   # Consecutive probe-failure count for a port, persisted in the data root
   # (survives restarts). Any ready resets it; a replacement resets it.
-  local port=$1 miss
-  miss=$(cat "$JARVIS_DATA_ROOT/gw-$port.miss" 2>/dev/null || echo 0)
+  # Judged (watchdog-check-e): the persisted count is file content and
+  # must never reach bash arithmetic unjudged -- port[$(cmd)] executed
+  # the command, garbage crashed the count (defer forever), negative
+  # deferred for many shifts, 08/010 read octal. Canonical decimal
+  # only; anything else restarts the count at this miss.
+  local port miss file
+  port=$(valid_port "$1") || return 1
+  file="$JARVIS_DATA_ROOT/gw-$port.miss"
+  [ -L "$file" ] && rm -f "$file"
+  miss=$(cat "$file" 2>/dev/null || echo 0)
+  case "$miss" in
+    ''|*[!0-9]*) miss=0 ;;
+    *) if [ "${#miss}" -gt 6 ]; then miss=999999;
+       else miss=$((10#$miss)); fi ;;
+  esac
   miss=$((miss + 1))
-  echo "$miss" > "$JARVIS_DATA_ROOT/gw-$port.miss"
+  [ "$miss" -gt 999999 ] && miss=999999
+  echo "$miss" > "$file"
   echo "$miss"
 }
 
@@ -161,7 +250,8 @@ gw_data_dir(){
 }
 
 start_gw(){
-  local port=$1 dir=$2 reason=${3:-planned replacement}
+  local port dir=$2 reason=${3:-planned replacement}
+  port=$(valid_port "$1") || return 1
   local old_pid new_pid load1 probe _deadline kill_signum kill_name
   local old_cmdline old_cwd old_started old_started_iso
   old_pid=$(port_listener_pid "$port")
@@ -254,7 +344,8 @@ start_gw(){
 }
 
 ensure_root(){
-  local port=$1 cfg
+  local port cfg
+  port=$(valid_port "$1") || return 1
   cfg=$(curl -s -m 10 "http://127.0.0.1:$port/v1/auth/config")
   case "$cfg" in
     *'"root_account_exists":true'*|*'"root_account_exists": true'*) : ;;
@@ -267,8 +358,13 @@ ensure_root(){
 }
 
 main(){
-  local port dir cur_cwd rss_kb misses _dr_args _old_pid_file
-  for port in $JARVIS_GATEWAY_PORTS; do
+  local port dir cur_cwd rss_kb misses _dr_args _old_pid_file _seen=" " _raw_port
+  for _raw_port in $JARVIS_GATEWAY_PORTS; do
+    # Judged (watchdog-check-e): invalid ports skipped, canonical
+    # duplicates (8991 / 08991) supervised once, never twice.
+    port=$(valid_port "$_raw_port") || { log "gateway port skipped (invalid)"; continue; }
+    case "$_seen" in *" $port "*) continue ;; esac
+    _seen="$_seen$port "
     dir=$(gw_data_dir "$port")
     if ready $port; then
       rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"
@@ -314,7 +410,13 @@ main(){
           --sample-file "$JARVIS_DATA_ROOT/gw-$port.sample"
           --rss-limit-kb "$RSS_LIMIT_KB" --writer run_watchdog)
         _old_pid_file=$(cat "$JARVIS_DATA_ROOT/gw-$port.pid" 2>/dev/null || true)
-        [ -n "$_old_pid_file" ] && _dr_args+=(--pid "$_old_pid_file")
+        # Judged pidfile: garbage crashed death_report argparse and
+        # the report was lost (watchdog-check-e).
+        case "$_old_pid_file" in
+          ''|*[!0-9]*) : ;;
+          *) [ "${#_old_pid_file}" -le 10 ] && \
+               _dr_args+=(--pid "$((10#$_old_pid_file))") ;;
+        esac
         death_report "${_dr_args[@]}"
         start_gw $port "$dir"
         rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"

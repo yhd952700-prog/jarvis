@@ -23,7 +23,6 @@ ImportError 逃逸、macOS 峰值单位误乘）。
 from __future__ import annotations
 
 import gc
-import json
 import logging
 import os
 import signal
@@ -38,10 +37,12 @@ from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_mb
 from ..common.memory_value import judged_bytes, judged_interval, judged_timestamp
 from ..common.thread_stop import StoppableThreadMixin
+from ..common.atomic_write import atomic_write_json
 from ..common.watch_value import (judged_action, judged_alive,
                                   judged_count, judged_flag_true,
                                   judged_interval_s, judged_marker_path,
-                                  judged_threshold, judged_ts_or_none)
+                                  judged_threshold, judged_ts_or_none,
+                                  judged_watch_dir)
 
 logger = logging.getLogger(__name__)
 
@@ -146,19 +147,19 @@ class MemoryWatchdog(StoppableThreadMixin):
             "threshold_mb": round(self.restart_bytes / 1024 / 1024, 1),
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
-        path = self._marker_path
+        # Re-judged at write time (watchdog-check-e): a tampered
+        # _marker_path or secret/alias JARVIS_DATA_DIR rode verbatim
+        # into the marker path, and write_text followed a marker
+        # symlink onto its target. Atomic replace swaps the symlink
+        # itself; judged paths only.
+        path = judged_marker_path(self._marker_path)
         if not path:
-            data_dir = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
-            base = Path(data_dir) if data_dir else Path("data")
+            base = judged_watch_dir(
+                os.environ.get("JARVIS_DATA_DIR") or "", Path("data"))
             path = str(base / "memory_watchdog_restart.json")
         try:
-            parent = Path(path).parent
-            parent.mkdir(parents=True, exist_ok=True)
-            Path(path).write_text(
-                json.dumps(marker, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except OSError:
+            atomic_write_json(path, marker)
+        except (OSError, ValueError):
             logger.warning(
                 "memory watchdog marker write failed: %s", path, exc_info=True
             )
@@ -307,7 +308,7 @@ class MemoryWatchdog(StoppableThreadMixin):
     def status(self) -> dict:
         """当前状态（诊断用；不含任何敏感信息）。"""
         return {
-            "enabled": True,
+            "enabled": watchdog_enabled(),
             "warn_mb": round(judged_threshold(
                 self.warn_bytes, DEFAULT_WARN_MB * 1024 * 1024)
                 / 1024 / 1024, 1),
