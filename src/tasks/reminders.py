@@ -2000,6 +2000,15 @@ class ReminderService:
         record = self.store.get(reminder_id)
         if record is None:
             return
+        # deadletter-check: payload归属必须与提醒行一致（同
+        # handle_fire 口径）；篡改/存量 payload 的 user/space
+        # 不得把别人的提醒记 missed/完成。
+        if not isinstance(record, dict) \
+                or record.get("user_id") != user_id:
+            return
+        job_space = judged_reminder_space_id(job.get("space_id"))
+        if job_space != self._record_space_id(record):
+            return
         now_iso = _iso(self.scheduler.now())
         occurrence = judged_reminder_text(payload.get("occurrence"), 128) or now_iso
         error = ("任务重试耗尽："

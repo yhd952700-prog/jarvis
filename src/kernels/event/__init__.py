@@ -281,13 +281,16 @@ class DeadLetterEntry:
         subscription_id: str,
         attempt: int = 1
     ):
-        self.event = event
+        # deadletter-check: garbage event never rides the entry
+        # (container secret repr); retry refuses a None event.
+        self.event = event if isinstance(event, Event) else None
         self.error = error if isinstance(error, BaseException) \
             else RuntimeError("dead letter")
-        from src.common.event_value import attribution_id
+        from src.common.event_value import (
+            attribution_id, dead_letter_attempt,
+        )
         self.subscription_id = attribution_id(subscription_id) or ""
-        self.attempt = attempt if isinstance(attempt, int) \
-            and not isinstance(attempt, bool) and 1 <= attempt <= 1000000 else 1
+        self.attempt = dead_letter_attempt(attempt)
         self.timestamp = utc_now()
         self.resolved = False
 
@@ -335,6 +338,7 @@ class EventBus(Kernel):
         from src.common.event_value import (
             MAX_PINNED, attribution_id, counter_or_zero, event_label,
             max_dead_letters_or_default, max_history_or_default, pin_key,
+            timestamp_or_none,
         )
         if event_label(getattr(self, "stream_id", None), 256) is None:
             self.stream_id = uuid.uuid4().hex[:8]
@@ -375,9 +379,28 @@ class EventBus(Kernel):
                     judged_index[label] = kept
         self._correlation_index = judged_index
         dead = getattr(self, "_dead_letters", None)
-        dead = [d for d in dead if isinstance(d, DeadLetterEntry)] \
-            if isinstance(dead, list) else []
-        self._dead_letters = dead[-self._max_dead_letters:]
+        # deadletter-check: exact entries only (subclass property
+        # hooks never run) and every field re-judged, so tampered
+        # attempt/subscription/error/timestamp/resolved shapes
+        # never ride get_dead_letters/stats or steer retry.
+        from src.common.event_value import dead_letter_attempt
+        judged_dead = []
+        if isinstance(dead, list):
+            for entry in dead:
+                if type(entry) is not DeadLetterEntry:
+                    continue
+                if not isinstance(entry.event, Event):
+                    entry.event = None
+                if not isinstance(entry.error, BaseException):
+                    entry.error = RuntimeError("dead letter")
+                entry.subscription_id = \
+                    attribution_id(entry.subscription_id) or ""
+                entry.attempt = dead_letter_attempt(entry.attempt)
+                entry.resolved = entry.resolved is True
+                stamp = timestamp_or_none(entry.timestamp)
+                entry.timestamp = stamp if stamp is not None else utc_now()
+                judged_dead.append(entry)
+        self._dead_letters = judged_dead[-self._max_dead_letters:]
         pinned = getattr(self, "_pinned", None)
         judged_pinned: Dict[str, Event] = {}
         if isinstance(pinned, dict):
@@ -655,43 +678,75 @@ class EventBus(Kernel):
 
     @kernel_action("event.retry_dead_letter")
     def retry_dead_letter(self, index: int) -> bool:
-        """Re-dispatch a dead-lettered handler, honestly reporting the outcome.
+        """Re-dispatch a dead-lettered handler, honestly reporting.
 
-        ``publish`` swallows handler exceptions and only appends a NEW dead
-        letter for the *same event object* when the handler fails again, so a
-        naive ``return True`` after ``publish`` would claim success while the
-        handler actually failed a second time. We compare the dead-letter count
-        before/after re-publish: if a fresh dead letter for this exact event
-        appeared, the re-dispatch failed and we must report ``False`` (and must
-        NOT mark it resolved). Only when no new failure was recorded do we
-        consider the re-dispatch successful.
+        deadletter-check residual fixes:
+        - exact-int index only (evil int hooks never run);
+        - an already-resolved entry is idempotent True and is
+          NEVER re-dispatched (no duplicate side effects);
+        - a handler dead letter retries ONLY its own subscription
+          (re-publishing repeated every other handler's side
+          effect); a gone/inactive/non-matching subscription is
+          an honest False, never a broadcast;
+        - a lifecycle-gate entry re-publishes only when servable;
+          while paused it refuses without appending a duplicate
+          dead letter or inflating attempts;
+        - re-failure is detected by entry identity, not a list
+          slice, so cap eviction cannot fabricate success.
         """
-        if isinstance(index, bool) or not isinstance(index, int):
-            return False
+        from src.common.event_value import dead_letter_index
         with self._judged_lock():
             self._repair_state()
-            if 0 <= index < len(self._dead_letters):
-                dl = self._dead_letters[index]
-                if not isinstance(dl.event, Event):
+            judged = dead_letter_index(index, len(self._dead_letters))
+            if judged is None:
+                return False
+            dl = self._dead_letters[judged]
+            if dl.resolved is True:
+                return True
+            if not isinstance(dl.event, Event):
+                return False
+            dl.event.__post_init__()
+            if not dl.event.type:
+                return False
+            if dl.subscription_id == "lifecycle-gate":
+                if not is_servable(self):
                     return False
-                dl.attempt = dl.attempt + 1 if isinstance(
-                    dl.attempt, int) and not isinstance(
-                    dl.attempt, bool) and 1 <= dl.attempt < 1000000 else 1
-                before = len(self._dead_letters)
+                dl.attempt = dl.attempt + 1 \
+                    if dl.attempt < 1000000 else dl.attempt
+                before_ids = {id(entry) for entry in self._dead_letters}
                 try:
                     self.publish(dl.event)
                 except Exception:
-                    # publish itself raised (transport-level failure).
                     return False
                 re_failed = any(
-                    e.event is dl.event for e in self._dead_letters[before:]
+                    id(entry) not in before_ids
+                    and entry.event is dl.event
+                    for entry in self._dead_letters
                 )
                 if re_failed:
-                    # The handler raised again; a new dead letter proves it.
                     return False
                 dl.resolved = True
                 return True
-        return False
+            target = None
+            for rows in self._subscriptions.values():
+                for sub in rows:
+                    if sub.id == dl.subscription_id:
+                        target = sub
+                        break
+                if target is not None:
+                    break
+            if target is None or not target.matches(dl.event):
+                return False
+            dl.attempt = dl.attempt + 1 \
+                if dl.attempt < 1000000 else dl.attempt
+            try:
+                target.handler(dl.event)
+            except Exception as exc:
+                self._append_dead_letter(
+                    DeadLetterEntry(dl.event, exc, target.id))
+                return False
+            dl.resolved = True
+            return True
 
     @kernel_action("event.clear_history")
     def clear_history(self) -> None:

@@ -35,6 +35,7 @@ __all__ = [
     "MAX_LABEL", "MAX_PINNED", "MAX_TAGS", "PRIORITIES", "SCOPES",
     "attribution_id", "counter_or_zero", "cursor_seq", "event_label",
     "history_limit", "max_dead_letters_or_default",
+    "dead_letter_attempt", "dead_letter_index",
     "max_history_or_default", "metadata_or_empty", "only_true",
     "pin_key", "priority_or_normal", "scope_or_closed",
     "subscription_scope", "tags_or_empty", "timestamp_or_none",
@@ -165,6 +166,23 @@ def max_dead_letters_or_default(raw: Any) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int):
         return DEFAULT_DEAD_LETTERS
     return max(1, min(raw, MAX_DEAD_LETTERS))
+
+
+MAX_DEAD_LETTER_ATTEMPT = 1000000
+
+
+def dead_letter_attempt(raw: Any) -> int:
+    """死信 attempt：真 int 有界，垃圾/假值串读 1 不骑行。"""
+    if type(raw) is not int or not 1 <= raw <= MAX_DEAD_LETTER_ATTEMPT:
+        return 1
+    return raw
+
+
+def dead_letter_index(raw: Any, length: Any) -> Optional[int]:
+    """死信下标：exact int 且在界内；evil 子类钩子绝不触发。"""
+    if type(raw) is not int or type(length) is not int:
+        return None
+    return raw if 0 <= raw < length else None
 
 
 # --- event-check-c: dual event-json-safe contract shapes ---
