@@ -315,8 +315,20 @@ def _pick_raise(verdict: dict[str, Any]) -> None:
 def _savings_value(fact: dict[str, Any] | None) -> float | None:
     # savings-check: tampered verdict kind/value must not read
     # as NaN/inf savings or crash; unknown reads None.
-    from src.common.savings_value import savings_fact_or_none
+    from src.common.savings_value import (
+        judged_savings, savings_fact_or_none)
 
+    if type(fact) is dict and "kind" not in fact:
+        # Legacy read face (savings-check): a kind-less fact with
+        # a finite value still reads; savings_fact_or_none stays
+        # strict for the dual-engine verdict shape (check-b).
+        # neg_zero counts only on true True.
+        if fact.get("neg_zero") is True:
+            return -0.0
+        value = fact.get("value")
+        if type(value) in (int, float):
+            return judged_savings(value)
+        return None
     return savings_fact_or_none(fact)
 
 

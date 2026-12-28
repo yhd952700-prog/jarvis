@@ -239,6 +239,7 @@ def list_snapshots(actor: Optional[str] = None,
     if not directory.is_dir():
         return []
     metas: List[Dict[str, Any]] = []
+    mtimes: Dict[str, int] = {}
     for path in directory.glob(f"*{_META_SUFFIX}"):
         try:
             raw = _read_json_bounded(path)
@@ -254,9 +255,19 @@ def list_snapshots(actor: Optional[str] = None,
                 and raw.get("format") == SNAPSHOT_META_FORMAT
                 and meta_filename_matches(raw, file_id)):
             metas.append(clean_stored_meta(raw))
+            try:
+                mtimes[file_id] = path.stat().st_mtime_ns
+            except OSError:
+                mtimes[file_id] = 0
     from src.common.snapshot_value import meta_sort_key
 
-    metas.sort(key=meta_sort_key, reverse=True)
+    # Same-second snapshots share the id stamp and differ only by
+    # random suffix: sorting by id alone pruned the newest at
+    # random (retention test). File mtime breaks the tie in true
+    # creation order; tampered created_at still never sorts.
+    metas.sort(key=lambda m: (meta_sort_key(m),
+                              mtimes.get(m.get("snapshot_id"), 0)),
+               reverse=True)
     return [m for m in metas if _snapshot_visible(m, actor, is_root)]
 
 

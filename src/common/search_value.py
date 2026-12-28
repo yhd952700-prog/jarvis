@@ -209,9 +209,11 @@ def search_tags_clean(value: Any) -> List[str]:
     survive, capped.
     """
     from src.common.tag_value import tags_or_empty as _judged
+    # Search tags are a result list, not an identity set:
+    # duplicates in the stored row stay (search-check-f).
     return _judged(value, cap=MAX_SEARCH_TAGS,
                    chars=MAX_SEARCH_IDENTITY, bare_string=True,
-                   scan=MAX_SEARCH_SCAN)
+                   scan=MAX_SEARCH_SCAN, dedupe=False)
 
 
 def search_count(value: Any) -> int:

@@ -15,7 +15,7 @@ verdict, and char-split a bare-string ``failed`` list (one bad
 row also poisoned the transient fact). Garbage now fails
 closed: only bounded real text, real mappings and judged
 params cross; nothing echoes. Params cleaning delegates to
-``log_value.judged_jsonable`` (secret-named keys drop).
+the log_value secret-key segment judgement.
 Gateway-failure classification (exit-check), error shapes
 (error-check) and failover (failover-check) are not redone.
 """
@@ -24,7 +24,6 @@ from __future__ import annotations
 import unicodedata
 from typing import Any, Dict, Optional
 
-from src.common.log_value import judged_jsonable
 
 __all__ = [
     "failure_error_parts",
@@ -43,27 +42,41 @@ _MAX_TEXT_CHARS = 2000
 _MAX_RAW_CHARS = 8192
 _MAX_ROWS_SCAN = 100000
 _MAX_ROWS_OUT = 10000
-# IPC params carry whole documents (skill text up to 100k,
-# contract review text up to 2M); the log-scale caps below
-# silently dropped/truncated them (ci33-skill).
-_MAX_PARAMS_CHARS = 2_000_000
 _DROP = object()
 
 
-def _judged_text(value: Any, limit: int, *, body: bool = False,
-                 max_raw: int = _MAX_RAW_CHARS) -> str:
-    """NFKC canonical text; invisible/split-secret garbage empty.
+def _fold_fullwidth_alnum(text: str) -> str:
+    """Fold fullwidth ASCII letters/digits only.
 
-    Fullwidth/NFD spellings are the one canonical spelling, never
-    a second identity; filler/bidi/noncharacter shapes and
-    separator-split secrets never ride (failure-check-c).
+    Identity spellings (fullwidth ``hello``) are the one canonical
+    spelling, but prose punctuation is content, not identity:
+    NFKC rewrote exact refusal texts (fullwidth comma/colon to
+    halfwidth) and broke every exact-text contract (ci33-misc).
     """
-    if type(value) is not str or len(value) > max_raw:
+    return "".join(
+        chr(ord(c) - 0xFEE0)
+        if 0xFF10 <= ord(c) <= 0xFF19
+        or 0xFF21 <= ord(c) <= 0xFF3A
+        or 0xFF41 <= ord(c) <= 0xFF5A else c
+        for c in text)
+
+
+def _judged_text(value: Any, limit: int, *, body: bool = False) -> str:
+    """Canonical text; invisible/split-secret garbage empty.
+
+    Fullwidth letter/digit spellings are the one canonical
+    spelling, never a second identity; filler/bidi/noncharacter
+    shapes and separator-split secrets never ride
+    (failure-check-c). CJK punctuation stays verbatim.
+    """
+    if type(value) is not str \
+            or len(value) > max(_MAX_RAW_CHARS, limit):
         return ""
     from src.common.audit_value import _split_secret, _unsafe
     if any(_unsafe(c, body=body) for c in value):
         return ""
-    text = unicodedata.normalize("NFKC", value)
+    text = _fold_fullwidth_alnum(
+        unicodedata.normalize("NFC", value))
     if body:
         text = "\n".join(
             " ".join(line.split()) for line in text.splitlines())
@@ -98,52 +111,164 @@ def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
         return None
 
 
-def _scrub_params(value: Any) -> Any:
-    """Drop split-secret/invisible strings anywhere in params."""
-    drop = _DROP
-    if type(value) is str:
-        if not value.strip():
-            return value
-        # Params are documents, not labels: judge as body so
-        # newlines/tabs do not drop the whole string (the
-        # single-line judgement read every multiline skill /
-        # html / ticket text as unsafe and deleted the param,
-        # ci33-skill). Secret/invisible shapes still drop.
-        return value if _judged_text(
-            value, _MAX_PARAMS_CHARS, body=True,
-            max_raw=_MAX_PARAMS_CHARS) else drop
+_MAX_PARAMS_STRING_CHARS = 2_000_000
+_MAX_PARAMS_KEY_CHARS = 512
+
+
+def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
+    """Content strings cross verbatim; only garbage drops.
+
+    Params carry real payloads (HTML, markdown, capability maps,
+    license/invoice text): multiline and long strings are the
+    content, not log metadata. The old single-line/8192 judgement
+    plus the log cleaner's 20000 truncation and ASCII-token keys
+    silently dropped/truncated those payloads, so TS cores
+    refused ``text must be a string`` / malformed verdicts
+    (ci33-misc). Invisible/bidi/noncharacter shapes and
+    split-secret strings still drop (failure-check-c).
+    """
+    if len(value) > _MAX_PARAMS_STRING_CHARS:
+        return False
+    from src.common.audit_value import _split_secret, _unsafe
+    if any(_unsafe(c, body=True) and c not in "\x0b\x0c"
+           for c in value):
+        return False
+    return not scan_secrets or not value.strip() \
+        or not _split_secret(value)
+
+
+def _clean_params(value: Any, depth: int, max_depth: int,
+                  max_items: int, seen: set,
+                  poison: list | None = None,
+                  scan_secrets: bool = True) -> Any:
+    """Bounded JSON-safe copy preserving content verbatim.
+
+    Secret-named keys drop (log_value segment judgement, on the
+    fullwidth-folded key so a shadow spelling cannot smuggle
+    ``api_key``); other keys keep their exact spelling (report
+    column names are content). Cycles/deep/oversize read the
+    drop sentinel / None like the log cleaner did; subclass
+    hooks never run (exact types / unbound base access).
+    """
+    import math
+
+    from src.common.log_value import _secret_key
+
+    if value is None or type(value) is bool:
+        return value
+    if isinstance(value, int):
+        number = int.__int__(value)
+        if abs(number) > 10**18 and poison is not None:
+            poison.append(True)
+        return number if abs(number) <= 10**18 else None
+    if isinstance(value, float):
+        number = float.__float__(value)
+        if not math.isfinite(number) and poison is not None:
+            poison.append(True)
+        return number if math.isfinite(number) else None
+    if isinstance(value, str):
+        text = str.__getitem__(value, slice(None))
+        if _params_string_ok(text, scan_secrets=scan_secrets):
+            return text
+        if poison is not None:
+            poison.append(True)
+        return _DROP
+    if depth > max_depth:
+        if poison is not None:
+            poison.append(True)
+        return None
+    if isinstance(value, (list, tuple)):
+        if id(value) in seen:
+            return None
+        base = list if isinstance(value, list) else tuple
+        seen.add(id(value))
+        try:
+            if base.__len__(value) > max_items \
+                    and poison is not None:
+                poison.append(True)
+            out = []
+            for index in range(min(base.__len__(value), max_items)):
+                cleaned = _clean_params(
+                    base.__getitem__(value, index), depth + 1,
+                    max_depth, max_items, seen, poison,
+                    scan_secrets)
+                if cleaned is not _DROP:
+                    out.append(cleaned)
+            return out
+        finally:
+            seen.discard(id(value))
     if isinstance(value, dict):
-        out = {}
-        for key, item in value.items():
-            cleaned = _scrub_params(item)
-            if cleaned is not drop:
-                out[key] = cleaned
-        return out
-    if isinstance(value, list):
-        return [c for c in (_scrub_params(i) for i in value)
-                if c is not drop]
-    return value
+        if id(value) in seen:
+            return None
+        seen.add(id(value))
+        try:
+            items = list(dict.items(value))
+            if len(items) > max_items and poison is not None:
+                poison.append(True)
+            out = {}
+            for key, item in items[:max_items]:
+                if not isinstance(key, str):
+                    if poison is not None:
+                        poison.append(True)
+                    continue
+                name = _fold_fullwidth_alnum(
+                    str.__getitem__(key, slice(None)))
+                if not name or len(name) > _MAX_PARAMS_KEY_CHARS:
+                    if poison is not None:
+                        poison.append(True)
+                    continue
+                from src.common.audit_value import _unsafe
+                if any(_unsafe(c) for c in name) \
+                        or not _params_string_ok(
+                            name, scan_secrets=scan_secrets):
+                    if poison is not None:
+                        poison.append(True)
+                    continue
+                if _secret_key(name, item):
+                    continue
+                cleaned = _clean_params(
+                    item, depth + 1, max_depth, max_items, seen,
+                    poison, scan_secrets)
+                if cleaned is not _DROP:
+                    out[name] = cleaned
+            return out
+        finally:
+            seen.discard(id(value))
+    return None
 
 
 def failure_params_or_none(
         value: Any, *, max_depth: int = 6,
-        max_items: int = 1000) -> Optional[Dict[str, Any]]:
+        max_items: int = 1000,
+        strict: bool = False,
+        scan_secrets: bool = True) -> Optional[Dict[str, Any]]:
     """Real mapping params, secret-named keys dropped; else None.
 
     ``None`` params read as the empty mapping (existing contract);
     a bare string or container is garbage, never char-split.
     Only an exact dict crosses: evil mapping hooks never run.
+    Content strings/keys cross verbatim (see _params_string_ok).
+    ``strict`` fails the whole params closed when any value/key
+    would drop as secret/unsafe/oversize (decision/forecast/
+    model facts never carry one; scanning the cleaned copy for
+    secrets was vacuous once cleaning dropped them, ci33-misc).
+    Secret-named keys still just drop. ``scan_secrets=False``
+    is for typed fact tables whose strings are hashes/identities
+    by design (a sha256 tag hash reads secret-shaped and was
+    dropped, breaking html facts, ci33-misc); callers must
+    whitelist keys and verify facts unchanged themselves.
     """
     if value is None:
         return {}
     if type(value) is not dict:
         return None
-    cleaned = judged_jsonable(
-        dict(value), max_depth=max_depth, max_items=max_items,
-        max_string_chars=_MAX_PARAMS_CHARS)
-    if not isinstance(cleaned, dict):
+    poison: list = []
+    cleaned = _clean_params(
+        dict(value), 0, max_depth, max_items, set(),
+        poison if strict else None, scan_secrets)
+    if strict and poison:
         return None
-    return _scrub_params(cleaned)
+    return cleaned if isinstance(cleaned, dict) else None
 
 
 def failure_error_parts(error: Any) -> Dict[str, Any]:

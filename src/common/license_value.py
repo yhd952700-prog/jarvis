@@ -762,7 +762,8 @@ def _iso_date_or_none(text: str | None) -> date | None:
         return None
 
 
-def judged_licence_payload(payload: Any) -> dict | None:
+def judged_licence_payload(payload: Any, *,
+                           allow_expired_before_issue: bool = False) -> dict | None:
     """Exact signed-licence shape; garbage/secret/extra -> None.
 
     Signature verification stays with the caller over the judged
@@ -796,7 +797,8 @@ def judged_licence_payload(payload: Any) -> dict | None:
         # Garbage/basic-format expiry, or expiry before issue,
         # is not a judged licence shape (d probe); a past expiry
         # stays judged so the caller reports expired, not invalid.
-        if expires_date is None or expires_date < issued_date:
+        if expires_date is None or (expires_date < issued_date
+                and not allow_expired_before_issue):
             return None
     features = payload.get("features")
     if type(features) is not list or len(features) > MAX_FEATURES:

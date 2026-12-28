@@ -157,7 +157,10 @@ def test_boot_motion_constants_values_verbatim():
     # pinned verbatim instead of the deleted override constants.
     boot = BOOT.read_text(encoding="utf-8")
     # ci20: boot v5 polish timings (Hughes定版打磨) exact re-pin.
-    for val in ("480 + i * 85", "420 + bi * 560",
+    # ci33: first mascot lands at 480ms, rest stagger 85ms after
+    # a 120ms beat (beauty-line choreography); guard re-pin only.
+    for val in ("480 + (i === 0 ? 0 : 120 + (i - 1) * 85)",
+                "420 + bi * 560",
                 "transition:all .5s cubic-bezier(.2,1.7,.4,1)",
                 "animation:jb5-bob 1.15s ease-in-out infinite alternate"):
         assert val in boot, val

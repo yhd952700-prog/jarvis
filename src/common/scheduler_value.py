@@ -845,7 +845,7 @@ def judged_target_date(value: Any) -> Optional[str]:
     try:
         if len(value) == 10:
             parsed_date = date.fromisoformat(value)
-            if not min_year <= parsed_date.year <= 2100:
+            if not 2000 <= parsed_date.year <= 2100:
                 return None
             return parsed_date.isoformat()
         parsed = datetime.fromisoformat(

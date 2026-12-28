@@ -53,9 +53,9 @@ _PATTERNS = {
     "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
 }
 _MONEY_PATTERNS = {
-    "subtotal_cents": r"(?:金额（不含税）|不含税金额|金额)[:：\s]*" + _MONEY,
+    "subtotal_cents": r"(?:金额[（(]不含税[）)]|不含税金额|金额)[:：\s]*" + _MONEY,
     "tax_cents": r"税额[:：\s]*" + _MONEY,
-    "total_cents": r"价税合计(?:（小写）)?[:：\s]*" + _MONEY,
+    "total_cents": r"价税合计(?:[（(]小写[）)])?[:：\s]*" + _MONEY,
 }
 _TAX_ID = re.compile(r"^[0-9A-Z]{15,20}$")
 _WARNING_TEXT = {

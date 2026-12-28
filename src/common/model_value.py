@@ -206,7 +206,7 @@ def judged_model_params(value: Any) -> Optional[dict]:
     the whole params closed instead of riding into IPC."""
     from src.common.failure_value import failure_params_or_none
 
-    cleaned = failure_params_or_none(value)
+    cleaned = failure_params_or_none(value, strict=True)
     if cleaned is None:
         return None
     stack = [cleaned]

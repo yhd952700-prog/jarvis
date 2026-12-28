@@ -135,8 +135,12 @@ def encoding_params_or_none(
     call instead of judging half a fact table.
     """
     keys = _UTF16_KEYS if core == "utf16" else _HTML_KEYS
+    # Fact strings are tag-name hashes by design; the secret
+    # scan dropped sha256 hashes and refused every html call
+    # (ci33-misc). Whitelist + _same_fact below is the guard.
     cleaned = failure_params_or_none(
-        value, max_depth=_MAX_DEPTH, max_items=_MAX_ITEMS)
+        value, max_depth=_MAX_DEPTH, max_items=_MAX_ITEMS,
+        scan_secrets=False)
     if cleaned is None:
         return None
     if value is None:

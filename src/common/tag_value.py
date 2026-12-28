@@ -27,7 +27,9 @@ def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
 
 def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
                   containers=(list, tuple), bare_string: bool = False,
-                  scan: int = MAX_TAG_SCAN) -> List[str]:
+                  scan: int = MAX_TAG_SCAN,
+                  dedupe: bool = True,
+                  truncate: bool = False) -> List[str]:
     if type(cap) is not int or not 1 <= cap <= 1000:
         return []
     if type(scan) is not int or not 1 <= scan <= 100_000:
@@ -40,8 +42,12 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
         return []
     out: List[str] = []
     for item in items:
-        tag = tag_or_none(item, chars)
-        if tag and tag not in out:
+        # Import surfaces cap tag length by truncation, not by
+        # dropping the whole tag (memory-sweep2).
+        tag = tag_or_none(item, 4096 if truncate else chars)
+        if tag and truncate:
+            tag = tag[:chars]
+        if tag and (not dedupe or tag not in out):
             out.append(tag)
             if len(out) >= cap:
                 break

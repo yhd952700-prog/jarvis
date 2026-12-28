@@ -111,7 +111,7 @@
         /* --jb5-* 启动屏专用命名空间登记：只在 #jarvis-boot.jb5-boot
            内定义/使用，不进全局令牌层；跳过键高 44px。 */
         #jarvis-boot.jb5-boot{
-          --jb5-ink:#232a31; --jb5-muted:#7c8794; --jb5-greet:#232a31;
+          --jb5-ink:#232a31; --jb5-muted:#5f6b78; --jb5-greet:#232a31;
           position:fixed; inset:0; z-index:9999; overflow:hidden;
           color:var(--jb5-ink);
           background:#f4f6f8;

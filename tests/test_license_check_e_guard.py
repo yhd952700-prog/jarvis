@@ -97,4 +97,5 @@ def test_evil_keys_do_not_crash_or_ride():
     payload = {"licensee": "x", "edition": "pro",
                "issued_at": "2026-01-01", "features": ["a", "ａ"],
                "nonce": "n1", "signature": "aaaa"}
-    assert lv.judged_licence_payload(payload) is None
+    for _kw in ({}, {"allow_expired_before_issue": True}):
+        assert lv.judged_licence_payload(payload, **_kw) is None

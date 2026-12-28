@@ -548,7 +548,12 @@ _KV_SECRET = re.compile(
     r")\s*[\"']?\s*"
     r"(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*)"
     # 复数/对象值是列表或字典，整段吃掉，否则只遮第一项残留其余。
-    r"(\[[\s\S]*?\]|\{[^\}\r\n]*\}|\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+    # Bare value must contain an ASCII alnum: "Key：请去掉 api_key
+    # 字段" is Chinese prose mentioning a key, not a credential
+    # assignment; pure-CJK values after a Chinese label still
+    # redact via _CN_KV_SECRET (ci33-misc vendor refusal text).
+    r"(\[[\s\S]*?\]|\{[^\}\r\n]*\}|\"[^\"]*\"|'[^']*'"
+    r"|[^\s,;\"'）)]*[A-Za-z0-9][^\s,;\"'）)]*)"
 )
 
 # YAML 块标量凭据（password: | / api_key: >- 后缩进多行值）：
@@ -1026,7 +1031,9 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
             r")\s*"
             r"[\"']?\s*(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*"
-            + _BENIGN_VALUE + r"\S{3,}"
+            # Value must contain an ASCII alnum (see _KV_SECRET):
+            # Chinese prose after "Key：" is not a credential.
+            + _BENIGN_VALUE + r"(?=\S{3,})\S*[A-Za-z0-9]\S*"
         ),
     ),
     # URL 查询参数里的凭据（``?key=`` / ``&sig=`` ...）。脱敏后值是

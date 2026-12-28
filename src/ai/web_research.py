@@ -293,9 +293,17 @@ def scrub_personal_data(text: str) -> str:
     :func:`sanitize_phrase` 的邮箱正则就匹配不到残片了。凡是需要在
     "分词/切句"之前做清洗的路径，都必须先用这个函数。
     """
-    value = _rv.text_or_empty(text, 10000)
+    if type(text) is not str:
+        return ""
+    # PII patterns run on the raw bounded text first: gating on
+    # text_or_empty first returned "" for any query containing a
+    # secret, so the whole research question vanished instead of
+    # just its PII (ci33-misc). Still-secret text after scrubbing
+    # fails closed empty.
+    value = text[:10000]
     for pattern, replacement in _PII_PATTERNS:
         value = pattern.sub(replacement, value)
+    value = _rv.text_or_empty(value, 10000)
     return re.sub(r"\s+", " ", value).strip()
 
 

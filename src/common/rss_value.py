@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json as _json
 import math as _math
-import re as _re
 import time as _time
 import unicodedata as _unicodedata
 from collections.abc import Mapping
@@ -94,7 +93,10 @@ def _canonical_label(value: Any, cap: int) -> Optional[str]:
     text = "".join(
         " " if _unicodedata.category(ch) == "Zs" else ch
         for ch in text)
-    text = _re.sub(r" {2,}", " ", text).strip()
+    # All whitespace runs (newline/tab included) collapse to one
+    # space: a subscription name "a\n b\t c" is "a b c", not an
+    # illegal shape (rss hardening).
+    text = " ".join(text.split())
     if not text or len(text) > cap:
         return None
     if any(_unsafe(ch) or ord(ch) < 0x20 or ord(ch) == 0x7F

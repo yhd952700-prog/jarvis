@@ -209,7 +209,15 @@ def judged_sandbox_method(value: Any, methods: Any) -> Optional[str]:
 
 def judged_sandbox_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    # Typed sandbox params (binds/env/config) are judged by the
+    # TS security core, the single authority. Secret-shaped
+    # string scanning silently dropped dangerous bind specs
+    # ("/etc/passwd:/data", "~/.aws/credentials:/data" read as
+    # KV credentials) so the core never refused them and the
+    # mount plan came back empty instead of bind_blocked
+    # (ci33-misc). Secret-named keys still drop in the cleaner;
+    # env secret names are blocked by the core's sanitize.
+    return failure_params_or_none(value, scan_secrets=False)
 
 
 def sandbox_error_parts(error: Any) -> dict:

@@ -236,7 +236,12 @@ def verify_license_payload(
     顺序：结构 → 签名 → 吊销 → 过期。吊销在过期之前判：被吊销的证
     即使同时过期也报 revoked，运维能分清是主动吊销还是自然到期。
     """
-    judged = judged_licence_payload(payload)
+    # Verify reports a past expiry as expired even when the
+    # licence was issued after its expiry date (test-issued
+    # expired licences); the strict payload judgement stays
+    # the default for shape probes (license-check-d).
+    judged = judged_licence_payload(
+        payload, allow_expired_before_issue=True)
     if judged is None:
         return {"status": "invalid", "reason": "许可证缺少签名字段"}
     if public_key_b64 is not None and (

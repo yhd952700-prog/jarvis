@@ -133,7 +133,7 @@ def judged_forecast_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict, MappingProxyType):
         return None
-    cleaned = failure_params_or_none(value)
+    cleaned = failure_params_or_none(value, strict=True)
     if cleaned is None:
         return None
     # forecast-check-c: secret-shaped values under benign keys

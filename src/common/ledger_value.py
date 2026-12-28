@@ -652,6 +652,14 @@ def drill_text_or_none(value: Any) -> Optional[str]:
     if not value.strip():
         return value if not _unsafe_text(
             value.replace("\t", "")) else None
+    if value[:1] in ("\t", "\r") and value[1:2] in tuple("=+-@"):
+        # CSV formula cell: keep verbatim so csv_guard can
+        # neutralise it; identity cleaning ate the tab and the
+        # cell exported empty (export-check-d).
+        rest = value[1:]
+        if not _unsafe_text(rest) and not _secret_shaped(rest):
+            return value
+        return None
     return _clean_text(value, MAX_DRILL_TEXT_CHARS)
 
 

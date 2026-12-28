@@ -985,13 +985,14 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
             return max(lo, min(hi, value))
         if type(value) is float:
             # inf clamps to the ceiling (retry-sweep contract);
-            # NaN is garbage and reads the default.
-            if value != value:
+            # NaN and fractional floats are garbage shapes and
+            # read the default, never truncate 2.9 attempts to 2
+            # (workflow-check-f).
+            if value != value or value in (float("inf"),
+                                           float("-inf")):
                 return default
-            if value == float("inf"):
-                return hi
-            if value == float("-inf"):
-                return lo
+            if value != int(value):
+                return default
             return max(lo, min(hi, int(value)))
         return default
 

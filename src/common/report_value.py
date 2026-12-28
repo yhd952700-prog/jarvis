@@ -486,8 +486,14 @@ def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
 
 
 def _summary_fact(value: Any) -> Optional[float]:
-    fields = _fields(value, ("special", "value"))
+    # TS core emits {kind, value, special}; check probes use
+    # {value} / {value, special}. Both are the true shape;
+    # unknown extra fields still refuse (ci33-misc).
+    fields = _fields(value, ("kind", "special", "value"))
     if fields is None or len(fields) != len(value):
+        return None
+    if "kind" in fields and _vocab(
+            fields.get("kind"), ("float", "int")) is None:
         return None
     special = _vocab(fields.get("special"),
                      ("nan", "inf", "-inf", "negzero")) \

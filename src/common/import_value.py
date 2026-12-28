@@ -72,7 +72,8 @@ def judged_tags(value: Any) -> List[str]:
     """标签只认文本条目（容器/数字/bool 丢弃），至多 50 个、每个 256 字。"""
     from src.common.tag_value import tags_or_empty as _judged
     return _judged(value, cap=50, chars=256,
-                   containers=(list, tuple, set, frozenset))
+                   containers=(list, tuple, set, frozenset),
+                   dedupe=False, truncate=True)
 
 
 def judged_service_enabled(status: Any) -> bool:
