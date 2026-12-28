@@ -40,6 +40,19 @@ def _require_space(space_id: Any) -> str:
     return space
 
 
+def _space_key(value: Any) -> Optional[str]:
+    """Canonical identity of a stored space_id.
+
+    Legacy rows may hold the fullwidth/NBSP spelling;
+    raw comparison made them a second Space and the
+    tax worksheet silently reported zero (tax-check C).
+    Garbage reads None and never matches a judged query.
+    """
+    from src.common.ledger_value import space_id_or_none
+
+    return space_id_or_none(value)
+
+
 def _account_key(name: Any) -> str:
     """Canonical identity of a stored account name.
 
@@ -205,7 +218,7 @@ def add_account(*, space_id: str, name: str, account_type: str,
     with _txn(path):
         state = _load(path)
         mine = [a for a in state["accounts"]
-                if a["space_id"] == space]
+                if _space_key(a["space_id"]) == space]
         if any(_account_key(a["name"]) == label for a in mine):
             raise FinanceError(f"科目已存在: {label}")
         if len(mine) >= MAX_ACCOUNTS_PER_SPACE:
@@ -222,8 +235,13 @@ def add_account(*, space_id: str, name: str, account_type: str,
 def list_accounts(*, space_id: str,
                   path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
-    return [dict(a) for a in _load(path)["accounts"]
-            if a.get("space_id") == space]
+    rows = []
+    for account in _load(path)["accounts"]:
+        if _space_key(account.get("space_id")) == space:
+            row = dict(account)
+            row["space_id"] = space
+            rows.append(row)
+    return rows
 
 
 def post_entry(*, space_id: str, entry_date: str, memo: str,
@@ -258,7 +276,7 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         state = _load(path)
         known = {_account_key(a["name"])
                  for a in state["accounts"]
-                 if a["space_id"] == space}
+                 if _space_key(a["space_id"]) == space}
         # Currency judgement (currency-sweep 2026-12-26):
         # lines carry no currency of their own, so an entry
         # spanning accounts of different currencies summed
@@ -268,7 +286,7 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
 
         currencies = {}
         for a in state["accounts"]:
-            if a["space_id"] != space:
+            if _space_key(a["space_id"]) != space:
                 continue
             key = _account_key(a["name"])
             if key in currencies:
@@ -325,8 +343,17 @@ def list_entries(*, space_id: str, since: Optional[str] = None,
         raise FinanceError(f"结束日期非法: {until}")
     if start is not None and end is not None and start > end:
         raise FinanceError("期间反转（since 晚于 until），拒读")
-    rows = [dict(e) for e in _load(path)["entries"]
-            if e.get("space_id") == space]
+    rows = []
+    for entry in _load(path)["entries"]:
+        if _space_key(entry.get("space_id")) != space:
+            continue
+        row = dict(entry)
+        row["space_id"] = space
+        # Stored shadow date (fullwidth/padded) is the
+        # same day; raw string comparison silently
+        # dropped it from the period (tax-check C).
+        row["date"] = ledger_date_or_none(entry["date"])
+        rows.append(row)
     if start:
         rows = [e for e in rows if e["date"] >= start]
     if end:
@@ -407,7 +434,8 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
     """
     space = _require_space(space_id)
     from src.common.ledger_value import (
-        MAX_ENTRY_LINES, ledger_date_or_none)
+        MAX_ENTRY_LINES, account_name_or_none,
+        ledger_date_or_none)
 
     start = ledger_date_or_none(since)
     if start is None:
@@ -431,8 +459,15 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
         if sum(amounts, Decimal("0")) != 0:
             raise FinanceError(
                 "期间内分录借贷不平，拒汇总（存量损坏）")
+        entry_currency = None
         for line, amount in zip(lines, amounts):
-            key = _account_key(line["account"])
+            # Bad stored name (secret/filler/pure
+            # punctuation) rode the worksheet output
+            # under the raw fallback key (tax-check C).
+            key = account_name_or_none(line["account"])
+            if key is None:
+                raise FinanceError(
+                    "分录科目名非法，拒汇总（存量损坏）")
             info = meta.get(key)
             if info is None:
                 # Orphan line: its type is unknowable, so
@@ -448,12 +483,20 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
                 # the worksheet (account-check).
                 raise FinanceError(
                     f"科目类型非法，拒汇总: {line['account']}")
-            if kind not in ("income", "expense"):
-                continue
+            # One entry, one currency (posting face):
+            # a legacy cross-currency entry balanced
+            # numerically and summed clean (tax-check C).
             if info["currency"] is None:
                 raise FinanceError(
                     f"科目币种非法（须三字母代码）: "
                     f"{line['account']}")
+            if entry_currency is None:
+                entry_currency = info["currency"]
+            elif info["currency"] != entry_currency:
+                raise FinanceError(
+                    "期间内分录跨币种，拒汇总（存量损坏）")
+            if kind not in ("income", "expense"):
+                continue
             bucket = by_currency.setdefault(
                 info["currency"],
                 {"income": Decimal("0"), "expense": Decimal("0"),

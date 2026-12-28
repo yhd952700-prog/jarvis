@@ -15,6 +15,7 @@ translation language list in src/knowledge/translation.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Optional
 
 #: Account UI languages (write gate and read fallback share this).
@@ -66,9 +67,12 @@ def currency_code_or_none(value: Any) -> Optional[str]:
     route here or through their TS core gate
     (currency-sweep 2026-12-26).
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
-    code = value.strip().upper()
+    # Fullwidth spelling is the same code (tax-check C):
+    # NFKC canonicalizes it instead of reading garbage.
+    code = unicodedata.normalize(
+        "NFKC", value).strip().upper()
     return code if _CURRENCY_RE.fullmatch(code) else None
 
 
