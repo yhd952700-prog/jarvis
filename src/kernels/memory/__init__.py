@@ -31,7 +31,8 @@ import json
 from src.common.global_legacy import legacy_deadline, legacy_visible
 from src.common.memory_value import (
     judged_access_count, judged_enum, judged_identity, judged_limit,
-    judged_metadata, judged_str_list, judged_text, judged_text_or_none,
+    judged_metadata, judged_recall_moment, judged_str_list,
+    judged_text, judged_text_or_none, recall_fold,
 )
 
 from src.kernels._crosscutting import kernel_action
@@ -505,6 +506,12 @@ class MemoryKernel(Kernel):
 
         Expired entries (``expires_at <= now``) are never returned: a ``ttl``
         is enforced on read, not merely by an explicit ``auto_cleanup``.
+
+        recall-check 20261228: shadow spellings of the key/tags
+        (fullwidth/case/combining) recall the same entry -- exact
+        key matches still win over shadow matches -- tampered rows
+        never crash recall, and a garbage/future created stamp
+        never wins by forgery.
         """
         judged_key = judged_text_or_none(key, cap=1000)
         if judged_key is None:
@@ -515,13 +522,23 @@ class MemoryKernel(Kernel):
         except ValueError:
             return None
         tags = set(judged_str_list(tags)) if tags is not None else None
+        folded_tags = {recall_fold(tag) for tag in tags} \
+            if tags is not None else None
         resolved_space = _resolve_space(space_id)
         with self._lock:
             now = utc_now()
+            now_aware = judged_recall_moment(now)
             # Normalize tier_filter into a set of admissible tiers (or None).
+            # Exact containers only: an evil list __iter__ hook crashed
+            # recall (recall-check probe); garbage items never widen.
             allowed_tiers: Optional[Set[MemoryTier]] = None
             if tier_filter is not None:
-                raw = tier_filter if isinstance(tier_filter, (list, tuple, set)) else [tier_filter]
+                if type(tier_filter) in (list, tuple, set, frozenset):
+                    raw = list(tier_filter)[:100]
+                elif type(tier_filter) in (MemoryTier, str):
+                    raw = [tier_filter]
+                else:
+                    return None
                 allowed_tiers = set()
                 for item in raw:
                     try:
@@ -529,46 +546,65 @@ class MemoryKernel(Kernel):
                     except ValueError:
                         continue
 
-            candidates: List[MemoryEntry] = []
-            for entry in self._entries.values():
-                if entry.key != key:
-                    continue
+            def _admissible(entry: Any) -> bool:
+                if type(entry) is not MemoryEntry:
+                    return False
+                if type(entry.key) is not str or \
+                        type(entry.tier) is not MemoryTier:
+                    return False
+                if entry.key != key and \
+                        recall_fold(entry.key) != recall_fold(key):
+                    return False
                 if not _entry_visible(entry, resolved_space, now):
-                    continue
-                if entry.expires_at is not None and entry.expires_at <= now:
-                    continue
-                if allowed_tiers is not None and entry.tier not in allowed_tiers:
-                    continue
+                    return False
+                if entry.expires_at is not None:
+                    expires = judged_recall_moment(entry.expires_at)
+                    if expires is None or expires <= now_aware:
+                        return False
+                if allowed_tiers is not None and \
+                        entry.tier not in allowed_tiers:
+                    return False
                 if not self._scope_matches(entry.scope, scope):
-                    continue
-                if tags is not None and not tags.issubset(set(judged_str_list(entry.tags))):
-                    continue
-                candidates.append(entry)
+                    return False
+                if folded_tags is not None:
+                    entry_tags = {recall_fold(tag) for tag in
+                                  judged_str_list(entry.tags)}
+                    if not folded_tags.issubset(entry_tags):
+                        return False
+                return True
+
+            candidates: List[MemoryEntry] = [
+                entry for entry in list(self._entries.values())[:100000]
+                if _admissible(entry)
+            ]
 
             if not candidates:
                 # Cache miss: refill from the backing store (an evicted
                 # entry's persisted row is still there). Apply the same
                 # filters as the in-memory scan.
-                for entry in self._refill_from_store(key, allowed_tiers, resolved_space):
-                    if entry.key != key:
-                        continue
-                    if not _entry_visible(entry, resolved_space, now):
-                        continue
-                    if entry.expires_at is not None and entry.expires_at <= now:
-                        continue
-                    if allowed_tiers is not None and entry.tier not in allowed_tiers:
-                        continue
-                    if not self._scope_matches(entry.scope, scope):
-                        continue
-                    if tags is not None and not tags.issubset(set(judged_str_list(entry.tags))):
-                        continue
-                    candidates.append(entry)
+                candidates = [
+                    entry for entry in self._refill_from_store(
+                        key, allowed_tiers, resolved_space)
+                    if _admissible(entry)
+                ]
 
             if not candidates:
                 return None
 
-            # When several tiers match, prefer the most recently created.
-            chosen = max(candidates, key=lambda e: e.created_at)
+            # Exact key spelling wins over shadow spellings; among
+            # peers the most recently created wins, with garbage or
+            # far-future stamps read as epoch (never forged newest).
+            exact = [e for e in candidates if e.key == key]
+            pool = exact or candidates
+
+            def _created(entry: MemoryEntry):
+                moment = judged_recall_moment(entry.created_at)
+                if moment is None or moment > now_aware:
+                    from datetime import timezone as _tz
+                    return datetime.min.replace(tzinfo=_tz.utc)
+                return moment
+
+            chosen = max(pool, key=_created)
             chosen.access_count = judged_access_count(chosen.access_count) + 1
             chosen.last_accessed = utc_now()
             # Cache the chosen entry (a refilled one lands here; an

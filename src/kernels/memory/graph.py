@@ -44,6 +44,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src._time import stable_utc_now
+from src.common.memory_value import (
+    judged_identity, judged_recall_limit, judged_recall_moment,
+    judged_text_or_none, recall_fold)
 from src.common.telemetry_value import telemetry_module_enabled
 
 
@@ -56,10 +59,9 @@ def utc_now() -> datetime:
 
 
 def _aware(value: Optional[datetime]) -> Optional[datetime]:
-    if value is None:
-        return None
-    return value if value.tzinfo is not None else value.replace(
-        tzinfo=timezone.utc)
+    # Garbage stamps read None, never crash tzinfo access
+    # (recall-check: tampered valid_at crashed recall_facts).
+    return judged_recall_moment(value)
 
 
 GRAPH_BACKEND_NAME = "graphiti-relate"
@@ -105,9 +107,15 @@ class TemporalFact:
 
     def is_active_at(self, moment: datetime) -> bool:
         moment = _aware(moment)
-        if self.valid_from is not None and moment < _aware(self.valid_from):
+        if moment is None:
             return False
-        if self.valid_to is not None and moment >= _aware(self.valid_to):
+        valid_from = _aware(self.valid_from)
+        if self.valid_from is not None and \
+                (valid_from is None or moment < valid_from):
+            return False
+        valid_to = _aware(self.valid_to)
+        if self.valid_to is not None and \
+                (valid_to is None or moment >= valid_to):
             return False
         return True
 
@@ -339,6 +347,21 @@ class TemporalFactGraph:
 
     async def _recall_facts(self, *, resolved_space, subject, relation,
                             as_of, include_invalidated, limit):
+        # recall-check 20261228: garbage limit/as_of/subject never
+        # crash, include_invalidated="false" never truthy-reads,
+        # tampered/duplicate/secret rows never ride recall, and a
+        # duplicate node uuid never rewrites the subject (mallory).
+        limit = judged_recall_limit(limit, default=100, cap=1000)
+        if limit == 0:
+            return []
+        if as_of is not None and judged_recall_moment(as_of) is None:
+            return []
+        if subject is not None and \
+                judged_text_or_none(subject, cap=1000) is None:
+            return []
+        if relation is not None and \
+                judged_text_or_none(relation, cap=1000) is None:
+            return []
         driver = await self._open_driver()
         group_id = group_id_for_space(resolved_space)
         edges = await driver.entity_edge_ops.get_by_group_ids(
@@ -347,34 +370,74 @@ class TemporalFactGraph:
         nodes = await driver.entity_node_ops.get_by_group_ids(
             driver, [group_id]
         )
-        names = {node.uuid: node.name for node in nodes or []}
+        names: Dict[str, str] = {}
+        for node in (nodes or [])[:10000] \
+                if type(nodes) is list else []:
+            node_id = judged_identity(getattr(node, "uuid", None))
+            node_name = judged_text_or_none(
+                getattr(node, "name", None), cap=1000)
+            if node_id is None or node_name is None:
+                continue
+            if getattr(node, "group_id", None) != group_id:
+                continue
+            names.setdefault(node_id, node_name)
         moment = _aware(as_of) or utc_now()
         out: List[TemporalFact] = []
-        for edge in edges or []:
+        seen_ids = set()
+        for edge in (edges or [])[:10000] \
+                if type(edges) is list else []:
             # 双保险：驱动按 group 过滤后仍逐条核 group_id（fail-closed）。
-            if edge.group_id != group_id:
+            if getattr(edge, "group_id", None) != group_id:
                 continue
+            edge_id = judged_identity(getattr(edge, "uuid", None))
+            relation_name = judged_text_or_none(
+                getattr(edge, "name", None), cap=1000)
+            fact_text = judged_text_or_none(
+                getattr(edge, "fact", None), cap=10000)
+            source_id = judged_identity(
+                getattr(edge, "source_node_uuid", None))
+            target_id = judged_identity(
+                getattr(edge, "target_node_uuid", None))
+            if edge_id is None or edge_id in seen_ids or \
+                    relation_name is None or fact_text is None or \
+                    source_id not in names or target_id not in names:
+                continue
+            valid_from = getattr(edge, "valid_at", None)
+            valid_to = getattr(edge, "invalid_at", None)
+            if (valid_from is not None and _aware(valid_from) is None) \
+                    or (valid_to is not None
+                        and _aware(valid_to) is None):
+                continue
+            if valid_from is not None and valid_to is not None and \
+                    _aware(valid_to) <= _aware(valid_from):
+                continue
+            seen_ids.add(edge_id)
+            created = judged_recall_moment(
+                getattr(edge, "created_at", None))
             item = TemporalFact(
-                id=edge.uuid,
-                subject=names.get(edge.source_node_uuid, ""),
-                relation=edge.name,
-                object=names.get(edge.target_node_uuid, ""),
-                fact=edge.fact,
-                valid_from=edge.valid_at,
-                valid_to=edge.invalid_at,
-                created_at=edge.created_at,
+                id=edge_id,
+                subject=names[source_id],
+                relation=relation_name,
+                object=names[target_id],
+                fact=fact_text,
+                valid_from=_aware(valid_from),
+                valid_to=_aware(valid_to),
+                created_at=created,
                 space_id=resolved_space,
             )
-            if subject is not None and item.subject != subject:
+            if subject is not None and \
+                    recall_fold(item.subject) != recall_fold(subject):
                 continue
-            if relation is not None and item.relation != relation:
+            if relation is not None and \
+                    recall_fold(item.relation) != recall_fold(relation):
                 continue
-            if not include_invalidated and not item.is_active_at(moment):
+            if include_invalidated is not True and \
+                    not item.is_active_at(moment):
                 continue
             out.append(item)
-        out.sort(key=lambda f: f.created_at or datetime.min.replace(
-            tzinfo=timezone.utc), reverse=True)
-        return out[: max(1, int(limit))]
+        epoch = datetime.min.replace(tzinfo=timezone.utc)
+        out.sort(key=lambda f: f.created_at or epoch, reverse=True)
+        return out[:limit]
 
     def invalidate_fact(
         self,

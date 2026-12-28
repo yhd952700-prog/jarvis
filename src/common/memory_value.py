@@ -15,6 +15,13 @@ memory-check-g 20261228 影子/隐形/一致性残留（f 两次拦停未做）�
 全角/同形敏感键、大小写影子重复、-0.0。现身份委托 grant 权威
 +casefold、影子字形/拆分 secret 委托 grant、敏感键/重复折叠
 委托 principal 影子折叠，不另立副本。
+
+recall-check 20261228 召回残留：影子拼写 key/tag/query/subject
+召回不到、垃圾 limit/query/owner 崩或 str() 成身份、篡改行
+created/expires 崩召回或未来戳造假胜出、tier/owner 过滤被
+上游行绕过、include_invalidated="false" 真值读。召回判定
+（fold/limit/query/owners/moment）归本权威，影子折叠委托
+principal，不另立副本。
 """
 from __future__ import annotations
 import math
@@ -49,6 +56,11 @@ __all__ = [
     "judged_memory_params",
     "judged_memory_space",
     "memory_error_parts",
+    "recall_fold",
+    "judged_recall_limit",
+    "judged_recall_query",
+    "judged_recall_owners",
+    "judged_recall_moment",
 ]
 # Normalised (lowercase, separators/camel humps removed) sensitive keys.
 _SENSITIVE = {
@@ -493,3 +505,70 @@ def memory_error_parts(error: Any, refused: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = refused
     return parts
+
+
+# ── recall-check 20261228: recall entrance judgement ──
+
+def recall_fold(value: Any) -> str:
+    """Judgement spelling for recall matching (key/tag/query/
+    subject): shadow fold delegates to the principal authority,
+    whitespace collapsed.  Garbage folds to "" (matches nothing);
+    stored/display text is never rewritten by this fold."""
+    if type(value) is not str or len(value) > 100000:
+        return ""
+    return " ".join(_shadow_fold(value).split())
+
+
+def judged_recall_limit(value: Any, default: int = 5,
+                        cap: int = 1000) -> int:
+    """Recall page size: exact int clamped [0, cap]; garbage,
+    bool and evil subclasses read the default, never crash
+    int() and never widen past the cap.  0 means recall none."""
+    judged_cap = _judged_cap(cap, 100000, default=1000)
+    fallback = _judged_default_int(default, 5, 0, judged_cap)
+    if type(value) is not int:
+        return fallback
+    return min(judged_cap, max(0, value))
+
+
+def judged_recall_query(value: Any, cap: int = 2000) -> Optional[str]:
+    """Recall query text or None: exact bounded non-secret text;
+    a container/number query is never str()-ified into a search."""
+    return judged_text_or_none(value, cap=cap)
+
+
+def judged_recall_owners(value: Any) -> list:
+    """Recall owner set: a bare string is ONE owner, exact
+    containers only (evil iteration hooks never fabricate an
+    owner), each judged to one identity, shadow duplicates
+    folded, bounded scan."""
+    if type(value) is str:
+        judged = judged_identity(value)
+        return [judged] if judged else []
+    if type(value) not in (list, tuple, set, frozenset):
+        return []
+    out = []
+    seen = set()
+    for item in islice(value, 10000):
+        judged = judged_identity(item)
+        if judged and judged not in seen:
+            seen.add(judged)
+            out.append(judged)
+            if len(out) >= 1000:
+                break
+    return out
+
+
+def judged_recall_moment(value: Any) -> Optional[Any]:
+    """Exact datetime as aware UTC, or None for garbage.
+
+    Tampered created/expires stamps crashed recall comparisons
+    (str vs datetime, naive vs aware) and a far-future created
+    stamp won every recall; callers judge stamps through here
+    and treat garbage/future as epoch or fail-closed."""
+    from datetime import datetime, timezone
+    if type(value) is not datetime:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)

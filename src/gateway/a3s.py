@@ -57,6 +57,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import exact_tag_like_pattern
+from ..common.memory_value import (
+    judged_identity, judged_recall_limit, judged_recall_query,
+    judged_str_list, recall_fold)
 from ..common.rollback_value import (
     judged_checks, judged_minutes, judged_port, judged_records,
 )
@@ -559,16 +562,20 @@ def _correction_tag_for(old_text: str) -> str:
 
 
 def _is_superseded(entry: Dict[str, Any]) -> bool:
+    # Shadow spellings of the marker are the marker
+    # (recall-check: fullwidth superseded-by rode recall).
     return any(
-        str(tag).startswith("superseded-by:")
-        for tag in (entry.get("tags") or [])
+        recall_fold(tag).startswith("superseded-by:")
+        for tag in judged_str_list(entry.get("tags"))
     )
 
 
 def _is_correction(entry: Dict[str, Any]) -> bool:
     return (
-        str(entry.get("source") or "") == CORRECTION_SOURCE
-        or _CORRECTION_TAG in (entry.get("tags") or [])
+        recall_fold(entry.get("source")) == CORRECTION_SOURCE
+        or _CORRECTION_TAG in {
+            recall_fold(tag)
+            for tag in judged_str_list(entry.get("tags"))}
     )
 
 
@@ -653,34 +660,50 @@ def recall_with_corrections(owner: str, query: str, limit: int = 5) -> List[Dict
     from .a2a import recall_memories
     from .account_memory import _query_entries
 
+    # recall-check 20261228: garbage owner/query/limit never
+    # crash or str()-ify into an identity; shadow query matches.
+    judged_owner = judged_identity(owner)
+    judged_query = judged_recall_query(query)
+    limit = judged_recall_limit(limit, default=5, cap=1000)
+    if judged_owner is None or judged_query is None or limit == 0:
+        return []
     merged: Dict[str, Dict[str, Any]] = {}
-    for entry in recall_memories(str(owner), query, max(10, int(limit) * 2)):
-        merged[str(entry["id"])] = entry
-    q = str(query or "").strip()
-    if q:
-        try:
-            all_entries = _query_entries((str(owner),), "")
-        except Exception:  # noqa: BLE001 - 兜底召回失败时只用第一层结果
-            all_entries = []
-        chars = {c for c in q if not c.isspace()}
-        for entry in all_entries:
-            if str(entry["id"]) in merged:
-                continue
-            hay = str(entry.get("text") or "") + " " + " ".join(entry.get("tags") or [])
-            overlap = sum(1 for c in chars if c in hay)
-            if (
-                q.lower() in hay.lower()
-                or overlap >= 3
-                or (_is_correction(entry) and overlap >= 2)
-            ):
-                merged[str(entry["id"])] = entry
+    for entry in recall_memories(
+            judged_owner, judged_query,
+            judged_recall_limit(limit * 2, default=10, cap=1000)):
+        if type(entry) is dict and type(entry.get("id")) is str:
+            merged[entry["id"]] = entry
+    q = judged_query
+    folded_q = recall_fold(q)
+    try:
+        all_entries = _query_entries((judged_owner,), "")
+    except Exception:  # noqa: BLE001 - 兜底召回失败时只用第一层结果
+        all_entries = []
+    chars = {c for c in folded_q if not c.isspace()}
+    for entry in all_entries[:10000]:
+        if type(entry) is not dict or type(entry.get("id")) is not str:
+            continue
+        if entry["id"] in merged:
+            continue
+        hay = recall_fold(
+            (entry.get("text") if type(entry.get("text")) is str else "")
+            + " " + " ".join(judged_str_list(entry.get("tags"))))
+        overlap = sum(1 for c in chars if c in hay)
+        if (
+            (folded_q and folded_q in hay)
+            or overlap >= 3
+            or (_is_correction(entry) and overlap >= 2)
+        ):
+            merged[entry["id"]] = entry
     corrections = [e for e in merged.values() if _is_correction(e)]
-    corrections.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
+    corrections.sort(
+        key=lambda e: e.get("created_at")
+        if type(e.get("created_at")) is str else "", reverse=True)
     others = [e for e in merged.values()
               if not _is_correction(e) and not _is_superseded(e)]
     ordered = corrections + others
     out: List[Dict[str, Any]] = []
-    for entry in ordered[: max(1, int(limit))]:
+    for entry in ordered[:limit]:
         item = dict(entry)
         item["is_correction"] = _is_correction(entry)
         out.append(item)

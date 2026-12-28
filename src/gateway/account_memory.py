@@ -39,6 +39,9 @@ from ..common.pagination import clamp_offset
 from ..common.filter_value import exact_tag_like_pattern
 from ..common.query_text import like_escape
 from ..common.limit_value import clamped_limit
+from ..common.memory_value import (
+    judged_identity, judged_recall_limit, judged_recall_owners,
+    judged_recall_query, judged_str_list, recall_fold)
 from ..common.search_value import (
     search_identity_or_none, search_query_or_none, search_tags_clean)
 from ..common.query_value import capped_query_terms
@@ -3164,15 +3167,19 @@ def ensure_legacy_memory_migrated(*, force: bool = False) -> Dict[str, Any]:
 
 
 def _entry_is_superseded(entry: Dict[str, Any]) -> bool:
+    # Shadow spellings of the marker are the marker
+    # (recall-check: fullwidth superseded-by rode recall).
     return any(
-        str(tag).startswith("superseded-by:") for tag in (entry.get("tags") or [])
+        recall_fold(tag).startswith("superseded-by:")
+        for tag in judged_str_list(entry.get("tags"))
     )
 
 
 def _entry_is_correction(entry: Dict[str, Any]) -> bool:
-    return str(entry.get("source") or "") == "correction" or "correction" in (
-        entry.get("tags") or []
-    )
+    return recall_fold(entry.get("source")) == "correction" or \
+        "correction" in {
+            recall_fold(tag)
+            for tag in judged_str_list(entry.get("tags"))}
 
 
 def recall_entries_for_owners(
@@ -3189,21 +3196,37 @@ def recall_entries_for_owners(
     本函数不做越权放宽。查询整句命中正文/标签直接入选；否则共享
     词项数须达到 ``min_score``，避免虚词把无关条目捞进上下文。
     """
-    owner_list = [str(item) for item in owners if item]
-    needle = str(query or "").strip()
-    if not owner_list or not needle:
+    # recall-check 20261228: garbage owners/query/limit/min_score/
+    # space never crash, never str()-ify into an identity, and a
+    # bare-string owners is ONE owner (never per-character).
+    owner_list = judged_recall_owners(owners)
+    needle = judged_recall_query(query)
+    limit = judged_recall_limit(limit, default=5, cap=1000)
+    if type(min_score) is not int:
+        min_score = 3
+    min_score = min(1000, max(0, min_score))
+    if space_id is not None:
+        space_id = judged_identity(space_id)
+        if space_id is None:
+            return []
+    if not owner_list or not needle or limit == 0:
         return []
     entries = _query_entries(owner_list, "", space_id=space_id)
+    folded_needle = recall_fold(needle)
     scored: List[Tuple[int, int, str, Dict[str, Any]]] = []
-    for entry in entries:
+    seen_ids = set()
+    for entry in entries[:10000]:
+        if type(entry) is not dict or entry.get("id") in seen_ids:
+            continue
+        seen_ids.add(entry.get("id"))
         if _entry_is_superseded(entry):
             continue
         hay = " ".join(
-            [str(entry.get("text") or "")]
-            + [str(tag) for tag in (entry.get("tags") or [])]
+            [entry.get("text") if type(entry.get("text")) is str else ""]
+            + judged_str_list(entry.get("tags"))
         )
         score = _match_score(needle, hay)
-        if needle.lower() in hay.lower():
+        if folded_needle and folded_needle in recall_fold(hay):
             score += 10
         if score < min_score:
             continue
@@ -3211,9 +3234,10 @@ def recall_entries_for_owners(
             (
                 1 if _entry_is_correction(entry) else 0,
                 score,
-                str(entry.get("created_at") or ""),
+                entry.get("created_at")
+                if type(entry.get("created_at")) is str else "",
                 entry,
             )
         )
     scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-    return [item[3] for item in scored[: max(1, int(limit))]]
+    return [item[3] for item in scored[:limit]]

@@ -18,8 +18,8 @@ from abc import ABC, abstractmethod
 
 from ..common.memory_value import (
     judged_access_count, judged_embedding, judged_enum, judged_flag,
-    judged_identity, judged_metadata, judged_score, judged_str_list,
-    judged_text_or_none)
+    judged_identity, judged_metadata, judged_recall_limit,
+    judged_score, judged_str_list, judged_text_or_none, recall_fold)
 from ..common.search_value import (
     search_identity_or_none, search_limit, search_query_or_none)
 from ..common.telemetry_value import telemetry_module_enabled
@@ -318,12 +318,92 @@ def _judged_scope(user_id, tier, space_id):
     user = search_identity_or_none(user_id)
     if user is None:
         return None
-    if tier is not None and not isinstance(tier, KnowledgeMemoryTier):
-        return None
+    if tier is not None:
+        try:
+            tier = judged_enum(tier, KnowledgeMemoryTier, "tier")
+        except ValueError:
+            return None
     if space_id is not None and \
             search_identity_or_none(space_id) is None:
         return None
     return user, tier, search_identity_or_none(space_id)
+
+
+def _judged_filters(filters, user_id, tier, space_id):
+    """Recall filters judged, or None = fail-closed empty.
+
+    recall-check 20261228: caller filters were ignored by the
+    in-memory backend (unfiltered recall) and rode verbatim into
+    mem0 (a caller space_id/tier beside the judged scope).
+    Scope keys must agree with the judged scope; tags/session/
+    agent are judged identities; other keys are scalar metadata
+    equality only, sensitive keys never ride.
+    """
+    if filters is None:
+        return {"tags": [], "session_id": None, "agent_id": None,
+                "metadata": {}}
+    if type(filters) is not dict or len(filters) > 100:
+        return None
+    out = {"tags": [], "session_id": None, "agent_id": None,
+           "metadata": {}}
+    for key, value in filters.items():
+        if type(key) is not str or len(key) > 128:
+            return None
+        if key == "user_id":
+            # Judged scope wins over a caller user_id filter
+            # (existing mem0 contract: anti-scope-escape override,
+            # never the caller's identity).
+            pass
+        elif key == "space_id":
+            if judged_identity(value) != space_id:
+                return None
+        elif key == "tier":
+            try:
+                judged_tier = judged_enum(
+                    value, KnowledgeMemoryTier, "tier")
+            except ValueError:
+                return None
+            if tier is not None and judged_tier is not tier:
+                return None
+            out["tier"] = judged_tier
+        elif key == "tags":
+            out["tags"] = judged_str_list(value)
+            if value not in (None, [], ()) and not out["tags"]:
+                return None
+        elif key in ("session_id", "agent_id"):
+            judged = judged_identity(value)
+            if judged is None:
+                return None
+            out[key] = judged
+        else:
+            if type(value) not in (str, int, float, bool) \
+                    and value is not None:
+                return None
+            if type(value) is str and \
+                    judged_text_or_none(value, cap=1000) is None:
+                return None
+            if not judged_metadata({key: value}):
+                return None
+            out["metadata"][key] = value
+    return out
+
+
+def _filters_match(item, judged) -> bool:
+    if judged.get("tier") is not None and item.tier is not judged["tier"]:
+        return False
+    if judged["tags"]:
+        folded = {recall_fold(tag) for tag in judged_str_list(item.tags)}
+        if not {recall_fold(tag) for tag in judged["tags"]} <= folded:
+            return False
+    if judged["session_id"] is not None and \
+            item.session_id != judged["session_id"]:
+        return False
+    if judged["agent_id"] is not None and \
+            item.agent_id != judged["agent_id"]:
+        return False
+    metadata = item.metadata if type(item.metadata) is dict else {}
+    return all(metadata.get(key) == value
+               for key, value in judged["metadata"].items())
 
 
 def _bump_access(item: MemoryItem) -> None:
@@ -493,37 +573,55 @@ class Mem0Backend(MemoryBackend):
         if judged_query is None or scope is None:
             return []
         user_id, tier, space_id = scope
-        # 作用域只能走 filters（2.2.1 拒绝顶层 user_id）；本层 user_id
-        # 覆盖调用方 filters 里的同名键，防越作用域。不改调用方的 dict。
-        search_filters = dict(filters) if isinstance(filters, dict) else {}
-        search_filters["user_id"] = user_id
+        judged_filters = _judged_filters(filters, user_id, tier, space_id)
+        limit = judged_recall_limit(limit, default=10, cap=1000)
+        if judged_filters is None or limit == 0:
+            return []
+        if tier is None:
+            tier = judged_filters.get("tier")
+        # 作用域只能走 filters（2.2.1 拒绝顶层 user_id）；作用域键
+        # 只写本层判定值，调用方同名键绝不骑行。不改调用方的 dict。
+        search_filters: Dict[str, Any] = {"user_id": user_id}
         if tier:
             search_filters["tier"] = tier.value
         if space_id is not None:
-            # 写入时 space_id 进 metadata；上游是否按 metadata 过滤
-            # 不作假设，结果再做精确后过滤 fail-closed。
             search_filters["space_id"] = space_id
+        for key in ("session_id", "agent_id"):
+            if judged_filters[key] is not None:
+                search_filters[key] = judged_filters[key]
+        search_filters.update(judged_filters["metadata"])
 
         results = self._memory.search(
             query=judged_query,
-            top_k=search_limit(limit, default=10, high=1000),
+            top_k=limit,
             filters=search_filters
         )
 
         rows = results.get("results", []) \
-            if isinstance(results, dict) else []
+            if type(results) is dict else []
         items = []
-        for r in rows if isinstance(rows, list) else []:
+        seen_ids = set()
+        for r in rows[:10000] if type(rows) is list else []:
             try:
                 item = MemoryItem.from_mem0_result(r)
             except ValueError:
                 continue
-            if item.user_id != user_id:
+            # Post-filter every scope face: an upstream row that
+            # ignored tier/space/user filters never recalls, and
+            # duplicate rows recall once (recall-check probe).
+            if item.user_id != user_id or item.id in seen_ids:
                 continue
             if not _space_matches(item, space_id):
                 continue
+            if tier is not None and item.tier is not tier:
+                continue
+            if not _filters_match(item, judged_filters):
+                continue
+            seen_ids.add(item.id)
             _bump_access(item)
             items.append(item)
+            if len(items) >= limit:
+                break
         return items
 
     def get(self, memory_id: str, user_id: str = "default",
@@ -547,6 +645,12 @@ class Mem0Backend(MemoryBackend):
         try:
             item = MemoryItem.from_mem0_result(result)
         except ValueError:
+            return None
+        # An ownerless upstream row defaults to "default" in
+        # from_mem0_result; it never reads as another user's
+        # memory (recall-check probe: alice read ownerless m9).
+        judged_user = search_identity_or_none(user_id)
+        if item.user_id != judged_user:
             return None
         if not _space_matches(item, space_id):
             return None
@@ -650,25 +754,48 @@ class InMemoryBackend(MemoryBackend):
     ) -> List[MemoryItem]:
         # Simple text search fallback; garbage/empty query reads
         # empty (never everything), garbage scope fail-closed.
+        # Shadow spellings match (fullwidth/combining query recalls
+        # the bare content); filters are judged and applied, never
+        # ignored (recall-check probe).
         judged_query = search_query_or_none(query)
         scope = _judged_scope(user_id, tier, space_id)
         if judged_query is None or scope is None:
             return []
         user_id, tier, space_id = scope
+        judged_filters = _judged_filters(filters, user_id, tier, space_id)
+        limit = judged_recall_limit(limit, default=10, cap=1000)
+        if judged_filters is None or limit == 0:
+            return []
+        if tier is None:
+            tier = judged_filters.get("tier")
+        folded_query = recall_fold(judged_query)
         results = []
-        query_lower = judged_query.lower()
-        for item in self._store.values():
-            if item.user_id != user_id:
+        seen_ids = set()
+        for raw in list(self._store.values())[:100000]:
+            if type(raw) is not MemoryItem:
+                continue
+            try:
+                item = raw.judged_copy()
+            except ValueError:
+                continue
+            if item.user_id != user_id or item.id in seen_ids:
                 continue
             if not _space_matches(item, space_id):
                 continue
-            if tier and item.tier != tier:
+            if tier and item.tier is not tier:
                 continue
-            if isinstance(item.content, str) and \
-                    query_lower in item.content.lower():
-                _bump_access(item)
-                results.append(item)
-        return results[:search_limit(limit, default=10, high=1000)]
+            if not _filters_match(item, judged_filters):
+                continue
+            hay = recall_fold(item.content) + " " + " ".join(
+                recall_fold(tag) for tag in item.tags)
+            if folded_query and folded_query in hay:
+                seen_ids.add(item.id)
+                results.append(raw)
+                if len(results) >= limit:
+                    break
+        for item in results:
+            _bump_access(item)
+        return results
 
     def get(self, memory_id: str, user_id: str = "default",
             space_id: Optional[str] = None) -> Optional[MemoryItem]:

@@ -74,6 +74,9 @@ from src.common.queue_value import (
 from src.common.dispatch_value import (
     clean_dispatch_item, clean_overflow, judged_cap,
     judged_dispatch_id, judged_now)
+from src.common.memory_value import (
+    judged_identity, judged_recall_limit, judged_recall_query,
+    judged_str_list, recall_fold)
 from src.common.version_value import judged_counter_version
 from src.common.task_priority import (
     DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
@@ -687,26 +690,38 @@ def recall_memories(owner: str, query: str, limit: int = 5) -> List[Dict[str, An
     """
     from .account_memory import _query_entries
 
-    query = (query or "").strip()
-    if not query:
+    # recall-check 20261228: garbage owner/query/limit never
+    # crash or str()-ify into an identity; shadow spellings of
+    # the query match the bare text; duplicate query tokens
+    # never inflate the score.
+    judged_owner = judged_identity(owner)
+    judged_query = judged_recall_query(query)
+    limit = judged_recall_limit(limit, default=5, cap=1000)
+    if judged_owner is None or judged_query is None or limit == 0:
         return []
-    tokens = [t for t in re.split(r"\W+", query.lower()) if len(t) > 1]
+    folded_query = recall_fold(judged_query)
+    tokens = {t for t in re.split(r"\W+", folded_query) if len(t) > 1}
     try:
-        entries = _query_entries((str(owner),), "")
+        entries = _query_entries((judged_owner,), "")
     except Exception:  # noqa: BLE001
         return []
     scored: List[Tuple[int, Dict[str, Any]]] = []
-    for entry in entries:
-        hay = _normalize_text(
-            str(entry.get("text", "")) + " " + " ".join(entry.get("tags") or [])
+    seen_ids = set()
+    for entry in entries[:10000]:
+        if type(entry) is not dict or entry.get("id") in seen_ids:
+            continue
+        seen_ids.add(entry.get("id"))
+        hay = recall_fold(
+            (entry.get("text") if type(entry.get("text")) is str else "")
+            + " " + " ".join(judged_str_list(entry.get("tags")))
         )
         score = sum(1 for t in tokens if t in hay)
-        if query.lower() in hay:
+        if folded_query and folded_query in hay:
             score += 2
         if score:
             scored.append((score, entry))
     scored.sort(key=lambda item: item[0], reverse=True)
-    return [entry for _, entry in scored[: max(1, int(limit))]]
+    return [entry for _, entry in scored[:limit]]
 
 
 # ---------------------------------------------------------------------------
