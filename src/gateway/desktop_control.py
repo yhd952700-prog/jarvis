@@ -36,6 +36,11 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from src.common.interval_value import interval_ms_or_default
+from src.common.sse_value import (
+    frame_parts_or_none,
+    frame_reason_or_default,
+    screenshot_bytes_or_none,
+)
 
 
 class SessionStartRequest(BaseModel):
@@ -240,12 +245,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             frame = _svc().screen_frame(session_id)
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
-        if not frame.get("available"):
+        parts = frame_parts_or_none(frame)
+        if parts is None:
             raise _http(409, "screen_unavailable",
-                        str(frame.get("reason") or "无真画面"))
-        return Response(content=frame["data"], media_type=frame["media_type"],
+                        frame_reason_or_default(frame, "无真画面"))
+        media_type, data, sha = parts
+        return Response(content=data, media_type=media_type,
                         headers={"Cache-Control": "no-store",
-                                 "X-Jarvis-Frame-Sha256": str(frame.get("sha256") or "")})
+                                 "X-Jarvis-Frame-Sha256": sha})
 
     def _browser_state(bot_key: str, space_id: str = "") -> Dict[str, Any]:
         from src.ai.tools.browser_tools import BrowserError, bot_session_state
@@ -345,11 +352,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
 
         try:
-            data = get_bot_session(bot_key, space_id=space_id).screenshot_png()
+            raw = get_bot_session(bot_key, space_id=space_id).screenshot_png()
         except BrowserError as exc:
-            raise _http(409, "browser_screen_unavailable", str(exc))
+            raise _http(409, "browser_screen_unavailable",
+                        type(exc).__name__)
+        data = screenshot_bytes_or_none(raw)
+        if data is None:
+            raise _http(409, "browser_screen_unavailable", "无真截图")
         return Response(content=data, media_type="image/png",
                         headers={"Cache-Control": "no-store"})
+
+    def _judge_fetch_result(media_type, data):
+        return frame_parts_or_none(
+            {"available": True, "media_type": media_type, "data": data})
 
     # -- 画面流（SSE）：真帧逐帧推；首帧不可用即 409 JSON，绝不推假画面 --
     async def _sse_frames(fetch, interval_ms: int, max_frames: int):
@@ -366,8 +381,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 media_type, data, sha = await asyncio.to_thread(fetch)
             except Exception as exc:  # noqa: BLE001 - stream ends honestly
                 yield {"event": "unavailable", "data": _json.dumps(
-                    {"reason": str(exc)}, ensure_ascii=False)}
+                    {"reason": type(exc).__name__}, ensure_ascii=False)}
                 return
+            judged = _judge_fetch_result(media_type, data)
+            if judged is None:
+                yield {"event": "unavailable", "data": _json.dumps(
+                    {"reason": "invalid_frame"}, ensure_ascii=False)}
+                return
+            media_type, data, sha = judged
             yield {"event": "frame", "data": _json.dumps({
                 "seq": seq, "media_type": media_type, "sha256": sha,
                 "data_b64": base64.b64encode(data).decode("ascii"),
@@ -386,15 +407,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             first = _svc().screen_frame(session_id)
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
-        if not first.get("available"):
+        if frame_parts_or_none(first) is None:
             raise _http(409, "screen_unavailable",
-                        str(first.get("reason") or "无真画面"))
+                        frame_reason_or_default(first, "无真画面"))
 
         def fetch():
-            frame = _svc().screen_frame(session_id)
-            if not frame.get("available"):
-                raise RuntimeError(str(frame.get("reason") or "无真画面"))
-            return frame["media_type"], frame["data"], str(frame.get("sha256") or "")
+            parts = frame_parts_or_none(_svc().screen_frame(session_id))
+            if parts is None:
+                raise RuntimeError("screen_unavailable")
+            return parts
 
         return EventSourceResponse(
             _sse_frames(fetch, interval_ms, max_frames), sep="\n",
@@ -410,14 +431,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
 
         try:
-            get_bot_session(bot_key, space_id=space_id).screenshot_png()
+            first = get_bot_session(
+                bot_key, space_id=space_id).screenshot_png()
         except BrowserError as exc:
-            raise _http(409, "browser_screen_unavailable", str(exc))
+            raise _http(409, "browser_screen_unavailable",
+                        type(exc).__name__)
+        if screenshot_bytes_or_none(first) is None:
+            raise _http(409, "browser_screen_unavailable", "无真截图")
 
         def fetch():
             import hashlib
 
-            data = get_bot_session(bot_key, space_id=space_id).screenshot_png()
+            data = screenshot_bytes_or_none(get_bot_session(
+                bot_key, space_id=space_id).screenshot_png())
+            if data is None:
+                raise RuntimeError("browser_screen_unavailable")
             return "image/png", data, hashlib.sha256(data).hexdigest()
 
         return EventSourceResponse(
