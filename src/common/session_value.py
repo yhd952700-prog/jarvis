@@ -45,6 +45,38 @@ PARAM_KEY_MAX_CHARS = 128
 _TOKEN_RE = re.compile(r"^[^\W_][\w.\-:]*$")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+SESSION_EPOCH_MAX = 4102444800.0  # 2100-01-01; beyond is garbage
+SESSION_TIMEOUT_MAX = 31536000.0  # 365 days; beyond is garbage
+
+
+def _secret_shaped(text: str) -> bool:
+    # Secret-shaped identity/label/preview text rode audit,
+    # history and confirmation faces verbatim (g); judgement
+    # delegates to the redaction authority, no second copy.
+    # The authority scan is quadratic in one long token, so a
+    # 100k-char params string hung the judgement (g probe):
+    # long tokens are windowed (overlap keeps a secret token
+    # whole in some window), short-token text scans as-is.
+    from .redaction import contains_secret
+    if len(text) <= 4096:
+        return contains_secret(text)
+    pieces = []
+    for token in text.split():
+        if len(token) <= 1024:
+            pieces.append(token)
+        else:
+            # Pure-alnum windows with no known prefix cannot be
+            # a secret shape; skipping them keeps a 100k token
+            # linear instead of window-quadratic.
+            pieces.extend(
+                window for i in range(0, len(token), 768)
+                for window in (token[i:i + 1024],)
+                if not window.isalnum()
+                or any(mark in window for mark in
+                       ("AKIA", "AIza", "eyJ", "xox", "ghp_",
+                        "gho_", "sk-", "Bearer")))
+    return contains_secret(" ".join(pieces))
+
 
 def _judged_max_chars(max_chars: Any) -> Optional[int]:
     # Exact bounded cap: garbage caps crashed comparisons and an
@@ -63,7 +95,7 @@ def session_id_or_none(value: Any,
         return None
     max_chars = cap
     token = value.strip()
-    if not token or len(token) > max_chars:
+    if not token or len(token) > max_chars or _secret_shaped(token):
         return None
     return token if _TOKEN_RE.match(token) else None
 
@@ -78,7 +110,8 @@ def principal_kind_or_unknown(value: Any) -> str:
     if type(value) is not str:
         return "unknown"
     kind = value.strip().lower()
-    if not kind or len(kind) > 64 or not _TOKEN_RE.match(kind):
+    if not kind or len(kind) > 64 or _secret_shaped(kind) \
+            or not _TOKEN_RE.match(kind):
         return "unknown"
     return kind
 
@@ -90,7 +123,8 @@ def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
         return None
     max_chars = cap
     label = draft_label_or_none(value)
-    if label is None or len(label) > max_chars:
+    if label is None or len(label) > max_chars \
+            or (label and _secret_shaped(label)):
         return None
     return label
 
@@ -110,14 +144,27 @@ def session_preview_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > PREVIEW_MAX_CHARS:
         return None
     body = draft_body_or_none(value)
-    return body if body else None
+    if not body or _secret_shaped(body):
+        return None
+    return body
 
 
 PARAMS_MAX_NODES = 4096
 PARAMS_MAX_TOTAL_CHARS = 262144
 
 
-def _judged_json_copy(value: Any, depth: int, budget: list) -> Any:
+_SECRET_KEY_RE = re.compile(
+    r"(password|passwd|secret|token|api[_-]?key|private[_-]?key|"
+    r"credential)", re.IGNORECASE)
+
+
+def _secret_named_key(key: str) -> bool:
+    # Same secret-key shape the auth authority drops by name.
+    return bool(_SECRET_KEY_RE.search(key))
+
+
+def _judged_json_copy(value: Any, depth: int, budget: list,
+                      secret_context: bool = False) -> Any:
     """Exact JSON-native deep copy, or the _INVALID sentinel.
 
     Exact types only (evil subclass hooks never run), total
@@ -133,6 +180,16 @@ def _judged_json_copy(value: Any, depth: int, budget: list) -> Any:
         budget[1] -= len(value)
         if len(value) > 100_000 or budget[1] < 0:
             return _INVALID
+        # Bidi/control text and secret-shaped values under a
+        # benign key rode fingerprint/audit/preview (g).  Under
+        # a secret-named key the shape stays so auth metadata
+        # can drop it and desktop can forbid it by name.
+        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+               and ch not in ("\n", "\t", "\u200c", "\u200d")
+               for ch in value):
+            return _INVALID
+        if not secret_context and value and _secret_shaped(value):
+            return _INVALID
         return value
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else _INVALID
@@ -143,7 +200,8 @@ def _judged_json_copy(value: Any, depth: int, budget: list) -> Any:
             return _INVALID
         out = []
         for item in value:
-            copied = _judged_json_copy(item, depth + 1, budget)
+            copied = _judged_json_copy(
+                item, depth + 1, budget, secret_context)
             if copied is _INVALID:
                 return _INVALID
             out.append(copied)
@@ -159,7 +217,8 @@ def _judged_json_copy(value: Any, depth: int, budget: list) -> Any:
             budget[1] -= len(key)
             if budget[1] < 0:
                 return _INVALID
-            copied = _judged_json_copy(item, depth + 1, budget)
+            copied = _judged_json_copy(
+                item, depth + 1, budget, _secret_named_key(key))
             if copied is _INVALID:
                 return _INVALID
             out[key] = copied
@@ -207,7 +266,7 @@ def session_timeout_or_none(value: Any, *, default: float,
             return None
         bounds.append(float(bound))
     default, low, high = bounds
-    if low > high:
+    if low < 0 or low > high or high > SESSION_TIMEOUT_MAX:
         return None
     if value is None:
         return min(max(default, low), high)
@@ -303,16 +362,25 @@ def session_token_set_or_none(
         return None
     if len(items) > TOKEN_SET_MAX_ITEMS:
         return None
-    if allowed is not None and type(allowed) not in (
-            list, tuple, set, frozenset):
-        return None
+    allowed_set = None
+    if allowed is not None:
+        if type(allowed) not in (list, tuple, set, frozenset) \
+                or len(allowed) > 1000:
+            return None
+        allowed_set = set()
+        for entry in allowed:
+            # Exact strings only: an evil-eq entry crashed the
+            # membership test and echoed its secret (g).
+            if type(entry) is not str:
+                return None
+            allowed_set.add(entry)
     tokens = set()
     for item in items:
         token = session_id_or_none(item, 64)
         if token is None:
             return None
         token = token.lower()
-        if allowed is not None and token not in allowed:
+        if allowed_set is not None and token not in allowed_set:
             return None
         tokens.add(token)
     return frozenset(tokens)
@@ -347,7 +415,8 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
     for item in value:
         if type(item) is not str or not item.strip() \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
-                or any(unicodedata.category(ch) in ("Cc", "Cs")
+                or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                       and ch not in ("\u200c", "\u200d")
                        for ch in item):
             return None
         argv.append(item)
@@ -359,7 +428,8 @@ def session_epoch_or_none(value: Any) -> Optional[float]:
     if type(value) not in (int, float):
         return None
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    return number if math.isfinite(number) \
+        and 0 <= number <= SESSION_EPOCH_MAX else None
 
 
 def session_text_clean(value: Any, max_chars: int) -> str:
@@ -371,7 +441,7 @@ def session_text_clean(value: Any, max_chars: int) -> str:
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in text):
         return ""
-    return text
+    return "" if text and _secret_shaped(text) else text
 
 
 _LOOKUP_RE = re.compile(r"^[A-Za-z0-9._:\-]+$")
@@ -388,7 +458,8 @@ def session_lookup_key_or_none(value: Any,
     """
     cap = _judged_max_chars(max_chars)
     if cap is None or type(value) is not str or not value \
-            or len(value) > cap or not _LOOKUP_RE.match(value):
+            or len(value) > cap or _secret_shaped(value) \
+            or not _LOOKUP_RE.match(value):
         return None
     return value
 
@@ -475,9 +546,13 @@ LIFECYCLE_COMPONENT_MAX = 96
 def lifecycle_verdict_or_none(phase: Any, verdict: Any,
                               text_len: int = 0) -> Optional[Dict[str, Any]]:
     """Judged lifecycle verdict for one phase, or None if garbage."""
-    if type(verdict) is not dict:
+    if type(phase) is not str or type(verdict) is not dict \
+            or type(text_len) is not int \
+            or not 0 <= text_len <= 10_000_000:
         return None
     action = verdict.get("action")
+    if type(action) is not str:
+        return None
     if action == "raise":
         source = verdict.get("source")
         if type(source) is str and source and len(source) <= 64 \
@@ -512,6 +587,7 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
             return None
         judged = []
         total = 0
+        prev_end = 0
         for seg in segments:
             if type(seg) is not list or len(seg) != 2:
                 return None
@@ -520,8 +596,11 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
                 return None
             if start == -1 and end == -1:
                 total += 1
-            elif 0 <= start <= end <= text_len:
+            elif prev_end <= start <= end <= text_len:
+                # Overlapping/out-of-order segments scrambled
+                # the refilled label (g); TS emits ordered spans.
                 total += end - start
+                prev_end = end
             else:
                 return None
             if total > 120:

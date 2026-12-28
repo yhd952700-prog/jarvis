@@ -167,3 +167,35 @@ sidecar 既有环境（stash 对照同红，`--noconftest` 高载标注，
 终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写不删
 （Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、全量
 conftest、常驻旧树、Windows 真机未验。
+
+## 续批 g（secret 形/有界 epoch/verdict exact）
+
+范围：`session_value` 残留 secret 形与有界形状、Hermes verdict
+exact phase/text_len、token-set allowed 形状、command bidi；
+前批 a–f 已判定面不重做，探针只临时目录先实证。
+
+真缺陷与修复（判定仍唯一权威 `src/common/session_value.py`，
+secret 形委托 `redaction.contains_secret`）：
+
+1. secret 形 session/bot/space id、lookup key、principal kind、
+   label、preview、reason、scope reason、header/audit text、
+   token 照收照进审计/历史/确认面。现写面拒绝、读面清洗为空/
+   unknown，合法 id/标签照过。
+2. params 良性键下 secret 形值（任意深度/列表）、secret 形键、
+   bidi/控制文本照进 fingerprint/audit。现拒绝；secret 命名键
+   下形状保留，auth metadata 仍按名丢弃、desktop 仍按名禁止
+   （既有契约不破），普通换行/制表照过。
+3. epoch 天文值（1e308）读合法永不过期、timeout 天文/负界
+   照用。现 epoch 封 2100、timeout 界 [0,365天]。
+4. lifecycle verdict evil phase/action eq 冒充、text_len 垃圾
+   崩/天文/bool 照收、segments 重叠乱序拼乱标签。现 exact
+   phase/action/text_len（0..10^7），segments 只认有序不重叠。
+5. token-set allowed evil-eq 条目崩且回吐 secret、十万 allowed
+   无界成员判定；command bidi 参数照收。现 allowed exact 字符串
+   封顶 1000，command 拒 bidi/格式符。
+
+验证：守卫 `tests/test_session_check_g_20261227.py` 先红 5 后
+绿 5；回归见 journal（`--noconftest` 高载标注，终态以 CI
+为准）；ruff F,E9 见 journal。存量坏行读面清洗不回写不删
+（Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、全量
+conftest、常驻旧树、Windows 真机未验。
