@@ -66,6 +66,8 @@ def _judged_ip(raw: Any) -> Optional[ipaddress._BaseAddress]:
     if type(raw) is not str or not raw or len(raw) > 64:
         return None
     value = raw[1:-1] if raw.startswith("[") and raw.endswith("]") else raw
+    if "%" in value:  # zone ids are not connectable host spellings here
+        return None
     try:
         return ipaddress.ip_address(value)
     except ValueError:
@@ -123,9 +125,23 @@ def judged_proxy_path(raw: Any) -> Optional[str]:
             return None
     if re.search(r"%(0[0-9a-f]|1[0-9a-f]|7f)", lowered):
         return None
-    for segment in raw.split("?", 1)[0].split("/"):
+    # Encoded separators are traversal spellings a decoding backend
+    # reassembles (/%2e%2e%2fetc, /..%2fetc, double-encoded %252f):
+    # reject encoded / and \ at any encoding depth, ;params dot
+    # segments (/..;/etc) and dot-only segments (/....//etc).
+    path_part = raw.split("?", 1)[0]
+    probe = path_part.lower()
+    for _ in range(3):
+        if "%2f" in probe or "%5c" in probe:
+            return None
+        decoded_probe = probe.replace("%25", "%")
+        if decoded_probe == probe:
+            break
+        probe = decoded_probe
+    for segment in path_part.split("/"):
         decoded = segment.lower().replace("%2e", ".").replace("%252e", ".")
-        if decoded in (".", ".."):
+        head = decoded.split(";", 1)[0]
+        if head in (".", "..") or (len(head) > 2 and set(head) == {"."}):
             return None
     return raw
 
@@ -156,8 +172,10 @@ def judged_forward_headers(items: Any) -> list:
             continue
         if not _HEADER_NAME_RE.fullmatch(name):
             continue
-        if any(ord(ch) < 0x20 or ord(ch) == 0x7F
-               or unicodedata.category(ch) in ("Cf", "Co")
+        if value != value.strip():
+            continue
+        if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F
+               or unicodedata.category(ch) in ("Cf", "Co", "Cc")
                for ch in value):
             continue
         if name.lower() == "connection":
@@ -233,19 +251,35 @@ def _parsed_certs(cert_bytes: bytes, now: Any):
         return None, "invalid_certificate"
     try:
         from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
     except Exception:  # noqa: BLE001
         return None, "crypto_unavailable"
     moment = now if type(now) is datetime else datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     leaf = None
-    for block in pem_blocks:
+    seen_der = set()
+    for index, block in enumerate(pem_blocks):
         try:
             parsed = x509.load_pem_x509_certificate(block)
         except Exception:  # noqa: BLE001
             return None, "invalid_certificate"
+        der = parsed.public_bytes(serialization.Encoding.DER)
+        if der in seen_der:
+            return None, "duplicate_certificate"
+        seen_der.add(der)
         if leaf is None:
             leaf = parsed
+        else:
+            # Extra chain certs must be CA certs; an unrelated leaf
+            # riding the chain is not a chain (certificate-check).
+            try:
+                chain_bc = parsed.extensions.get_extension_for_class(
+                    x509.BasicConstraints).value
+            except Exception:  # noqa: BLE001
+                return None, "invalid_chain"
+            if not chain_bc.ca:
+                return None, "invalid_chain"
         if moment < parsed.not_valid_before_utc:
             return None, "not_yet_valid"
         if moment > parsed.not_valid_after_utc:
@@ -263,6 +297,37 @@ def _parsed_certs(cert_bytes: bytes, now: Any):
             x509.BasicConstraints).value
         if constraints.ca:
             return None, "leaf_is_ca"
+    except x509.ExtensionNotFound:
+        pass
+    except Exception:  # noqa: BLE001
+        return None, "invalid_certificate"
+    # Leaf purpose: SAN required (CN-only is refused by browsers),
+    # EKU when present must allow serverAuth, KeyUsage when present
+    # must allow a TLS handshake signature/key exchange.
+    try:
+        san = leaf.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName).value
+        if not (san.get_values_for_type(x509.DNSName)
+                or san.get_values_for_type(x509.IPAddress)):
+            return None, "missing_san"
+    except x509.ExtensionNotFound:
+        return None, "missing_san"
+    except Exception:  # noqa: BLE001
+        return None, "invalid_certificate"
+    try:
+        eku = leaf.extensions.get_extension_for_class(
+            x509.ExtendedKeyUsage).value
+        if x509.OID_SERVER_AUTH not in list(eku):
+            return None, "wrong_eku"
+    except x509.ExtensionNotFound:
+        pass
+    except Exception:  # noqa: BLE001
+        return None, "invalid_certificate"
+    try:
+        ku = leaf.extensions.get_extension_for_class(x509.KeyUsage).value
+        if not (ku.digital_signature or ku.key_encipherment
+                or ku.key_agreement):
+            return None, "wrong_key_usage"
     except x509.ExtensionNotFound:
         pass
     except Exception:  # noqa: BLE001
@@ -376,8 +441,41 @@ def judged_ca_context(ca_file: Any) -> Optional[ssl.SSLContext]:
         data = ca_path.read_bytes()
     except OSError:
         return None
-    if _pem_only(data, frozenset({b"CERTIFICATE"})) is None:
+    blocks = _pem_only(data, frozenset({b"CERTIFICATE"}))
+    if blocks is None or len(blocks) > 1024:
         return None
+    # Parse and judge every anchor: an expired or weak-key cert in
+    # the bundle must not silently become trust (OpenSSL ignores
+    # trust-anchor expiry).  A self-signed leaf pin stays allowed;
+    # root lifespans run decades, so the cap is 40 years, not the
+    # leaf cap (certificate-check).
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+    except Exception:  # noqa: BLE001
+        return None
+    moment = datetime.now(timezone.utc)
+    seen_der = set()
+    for block in blocks:
+        try:
+            parsed = x509.load_pem_x509_certificate(block)
+        except Exception:  # noqa: BLE001
+            return None
+        der = parsed.public_bytes(serialization.Encoding.DER)
+        if der in seen_der:
+            return None
+        seen_der.add(der)
+        if moment < parsed.not_valid_before_utc \
+                or moment > parsed.not_valid_after_utc:
+            return None
+        if parsed.not_valid_after_utc - parsed.not_valid_before_utc \
+                > timedelta(days=14610):
+            return None
+        hash_alg = parsed.signature_hash_algorithm
+        if hash_alg is not None and hash_alg.name.lower() in _WEAK_HASHES:
+            return None
+        if not _public_key_strong(parsed.public_key()):
+            return None
     try:
         ctx = ssl.create_default_context(cafile=str(ca_path))
     except (OSError, ssl.SSLError):
