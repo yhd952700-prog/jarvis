@@ -14,37 +14,101 @@ from __future__ import annotations
 import math
 import ipaddress as _ipaddress
 import re as _re
+import time as _time
+import unicodedata as _unicodedata
 from typing import Any, Optional
 
 from packaging.version import InvalidVersion, Version
 
 from src.common.money_amount import finite_nonnegative
-from src.common.upgrade_value import judged_flag, judged_required_text
+from src.common.upgrade_value import judged_flag
 
 _NAME_CAP = 200
 _TEXT_CAP = 2000
 
 
-def registry_name_or_none(value: Any) -> Optional[str]:
-    text = judged_required_text(value)
-    if text is None:
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text):
+        return True
+    # Split-secret spellings (``sk- <token>``, NBSP/VS inserted)
+    # compact back to the plain secret; scan that too.
+    compact = "".join(ch for ch in text
+                      if not ch.isspace()
+                      and not ("\ufe00" <= ch <= "\ufe0f")
+                      and not ("\U000e0100" <= ch <= "\U000e01ef"))
+    return compact != text and secret_shaped_text(compact)
+
+
+def _invisible(ch: str, *, body: bool = False) -> bool:
+    if ch in ("\u200c", "\u200d"):
+        return False
+    if body and ch in ("\n", "\t"):
+        return False
+    if body and ("\ufe00" <= ch <= "\ufe0f"):
+        return False
+    category = _unicodedata.category(ch)
+    if category in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        return True
+    return ch == "\u034f" or ("\ufe00" <= ch <= "\ufe0f") or \
+        ("\U000e0100" <= ch <= "\U000e01ef") or \
+        ("\U000e0000" <= ch <= "\U000e007f") or \
+        ("\ufdd0" <= ch <= "\ufdef") or \
+        (ord(ch) & 0xFFFE) == 0xFFFE
+
+
+def _visible(text: str) -> bool:
+    return any(_unicodedata.category(ch)[0] in "LNPS" for ch in text)
+
+
+def _identity_text(value: Any, cap: int) -> Optional[str]:
+    """Exact canonical identity text (registry-check-i).
+
+    A str subclass strip() fabricated ``admin``, secret/bidi/CGJ/
+    variation-selector/noncharacter spellings rode into registry
+    identities, and NFD/NBSP spellings split one visual name into
+    two shadow identities. Exact str, NFC, Zs folded and runs of
+    spaces collapsed, invisible/secret/pure-mark refused; ZWNJ/ZWJ
+    legitimate names kept.
+    """
+    if type(value) is not str or len(value) > cap + 1024:
         return None
-    text = text.strip()
-    if not text or len(text) > _NAME_CAP or "\n" in text or "\r" in text:
+    text = _unicodedata.normalize("NFC", value)
+    if any(_invisible(ch) for ch in text):
+        return None
+    text = " ".join(
+        "".join(" " if _unicodedata.category(ch) == "Zs" else ch
+                for ch in text).split())
+    if not text or len(text) > cap or not _visible(text) \
+            or _secret_shaped(text):
         return None
     return text
 
 
+def registry_name_or_none(value: Any) -> Optional[str]:
+    return _identity_text(value, _NAME_CAP)
+
+
 def registry_text_or_none(value: Any) -> Optional[str]:
-    text = judged_required_text(value)
-    if text is None or len(text) > _TEXT_CAP:
+    """Bounded body text: exact str, NFC, secret/bidi refused.
+
+    Multiline templates and emoji variation selectors are
+    legitimate body shapes and kept; identity-only shadow
+    spellings are refused by registry_name_or_none instead.
+    """
+    if type(value) is not str or len(value) > _TEXT_CAP + 1024:
+        return None
+    text = _unicodedata.normalize("NFC", value)
+    if not text.strip() or len(text) > _TEXT_CAP \
+            or any(_invisible(ch, body=True) for ch in text) \
+            or not _visible(text) or _secret_shaped(text):
         return None
     return text
 
 
 def registry_optional_text_or_none(value: Any) -> Optional[str]:
     """空串合法（无 forward_fix）；容器/超长读 None。"""
-    if isinstance(value, str) and value == "":
+    if type(value) is str and value == "":
         return ""
     return registry_text_or_none(value)
 
@@ -74,10 +138,18 @@ def score_or_none(value: Any) -> Optional[float]:
 
 
 def timestamp_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # Exact numeric only: a subclass hook fabricated a stamp and
+    # float(10**400) crashed; a far-future stamp pins a row fresh
+    # forever, so future (past clock skew) reads None.
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 63:
         return None
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    if not math.isfinite(number) or number < 0 \
+            or number > _time.time() + 300:
+        return None
+    return number + 0.0
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -113,7 +185,7 @@ def error_code_or_none(value: Any) -> Optional[str]:
 
 def http_status_or_none(value: Any) -> Optional[int]:
     """HTTP 状态只认真 int 100..599，bool/串/容器读 None。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 100 <= value <= 599 else None
 
@@ -166,16 +238,20 @@ def egress_host_or_none(value: Any) -> Optional[str]:
     paths, userinfo, whitespace/control, containers and evil str
     subclasses (hooks never run) read None.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 259 + 64:
         return None
-    text = value.strip().lower()
+    if any(_invisible(ch) or _unicodedata.category(ch) == "Zs"
+           for ch in value.strip(" \t")):
+        return None
+    text = value.strip(" \t").lower()
     if not text or len(text) > 259:
         return None
     if text.startswith("[") and text.endswith("]"):
         text = text[1:-1]
     elif text.count(":") == 1:
         host, _, port = text.partition(":")
-        if not port.isdigit() or not (0 < int(port) <= 65535):
+        if not port.isascii() or not port.isdigit() \
+                or len(port) > 5 or not (0 < int(port) <= 65535):
             return None
         text = host
     if text.endswith("."):
@@ -188,6 +264,11 @@ def egress_host_or_none(value: Any) -> Optional[str]:
         pass
     labels = text.split(".")
     if any(not _HOST_LABEL.match(label) for label in labels):
+        return None
+    # Numeric garbage (999.999.999.999 / 1.2.3.4.5 / 0xzz) is not
+    # a DNS name; numeric-host judgement stays with discovery.
+    from src.common.discovery_value import numeric_host_ok
+    if not numeric_host_ok(text):
         return None
     return text
 
@@ -204,13 +285,8 @@ def egress_is_loopback(value: Any) -> bool:
 
 
 def egress_text_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line exact text for egress entry fields."""
-    if type(value) is not str:
-        return None
-    text = value.strip()
-    if not text or len(text) > _TEXT_CAP or "\n" in text or "\r" in text:
-        return None
-    return text
+    """Bounded single-line canonical text for egress entry fields."""
+    return _identity_text(value, _TEXT_CAP)
 
 
 def egress_personal_data_or_none(value: Any) -> Optional[str]:
@@ -221,15 +297,35 @@ def egress_personal_data_or_none(value: Any) -> Optional[str]:
 
 
 def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
-    """Tuple/list of bounded repo-relative paths; bare str reads None."""
+    """Tuple/list of bounded repo-relative paths; bare str reads None.
+
+    Canonical duplicates (``./a`` vs ``a``, NFD vs NFC, groups
+    concatenated by the producer) dedupe to one disclosure;
+    Windows alias/reserved/ADS segments and drive forms refuse.
+    """
     if type(value) not in (tuple, list) or len(value) > 32:
         return None
-    out = []
+    from src.common.path_value import alias_component_or_none
+    out, seen = [], set()
     for item in value:
-        text = egress_text_or_none(item)
-        if text is None or text.startswith(("/", "\\")) \
-                or ".." in text.replace("\\", "/").split("/"):
+        if type(item) is not str or len(item) > _TEXT_CAP + 1024:
             return None
+        text = _unicodedata.normalize("NFC", item)
+        if not text or len(text) > _TEXT_CAP or "\\" in text \
+                or text.startswith("/") or ":" in text \
+                or any(_invisible(ch)
+                       or _unicodedata.category(ch) == "Zs"
+                       for ch in text) or _secret_shaped(text):
+            return None
+        while text.startswith("./"):
+            text = text[2:]
+        segments = text.split("/")
+        if any(alias_component_or_none(seg) is None
+               for seg in segments):
+            return None
+        if text in seen:
+            continue
+        seen.add(text)
         out.append(text)
     return tuple(out)
 
@@ -239,6 +335,17 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
 # verdict shapes it emits, with indices/tokens reconciled against the
 # staged facts. Garbage (negative/wrapping/duplicate/out-of-range
 # indices, extra secret keys) reads None and the caller fails closed.
+
+def _exact_keys(value: Any, expected: set) -> bool:
+    """Exact dict with exact str keys only.
+
+    ``set(verdict)`` ran evil str-subclass key hash/eq hooks and
+    crashed the judgement; hooks must never run.
+    """
+    return type(value) is dict and len(value) == len(expected) \
+        and all(type(key) is str for key in value) \
+        and set(value) == expected
+
 
 def _indices_or_none(value: Any, count: Any) -> Optional[list]:
     if type(count) is not int or count < 0 or count > 1000000:
@@ -261,7 +368,7 @@ def selected_verdict_or_none(verdict: Any, present: Any) -> Optional[list]:
         return None
     if any(type(p) is not bool for p in present):
         return None
-    if type(verdict) is not dict or set(verdict) != {"selected"}:
+    if not _exact_keys(verdict, {"selected"}):
         return None
     selected = _indices_or_none(verdict["selected"], len(present))
     if selected is None:
@@ -273,8 +380,7 @@ def selected_verdict_or_none(verdict: Any, present: Any) -> Optional[list]:
 
 def capability_verdict_or_none(verdict: Any, count: Any) -> Optional[dict]:
     """find_capability verdict: exact keys, bounded error index."""
-    if type(verdict) is not dict or set(verdict) != {
-            "compare_error_index", "selected"}:
+    if not _exact_keys(verdict, {"compare_error_index", "selected"}):
         return None
     selected = _indices_or_none(verdict["selected"], count)
     error = verdict["compare_error_index"]
@@ -291,20 +397,25 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
                           label_tokens: Any,
                           item_count: Any) -> Optional[dict]:
     """merge verdict: exact keys, tokens reconciled with staged facts."""
-    if type(verdict) is not dict or set(verdict) != {
-            "merged", "by_provider", "by_status", "group_error_item"}:
+    if not _exact_keys(verdict, {"merged", "by_provider",
+                                 "by_status", "group_error_item"}):
         return None
     if type(id_tokens) not in (set, frozenset) \
             or type(label_tokens) not in (set, frozenset) \
-            or type(item_count) is not int or item_count < 0:
+            or len(id_tokens) > 1000000 or len(label_tokens) > 1000000 \
+            or any(type(t) is not int or not 0 <= t <= 1000000000
+                   for t in id_tokens) \
+            or any(type(t) is not int or not 0 <= t <= 1000000000
+                   for t in label_tokens) \
+            or type(item_count) is not int \
+            or not 0 <= item_count <= 1000000:
         return None
     merged_raw = verdict["merged"]
     if type(merged_raw) is not list or len(merged_raw) > len(id_tokens):
         return None
     merged, seen = [], set()
     for entry in merged_raw:
-        if type(entry) is not dict or set(entry) != {
-                "id_token", "item_index"}:
+        if not _exact_keys(entry, {"id_token", "item_index"}):
             return None
         token, index = entry["id_token"], entry["item_index"]
         if type(token) is not int or token not in id_tokens \
@@ -320,7 +431,7 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
             return None
         out, group_seen = [], set()
         for group in raw:
-            if type(group) is not dict or set(group) != {"token", "ids"}:
+            if not _exact_keys(group, {"token", "ids"}):
                 return None
             token = group["token"]
             if type(token) is not int or token not in label_tokens \
@@ -362,17 +473,23 @@ def _bool_list_or_none(value: Any, cap: int = 100000) -> Optional[list]:
 def _num_fact_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict:
         return None
+    if not all(type(key) is str for key in value):
+        return None
     kind = value.get("kind")
+    if type(kind) is not str:
+        return None
     if kind == "finite" and set(value) == {"kind", "value"}:
         number = value["value"]
-        if type(number) in (int, float) and math.isfinite(number):
+        if type(number) is int and number.bit_length() <= 1024:
+            return {"kind": "finite", "value": number}
+        if type(number) is float and math.isfinite(number):
             return {"kind": "finite", "value": number}
         return None
     if kind in ("nan", "other") and set(value) == {"kind"}:
         return {"kind": kind}
     if kind == "inf" and set(value) == {"kind", "sign"} \
-            and value["sign"] in (1, -1) \
-            and type(value["sign"]) is int:
+            and type(value["sign"]) is int \
+            and value["sign"] in (1, -1):
         return {"kind": "inf", "sign": value["sign"]}
     return None
 
@@ -385,15 +502,15 @@ def judged_model_registry_params(method: Any,
     not drop the opaque ``*_token`` fact keys; instead every field
     is judged to its exact typed shape and anything else reads None.
     """
-    if type(params) is not dict:
+    if type(params) is not dict or type(method) is not str:
         return None
     if method == "select_index":
-        if set(params) != {"present"}:
+        if not _exact_keys(params, {"present"}):
             return None
         present = _bool_list_or_none(params["present"])
         return {"present": present} if present is not None else None
     if method == "find_capability":
-        if set(params) != {"matches", "entries", "min", "max"}:
+        if not _exact_keys(params, {"matches", "entries", "min", "max"}):
             return None
         matches = _bool_list_or_none(params["matches"], 5)
         if matches is None or len(matches) != 5:
@@ -403,8 +520,8 @@ def judged_model_registry_params(method: Any,
             return None
         entries = []
         for raw in raw_entries:
-            if type(raw) is not dict or set(raw) != {
-                    "supports", "context", "min_cmp", "max_cmp"}:
+            if not _exact_keys(raw, {"supports", "context",
+                                     "min_cmp", "max_cmp"}):
                 return None
             supports = _bool_list_or_none(raw["supports"], 5)
             context = _num_fact_or_none(raw["context"])
@@ -416,8 +533,7 @@ def judged_model_registry_params(method: Any,
                 cmp_raw = raw[key]
                 if cmp_raw is None:
                     entry[key] = None
-                elif type(cmp_raw) is dict and set(cmp_raw) == {
-                        flag, "error"} and type(
+                elif _exact_keys(cmp_raw, {flag, "error"}) and type(
                         cmp_raw[flag]) is bool and type(
                         cmp_raw["error"]) is bool:
                     entry[key] = {flag: cmp_raw[flag],
@@ -435,10 +551,11 @@ def judged_model_registry_params(method: Any,
                     return None
         return {"matches": matches, "entries": entries, **bounds}
     if method == "merge":
-        if set(params) != {"disk_mode", "disk", "deleted",
-                           "memory", "items"}:
+        if not _exact_keys(params, {"disk_mode", "disk", "deleted",
+                                    "memory", "items"}):
             return None
-        if params["disk_mode"] not in ("none", "dict", "list"):
+        if type(params["disk_mode"]) is not str \
+                or params["disk_mode"] not in ("none", "dict", "list"):
             return None
 
         def entries(raw):
@@ -446,8 +563,8 @@ def judged_model_registry_params(method: Any,
                 return None
             out = []
             for item in raw:
-                if type(item) is not dict or set(item) != {
-                        "id_token", "item_index", "included"}:
+                if not _exact_keys(item, {"id_token", "item_index",
+                                          "included"}):
                     return None
                 id_token = _token_or_none(item["id_token"])
                 item_index = _token_or_none(item["item_index"])
@@ -474,9 +591,9 @@ def judged_model_registry_params(method: Any,
             return None
         items = []
         for raw in raw_items:
-            if type(raw) is not dict or set(raw) != {
-                    "provider_token", "provider_truthy",
-                    "status_token", "status_truthy", "item_error"}:
+            if not _exact_keys(raw, {"provider_token", "provider_truthy",
+                                     "status_token", "status_truthy",
+                                     "item_error"}):
                 return None
             item = {}
             for key in ("provider_token", "status_token"):
