@@ -204,7 +204,9 @@ def _admin_token() -> str:
     # 有界 + 不跟随符号链接：链接指向的界外令牌不采信，轮换新令牌。
     text = bounded_text_file_or_none(path, 8192)
     value = clean_token(text.strip()) if text else None
-    if value:
+    # 弱令牌文件不照收：本机生成的令牌 43 字符，短值轮换
+    # （relay-check-c）。
+    if value and len(value) >= 32:
         return value
     value = secrets.token_urlsafe(32)
     _write_private(path, value)
@@ -219,7 +221,7 @@ def _relay_secret() -> str:
     path = _relay_dir() / "relay.secret"
     text = bounded_text_file_or_none(path, 8192)
     value = clean_token(text.strip()) if text else None
-    value = value or ""
+    value = value if value and len(value) >= 32 else ""
     if not value:
         value = secrets.token_urlsafe(32)
         _write_private(path, value)
@@ -356,7 +358,15 @@ class DeviceStore:
             pass
 
     def _save(self) -> None:
-        merged = {**_judged_foreign(self._foreign_keys), **self._devices}
+        # 落盘前逐行清洗：篡改 extra 字段（api_key 等）不回写。
+        cleaned = {}
+        for key in list(dict.keys(self._devices))[:10000]:
+            record = clean_device_record(
+                key, dict.get(self._devices, key))
+            if record is not None:
+                cleaned[record["id"]] = record
+        self._devices = cleaned
+        merged = {**_judged_foreign(self._foreign_keys), **cleaned}
         payload = json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True)
         _write_private(self._path, payload)
 
@@ -380,6 +390,15 @@ class DeviceStore:
                   "last_seen_at": time.time(), "tokens": [],
                   "session": None}
             self._devices[device_id] = record
+            # 设备表封顶：超限淘汰最久未见（load 侧已有 10000 上限，
+            # add 此前无界，文件与每次 _save 体积无界增长）。
+            while len(self._devices) > 10000:
+                oldest = min(
+                    self._devices.values(),
+                    key=lambda item: judged_epoch(
+                        dict.get(item, "last_seen_at")) or 0.0
+                    if type(item) is dict else 0.0)
+                self._devices.pop(dict.get(oldest, "id"), None)
             self._save()
             return dict(record)
 
@@ -504,20 +523,31 @@ def _judged_guard_maps(failures: Any, blocked: Any):
 
     篡改成字符串/巨 epoch 此前 register_failure 直接崩、限流失效
     （lan-check-b）。"""
+    # 封顶 1000 键：此前无界且每调用全表重建，3000 个来源 IP
+    # 即二次方挂死限流面本身（relay-check-c）。未来时刻不采信
+    # （锁定 retry 此前可达 1e9 秒），过期失败行一并剪掉。
+    now = time.time()
     clean_failures: Dict[str, deque] = {}
     if type(failures) is dict:
-        for key in list(dict.keys(failures))[:10000]:
+        for key in list(dict.keys(failures))[:1000]:
             value = dict.get(failures, key)
-            if type(key) is str and type(value) is deque:
-                clean_failures[key] = deque(
-                    item for item in list(value)[:1000]
-                    if judged_epoch(item) is not None)
+            if type(key) is str and len(key) <= 256 \
+                    and type(value) is deque:
+                recent = deque(
+                    item for item in list(value)[-100:]
+                    if (epoch := judged_epoch(item)) is not None
+                    and now - PAIR_FAIL_WINDOW_SECONDS <= epoch <= now)
+                if recent:
+                    clean_failures[key] = recent
     clean_blocked: Dict[str, float] = {}
     if type(blocked) is dict:
-        for key in list(dict.keys(blocked))[:10000]:
+        for key in list(dict.keys(blocked))[:1000]:
             until = judged_epoch(dict.get(blocked, key))
-            if type(key) is str and until is not None:
-                clean_blocked[key] = until
+            if type(key) is str and len(key) <= 256 \
+                    and until is not None and until > now:
+                # 未来巨值钳到冷却上限，不丢弃放行、retry 不巨。
+                clean_blocked[key] = min(
+                    until, now + FAIL_COOLDOWN_SECONDS + 60)
     return clean_failures, clean_blocked
 
 
@@ -560,6 +590,8 @@ class LoginGuard:
         now = time.time()
         with self._lock:
             self._prune(now)
+            if key not in self._failures and len(self._failures) >= 1000:
+                return  # 表满不新增键（全局计数面另行 fail-closed）
             recent = self._failures.setdefault(key, deque())
             while recent and (judged_epoch(recent[0]) is None
                               or now - recent[0] > FAIL_WINDOW_SECONDS):
@@ -616,7 +648,10 @@ class PairGuard:
             for key in [k for k, v in self._locked_until.items()
                         if v <= now]:
                 self._locked_until.pop(key, None)
-            recent = self._failures.setdefault(ip, deque())
+            if ip in self._failures or len(self._failures) < 1000:
+                recent = self._failures.setdefault(ip, deque())
+            else:
+                recent = deque()  # 表满不新增键，全局计数仍累计
             while recent and (judged_epoch(recent[0]) is None
                               or now - recent[0] > PAIR_FAIL_WINDOW_SECONDS):
                 recent.popleft()
@@ -1020,12 +1055,14 @@ class AdminHandler(BaseHTTPRequestHandler):
             self.headers.get_all("transfer-encoding"))
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         if close:
             self.send_header("Connection", "close")
             self.close_connection = True
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":  # HEAD 带 body 会让 keep-alive 脱节
+            self.wfile.write(body)
 
     def _handle(self) -> None:
         if not self._authorized():
@@ -1053,7 +1090,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             self.relay.rotate_pair_code()
             self._json(200, {"revoked": len(records)})
             return
-        match = re.fullmatch(r"/devices/([0-9a-f]+)/revoke", path)
+        match = re.fullmatch(
+            r"/devices/([A-Za-z0-9][A-Za-z0-9._-]{0,127})/revoke", path)
         if match and method == "POST":
             record = self.relay.devices.pop(match.group(1))
             if record is None:
@@ -1222,7 +1260,12 @@ class QuietHTTPServer(ThreadingHTTPServer):
 
     daemon_threads = True
     request_queue_size = 64
-    _thread_slots = threading.BoundedSemaphore(64)
+
+    def __init__(self, *args, **kwargs) -> None:
+        # 线程槽按服务器实例：类级共享时局域网面 64 条慢连接
+        # 能占满管理面，关开关/踢设备都进不来（relay-check-c）。
+        self._thread_slots = threading.BoundedSemaphore(64)
+        super().__init__(*args, **kwargs)
 
     def process_request(self, request, client_address) -> None:
         if not self._thread_slots.acquire(blocking=False):
@@ -1278,6 +1321,8 @@ class RelayHandler(BaseHTTPRequestHandler):
         close = self._must_close()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        # 自生成响应可能带会话令牌/配对提示：一律不缓存。
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         if close:
             self.send_header("Connection", "close")
@@ -1291,6 +1336,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         close = self._must_close()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
         for key, value in (extra or {}).items():
             if _safe_header(key, value):
@@ -1535,8 +1581,13 @@ class RelayHandler(BaseHTTPRequestHandler):
             return
         code = ""
         if self.command == "GET":
-            code = (parse_qs(query).get("code") or [""])[0]
+            values = parse_qs(query).get("code") or [""]
+            # 重复 code 不先胜：歧义按失败计（relay-check-c）。
+            code = values[0] if len(values) == 1 else None
         elif self.command == "POST":
+            if not self._origin_is_own():
+                self._json(403, {"detail": "跨站配对请求被中继拒绝。"})
+                return
             code = self._read_form_code()
         else:
             self._json(405, {"detail": "配对只接受 GET / POST"})
@@ -1550,6 +1601,10 @@ class RelayHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if code is None:
+            self.relay.pair_guard.register_failure(ip)
+            self._pair_page(hint="配对码无效或已过期。请在电脑端重新生成。")
+            return
         if not code:
             self._pair_page()
             return
@@ -1575,6 +1630,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         cookie = self._set_device_cookie(record)
         close = self._must_close()
         self.send_response(303)
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Location", "/")
         self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", "0")
@@ -1585,6 +1641,9 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def _relay_session(self) -> None:
         """已配对设备换一份浏览器可用的会话（bootstrap 之外的人工排查入口）。"""
+        if self.command not in ("GET", "HEAD"):
+            self._json(405, {"detail": "会话入口只接受 GET。"})
+            return
         device = self._cookie_device()
         if device is not None:
             revoked = self.relay.sync_gateway_revocations()
@@ -1599,7 +1658,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             return
         self._json(200, _session_payload(session))
 
-    def _read_form_code(self) -> str:
+    def _read_form_code(self) -> Optional[str]:
         length = content_length_or_none(
             self.headers.get_all("content-length"))
         if length is None or length <= 0 or length > MAX_FORM_BYTES:
@@ -1609,7 +1668,10 @@ class RelayHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8", "replace")
         self._body_consumed = True
         values = parse_qs(raw)
-        code = (values.get("code") or [""])[0]
+        codes = values.get("code") or [""]
+        if len(codes) != 1:
+            return None  # 重复 code 歧义，调用方按失败计
+        code = codes[0]
         return code.strip()[:64] if isinstance(code, str) else ""
 
     # ---- 转发 -------------------------------------------------------------
@@ -1622,7 +1684,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         seen = set()
         conn_tokens = connection_tokens(
             self.headers.get_all("connection") or [])
-        for name in self.headers.keys():
+        for name in list(self.headers.keys())[:1000]:
             if len(headers) >= MAX_HEADER_COUNT:
                 break
             lowered = name.lower() if type(name) is str else ""
@@ -1818,8 +1880,10 @@ class RelayHandler(BaseHTTPRequestHandler):
             self._json(502, {"detail": "本地服务返回了不合法的状态。"})
             return
         raw_type = response.getheader("Content-Type")
-        content_type = raw_type.lower() if type(raw_type) is str else ""
-        if status == 200 and "html" in content_type:
+        content_type = raw_type.split(";", 1)[0].strip().lower() \
+            if type(raw_type) is str else ""
+        if status == 200 and content_type in (
+                "text/html", "application/xhtml+xml"):
             page = raw.decode("utf-8", "replace")
             raw = self._inject_bootstrap(page, session).encode("utf-8")
 
@@ -1840,7 +1904,8 @@ class RelayHandler(BaseHTTPRequestHandler):
     def _inject_bootstrap(self, page: str, session: Dict[str, Any]) -> str:
         payload = json.dumps(_session_payload(session), ensure_ascii=False)
         # 防止账号昵称里出现 "</script>" 把注入脚本提前闭合。
-        payload = payload.replace("<", "\\u003c")
+        payload = payload.replace("<", "\\u003c").replace(
+            "\u2028", "\\u2028").replace("\u2029", "\\u2029")
         script = (
             "<script>window.__JARVIS_LAN__=true;try{"
             "var s=" + payload + ";"

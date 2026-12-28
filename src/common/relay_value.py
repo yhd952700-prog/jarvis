@@ -9,8 +9,10 @@ lan_relay 本体此前手写判定：非 ASCII 秘密使 compare_digest
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
+import unicodedata
 import re
 import secrets
 import time
@@ -93,7 +95,12 @@ def strip_upstream_header(name: Any, conn_tokens: Iterable[str] = ()) -> bool:
     if lowered in _STRIP_EXACT or lowered in tokens:
         return True
     # x-forwarded-* 全族（for/host/proto/port/server 等）手机自报不采信。
-    return lowered.startswith("x-forwarded-")
+    # x-jarvis-* 全族同理：中继自己写入真值，未知内部头不透传给
+    # 带共享密钥的网关请求（relay-check-c）；唯一例外是前端选
+    # 空间的 x-jarvis-space-id（网关侧仍须核成员资格）。
+    if lowered == "x-jarvis-space-id":
+        return False
+    return lowered.startswith(("x-forwarded-", "x-jarvis-"))
 
 
 def strip_response_header(name: Any, value: Any,
@@ -190,9 +197,21 @@ def _single_line(value: Any, limit: int) -> Optional[str]:
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in text):
+    # 控制/代理/Cf（bidi 覆盖等）一律拒绝：代理字符进 json.dumps
+    # 后 .encode("utf-8") 直接崩面，bidi 展示名可冒充（relay-check-c）。
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f
+           or unicodedata.category(ch) in ("Cs", "Cf") for ch in text):
         return None
     return text
+
+
+def _display_line(value: Any, limit: int) -> Optional[str]:
+    """展示字段：secret 形不骑行进状态/日志/bootstrap。"""
+    text = _single_line(value, limit)
+    if text is None:
+        return None
+    from src.common.redaction import contains_secret
+    return None if contains_secret(text) else text
 
 
 def _finite_number(value: Any) -> Optional[float]:
@@ -226,7 +245,7 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
     cleaned_permissions = []
     if type(permissions) in (list, tuple):
         for item in list(permissions)[:200]:
-            text = _single_line(item, 200)
+            text = _display_line(item, 200)
             if text:
                 cleaned_permissions.append(text)
     principal = value.get("principal")
@@ -234,23 +253,31 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
     if type(principal) is dict:
         cleaned_principal = {}
         for key in list(dict.keys(principal))[:50]:
-            if type(key) is not str:
+            # 敏感键名（api_key/token/secret/password 等）整项丢弃，
+            # 键本身 secret/bidi/代理形同样不骑行（relay-check-c）。
+            segments = set(re.split(r"[^a-z0-9]+", key.lower())) \
+                if type(key) is str else set()
+            if _display_line(key, 100) is None or segments & {
+                    "apikey", "token", "secret", "password", "passwd",
+                    "credential", "credentials", "auth", "key"}:
                 continue
             item = dict.get(principal, key)
             if type(item) in (str, int, float, bool) or item is None:
-                if type(item) is str and len(item) > 500:
+                if type(item) is str and (
+                        len(item) > 500
+                        or (item and _display_line(item, 500) is None)):
                     continue
                 if type(item) is int and abs(item) > 10 ** 12:
                     continue
                 if type(item) is float and not math.isfinite(item):
                     continue
-                cleaned_principal[key[:100]] = item
+                cleaned_principal[key] = item
     return {
         "access_token": token,
         "principal": cleaned_principal,
-        "display_name": _single_line(
+        "display_name": _display_line(
             value.get("display_name", value.get("displayName")), 200),
-        "scope": _single_line(value.get("scope"), 200),
+        "scope": _display_line(value.get("scope"), 200),
         "permissions": cleaned_permissions,
         "expires_at": expires,
         "is_root": value.get("is_root", value.get("isRoot")) is True,
@@ -287,11 +314,16 @@ def clean_device_record(key: Any, value: Any) -> Optional[Dict[str, Any]]:
             token = clean_token(item)
             if token and token not in tokens:
                 tokens.append(token)
+    raw_ip = _single_line(value.get("ip"), 100)
+    try:
+        judged_ip = str(ipaddress.ip_address(raw_ip)) if raw_ip else ""
+    except ValueError:
+        judged_ip = ""
     return {
         "id": key,
         "secret": secret,
-        "name": _single_line(value.get("name"), 100) or "手机",
-        "ip": _single_line(value.get("ip"), 100) or "",
+        "name": _display_line(value.get("name"), 100) or "手机",
+        "ip": judged_ip,
         "paired_at": _finite_number(value.get("paired_at")) or 0.0,
         "last_seen_at": _finite_number(value.get("last_seen_at")) or 0.0,
         "tokens": tokens[-10:],
@@ -384,7 +416,7 @@ def clean_health(payload: Any, upstream_status: Any):
     if status is None:
         status = 502
     minimal = {
-        "status": _single_line(dict.get(payload, "status"), 50),
+        "status": _display_line(dict.get(payload, "status"), 50),
         "timestamp": _finite_number(dict.get(payload, "timestamp")),
     }
     return status, minimal
@@ -405,14 +437,18 @@ def parse_device_cookie(values: Any, cookie_name: str):
     if type(values) not in (list, tuple) or len(values) > 16:
         return False, None, None
     items = list(values)
-    raw = "; ".join(v for v in items if type(v) is str)[:8192]
+    if any(type(v) is not str for v in items):
+        return False, None, None
+    raw = "; ".join(items)
+    if len(raw) > 8192:
+        # 超长不截断判定：截断后藏着的重复 Cookie 此前被放行。
+        return cookie_name in raw[:8192], None, None
     for part in raw.split(";"):
         name, sep, value = part.strip().partition("=")
         if name != cookie_name or not sep:
             continue
         had = True
-        if value:
-            found.append(value)
+        found.append(value)
     if len(found) != 1:
         return had, None, None
     device_id, sep, secret = found[0].partition(":")
