@@ -129,17 +129,23 @@ def judged_participant_id(value: Any) -> Optional[str]:
     listed (and were recorded) as two participants, and the
     reserved ``role:`` namespace could pose as a speaker/owner.
     Folding delegates to the principal_names sole authority.
+    Participant-check-c: ``principal:``/``global_legacy`` and
+    space-shadow reserved spellings (``role :admin``) posed as
+    participants too, and a whitespace-padded legit name was
+    mis-killed by the raw-length cap (scan bounded, canonical
+    length still capped, feature-check-b shape).
     """
-    if _bad(value, MAX_ID, identity=True) or not value.strip():
+    if type(value) is not str or len(value) > 4096 \
+            or any(_unsafe_char(c, multiline=False, identity=True)
+                   for c in value) or not value.strip():
         return None
-    from .principal_names import (
-        is_reserved_role_principal, normalize_principal)
+    from .principal_names import normalize_principal
     clean = _canonical(normalize_principal(_canonical(value)) or "")
-    # __unassigned__ is the quarantine marker, never a person
-    # (chat_value shared-bot face already refuses it there).
-    if not clean or clean == "__unassigned__" \
-            or not _substance(clean) \
-            or is_reserved_role_principal(clean) or _secret(clean):
+    squashed = clean.replace(" ", "").casefold()
+    if not clean or len(clean) > MAX_ID \
+            or squashed in ("__unassigned__", "global_legacy") \
+            or squashed.startswith(("role:", "principal:")) \
+            or not _substance(clean) or _secret(clean):
         return None
     return clean
 
@@ -148,7 +154,7 @@ def judged_optional_participant_id(value: Any) -> Optional[str]:
     """None/blank reads empty; judged participant id; garbage None."""
     if value is None:
         return ""
-    if _bad(value, MAX_ID, identity=True):
+    if type(value) is not str or len(value) > 4096:
         return None
     if not value.strip():
         return ""
@@ -303,8 +309,11 @@ def clean_participant_rows(record: Any) -> list:
             for entry in list.__getitem__(said, slice(-50, None)):
                 if type(entry) is dict:
                     text = judged_text(_exact(entry).get("text"), 4000)
-                    if text:
-                        texts.append(text)
+                    # Participant-check-c: blank stock said counted
+                    # and overwrote last_said; the writer strips
+                    # and never records a blank turn.
+                    if text and text.strip():
+                        texts.append(text.strip())
         responsible = clean_responsible_rows(person.get("responsible"))
         row = merged.get(clean_name)
         if row is None:

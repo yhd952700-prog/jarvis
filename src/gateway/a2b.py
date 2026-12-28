@@ -229,7 +229,6 @@ def record_turn(
         clean_responsible_rows, judged_id,
         judged_optional_participant_id, judged_participant_id,
         judged_responsible, judged_text)
-    from ..common.principal_names import normalize_principal
 
     session = judged_id(session_id)
     who = judged_participant_id(speaker)
@@ -254,17 +253,21 @@ def record_turn(
         # 无主存量会话不许被具名调用方认领（认领即读到旧发言），
         # 只有进程内无 owner 口径可续。human: 拼写同一人。
         # 中性报错不泄漏会话存在性细节。
-        record_owner = normalize_principal(existing.get("owner"))
-        from ..common.principal_names import is_reserved_role_principal
-        if record_owner and is_reserved_role_principal(record_owner):
-            # Tampered reserved-namespace owner: nobody continues
-            # it by presenting that name (participant-check-b).
+        # Participant-check-c: stock owner judged by the same
+        # participant authority as owner_clean/viewer; a NBSP
+        # shadow owner locked the real owner out, and a
+        # principal:/secret stock owner was continuable by name.
+        record_owner = judged_optional_participant_id(
+            existing.get("owner"))
+        if record_owner is None:
+            # Tampered reserved/garbage owner: nobody continues
+            # it by presenting that name (participant-check-b/c).
             from .space_guard import principal_is_root
             if not owner_clean or not principal_is_root(owner_clean):
                 raise ValueError(
                     "这个会话还没记过多人对话，谁参与了什么还没记下来。")
         elif record_owner:
-            if normalize_principal(owner_clean) != record_owner:
+            if owner_clean != record_owner:
                 from .space_guard import principal_is_root
 
                 if not owner_clean or not principal_is_root(owner_clean):
@@ -320,7 +323,8 @@ def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
     再过 space_guard 名字门，被移出成员 owner 本人也不见其发言。
     viewer=None 为进程内调用，口径不变。"""
     from src.common.human_value import (
-        clean_participant_rows, judged_id, viewer_is_root,
+        clean_participant_rows, judged_id,
+        judged_optional_participant_id, viewer_is_root,
         viewer_principal)
     from ..common.principal_names import normalize_principal
 
@@ -339,9 +343,9 @@ def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
         # of the owner is the same principal.  Participant-check-b:
         # an unowned record is NOT readable by an empty-principal
         # viewer ("" == "" used to pass); only root/internal reads it.
-        record_owner = normalize_principal(record.get("owner"))
-        from ..common.principal_names import is_reserved_role_principal
-        if not record_owner or is_reserved_role_principal(record_owner) \
+        record_owner = judged_optional_participant_id(
+            record.get("owner"))
+        if not record_owner \
                 or record_owner != viewer_principal(viewer):
             return empty
     people = clean_participant_rows(record)

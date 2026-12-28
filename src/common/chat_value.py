@@ -471,10 +471,13 @@ def shared_owner_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is str and value == SHARED_UNASSIGNED_OWNER:
         return SHARED_UNASSIGNED_OWNER
-    from .principal_names import principal_or_none
-    from .redaction import contains_secret
-    owner = principal_or_none(value)
-    if not owner or contains_secret(owner):
+    # Participant-check-c: NBSP/multi-space shadow owners split
+    # from the canonical owner, and split-secret/noncharacter/
+    # pure-mark owners rode; participant identity is judged by
+    # the human_value sole authority, principal cap kept.
+    from .human_value import judged_participant_id
+    owner = judged_participant_id(value)
+    if not owner or len(owner) > 128:
         return None
     return owner
 
@@ -490,14 +493,13 @@ def shared_bot_name_or_none(value: Any) -> Optional[str]:
     never two gate entries; the reserved ``role:`` namespace and
     the ``__unassigned__`` quarantine marker never pose as a bot.
     """
-    label = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
-    if not label:
-        return None
-    from .principal_names import (
-        is_reserved_role_principal, normalize_principal)
-    clean = normalize_principal(label)
-    if not clean or clean == SHARED_UNASSIGNED_OWNER \
-            or is_reserved_role_principal(clean):
+    # Participant-check-c: the draft-label face let NBSP shadow
+    # spellings list one bot twice and split-secret/noncharacter/
+    # CGJ/VS/pure-mark names ride; delegate to the participant
+    # identity sole authority, shared cap kept.
+    from .human_value import judged_participant_id
+    clean = judged_participant_id(value)
+    if not clean or len(clean) > SHARED_BOT_MAX_CHARS:
         return None
     return clean
 
