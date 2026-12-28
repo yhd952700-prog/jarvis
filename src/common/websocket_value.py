@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .csrf_value import sec_fetch_cross_site
 from .origin_value import same_origin_as_host
 
 #: 重复多值冲突 fail-closed 的握手头（同值重复不算冲突，
@@ -57,9 +58,8 @@ def websocket_handshake_allowed(
         if allowlisted is True:
             return True
         return same_origin_as_host(value, raw_host)
-    if type(sec_fetch_site) is str and len(sec_fetch_site) <= 64:
-        if sec_fetch_site.strip().lower() == "cross-site":
-            return False
-    elif sec_fetch_site is not None and type(sec_fetch_site) is not str:
+    # csrf-check: same-site/影子拼写/垃圾 Sec-Fetch 与 HTTP
+    # 写同口径 fail-closed，判定归 csrf_value 唯一权威。
+    if sec_fetch_cross_site(sec_fetch_site):
         return False
     return True

@@ -902,12 +902,8 @@ def unenforced_timeouts(runtime: Dict[str, Any]) -> list:
     return [name for name in ("read_seconds", "write_seconds") if timeouts.get(name)]
 
 
-#: 走"带副作用"判定的写方法。GET/HEAD/OPTIONS 不参与 Origin 拦截。
-_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-#: 已知安全方法不参与 Origin 拦截；其余（写方法与未知/
-#: 垃圾方法）带 Origin 或 Sec-Fetch-Site: cross-site 一律
-#: fail-closed 校验，未知方法不直达内层（origin-check）。
-_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+#: 写方法/安全方法跨站判定归 csrf_value 唯一权威
+#: （csrf-check），此处不再留第二份方法表。
 
 
 class OverloadGuardMiddleware:
@@ -1489,6 +1485,9 @@ class HostGuardMiddleware:
              # X-Jarvis-Token 不同值此前过闸，下游先写胜出与
              # 前置网关读法可不一致（令牌歧义）。
              "authorization", "x-jarvis-token", "x-liuhao-token",
+             # csrf-check: 重复 Referer 冲突同查，无 Origin
+             # 写闸读 Referer 判跨站，歧义头不直达。
+             "referer",
              "x-jarvis-metrics-token")
             + FORWARDED_IDENTITY_HEADERS
             + _WS_CONFLICT_HEADERS,
@@ -1565,37 +1564,33 @@ class HostGuardMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # method 形状判定：非字符串/带空白不猜读方法，带
-        # Origin 时按写请求 fail-closed 校验。
+        # method/Origin/Referer/Sec-Fetch 跨站写判定归
+        # csrf_value 唯一权威（csrf-check：无 Origin 时
+        # Referer 外站、Sec-Fetch same-site/影子拼写此前
+        # 照写，网关从不读 Referer）；白名单/回环/LAN
+        # 放行在此算好 exact bool 传入。
+        from ..common.csrf_value import csrf_write_rejected
+
         raw_method = scope.get("method")
         method = raw_method.strip().upper() \
             if isinstance(raw_method, str) else ""
         origin = headers.get("origin")
-        # 无 Origin 但浏览器明示跨站（Sec-Fetch-Site:
-        # cross-site）的写/未知方法同样拒绝：简单请求
-        # 降级等形态下 Origin 可能缺席，跨站事实不缺席。
-        sec_fetch_site = (headers.get("sec-fetch-site") or "")
-        cross_site_fetch = (
-            not origin
-            and sec_fetch_site.strip().lower() == "cross-site")
-        if (
-            method not in _SAFE_METHODS
-            and (origin or cross_site_fetch)
-            and not (
-                self._origin_allowed(origin, client_host)
-                or self._same_origin_loopback_allowed(
-                    origin, raw_host, client_host,
-                    forwarded=bool(
-                        headers.get("x-forwarded-for")
-                        or headers.get("forwarded")
-                        or headers.get("x-forwarded-host")
-                        or headers.get("x-forwarded-proto")
-                        or headers.get("x-forwarded-port")
-                        or _forwarded_identity_present(headers)
-                    ),
-                )
-                or self._lan_origin_allowed(origin, raw_host)
-            )
+        forwarded = bool(
+            headers.get("x-forwarded-for")
+            or headers.get("forwarded")
+            or headers.get("x-forwarded-host")
+            or headers.get("x-forwarded-proto")
+            or headers.get("x-forwarded-port")
+            or _forwarded_identity_present(headers))
+        origin_allowlisted = bool(origin) and bool(
+            self._origin_allowed(origin, client_host)
+            or self._same_origin_loopback_allowed(
+                origin, raw_host, client_host, forwarded=forwarded)
+            or self._lan_origin_allowed(origin, raw_host))
+        if csrf_write_rejected(
+            raw_method, origin, headers.get("referer"),
+            headers.get("sec-fetch-site"), raw_host,
+            origin_allowlisted=origin_allowlisted,
         ):
             logger.warning(
                 "SECURITY_REJECTED reason=cross_site_write method=%s path=%s "
