@@ -193,10 +193,12 @@ def stats_dict(value: Any) -> dict:
     """by_status presentation: label keys, bounded counts."""
     if not isinstance(value, dict):
         return {}
+    from src.common.redaction import _is_secret_key
+
     out = {}
     for key, count in list(value.items())[:64]:
         label = label_or_empty(key)
-        if label:
+        if label and not _is_secret_key(label):
             out[label] = count_or_zero(count, cap=10 ** 9)
     return out
 
@@ -318,3 +320,58 @@ def callable_attr_or_none(obj: Any, name: str) -> Any:
     except Exception:  # noqa: BLE001 - judged shape
         return None
     return attr if callable(attr) else None
+
+
+# --- schedule-check-d: gateway presentation / followup due / retry ---
+# Fake-alive flags, container repr, secret keys, garbage due
+# epochs and unbounded retry params fail closed neutral.
+
+MAX_PRESENTATION_TEXT = 500
+MAX_DUE_EPOCH = 4102444800.0  # 2100-01-01 UTC
+MAX_RETRY_BUDGET = 3600.0
+MAX_RETRY_PAUSE = 300.0
+
+
+def presentation_text(value: Any, limit: int = MAX_PRESENTATION_TEXT) -> str:
+    """Exact bounded text; container/evil/huge reads empty/truncated."""
+    if type(value) is not str:
+        return ""
+    return value.strip()[:limit]
+
+
+def queue_dict(value: Any) -> dict:
+    """Queue presentation: judged counts/priorities, no secret keys."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        "by_priority": stats_dict(value.get("by_priority")),
+        "active": count_or_zero(value.get("active"), cap=10 ** 9),
+        "max_queue": count_or_zero(value.get("max_queue"), cap=10 ** 9),
+        "critical_reserve": count_or_zero(
+            value.get("critical_reserve"), cap=10 ** 9),
+    }
+
+
+def due_epoch_or_none(value: Any) -> Optional[float]:
+    """Followup due: real finite epoch in sane range only;
+    bool/str/container/negative/astronomical read None."""
+    if type(value) not in (int, float):
+        return None
+    judged = float(value)
+    if judged != judged or judged in (float("inf"), float("-inf")):
+        return None
+    if not 0 < judged <= MAX_DUE_EPOCH:
+        return None
+    return judged
+
+
+def retry_seconds(value: Any, default: float, maximum: float) -> float:
+    """Retry budget/pause: finite non-negative capped; garbage default."""
+    if type(value) not in (int, float):
+        return default
+    judged = float(value)
+    if judged != judged or judged in (float("inf"), float("-inf")):
+        return default
+    if judged < 0:
+        return default
+    return min(maximum, judged)

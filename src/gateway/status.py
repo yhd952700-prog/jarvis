@@ -104,18 +104,25 @@ def _collect_scheduler(app: Any) -> dict[str, Any]:
             "本进程未托管本地排程器（生产部署由独立 jarvis-scheduler 进程运行），"
             "执行器存活态与队列不在本进程可见范围。"
         )
+    # schedule-check-d: running="false" read alive, container/secret
+    # presentation rode, exception echoed raw. All judged.
+    from src.common.scheduler_value import (
+        count_or_zero, enabled_flag, name_list, queue_dict, stats_dict)
+
     try:
+        running = enabled_flag(getattr(scheduler, "running", False))
         return {
-            "status": "alive" if bool(getattr(scheduler, "running", False)) else "stopped",
-            "running": bool(getattr(scheduler, "running", False)),
-            "registered_jobs": list(scheduler.registered_jobs()),
-            "by_status": dict(scheduler.stats()),
-            "queue": dict(scheduler.queue_status())
+            "status": "alive" if running else "stopped",
+            "running": running,
+            "registered_jobs": name_list(scheduler.registered_jobs()),
+            "by_status": stats_dict(scheduler.stats()),
+            "queue": queue_dict(scheduler.queue_status())
             if callable(getattr(scheduler, "queue_status", None)) else {},
-            "dead_letters": int(scheduler.dead_letter_count()),
+            "dead_letters": count_or_zero(
+                scheduler.dead_letter_count(), cap=10 ** 9),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
-        return _unknown(f"本地排程器状态读取失败：{type(exc).__name__}: {exc}")
+        return _unknown(f"本地排程器状态读取失败：{type(exc).__name__}")
 
 
 def _collect_queue(scheduler_section: dict[str, Any]) -> dict[str, Any]:
@@ -125,22 +132,24 @@ def _collect_queue(scheduler_section: dict[str, Any]) -> dict[str, Any]:
             "队列深度取自本地排程器统计；" + str(scheduler_section.get("reason", "排程器不可见。"))
         )
     try:
-        by_status = scheduler_section.get("by_status") or {}
-        depth = int(by_status.get("pending", 0)) + int(by_status.get("retry_wait", 0))
-        queue = scheduler_section.get("queue") or {}
+        from src.common.scheduler_value import (
+            count_or_zero, queue_dict, stats_dict)
+
+        by_status = stats_dict(scheduler_section.get("by_status"))
+        depth = by_status.get("pending", 0) + by_status.get("retry_wait", 0)
+        queue = queue_dict(scheduler_section.get("queue"))
         return {
             "status": "ok",
             "depth": depth,
-            "by_status": dict(by_status),
-            # CAP-18：优先级分布与背压容量，前端排程行同源消费；
-            # 旧 section 无 queue 时如实空 dict，不编零分布冒充。
-            "by_priority": dict(queue.get("by_priority") or {}),
-            "active": int(queue.get("active") or 0),
-            "max_queue": int(queue.get("max_queue") or 0),
-            "critical_reserve": int(queue.get("critical_reserve") or 0),
+            "by_status": by_status,
+            "by_priority": queue.get("by_priority", {}),
+            "active": count_or_zero(queue.get("active"), cap=10 ** 9),
+            "max_queue": count_or_zero(queue.get("max_queue"), cap=10 ** 9),
+            "critical_reserve": count_or_zero(
+                queue.get("critical_reserve"), cap=10 ** 9),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
-        return _unknown(f"队列深度计算失败：{type(exc).__name__}: {exc}")
+        return _unknown(f"队列深度计算失败：{type(exc).__name__}")
 
 
 def _collect_last_backup() -> dict[str, Any]:

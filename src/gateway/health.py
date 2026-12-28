@@ -982,13 +982,16 @@ def _scheduler_readiness(
     ``degraded`` 或直接放过。非故障状态（按配置不托管、另一进程持有锁）保持
     ``healthy`` 并用 ``display_status`` 说明，避免把配置选择报成故障。
     """
-    if not wired:
-        # 非网关进程内的直接调用（旧内部调用方/单测）：不臆造排程器状态。
+    # schedule-check-d: wired/running="false" read true, container
+    # start_error repr (secret included) rode, reason unbounded.
+    from src.common.scheduler_value import enabled_flag, presentation_text
+
+    if wired is not True:
         return None, ""
 
-    start_error = str(getattr(host, "start_error", "") or "").strip()
-    running = bool(getattr(host, "running", False))
-    reason = str(getattr(host, "reason", "") or "").strip()
+    start_error = presentation_text(getattr(host, "start_error", ""))
+    running = enabled_flag(getattr(host, "running", False))
+    reason = presentation_text(getattr(host, "reason", ""))
     check: Dict[str, Any] = {
         "running": running,
         "reason": reason,
@@ -1025,7 +1028,11 @@ def _scheduler_readiness(
         timing = getattr(scheduler, "timing_status", None)
         if callable(timing):
             try:
-                check["timing_trigger"] = timing()
+                from src.common.log_value import judged_jsonable
+
+                judged_timing = judged_jsonable(timing())
+                if isinstance(judged_timing, dict):
+                    check["timing_trigger"] = judged_timing
             except Exception:  # noqa: BLE001 - 健康面只读，失败不掩盖存活
                 pass
         return check, ""
@@ -1042,17 +1049,18 @@ def _scheduler_readiness(
         )
         return check, ""
 
-    if bool(getattr(boot_thread, "is_alive", lambda: False)()):
+    _is_alive = getattr(boot_thread, "is_alive", None)
+    if callable(_is_alive) and _is_alive() is True:
         # 启动线程还活着：先给"启动中"的宽限。但线程卡在 build/导入而不抛异常时，
         # 它会永远活着——超过配置阈值必须转成故障，不能永远显示"启动中"。
         deadline = start_deadline
         overdue = False
-        if isinstance(deadline, (int, float)) and deadline > 0:
+        if type(deadline) in (int, float) and deadline > 0:
             overdue = time.monotonic() > deadline
         if overdue:
             seconds = (
                 f"{float(start_timeout_s):.0f}"
-                if isinstance(start_timeout_s, (int, float))
+                if type(start_timeout_s) in (int, float)
                 else "配置的"
             )
             detail = f"排程器启动超时（超过 {seconds} 秒），可能卡在初始化"
@@ -1108,8 +1116,7 @@ def _routine_fire_readiness(scheduler_host: Any, wired: bool) -> tuple:
     - 从未触发过：healthy“尚未触发”（例程可能还没到点，不是故障）。
     - 触发过：healthy，带最近触发时间/状态/累计次数。
     """
-    if not wired:
-        # 非网关进程内的直接调用（旧内部调用方/单测）：不臆造触发状态。
+    if wired is not True:
         return None, ""
     host_scheduler = (
         getattr(scheduler_host, "scheduler", None)

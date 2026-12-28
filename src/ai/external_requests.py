@@ -25,7 +25,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
-import math
 import re
 import threading
 import time
@@ -35,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.poll_value import poll_now_or_raise
+from src.common.scheduler_value import due_epoch_or_none
 from src.common.refresh_value import decimal_or_none, quantity_or_none
 
 logger = logging.getLogger("jarvis.external_requests")
@@ -113,8 +113,7 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
                 or not isinstance(req["lines"], list) \
                 or not isinstance(req["contact"], dict) \
                 or not isinstance(req["draft"], dict) \
-                or not isinstance(req["followup_due_at"], (int, float)) \
-                or not math.isfinite(float(req["followup_due_at"])):
+                or due_epoch_or_none(req["followup_due_at"]) is None:
             raise ExternalRequestError(
                 "账本请求条目形状非法，拒绝继续（fail-closed）")
     return raw
@@ -949,12 +948,10 @@ def reschedule_followup(request_id: str, *, space_id: str,
                         due_at: float,
                         path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    try:
-        due = float(due_at)
-    except (TypeError, ValueError) as exc:
-        raise ExternalRequestError("due_at 须为时间戳") from exc
-    if not math.isfinite(due) or due <= 0:
-        # NaN 到期时间永远不触发提醒（跟进静默丢失）
+    # schedule-check-d: bool/str/astronomical due coerced (True=1970
+    # due now, huge never fires). Exact sane epoch only.
+    due = due_epoch_or_none(due_at)
+    if due is None:
         raise ExternalRequestError("due_at 须为有限正时间戳")
     with _txn(path):
         state = _load(path)

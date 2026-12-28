@@ -145,3 +145,9 @@ conftest、常驻旧树、Windows 真机、真 sidecar 判定。
 真缺陷：buffer/duration/step 串/NaN/Inf 裸崩、bool 读 1 分钟、天文缓冲照收、limit 串/bool/天文照收、裸串/dict events 静默读空、容器 id/title repr 骑行冲突结果、十万字标题照收；intel register 垃圾 scheduler 裸崩、registered 容器行照回、seed/next/job_key 垃圾 now 裸崩、enqueue 容器 job_id 照回；natural 垃圾 client 裸崩、文本无界。判定扩唯一权威 `src/common/scheduler_value.py`（minutes/slot_limit/events/event 标签/datetime/job_id/callable 形状），垃圾中性 OfficeError/ValueError/503 零回吐。
 验证：守卫先红 4 后绿 4；回归 schedule b/c+office+intel+natural+scheduler a/b 52 passed（--noconftest 高载标注，终态 CI 为准）；ruff F,E9 净。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号日历。
+
+## 续批 d（schedule-check-d 2026-12-27）
+范围：排期残留面——gateway status/health 排程呈现、external 跟进 due/reschedule、main 排程重试参数；scheduler a/b/c、cron/calendar/office/intel/natural 已判定面未重做，探针只临时目录先实证。判定扩唯一权威 `src/common/scheduler_value.py`（presentation_text/queue_dict/due_epoch_or_none/retry_seconds，stats secret 键丢弃）。
+真缺陷：status running="false" 读 alive、registered/stats/queue 容器 secret 骑行、异常原文回吐、queue 串/负/天文计数；health wired/running="false" 读真、容器 start_error repr secret 骑行、reason 无界、timing 原样、boot is_alive 垃圾；external due bool=True 读 1970 立即到期、串/天文照收永不到期、存量 bool due 照过；重试 inf 预算/负 pause/handshake="false" 无限重试。现全判定 fail-closed 中性零回吐。
+验证：守卫先红 5 后绿 6；窄回归 90 passed/5 skipped/15 errors（gateway_status fixture 须 conftest，--noconftest 高载标注，终态 CI 为准）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

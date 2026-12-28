@@ -1677,6 +1677,13 @@ def _start_scheduler_with_retry(
     复用它只会把旧失败带回来。``on_retry`` 在每次重试等待前回调
     ``on_retry(attempt, elapsed_s)``，供调用方延长 ready 的启动截止时间。
     """
+    # schedule-check-d: inf budget/negative pause/handshake
+    # "false" looped forever. Judged params, flag only true True.
+    from src.common.scheduler_value import (
+        MAX_RETRY_BUDGET, MAX_RETRY_PAUSE, retry_seconds)
+
+    retry_budget_s = retry_seconds(retry_budget_s, 300.0, MAX_RETRY_BUDGET)
+    retry_pause_s = retry_seconds(retry_pause_s, 5.0, MAX_RETRY_PAUSE)
     if host_factory is None:
         from ..tasks.scheduler_host import HostedLocalScheduler
 
@@ -1695,9 +1702,10 @@ def _start_scheduler_with_retry(
             if attempt > 1:
                 logger.warning("本地排程器第 %d 次尝试后启动成功", attempt)
             return host, "running"
-        if not host.start_error:
+        if not isinstance(getattr(host, "start_error", None), str) \
+                or not host.start_error:
             return host, "yield"
-        if not getattr(host, "handshake_exhausted", False):
+        if getattr(host, "handshake_exhausted", False) is not True:
             return host, "failed"
         elapsed = clock() - started_at
         if stop_event.is_set():
