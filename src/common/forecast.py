@@ -27,15 +27,7 @@ fail-closed：样本含非有限/非数值/bool、步数非正整数，一律
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial as _partial
 from typing import Any, Dict, Iterable, List
-
-from src.common.descriptive_stats import (
-    numeric_element_fact as _numeric_element_fact,
-)
-from src.common.descriptive_stats import (
-    numeric_values_facts as _numeric_values_facts,
-)
 
 __all__ = ["ForecastError", "ForecastResult", "forecast_series"]
 
@@ -53,6 +45,28 @@ class ForecastResult:
     basis_points: int
     slope: float
 
+    def __post_init__(self) -> None:
+        # forecast-check-b: direct construction accepted a
+        # bare-string projected, container trend (secret
+        # included), NaN confidence and bool basis; only
+        # the TS-emitted shape passes, judged in
+        # forecast_value sole authority.
+        from src.common.forecast_value import (
+            forecast_verdict_or_none)
+
+        verdict = forecast_verdict_or_none({
+            "projected": self.projected,
+            "historical_avg": self.historical_avg,
+            "trend": self.trend,
+            "confidence": self.confidence,
+            "basis_points": self.basis_points,
+            "slope": self.slope,
+        })
+        if verdict is None:
+            raise ForecastError("预测结果不合法")
+        for name, value in verdict.items():
+            object.__setattr__(self, name, value)
+
 
 def _steps_fact(steps: Any) -> Dict[str, Any]:
     """事实提取（非判定）：步数编码，内容不进 IPC。
@@ -65,10 +79,17 @@ def _steps_fact(steps: Any) -> Dict[str, Any]:
     return forecast_steps_fact(steps)
 
 
-# 数值事实编码唯一权威在 descriptive_stats（backend-five23）；
-# 预测核心不要 repr 字段，绑定 include_repr=False，公开名不变。
-_element_fact = _partial(_numeric_element_fact, include_repr=False)
-_values_facts = _partial(_numeric_values_facts, include_repr=False)
+def _values_facts(values: Any) -> Dict[str, Any]:
+    """Bounded sample facts (forecast-check-b): the shared
+    descriptive walk was unbounded and propagated evil
+    iterable errors raw; judgement in forecast_value."""
+    from src.common.forecast_value import (
+        forecast_values_facts_or_none)
+
+    facts = forecast_values_facts_or_none(values)
+    if facts is None:
+        raise ForecastError("预测样本不合法")
+    return facts
 
 
 def forecast_series(values: Iterable[Any], steps: Any = 1) -> ForecastResult:

@@ -25,6 +25,7 @@ from typing import Any, Dict, Optional
 __all__ = [
     "forecast_error_parts",
     "forecast_steps_fact",
+    "forecast_values_facts_or_none",
     "forecast_verdict_or_none",
     "judged_forecast_method",
     "judged_forecast_params",
@@ -33,6 +34,8 @@ __all__ = [
 
 _SAFE_INT = 2**53 - 1
 _MAX_PROJECTED = 1_000_000
+_MAX_STEPS = _MAX_PROJECTED
+_MAX_SAMPLES = 1_000_000
 _MAX_BASIS = 10_000_000
 _TRENDS = frozenset({"increasing", "decreasing", "stable"})
 _VERDICT_KEYS = frozenset({
@@ -78,6 +81,12 @@ def forecast_steps_fact(steps: Any) -> Dict[str, Any]:
     if type(steps) is bool:
         return {"t": "bool", "repr": repr(steps)}
     if type(steps) is int:
+        if steps > _MAX_STEPS:
+            # forecast-check-b: int path had no cap; a
+            # billion-step projection hung the sidecar
+            # allocating. Over-cap reads as a non-int fact
+            # and the TS core refuses forecast_invalid.
+            return {"t": "other", "repr": "int"}
         if abs(steps) <= _SAFE_INT:
             return {"t": "int", "v": steps}
         if steps.bit_length() > 67:  # >20 digits: bounded
@@ -88,6 +97,70 @@ def forecast_steps_fact(steps: Any) -> Dict[str, Any]:
     if type(steps) is float:
         return {"t": "other", "repr": repr(steps)}
     return {"t": "other", "repr": type(steps).__name__}
+
+
+def _element_fact(value: Any) -> Dict[str, Any]:
+    """Exact-type sample fact; subclass hooks never run and
+    content never crosses (forecast-check-b)."""
+    kind = type(value)
+    if kind is bool:
+        return {"t": "bool"}
+    if kind is int:
+        if abs(value) <= _SAFE_INT:
+            return {"t": "number", "v": value}
+        if value.bit_length() > 1024:
+            # beyond float range; bounded fact, TS refuses
+            # with the overflow text instead of a raw crash
+            # on a 100k-digit str() conversion.
+            return {"t": "overflow"}
+        return {"t": "bigint", "text": str(value)}
+    if kind is float:
+        if math.isfinite(value):
+            return {"t": "number", "v": value}
+        return {"t": "nonfinite", "repr": repr(value)}
+    if value is None:
+        return {"t": "none"}
+    if kind is str:
+        return {"t": "str"}
+    if kind is list:
+        return {"t": "list"}
+    if kind is dict:
+        return {"t": "dict"}
+    return {"t": "other", "type": kind.__name__}
+
+
+def forecast_values_facts_or_none(
+        values: Any) -> Optional[Dict[str, Any]]:
+    """Bounded sample walk for the TS core (forecast-check-b).
+
+    The shared descriptive walk was unbounded (an infinite
+    generator hung, 2M samples built 2M IPC facts) and an
+    evil iterable propagated its raw secret-bearing error.
+    Over-cap / evil shapes read None; the caller refuses
+    neutrally. Non-sequence kinds keep the TS refusal text.
+    """
+    if values is None:
+        return {"values_kind": "none"}
+    kind = type(values)
+    if kind is str:
+        return {"values_kind": "str"}
+    if kind is bytes:
+        return {"values_kind": "bytes"}
+    if kind is dict:
+        return {"values_kind": "dict"}
+    if isinstance(values, (str, bytes, dict)):
+        return {"values_kind": "other",
+                "values_type": kind.__name__}
+    samples = []
+    try:
+        iterator = iter(values)
+        for value in iterator:
+            if len(samples) >= _MAX_SAMPLES:
+                return None
+            samples.append(_element_fact(value))
+    except Exception:
+        return None
+    return {"values_kind": "sequence", "values": samples}
 
 
 def _finite(value: Any) -> Optional[float]:

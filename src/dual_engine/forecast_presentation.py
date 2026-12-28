@@ -338,9 +338,6 @@ _ERROR_CLASSES = {
     "KeyError": KeyError,
 }
 
-_SAFE_INT = 2**53 - 1
-
-
 def _error_fact(exc: Exception) -> dict[str, Any]:
     # presentation-check 2026-12-27: raw exception text
     # (secret series values included) rode IPC facts and
@@ -373,6 +370,13 @@ def _series_facts(values: Any) -> tuple[list[dict[str, Any]], list[float]]:
     except Exception as exc:
         return [_error_fact(exc)], series
     while True:
+        if len(facts) >= 1_000_000:
+            # forecast-check-b: unbounded series walk hung
+            # on an infinite generator; cap with an error
+            # fact the core refuses on.
+            facts.append({"t": "error", "error": "ValueError",
+                          "message": "ValueError"})
+            break
         try:
             value = next(iterator)
         except StopIteration:
@@ -389,15 +393,12 @@ def _series_facts(values: Any) -> tuple[list[dict[str, Any]], list[float]]:
 
 
 def _steps_fact(steps: Any) -> dict[str, Any]:
-    """Fact extraction (non-judgement): step count encoding,
-    refusal repr spelled by the forecast core."""
-    if isinstance(steps, bool):
-        return {"t": "bool", "repr": repr(steps)}
-    if isinstance(steps, int):
-        if abs(steps) <= _SAFE_INT:
-            return {"t": "int", "v": steps}
-        return {"t": "bigint", "text": str(steps)}
-    return {"t": "other", "repr": type(steps).__name__}
+    """Steps fact: forecast_value sole authority
+    (forecast-check-b deleted the duplicate encoding,
+    which had no step cap and str()-rode huge ints)."""
+    from src.common.forecast_value import forecast_steps_fact
+
+    return forecast_steps_fact(steps)
 
 
 def _type_name(value: Any) -> str:
