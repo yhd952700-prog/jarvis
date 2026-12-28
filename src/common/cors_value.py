@@ -48,7 +48,8 @@ def cors_origin_or_none(value: Any) -> Optional[str]:
     到浏览器实际发送的 ``Origin`` 形；path/query/fragment/
     userinfo/非 http(s)/``*``/``null`` 永不入名单。
     """
-    if not isinstance(value, str):
+    # returnurl-check: exact str -- evil strip() forged origins.
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > 512 or text in ("*", "null"):

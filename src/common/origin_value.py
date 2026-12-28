@@ -34,7 +34,8 @@ _AUTHORITY_TAIL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/?#]*([/?#].*)?$")
 
 def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     """严格解析 Origin；非法/``null``/垃圾读 None。"""
-    if not isinstance(value, str):
+    # returnurl-check: exact str -- evil strip() forged origins.
+    if type(value) is not str:
         return None
     raw = value.strip()
     if not raw or len(raw) > 512:
@@ -98,7 +99,7 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
     任一解析失败 fail-closed。
     """
     parsed = parse_origin_or_none(origin)
-    if parsed is None or not isinstance(host_header, str):
+    if parsed is None or type(host_header) is not str:
         return False
     host = host_header.strip()
     if not host:

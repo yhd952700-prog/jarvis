@@ -45,7 +45,37 @@ _MAX_URL_LENGTH = 16384
 
 _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443, "ftp": 21}
 _SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*)://")
+_SCHEME_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]{0,31}$")
 _PERCENT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+# returnurl-check: bidi controls / surrogates never ride a judged URL
+# (yarl silently drops surrogates, percent-encodes bidi into
+# normalized while raw keeps the spoofing text).
+_BIDI_OR_SURROGATE = frozenset(
+    chr(c) for c in (
+        0x061C, 0x200E, 0x200F,
+        *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+
+
+def _judged_schemes(allowed_schemes) -> Optional[frozenset]:
+    """allowed_schemes exact shape; garbage raises UrlParseError.
+
+    Bare str would iterate into characters, evil entries hook
+    lower(), None entries crashed with AttributeError, and an
+    unbounded iterable was walked whole (returnurl-check).
+    """
+    if allowed_schemes is None:
+        return None
+    if type(allowed_schemes) not in (list, tuple) \
+            or len(allowed_schemes) > 32:
+        raise UrlParseError(
+            "scheme_not_allowed", "allowed_schemes shape is invalid")
+    judged = set()
+    for entry in allowed_schemes:
+        if type(entry) is not str or not _SCHEME_NAME_RE.match(entry):
+            raise UrlParseError(
+                "scheme_not_allowed", "allowed_schemes shape is invalid")
+        judged.add(entry.lower())
+    return frozenset(judged)
 # 非规范 IPv4 形式：纯数字/十六进制标签拼成的点分串或单整数。
 _NUMERIC_LABEL_RE = re.compile(r"^(?:0[xX][0-9A-Fa-f]+|[0-9]+)$")
 
@@ -98,10 +128,18 @@ def parse_absolute_url(
     raw: str, *, allowed_schemes: Optional[Sequence[str]] = None
 ) -> ParsedUrl:
     """解析并校验一个带 authority 的绝对 URL；非法抛 UrlParseError。"""
-    if not isinstance(raw, str) or not raw:
+    # returnurl-check: exact str only -- an evil subclass len()
+    # hook bypassed the length cap and strip()/lower() hooks in
+    # origin/cors callers forged a different identity.
+    if type(raw) is not str or not raw:
         raise UrlParseError("empty", "URL is empty")
     if len(raw) > _MAX_URL_LENGTH:
         raise UrlParseError("too_long", "URL is too long")
+    if any(ch in _BIDI_OR_SURROGATE or 0xD800 <= ord(ch) <= 0xDFFF
+           for ch in raw):
+        raise UrlParseError(
+            "whitespace_or_control", "URL contains bidi/surrogate text")
+    judged_schemes = _judged_schemes(allowed_schemes)
     # 空白/控制字符/反斜杠：浏览器与下游客户端对它们的解释不一致
     # （换行注入、\ 当 / 的 authority 混淆），一律拒绝不修补。
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
@@ -115,9 +153,7 @@ def parse_absolute_url(
     if not match:
         # 无 scheme:// 前缀（相对路径、scheme-relative、javascript: 等）。
         scheme = raw.split(":", 1)[0].lower() if ":" in raw else ""
-        if allowed_schemes is not None and scheme not in {
-            s.lower() for s in allowed_schemes
-        }:
+        if judged_schemes is not None and scheme not in judged_schemes:
             raise UrlParseError(
                 "scheme_not_allowed", f"URL scheme {scheme!r} not allowed",
                 scheme=scheme,
@@ -125,9 +161,7 @@ def parse_absolute_url(
         raise UrlParseError("missing_authority", "URL is missing scheme://authority",
                             scheme=scheme)
     scheme = match.group(1).lower()
-    if allowed_schemes is not None and scheme not in {
-        s.lower() for s in allowed_schemes
-    }:
+    if judged_schemes is not None and scheme not in judged_schemes:
         raise UrlParseError(
             "scheme_not_allowed", f"URL scheme {scheme!r} not allowed", scheme=scheme
         )
@@ -152,12 +186,13 @@ def parse_absolute_url(
             raise UrlParseError("bad_host", "URL host is invalid", scheme=scheme)
         tail = hostport[closing + 1:]
         if tail:
-            if not tail.startswith(":") or not tail[1:].isdigit():
+            if not tail.startswith(":") or not tail[1:].isdigit() \
+                    or len(tail[1:]) > 10:
                 raise UrlParseError("bad_port", "URL port is invalid", scheme=scheme)
             explicit_port = int(tail[1:])
     elif ":" in hostport:
         port_text = hostport.rsplit(":", 1)[1]
-        if not port_text.isdigit():
+        if not port_text.isdigit() or len(port_text) > 10:
             raise UrlParseError("bad_port", "URL port is invalid", scheme=scheme)
         explicit_port = int(port_text)
     if explicit_port is not None and not 1 <= explicit_port <= 65535:
@@ -169,7 +204,10 @@ def parse_absolute_url(
     except ValueError as exc:
         raise UrlParseError("invalid", f"Invalid URL: {exc}", scheme=scheme) from exc
 
-    host = (url.host or "").lower().rstrip(".")
+    raw_host = (url.host or "").lower()
+    if raw_host.endswith(".."):
+        raise UrlParseError("bad_host", "URL host is invalid", scheme=scheme)
+    host = raw_host.rstrip(".")
     if not host:
         raise UrlParseError("missing_host", "URL is missing host", scheme=scheme)
     if "%" in host:
