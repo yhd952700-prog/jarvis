@@ -218,6 +218,17 @@ class Message:
                     raise ValueError(
                         f"{field_name} must be an ISO timestamp")
                 setattr(msg, field_name, parsed)
+        # network-check-f: expiry before creation is fabricated.
+        if msg.expires_at is not None and msg.created_at is not None:
+            from datetime import timezone as _tz
+
+            def _aware(value):
+                return value if value.tzinfo else value.replace(
+                    tzinfo=_tz.utc)
+
+            if _aware(msg.expires_at) < _aware(msg.created_at):
+                raise ValueError(
+                    "expires_at must not precede created_at")
         return msg
 
 
@@ -285,10 +296,18 @@ class AdapterConfig:
         self.endpoint = _rv.route_id(self.endpoint, "endpoint")
         self.config = _rv.metadata(self.config, "config")
         self.enabled = _rv.outcome_flag(self.enabled, "enabled")
-        from src.common.network_value import judged_identity
+        from src.common.network_value import (
+            judged_endpoint, judged_identity)
 
         if judged_identity(self.name) is None:
             raise ValueError("name is not a valid identity")
+        # network-check-f: endpoint scheme must match the
+        # protocol; javascript:/space-host/query/secret-path
+        # endpoints never become a transport target.
+        endpoint = judged_endpoint(self.endpoint, self.protocol.value)
+        if endpoint is None:
+            raise ValueError("endpoint is not valid for protocol")
+        self.endpoint = endpoint
 
 
 class ProtocolAdapter:
@@ -466,8 +485,15 @@ class HTTPAdapter(ProtocolAdapter):
             return False
         if not isinstance(message.metadata, dict):
             message.metadata = {}
-        if not isinstance(getattr(self.config, "endpoint", None), str) \
-                or not self.config.endpoint:
+        # network-check-f: re-judge the endpoint at send time;
+        # a post-construction tampered endpoint (javascript:,
+        # userinfo, space host) never reaches the client.
+        from src.common.network_value import _field, judged_endpoint
+
+        _config = _field(self, "config")
+        _endpoint = judged_endpoint(
+            _field(_config, "endpoint"), ProtocolType.HTTP.value)
+        if _endpoint is None:
             message.status = MessageStatus.FAILED
             message.metadata["error"] = "http adapter unavailable"
             return False
@@ -488,7 +514,7 @@ class HTTPAdapter(ProtocolAdapter):
 
         try:
             response = client.post(
-                self.config.endpoint,
+                _endpoint,
                 content=payload,
                 headers={"Content-Type": "application/json"},
             )
@@ -1009,6 +1035,18 @@ class NetworkBus(Kernel):
             # that has NO route for this destination, the swap used to be
             # invisible; record it so it can never again pass as success.
             _data["protocol"] = _field(route, "protocol")
+            # network-check-f: caller-preset route/downgrade
+            # markers (any case spelling) are spoofed audit
+            # records; strip before writing the real ones.
+            for _key in list(dict.keys(_headers)):
+                if type(_key) is str and _key.casefold() in (
+                        "x-route-id", "x-adapter",
+                        "x-protocol-downgraded"):
+                    del _headers[_key]
+            for _key in list(dict.keys(_metadata)):
+                if type(_key) is str and _key.casefold() == \
+                        "protocol_downgraded":
+                    del _metadata[_key]
             _headers["x-route-id"] = _field(route, "id")
             _headers["x-adapter"] = _field(route, "adapter")
             if _field(route, "protocol") != requested_protocol and not any(

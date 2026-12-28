@@ -21,6 +21,13 @@ handlers/routes, astronomical limit caps, secret/shadow error
 text and history-path alias segments, payload total-text
 budget with split-secret stripping, and fabricated future /
 inconsistent stamps with retry clamping.
+
+network-check-f residual: traversal/empty-segment/backslash/
+double-colon identities, separator-split secret and PUA/
+unassigned shadow text in errors/payload/history path,
+expiry-before-created fabrication, adapter endpoint scheme/
+host/secret judgement (delegating provider base-url), and
+-0.0 payload normalisation.
 """
 from __future__ import annotations
 
@@ -73,7 +80,11 @@ def _invisible(ch, *, body=False):
     if not body and (0xFE00 <= code <= 0xFE0F
                      or 0xE0100 <= code <= 0xE01EF):
         return True
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    # network-check-f: PUA / unassigned glyphs are shadow text
+    # (catalog authority refuses Co/Cn in labels); they rode
+    # errors, payload and the history path as invisible filler.
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn")
 
 
 def _clean_text(value, cap, *, body=False):
@@ -102,12 +113,41 @@ def _contains_secret(text):
     return _contains_secret_scan(text)
 
 
+_SECRET_SEPARATORS = (
+    " |./:\\·•・@#_+=~‐‑‒–—―−")
+
+
 def _contains_secret_scan(text):
     from src.common.redaction import contains_secret
 
     compact = "".join(
         ch for ch in text if unicodedata.category(ch) != "Zs")
-    for candidate in (text, compact):
+    # network-check-f: a secret split by a separator (s.k-…,
+    # s@k-…, ghp/.… for ghp_…) read clean when only whitespace
+    # was compacted; judge separator-removed and separator-
+    # folded spellings too (same fold catalog labels apply).
+    # Word boundaries stay: "fail s.k-…" compacts per word to
+    # "fail sk-…" (whole-text compaction glues "failsk-…" and
+    # the secret prefix boundary is lost).
+    stripped = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text if ch not in _SECRET_SEPARATORS
+        or unicodedata.category(ch) == "Zs")
+
+    def _folded(mark):
+        out = []
+        for ch in text:
+            if unicodedata.category(ch) == "Zs":
+                out.append(" ")
+            elif ch in _SECRET_SEPARATORS:
+                if not out or out[-1] not in (mark, " "):
+                    out.append(mark)
+            else:
+                out.append(ch)
+        return "".join(out)
+
+    for candidate in (text, compact, stripped,
+                      _folded("-"), _folded("_")):
         if len(candidate) < 8:
             continue
         step = 872
@@ -145,6 +185,15 @@ def judged_history_path(value):
                 part[-1]) == "Zs" \
                 or alias_component_or_none(part) is None:
             return None
+        # network-check-f: an encoded traversal segment (%2e%2e,
+        # a%2fb) is a shadow spelling of a navigation segment.
+        import urllib.parse
+
+        decoded = urllib.parse.unquote(part)
+        if decoded != part and (decoded in (".", "..")
+                                or "/" in decoded
+                                or "\\" in decoded):
+            return None
     return cleaned
 
 
@@ -161,6 +210,16 @@ def judged_identity(value):
 
     cleaned = label_or_none(value, MAX_IDENTITY)
     if cleaned is None or _contains_secret(cleaned):
+        return None
+    # network-check-f: traversal / empty-segment / backslash /
+    # double-colon spellings (../alice, a/../b, ./alice,
+    # alice//bob, alice\bob, alice::bob) posed as a second
+    # destination beside the bare one; single-colon labels
+    # (llama3:8b, read:docs) and wildcard patterns keep.
+    if "\\" in cleaned or "::" in cleaned:
+        return None
+    if any(segment in ("", ".", "..")
+           for segment in cleaned.split("/")):
         return None
     return cleaned
 
@@ -364,6 +423,9 @@ def _strip_shadow(value):
     Emoji variation selectors in body text stay legitimate.
     """
     kind = type(value)
+    if kind is float:
+        # network-check-f: -0.0 is a non-canonical zero spelling.
+        return 0.0 if value == 0 else value
     if kind is str:
         if any(_invisible(ch, body=True) for ch in value) \
                 or _contains_secret(value):
@@ -424,6 +486,65 @@ def _projection_count(value):
     return 0
 
 
+_ENDPOINT_SCHEMES = {
+    "internal": ("inproc",),
+    "http": ("http", "https"),
+    "websocket": ("ws", "wss"),
+    "a2a": ("a2a", "http", "https"),
+    "mcp": ("mcp", "http", "https"),
+    "grpc": ("grpc", "grpcs", "https"),
+}
+
+
+def judged_endpoint(value, protocol):
+    """Adapter endpoint for a protocol, or None (network-check-f).
+
+    javascript:/space-host/query/secret-path endpoints rode
+    AdapterConfig as a transport target; scheme must match the
+    protocol and host/path judgement delegates to the provider
+    base-url authority (userinfo/query/fragment/traversal/
+    split-secret refused, canonical scheme/host). inproc is
+    the internal/a2a/mcp local spelling only.
+    """
+    if type(value) is not str or type(protocol) is not str \
+            or not value or len(value) > 2048:
+        return None
+    schemes = _ENDPOINT_SCHEMES.get(protocol)
+    if schemes is None or "://" not in value:
+        return None
+    scheme, rest = value.split("://", 1)
+    scheme = scheme.lower()
+    if scheme not in schemes:
+        return None
+    if scheme == "inproc":
+        return "inproc://" if rest in ("", "inproc") else None
+    if rest in ("inproc",) and scheme in ("a2a", "mcp"):
+        return f"{scheme}://inproc"
+    from src.common.provider_value import base_url_or_none
+
+    judge_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
+    if judge_scheme not in ("http", "https"):
+        judge_scheme = "https"
+    judged = base_url_or_none(f"{judge_scheme}://{rest}")
+    if judged is None:
+        return None
+    judged_rest = judged.split("://", 1)[1]
+    # Preserve an explicit port the https canonicalisation
+    # dropped as its default (grpc://host:443 is not :443-less).
+    import urllib.parse
+
+    try:
+        original_port = urllib.parse.urlparse(value).port
+        judged_port = urllib.parse.urlparse(judged).port
+    except ValueError:
+        return None
+    if original_port and not judged_port \
+            and scheme not in ("http", "https", "ws", "wss"):
+        host_part, sep, path_part = judged_rest.partition("/")
+        judged_rest = f"{host_part}:{original_port}{sep}{path_part}"
+    return f"{scheme}://{judged_rest}"
+
+
 def message_projection(message, protocol_cls, priority_cls, status_cls):
     """Judged wire/history projection; (ok, dict).
 
@@ -458,6 +579,13 @@ def message_projection(message, protocol_cls, priority_cls, status_cls):
             (created is not None and _aware(delivered) < _aware(created))
             or (sent is not None and _aware(delivered) < _aware(sent))):
         delivered = None
+    # network-check-f: expiry before creation is fabricated
+    # (already expired at birth); it read as a real deadline.
+    expires = judged_timestamp(
+        _field(message, "expires_at"), allow_future=True)
+    if expires is not None and created is not None \
+            and _aware(expires) < _aware(created):
+        expires = None
     max_retries = _projection_count(_field(message, "max_retries"))
     return ok, {
         "id": _projection_identity(_field(message, "id")),
@@ -477,8 +605,7 @@ def message_projection(message, protocol_cls, priority_cls, status_cls):
         "created_at": created.isoformat() if created else None,
         "sent_at": sent.isoformat() if sent else None,
         "delivered_at": delivered.isoformat() if delivered else None,
-        "expires_at": _projection_ts(
-            _field(message, "expires_at"), allow_future=True),
+        "expires_at": expires.isoformat() if expires else None,
         # retry_count beyond max_retries clamps, never fabricates.
         "retry_count": min(
             _projection_count(_field(message, "retry_count")),
