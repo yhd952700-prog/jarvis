@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import unicodedata
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import islice
 from pathlib import Path
 from typing import Any, List, Optional
@@ -33,7 +33,8 @@ COMPONENT_MAX = 10000
 __all__ = [
     "account_ids_or_none", "account_or_none", "calendar_error_parts",
     "caldav_url_or_none", "datetime_or_none", "due_minutes",
-    "event_id_or_none", "judged_calendar_method",
+    "cancelled_status", "duration_or_none", "event_id_or_none",
+    "judged_calendar_method",
     "judged_calendar_params", "judged_calendar_space",
     "judged_calendar_verdict", "path_or_none", "text_or_none",
     "uid_or_none",
@@ -152,7 +153,15 @@ def event_id_or_none(value: Any) -> Optional[str]:
             or ".." in text.split("/") \
             or text.startswith(":") or text.endswith(":") \
             or "::" in text or ":$" in text \
-            or ": " in text or " :" in text:
+            or ": " in text or " :" in text \
+            or not text[0].isalnum() or not text[-1].isalnum() \
+            or ".." in text or " " in text \
+            or text.count("@") > 1 \
+            or any(part in ("", ".")
+                   for part in text.split("/")):
+        # calendar-check-g: edge punctuation / empty or dot
+        # segments / spaces / edge @ were second ids beside
+        # the bare one (.alice, a//b, a/./b, a..b, alice@).
         return None
     return text
 
@@ -300,11 +309,42 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
                 not label or label.startswith("-")
                 or label.endswith("-")
                 or not all(ch.isascii() and (ch.isalnum()
-                                             or ch in "-_")
+                                             or ch == "-")
                            for ch in label)
                 for label in labels):
             return None
+    # calendar-check-g: encoded/dot traversal and empty path
+    # segments rode into the connector (the server resolves a
+    # different calendar than the one judged).
+    from urllib.parse import unquote
+
+    segments = parts.path.split("/")
+    for index, segment in enumerate(segments):
+        decoded = unquote(segment)
+        if decoded in (".", "..") or "/" in decoded \
+                or "\\" in decoded:
+            return None
+        if segment == "" and 0 < index < len(segments) - 1:
+            return None
     return url
+
+
+def cancelled_status(value: Any) -> bool:
+    """ICS STATUS:CANCELLED is not a live event
+    (calendar-check-g); exact bounded text only."""
+    return type(value) is str and len(value) <= 64 \
+        and str.strip(value).casefold() == "cancelled"
+
+
+def duration_or_none(value: Any) -> Optional[timedelta]:
+    """ICS DURATION judged (calendar-check-g): exact timedelta,
+    non-negative and bounded; garbage/negative/astronomical
+    durations never ride as end=None."""
+    if type(value) is not timedelta:
+        return None
+    if value < timedelta(0) or value > timedelta(days=3660):
+        return None
+    return value
 
 
 def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:

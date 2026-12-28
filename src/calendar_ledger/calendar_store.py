@@ -27,6 +27,7 @@ from src.common.calendar_value import (
     COMPONENT_MAX, DESCRIPTION_MAX, EVENT_SCAN_MAX, ICS_MAX_BYTES,
     LOCATION_MAX, SOURCE_MAX,
     TITLE_MAX, account_ids_or_none, account_or_none,
+    cancelled_status, duration_or_none,
     caldav_url_or_none, datetime_or_none, due_minutes,
     event_id_or_none, judged_calendar_verdict, path_or_none,
     text_or_none, uid_or_none,
@@ -165,7 +166,10 @@ class CalendarStore(SqlitePathConnectMixin):
         # 一坏存量行跳过不毒化整表；坏 end 读 None，文本垃圾读空。
         try:
             start = _utc(datetime.fromisoformat(row["start"]))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # calendar-check-g: a stock start at the calendar
+            # edge with an offset overflowed UTC conversion and
+            # crashed the whole list; one bad row skips.
             return None
         title = text_or_none(row["title"], TITLE_MAX)
         event_id = event_id_or_none(row["id"])
@@ -448,6 +452,23 @@ class CalendarStore(SqlitePathConnectMixin):
             seen += 1
             if seen > COMPONENT_MAX:
                 break
+            # calendar-check-g: STATUS:CANCELLED never imports
+            # as a live event; a cancellation for a known UID
+            # removes the existing row (same account only).
+            raw_status = component.get("status")
+            if cancelled_status(
+                    str(raw_status) if isinstance(raw_status, str)
+                    and len(raw_status) <= 64 else None):
+                raw_uid = component.get("uid")
+                uid = uid_or_none(
+                    str(raw_uid) if isinstance(raw_uid, str) else "")
+                if uid:
+                    with self._connect() as conn:
+                        conn.execute(
+                            "DELETE FROM calendar_events"
+                            " WHERE account_id = ? AND uid = ?",
+                            (account_id, uid))
+                continue
             raw_summary = component.get("summary")
             summary = raw_summary.strip() \
                 if isinstance(raw_summary, str) else ""
@@ -466,6 +487,20 @@ class CalendarStore(SqlitePathConnectMixin):
             dtend = component.get("dtend")
             end = datetime_or_none(getattr(dtend, "dt", None)) \
                 if dtend is not None else None
+            if dtend is None:
+                # calendar-check-g: DURATION was dropped, the
+                # event rode with end=None; judged duration
+                # sets the end, garbage duration skips the row.
+                raw_duration = component.get("duration")
+                if raw_duration is not None:
+                    duration = duration_or_none(
+                        getattr(raw_duration, "dt", None))
+                    if duration is None:
+                        continue
+                    try:
+                        end = start + duration
+                    except OverflowError:
+                        continue
             if _gate("import", _envelope(account_id), "import_row",
                      {"summary_empty": False, "has_dtstart": True,
                       "inverted": end is not None and end < start},

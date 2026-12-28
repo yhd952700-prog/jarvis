@@ -185,3 +185,32 @@ ruff F,E9 净；tests 零删除。
 本线未删）。部署注意：影子字形标题、拆分 secret、
 命名空间/别名/编码 ID 今后拒绝，存量此类行读面
 跳过/UID 读空。
+
+## 续批 g（20261228）
+
+真缺陷：`STATUS:CANCELLED` 导入成活事件、取消更新
+不删既有行；`DURATION` 被丢弃（PT2H/-PT1H/P36500D
+全 end=None）；存量行 start 在日历边缘带偏移
+（9999-12-31T23:00-14:00）UTC 转换溢出崩整表；
+事件 ID 边缘标点/空段/点段/空格/边缘 @
+（.alice、a//b、a/./b、a..b、alice@）第二身份；
+CalDAV 下划线主机与编码/点穿越、空段路径照收。
+
+修复：判定归唯一权威 `src/common/calendar_value.py`
+新增 `cancelled_status`/`duration_or_none`；取消事件
+不导入、已知 UID 取消删同账号既有行；判定 DURATION
+（非负、封顶 3660 天）设 end，垃圾时长跳行；
+存量溢出行跳过不崩；ID 须首尾字母数字、无双点/
+空格/多 @/空段点段；CalDAV 主机标签拒下划线、
+路径拒编码穿越与空段。合法 UID/CalDAV 形状保留。
+
+验证：守卫 `tests/test_calendar_check_g_20261228.py`
+先红 5 后绿 5；窄回归 calendar 首批/b/c/d/e/f/g
+40 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净；tests 零删除。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真 CalDAV/真账号、RRULE 重复展开（仍只导入
+首个 occurrence）。存量坏行读面跳过不回写不删。
+部署注意：取消事件今后删同账号同 UID 行，边缘 ID
+与下划线主机 CalDAV 今后拒绝。
