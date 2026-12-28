@@ -26,6 +26,17 @@ from __future__ import annotations
 # secret shape delegates to session_value (bounded scan).
 
 
+def _unsafe_text(value) -> bool:
+    # metering-check-b: surrogate/bidi/control text rode
+    # identity, space, refusal, error and params faces.
+    if type(value) is not str:
+        return False
+    import unicodedata
+    return any(
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and ch not in "\n\r\t" for ch in value)
+
+
 def _secret_shaped(value) -> bool:
     from src.common.session_value import secret_shaped_text
     return type(value) is str and secret_shaped_text(value)
@@ -37,10 +48,13 @@ def _drop_secret_values(value):
         return {key: _drop_secret_values(item)
                 for key, item in value.items()
                 if not _secret_shaped(key)
-                and not _secret_shaped(item)}
+                and not _unsafe_text(key)
+                and not _secret_shaped(item)
+                and not _unsafe_text(item)}
     if type(value) is list:
         return [_drop_secret_values(item) for item in value
-                if not _secret_shaped(item)]
+                if not _secret_shaped(item)
+                and not _unsafe_text(item)]
     return value
 
 
@@ -56,8 +70,9 @@ def billing_exception_name(exc) -> str:
 
 def billing_refusal_text(value, limit=2000):
     """Exact bounded non-secret refusal text or empty."""
-    if type(value) is not str or len(value) > limit \
-            or _secret_shaped(value):
+    if type(value) is not str or type(limit) is not int \
+            or not 0 <= limit <= 100000 or len(value) > limit \
+            or _secret_shaped(value) or _unsafe_text(value):
         return ""
     return value
 
@@ -67,7 +82,7 @@ def judged_billing_space(value):
     from src.common.failure_value import failure_space_or_none
     space = failure_space_or_none(value)
     return None if space is None or _secret_shaped(space) \
-        else space
+        or _unsafe_text(space) else space
 
 
 def judged_billing_method(value, methods):
@@ -98,7 +113,8 @@ def billing_error_parts(error, label: str) -> dict:
                            ("message",
                             "model failure core refused"),
                            ("reason", None)):
-        if _secret_shaped(parts.get(field)):
+        if _secret_shaped(parts.get(field)) \
+                or _unsafe_text(parts.get(field)):
             parts[field] = neutral
     if type(parts.get("params")) is dict:
         parts["params"] = _drop_secret_values(parts["params"])
@@ -112,12 +128,13 @@ def billing_error_parts(error, label: str) -> dict:
 def judged_billing_identity(value):
     """Bot/model identity for a metering write; garbage None."""
     if type(value) is not str or len(value) > 512 \
+            or _unsafe_text(value) \
             or _secret_shaped(value.strip()):
         return None
     from src.common.usage_value import usage_model_or_none
     name = usage_model_or_none(value)
     return None if name is None or _secret_shaped(name) \
-        else name
+        or _unsafe_text(name) else name
 
 
 # --- metering-check 2026-12-27: write/read faces ---

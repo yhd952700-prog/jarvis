@@ -170,6 +170,12 @@ def record_mock_usage(
 
     session_id = f"workbench-{bot_id}"
     correlation_id = f"mock-metering:{uuid4()}"
+    # metering-check-b: resolver garbage/secret container
+    # rode into the ledger; judged space or global bucket.
+    from src.common.billing_value import judged_billing_space
+
+    space_id = judged_billing_space(
+        _default_space_resolver(str(bot_id))) or "global_legacy"
     ok = record_usage(
         actor=actor,
         key_owner=key_owner,
@@ -179,11 +185,12 @@ def record_mock_usage(
         session_id=session_id,
         correlation_id=correlation_id,
         estimated=True,
-        space_id=_default_space_resolver(str(bot_id)),
+        space_id=space_id,
     )
     return {
         "mock": True,
-        "recorded": bool(ok),
+        # metering-check-b: evil __bool__ forged recorded.
+        "recorded": ok is True,
         "bot_id": str(bot_id),
         "model": mock_model,
         "tokens_in": verdict_in,
