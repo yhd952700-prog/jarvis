@@ -215,3 +215,64 @@ retry、审计回执、员工归属、`_RunContext`/`_next_node_id`。
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号/
 真执行层、Windows 真机未验。
+
+## 续批 f（2026-12-27）canonical 身份 / 界 / 别名 / 一致性残留面
+
+范围：`workflow_value` 身份与正文、数值界、payload、触发器、
+存量读面、图呈现、TS 核心回包、条件、retry、goal 回包、
+回执/归属。首批/b/c/d/e 已判定面未重做，探针只临时目录
+实证。判定仍归唯一权威 `src/common/workflow_value.py`；
+标签原语委托 catalog 唯一权威，条件成员判定同归 workflow
+权威，definition 只适配。
+
+真缺陷与修复：
+
+1. **影子身份分裂**：NFD/NFC 与 NBSP/表意空格拼写的 id/
+   name/owner/Space/approver 是两个身份，CGJ/变体选择符/
+   Zl/Zp/非字符/纯组合标记照进身份，空格/NBSP 拆分 secret
+   绕 exact 脱敏。现 canonical NFC+Zs 折叠、隐形/无实质/
+   拆分 secret 拒绝；ZWNJ/ZWJ 合法人名保留。description/
+   comment/reason/error 正文同判 secret/隐形，emoji 变体
+   选择符与家庭 ZWJ 保留。
+2. **数值界崩/垃圾参数**：`workflow_now_or_none(10**400)`
+   与条件巨 int 在 `math.isfinite` 裸崩，9999 年戳钉死行
+   永鲜，timeout 垃圾 default 原样回吐、垃圾 low 崩、
+   天文 default 照出，retry float/inf 截断或钳成最大。
+   现时刻封 2100、存量戳未来读空（next_due 保留 7 天窗）、
+   timeout default/low 同判定钳制、retry 只认真整数。
+3. **payload 别名/影子键/无界扫描**：判定返回调用方 dict，
+   判定后回填即改已接受 payload；NFD/NFC 与 NBSP 键双存，
+   隐形键/值骑行，巨 list 先整表物化才查节点界。现判定
+   拷贝（canonical 键/字符串、影子重复拒绝、-0.0 归一），
+   节点/字符预算先判。
+4. **触发器 now/filters**：now NaN 照算 next_due、字符串
+   now 在 daily 崩，filters 影子重复键双存、secret 键照收，
+   触发器 dict 别名回填。现 now 判定、filters canonical
+   去重、行判定拷贝、daily 时刻规范形。
+5. **存量读面影子/未来/不一致**：status `completed`+零宽
+   读非终态、trigger/durable 影子词照骑、未来 created
+   照呈现、finished 早于 created 照呈现、error/current
+   node secret 照出、嵌套 definition/inputs 别名。现影子
+   词读真状态、词表外 trigger/durable 读空、未来/先后
+   不一致读空、嵌套判定拷贝；未知 status 仍如实保留。
+6. **图/核心回包一致性**：重复节点、缺失端点边、未知
+   节点类型、未知触发器、垃圾 Space 照当 TS 规范化定义
+   落店，图呈现重复节点/坏边计数，核心回包别名。现核心
+   回包判定拷贝并对账节点唯一/类型词表/边端点/触发器/
+   Space，图呈现 canonical 去重、坏边不呈现。
+7. **条件/goal 影子**：`false`+零宽/CGJ/变体选择符/全角
+   读真选分支，eq/in/contains 影子拼写不匹配、evil 容器
+   `__contains__` 造真，goal `completed`+零宽读 running、
+   未知 state 照骑、summary/artifacts 拆分 secret 照出。
+   现条件 canonical 判定，goal 状态词表判定、拆分 secret
+   剥离。
+
+验证：守卫 `tests/test_workflow_check_f_20261227.py` 先红
+6 后绿 6；窄回归 workflow 首批/b/c/d/e/f+engine+api+
+token 51 passed，authority 补稀疏文件后 4 passed，
+scheduler/schedule/catalog 相关 17 passed（`--noconftest`
+高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号/
+真执行层、Windows 真机未验。

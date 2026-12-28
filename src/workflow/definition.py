@@ -32,9 +32,10 @@ from src.common.coded_error import CodedError
 from src.common.definition_value import clean_definition_outcome
 from src.common.dot_path import MISSING, resolve_dot_path
 from src.common.workflow_value import (
-    workflow_condition_eq, workflow_condition_truthy,
+    workflow_condition_contains, workflow_condition_eq,
+    workflow_condition_in, workflow_condition_truthy,
     workflow_core_definition_or_none, workflow_id_or_none,
-    workflow_label_or_none)
+    workflow_label_or_none, workflow_shadow_word)
 
 SCHEMA_VERSION = 1
 
@@ -177,34 +178,44 @@ def normalise_definition(
 def _graph_rows(definition: Any, key: str) -> List[Dict[str, Any]]:
     # Stored/direct definitions may carry garbage shapes; graph
     # helpers read empty instead of crashing the run thread.
-    if not isinstance(definition, dict):
+    # Exact containers only: evil subclass hooks never run.
+    if type(definition) is not dict:
         return []
     rows = definition.get(key)
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
-    return [row for row in rows if isinstance(row, dict)]
+    return [row for row in rows[:400] if type(row) is dict]
 
 
 def node_by_id(definition: Dict[str, Any], node_id: str) -> Optional[Dict[str, Any]]:
+    judged = workflow_id_or_none(node_id)
+    if not judged:
+        return None
     for node in _graph_rows(definition, "nodes"):
-        if node.get("id") == node_id:
+        if workflow_id_or_none(node.get("id")) == judged:
             return node
     return None
 
 
 def outgoing_edges(definition: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
+    judged = workflow_id_or_none(node_id)
+    if not judged:
+        return []
     return [edge for edge in _graph_rows(definition, "edges")
-            if edge.get("from") == node_id]
+            if workflow_id_or_none(edge.get("from")) == judged]
 
 
 def incoming_edges(definition: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
+    judged = workflow_id_or_none(node_id)
+    if not judged:
+        return []
     return [edge for edge in _graph_rows(definition, "edges")
-            if edge.get("to") == node_id]
+            if workflow_id_or_none(edge.get("to")) == judged]
 
 
 def start_node_id(definition: Dict[str, Any]) -> str:
     for node in _graph_rows(definition, "nodes"):
-        if node.get("type") == "start":
+        if workflow_shadow_word(node.get("type")) == "start":
             node_id = workflow_id_or_none(node.get("id"))
             if node_id:
                 return node_id
@@ -226,32 +237,30 @@ def resolve_field(context: Dict[str, Any], field: str) -> Any:
 
 def evaluate_condition(condition: Optional[Dict[str, Any]], context: Dict[str, Any]) -> bool:
     """判定一条连线条件；无条件 / 判定不了都按"不选"处理（由调用方兜底）。"""
-    if not isinstance(condition, dict) or not condition \
-            or not isinstance(context, dict):
+    if type(condition) is not dict or not condition \
+            or type(context) is not dict:
         return False
     field = condition.get("field")
-    actual = resolve_field(context, field if isinstance(field, str) else "")
+    judged_field = workflow_label_or_none(field) \
+        if type(field) is str else None
+    if judged_field is None:
+        return False
+    # A recognisable shadow field spelling reads its true path;
+    # dot-path traversal itself stays with dot_path authority.
+    actual = resolve_field(context, judged_field)
     expected = condition.get("value")
     raw_op = condition.get("op")
-    op = raw_op if isinstance(raw_op, str) and raw_op else "eq"
+    op = workflow_shadow_word(raw_op) if raw_op is not None else "eq"
+    if not op:
+        op = "eq"
     if op == "eq":
         return workflow_condition_eq(actual, expected)
     if op == "ne":
         return not workflow_condition_eq(actual, expected)
     if op == "in":
-        if isinstance(expected, (list, tuple, set)):
-            try:
-                return actual in expected
-            except TypeError:
-                return False
-        return False
+        return workflow_condition_in(actual, expected)
     if op == "contains":
-        if isinstance(actual, (list, tuple, set, str)):
-            try:
-                return expected in actual
-            except TypeError:
-                return False
-        return False
+        return workflow_condition_contains(actual, expected)
     if op == "truthy":
         return workflow_condition_truthy(actual)
     if op == "falsy":

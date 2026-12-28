@@ -30,16 +30,13 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.common.step_value import (
-    step_epoch_or_none,
-    step_id_or_none,
-    step_int_or_none,
-    step_label_or_none,
-    step_text_or_none,
-)
+from src.common.catalog_value import label_or_none as _catalog_label
+from src.common.step_value import step_int_or_none
 
 WORKFLOW_NAME_MAX_CHARS = 500
 WORKFLOW_VERSION_MAX = 1000000
@@ -52,6 +49,18 @@ WORKFLOW_TIMEOUT_MAX_SECONDS = 86400
 
 TRIGGER_TYPES = ("manual", "interval", "daily", "event")
 DURABLE_STATES = ("", "active", "no_space", "invalid_space")
+RUN_STATUSES = (
+    "pending", "running", "waiting_approval",
+    "completed", "failed", "cancelled")
+NODE_TYPES = (
+    "start", "end", "task", "agent", "approval", "review",
+    "notify", "archive", "parallel", "join")
+GOAL_STATES = (
+    "pending", "queued", "running", "waiting_approval",
+    "completed", "failed", "cancelled", "interrupted",
+    "error", "stopped")
+WORKFLOW_EPOCH_MAX = 4102444800.0  # 2100-01-01 UTC
+WORKFLOW_FUTURE_TOLERANCE_SECONDS = 300.0
 
 _TIME_PATTERN = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
@@ -64,19 +73,56 @@ def _exact_str(value: Any) -> Optional[str]:
     return value if type(value) is str else None
 
 
+def _is_noncharacter(char: str) -> bool:
+    code = ord(char)
+    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+
+
+def _is_invisible_identity(char: str) -> bool:
+    if char in ("\u200c", "\u200d"):
+        return False
+    return unicodedata.category(char) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp") or char == "\u034f" or (
+        "\ufe00" <= char <= "\ufe0f") or (
+        "\U000e0100" <= char <= "\U000e01ef") or _is_noncharacter(char)
+
+
 def _secret_shaped(text: str) -> bool:
     from src.common.redaction import contains_secret
-    return contains_secret(text)
+    if contains_secret(text):
+        return True
+    # A secret split by spaces / Zs / invisible inserts still
+    # reads secret once compacted (workflow-check-f).
+    compact = "".join(
+        char for char in text
+        if not char.isspace()
+        and unicodedata.category(char) != "Zs"
+        and not _is_invisible_identity(char))
+    return compact != text and contains_secret(compact)
+
+
+def _has_visible_base(text: str) -> bool:
+    return any(
+        not unicodedata.category(char).startswith("M")
+        and char not in ("\u200c", "\u200d")
+        and not char.isspace()
+        and unicodedata.category(char) != "Zs"
+        for char in text)
 
 
 def _judged_label(value: Any) -> Optional[str]:
+    """Canonical label via the catalog authority.
+
+    NFC/Zs spellings are one identity; CGJ / variation
+    selectors / Zl/Zp / noncharacters / pure combining marks
+    and split secrets are refused.  "" stays a valid label.
+    """
     text = _exact_str(value)
-    if text is None:
+    if text is None or len(text) > 500 + 1024:
         return None
-    judged = step_label_or_none(text)
-    if judged is None or (judged and _secret_shaped(judged)):
-        return None
-    return judged
+    if not text.strip():
+        return ""
+    return _catalog_label(text, 500)
 
 
 def _safe_attr(value: Any, name: str) -> Any:
@@ -88,10 +134,12 @@ def _safe_attr(value: Any, name: str) -> Any:
 
 def workflow_id_or_none(value: Any) -> Optional[str]:
     text = _exact_str(value)
-    if text is None:
+    if text is None or len(text) > 200 + 1024:
         return None
-    judged = step_id_or_none(text)
-    return judged if judged and not _secret_shaped(judged) else None
+    judged = _catalog_label(text, 200)
+    if not judged or " " in judged:
+        return None
+    return judged
 
 
 def workflow_label_or_none(value: Any) -> Optional[str]:
@@ -106,10 +154,32 @@ def workflow_name_or_none(value: Any) -> Optional[str]:
 
 
 def workflow_text_or_none(value: Any) -> Optional[str]:
+    """Canonical bounded body text; secret/invisible refused.
+
+    Emoji variation selectors and ZWNJ/ZWJ names stay
+    legitimate body text; Zl/Zp, CGJ, noncharacters, other
+    format/control characters and split secrets do not ride
+    into descriptions, comments, reasons or errors.
+    """
     if value is None:
         return ""
     text = _exact_str(value)
-    return step_text_or_none(text) if text is not None else None
+    if text is None or len(text) > 20000:
+        return None
+    text = unicodedata.normalize("NFC", text)
+    for char in text:
+        if char in ("\n", "\t", "\r", "\u200c", "\u200d"):
+            continue
+        if "\ufe00" <= char <= "\ufe0f" or \
+                "\U000e0100" <= char <= "\U000e01ef":
+            continue
+        if _is_invisible_identity(char):
+            return None
+    if text.strip() and not _has_visible_base(text):
+        return None
+    if _secret_shaped(text):
+        return None
+    return text
 
 
 def workflow_bool_or_none(value: Any) -> Optional[bool]:
@@ -133,19 +203,48 @@ def workflow_max_steps_or_none(value: Any) -> Optional[int]:
 
 
 def workflow_now_or_none(value: Any) -> Optional[float]:
-    """Finite non-negative epoch; garbage never reads as never-expire."""
-    return step_epoch_or_none(value) \
-        if type(value) in (int, float) else None
+    """Bounded epoch; huge ints refuse instead of crashing.
+
+    A near-future simulation clock stays legitimate (expiry
+    scans), but year-9999 / astronomical stamps never pin a
+    row fresh forever.
+    """
+    if type(value) is int:
+        if not 0 <= value <= WORKFLOW_EPOCH_MAX:
+            return None
+        return float(value)
+    if type(value) is float:
+        if not math.isfinite(value) \
+                or not 0 <= value <= WORKFLOW_EPOCH_MAX:
+            return None
+        return value + 0.0
+    return None
+
+
+def _past_epoch_or_none(
+        value: Any, *, future_seconds: float =
+        WORKFLOW_FUTURE_TOLERANCE_SECONDS) -> Optional[float]:
+    judged = workflow_now_or_none(value)
+    if judged is None or judged > time.time() + future_seconds:
+        return None
+    return judged
 
 
 def workflow_timeout_or_none(
         value: Any, *, default: int, low: int = 1) -> int:
-    """Node timeout seconds: garbage reads default, range clamped."""
+    """Node timeout seconds: garbage value/default/low judged."""
+    judged_low = low if type(low) is int else 1
+    judged_low = max(0, min(WORKFLOW_TIMEOUT_MAX_SECONDS, judged_low))
+    judged_default = default if type(default) is int else 600
+    judged_default = max(
+        judged_low,
+        min(WORKFLOW_TIMEOUT_MAX_SECONDS, judged_default))
     judged = step_int_or_none(value, -10 ** 9, 10 ** 12) \
         if type(value) is int else None
     if judged is None:
-        return default
-    return max(low, min(WORKFLOW_TIMEOUT_MAX_SECONDS, judged))
+        return judged_default
+    return max(judged_low,
+               min(WORKFLOW_TIMEOUT_MAX_SECONDS, judged))
 
 
 def workflow_segment_or_none(value: Any) -> int:
@@ -160,59 +259,116 @@ def workflow_segment_strict_or_none(value: Any) -> Optional[int]:
         if type(value) is int else None
 
 
+def _payload_key_or_none(key: Any) -> Optional[str]:
+    if type(key) is not str or len(key) > 1000:
+        return None
+    if key == "":
+        return ""
+    canonical = " ".join(
+        "".join(
+            " " if unicodedata.category(char) == "Zs" else char
+            for char in unicodedata.normalize("NFC", key)).split())
+    if not canonical or len(canonical) > 1000:
+        return None
+    if any(_is_invisible_identity(char) for char in canonical):
+        return None
+    if not _has_visible_base(canonical):
+        return None
+    if _secret_shaped(canonical):
+        return None
+    return canonical
+
+
+def _payload_string_or_none(value: str) -> Optional[str]:
+    text = unicodedata.normalize("NFC", value)
+    for char in text:
+        if char in ("\n", "\t", "\r", "\u200c", "\u200d"):
+            continue
+        if "\ufe00" <= char <= "\ufe0f" or \
+                "\U000e0100" <= char <= "\U000e01ef":
+            continue
+        if _is_invisible_identity(char):
+            return None
+    return text
+
+
 def workflow_payload_or_none(
         value: Any) -> Optional[Dict[str, Any]]:
-    """Exact dict payload of bounded strict JSON; None reads empty.
+    """Judged copy of a bounded strict-JSON dict; None reads empty.
 
-    Evil dict/list/str subclasses, NaN/Infinity, surrogates and
-    unbounded depth/nodes never land (json.dumps alone accepted
-    NaN and recursed on deep nests).
+    Evil subclasses, NaN/Infinity, surrogates, invisible /
+    shadow-duplicate keys and unbounded depth/nodes/chars
+    never land.  The returned copy is canonical (NFC keys
+    and strings, Zs-folded keys, -0.0 normalised), so a
+    caller mutating its dict after judgement cannot refill
+    the accepted payload.
     """
     if value is None:
         return {}
     if type(value) is not dict:
         return None
-    nodes = 0
-    stack: List[Tuple[Any, int]] = [(value, 0)]
-    while stack:
-        item, depth = stack.pop()
-        nodes += 1
-        if nodes > WORKFLOW_PAYLOAD_NODES_MAX \
+    budget = {"nodes": 0, "chars": 0}
+
+    def judged(item: Any, depth: int) -> Tuple[bool, Any]:
+        budget["nodes"] += 1
+        if budget["nodes"] > WORKFLOW_PAYLOAD_NODES_MAX \
                 or depth > WORKFLOW_PAYLOAD_DEPTH_MAX:
-            return None
+            return False, None
         kind = type(item)
         if item is None or kind is bool:
-            continue
+            return True, item
         if kind is int:
-            if abs(item) > 10 ** 18:
-                return None
-            continue
+            return (abs(item) <= 10 ** 18), item
         if kind is float:
-            if not math.isfinite(item):
-                return None
-            continue
+            return math.isfinite(item), item + 0.0
         if kind is str:
-            if any(0xD800 <= ord(char) <= 0xDFFF for char in item):
-                return None
-            continue
+            if len(item) > WORKFLOW_PAYLOAD_MAX_CHARS:
+                return False, None
+            budget["chars"] += len(item)
+            if budget["chars"] > WORKFLOW_PAYLOAD_MAX_CHARS:
+                return False, None
+            text = _payload_string_or_none(item)
+            return text is not None, text
         if kind is list:
-            stack.extend((child, depth + 1) for child in item)
-            continue
+            if len(item) > WORKFLOW_PAYLOAD_NODES_MAX \
+                    - budget["nodes"]:
+                return False, None
+            out_list: List[Any] = []
+            for child in item:
+                ok, copied = judged(child, depth + 1)
+                if not ok:
+                    return False, None
+                out_list.append(copied)
+            return True, out_list
         if kind is dict:
+            if len(item) > WORKFLOW_PAYLOAD_NODES_MAX \
+                    - budget["nodes"]:
+                return False, None
+            out_dict: Dict[str, Any] = {}
             for key, child in item.items():
-                if type(key) is not str or len(key) > 1000 or any(
-                        0xD800 <= ord(char) <= 0xDFFF for char in key):
-                    return None
-                stack.append((child, depth + 1))
-            continue
+                canonical = _payload_key_or_none(key)
+                if canonical is None or canonical in out_dict:
+                    return False, None
+                budget["chars"] += len(canonical)
+                if budget["chars"] > WORKFLOW_PAYLOAD_MAX_CHARS:
+                    return False, None
+                ok, copied = judged(child, depth + 1)
+                if not ok:
+                    return False, None
+                out_dict[canonical] = copied
+            return True, out_dict
+        return False, None
+
+    ok, copied = judged(value, 0)
+    if not ok or type(copied) is not dict:
         return None
     try:
-        encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        encoded = json.dumps(copied, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError, RecursionError):
         return None
     if len(encoded) > WORKFLOW_PAYLOAD_MAX_CHARS:
         return None
-    return value
+    return copied
 
 
 def owners_or_none(value: Any) -> Optional[List[str]]:
@@ -259,6 +415,9 @@ def trigger_rows_or_none(
     crashing in ``int()`` / ``datetime.replace`` after the
     definition already landed.
     """
+    judged_now = workflow_now_or_none(now)
+    if judged_now is None:
+        return None
     if raw is None:
         return []
     if type(raw) is not list \
@@ -266,12 +425,12 @@ def trigger_rows_or_none(
         return None
     rows: List[Tuple[int, str, Dict[str, Any],
                      Optional[float]]] = []
-    for index, trigger in enumerate(raw):
-        if type(trigger) is not dict \
-                or workflow_payload_or_none(trigger) is None:
+    for index, raw_trigger in enumerate(raw):
+        trigger = workflow_payload_or_none(raw_trigger)
+        if trigger is None:
             return None
         kind = trigger.get("type", "manual")
-        if kind not in TRIGGER_TYPES:
+        if type(kind) is not str or kind not in TRIGGER_TYPES:
             return None
         if kind == "manual":
             continue
@@ -283,45 +442,96 @@ def trigger_rows_or_none(
                 if type(raw_seconds) is int else None
             if seconds is None:
                 return None
-            next_due = now + seconds
+            next_due = judged_now + seconds
         elif kind == "daily":
             at = trigger.get("at")
-            if type(at) is not str \
-                    or not _TIME_PATTERN.match(at.strip()):
+            if type(at) is not str:
                 return None
-            next_due = _next_daily_due(at.strip(), now)
+            at = at.strip()
+            match = _TIME_PATTERN.fullmatch(at)
+            if match is None:
+                return None
+            trigger["at"] = f"{int(match.group(1)):02d}:{match.group(2)}"
+            next_due = _next_daily_due(trigger["at"], judged_now)
         elif kind == "event":
             event = _judged_label(trigger.get("event"))
             if not event or len(event) > 128:
                 return None
+            trigger["event"] = event
             filters = trigger.get("filters")
             if filters is not None:
-                if type(filters) is not dict or len(filters) > 100 or any(
-                        type(key) is not str
-                        or _judged_label(item) is None
-                        for key, item in filters.items()):
+                if type(filters) is not dict or len(filters) > 100:
                     return None
+                judged_filters: Dict[str, str] = {}
+                for key, item in filters.items():
+                    judged_key = _judged_label(key)
+                    judged_item = _judged_label(item)
+                    if not judged_key or judged_item is None \
+                            or judged_key in judged_filters:
+                        return None
+                    judged_filters[judged_key] = judged_item
+                trigger["filters"] = judged_filters
         rows.append((index, kind, trigger, next_due))
     return rows
 
 
-def _clean_text(item: Dict[str, Any], key: str) -> None:
-    if key in item:
-        value = item.get(key)
-        item[key] = value if type(value) is str \
-            and not _secret_shaped(value) else ""
+def _shadow_word(value: Any) -> str:
+    """Recognisable shadow spelling of a vocabulary word."""
+    if type(value) is not str or len(value) > 128:
+        return ""
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(
+        " " if unicodedata.category(char) == "Zs" else char
+        for char in text if not _is_invisible_identity(char))
+    return " ".join(text.split()).casefold()
 
 
-def _clean_epoch(item: Dict[str, Any], key: str) -> None:
+def workflow_shadow_word(value: Any) -> str:
+    """Public shadow-word judgement for workflow vocabularies."""
+    return _shadow_word(value)
+
+
+def _clean_label(item: Dict[str, Any], key: str) -> None:
     if key in item:
-        value = item.get(key)
-        item[key] = step_epoch_or_none(value) \
-            if type(value) in (int, float) else None
+        item[key] = _judged_label(item.get(key)) or ""
+
+
+def _clean_id(item: Dict[str, Any], key: str) -> None:
+    if key in item:
+        item[key] = workflow_id_or_none(item.get(key)) or ""
+
+
+def _clean_body(item: Dict[str, Any], key: str) -> None:
+    if key in item:
+        item[key] = workflow_text_or_none(item.get(key)) or ""
+
+
+def _clean_enum(
+        item: Dict[str, Any], key: str, allowed: Tuple[str, ...],
+        *, keep_unknown: bool = False) -> None:
+    if key not in item:
+        return
+    word = _shadow_word(item.get(key))
+    if word in allowed:
+        item[key] = word
+    elif keep_unknown:
+        item[key] = _judged_label(item.get(key)) or ""
+    else:
+        item[key] = ""
+
+
+def _clean_epoch(
+        item: Dict[str, Any], key: str, *,
+        future_seconds: float =
+        WORKFLOW_FUTURE_TOLERANCE_SECONDS) -> None:
+    if key in item:
+        item[key] = _past_epoch_or_none(
+            item.get(key), future_seconds=future_seconds)
 
 
 def _clean_dict(item: Dict[str, Any], key: str) -> None:
-    if type(item.get(key)) is not dict:
-        item[key] = {}
+    judged = workflow_payload_or_none(item.get(key))
+    item[key] = judged if judged is not None else {}
 
 
 def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -332,19 +542,25 @@ def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
     version = workflow_version_or_none(item.get("version"))
     item["version"] = version if version is not None else 1
     _clean_dict(item, "definition")
-    for key in ("def_id", "name", "description",
-                "owner_account_id", "created_by"):
-        _clean_text(item, key)
+    _clean_id(item, "def_id")
+    for key in ("name", "owner_account_id", "created_by"):
+        _clean_label(item, key)
+    _clean_body(item, "description")
     for key in ("created_at", "updated_at"):
         _clean_epoch(item, key)
+    if item.get("created_at") is not None \
+            and item.get("updated_at") is not None \
+            and item["updated_at"] < item["created_at"]:
+        item["updated_at"] = None
     return item
 
 
 def workflow_run_out(row: Dict[str, Any]) -> Dict[str, Any]:
     """Clean one stored workflow_runs row; never rewrites.
 
-    An unknown stored status rides as its string (honest,
-    not invented); summary counts only known statuses.
+    A recognisable shadow status reads its true status; an
+    unknown stored status rides as its judged string
+    (honest, not invented); summary counts only known ones.
     """
     item = dict(row) if type(row) is dict else {}
     for key in ("definition", "inputs", "variables",
@@ -357,17 +573,40 @@ def workflow_run_out(row: Dict[str, Any]) -> Dict[str, Any]:
         raw_segment, 0, WORKFLOW_SEGMENT_MAX) \
         if type(raw_segment) is int else None
     item["durable_segment"] = segment if segment is not None else 0
-    for key in ("run_id", "def_id", "name", "status",
-                "trigger_type", "owner_account_id",
-                "submitted_by", "space_id", "durable_state",
-                "durable_segment_start", "outcome"):
-        _clean_text(item, key)
-    for key in ("current_node_id", "error", "error_code"):
-        if key in item and type(item.get(key)) is not str:
-            item[key] = None
+    for key in ("run_id", "def_id", "durable_segment_start"):
+        _clean_id(item, key)
+    for key in ("name", "owner_account_id", "submitted_by",
+                "outcome"):
+        _clean_label(item, key)
+    _clean_enum(item, "status", RUN_STATUSES, keep_unknown=True)
+    _clean_enum(item, "trigger_type", TRIGGER_TYPES)
+    _clean_enum(item, "durable_state", DURABLE_STATES)
+    if "space_id" in item:
+        item["space_id"] = workflow_space_or_none(
+            item.get("space_id")) or ""
+    if "current_node_id" in item:
+        item["current_node_id"] = workflow_id_or_none(
+            item.get("current_node_id"))
+    if "error" in item:
+        item["error"] = workflow_text_or_none(item.get("error")) \
+            if item.get("error") is not None else None
+        if item["error"] == "":
+            item["error"] = None
+    if "error_code" in item:
+        item["error_code"] = _judged_label(item.get("error_code")) \
+            or None
     for key in ("created_at", "started_at", "finished_at",
                 "updated_at"):
         _clean_epoch(item, key)
+    created = item.get("created_at")
+    if created is not None:
+        for key in ("started_at", "finished_at", "updated_at"):
+            if item.get(key) is not None and item[key] < created:
+                item[key] = None
+    if item.get("started_at") is not None \
+            and item.get("finished_at") is not None \
+            and item["finished_at"] < item["started_at"]:
+        item["finished_at"] = None
     return item
 
 
@@ -380,10 +619,15 @@ def workflow_trigger_out(row: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("enabled", "def_enabled"):
         if key in item:
             item[key] = workflow_bool_or_none(item.get(key)) is True
-    for key in ("trigger_key", "def_id", "trigger_type"):
-        _clean_text(item, key)
-    for key in ("last_fired_at", "next_due_at", "updated_at"):
-        _clean_epoch(item, key)
+    _clean_label(item, "trigger_key")
+    _clean_id(item, "def_id")
+    _clean_enum(item, "trigger_type", TRIGGER_TYPES)
+    _clean_epoch(item, "last_fired_at")
+    _clean_epoch(
+        item, "next_due_at",
+        future_seconds=WORKFLOW_INTERVAL_MAX_SECONDS
+        + WORKFLOW_FUTURE_TOLERANCE_SECONDS)
+    _clean_epoch(item, "updated_at")
     return item
 
 
@@ -427,14 +671,50 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
     """
     graph = definition if type(definition) is dict else {}
     nodes = []
+    node_ids = set()
     for row in _dict_rows(graph.get("nodes"), WORKFLOW_NODES_MAX):
         node = dict(row)
-        judged_type = _judged_label(node.get("type"))
-        node["type"] = judged_type if judged_type and \
-            len(judged_type) <= 128 else ""
+        judged_id = workflow_id_or_none(node.get("id"))
+        if judged_id:
+            if judged_id in node_ids:
+                continue
+            node_ids.add(judged_id)
+            node["id"] = judged_id
+        elif "id" in node:
+            node["id"] = ""
+        judged_type = _shadow_word(node.get("type"))
+        node["type"] = judged_type if judged_type in NODE_TYPES else ""
         nodes.append(node)
-    edges = _dict_rows(graph.get("edges"), WORKFLOW_EDGES_MAX)
-    triggers = _dict_rows(graph.get("triggers"), WORKFLOW_TRIGGERS_MAX)
+    edges = []
+    seen_edges = set()
+    for row in _dict_rows(graph.get("edges"), WORKFLOW_EDGES_MAX):
+        edge = dict(row)
+        source = workflow_id_or_none(edge.get("from"))
+        target = workflow_id_or_none(edge.get("to"))
+        if not source or not target \
+                or source not in node_ids or target not in node_ids:
+            continue
+        edge["from"] = source
+        edge["to"] = target
+        marker = json.dumps(
+            edge, ensure_ascii=False, sort_keys=True, default=str)
+        if marker in seen_edges:
+            continue
+        seen_edges.add(marker)
+        edges.append(edge)
+    triggers = []
+    seen_triggers = set()
+    for row in _dict_rows(graph.get("triggers"), WORKFLOW_TRIGGERS_MAX):
+        trigger = dict(row)
+        judged_type = _shadow_word(trigger.get("type"))
+        trigger["type"] = judged_type \
+            if judged_type in TRIGGER_TYPES else ""
+        marker = json.dumps(
+            trigger, ensure_ascii=False, sort_keys=True, default=str)
+        if marker in seen_triggers:
+            continue
+        seen_triggers.add(marker)
+        triggers.append(trigger)
     from src.common.export_value import clean_export_value
     raw_variables = graph.get("variables")
     variables = clean_export_value(raw_variables) \
@@ -485,8 +765,8 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
     """
     if type(outcome) is not dict:
         return None
-    definition = outcome.get("definition")
-    if type(definition) is not dict:
+    definition = workflow_payload_or_none(outcome.get("definition"))
+    if definition is None:
         return None
     for key, cap in (("nodes", WORKFLOW_NODES_MAX),
                      ("edges", WORKFLOW_EDGES_MAX)):
@@ -494,12 +774,43 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
         if type(rows) is not list or len(rows) > cap or \
                 any(type(row) is not dict for row in rows):
             return None
+    node_ids = set()
+    for node in definition["nodes"]:
+        node_id = workflow_id_or_none(node.get("id"))
+        node_type = _shadow_word(node.get("type"))
+        if not node_id or node_id in node_ids \
+                or node_type not in NODE_TYPES:
+            return None
+        node_ids.add(node_id)
+        node["id"] = node_id
+        node["type"] = node_type
+    for edge in definition["edges"]:
+        source = workflow_id_or_none(edge.get("from"))
+        target = workflow_id_or_none(edge.get("to"))
+        if not source or not target \
+                or source not in node_ids or target not in node_ids:
+            return None
+        edge["from"] = source
+        edge["to"] = target
     triggers = definition.get("triggers")
-    if triggers is not None and (
-            type(triggers) is not list
-            or len(triggers) > WORKFLOW_TRIGGERS_MAX
-            or any(type(row) is not dict for row in triggers)):
-        return None
+    if triggers is not None:
+        if type(triggers) is not list \
+                or len(triggers) > WORKFLOW_TRIGGERS_MAX \
+                or any(type(row) is not dict for row in triggers):
+            return None
+        judged_rows = trigger_rows_or_none(triggers, now=time.time())
+        if judged_rows is None:
+            return None
+        judged_by_index = {
+            index: trigger for index, _kind, trigger, _due
+            in judged_rows}
+        rebuilt = []
+        for index, trigger in enumerate(triggers):
+            kind = trigger.get("type", "manual")
+            if type(kind) is not str or kind not in TRIGGER_TYPES:
+                return None
+            rebuilt.append(judged_by_index.get(index, trigger))
+        definition["triggers"] = rebuilt
     if "enabled" in definition and \
             type(definition["enabled"]) is not bool:
         return None
@@ -507,12 +818,21 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
             type(definition["variables"]) is not dict:
         return None
     for key in ("name", "owner_account_id", "created_by"):
-        if key in definition and \
-                _judged_label(definition[key]) is None:
+        if key in definition:
+            judged = _judged_label(definition[key])
+            if judged is None:
+                return None
+            definition[key] = judged
+    if "description" in definition:
+        judged_text = workflow_text_or_none(definition["description"])
+        if judged_text is None:
             return None
-    if "description" in definition and \
-            workflow_text_or_none(definition["description"]) is None:
-        return None
+        definition["description"] = judged_text
+    if "space_id" in definition:
+        judged_space = workflow_space_or_none(definition["space_id"])
+        if judged_space is None:
+            return None
+        definition["space_id"] = judged_space
     if "schema_version" in definition and \
             workflow_version_or_none(definition["schema_version"]) is None:
         return None
@@ -522,35 +842,131 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
 _FALSE_WORDS = frozenset({"", "false", "0", "no", "off", "none", "null"})
 
 
+def _canonical_condition_text(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(
+        " " if unicodedata.category(char) == "Zs" else char
+        for char in text if not _is_invisible_identity(char))
+    return " ".join(text.split())
+
+
 def workflow_condition_truthy(value: Any) -> bool:
-    """Condition truthiness; ``"false"`` never selects a branch."""
+    """Condition truthiness; shadow ``"false"`` never selects."""
     kind = type(value)
     if value is None or kind is bool:
         return bool(value)
-    if kind in (int, float):
+    if kind is int:
+        return value != 0
+    if kind is float:
         return math.isfinite(value) and value != 0
     if kind is str:
-        return value.strip().casefold() not in _FALSE_WORDS
-    if kind in (list, tuple, set, dict):
+        if len(value) > 20000:
+            return False
+        return _canonical_condition_text(value).casefold() \
+            not in _FALSE_WORDS
+    if kind in (list, tuple, set, frozenset, dict):
         return len(value) > 0
     return False
 
 
+def _canonical_condition_value(
+        value: Any, depth: int = 0,
+        budget: Optional[List[int]] = None) -> Tuple[bool, Any]:
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if budget[0] > 10000 or depth > 64:
+        return False, None
+    kind = type(value)
+    if value is None or kind is bool:
+        return True, value
+    if kind is int:
+        return abs(value) <= 10 ** 18, value
+    if kind is float:
+        return math.isfinite(value), value + 0.0
+    if kind is str:
+        if len(value) > 20000:
+            return False, None
+        return True, _canonical_condition_text(value)
+    if kind in (list, tuple):
+        if len(value) > 10000 - budget[0]:
+            return False, None
+        out = []
+        for child in value:
+            ok, copied = _canonical_condition_value(
+                child, depth + 1, budget)
+            if not ok:
+                return False, None
+            out.append(copied)
+        return True, out if kind is list else tuple(out)
+    if kind in (set, frozenset):
+        if len(value) > 10000 - budget[0]:
+            return False, None
+        out_set = set()
+        for child in value:
+            ok, copied = _canonical_condition_value(
+                child, depth + 1, budget)
+            if not ok:
+                return False, None
+            try:
+                out_set.add(copied)
+            except TypeError:
+                return False, None
+        return True, out_set if kind is set else frozenset(out_set)
+    if kind is dict:
+        if len(value) > 10000 - budget[0]:
+            return False, None
+        out_dict: Dict[str, Any] = {}
+        for key, child in value.items():
+            canonical_key = _payload_key_or_none(key)
+            if canonical_key is None or canonical_key in out_dict:
+                return False, None
+            ok, copied = _canonical_condition_value(
+                child, depth + 1, budget)
+            if not ok:
+                return False, None
+            out_dict[canonical_key] = copied
+        return True, out_dict
+    return False, None
+
+
 def workflow_condition_eq(actual: Any, expected: Any) -> bool:
-    """Exact equality; bool/int and evil __eq__ never match."""
+    """Canonical equality; bool/int and evil __eq__ never match."""
+    if type(actual) in (int, float) \
+            and type(expected) in (int, float) \
+            and type(actual) is not bool \
+            and type(expected) is not bool:
+        if type(actual) is float and not math.isfinite(actual):
+            return False
+        if type(expected) is float and not math.isfinite(expected):
+            return False
+        return actual == expected
     if type(actual) is not type(expected):
-        # int/float numeric equality is legitimate condition data.
-        if type(actual) in (int, float) and type(expected) in (int, float):
-            return math.isfinite(actual) and math.isfinite(expected) \
-                and actual == expected
         return False
-    if type(actual) in (list, tuple, dict, set):
-        return workflow_payload_or_none(
-            {"a": actual, "e": expected}) is not None \
-            and actual == expected
-    if type(actual) is float:
-        return math.isfinite(actual) and actual == expected
-    return actual == expected
+    ok_actual, canonical_actual = _canonical_condition_value(actual)
+    ok_expected, canonical_expected = _canonical_condition_value(expected)
+    return ok_actual and ok_expected \
+        and canonical_actual == canonical_expected
+
+
+def workflow_condition_in(actual: Any, expected: Any) -> bool:
+    """Membership by canonical equality; evil containers refuse."""
+    if type(expected) not in (list, tuple, set, frozenset) \
+            or len(expected) > 10000:
+        return False
+    return any(workflow_condition_eq(actual, item)
+               for item in expected)
+
+
+def workflow_condition_contains(actual: Any, expected: Any) -> bool:
+    """Contains by canonical equality / canonical substring."""
+    if type(actual) in (list, tuple, set, frozenset):
+        return workflow_condition_in(expected, actual)
+    if type(actual) is str and type(expected) is str \
+            and len(actual) <= 20000 and len(expected) <= 20000:
+        return _canonical_condition_text(expected) in \
+            _canonical_condition_text(actual)
+    return False
 
 
 def workflow_store_like(value: Any) -> bool:
@@ -567,12 +983,6 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
         value = retry.get(key)
         if type(value) is int:
             return max(lo, min(hi, value))
-        if type(value) is float:
-            if math.isnan(value):
-                return default
-            if math.isinf(value):
-                return hi if value > 0 else lo
-            return max(lo, min(hi, int(value)))
         return default
 
     return (bounded("max_attempts", 1, 1, 5),
@@ -587,9 +997,9 @@ def workflow_goal_result(result: Any) -> Optional[Dict[str, Any]]:
         workflow_id_or_none(result.get("goal_id"))
     if not goal_id:
         return None
-    state = _judged_label(result.get("state"))
+    state = _shadow_word(result.get("state"))
     return {"goal_id": goal_id,
-            "state": state.casefold() if state else "running"}
+            "state": state if state in GOAL_STATES else "running"}
 
 
 def workflow_goal_outcome(
@@ -597,20 +1007,20 @@ def workflow_goal_outcome(
     """Judged completed-goal outcome; secret/container fields stripped."""
     if type(result) is not dict:
         return None
-    state = _judged_label(result.get("state"))
-    state = state.casefold() if state else ""
-    summary = result.get("summary")
-    if type(summary) is not str or _secret_shaped(summary):
-        summary = result.get("result")
-    if type(summary) is not str or _secret_shaped(summary):
-        summary = ""
+    state = _shadow_word(result.get("state"))
+    state = state if state in GOAL_STATES else ""
+    summary = workflow_text_or_none(result.get("summary"))
+    if not summary:
+        summary = workflow_text_or_none(result.get("result")) or ""
     artifacts = result.get("artifacts")
     clean_artifacts: List[Any] = []
     if type(artifacts) is list:
         from src.common.export_value import clean_export_value
         for item in artifacts[:20]:
-            if type(item) is str and not _secret_shaped(item):
-                clean_artifacts.append(item[:2000])
+            if type(item) is str:
+                judged = workflow_text_or_none(item)
+                if judged:
+                    clean_artifacts.append(judged[:2000])
             elif type(item) is dict:
                 cleaned = clean_export_value(item)
                 if type(cleaned) is dict and cleaned:
@@ -619,7 +1029,8 @@ def workflow_goal_outcome(
     return {
         "goal_id": goal_id, "state": state,
         "summary": summary[:2000], "artifacts": clean_artifacts,
-        "task_count": len(tasks) if type(tasks) is list else 0,
+        "task_count": min(len(tasks), 100000)
+        if type(tasks) is list else 0,
     }
 
 
@@ -637,9 +1048,7 @@ def workflow_receipt(event: Any) -> Dict[str, Any]:
         out[key] = workflow_id_or_none(getter(key))
     seq = getter("seq") if type(event) is dict else None
     out["seq"] = seq if type(seq) is int and 0 <= seq <= 10 ** 12 else None
-    stamp = getter("timestamp")
-    out["timestamp"] = step_epoch_or_none(stamp) \
-        if type(stamp) in (int, float) else None
+    out["timestamp"] = _past_epoch_or_none(getter("timestamp"))
     return out
 
 
