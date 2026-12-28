@@ -61,16 +61,25 @@ def _judge(method: str, envelope: str, params: dict[str, Any],
            refusals: dict[str, str]) -> dict[str, Any]:
     from src.dual_engine.intel_decision_judgement import judge
 
-    verdict = judge(method, envelope, params)
-    action = verdict.get("action")
+    # decision-check-b 2026-12-27: verdict backfill was
+    # unjudged -- tampered executed/approval/auto/contacted
+    # read True, indices -1 wrapped, container action/source
+    # echoed. Only the exact TS shape passes (decision_value).
+    from src.common.decision_value import (
+        intel_decision_verdict_or_none)
+    verdict = intel_decision_verdict_or_none(
+        judge(method, envelope, params))
+    if verdict is None:
+        raise TypeError("intel decision verdict shape is invalid")
+    action = verdict["action"]
     if action == "raise":
-        source = str(verdict.get("source"))
+        source = verdict["source"]
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"intel decision probe {source} failed "
+            "intel decision probe failed "
             "without a captured error")
-    if isinstance(action, str) and action in refusals:
+    if action in refusals:
         raise IntelError(refusals[action])
     return verdict
 
@@ -103,8 +112,7 @@ def _space_gate(method: str, space_id: Any) -> str:
         errors, {"refuse_space": "space_id required"})
     if verdict.get("action") != "continue":
         raise TypeError(
-            f"intel decision space verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "intel decision space verdict unexpected")
     return envelope
 
 
@@ -289,10 +297,12 @@ def forecast_decision_gate(space_id: str, *, sample_count: Any,
         except BaseException as exc:  # noqa: BLE001 - TS selects
             probe.error("sensitive_probe", exc)
     verdict = probe.judge("forecast_decision_gate", envelope)
-    if verdict.get("action") != "forecast":
+    if verdict.get("action") != "forecast" \
+            or verdict["sensitive_action"] is not \
+            probe.facts.get("sensitive") \
+            or verdict["confidence"] != confidence:
         raise TypeError(
-            f"intel decision forecast verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "intel decision forecast verdict unexpected")
     return {
         "space_id": space_id,
         "decision_ready": verdict["decision_ready"],
@@ -462,10 +472,12 @@ def score_options(space_id: str, *, options: Any, weights: Any) -> dict:
         "dropped": dropped,
     })
     verdict = probe.judge("score_options", envelope)
-    if verdict.get("action") != "score":
+    if verdict.get("action") != "score" \
+            or len(verdict["order"]) != len(oids) \
+            or len(verdict["weights_norm"]) != len(labels) \
+            or verdict["dropped_cross_space"] != dropped:
         raise TypeError(
-            f"intel decision score verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "intel decision score verdict unexpected")
     ranking = [{
         "id": oids[i],
         "score": float(verdict["scores"][i]),
@@ -571,10 +583,11 @@ def risk_signals(space_id: str, *, signals: Any) -> dict:
         "dropped": dropped,
     })
     verdict = probe.judge("risk_signals", envelope)
-    if verdict.get("action") != "risk":
+    if verdict.get("action") != "risk" \
+            or len(verdict["breached"]) != len(names) \
+            or verdict["dropped_cross_space"] != dropped:
         raise TypeError(
-            f"intel decision risk verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "intel decision risk verdict unexpected")
     out = [{
         "name": names[i],
         "value": values[i],
@@ -737,10 +750,13 @@ def opportunity_cards(space_id: str, *, signals: Any, now: Any = None) -> dict:
         "dropped": dropped,
     })
     verdict = probe.judge("opportunity_cards", envelope)
-    if verdict.get("action") != "opportunity":
+    if verdict.get("action") != "opportunity" \
+            or len(verdict["order"]) != len(cards_local) \
+            or verdict["dropped_cross_space"] != dropped \
+            or verdict["rejected"] != \
+            len(outcomes) - len(cards_local):
         raise TypeError(
-            f"intel decision opportunity verdict "
-            f"unexpected: {verdict.get('action')!r}")
+            "intel decision opportunity verdict unexpected")
     cards = []
     for i in verdict["order"]:
         rounded = float(verdict["age_days_rounded"][i])

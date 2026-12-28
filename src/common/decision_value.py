@@ -26,6 +26,9 @@ __all__ = [
     "judged_decision_method",
     "judged_decision_params",
     "judged_decision_space",
+    "intel_decision_error_parts",
+    "intel_decision_verdict_or_none",
+    "judged_intel_decision_params",
 ]
 
 _KINDS = ("decision_style", "relationship", "boundary")
@@ -148,3 +151,245 @@ def decision_verdict_or_none(
         return {"total": value["total"], "counts": counts,
                 "consent_required": True}
     return None
+
+
+# --- intel decision judgement (decision-check-b 20261227) ---
+# The intel decision dual adapter took tampered shapes straight
+# through: evil/container/huge envelope space repr-ified into an
+# identity, secret params rode IPC, container error parts and
+# transport/sidecar exception text echoed, garbage envelopes
+# touched the sidecar, malformed sidecar outcome crashed, and
+# verdict backfill was unjudged -- a tampered forecast verdict
+# read executed=True / approval_required=False /
+# sensitive_action=False for a payment, score/risk/opportunity
+# indices -1 wrapped, auto_action/contacted read True. Judgement
+# only: the TS core stays the intel decision authority; only the
+# exact shapes it really emits pass, garbage fails closed.
+
+_INTEL_REFUSAL_REASONS = frozenset({
+    "invalid_facts", "unknown_phase", "space_mismatch",
+    "space_missing", "unknown_method"})
+_INTEL_REFUSE_ACTIONS = frozenset({
+    "refuse_action", "refuse_confidence",
+    "refuse_confidence_range", "refuse_direction",
+    "refuse_evidence", "refuse_items_entry", "refuse_items_list",
+    "refuse_missing_score", "refuse_option_id", "refuse_options",
+    "refuse_relevance", "refuse_sample_count", "refuse_samples",
+    "refuse_score", "refuse_scores", "refuse_scores_range",
+    "refuse_signal_name", "refuse_space", "refuse_threshold",
+    "refuse_value", "refuse_weight", "refuse_weights",
+    "refuse_weights_positive"})
+_INTEL_FORECAST_REASONS = frozenset({
+    "insufficient_samples", "forecast_missing",
+    "confidence_missing", "low_confidence", "basis_missing"})
+_INTEL_RISK_NOTES = frozenset({
+    "insufficient_samples", "rule_signal_only_no_model"})
+_MAX_INTEL_ROWS = 100000
+
+
+def intel_decision_error_parts(error: Any) -> dict:
+    """Judged intel error parts; reason only from the TS set."""
+    from src.common.failure_value import failure_error_parts
+    if type(error) not in (dict, MappingProxyType):
+        return {"name": "Error",
+                "message": "intel decision core refused",
+                "reason": None, "params": {}}
+    parts = failure_error_parts(error)
+    if parts["name"] != "IntelDecisionCoreError" \
+            or parts["reason"] not in _INTEL_REFUSAL_REASONS:
+        parts["name"] = "Error"
+        parts["reason"] = None
+    parts["message"] = "intel decision core refused"
+    parts["params"] = {}
+    return parts
+
+
+def _num(value: Any) -> Optional[float]:
+    import math
+    if type(value) not in (int, float):
+        return None
+    out = float(value)
+    return out if math.isfinite(out) else None
+
+
+def _num_list(value: Any) -> Optional[list]:
+    if type(value) is not list or len(value) > _MAX_INTEL_ROWS:
+        return None
+    out = [_num(v) for v in value]
+    return None if any(v is None for v in out) else out
+
+
+def _bool_list(value: Any) -> Optional[list]:
+    if type(value) is not list or len(value) > _MAX_INTEL_ROWS \
+            or any(type(v) is not bool for v in value):
+        return None
+    return list(value)
+
+
+def _permutation(value: Any, n: int) -> Optional[list]:
+    if type(value) is not list or len(value) != n \
+            or any(type(v) is not int for v in value) \
+            or sorted(value) != list(range(n)):
+        return None
+    return list(value)
+
+
+def _dropped(value: Any) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= _MAX_INTEL_ROWS:
+        return None
+    return value
+
+
+def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:
+    """TS intel-decision verdict backfill: exact emitted shape."""
+    if type(value) is not dict:
+        return None
+    action = value.get("action")
+    if type(action) is not str:
+        return None
+    if action in ("continue", "refuse_space") \
+            or action in _INTEL_REFUSE_ACTIONS:
+        return {"action": action} if set(value) == {"action"} \
+            else None
+    if action == "raise":
+        source = value.get("source")
+        if set(value) != {"action", "source"} \
+                or type(source) is not str \
+                or not 1 <= len(source) <= 64 \
+                or not all(c.islower() or c == "_"
+                           for c in source):
+            return None
+        return {"action": "raise", "source": source}
+    if action == "forecast":
+        if set(value) != {"action", "decision_ready", "reasons",
+                          "confidence", "approval_required",
+                          "sensitive_action", "executed"}:
+            return None
+        reasons = value["reasons"]
+        confidence = value["confidence"]
+        if type(value["decision_ready"]) is not bool \
+                or type(reasons) is not list \
+                or len(reasons) > len(_INTEL_FORECAST_REASONS) \
+                or any(type(r) is not str
+                       or r not in _INTEL_FORECAST_REASONS
+                       for r in reasons) \
+                or len(set(reasons)) != len(reasons) \
+                or value["decision_ready"] is not (not reasons) \
+                or value["approval_required"] is not True \
+                or value["executed"] is not False \
+                or type(value["sensitive_action"]) is not bool:
+            return None
+        if confidence is not None:
+            confidence = _num(confidence)
+            if confidence is None or not 0.0 <= confidence <= 1.0:
+                return None
+        return {"action": "forecast",
+                "decision_ready": value["decision_ready"],
+                "reasons": list(reasons),
+                "confidence": confidence,
+                "approval_required": True,
+                "sensitive_action": value["sensitive_action"],
+                "executed": False}
+    if action == "score":
+        if set(value) != {"action", "weights_norm", "order",
+                          "scores", "breakdowns",
+                          "dropped_cross_space",
+                          "recommendation_index",
+                          "decided_by_hughes"}:
+            return None
+        weights = _num_list(value["weights_norm"])
+        scores = _num_list(value["scores"])
+        dropped = _dropped(value["dropped_cross_space"])
+        if weights is None or not weights or scores is None \
+                or dropped is None \
+                or any(w < 0 for w in weights) \
+                or not 0.999 <= sum(weights) <= 1.001 \
+                or any(not -0.001 <= s <= 10.001 for s in scores) \
+                or value["decided_by_hughes"] is not False:
+            return None
+        order = _permutation(value["order"], len(scores))
+        breakdowns_raw = value["breakdowns"]
+        if order is None or type(breakdowns_raw) is not list \
+                or len(breakdowns_raw) != len(scores):
+            return None
+        breakdowns = [_num_list(r) for r in breakdowns_raw]
+        if any(b is None or len(b) != len(weights)
+               for b in breakdowns):
+            return None
+        recommendation = value["recommendation_index"]
+        if recommendation is not (order[0] if order else None):
+            return None
+        return {"action": "score", "weights_norm": weights,
+                "order": order, "scores": scores,
+                "breakdowns": breakdowns,
+                "dropped_cross_space": dropped,
+                "recommendation_index": recommendation,
+                "decided_by_hughes": False}
+    if action == "risk":
+        if set(value) != {"action", "breached", "levels",
+                          "probability", "probability_notes",
+                          "alert_indices", "dropped_cross_space",
+                          "auto_action_taken",
+                          "approval_required_for_action"}:
+            return None
+        breached = _bool_list(value["breached"])
+        dropped = _dropped(value["dropped_cross_space"])
+        levels, notes = value["levels"], value["probability_notes"]
+        if breached is None or dropped is None \
+                or value["probability"] is not None \
+                or value["auto_action_taken"] is not False \
+                or value["approval_required_for_action"] is not True \
+                or type(levels) is not list \
+                or type(notes) is not list \
+                or len(levels) != len(breached) \
+                or len(notes) != len(breached) \
+                or any(levels[i] != ("alert" if breached[i]
+                                      else "ok")
+                       for i in range(len(breached))) \
+                or any(type(n) is not str
+                       or n not in _INTEL_RISK_NOTES
+                       for n in notes) \
+                or value["alert_indices"] != [
+                    i for i, b in enumerate(breached) if b]:
+            return None
+        return {"action": "risk", "breached": breached,
+                "levels": list(levels), "probability": None,
+                "probability_notes": list(notes),
+                "alert_indices": list(value["alert_indices"]),
+                "dropped_cross_space": dropped,
+                "auto_action_taken": False,
+                "approval_required_for_action": True}
+    if action == "opportunity":
+        if set(value) != {"action", "order", "age_days_rounded",
+                          "stale", "rejected",
+                          "dropped_cross_space",
+                          "contacted_anyone"}:
+            return None
+        ages = _num_list(value["age_days_rounded"])
+        stale = _bool_list(value["stale"])
+        rejected = _dropped(value["rejected"])
+        dropped = _dropped(value["dropped_cross_space"])
+        if ages is None or stale is None or rejected is None \
+                or dropped is None \
+                or len(stale) != len(ages) \
+                or value["contacted_anyone"] is not False:
+            return None
+        order = _permutation(value["order"], len(ages))
+        if order is None:
+            return None
+        return {"action": "opportunity", "order": order,
+                "age_days_rounded": ages, "stale": stale,
+                "rejected": rejected,
+                "dropped_cross_space": dropped,
+                "contacted_anyone": False}
+    return None
+
+
+def judged_intel_decision_params(value: Any) -> Optional[dict]:
+    """Plain mapping params, secret keys dropped; wider item
+    bound than the twin facts (score matrix/codepoints)."""
+    from src.common.failure_value import failure_params_or_none
+    if value is not None and type(value) not in (dict,
+                                                 MappingProxyType):
+        return None
+    return failure_params_or_none(value, max_items=_MAX_INTEL_ROWS)

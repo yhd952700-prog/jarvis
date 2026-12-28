@@ -65,12 +65,20 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from types import MappingProxyType
+
+from ..common.decision_value import (
+    intel_decision_error_parts,
+    judged_decision_method,
+    judged_intel_decision_params,
+    judged_decision_space,
+)
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -103,9 +111,15 @@ class IntelDecisionRefusalError(IntelDecisionContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    decision-check-b 2026-12-27: evil/container/huge space
+    repr-ified into an envelope identity; garbage fails closed.
+    """
+    judged = judged_decision_space(space_id)
+    if judged is None:
+        raise IntelDecisionContractError("space_id shape is invalid")
+    return judged
 
 
 def build_request(
@@ -113,28 +127,40 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    decision-check-b 2026-12-27: secret params rode IPC, evil
+    params hooks ran, unknown method echoed unbounded. Judged.
+    """
+    judged_method = judged_decision_method(method, METHODS)
+    if judged_method is None:
         raise IntelDecisionContractError(
-            f"unknown intel decision method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown intel decision method")
+    judged_space = judged_decision_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_intel_decision_params(params)
+    if judged_params is None:
+        raise IntelDecisionContractError(
+            "intel decision params must be an object")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # Plain dict only: an evil Mapping subclass never runs hooks;
+    # container error parts / secret params never echo.
+    if type(response) not in (dict, MappingProxyType):
+        raise IntelDecisionContractError(
+            "intel decision response shape is invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "intel decision core refused")
-    reason = error.get("reason")
-    if name == "IntelDecisionCoreError" \
-            and isinstance(reason, str) and reason:
-        raise IntelDecisionRefusalError(reason, message, error.get("params"))
-    raise IntelDecisionContractError(f"{name}: {message}")
+    parts = intel_decision_error_parts(response.get("error"))
+    if parts["name"] == "IntelDecisionCoreError" and parts["reason"]:
+        raise IntelDecisionRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise IntelDecisionContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class IntelDecisionClient:
@@ -155,8 +181,8 @@ class IntelDecisionClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"intel decision sidecar unavailable: {exc}"
-            ) from exc
+                "intel decision sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -168,35 +194,52 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # decision-check-b 2026-12-27: garbage envelope touched
+        # the sidecar, secret params rode, exception text echoed,
+        # malformed outcome crashed. Judge first, echo nothing.
+        if type(request) not in (dict, MappingProxyType):
             raise SidecarUnavailableError(
                 "intel decision op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_decision_space(request.get("space_id"))
+        method = judged_decision_method(request.get("method"),
+                                         METHODS)
+        params = judged_intel_decision_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "intel decision op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "intel.decision",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
-        except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
-                             message, re.S)
+        except Exception as exc:  # map typed refusal back
+            try:
+                raw = getattr(exc, "message", None)
+            except Exception:
+                raw = None
+            message = raw[:256] if type(raw) is str else ""
+            match = re.match(
+                r"^(\w+)(?:\[([a-z_]{1,64})\])?: ", message)
             if match and match.group(1) == \
                     "IntelDecisionCoreError":
                 return {"ok": False, "error": {
                     "name": "IntelDecisionCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": "intel decision core refused"}}
             raise SidecarUnavailableError(
                 "intel decision sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if type(outcome) not in (dict, MappingProxyType) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "intel decision sidecar outcome shape is invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -311,5 +354,4 @@ def judge(
     for an invalid Space claim the core must
     refuse). Fail closed; no verdict is fabricated
     locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)
