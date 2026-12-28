@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import unicodedata
 import urllib.parse
+from itertools import islice
 from typing import Any, Optional
 
 MAX_LABEL = 200
@@ -27,14 +28,38 @@ MAX_CAPABILITIES = 128
 MAX_URL = 2000
 
 
+def _unsafe(ch: str) -> bool:
+    # ZWNJ/ZWJ keep legitimate name use; CGJ / variation selectors
+    # split one visual label into a shadow identity.
+    if ch in ("\u200c", "\u200d"):
+        return False
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
+        "\ufe00" <= ch <= "\ufe0f") or ("\U000e0100" <= ch <= "\U000e01ef")
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
 def label_or_none(value: Any, high: int = MAX_LABEL) -> Optional[str]:
-    """Single-line bounded label; containers/control read None."""
-    if not isinstance(value, str):
+    """Single-line bounded label; containers/control read None.
+
+    Exact str only (a subclass strip() fabricated "admin"),
+    raw length first (megabyte padding never scanned whole),
+    secret-shaped and invisible-format text refused, and a
+    garbage/astronomical cap refuses instead of crashing or
+    widening the bound (catalog-check-e).
+    """
+    if type(high) is not int or not 1 <= high <= 100_000:
+        return None
+    if type(value) is not str or len(value) > high + 1024:
         return None
     text = unicodedata.normalize("NFC", value).strip()
     if not text or len(text) > high:
         return None
-    if any(unicodedata.category(ch).startswith("C") for ch in text):
+    if any(_unsafe(ch) for ch in text) or _secret(text):
         return None
     return text
 
@@ -78,10 +103,10 @@ def capabilities_or_none(value: Any) -> Optional[list]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         label = label_or_none(value, 128)
         return [label] if label else None
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     if len(value) > MAX_CAPABILITIES:
         return None
@@ -104,22 +129,26 @@ def base_url_or_none(value: Any) -> Optional[str]:
     """
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_URL + 1024:
         return None
     text = value.strip()
     if not text:
         return ""
     if len(text) > MAX_URL or any(
-            ch.isspace() or unicodedata.category(ch).startswith("C")
-            for ch in text):
+            ch.isspace() or _unsafe(ch) for ch in text):
+        return None
+    if _secret(text):
         return None
     try:
         parsed = urllib.parse.urlparse(text)
+        port = parsed.port
     except ValueError:
         return None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
     if parsed.username or parsed.password:
+        return None
+    if port is not None and not 1 <= port <= 65535:
         return None
     return text
 
@@ -145,12 +174,23 @@ def timeout_or_none(value: Any, low: float = 1.0,
     ``True`` is not 1 second and ``"30"`` is not a number the store
     may silently coerce; garbage reads None (caller rejects).
     """
+    if type(low) not in (int, float) or type(high) not in (int, float):
+        return None
     if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 63:
+        return None
+    if type(low) is int and low.bit_length() > 63:
+        return None
+    if type(high) is int and high.bit_length() > 63:
         return None
     out = float(value)
     if out != out or out in (float("inf"), float("-inf")):
         return None
-    if not low <= out <= high:
+    lo, hi = float(low), float(high)
+    if lo != lo or hi != hi or lo > hi:
+        return None
+    if not lo <= out <= hi:
         return None
     return out
 
@@ -163,19 +203,19 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
     list label must never ride into the preset payload or crash it.
     model/hint garbage reads empty, never repr.
     """
-    if not isinstance(item, dict):
+    if type(item) is not dict:
         return None
-    pid = label_or_none(item.get("id"), 64)
-    label = label_or_none(item.get("label"), 128)
-    base_url = base_url_or_none(item.get("base_url"))
+    pid = label_or_none(dict.get(item, "id"), 64)
+    label = label_or_none(dict.get(item, "label"), 128)
+    base_url = base_url_or_none(dict.get(item, "base_url"))
     if pid is None or label is None or not base_url:
         return None
     return {
         "id": pid,
         "label": label,
         "base_url": base_url,
-        "model": label_or_empty(item.get("model"), 128),
-        "hint": label_or_empty(item.get("hint"), 512),
+        "model": label_or_empty(dict.get(item, "model"), 128),
+        "hint": label_or_empty(dict.get(item, "hint"), 512),
     }
 
 
@@ -188,13 +228,13 @@ def capability_map_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > 64:
+    if type(value) is not dict or len(value) > 64:
         return None
     out: dict = {}
-    for key, flag in value.items():
+    for key, flag in dict.items(value):
         label = label_or_none(key, 64)
         judged = flag_or_none(flag)
-        if label is None or judged is None:
+        if label is None or judged is None or label in out:
             return None
         out[label] = judged
     return out
@@ -203,12 +243,12 @@ def capability_map_or_none(value: Any) -> Optional[dict]:
 def capability_map_or_empty(value: Any) -> dict:
     """Stored capability map read surface: garbage reads {}, flags
     only real True/1 (a stored ``"false"`` is not a capability)."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     out: dict = {}
-    for key, flag in list(value.items())[:64]:
+    for key, flag in islice(dict.items(value), 64):
         label = label_or_none(key, 64)
-        if label is not None:
+        if label is not None and label not in out:
             out[label] = enabled_or_false(flag)
     return out
 
@@ -228,16 +268,19 @@ def pricing_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return None
-    if not isinstance(value, dict) or not value or len(value) > 32:
+    if type(value) is not dict or not value or len(value) > 32:
         return None
     out: dict = {}
-    for key, item in value.items():
+    for key, item in dict.items(value):
         label = label_or_none(key, 64)
-        if label is None:
+        if label is None or label in out:
             return None
         if type(item) in (int, float):
+            if type(item) is int and item.bit_length() > 63:
+                return None
             amount = float(item)
-            if amount != amount or amount in (float("inf"),) or amount < 0:
+            if amount != amount or amount in (
+                    float("inf"), float("-inf")) or amount < 0:
                 return None
             out[label] = amount
         else:
@@ -256,27 +299,31 @@ def task_rules_or_none(value: Any) -> Optional[list]:
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > 128:
+    if type(value) not in (list, tuple) or len(value) > 128:
         return None
     out: list = []
+    seen: set = set()
     for rule in value:
-        if not isinstance(rule, dict):
+        if type(rule) is not dict:
             return None
-        task_type = label_or_none(rule.get("task_type"), 64)
-        model_pk = label_or_none(rule.get("model_pk"), 200)
-        if task_type is None or model_pk is None:
+        task_type = label_or_none(dict.get(rule, "task_type"), 64)
+        model_pk = label_or_none(dict.get(rule, "model_pk"), 200)
+        if task_type is None or model_pk is None or task_type in seen:
             return None
+        seen.add(task_type)
         out.append({"task_type": task_type, "model_pk": model_pk})
     return out
 
 
 def task_rules_or_empty(value: Any) -> list:
     """Stored task rules read surface: bad rows skipped, never crash."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: list = []
-    for rule in list(value)[:128]:
+    seen: set = set()
+    for rule in islice(value, 128):
         judged = task_rules_or_none([rule])
-        if judged:
+        if judged and judged[0]["task_type"] not in seen:
+            seen.add(judged[0]["task_type"])
             out.extend(judged)
     return out
