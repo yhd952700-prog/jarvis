@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from datetime import date
 from typing import Any, Mapping, Optional
 
@@ -33,32 +34,66 @@ _TIME_TAIL = re.compile(
     r"(Z|[+-]\d{2}:?\d{2})?$")
 
 
+def _shadow_text(text: str) -> bool:
+    return bool(text) and (
+        unicodedata.category(text[0]).startswith("M")
+        or any(unicodedata.category(ch) in ("Cf", "Co", "Cn", "Me")
+               for ch in text))
+
+
 def _text(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    # Exact type: an evil str subclass strip hook crashed the
+    # summary and threw secret (summary-check-c).
+    if type(value) is not str or len(value) > _MAX_TEXT:
         return None
     text = value.strip()
     if not text or len(text) > _MAX_TEXT:
         return None
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return None
+    # Bidi/private-use/unassigned/enclosing/leading-mark shadow
+    # spellings and secret-shaped text never ride a summary
+    # space/source label (summary-check-c).
+    from src.common.session_value import secret_shaped_text
+    if _shadow_text(text) or secret_shaped_text(text):
+        return None
     return text
 
 
 def summary_space(value: Any) -> Optional[str]:
-    """Bounded real space id text only; containers read None."""
-    return _text(value)
+    """One canonical Space identity; second spellings read None.
+
+    Namespace/reserved (``agent:alice``, ``null``,
+    ``global_legacy``), Windows alias (``CON``, ``alice.``),
+    path (``a/b``) and shadow/secret spellings posed beside
+    the bare Space, splitting its health ledger in two
+    (summary-check-c). Reserved judgement delegates to the
+    principal authority, alias/shape to the path authority.
+    """
+    text = _text(value)
+    if text is None:
+        return None
+    from src.common.path_value import component_or_none
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    if reserved_principal_identity(text):
+        return None
+    return component_or_none(text)
 
 
 def summary_metric(value: Any, metrics: Mapping) -> Optional[str]:
     """Exact known metric name only; unhashable garbage reads None."""
-    if isinstance(value, str) and value in metrics:
-        return value
-    return None
+    if type(value) is not str:
+        return None
+    try:
+        return value if value in metrics else None
+    except Exception:
+        return None
 
 
 def summary_number(value: Any) -> Optional[float]:
     """Finite bounded real number; bool/str/container/NaN read None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -66,7 +101,8 @@ def summary_number(value: Any) -> Optional[float]:
         return None
     if not math.isfinite(number) or abs(number) > _MAX_ABS_VALUE:
         return None
-    return number
+    # -0.0 is a second spelling of zero in dedupe/ledger keys.
+    return number + 0.0 if number else 0.0
 
 
 def summary_recorded_at(value: Any) -> Optional[str]:
@@ -75,12 +111,27 @@ def summary_recorded_at(value: Any) -> Optional[str]:
     if text is None or len(text) < 10:
         return None
     try:
-        date.fromisoformat(text[:10])
+        parsed = date.fromisoformat(text[:10])
     except ValueError:
         return None
-    tail = text[10:]
-    if tail and not _TIME_TAIL.match(tail):
+    # Year 9999/0001 and 99:99 rode as a summary day
+    # (summary-check-c): real recorded years and clock only.
+    if not 1900 <= parsed.year <= 2100:
         return None
+    tail = text[10:]
+    if tail:
+        match = _TIME_TAIL.match(tail)
+        if not match:
+            return None
+        hour, minute = int(tail[1:3]), int(tail[4:6])
+        second = int(tail[7:9]) if len(tail) > 7 \
+            and tail[6] == ":" else 0
+        if hour > 23 or minute > 59 or second > 59:
+            return None
+        offset = re.search(r"([+-])(\d{2}):?(\d{2})$", tail)
+        if offset and (int(offset.group(2)) > 14
+                       or int(offset.group(3)) > 59):
+            return None
     return text
 
 
@@ -92,22 +143,29 @@ def summary_source(value: Any) -> Optional[str]:
 def summary_point(row: Any, metrics: Mapping) -> Optional[dict]:
     """Cleaned stored point or None; unit always from the metric
     table, never from the stored row."""
-    if not isinstance(row, dict):
+    if type(row) is not dict:
         return None
-    space = summary_space(row.get("space_id"))
-    metric = summary_metric(row.get("metric"), metrics)
-    value = summary_number(row.get("value"))
-    recorded = summary_recorded_at(row.get("recorded_at"))
+    space = summary_space(dict.get(row, "space_id"))
+    metric = summary_metric(dict.get(row, "metric"), metrics)
+    value = summary_number(dict.get(row, "value"))
+    recorded = summary_recorded_at(dict.get(row, "recorded_at"))
     if space is None or metric is None or value is None \
             or recorded is None:
+        return None
+    try:
+        unit = metrics[metric][0]
+    except Exception:
+        return None
+    if type(unit) is not str:
         return None
     return {
         "space_id": space,
         "metric": metric,
         "value": value,
-        "unit": metrics[metric][0],
+        "unit": unit,
         "recorded_at": recorded,
-        "source": summary_source(row.get("source")) or "manual",
+        "source": summary_source(dict.get(row, "source"))
+        or "manual",
     }
 
 
@@ -148,7 +206,8 @@ def _fact_text(value: Any) -> Optional[str]:
     """Exact bounded single-line text for a typed fact; else None."""
     if type(value) is not str or len(value) > _MAX_TEXT:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value) \
+            or _shadow_text(value):
         return None
     return value
 
