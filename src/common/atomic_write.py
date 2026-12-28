@@ -219,6 +219,27 @@ def ensure_writable_directory(
         )
 
 
+def _open_regular_read(target: Path):
+    """Open a regular file for reading; never hang on a fifo/device.
+
+    Plain ``open`` on a fifo blocks until a writer appears, so a
+    tampered state path hung the bounded readers forever. Open
+    non-blocking, verify regular via fstat, then read normally.
+    """
+    fd = os.open(str(target),
+                 os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    try:
+        import stat as _stat
+
+        if not _stat.S_ISREG(os.fstat(fd).st_mode):
+            raise StorageWriteError(
+                f"无法读取「{target}」：不是普通文件，拒绝读取。")
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def read_text_with_retry(
     path: str | os.PathLike[str], encoding: str = "utf-8"
 ) -> str:
@@ -234,7 +255,7 @@ def read_text_with_retry(
     last: OSError | None = None
     for attempt in range(_READ_ATTEMPTS):
         try:
-            with open(judged, "rb") as handle:
+            with _open_regular_read(judged) as handle:
                 raw = handle.read(_MAX_READ_BYTES + 1)
             if len(raw) > _MAX_READ_BYTES:
                 raise StorageWriteError(
@@ -372,7 +393,11 @@ def _cleanup_orphan_temps(target: Path) -> None:
     if pattern is None:
         return
     try:
-        candidates = list(target.parent.glob(pattern))
+        candidates = []
+        for candidate in target.parent.glob(pattern):
+            candidates.append(candidate)
+            if len(candidates) >= 1000:
+                break
     except OSError:
         return
     min_age = 0.0 if os.name == "nt" else 300.0
@@ -381,7 +406,12 @@ def _cleanup_orphan_temps(target: Path) -> None:
         if not is_orphan_temp_name(target.name, candidate.name):
             continue
         try:
-            if min_age and now - candidate.stat().st_mtime < min_age:
+            info = candidate.lstat()
+            import stat as _stat
+
+            if not _stat.S_ISREG(info.st_mode):
+                continue
+            if min_age and now - info.st_mtime < min_age:
                 continue
             candidate.unlink()
         except OSError:
@@ -482,7 +512,7 @@ def _read_bounded_text(target: Path, max_bytes: int) -> str:
     last: OSError | None = None
     for attempt in range(_READ_ATTEMPTS):
         try:
-            with open(target, "rb") as handle:
+            with _open_regular_read(target) as handle:
                 raw = handle.read(max_bytes + 1)
             if len(raw) > max_bytes:
                 raise StorageWriteError(
@@ -534,6 +564,24 @@ def load_json_state(
     return merged
 
 
+def _principals_shape_ok(data: Any) -> bool:
+    """Exact principals-store shape, shared by load and save.
+
+    Save previously wrote garbage rows / secret extra keys that
+    the next load then rejected, bricking the store.
+    """
+    if type(data) is not dict \
+            or not set(data) <= {"version", "principals"}:
+        return False
+    version = data.get("version", 1)
+    principals = data.get("principals")
+    return type(principals) is dict \
+        and type(version) is int and 1 <= version <= 999 \
+        and all(principal_or_none(name) is not None
+                and type(row) is dict
+                for name, row in principals.items())
+
+
 def load_principals_store(
     path: str | os.PathLike[str],
     *,
@@ -552,23 +600,22 @@ def load_principals_store(
     target = atomic_path_or_none(path)
     if target is None:
         raise judged_error(f"{judged_label}记录文件格式不对，拒绝读写")
-    if not target.is_file():
+    if not os.path.lexists(target):
         return {"version": 1, "principals": {}}
+    if not target.is_file():
+        # Directory/fifo/dangling symlink is a broken deployment,
+        # not an empty store: reading empty would silently
+        # unregister every principal.
+        raise judged_error(f"{judged_label}记录文件格式不对，拒绝读写")
     try:
         ok, data = strict_json_loads(
             _read_bounded_text(target, _MAX_STATE_BYTES))
     except (OSError, ValueError) as exc:
         raise judged_error(
             f"{judged_label}记录文件损坏，拒绝读写") from exc
-    version = data.get("version", 1) if type(data) is dict else None
-    principals = data.get("principals") if type(data) is dict else None
     if not ok:
         raise judged_error(f"{judged_label}记录文件损坏，拒绝读写")
-    if type(data) is not dict or type(principals) is not dict \
-            or type(version) is not int or not 1 <= version <= 999 \
-            or any(principal_or_none(name) is None
-                   or type(row) is not dict
-                   for name, row in principals.items()):
+    if not _principals_shape_ok(data):
         raise judged_error(f"{judged_label}记录文件格式不对，拒绝读写")
     return data
 
@@ -590,8 +637,7 @@ def save_principals_store(
 
     target = atomic_path_or_none(path)
     text = json_payload_text_or_none(data, indent=None) \
-        if type(data) is dict \
-        and type(data.get("principals")) is dict else None
+        if _principals_shape_ok(data) else None
     if target is None or text is None:
         if error_type is None:
             raise ValueError("invalid principals store")
@@ -746,7 +792,7 @@ class JsonDocumentStoreMixin:
         empty_factory = self._document_empty_value
         if target is None or not key or type(self.VERSION) is not int \
                 or not 1 <= self.VERSION <= 999 \
-                or empty_factory not in (list, dict):
+                or not (empty_factory is list or empty_factory is dict):
             raise error("文档 store 形状不可识别，拒绝读写。")
         return (target, key, label_or_default(self._document_label),
                 label_or_default(self._document_shape), error)
@@ -759,8 +805,12 @@ class JsonDocumentStoreMixin:
         """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
         _ = exact_bool(strict)
         target, key, label, shape, error = self._judged_document()
-        if not target.exists():
+        if not os.path.lexists(target):
             return self._empty_document()
+        if not target.is_file():
+            raise error(
+                f"{label}格式不可识别：{target}"
+                f"（期望 {shape} 结构）。")
         last_error: BaseException | None = None
         # retry-check-b: tampered attempts crashed range() / skipped read.
         for _ in range(read_attempts_or_default(self._document_read_attempts)):

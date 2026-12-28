@@ -122,7 +122,7 @@ def _plain_json(value: Any, depth: int, budget: list) -> bool:
 def json_payload_text_or_none(
     payload: Any,
     *,
-    indent: Optional[int] = 2,
+    indent: Any = 2,
     sort_keys: bool = False,
     trailing_newline: Any = False,
 ) -> Optional[str]:
@@ -132,6 +132,9 @@ def json_payload_text_or_none(
     circular/deep/huge shapes never reach the file. The trailing
     flag is exact-bool only (``"false"`` adds nothing).
     """
+    if indent is not None and not (type(indent) is int
+                                   and 0 <= indent <= 8):
+        return None
     if not _plain_json(payload, 0, [_MAX_JSON_NODES]):
         return None
     try:
@@ -159,6 +162,13 @@ def _no_constant(_name: str) -> Any:
     raise ValueError("non-strict constant")
 
 
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):  # 1e999 overflows to inf
+        raise ValueError("non-finite number")
+    return value
+
+
 def strict_json_loads(text: Any) -> Tuple[bool, Any]:
     """Strict JSON parse: duplicate keys / NaN constants rejected."""
     if type(text) is not str:
@@ -167,6 +177,7 @@ def strict_json_loads(text: Any) -> Tuple[bool, Any]:
         return (True, json.loads(
             text, object_pairs_hook=_no_duplicates,
             parse_constant=_no_constant,
+            parse_float=_finite_float,
         ))
     except (ValueError, RecursionError):
         return (False, None)
@@ -201,15 +212,23 @@ def lock_or_none(value: Any) -> Any:
     """Real threading lock/RLock only; garbage None."""
     if type(value) is type(threading.Lock()):
         return value
-    if type(value).__module__ in ("threading", "_thread") \
-            and type(value).__name__ == "RLock":
+    if type(value) is type(threading.RLock()):
         return value
     return None
 
 
 def exc_text_or_empty(exc: Any) -> str:
-    """Exception message from exact str args only; hooks never run."""
-    args = getattr(exc, "args", None)
+    """Exception message from exact str args only; hooks never run.
+
+    ``getattr(exc, "args")`` runs a subclass property hook, so read
+    through the ``BaseException.args`` descriptor directly.
+    """
+    if not isinstance(exc, BaseException):
+        return ""
+    try:
+        args = vars(BaseException)["args"].__get__(exc)
+    except Exception:  # noqa: BLE001 - garbage reads empty
+        return ""
     if type(args) is tuple:
         parts = [arg for arg in args if type(arg) is str]
         if parts:
@@ -218,8 +237,16 @@ def exc_text_or_empty(exc: Any) -> str:
 
 
 def exc_errno_or_none(exc: Any, name: str) -> Optional[int]:
-    """Exact int errno/winerror attribute; garbage None."""
-    value = getattr(exc, name, None)
+    """Exact int errno/winerror attribute; garbage None, hooks never run."""
+    if name not in ("errno", "winerror") \
+            or not isinstance(exc, OSError):
+        return None
+    descriptor = vars(OSError).get(name)
+    try:
+        value = descriptor.__get__(exc) if descriptor is not None \
+            else vars(exc).get(name)
+    except Exception:  # noqa: BLE001 - garbage reads None
+        return None
     return value if type(value) is int else None
 
 

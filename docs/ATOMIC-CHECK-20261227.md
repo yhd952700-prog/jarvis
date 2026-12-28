@@ -45,3 +45,34 @@ or deleted (Hughes approved deletion; backup + list + CI-green
 round required, no data deleted here). Unverified: CI terminal,
 full conftest, resident old tree, Windows sharing-violation
 retry / O_NOFOLLOW absence, true accounts.
+
+## 续批 b (same day)
+
+Residual probes (temp dirs only) proved: principals store read a
+directory / dangling symlink as an empty store (silent
+unregister), `save_principals_store` wrote garbage rows + secret
+extra keys that bricked the next load, `strict_json_loads`
+accepted `1e999` as inf (state resave then bricked), JSON indent
+garbage rode into the file and huge indent blew up, evil
+exception `args`/`errno` property hooks crashed echoing secret,
+a fake `threading.RLock` spoof passed lock judgement, the
+document mixin empty-factory equality hook ran and a dangling
+symlink read as an empty document, bounded reads hung forever
+opening a fifo, and orphan cleanup unlinked a symlink candidate
+by its target's age.
+
+Fix in the same sole authority: finite-float strict parse,
+indent exact 0-8/None, exception text/errno via descriptors
+(hooks never run), exact Lock/RLock types, shared principals
+shape judgement load+save (extra keys refused), lexists
+non-regular principals/document paths fail closed, non-blocking
+regular-file bounded reads, orphan cleanup lstat-regular only
+capped at 1000. Raw storage-error text retention is the prior
+tested口径, unchanged.
+
+Guard `tests/test_atomic_check_b_20261227.py` red 5 + fifo hang
+-> green 7. Narrow regression atomic a/b/write 18 passed;
+five24/25 + storage-failure combo 63 passed / 8 red, all
+`error_types` missing in the sparse `--noconftest` tree
+(environment, CI terminal authoritative). Ruff F,E9 clean.
+Residual/unverified unchanged from首批.
