@@ -28,8 +28,24 @@ def _label(v: Any, cap: int) -> Optional[str]:
     if type(v) is not str or len(v) > cap + 1024:
         return None
     x = label_or_none(v, cap)
-    if x is None or secret_shaped_text(x) or any(
-            unicodedata.category(ch) in ("Zl", "Zp") for ch in x):
+    if x is None:
+        return None
+    # model-check-f: Zs variants (NBSP / ideographic space) are
+    # one identity, not shadow models; noncharacters and
+    # base-less marks/ZWJ never ride as a label, and a secret
+    # split by a space still reads secret-shaped compacted.
+    x = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in x).split())
+    if not x or secret_shaped_text(x) \
+            or secret_shaped_text(x.replace(" ", "")):
+        return None
+    if any(unicodedata.category(ch) in ("Zl", "Zp")
+           or 0xFDD0 <= ord(ch) <= 0xFDEF
+           or ord(ch) & 0xFFFE == 0xFFFE for ch in x):
+        return None
+    if all(unicodedata.category(ch).startswith("M")
+           or ch in ("\u200c", "\u200d", " ") for ch in x):
         return None
     return x
 
@@ -43,8 +59,21 @@ def model_label_or_none(v: Any) -> Optional[str]:
 
 
 def model_status_or_active(v: Any) -> str:
+    # Legacy garbage defaults active (judged contract), but a
+    # recognizable shadow spelling ("disabled" + ZWSP,
+    # "DISABLED", NBSP-padded) must never resurrect a disabled
+    # model into routing (model-check-f).
     x = _label(v, 50)
-    return x if x in REGISTRY_STATUSES else "active"
+    if x in REGISTRY_STATUSES:
+        return x
+    if type(v) is str and len(v) <= 200:
+        folded = "".join(
+            ch for ch in v
+            if unicodedata.category(ch) not in ("Cf", "Zs")
+        ).strip().casefold()
+        if folded in REGISTRY_STATUSES:
+            return folded
+    return "active"
 
 
 def model_status_or_none(v: Any) -> Optional[str]:
@@ -65,10 +94,15 @@ def model_datetime_or_none(v: Any) -> Optional[datetime]:
     (never relabelled), future created/last-seen reads None."""
     if type(v) is not str or len(v) > 100:
         return None
+    text = v.strip()
+    if "T" not in text and " " not in text:
+        return None  # a bare date is not a registry timestamp
     try:
-        parsed = datetime.fromisoformat(v.strip())
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
+    if parsed.year < 2000:
+        return None  # ancient stamp pins stale/prune logic
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     else:
@@ -112,7 +146,9 @@ def model_benchmarks_or_empty(v: Any) -> dict:
             continue
         if type(i) is int and i.bit_length() > 1024:
             continue
-        if math.isfinite(i):
+        # First normalized key wins (shadow spelling must not
+        # overwrite a score); benchmark scores are nonnegative.
+        if math.isfinite(i) and i >= 0 and x not in out:
             out[x] = float(i)
     return out
 
@@ -148,7 +184,11 @@ def judged_model_params(value: Any) -> Optional[dict]:
     while stack:
         node = stack.pop()
         if type(node) is str:
-            if secret_shaped_text(node) or any(
+            compact = "".join(
+                ch for ch in node
+                if unicodedata.category(ch) != "Zs")
+            if secret_shaped_text(node) \
+                    or secret_shaped_text(compact) or any(
                     unicodedata.category(ch).startswith("C")
                     or unicodedata.category(ch) in ("Zl", "Zp")
                     for ch in node):
@@ -255,8 +295,11 @@ def reference_verdict_or_none(verdict: Any, candidates: Any) -> Optional[dict]:
     index = verdict["reference_index"]
     if index is not None and type(index) is not int:
         return None
+    error = verdict["error"]
+    if error is not None and type(error) is not str:
+        return None
     if index != expected["reference_index"] \
-            or verdict["error"] != expected["error"]:
+            or error != expected["error"]:
         return None
     return expected
 
@@ -335,7 +378,8 @@ def pick_verdict_or_none(verdict: Any, *, difficulty: Any,
                          reference: Any) -> Optional[dict]:
     """pick verdict 精确对账；垃圾读 None。"""
     facts = _facts_or_none(candidates)
-    if facts is None or _label(difficulty, 100) != difficulty:
+    if facts is None or type(difficulty) is not str \
+            or difficulty not in ("light", "hard", "pinned"):
         return None
     if type(estimated_tokens) is not int \
             or not 0 <= estimated_tokens <= 10 ** 12:
@@ -357,7 +401,8 @@ def pick_verdict_or_none(verdict: Any, *, difficulty: Any,
             if type(got) is not dict \
                     or set(got) != {"kind", "value", "neg_zero"}:
                 return None
-            if got["kind"] != want["kind"] \
+            if type(got["kind"]) is not str \
+                    or got["kind"] != want["kind"] \
                     or got["neg_zero"] is not want["neg_zero"]:
                 return None
             value = got["value"]
@@ -400,7 +445,7 @@ def discovery_plan_or_none(verdict: Any, *, provider: Any,
             "path", "is_ollama", "anthropic_version", "auth_header",
             "auth_bearer", "base_source"}:
         return None
-    if type(provider) is not str or len(provider) > 100:
+    if _label(provider, 100) != provider:
         return None
     if type(key_present) is not bool or type(base_given) is not bool \
             or type(default_present) is not bool:
@@ -435,7 +480,8 @@ def discovery_plan_or_none(verdict: Any, *, provider: Any,
         return None
     want_source = "given" if base_given else (
         "default" if default_present else "none")
-    if verdict["base_source"] != want_source:
+    if type(verdict["base_source"]) is not str \
+            or verdict["base_source"] != want_source:
         return None
     return dict(verdict)
 
@@ -448,6 +494,7 @@ def discovery_timeout_or_none(fact: Any, staged: Any) -> Optional[float]:
         return None
     want = min(float(staged), 20.0)
     if type(fact) is not dict or set(fact) != {"kind", "value"} \
+            or type(fact["kind"]) is not str \
             or fact["kind"] != "number":
         return None
     value = fact["value"]
@@ -505,7 +552,7 @@ def discovery_status_or_none(verdict: Any, status: Any) -> Optional[dict]:
 def discovery_shape_or_none(verdict: Any, *, provider: Any,
                             is_dict: Any, models_is_list: Any,
                             data_is_list: Any) -> Optional[dict]:
-    if type(provider) is not str or len(provider) > 100:
+    if _label(provider, 100) != provider:
         return None
     if any(type(v) is not bool
            for v in (is_dict, models_is_list, data_is_list)):
