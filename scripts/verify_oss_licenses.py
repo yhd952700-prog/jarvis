@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.metadata as md
-import re
 import sys
 from dataclasses import dataclass
 from email.parser import HeaderParser
@@ -47,79 +46,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml  # noqa: E402  (必须在 sys.path 引导之后)
 
+from src.common.license_value import (  # noqa: E402
+    exact_text,
+    judged_registry,
+    lic_compatible,
+    license_families,
+    license_family,
+    norm_name,
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY = REPO_ROOT / "oss-registry.yaml"
 DEFAULT_PAYLOAD = REPO_ROOT / "dist" / "payload" / "app" / "runtime" / "Lib" / "site-packages"
 
 
 def normalise_name(name: str) -> str:
-    """PEP 503 名称归一化（大小写、-/_/. 差异统一）。"""
-    return re.sub(r"[-_.]+", "-", (name or "").strip()).lower()
+    """PEP 503 名称归一化（判定唯一权威 license_value）。"""
+    return norm_name(name) or ""
 
 
 def normalise(text: str) -> str:
-    return "".join(ch for ch in (text or "").lower() if ch.isalnum())
-
-
-# 顺序重要：必须在 gpl 之前匹配 agpl / lgpl，否则 AGPL 会被误判成 GPL。
-_FAMILIES = (
-    "agpl",
-    "lgpl",
-    "gpl",
-    "sspl",
-    "elastic",
-    "openrail",
-    "ccbync",
-    "apache",
-    "bsd",
-    "mit",
-    "mpl",
-    "isc",
-    "psf",
-    "unlicense",
-    "cc0",
-    "zpl",
-    "bsl",
-)
+    return "".join(ch for ch in (text or "").lower() if ch.isalnum()) \
+        if type(text) is str else ""
 
 
 def family(text: str) -> str:
-    """把任意许可证写法归一化到它的族；无法识别则回退为原字符串。"""
-    flat = normalise(text)
-    if not flat:
-        return ""
-    # 长写法的全称先折叠成族标记，否则会整体匹配失败（如 PSF 的官方全称）。
-    _PHRASES = (
-        ("pythonsoftwarefoundation", "psf"),
-        ("mozillapublic", "mpl"),
-        ("zopepublic", "zpl"),
-        ("gnuaffero", "agpl"),
-        ("gnulesser", "lgpl"),
-        ("gnugeneral", "gpl"),
-    )
-    for phrase, fam in _PHRASES:
-        if phrase in flat:
-            return fam
-    for fam in _FAMILIES:
-        if fam in flat:
-            return fam
-    return flat
-
-
-def lic_compatible(declared: str, actual: str) -> bool:
-    """族相同即视为兼容，例如 'Apache-2.0' 与 'Apache Software License'。
-
-    实测为双许可证（"BSD License OR Apache Software License"）时，
-    登记值命中任一半即兼容——选哪一半分发由登记册声明。
-    """
-    if " OR " in actual:
-        return any(lic_compatible(declared, part) for part in actual.split(" OR "))
-    d, a = normalise(declared), normalise(actual)
-    if not d or not a:
-        return False
-    if d in a or a in d:
-        return True
-    return family(declared) == family(actual) and family(declared) != ""
+    """许可证族（token 边界判定，Summit/Permit 不冒充 MIT）。"""
+    return license_family(text)
 
 
 # --------------------------------------------------------------------------- 分发集
@@ -131,18 +84,19 @@ class Dist:
     path: Path | None = None
 
 
+# 受限族先判：双许可文本含 MIT 标记不得遮盖 AGPL/GPL/LGPL。
 _LICENSE_FILE_MARKERS = (
-    ("MIT", ("mit license", "permission is hereby granted, free of charge")),
+    ("AGPL-3.0", ("gnu affero general public license",)),
+    ("LGPL-3.0", ("gnu lesser general public license",)),
+    ("GPL-3.0", ("gnu general public license",)),
+    ("Elastic-2.0", ("elastic license",)),
+    ("MPL-2.0", ("mozilla public license",)),
     ("Apache-2.0", ("apache license", "apache software license")),
     ("BSD-3-Clause", ("redistribution and use in source and binary forms",)),
-    ("MPL-2.0", ("mozilla public license",)),
+    ("MIT", ("mit license", "permission is hereby granted, free of charge")),
     ("PSF-2.0", ("python software foundation license",)),
     ("ZPL-2.1", ("zope public license",)),
     ("Unlicense", ("this is free and unencumbered software",)),
-    ("LGPL-3.0", ("gnu lesser general public license",)),
-    ("GPL-3.0", ("gnu general public license",)),
-    ("AGPL-3.0", ("gnu affero general public license",)),
-    ("Elastic-2.0", ("elastic license",)),
 )
 
 
@@ -157,7 +111,9 @@ def _license_from_distinfo(dist_info: Path) -> str:
         for p in dist_info.glob(pat):
             if p.is_file():
                 try:
-                    texts.append(p.read_text(encoding="utf-8", errors="replace").lower())
+                    with p.open("rb") as fh:
+                        texts.append(fh.read(1_000_001).decode(
+                            "utf-8", errors="replace").lower())
                 except OSError:
                     continue
     blob = "\n".join(texts)
@@ -183,6 +139,14 @@ def _metadata_license(meta) -> str:
     return raw.splitlines()[0].strip()
 
 
+def _read_metadata(path: Path):
+    with path.open("rb") as fh:
+        raw = fh.read(1_000_001)
+    if len(raw) > 1_000_000:
+        return None
+    return HeaderParser().parsestr(raw.decode("utf-8", errors="replace"))
+
+
 def _dist_from_distinfo(dist_info: Path) -> Dist | None:
     metadata = dist_info / "METADATA"
     if not metadata.is_file():
@@ -190,7 +154,10 @@ def _dist_from_distinfo(dist_info: Path) -> Dist | None:
         # 这不是分发组件，跳过并告警，避免把重建竞态误报成门禁缺陷。
         print(f"[WARN] 跳过没有 METADATA 的目录：{dist_info.name}")
         return None
-    meta = HeaderParser().parsestr(metadata.read_text(encoding="utf-8", errors="replace"))
+    meta = _read_metadata(metadata)
+    if meta is None or exact_text(meta.get("Name")) is None:
+        print(f"[WARN] 跳过元数据不可判定的目录：{dist_info.name}")
+        return None
     lic = _metadata_license(meta) or _license_from_distinfo(dist_info)
     return Dist(
         name=meta.get("Name") or dist_info.name.split("-")[0],
@@ -198,6 +165,23 @@ def _dist_from_distinfo(dist_info: Path) -> Dist | None:
         license=lic,
         path=dist_info,
     )
+
+
+def _dist_from_egg_info(egg_info: Path) -> Dist | None:
+    """egg-info 也是实际分发：只枚举 dist-info 会让它隐形过门。"""
+    metadata = egg_info / "PKG-INFO" if egg_info.is_dir() else egg_info
+    if not metadata.is_file():
+        print(f"[WARN] 跳过没有 PKG-INFO 的目录：{egg_info.name}")
+        return None
+    meta = _read_metadata(metadata)
+    if meta is None or exact_text(meta.get("Name")) is None:
+        print(f"[WARN] 跳过元数据不可判定的目录：{egg_info.name}")
+        return None
+    lic = _metadata_license(meta)
+    if not lic and egg_info.is_dir():
+        lic = _license_from_distinfo(egg_info)
+    return Dist(name=meta.get("Name") or "", version=meta.get("Version") or "",
+                license=lic, path=egg_info)
 
 
 def _dist_from_env(dist: md.Distribution) -> Dist:
@@ -226,6 +210,9 @@ def load_distributions(dist_path: Path | None, use_env: bool) -> tuple[list[Dist
         for p in sorted(base.glob("*.dist-info")):
             d = _dist_from_distinfo(p)
             (dists if d is not None else broken).append(d if d is not None else p.name)
+        for p in sorted(base.glob("*.egg-info")):
+            d = _dist_from_egg_info(p)
+            (dists if d is not None else broken).append(d if d is not None else p.name)
         return dists, f"--dist-path {base}（枚举 {len(dists)} 个实际分发）", broken
 
     if use_env:
@@ -243,7 +230,7 @@ def load_distributions(dist_path: Path | None, use_env: bool) -> tuple[list[Dist
     raise SystemExit("[FAIL] 未指定输入：用 --dist-path <site-packages|venv> 或 --env")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="按实际分发集双向校验许可证")
     parser.add_argument("--dist-path", type=Path, default=None,
                         help="site-packages 目录或 venv 根目录（发布门禁用这个）")
@@ -251,7 +238,7 @@ def main() -> int:
                         help="使用当前解释器已安装分发（CI 开发环境自检用）")
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY,
                         help="登记册路径（默认仓库根 oss-registry.yaml）")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.dist_path is None and not args.env:
         if DEFAULT_PAYLOAD.is_dir():
@@ -264,13 +251,13 @@ def main() -> int:
         print(f"[FAIL] 找不到登记册 {registry}")
         return 1
 
-    reg = yaml.safe_load(registry.read_text(encoding="utf-8")) or {}
-    allow = {family(x) for x in reg.get("allow_licenses") or []}
-    restricted = {family(x) for x in reg.get("restricted_licenses") or []}
-    components = reg.get("components") or []
-    if not components:
-        print("[FAIL] 登记册里没有任何组件")
+    try:
+        reg = yaml.safe_load(registry.read_text(encoding="utf-8"))
+        allow, restricted, registered = judged_registry(reg)
+    except (OSError, yaml.YAMLError, ValueError) as exc:
+        print(f"[FAIL] 登记册不可判定：{type(exc).__name__}")
         return 1
+    components = list(registered.values())
 
     try:
         dists, source, broken = load_distributions(args.dist_path, args.env)
@@ -278,7 +265,6 @@ def main() -> int:
         print(exc)
         return 1
 
-    registered = {normalise_name(c.get("name") or ""): c for c in components if c.get("name")}
     strict = args.dist_path is not None
     # 发行锁 requirements.txt 的钉版：--env 模式装的是 uv.lock/dev 环境，
     # 版本与发行钉不一致时实测许可证可能 legitimately 不同（如 anthropic
@@ -312,11 +298,12 @@ def main() -> int:
 
         checked += 1
         declared = comp.get("license") or ""
-        acknowledged = (comp.get("acknowledged") or "").strip()
+        acknowledged = exact_text(comp.get("acknowledged"),
+                                  limit=4096) or ""
         actual = dist.license
-        actual_family = family(actual)
-        is_restricted = actual_family in restricted
-        is_allowed = actual_family in allow
+        actual_families = license_families(actual)
+        is_restricted = bool(actual_families & restricted)
+        is_allowed = bool(actual_families) and actual_families <= allow
 
         if not lic_compatible(declared, actual):
             pin = shipping_pins.get(key)
@@ -353,6 +340,14 @@ def main() -> int:
     actual_names = {normalise_name(d.name) for d in dists}
     drift = [c["name"] for c in components if normalise_name(c["name"]) not in actual_names]
     blocking = (unregistered if strict else []) + license_failures
+    if strict and not dists:
+        blocking.append("实际分发集为空：空 payload 不能代表随包集，拒绝假绿")
+    seen_names: set[str] = set()
+    for dist in dists:
+        key = normalise_name(dist.name)
+        if key in seen_names:
+            blocking.append(f"实际分发集有重复组件：{dist.name}")
+        seen_names.add(key)
     if strict and broken:
         blocking += [
             f"dist-info 缺少 METADATA：{name}（payload 不完整或正在重建，不能代表实际分发集）"

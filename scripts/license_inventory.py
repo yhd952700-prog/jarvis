@@ -48,6 +48,14 @@ from pathlib import Path
 from typing import Any, Dict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from src.common.atomic_write import atomic_write_text  # noqa: E402
+from src.common.license_value import (  # noqa: E402
+    exact_text,
+    judged_inventory_drift,
+    judged_sbom_components,
+)
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
 REGISTRY = REPO_ROOT / "oss-registry.yaml"
 SBOM = REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
@@ -209,7 +217,10 @@ def parse_requirements(path: Path = REQUIREMENTS) -> Dict[str, str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         match = _PIN.match(line.strip())
         if match:
-            pins[_norm(match.group(1))] = match.group(2)
+            name = _norm(match.group(1))
+            if name in pins:
+                raise ValueError("requirements has a duplicate pin")
+            pins[name] = match.group(2)
     return pins
 
 
@@ -218,30 +229,43 @@ def parse_registry(path: Path = REGISTRY) -> Dict[str, Dict[str, Any]]:
     entries: Dict[str, Dict[str, Any]] = {}
     current: Dict[str, Any] | None = None
     in_components = False
+    section = ""
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("components:"):
             in_components = True
+            section = "components"
+            continue
+        if line.startswith("non_python_components:"):
+            section = "non_python_components"
             continue
         if not in_components:
             continue
         name_match = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", line)
         if name_match:
             current = {"name": name_match.group(1).strip("'\"")}
-            entries[_norm(current["name"])] = current
+            key = _norm(current["name"])
+            if key in entries:
+                # 跨段同名（caldav 双登记）：components 段是 pip 清单
+                # 权威，后段不得覆盖其 license/risk；同段重复仍拒绝。
+                if entries[key].get("_section") == section:
+                    raise ValueError(
+                        "registry has a duplicate component name")
+                current = None
+                continue
+            current["_section"] = section
+            entries[key] = current
             continue
         field_match = re.match(r"^\s+(license|risk):\s*(.+?)\s*$", line)
         if field_match and current is not None:
+            if field_match.group(1) in current:
+                raise ValueError("registry component has a duplicate field")
             current[field_match.group(1)] = field_match.group(2).strip("'\"")
     return entries
 
 
 def parse_sbom(path: Path = SBOM) -> Dict[str, str]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {
-        _norm(str(c.get("name"))): str(c.get("version"))
-        for c in data.get("components") or []
-        if c.get("name")
-    }
+    return judged_sbom_components(
+        json.loads(path.read_text(encoding="utf-8")))
 
 
 def build_inventory(
@@ -250,13 +274,18 @@ def build_inventory(
     items = []
     for name in sorted(pins):
         entry = registry.get(name) or {}
+        license_text = exact_text(entry.get("license"), limit=4096)
+        registered = bool(license_text) and license_text.lower() not in {
+            "noassertion", "none", "false", "unknown",
+            "unlicensed", "unregistered",
+        }
         items.append(
             {
                 "name": name,
                 "version": pins[name],
-                "license": entry.get("license") or "UNREGISTERED",
-                "risk": entry.get("risk") or "unknown",
-                "registered": bool(entry),
+                "license": license_text if registered else "UNREGISTERED",
+                "risk": exact_text(entry.get("risk")) or "unknown",
+                "registered": registered,
             }
         )
     return {
@@ -298,6 +327,7 @@ def check_drift(
     frontend: Dict[str, str] | None = None,
     dev_gate: Dict[str, str] | None = None,
     trimmed: Dict[str, str] | None = None,
+    registry: Dict[str, Dict[str, Any]] | None = None,
 ) -> list[str]:
     """返回漂移说明列表；空 = 一致。
 
@@ -367,9 +397,7 @@ def check_drift(
         if pins[name] != sbom[name]:
             drift.append(f"版本漂移 {name}: 锁定 {pins[name]} vs SBOM {sbom[name]}")
     if inventory is not None:
-        inv = {i["name"]: i["version"] for i in inventory.get("items") or []}
-        if inv != pins:
-            drift.append("清单文件与锁定依赖不一致（重新生成清单）")
+        drift.extend(judged_inventory_drift(inventory, pins, registry))
     return drift
 
 
@@ -377,15 +405,27 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="只核对漂移")
     args = parser.parse_args(argv)
-    pins = parse_requirements()
-    registry = parse_registry()
+    try:
+        pins = parse_requirements()
+        registry = parse_registry()
+    except (OSError, ValueError) as exc:
+        print(f"许可证清单不可判定：{type(exc).__name__}")
+        return 1
     inventory = build_inventory(pins, registry)
     if args.check:
-        sbom = parse_sbom()
+        try:
+            sbom = parse_sbom()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"许可证清单不可判定：{type(exc).__name__}")
+            return 1
         committed = None
         if OUT_JSON.exists():
-            committed = json.loads(OUT_JSON.read_text(encoding="utf-8"))
-        drift = check_drift(pins, sbom, committed)
+            try:
+                committed = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                print("许可证清单漂移：\n - 清单文件不可解析（重新生成清单）")
+                return 1
+        drift = check_drift(pins, sbom, committed, registry=registry)
         if drift:
             print("许可证清单漂移：")
             for line in drift:
@@ -403,10 +443,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     OUT_MD.parent.mkdir(parents=True, exist_ok=True)
-    OUT_MD.write_text(render_markdown(inventory), encoding="utf-8")
-    OUT_JSON.write_text(
+    atomic_write_text(OUT_MD, render_markdown(inventory))
+    atomic_write_text(
+        OUT_JSON,
         json.dumps(inventory, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
     print(
         f"已生成 {OUT_MD.relative_to(REPO_ROOT)} 与 {OUT_JSON.relative_to(REPO_ROOT)}"

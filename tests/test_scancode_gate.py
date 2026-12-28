@@ -160,7 +160,7 @@ def test_all_tracked_cli_scans_only_tracked(tmp_path):
         "for a in \"$@\"; do if [ \"$prev\" = \"--json-pp\" ]; then out=\"$a\"; fi; "
         "prev=\"$a\"; done\n"
         "printf '%s' \"$@\" > \"$SCANCODE_ARGV_LOG\"\n"
-        "printf '{\"files\": [], \"errors\": []}' > \"$out\"\n",
+        "printf '{\"files\": [{\"path\": \"tracked.py\", \"type\": \"file\", \"detected_license_expression\": \"mit\"}], \"errors\": []}' > \"$out\"\n",
         encoding="utf-8",
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)

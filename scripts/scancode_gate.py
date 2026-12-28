@@ -49,64 +49,50 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.common.atomic_value import strict_json_loads  # noqa: E402
+from src.common.atomic_write import atomic_write_text  # noqa: E402
+from src.common.license_value import (  # noqa: E402
+    BLOCK_MARKERS,  # noqa: F401  (re-exported gate口径)
+    WARN_MARKERS,  # noqa: F401
+    classify_scancode_expression,
+    exact_text,
+    judged_allowlist,
+    judged_scan_errors,
+    judged_scancode_findings,
+)
+
 #: 钉版：升级须重跑基线并更新 oss-registry.yaml 同版登记。
 SCANCODE_PIN = "33.0.0"
-
-#: 高风险标记（子串匹配，大小写不敏感）：命中即 BLOCK（豁免清单除外）。
-BLOCK_MARKERS = (
-    "agpl",
-    "sspl",
-    "busl",
-    "business-source",
-    "elastic-2.0",
-    "commons-clause",
-    "cc-by-nc",
-    "cc-by-nd",
-    "proprietary",
-    "source-available",
-)
-#: WARN 标记：GPL 系（不含已 BLOCK 的 AGPL）与不确定检出。
-WARN_MARKERS = ("gpl", "lgpl", "unknown", "no-assertion", "noassertion")
-
 
 class GateError(RuntimeError):
     """工具/参数错误：exit 2，绝不降级为干净。"""
 
 
 def classify_expression(expression: str) -> str:
-    """把一条 license 表达式分档：block / warn / ok。
-
-    AGPL 先于 GPL 判定（agpl 含 gpl 子串）；表达式含 OR 宽松支时仍按
-    最严档报告——选宽松支须走豁免清单写明理由，不自动放行。
-    """
-    text = (expression or "").strip().lower()
-    if not text:
-        return "ok"
-    if any(marker in text for marker in BLOCK_MARKERS):
-        return "block"
-    if any(marker in text for marker in WARN_MARKERS):
-        return "warn"
-    return "ok"
+    """把一条 license 表达式分档：block / warn / ok（判定唯一权威）。"""
+    return classify_scancode_expression(expression)
 
 
 def load_allowlist(path: Path | None) -> list[dict]:
-    """豁免清单：JSON 数组，每项 path/license/reason 三字段必填。"""
+    """豁免清单：JSON 数组，每项 path/license/reason 三字段必填，
+    license 须是真 BLOCK 标记（单字子串不得豁免）。"""
     if path is None:
         return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise GateError(f"allowlist unreadable: {path}: {exc}") from exc
-    if not isinstance(data, list):
-        raise GateError(f"allowlist must be a JSON array: {path}")
-    for i, item in enumerate(data):
-        if not isinstance(item, dict) or not all(
-            str(item.get(k) or "").strip() for k in ("path", "license", "reason")
-        ):
-            raise GateError(
-                f"allowlist[{i}] needs non-empty path/license/reason: {item!r}"
-            )
-    return data
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise GateError(f"allowlist unreadable: {path}") from exc
+    if len(raw) > 10_000_000:
+        raise GateError(f"allowlist too large: {path}")
+    ok, data = strict_json_loads(raw.decode("utf-8", errors="replace"))
+    if not ok:
+        raise GateError(f"allowlist unreadable: {path}")
+    try:
+        return judged_allowlist(data)
+    except ValueError as exc:
+        raise GateError(f"allowlist invalid: {path}: {exc}") from exc
 
 
 def _norm_path(path: str) -> str:
@@ -120,67 +106,53 @@ def _is_exempt(finding: dict, allowlist: list[dict]) -> bool:
     # path 精确匹配（仅规范化 ./ 前缀与分隔符）；license 为标记子串：
     # 聚合文本的检出表达式是数十个许可的巨串，逐字登记随模板改动漂移，
     # 豁免的真实口径是「这个文件里这个高风险标记是数据/登记而非代码」。
+    if type(finding) is not dict:
+        return False
+    path = exact_text(finding.get("path"))
+    license_text = exact_text(finding.get("license"), limit=4096)
+    if path is None or license_text is None:
+        return False
     return any(
-        _norm_path(finding["path"]) == _norm_path(str(item["path"]))
-        and str(item["license"]).lower() in finding["license"].lower()
+        type(item) is dict
+        and exact_text(item.get("path")) is not None
+        and exact_text(item.get("license"), limit=4096) is not None
+        and _norm_path(path) == _norm_path(item["path"])
+        and item["license"].lower() in license_text.lower()
         for item in allowlist
     )
 
 
 def parse_scancode_json(data: dict) -> list[dict]:
-    """从 ScanCode JSON 报告抽逐文件 license 检出。
+    """从 ScanCode JSON 报告抽逐文件 license 检出（判定唯一权威）。
 
-    兼容两代字段：新版 ``detected_license_expression`` /
-    ``license_detections[].license_expression``，旧版
-    ``licenses[].key`` / ``license_expressions``。结构不对即 GateError，
-    不把空报告误读为干净。
+    空报告、裸串逐字拆、非 dict 条目、容器表达式一律 GateError，
+    不把没扫成误读为干净。
     """
-    if not isinstance(data, dict) or not isinstance(data.get("files"), list):
-        raise GateError("scancode report has no files[] array")
-    findings: list[dict] = []
-    for entry in data["files"]:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("type") not in (None, "file"):
-            continue
-        path = str(entry.get("path") or "")
-        expressions: list[str] = []
-        detected = entry.get("detected_license_expression")
-        if detected:
-            expressions.append(str(detected))
-        for det in entry.get("license_detections") or []:
-            if isinstance(det, dict) and det.get("license_expression"):
-                expressions.append(str(det["license_expression"]))
-        for lic in entry.get("licenses") or []:
-            if isinstance(lic, dict) and lic.get("key"):
-                expressions.append(str(lic["key"]))
-        for expr in entry.get("license_expressions") or []:
-            expressions.append(str(expr))
-        for expr in dict.fromkeys(expressions):  # 去重保序
-            findings.append(
-                {"path": path, "license": expr, "level": classify_expression(expr)}
-            )
-    return findings
+    try:
+        return judged_scancode_findings(data)
+    except ValueError as exc:
+        raise GateError(str(exc)) from exc
 
 
 def collect_scan_errors(data: dict) -> list[str]:
     """扫描错误三处来源全收：顶层 errors、headers[].errors、逐文件
-    scan_errors。真报告（33.0.0 pilot 实证）错误只在后两处，只读顶层
-    会把「有文件没扫成」误报为零错误。"""
-    errors: list[str] = [str(e) for e in data.get("errors") or []]
-    for header in data.get("headers") or []:
-        if isinstance(header, dict):
-            errors.extend(str(e) for e in header.get("errors") or [])
-    for entry in data.get("files") or []:
-        if isinstance(entry, dict):
-            for err in entry.get("scan_errors") or []:
-                errors.append(f"{entry.get('path', '?')}: {err}")
-    return list(dict.fromkeys(errors))
+    scan_errors（判定唯一权威，裸串是一个错误不逐字拆）。"""
+    try:
+        return judged_scan_errors(data)
+    except ValueError as exc:
+        raise GateError(str(exc)) from exc
 
 
 def evaluate(findings: list[dict], allowlist: list[dict]) -> dict:
+    if type(findings) is not list or type(allowlist) is not list:
+        raise GateError("findings/allowlist shape unjudgeable")
     blocks, warns, exempt = [], [], []
     for finding in findings:
+        if type(finding) is not dict \
+                or exact_text(finding.get("path")) is None \
+                or exact_text(finding.get("license"), limit=4096) is None \
+                or finding.get("level") not in ("block", "warn", "ok"):
+            raise GateError("finding shape unjudgeable")
         if finding["level"] == "block" and _is_exempt(finding, allowlist):
             exempt.append(finding)
         elif finding["level"] == "block":
@@ -284,15 +256,14 @@ def run_scancode(
                 f"scancode produced no report (exit {proc.returncode}): "
                 f"{(proc.stderr or proc.stdout or '').strip()[:300]!r}"
             )
-        try:
-            data = json.loads(report.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise GateError(f"scancode report unparsable: {exc}") from exc
+        ok, data = strict_json_loads(
+            report.read_text(encoding="utf-8", errors="replace"))
+        if not ok:
+            raise GateError("scancode report unparsable")
         if save_report is not None:
             save_report.parent.mkdir(parents=True, exist_ok=True)
-            save_report.write_text(
-                json.dumps(data, ensure_ascii=False), encoding="utf-8"
-            )
+            atomic_write_text(
+                save_report, json.dumps(data, ensure_ascii=False))
         return data
 
 
@@ -344,9 +315,14 @@ def main(argv: list[str] | None = None) -> int:
         allowlist = load_allowlist(args.allowlist)
         if args.from_json:
             try:
-                data = json.loads(args.from_json.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise GateError(f"report unreadable: {args.from_json}: {exc}") from exc
+                raw = args.from_json.read_bytes()
+            except OSError as exc:
+                raise GateError(f"report unreadable: {args.from_json}") from exc
+            if len(raw) > 268_435_456:
+                raise GateError(f"report too large: {args.from_json}")
+            ok, data = strict_json_loads(raw.decode("utf-8", errors="replace"))
+            if not ok:
+                raise GateError(f"report unreadable: {args.from_json}")
             version = "from-json"
         else:
             if args.all_tracked:
