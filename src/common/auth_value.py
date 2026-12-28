@@ -34,9 +34,17 @@ _EVENT_TYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")
 # stays legitimate.
 _SENSITIVE_SEGMENTS = frozenset({
     "password", "passwd", "secret", "token", "credential",
-    "credentials", "cookie", "session", "sessionid", "bearer",
-    "otp", "auth", "passphrase", "passcode", "pin", "jwt",
-    "seed", "mnemonic", "private", "apikey"})
+    "credentials", "cookie", "cookies", "session", "sessions",
+    "sessionid", "bearer", "otp", "otpcode", "totp", "mfa",
+    "2fa", "auth", "passphrase", "passcode", "pin", "jwt",
+    "seed", "mnemonic", "private", "apikey", "authkey",
+    "sessionkey", "passw0rd"})
+# Reserved placeholder / namespace-prefix identities (auth-check-f):
+# "null"/"global_legacy"/"role:admin" rode as scope/issuer/aud/jti/
+# hash beside the real identities principal judgement refuses.
+_RESERVED_IDENTITIES = frozenset({
+    "null", "none", "undefined", "n/a", "global_legacy",
+    "__unassigned__"})
 # Cyrillic/Greek lookalikes folded for judgement only (auth-check-e):
 # a mixed-script "аdmin"/"pаssword" was a second identity / rode as
 # an innocent metadata key.  Pure non-Latin names stay legitimate.
@@ -84,13 +92,24 @@ def _invisible(ch: str, *, identity: bool = False) -> bool:
     return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
 
 
-def _canonical_label(value: Any, cap: int) -> Optional[str]:
+def _reserved_identity(canonical: str) -> bool:
+    folded = "".join(canonical.split()).casefold()
+    return folded in _RESERVED_IDENTITIES or folded.startswith(
+        ("role:", "principal:"))
+
+
+def _canonical_label(value: Any, cap: int,
+                     *, identity: bool = True) -> Optional[str]:
     """NFC/Zs-canonical single-line label, or None.
 
     NFD/NFC and NBSP spellings were shadow identities for scopes/
     issuer/jti/aud, and CGJ/variation-selector/noncharacter
     suffixes split the same visual name (auth-check-d).
     """
+    # "*" wildcard scope: session label judgement now refuses
+    # pure punctuation outright (auth-check-f baseline red).
+    if identity and type(value) is str and value.strip() == "*":
+        return "*"
     label = session_label_or_none(value, cap)
     if not label:
         return None
@@ -107,6 +126,7 @@ def _canonical_label(value: Any, cap: int) -> Optional[str]:
             or not (canonical == "*"
                     or any(unicodedata.category(ch)[0] in "LN"
                            for ch in canonical)) \
+            or (identity and _reserved_identity(canonical)) \
             or secret_shaped_text(canonical):
         return None
     return canonical
@@ -215,11 +235,15 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
     if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out = []
+    seen = set()
     for item in value:
         label = _canonical_label(item, 128)
         if not label or any(ch.isspace() for ch in label):
             return None
-        if label not in out:
+        # Case spellings are one scope identity (auth-check-f):
+        # "admin"/"Admin" rode as two scopes.
+        if label.casefold() not in seen:
+            seen.add(label.casefold())
             out.append(label)
     return out
 
@@ -258,6 +282,13 @@ def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """Extra claims: reserved/secret keys dropped, size bounded."""
     if value is None:
         return {}
+    if type(value) is dict:
+        # Reserved/sensitive spellings drop before metadata
+        # judgement: shadow duplicates ("sub "/"SUB") otherwise
+        # read fatal instead of dropped (auth-check-f).
+        value = {k: v for k, v in value.items()
+                 if not (type(k) is str and (_reserved_key(k)
+                                             or _sensitive_key(k)))}
     claims = auth_metadata_or_none(value)
     if claims is None:
         return None
@@ -337,11 +368,13 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
             out["aud"] = label
         elif type(aud) in (list, tuple) and 0 < len(aud) <= 32:
             labels = []
+            seen_aud = set()
             for item in aud:
                 label = _canonical_label(item, 256)
                 if not label:
                     return None
-                if label not in labels:
+                if label.casefold() not in seen_aud:
+                    seen_aud.add(label.casefold())
                     labels.append(label)
             out["aud"] = labels
         else:
@@ -367,7 +400,7 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
 def auth_event_type_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 128:
         return None
-    if secret_shaped_text(value):
+    if secret_shaped_text(value) or _reserved_identity(value):
         return None
     return value if _EVENT_TYPE_RE.match(value) else None
 
@@ -416,7 +449,9 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 512:
         return None
     token = value.strip()
-    if not token or len(token) > 256 or secret_shaped_text(token):
+    if not token or len(token) > 256 or secret_shaped_text(token) \
+            or _reserved_identity(
+                unicodedata.normalize("NFKC", token)):
         return None
     return token if _EVENT_TYPE_RE.match(token) else None
 
@@ -481,7 +516,7 @@ def _clean_metadata_value(value: Any, depth: int,
             # (a homoglyph password key is dropped, not fatal).
             if _sensitive_key(k):
                 continue
-            canonical = _canonical_label(k, 128)
+            canonical = _canonical_label(k, 128, identity=False)
             if not canonical:
                 return _METADATA_BAD
             if canonical in out:
