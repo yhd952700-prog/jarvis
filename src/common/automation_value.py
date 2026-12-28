@@ -15,6 +15,12 @@ objects), tool arguments, ticket tokens and result detail were
 still bool()/str()-read -- allowed="false" registered tools and
 executed actions, falsy garbage session ids closed every
 session, and container reasons/details repr-rode secrets.
+
+automation-check-c: gateway consumption (status/estop/shell
+decision/outcome/approved-execute) trusted tampered attrs and
+dict shapes -- allowed="false" deferred/executed, container
+stdout repr-rode, future decided_at + foreign space + overlong
+approved command executed.  Judged here, consumed fail-closed.
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ from .redaction import redact_secrets, redact_text
 
 __all__ = [
     "clean_count_or_zero", "clean_detail", "clean_hotkeys",
+    "judged_shell_outcome",
     "clean_label", "clean_params", "clean_replay_text",
     "clean_timestamp", "decision_open", "flag_or_false",
     "identity_or_none", "kind_or_unknown", "preview_or_none",
@@ -115,3 +122,27 @@ def clean_timestamp(value: Any) -> float:
 def clean_count_or_zero(value: Any) -> int:
     number = strict_int(value)
     return number if number is not None and number >= 0 else 0
+
+
+def judged_shell_outcome(outcome: Any) -> Dict[str, Any]:
+    """Reliable-operation outcome re-judged for the shell face:
+    only an exact dict with ok true True and an exact-dict result
+    yields output; stdout/stderr exact text (secret-redacted,
+    bounded), returncode exact int else None.  Garbage is an
+    honest empty failure, never a crash or a container repr."""
+    failed = {"stdout": "", "stderr": "", "returncode": None}
+    if type(outcome) is not dict:
+        return failed
+    if outcome.get("ok") is not True:
+        message = outcome.get("message") or outcome.get("error")
+        return {**failed, "stderr": clean_label(message, 4000)}
+    result = outcome.get("result")
+    if type(result) is not dict:
+        return failed
+    code = strict_int(result.get("returncode"))
+    return {
+        "stdout": clean_label(result.get("stdout"), 4000),
+        "stderr": clean_label(result.get("stderr"), 4000),
+        "returncode": code if code is not None
+        and -2**31 <= code <= 2**31 - 1 else None,
+    }

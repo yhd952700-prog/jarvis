@@ -41,6 +41,29 @@ class ShellDecision:
     risk: str = "safe"
     space_id: str = ""
 
+    def __post_init__(self) -> None:
+        # Direct construction is a consumption face too:
+        # allowed/deferred "false" were truthy downstream, and
+        # container reason/dangerous/risk/space repr-rode.
+        # Only true True opens/defers; deferred wins over
+        # allowed; text fields exact bounded secret-redacted.
+        from src.common.automation_value import clean_label, identity_or_none
+        from src.common.terminal_value import RISKS, true_flag
+
+        deferred = true_flag(self.deferred)
+        object.__setattr__(self, "deferred", deferred)
+        object.__setattr__(
+            self, "allowed", true_flag(self.allowed) and not deferred)
+        object.__setattr__(
+            self, "reason", clean_label(self.reason, 128) or "shell_disabled")
+        for field in ("dangerous", "escalation"):
+            text = clean_label(getattr(self, field), 512)
+            object.__setattr__(self, field, text or None)
+        object.__setattr__(
+            self, "risk", self.risk if self.risk in RISKS else "dangerous")
+        object.__setattr__(
+            self, "space_id", identity_or_none(self.space_id) or "")
+
     def as_dict(self) -> dict:
         return {
             "allowed": self.allowed,

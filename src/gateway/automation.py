@@ -34,7 +34,9 @@ from ..automation.contracts import (
     AutomationError, BackendKind, Observation,
     TargetScope,
 )
-from ..common.automation_value import clean_params
+from ..common.automation_value import (
+    clean_label, clean_params, decision_open, identity_or_none,
+    judged_shell_outcome)
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
 from ..computer.terminal import describe_shell, evaluate_shell, is_shell_enabled
@@ -83,6 +85,25 @@ def _backend_status() -> Dict[str, Any]:
     return detail
 
 
+def _gate_open(gate: Any) -> bool:
+    return decision_open(gate, ("allowed",))
+
+
+def _gate_closed_detail(gate: Any, message: str) -> Dict[str, Any]:
+    reason = clean_label(getattr(gate, "reason", ""), 128)
+    try:
+        payload = gate.as_dict()
+    except Exception:  # noqa: BLE001 - garbage gate reads closed
+        payload = {}
+    judged = clean_params(payload) if type(payload) is dict else {}
+    judged["allowed"] = False
+    if reason:
+        judged["reason"] = reason
+    return {"code": "automation_gate_closed",
+            "message": message.format(reason=reason or "gate_closed"),
+            "gate": judged}
+
+
 def _judged_capability(capability: Any, action: str) -> Dict[str, Any]:
     """Backend capability re-judged; garbage reads irreversible."""
     if type(capability) is ActionCapability \
@@ -127,24 +148,38 @@ def automation_status(space_id: str = "",
     """四重闸门（含逐 Space 本机桌面开关，默认关）+ 后端 + 急停 +
     shell 通道的真实状态（前端确认框与急停按钮读它）。"""
     estop = get_emergency_stop()
+    # Tampered estop/registration/shell shapes read fail-closed:
+    # active/registered/enabled only true True, text judged.
+    registration = getattr(estop, "registration", None)
+    shell = describe_shell()
+    shell = shell if type(shell) is dict else {}
     return {
         "gate": _gate_decision(principal, space_id),
         "backend": _backend_status(),
-        "allowed_apps": sorted(ALLOWED_APPS),
+        "allowed_apps": sorted(
+            app for app in ALLOWED_APPS if type(app) is str)[:64],
         "allowed_actions": ["open", "focus", "close", "foreground", "list_windows"],
         "emergency_stop": {
-            "active": estop.active,
+            "active": getattr(estop, "active", None) is True,
             "registration": (
                 {
-                    "registered": estop.registration.registered,
-                    "combo": estop.registration.combo,
-                    "reason": estop.registration.reason,
+                    "registered": getattr(registration, "registered", None) is True,
+                    "combo": clean_label(getattr(registration, "combo", ""), 128),
+                    "reason": clean_label(getattr(registration, "reason", ""), 512),
                 }
-                if estop.registration
+                if registration is not None
                 else None
             ),
         },
-        "shell": describe_shell(),
+        "shell": {
+            "env_var": clean_label(shell.get("env_var"), 128),
+            "enabled": shell.get("enabled") is True,
+            "owner_only": True,
+            "dangerous_requires_approval": True,
+            "sensitive_always_asks": True,
+            "space_required": True,
+            "backend": clean_label(shell.get("backend"), 64) or "local",
+        },
     }
 
 
@@ -160,15 +195,11 @@ def automation_observe(
 ) -> Dict[str, Any]:
     """只读观察：前台窗口（window）或窗口列表（screen）。无副作用。"""
     gate = AutomationGate().evaluate(principal, space_id=req.space_id)
-    if not gate.allowed:
+    if not _gate_open(gate):
         raise HTTPException(
             status_code=403,
-            detail={
-                "code": "automation_gate_closed",
-                "message": f"电脑操控未开启（{gate.reason}）；本机桌面控制默认关闭，须逐 Space 开启。",
-                "gate": gate.as_dict(),
-            },
-        )
+            detail=_gate_closed_detail(
+                gate, "电脑操控未开启（{reason}）；本机桌面控制默认关闭，须逐 Space 开启。"))
     if req.scope not in ("window", "screen"):
         raise HTTPException(
             status_code=400,
@@ -181,8 +212,9 @@ def automation_observe(
     except AutomationError as exc:
         raise HTTPException(
             status_code=503,
-            detail={"code": exc.reason, "message": str(exc)},
-        ) from exc
+            detail={"code": clean_label(exc.reason, 128) or "automation_error",
+                    "message": clean_label(str(exc), 512) or "观察失败。"},
+        ) from None
     judged_payload = _judged_observation_payload(observation)
     if judged_payload is None:
         raise HTTPException(
@@ -216,16 +248,12 @@ def automation_action(
 ) -> Dict[str, Any]:
     """执行一个电脑操作。闸门、急停、确认三道检查都在执行前。"""
     gate = AutomationGate().evaluate(principal, space_id=req.space_id)
-    if not gate.allowed:
+    if not _gate_open(gate):
         raise HTTPException(
             status_code=403,
-            detail={
-                "code": "automation_gate_closed",
-                "message": f"电脑操控未开启（{gate.reason}）；请先在设置里打开自动化开关。",
-                "gate": gate.as_dict(),
-            },
-        )
-    if get_emergency_stop().active:
+            detail=_gate_closed_detail(
+                gate, "电脑操控未开启（{reason}）；请先在设置里打开自动化开关。"))
+    if getattr(get_emergency_stop(), "active", None) is True:
         raise HTTPException(
             status_code=409,
             detail={"code": "emergency_stop_active", "message": "急停已触发，先解除急停再操作。"},
@@ -272,15 +300,25 @@ def automation_action(
             lambda: backend.execute(action_request),
             timeout_seconds=OP_COMPUTER_TIMEOUT_SECONDS,
         )
-        if not isinstance(outcome, dict) or outcome.get("ok") is not True:
-            raise AutomationError("execute_failed",
-                                  str(outcome.get("message") or outcome.get("error") or "操作失败"))
+        if type(outcome) is not dict or outcome.get("ok") is not True \
+                or "result" not in outcome:
+            message = ""
+            if type(outcome) is dict:
+                message = clean_label(
+                    outcome.get("message") or outcome.get("error"), 512)
+            raise AutomationError("execute_failed", message or "操作失败")
         result = outcome["result"]
     except AutomationError as exc:
         raise HTTPException(
             status_code=503,
-            detail={"code": exc.reason, "message": str(exc)},
-        ) from exc
+            detail={"code": clean_label(exc.reason, 128) or "automation_error",
+                    "message": clean_label(str(exc), 512) or "操作失败。"},
+        ) from None
+    except Exception:  # noqa: BLE001 - backend garbage, honest 503
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "automation_error", "message": "操作失败。"},
+        ) from None
     judged_capability = _judged_capability(capability, action)
     judged_result = _judged_result(result, action)
     try:
@@ -298,7 +336,7 @@ def automation_action(
             reversibility=judged_capability["reversibility"],
         )
     except Exception as exc:  # noqa: BLE001 - 审计失败不掩盖执行结果，但要记日志
-        logger.warning("automation audit failed: %s", exc)
+        logger.warning("automation audit failed: %s", type(exc).__name__)
     return {
         "status": judged_result["status"],
         "ok": judged_result["ok"],
@@ -319,8 +357,11 @@ def automation_estop(
     req: EstopRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """急停：立即冻结后续电脑操作（前端红色急停按钮调它）。"""
-    report = get_emergency_stop().trigger(req.reason or "manual")
-    return {"emergency_stop": report}
+    report = get_emergency_stop().trigger(
+        clean_label(req.reason, 200) or "manual")
+    judged = clean_params(report) if type(report) is dict else {}
+    judged["active"] = type(report) is dict and report.get("active") is True
+    return {"emergency_stop": judged}
 
 
 @router.post("/estop/reset", response_model=Dict[str, Any])
@@ -337,7 +378,7 @@ def automation_estop_reset(principal: str = Depends(require_human_principal)) ->
 
 class ShellRequest(BaseModel):
     command: str = Field(..., min_length=1, max_length=2000, description="要执行的命令")
-    use_shell: bool = Field(False, description="是否经 shell 解释（管道/重定向才需要）")
+    use_shell: StrictBool = Field(False, description="是否经 shell 解释（管道/重定向才需要）")
     space_id: str = Field("", max_length=128,
                           description="动作所属 Space；缺省时服务端按 Owner 唯一 Space 解析，解析不到拒绝")
 
@@ -345,16 +386,24 @@ class ShellRequest(BaseModel):
 def _resolve_shell_space(principal: str, explicit: str = "") -> str:
     """Owner shell 动作的 Space：显式须在 Owner 可见 Space 内；
     缺省且 Owner 恰有一个 Space 时用它；否则空（闸 fail-closed）。"""
+    if type(principal) is not str or not principal:
+        return ""
     try:
         from ..company_space import get_company_space_store
 
         spaces = get_company_space_store().list_spaces([principal])
     except Exception:  # noqa: BLE001 - 解析不到按无 Space 处理
         return ""
-    ids = [str(s.get("space_id") or "") for s in spaces]
-    explicit = str(explicit or "").strip()
+    ids = []
+    if type(spaces) in (list, tuple):
+        for row in spaces[:10000]:
+            if type(row) is dict:
+                space_id = identity_or_none(row.get("space_id"))
+                if space_id and space_id not in ids:
+                    ids.append(space_id)
+    judged_explicit = identity_or_none(explicit) if explicit else ""
     if explicit:
-        return explicit if explicit in ids else ""
+        return judged_explicit if judged_explicit in ids else ""
     return ids[0] if len(ids) == 1 else ""
 
 
@@ -368,6 +417,13 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
     跑完返回非零退出码也不重试。安全检查（闸门/审批/allowlist）都在
     调用方先过，这里不绕过任何检查。
     """
+    if type(command) is not str or not command.strip() \
+            or len(command) > 2000 or "\x00" in command:
+        return {"stdout": "", "stderr": "命令形状无效。",
+                "returncode": None, "duration_ms": 0.0}
+    use_shell = use_shell is True
+    dangerous = dangerous is True
+    space_id = identity_or_none(space_id) or ""
     from ..ai.host_command.local_executor import local_environment_executor
     from ..ai.host_command.models import HostCommandRequest
     from .a2b import OP_SHELL_TIMEOUT_SECONDS, run_reliable_operation
@@ -389,16 +445,8 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
         timeout_seconds=OP_SHELL_TIMEOUT_SECONDS,
         retry_on_timeout=False,
     )
-    if outcome["ok"]:
-        result = outcome["result"] or {}
-        try:
-            exit_code: Optional[int] = int(result.get("returncode", 0))
-        except (TypeError, ValueError):
-            exit_code = None
-    else:
-        result = {"stdout": "", "stderr": outcome.get("message") or outcome.get("error") or "",
-                  "returncode": None}
-        exit_code = None
+    judged = judged_shell_outcome(outcome)
+    exit_code = judged["returncode"]
     duration_ms = (time.time() - started) * 1000.0
     try:
         from ..security.authority_audit import record_host_command
@@ -413,13 +461,8 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
             use_shell=bool(use_shell or dangerous),
         )
     except Exception as exc:  # noqa: BLE001 - 审计失败记日志，不掩盖执行结果
-        logger.warning("shell audit failed: %s", exc)
-    return {
-        "stdout": str(result.get("stdout") or "")[:4000],
-        "stderr": str(result.get("stderr") or "")[:4000],
-        "returncode": exit_code,
-        "duration_ms": round(duration_ms, 1),
-    }
+        logger.warning("shell audit failed: %s", type(exc).__name__)
+    return {**judged, "duration_ms": round(duration_ms, 1)}
 
 
 @router.post("/shell", response_model=Dict[str, Any])
@@ -430,21 +473,36 @@ def automation_shell(
     space_id = _resolve_shell_space(principal, req.space_id)
     decision = evaluate_shell(req.command, is_owner=_is_owner(principal),
                               space_id=space_id)
-    if not decision.allowed and not decision.deferred:
+    # Re-judge the verdict object: allowed only true True with
+    # reason ok and no deferral; deferred only true True with
+    # an approval reason.  Tampered attrs never execute/defer.
+    allowed = decision_open(decision, ("allowed",)) \
+        and getattr(decision, "deferred", None) is False \
+        and getattr(decision, "reason", None) == "ok"
+    deferred = decision_open(decision, ("deferred",)) and not allowed \
+        and getattr(decision, "reason", None) in (
+            "dangerous_requires_approval", "sensitive_requires_approval")
+    reason = clean_label(getattr(decision, "reason", ""), 128) \
+        or "shell_disabled"
+    dangerous = clean_label(getattr(decision, "dangerous", ""), 512) or None
+    risk = getattr(decision, "risk", None)
+    risk = risk if risk in ("safe", "dangerous", "sensitive", "hardline") \
+        else "dangerous"
+    if not allowed and not deferred:
         raise HTTPException(
             status_code=403,
             detail={
-                "code": decision.reason,
+                "code": reason,
                 "message": {
                     "shell_disabled": "Shell 通道默认关闭，请先在设置里打开（仅 Owner 可开）。",
                     "shell_owner_only": "Shell 命令仅最高权限账号（Owner）可用。",
                     "space_required": "Shell 命令必须归属一个 Space：请先建公司 Space 或在请求里带 space_id。",
                     "hardline_refused": "硬线命令（删根/关机/写裸设备等）任何批准都不执行。",
                     "empty_command": "命令不能为空。",
-                }.get(decision.reason, decision.reason),
+                }.get(reason, "Shell 命令未获放行。"),
             },
         )
-    if decision.deferred:
+    if deferred:
         from .decision_approval import (
             SHELL_DANGEROUS_TIMEOUT_SECONDS,
             SHELL_DEF_ID,
@@ -455,7 +513,7 @@ def automation_shell(
             title=f"危险命令待确认：{req.command[:80]}",
             operation="shell.dangerous",
             reason=(
-                f"Owner 请求执行危险命令（{decision.dangerous}），"
+                f"Owner 请求执行危险命令（{dangerous or risk}），"
                 "已进审批中心等你确认；确认前不会执行。"
             ),
             submitted_by=principal,
@@ -463,14 +521,23 @@ def automation_shell(
             def_id=SHELL_DEF_ID,
             timeout_seconds=SHELL_DANGEROUS_TIMEOUT_SECONDS,
             extra_inputs={"command": req.command, "space_id": space_id,
-                          "risk": decision.risk},
+                          "risk": risk},
         )
+        approval_id = identity_or_none(
+            created.get("approval_id")) if type(created) is dict else None
+        run_id = identity_or_none(
+            created.get("run_id")) if type(created) is dict else None
+        if not approval_id or not run_id:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "approval_unavailable",
+                        "message": "审批创建结果无效，命令未执行。"})
         return {
             "status": "deferred",
             "deferred": True,
-            "approval_id": created["approval_id"],
-            "run_id": created["run_id"],
-            "dangerous": decision.dangerous,
+            "approval_id": approval_id,
+            "run_id": run_id,
+            "dangerous": dangerous,
             "message": "危险命令已送进审批中心，等你点了确认再执行。",
         }
     outcome = _run_shell_command(req.command, use_shell=req.use_shell,
@@ -495,7 +562,7 @@ def automation_shell_execute_approved(
             status_code=403,
             detail={"code": "shell_owner_only", "message": "Shell 命令仅最高权限账号（Owner）可用。"},
         )
-    if not is_shell_enabled():
+    if is_shell_enabled() is not True:
         raise HTTPException(
             status_code=403,
             detail={"code": "shell_disabled", "message": "Shell 通道已关闭。"},
@@ -506,13 +573,18 @@ def automation_shell_execute_approved(
         decision_status,
     )
 
-    approval = decision_status(approval_id)
-    if approval is None:
+    judged_approval_id = identity_or_none(approval_id)
+    approval = decision_status(judged_approval_id) \
+        if judged_approval_id else None
+    if type(approval) is not dict:
         raise HTTPException(
             status_code=404,
-            detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
+            detail={"code": "approval_not_found", "message": "审批不存在。"},
         )
-    status = str(approval.get("status"))
+    approval_id = judged_approval_id
+    status = approval.get("status")
+    status = status if status in (
+        "pending", "approved", "executed", "rejected", "expired") else ""
     if status == "pending":
         return {
             "status": "waiting",
@@ -532,14 +604,14 @@ def automation_shell_execute_approved(
             status_code=409,
             detail={
                 "code": "approval_not_approved",
-                "message": f"这条审批的状态是 {status}，不是已批准，不会执行。",
+                "message": "这条审批不是已批准状态，不会执行。",
             },
         )
     if (
-        str(approval.get("operation") or "") != "shell.dangerous"
-        or str(approval.get("def_id") or "") != SHELL_DEF_ID
-        or str(approval.get("owner_account_id") or "") != principal
-        or str(approval.get("submitted_by") or "") != principal
+        approval.get("operation") != "shell.dangerous"
+        or approval.get("def_id") != SHELL_DEF_ID
+        or approval.get("owner_account_id") != principal
+        or approval.get("submitted_by") != principal
     ):
         raise HTTPException(
             status_code=403,
@@ -549,11 +621,13 @@ def automation_shell_execute_approved(
             },
         )
     decided_at = approval.get("decided_at")
-    decided_after = time.time() - SHELL_APPROVED_EXECUTE_TTL_SECONDS
-    if isinstance(decided_at, bool) or not isinstance(
-            decided_at, (int, float)) or decided_at != decided_at \
+    now = time.time()
+    decided_after = now - SHELL_APPROVED_EXECUTE_TTL_SECONDS
+    if type(decided_at) not in (int, float) \
+            or decided_at != decided_at \
             or decided_at in (float("inf"), float("-inf")) \
-            or float(decided_at) < decided_after:
+            or float(decided_at) < decided_after \
+            or float(decided_at) > now + 60:
         raise HTTPException(
             status_code=409,
             detail={
@@ -567,16 +641,19 @@ def automation_shell_execute_approved(
     from src.workflow.store import get_workflow_store
 
     store = get_workflow_store()
-    run = store.get_run(str(approval.get("run_id") or ""))
-    inputs = (run or {}).get("inputs", {}) if isinstance(run, dict) else {}
-    if not isinstance(inputs, dict):
+    run_id = identity_or_none(approval.get("run_id"))
+    run = store.get_run(run_id) if run_id else None
+    inputs = run.get("inputs") if type(run) is dict else None
+    if type(inputs) is not dict:
         inputs = {}
-    command = inputs.get("command") if isinstance(
-        inputs.get("command"), str) else ""
-    command = command.strip()
-    space_id = inputs.get("space_id") if isinstance(
-        inputs.get("space_id"), str) else ""
-    space_id = space_id.strip()
+    command = inputs.get("command")
+    command = command.strip() if type(command) is str \
+        and len(command) <= 2000 and "\x00" not in command else ""
+    space_id = identity_or_none(inputs.get("space_id")) or ""
+    # Space must still be one of this Owner's visible Spaces at
+    # execute time; a tampered/foreign space never executes.
+    if space_id and _resolve_shell_space(principal, space_id) != space_id:
+        space_id = ""
     if not space_id:
         raise HTTPException(
             status_code=403,
@@ -595,7 +672,7 @@ def automation_shell_execute_approved(
         submitted_by=principal,
         decided_after=decided_after,
     )
-    if not consumed:
+    if consumed is not True:
         # 先读后消费之间被并发/重放抢先，或批准刚滑出窗口：以消费结果为准。
         raise HTTPException(
             status_code=409,
