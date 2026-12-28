@@ -1,4 +1,4 @@
-"""Index record shape sole authority (index-check 20261226, -b 20261227).
+"""Index record shape sole authority (index-check 20261226, -b/-c/-d 20261227).
 
 Covers artifact write-observation index records and scoped
 full-text index documents/meta. Tokenisation stays in
@@ -33,6 +33,11 @@ MAX_FINGERPRINT_TEXT = 100_000
 MAX_META_ENTRIES = 64
 MAX_FINGERPRINT = 512
 MAX_QUERY = 10_000
+MAX_FINGERPRINT_TOTAL = 1_000_000
+MAX_DOCS_TOTAL_TEXT = 256_000_000
+MAX_SCHEMA = 10_000
+MAX_META_FLOAT = 1e12
+MAX_HIT_SCORE = 1e9
 
 _SOURCE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -51,6 +56,9 @@ def _unsafe_char(text: str, index: int) -> bool:
     char = text[index]
     code = ord(char)
     if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
+        return True
+    # Noncharacters never name an identity (shadow spellings).
+    if 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
         return True
     if char == "\u034f":
         return True
@@ -72,7 +80,29 @@ def _has_control(value: str) -> bool:
 def _secret_shaped(text: str) -> bool:
     from .session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # Whitespace-split secret ("sk- <token>", NBSP variant)
+    # compacts back to the plain secret; judge that spelling too.
+    compact = "".join(ch for ch in text if not ch.isspace())
+    return compact != text and secret_shaped_text(compact)
+
+
+def _canonical(text: str) -> str:
+    """One identity spelling: NFC, Zs folded to space, runs of
+    space collapsed -- NFD/NBSP spellings are not shadow ids."""
+    folded = unicodedata.normalize("NFC", text)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in folded)
+    return " ".join(part for part in folded.split(" ") if part)
+
+
+def _has_substance(text: str) -> bool:
+    """Visible base character present: pure combining marks or
+    pure joiners are not an identity."""
+    return any(
+        unicodedata.category(ch)[0] in "LNSP" for ch in text)
 
 
 def _judged_text(value: Any, max_len: int) -> Optional[str]:
@@ -81,9 +111,9 @@ def _judged_text(value: Any, max_len: int) -> Optional[str]:
     unsafe (bidi/zero-width/surrogate) never an identity."""
     if type(value) is not str or len(value) > max_len + 1024:
         return None
-    text = str.strip(value)
+    text = _canonical(str.strip(value))
     if not text or len(text) > max_len or _has_control(text) \
-            or _secret_shaped(text):
+            or not _has_substance(text) or _secret_shaped(text):
         return None
     return text
 
@@ -184,17 +214,22 @@ def path_key_or_none(value: Any) -> Optional[str]:
     """Workspace-relative posix path key; traversal never valid."""
     if type(value) is not str or len(value) > MAX_PATH_KEY + 1024:
         return None
-    text = str.strip(value)
+    # NFC + Zs fold: NFD/NBSP spellings are one file, not shadows.
+    text = unicodedata.normalize("NFC", str.strip(value))
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
     if not text or len(text) > MAX_PATH_KEY or _has_control(text) \
             or _secret_shaped(text):
         return None
     if "\\" in text or text.startswith("/") or ":" in text \
-            or "%" in text:
+            or "%" in text or any(ch in '<>"|?*' for ch in text):
         return None
     parts = text.split("/")
     if any(part in ("", ".", "..") or part != part.strip()
-           or part.endswith(".")
-           or part.split(".", 1)[0].upper() in _DOS_RESERVED
+           or part.endswith(".") or not _has_substance(part)
+           or len(part.encode("utf-8")) > 255
+           or part.split(".", 1)[0].strip().upper() in _DOS_RESERVED
            for part in parts):
         return None
     return text
@@ -234,13 +269,16 @@ def _doc_text(value: Any, field: str, max_len: int) -> str:
     probe = text.replace("\n", " ").replace("\t", " ")
     if _has_control(probe):
         raise ValueError(f"{field} shape invalid")
-    if field == "title" and _secret_shaped(text):
-        raise ValueError(f"{field} shape invalid")
+    if field == "title":
+        if _secret_shaped(text):
+            raise ValueError(f"{field} shape invalid")
+        text = unicodedata.normalize("NFC", text)
     return text
 
 
 def validated_index_doc(doc: Any) -> Dict[str, str]:
-    if type(doc) is not dict:
+    if type(doc) is not dict \
+            or any(type(key) is not str for key in doc):
         raise ValueError("index document shape invalid")
     doc_id = identity_or_none(doc.get("doc_id"), max_len=MAX_DOC_ID)
     if doc_id is None:
@@ -269,10 +307,11 @@ def validated_index_docs(
     neutrally, never hangs the rebuild or echoes its error."""
     if docs is None or type(docs) in (str, bytes, dict):
         raise ValueError("index documents shape invalid")
-    if type(max_docs) is not int or max_docs < 0:
+    if type(max_docs) is not int or not 0 <= max_docs <= MAX_DOCS:
         raise ValueError("index documents shape invalid")
     out: List[Dict[str, str]] = []
     seen = set()
+    total_text = 0
     try:
         iterator = iter(docs)
     except Exception:
@@ -289,6 +328,9 @@ def validated_index_docs(
         if count > max_docs:
             raise ValueError("index documents too many")
         judged = validated_index_doc(doc)
+        total_text += len(judged["title"]) + len(judged["body"])
+        if total_text > MAX_DOCS_TOTAL_TEXT:
+            raise ValueError("index documents too large")
         if judged["doc_id"] in seen:
             continue
         seen.add(judged["doc_id"])
@@ -307,6 +349,7 @@ def fingerprint_bytes(parts: Any) -> bytes:
         raise ValueError("fingerprint parts shape invalid") from None
     chunks: List[bytes] = []
     count = 0
+    total = 0
     while True:
         try:
             part = next(iterator)
@@ -328,13 +371,18 @@ def fingerprint_bytes(parts: Any) -> bytes:
         elif type(part) is float:
             if not math.isfinite(part):
                 raise ValueError("fingerprint part not finite")
-            tag, raw = b"f", repr(part).encode("ascii")
+            tag, raw = b"f", repr(part + 0.0).encode("ascii")
         elif type(part) is str:
-            if len(part) > MAX_FINGERPRINT_TEXT or _has_control(part):
+            if len(part) > MAX_FINGERPRINT_TEXT or _has_control(part) \
+                    or _secret_shaped(part):
                 raise ValueError("fingerprint part shape invalid")
-            tag, raw = b"s", part.encode("utf-8")
+            tag, raw = b"s", unicodedata.normalize(
+                "NFC", part).encode("utf-8")
         else:
             raise ValueError("fingerprint part shape invalid")
+        total += len(raw) + 16
+        if total > MAX_FINGERPRINT_TOTAL:
+            raise ValueError("fingerprint parts too large")
         chunks.append(tag + str(len(raw)).encode("ascii") + b":" + raw)
     return b"|".join(chunks)
 
@@ -358,22 +406,28 @@ def meta_extra_or_empty(
             continue
         if not _META_KEY_RE.match(key):
             continue
-        if key in RESERVED_META_KEYS or _is_secret_key(key):
+        if key.lower() in RESERVED_META_KEYS or _is_secret_key(key):
             continue
         if key == "documents":
             if allow_documents and type(value) is int \
-                    and 0 <= value <= MAX_SEQ:
+                    and 0 <= value <= MAX_DOCS:
                 out[key] = value
             continue
         if value is None or type(value) is bool:
             out[key] = value
         elif type(value) is int and abs(value) <= MAX_SEQ:
+            # Count/seq facts never negative (false watermark).
+            if value < 0 and (key.endswith(("_seq", "_count"))
+                              or key.startswith("watermark")):
+                continue
             out[key] = value
-        elif type(value) is float and math.isfinite(value):
-            out[key] = value
+        elif type(value) is float and math.isfinite(value) \
+                and abs(value) <= MAX_META_FLOAT:
+            out[key] = value + 0.0
         elif type(value) is str and len(value) <= MAX_META_TEXT \
                 and not _has_control(value) \
-                and not contains_secret(value):
+                and not contains_secret(value) \
+                and not _secret_shaped(value):
             out[key] = value
     return out
 
@@ -401,9 +455,12 @@ def judged_index_meta(data: Any, scope_id: Any = None) -> Dict[str, Any]:
     callers that trust ``documents``/``watermark_seq``."""
     if type(data) is not dict:
         return {}
+    # Exact-str keys only: an evil key eq hook never runs on get.
+    data = {key: value for key, value in islice(data.items(), 10000)
+            if type(key) is str}
     out = meta_extra_or_empty(data, allow_documents=True)
     schema = data.get("schema")
-    if type(schema) is int and 0 <= schema <= MAX_SEQ:
+    if type(schema) is int and 0 <= schema <= MAX_SCHEMA:
         out["schema"] = schema
     judged_scope = scope_id_or_none(data.get("scope_id"))
     if judged_scope is not None and (
@@ -422,17 +479,34 @@ def recorded_at_or_empty(value: Any) -> str:
         return ""
     match = re.match(
         r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})"
-        r"(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$",
+        r"(?::(\d{2}))?(?:\.\d{1,6})?"
+        r"(?:Z|([+-])(\d{2}):?(\d{2}))?)?$",
         value)
     if not match:
         return ""
-    from datetime import datetime
+    from datetime import datetime, timedelta, timezone
 
-    parts = [int(g) if g else 0 for g in match.groups()]
+    groups = match.groups()
+    parts = [int(g) if g else 0 for g in groups[:6]]
+    if not 2000 <= parts[0] <= 2100:
+        return ""
+    offset = timedelta(0)
+    if groups[6]:
+        off_h, off_m = int(groups[7]), int(groups[8])
+        if off_h > 14 or off_m > 59 or (off_h == 14 and off_m):
+            return ""
+        offset = timedelta(hours=off_h, minutes=off_m)
+        if groups[6] == "-":
+            offset = -offset
     try:
-        datetime(parts[0], parts[1], parts[2],
-                 parts[3], parts[4], parts[5])
+        stamp = datetime(parts[0], parts[1], parts[2],
+                         parts[3], parts[4], parts[5],
+                         tzinfo=timezone.utc) - offset
     except ValueError:
+        return ""
+    # Future stamps never present as a real recording time
+    # (300s clock-skew tolerance, same as other value judges).
+    if stamp > datetime.now(timezone.utc) + timedelta(seconds=300):
         return ""
     return value
 
@@ -443,7 +517,8 @@ def query_text_or_none(value: Any) -> Optional[str]:
         return None
     if _has_control(value) or _secret_shaped(value):
         return None
-    return value
+    text = _canonical(value)
+    return text or None
 
 
 def clamped_limit_or_none(value: Any) -> Optional[int]:
@@ -471,33 +546,33 @@ def fulltext_hit_or_none(scopes: Any, doc_ids: Any, scope_id: Any,
         return None
     if type(scopes[0]) is not str or scopes[0] != scope_id:
         return None
-    if type(doc_ids) not in (list, tuple) or not doc_ids:
+    if type(doc_ids) not in (list, tuple) or len(doc_ids) != 1:
         return None
     doc_id = identity_or_none(doc_ids[0], max_len=MAX_DOC_ID)
     if doc_id is None or doc_id != doc_ids[0]:
         return None
     if type(score) is int:
-        if not 0 <= score <= MAX_SEQ:
+        if not 0 <= score <= MAX_HIT_SCORE:
             return None
         return doc_id, float(score)
     if type(score) is not float or not math.isfinite(score) \
-            or score < 0:
+            or not 0 <= score <= MAX_HIT_SCORE:
         return None
-    return doc_id, score
+    return doc_id, score + 0.0
 
 
 def path_text_or_none(value: Any) -> Optional[str]:
     """Filesystem path text: exact str or a real pathlib path;
-    an evil PathLike never redirects via __fspath__ hooks."""
+    an evil PathLike (even module-spoofed) never redirects."""
     if type(value) is str:
         text = value
-    elif type(value).__module__ == "pathlib":
-        import os
+    elif type(value).__name__ in ("Path", "PosixPath", "WindowsPath") \
+            and type(value).__module__ == "pathlib":
+        from pathlib import Path, PosixPath, WindowsPath
 
-        try:
-            text = os.fspath(value)
-        except Exception:
+        if type(value) not in (Path, PosixPath, WindowsPath):
             return None
+        text = str(value)
     else:
         return None
     if type(text) is not str or not text or len(text) > MAX_PATH_KEY:
