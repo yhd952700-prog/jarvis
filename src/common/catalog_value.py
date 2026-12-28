@@ -546,6 +546,34 @@ def timeout_or_none(value: Any, low: float = 1.0,
     return out + 0.0  # -0.0 reads canonical 0.0
 
 
+def squashed_key(text: str) -> str:
+    """Known-key judgement spelling: shadow fold, alnum only.
+
+    ``base_url`` / ``base-url`` / ``baseUrl`` / fullwidth
+    spellings are one key (preset-check-e); judgement only,
+    stored text is never rewritten by this fold.
+    """
+    from src.common.principal_names import shadow_fold_text
+    return "".join(ch for ch in shadow_fold_text(text)
+                   if ch.isascii() and ch.isalnum())
+
+
+def shadow_known_key(key: Any, known) -> bool:
+    """True for a non-exact spelling of a known key.
+
+    Exact known keys and ordinary unknown keys keep; a shadow
+    spelling beside the exact keys posed a second row the
+    judged output silently dropped (catalog-check-h case
+    only; preset-check-e fullwidth/separator/camel).
+    """
+    if type(key) is not str or key in known:
+        return False
+    squashed = squashed_key(key)
+    return bool(squashed) and squashed in {
+        squashed_key(name) for name in known}
+
+
+
 def preset_row_or_none(item: Any) -> Optional[dict]:
     """Custom vendor preset row: judged shape or None (skip/reject).
 
@@ -554,16 +582,18 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
     list label must never ride into the preset payload or crash it.
     model/hint garbage reads empty, never repr.
     """
-    if type(item) is not dict:
+    if type(item) is not dict or len(item) > 32:
         return None
-    # Shadow known keys (catalog-check-h): ID / Base_URL
-    # beside the exact keys posed a second preset row the
-    # judged output silently dropped; refuse the row.
+    # Shadow known keys (catalog-check-h case; preset-check-e
+    # fullwidth/separator/camel + api_key in any spelling):
+    # beside the exact keys they posed a second preset row
+    # the judged output silently dropped; refuse the row.
+    # A preset never carries an api_key, exact included.
     for key in dict.keys(item):
-        if type(key) is str and key.casefold() in (
-                "id", "label", "base_url", "model", "hint") \
-                and key not in (
-                    "id", "label", "base_url", "model", "hint"):
+        if type(key) is not str or len(key) > 64 \
+                or key == "api_key" or shadow_known_key(
+                    key, ("id", "label", "base_url", "model",
+                          "hint", "api_key")):
             return None
     pid = label_or_none(dict.get(item, "id"), 64)
     # Namespace identity (catalog-check-g): agent:alice /

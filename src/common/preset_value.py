@@ -18,20 +18,21 @@ import unicodedata
 from types import MappingProxyType
 from typing import Any, Optional
 
-from .catalog_value import base_url_or_none, label_or_none
+from .catalog_value import (
+    base_url_or_none, label_or_none, shadow_known_key,
+    squashed_key)
 
 MAX_PRESET_ID = 64
 MAX_ARGS = 32
 MAX_SCOPES = 32
 MAX_EXTRA_PARAMS = 32
 
-#: OAuth authorize params a preset must never preset (state/PKCE
-#: preset = CSRF / PKCE defeat), same vocabulary as the custom
-#: OAuth config gate in ``src/model_hub/oauth.py``.
-RESERVED_AUTHORIZE_PARAMS = frozenset({
-    "response_type", "client_id", "redirect_uri", "scope", "state",
-    "code_challenge", "code_challenge_method",
-})
+#: Reserved authorize params (state/PKCE preset = CSRF / PKCE
+#: defeat) are judged by the oauth sole authority
+#: (``oauth_value._is_reserved_authorize_key``, squashed shadow
+#: spellings included); the weaker local copy that let
+#: ``code-challenge`` / ``codeChallenge`` ride was deleted
+#: (preset-check-e).
 
 
 def preset_id_or_none(value: Any, *, lower: bool = False) -> Optional[str]:
@@ -102,8 +103,19 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
     catalog dict, or one mutation rewrites the command/env every
     later install registers.
     """
-    if type(preset) is not dict:
+    if type(preset) is not dict or len(preset) > 32:
         return None
+    # Shadow known keys / any api_key spelling beside the
+    # exact keys posed a second catalog entry silently
+    # dropped (preset-check-e).
+    for key in dict.keys(preset):
+        if type(key) is not str or len(key) > 64 \
+                or key == "api_key" or shadow_known_key(key, (
+                    "id", "name", "title", "description",
+                    "transport", "command", "args", "env",
+                    "requires_credential", "credential_env",
+                    "credential_ref", "api_key")):
+            return None
     pid = preset_id_or_none(preset.get("id"))
     name = label_or_none(preset.get("name"), 128)
     title = label_or_none(preset.get("title"), 128)
@@ -219,15 +231,24 @@ def subscription_fields_or_none(*, pid, display_name, status,
         return None
     if len(extra_authorize_params) > MAX_EXTRA_PARAMS:
         return None
+    from src.common.oauth_value import _is_reserved_authorize_key
     extra = {}
     for key, val in extra_authorize_params.items():
         k = label_or_none(key, 64)
-        v = _text_or_none(val, 512, empty_ok=True)
+        # Value is bounded exact text, not a label: a
+        # legitimate URL resource value was refused by label
+        # shape (empty // segment), crashing the built-in
+        # subscription preset at oauth import (preset-check-e).
+        # Secret / split-secret values still refuse.
+        from src.common.grant_value import _split_secret
+        v = val if type(val) is str and len(val) <= 512 \
+            and not _unsafe_text(val) and not _secret(val) \
+            and not _split_secret(val) else None
         if (k is None or v is None
-                or any(k.casefold() == seen.casefold()
+                or any(squashed_key(k) == squashed_key(seen)
                        for seen in extra)
                 or _percent_encoded(k)
-                or k.lower() in RESERVED_AUTHORIZE_PARAMS):
+                or _is_reserved_authorize_key(k)):
             return None
         extra[k] = v
     judged_note = _text_or_none(note, 512, empty_ok=True)
@@ -288,6 +309,17 @@ def _fact_keys(preset: dict):
         return None
     keys = []
     for key in preset.keys():
+        # Shadow known keys (api-key / apiKey / fullwidth
+        # base_url) bypassed the TS core exact api_key check
+        # and posed a second field (preset-check-e); exact
+        # api_key still crosses for the core to refuse.
+        if shadow_known_key(key, (
+                "id", "label", "base_url", "model", "hint",
+                "api_key")) or any(
+                    type(key) is str and type(seen) is str
+                    and squashed_key(key) == squashed_key(seen)
+                    for seen in keys):
+            return None
         judged = _fact_text_or_none(key, 64)
         keys.append(judged if judged is not None else "<invalid>")
     return keys
@@ -356,11 +388,18 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
         # or invisible key names refuse the whole item.
         if _fact_text_or_none(key, 64) is None:
             return None
-        # shadow duplicate keys (id / fullwidth id) crossed as
+        # Shadow known keys (base-url / baseUrl / api-key)
+        # crossed beside the exact keys the TS core judges,
+        # bypassing its exact api_key refusal (preset-check-e);
+        # exact api_key still crosses for the core to refuse.
+        # Shadow duplicate keys (id / fullwidth id) crossed as
         # two keys for one field (preset-check-d).
-        folded = unicodedata.normalize("NFKC", key).casefold()
-        if any(unicodedata.normalize("NFKC", seen).casefold()
-               == folded for seen in keys):
+        if shadow_known_key(key, (
+                "id", "label", "base_url", "model", "hint",
+                "api_key")):
+            return None
+        folded = squashed_key(key)
+        if any(squashed_key(seen) == folded for seen in keys):
             return None
         keys.append(key)
     if item.get("id") is not None \

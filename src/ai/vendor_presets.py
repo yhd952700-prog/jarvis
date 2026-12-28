@@ -316,24 +316,36 @@ def _hub_store():
 def _migrate_legacy_presets(store) -> None:
     """旧 JSON overlay 一次性迁入 Hub DB（B23）：INSERT OR IGNORE，
     旧文件保留不删、不再写；已迁行以 DB 为准不被旧文件覆盖。"""
-    import json
     import logging
+    from itertools import islice
 
     logger = logging.getLogger(__name__)
     path = _custom_presets_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        # preset-check-e: bounded strict parse delegated to
+        # the atomic authority -- duplicate keys silently
+        # overwrote the preset id, NaN rode, and an unbounded
+        # file/list was read and inserted whole.
+        with path.open("rb") as handle:
+            raw = handle.read(1_000_001)
+        if len(raw) > 1_000_000:
+            raise ValueError("custom vendor presets file too large")
+        from src.common.atomic_value import strict_json_loads
+
+        ok, data = strict_json_loads(raw.decode("utf-8"))
+        if not ok:
+            raise ValueError("custom vendor presets file invalid")
     except FileNotFoundError:
         return
     except Exception:  # noqa: BLE001 - overlay 是不可信输入，坏了不能带崩预设面
         logger.warning("custom vendor presets file %s unreadable", path, exc_info=True)
         return
-    if not isinstance(data, list):
+    if type(data) is not list:
         logger.warning("custom vendor presets file %s is not a list", path)
         return
     from src.common.catalog_value import preset_row_or_none
 
-    for item in data:
+    for item in islice(data, 512):
         # catalog-check-b: legacy overlay rows are judged, never
         # str()-ified into repr ids/labels; bad rows are skipped.
         row = preset_row_or_none(item)

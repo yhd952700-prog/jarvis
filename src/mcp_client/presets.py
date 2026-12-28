@@ -286,41 +286,66 @@ def _status_facts(preset: dict[str, Any],
     # preset-check: stored/caller shapes judged here -- garbage
     # rows are skipped, never crash the whole catalog, and a
     # garbage discovered shape reads no tools (not connected).
-    if not isinstance(servers, (list, tuple)):
+    # preset-check-e: exact containers only (evil dict/list/set
+    # hooks fabricated match/enabled/credential/tools), bounded
+    # scans (200k discovered tools burned ~24s of label
+    # judgement; facts collect the judged cap), and a shadow
+    # server name is the same server, not a second one.
+    from itertools import islice
+
+    from src.common.catalog_value import label_or_none
+
+    if type(servers) not in (list, tuple):
         servers = []
-    if not isinstance(discovered, dict):
+    if type(discovered) is not dict:
         discovered = {}
-    if credential_refs is not None and not isinstance(
-            credential_refs, (set, frozenset, list, tuple)):
+    if credential_refs is not None and type(credential_refs) not in (
+            set, frozenset, list, tuple):
         credential_refs = None
     server_match = []
     server_enabled = []
-    for server in servers:
-        if not isinstance(server, dict):
+    for server in islice(servers, 10_000):
+        if type(server) is not dict:
             continue
-        matched = server.get("name") == preset["name"]
-        server_match.append(matched)
-        server_enabled.append(server.get("enabled") is True)
+        name = dict.get(server, "name")
+        matched = type(name) is str and label_or_none(
+            name, 128) == preset["name"]
         if matched:
-            # Legacy next() short-circuit: entries after the first
-            # same-name match were never touched.
+            # Legacy next() short-circuit: entries after the
+            # first same-name match were never touched; the
+            # compacted facts keep the TS outcome identical.
+            server_match.append(True)
+            server_enabled.append(
+                dict.get(server, "enabled") is True)
             break
-    entry = discovered.get(preset["name"])
-    tools_value = entry.get("tools") if isinstance(entry, dict) else None
-    tools_raw = list(tools_value) if isinstance(
-        tools_value, (list, tuple)) else []
+        if len(server_match) < 512:
+            server_match.append(False)
+            server_enabled.append(
+                dict.get(server, "enabled") is True)
+    entry = dict.get(discovered, preset["name"])
+    tools_value = dict.get(entry, "tools") \
+        if type(entry) is dict else None
+    tools_raw = []
     tool_facts = []
-    for tool in tools_raw:
-        tool_facts.append({
-            "is_dict": isinstance(tool, dict),
-            # Judged name only: a list/500-char tool name is not a
-            # discovered tool and never rides into the payload.
-            "name_present": discovered_tool_name_or_none(tool) is not None,
-        })
+    if type(tools_value) in (list, tuple):
+        for tool in islice(tools_value, 10_000):
+            if len(tool_facts) >= 512:
+                break
+            # Only judged tools collect (garbage prefix must
+            # not hide real tools behind the cap); refill
+            # indices stay aligned with the collected rows.
+            if type(tool) is dict and \
+                    discovered_tool_name_or_none(tool) is not None:
+                tools_raw.append(tool)
+                tool_facts.append({
+                    "is_dict": True, "name_present": True})
     requires_raw = preset["requires_credential"]
     credential_member = False
     if requires_raw and credential_refs is not None:
-        credential_member = preset["credential_ref"] in credential_refs
+        ref = preset["credential_ref"]
+        credential_member = any(
+            type(item) is str and item == ref
+            for item in islice(credential_refs, 10_000))
     refill = {
         "id": preset["id"],
         "name": preset["name"],
@@ -343,7 +368,6 @@ def _status_facts(preset: dict[str, Any],
         "arg_count": len(refill["args"]),
     }
     return facts, refill
-
 
 def _refill_status(plan: dict[str, Any],
                    refill: dict[str, Any]) -> dict[str, Any]:
