@@ -49,6 +49,20 @@ from src.ai.distill import (
 logger = logging.getLogger(__name__)
 
 
+def _stub_named(name: Any) -> bool:
+    """Stub identity spelling (job-check-d): stub / stub-* /
+    *-stub / stub.* names carry the stub mark in the ledger
+    itself; a stub channel named like a paid vendor does not."""
+    if type(name) is not str:
+        return False
+    lowered = name.lower()
+    return (lowered == "stub"
+            or lowered.startswith(("stub-", "stub_", "stub."))
+            or lowered.endswith(("-stub", "_stub", ".stub"))
+            or any(mark in lowered
+                   for mark in ("-stub-", "_stub_", ".stub.")))
+
+
 def _safe_attr(obj: Any, name: str) -> Any:
     """Evil property hooks never crash judgement (job-check-c)."""
     try:
@@ -277,7 +291,9 @@ class FineTuneChannel:
         if name is None:
             return {}
         v = CHANNEL_VERIFICATIONS.get(name, {})
-        return v if type(v) is dict else {}
+        # job-check-d: the live dict rode out by reference, so a
+        # caller mutating the reply opened the paid gate.
+        return dict(v) if type(v) is dict else {}
 
     def is_available(self) -> tuple[bool, str]:
         name = job_channel_or_none(_safe_attr(self, "name"))
@@ -409,7 +425,10 @@ def estimate_training_cost_usd(
             return 0.0
         return None
     tokens = estimate_tokens(jsonl)
-    return round(tokens * judged_epochs / 1000.0 * price, 4)
+    raw = tokens * judged_epochs / 1000.0 * price
+    # job-check-d: a real channel's tiny positive estimate rounded
+    # to 0.0 and read free; unknown/free stays stub-only.
+    return max(round(raw, 4), 0.0001) if raw > 0 else round(raw, 4)
 
 
 # ── 任务登记（SQLite） ───────────────────────────────────────────
@@ -460,20 +479,41 @@ class FineTuneJobStore(SqliteCloseMixin):
         # terminal status never downgrades, created_at keeps the
         # first record (no freshness fabrication); poll updates
         # of status/output on a live job still record.
-        existing = self.get(judged["job_id"])
-        if existing is not None:
-            identity = ("channel", "base_model", "dataset_version",
-                        "dataset_sha256", "dataset_count", "is_stub")
-            terminal = ("succeeded", "failed", "cancelled", "canceled")
-            if any(existing[k] != judged[k] for k in identity) \
-                    or (existing["status"] in terminal
-                        and judged["status"] != existing["status"]) \
-                    or (existing["output_model"]
-                        and judged["output_model"]
-                        != existing["output_model"]):
-                raise ValueError("finetune job record conflict")
-            judged = {**judged, "created_at": existing["created_at"]}
         with self._lock:
+            # job-check-d: check-and-write under one lock (two
+            # racing records both passed the old unlocked check),
+            # estimated cost is ledger identity (49 -> 0 rewrote
+            # the bill), and a live status never regresses
+            # (running -> submitted resurrected a finished poll).
+            row = self._conn.execute(
+                "SELECT * FROM finetune_jobs WHERE job_id = ?",
+                (judged["job_id"],)).fetchone()
+            existing = clean_job_row(dict(row)) if row else None
+            if existing is not None:
+                identity = ("channel", "base_model", "dataset_version",
+                            "dataset_sha256", "dataset_count",
+                            "is_stub")
+                terminal = ("succeeded", "failed", "cancelled",
+                            "canceled")
+                rank = {"": 0, "queued": 1, "pending": 1,
+                        "submitted": 2, "running": 3, "unknown": 3,
+                        "succeeded": 4, "failed": 4,
+                        "cancelled": 4, "canceled": 4}
+                if any(existing[k] != judged[k] for k in identity) \
+                        or (existing["estimated_cost_usd"] is not None
+                            and judged["estimated_cost_usd"]
+                            != existing["estimated_cost_usd"]) \
+                        or (existing["status"] in terminal
+                            and judged["status"]
+                            != existing["status"]) \
+                        or rank.get(judged["status"], 0) \
+                        < rank.get(existing["status"], 0) \
+                        or (existing["output_model"]
+                            and judged["output_model"]
+                            != existing["output_model"]):
+                    raise ValueError("finetune job record conflict")
+                judged = {**judged,
+                          "created_at": existing["created_at"]}
             self._conn.execute(
                 "INSERT OR REPLACE INTO finetune_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -499,14 +539,19 @@ class FineTuneJobStore(SqliteCloseMixin):
 
     def list_jobs(self) -> List[Dict[str, Any]]:
         with self._lock:
+            # job-check-d: 10000 garbage rows hid every real job
+            # behind the LIMIT; scan bounded, collect judged cap.
             rows = self._conn.execute(
-                "SELECT * FROM finetune_jobs ORDER BY created_at ASC LIMIT 10000"
+                "SELECT * FROM finetune_jobs "
+                "ORDER BY created_at ASC, job_id ASC LIMIT 100000"
             ).fetchall()
         out = []
         for row in rows:
             item = clean_job_row(dict(row))
             if item is not None:
                 out.append(item)
+                if len(out) >= 10000:
+                    break
         return out
 
 
@@ -535,6 +580,8 @@ class FineTuneService:
         3. 费用未知 → 拒绝（不许把未知当免费）；
         4. 估算超 US$50 → 拒绝（超限才报 Hughes，本期不产生此费用）。
         """
+        # job-check-d: a stub channel named "openai" submitted and
+        # ledgered as the paid channel; stub identity is one name.
         # job-check: channel/snapshot/base judged before any submit,
         # so garbage never crashes after an orphan job was created;
         # allow_stub / is_stub only true True.
@@ -544,6 +591,8 @@ class FineTuneService:
         judged_base = job_identity_or_none(base_model, allow_empty=True)
         if type(is_stub) is not bool or channel_name is None \
                 or judged_snapshot is None or judged_base is None \
+                or (is_stub and not _stub_named(channel_name)) \
+                or (not is_stub and _stub_named(channel_name)) \
                 or not callable(_safe_attr(channel, "submit")):
             return {"submitted": False, "status": "refused_invalid",
                     "reason": "通道或数据集快照不合法，未提交。"}
@@ -595,8 +644,16 @@ class FineTuneService:
                 ),
             }
         try:
+            # job-check-d: the raw snapshot (extra api_key fields
+            # included) rode into the channel; only the judged
+            # snapshot plus its training jsonl crosses.
+            from src.common.estimate_value import (
+                snapshot_jsonl_or_none)
+
             raw_job_id = channel.submit(
-                snapshot, base_model=judged_base, epochs=judged_epochs)
+                {**judged_snapshot,
+                 "jsonl": snapshot_jsonl_or_none(snapshot) or ""},
+                base_model=judged_base, epochs=judged_epochs)
         except FineTuneError as exc:
             code = job_text_or_none(_safe_attr(exc, "code"), max_len=64) \
                 or "channel_unavailable"
@@ -714,9 +771,9 @@ def register_student(
     # job-check-b: a fabricated passed=True with rates below the
     # written pass line (student >= 0.80, gap <= 0.10) never
     # registers; the verdict must agree with its own numbers.
-    stub_named = model is not None and (
-        model.lower().startswith(("stub-", "stub_"))
-        or "-stub-" in model.lower())
+    # job-check-d: exact/suffix/dot stub spellings registered
+    # without the stub tag beside the prefixed ones.
+    stub_named = _stub_named(model)
     if model is None or judged_snapshot is None \
             or judged_snapshot["count"] < 1 or student_rate is None \
             or type(is_stub) is not bool \
@@ -795,16 +852,20 @@ def distill_savings(
     # light row reads unknown.
     light_rows = []
     if type(by_route) in (list, tuple):
-        for row in by_route[:10000]:
+        # job-check-d: 10000 non-light rows hid the light ledger
+        # behind the slice; scan bounded, collect every light row.
+        for row in by_route[:100000]:
             if type(row) is dict and type(row.get("route_grade")) is str \
                     and _fold_id(row["route_grade"]) == "light":
                 light_rows.append(row)
     if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,
                 "reason": "账本里还没有 light 档调用"}
-    judged_rows = [(cost_tokens_or_none(r.get("calls", 0)),
-                    cost_tokens_or_none(r.get("tokens_in", 0)),
-                    cost_tokens_or_none(r.get("tokens_out", 0)))
+    # job-check-d: missing counts defaulted 0 and read an ok
+    # zero saving; absent ledger numbers are unknown.
+    judged_rows = [(cost_tokens_or_none(r.get("calls")),
+                    cost_tokens_or_none(r.get("tokens_in")),
+                    cost_tokens_or_none(r.get("tokens_out")))
                    for r in light_rows]
     if any(v is None for row in judged_rows for v in row):
         calls = tokens_in = tokens_out = None

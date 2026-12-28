@@ -30,6 +30,7 @@ __all__ = [
     "clean_job_row", "job_channel_or_none", "job_cost_or_none",
     "job_count_or_none", "job_sha256_or_none",
     "job_epoch_or_none", "job_flag", "job_id_or_none",
+    "job_status_or_none",
     "exam_report_or_none", "job_identity_or_none", "job_rate_or_none",
     "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
 ]
@@ -109,9 +110,13 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
     if "\\" in text or ".." in text or "//" in text:
         return None
     for segment in text.split("/"):
-        core = segment.split(":", 1)[0]
-        if not core or core[0] in "._-" or core[-1] in "._-":
+        # job-check-d: alice::b rode beside alice:b; every colon
+        # part is a judged segment (llama3:8b keeps).
+        if segment.count(":") > 1:
             return None
+        for core in segment.split(":"):
+            if not core or core[0] in "._-" or core[-1] in "._-":
+                return None
     return text
 
 
@@ -121,6 +126,32 @@ def job_channel_or_none(value: Any) -> Optional[str]:
     miss beside the verified name."""
     text = job_identity_or_none(value, max_len=64)
     return text.lower() if text else None
+
+
+def job_status_or_none(value: Any, *,
+                       allow_empty: bool = False) -> Optional[str]:
+    """Job status canonical spelling (job-check-d): ``SUCCEEDED``
+    read unknown on the read face, so a stored terminal job lost
+    its terminal protection and a second record downgraded it;
+    case/fullwidth spellings are the one status (channel parity).
+    """
+    text = job_text_or_none(value, max_len=64,
+                            allow_empty=allow_empty)
+    if text is None:
+        return None
+    text = text.lower()
+    return text if text in _JOB_STATUSES else None
+
+
+def _shadow_known_keys(mapping: dict, known) -> bool:
+    """Shadow spelling of a known key beside the exact keys posed
+    a second row the judged output silently dropped (job-check-d;
+    catalog/preset parity)."""
+    from src.common.catalog_value import shadow_known_key
+
+    return any(type(key) is not str or len(key) > 64
+               or shadow_known_key(key, known)
+               for key in dict.keys(mapping))
 
 
 def job_sha256_or_none(value: Any, *,
@@ -197,12 +228,15 @@ def job_rate_or_none(value: Any) -> Optional[float]:
 def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
     """Dataset snapshot identity judged before any channel submit,
     so a garbage snapshot never orphans a submitted job."""
-    if type(snapshot) is not dict:
+    if type(snapshot) is not dict or _shadow_known_keys(
+            snapshot, ("version", "sha256", "count", "jsonl")):
         return None
     version = job_identity_or_none(snapshot.get("version"))
     sha = job_sha256_or_none(snapshot.get("sha256"))
     count = job_count_or_none(snapshot.get("count"))
-    if version is None or sha is None or count is None:
+    # job-check-d: an empty dataset snapshot submitted/registered
+    # as a trained job; count is at least one example.
+    if version is None or sha is None or count is None or count < 1:
         return None
     return {"version": version, "sha256": sha, "count": count}
 
@@ -210,7 +244,10 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
 def judged_job_record(job: Any) -> dict:
     """Write-path job record: exact shapes or neutral ValueError
     (zero writes, zero echo of the offending value)."""
-    if type(job) is not dict:
+    if type(job) is not dict or _shadow_known_keys(job, (
+            "job_id", "channel", "base_model", "dataset_version",
+            "dataset_sha256", "dataset_count", "estimated_cost_usd",
+            "status", "output_model", "is_stub", "created_at")):
         raise ValueError("invalid finetune job record")
     job_id = job_id_or_none(job.get("job_id"))
     channel = job_channel_or_none(job.get("channel"))
@@ -223,8 +260,8 @@ def judged_job_record(job: Any) -> dict:
     count = job_count_or_none(job.get("dataset_count", 0))
     raw_cost = job.get("estimated_cost_usd")
     cost = None if raw_cost is None else job_cost_or_none(raw_cost)
-    status = job_text_or_none(job.get("status", ""), max_len=64,
-                              allow_empty=True)
+    status = job_status_or_none(job.get("status", ""),
+                                allow_empty=True)
     output = job_identity_or_none(job.get("output_model", ""),
                                   allow_empty=True)
     raw_stub = job.get("is_stub", False)
@@ -234,7 +271,7 @@ def judged_job_record(job: Any) -> dict:
     if (job_id is None or channel is None or base_model is None
             or version is None or sha is None or count is None
             or (raw_cost is not None and cost is None)
-            or status is None or status not in _JOB_STATUSES
+            or status is None
             or output is None or type(raw_stub) is not bool
             or created is None):
         raise ValueError("invalid finetune job record")
@@ -266,8 +303,8 @@ def clean_job_row(row: Any) -> Optional[dict]:
             return ""
         return judged
 
-    status = job_text_or_none(row.get("status"), max_len=64,
-                              allow_empty=True) or ""
+    status = job_status_or_none(row.get("status"),
+                                allow_empty=True)
     return {
         "job_id": job_id,
         "channel": job_channel_or_none(row.get("channel")) or "",
@@ -278,7 +315,7 @@ def clean_job_row(row: Any) -> Optional[dict]:
         "dataset_count": job_count_or_none(row.get("dataset_count")) or 0,
         "estimated_cost_usd": job_cost_or_none(
             row.get("estimated_cost_usd")),
-        "status": status if status in _JOB_STATUSES else "unknown",
+        "status": status if status is not None else "unknown",
         "output_model": text(row.get("output_model")),
         "is_stub": job_flag(row.get("is_stub")),
         "created_at": job_epoch_or_none(row.get("created_at")) or 0.0,
@@ -293,7 +330,11 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     recompute below the claimed rates never registers a student
     (training-check). Rates/costs reuse this module's judges.
     """
-    if type(report) is not dict or report.get("passed") is not True:
+    if type(report) is not dict or _shadow_known_keys(report, (
+            "passed", "status", "total", "student_pass_rate",
+            "teacher_pass_rate", "student_cost_per_item",
+            "teacher_cost_per_item", "student_cheaper", "results")) \
+            or report.get("passed") is not True:
         return None
     if report.get("status") != "evaluated":
         return None
@@ -315,7 +356,9 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     student_passed = teacher_passed = 0
     seen_items = set()
     for item in results:
-        if type(item) is not dict \
+        if type(item) is not dict or _shadow_known_keys(item, (
+                "student_passed", "teacher_passed", "question",
+                "source_example_id", "category")) \
                 or type(item.get("student_passed")) is not bool \
                 or type(item.get("teacher_passed")) is not bool:
             return None
@@ -327,6 +370,12 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                            ("question", 200_000)):
             raw = item.get(field)
             if raw is None:
+                # job-check-d: bare pass/fail rows with no question
+                # are not evidence -- one fabricated row repeated
+                # total times registered a student; the real
+                # evaluator always carries the question.
+                if field == "question":
+                    return None
                 continue
             judged = exam_text_or_none(raw, cap)
             if judged is None:

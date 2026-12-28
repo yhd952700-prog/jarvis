@@ -18,7 +18,10 @@ class _Reg:
 
 
 def _report(**over):
-    results = [{"student_passed": i < 9, "teacher_passed": i < 9}
+    # job-check-d: bare pass/fail rows are not evidence; the real
+    # evaluator carries question + source id per item.
+    results = [{"student_passed": i < 9, "teacher_passed": i < 9,
+                "question": f"q{i}", "source_example_id": f"ex{i}"}
                for i in range(10)]
     rep = {"passed": True, "status": "evaluated", "total": 10,
            "student_pass_rate": 0.9, "teacher_pass_rate": 0.9,
