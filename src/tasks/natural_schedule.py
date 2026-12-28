@@ -87,18 +87,14 @@ def parse_natural_schedule(
         raise NaturalScheduleUnavailable(
             f"例程时间核心不可用，无法构造 cron（fail-closed）：{exc}"
         ) from exc
-    if (
-        not isinstance(outcome, dict)
-        or not isinstance(outcome.get("cron"), str)
-        or not outcome["cron"]
-        or len(outcome["cron"]) > 100
-        or not isinstance(outcome.get("description"), str)
-        or len(outcome["description"]) > 500
-    ):
+    from src.common.scheduler_value import judged_cron_outcome
+
+    judged = judged_cron_outcome(outcome)
+    if judged is None:
         raise NaturalScheduleUnavailable(
             "例程时间核心返回了无效结果（fail-closed）"
         )
-    return {"cron": outcome["cron"], "description": outcome["description"]}
+    return judged
 
 
 __all__ = ["NaturalScheduleUnavailable", "parse_natural_schedule"]

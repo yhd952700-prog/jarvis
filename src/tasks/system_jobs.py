@@ -334,8 +334,13 @@ def recovery_slot(now: datetime, interval_seconds: int) -> int:
 
 
 def recovery_job_key(slot: int) -> str:
+    from src.common.scheduler_value import judged_slot
+
+    judged = judged_slot(slot)
+    if judged is None:
+        raise ValueError("invalid recovery slot")
     verdict = _jobs_judge("job_key", {"kind": "recovery"})
-    return f"{verdict['prefix']}:{slot}"
+    return f"{verdict['prefix']}:{judged}"
 
 
 def recovery_slot_start(slot: int, interval_seconds: int) -> datetime:
@@ -414,6 +419,8 @@ def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
 
 def audit_reconciliation_job_key(run_at: datetime) -> str:
     """按目标日期（UTC）派生：seed 与自续排同 key，不会同一天跑两次。"""
+    if type(run_at) is not datetime:
+        raise ValueError("invalid run_at")
     utc = _as_utc(run_at)
     verdict = _jobs_judge("job_key", {"kind": "audit"})
     return f"{verdict['prefix']}:{utc.date().isoformat()}"
@@ -426,6 +433,8 @@ def next_redteam_selfcheck_run(now: Optional[datetime] = None) -> datetime:
 
 
 def redteam_selfcheck_job_key(run_at: datetime) -> str:
+    if type(run_at) is not datetime:
+        raise ValueError("invalid run_at")
     utc = _as_utc(run_at)
     verdict = _jobs_judge("job_key", {"kind": "redteam"})
     return f"{verdict['prefix']}:{utc.date().isoformat()}"
@@ -437,13 +446,14 @@ def _derive_next_slot(now, interval, slot) -> int:
     now 派生会与本行同 key 被去重、链静默死亡（soak
     2026-12-17 实证）。int(slot) 探针留本地。"""
     base_slot = recovery_slot(now, interval)
-    own_slot = None
+    from src.common.scheduler_value import judged_slot
+
+    # Tampered stored slot reads absent (chain derives from
+    # now) instead of crashing the self-renewing chain.
+    judged_own = judged_slot(slot)
+    own_slot = str(judged_own) if judged_own is not None else None
     int_exc = None
-    if slot is not None:
-        try:
-            own_slot = str(int(slot))
-        except BaseException as exc:  # probe outcome; TS selects
-            int_exc = exc
+    slot = judged_own
     verdict = _jobs_judge("next_slot", {
         "base_slot": str(base_slot),
         "slot_present": slot is not None,
@@ -463,19 +473,14 @@ def _derive_next_daily(kind, now, target_date):
     解析/字段/构造/比较探针留本地。"""
     plan = _jobs_judge("daily_plan", {"kind": kind})
     base = _next_utc_run(plan["hour"], plan["minute"], now)
+    from src.common.scheduler_value import judged_target_date
+
+    # Tampered stored target_date reads absent (now-derivation)
+    # instead of container repr / secret riding the chain.
+    text = judged_target_date(target_date)
     bool_exc = None
-    target_truthy = False
-    try:
-        target_truthy = bool(target_date)
-    except BaseException as exc:  # probe outcome; TS selects
-        bool_exc = exc
+    target_truthy = text is not None
     str_exc = None
-    text = None
-    if bool_exc is None and target_truthy:
-        try:
-            text = str(target_date)
-        except BaseException as exc:  # probe outcome; TS selects
-            str_exc = exc
     parse_exc = None
     parsed = None
     if bool_exc is None and target_truthy and str_exc is None:
@@ -578,12 +583,16 @@ async def recovery_scan_local(
     失败时本行由排程器退避重试，下一 slot 已在队（重试时重复入队被
     job_key 去重），不断链。
     """
+    from src.common.scheduler_value import judged_interval_seconds
+
     interval = (
         recovery_interval_seconds()
         if interval_seconds is None
-        else int(interval_seconds)
+        else judged_interval_seconds(
+            interval_seconds,
+            minimum=MIN_RECOVERY_INTERVAL_SECONDS)
     )
-    if interval < MIN_RECOVERY_INTERVAL_SECONDS:
+    if interval is None:
         raise ValueError(
             f"interval_seconds must be >= {MIN_RECOVERY_INTERVAL_SECONDS}"
         )
@@ -654,6 +663,10 @@ async def redteam_selfcheck_local(
 
 def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
     """注册系统作业（幂等）。作业只读/写报告文件，可重入。"""
+    from src.common.scheduler_value import callable_attr_or_none
+
+    if callable_attr_or_none(scheduler, "register") is None:
+        raise ValueError("invalid scheduler")
     async def _recovery(interval_seconds: Optional[float] = None,
                         slot: Optional[int] = None, **payload: Any) -> Dict[str, Any]:
         return await recovery_scan_local(
@@ -686,8 +699,15 @@ def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
     recovery 首行排在当前 slot 立即执行（启动恢复扫描语义），同 slot 重复 seed 返回同一行；
     audit 排到下一个 03:30 UTC，job_key 按日期派生。
     """
+    from src.common.scheduler_value import callable_attr_or_none
+
+    if callable_attr_or_none(scheduler, "now") is None or \
+            callable_attr_or_none(scheduler, "enqueue") is None:
+        raise ValueError("invalid scheduler")
     interval = recovery_interval_seconds()
     now = scheduler.now()
+    if type(now) is not datetime:
+        raise ValueError("invalid scheduler clock")
     slot = recovery_slot(now, interval)
     recovery_id = scheduler.enqueue(
         RECOVERY_SCAN_JOB,

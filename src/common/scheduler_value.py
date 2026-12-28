@@ -481,3 +481,72 @@ def expired_run_ids(value: Any) -> list:
     return [label for label in
             (label_or_empty(item) for item in value[:MAX_TRIGGER_ROWS])
             if label]
+
+
+# --- schedule-check-e: system-job payload / natural outcome ---
+# Tampered stored payload must not crash the self-renewing
+# chain or ride container/secret repr into job_key; natural
+# outcome exact shapes only, secret/bidi/newline never rides.
+
+MAX_INTERVAL_SECONDS = 366 * 86400
+MAX_SLOT = 10 ** 12
+
+
+def judged_interval_seconds(value: Any, *, minimum: int) -> Optional[int]:
+    """Exact int (or integral float) interval in bounds;
+    bool/str/NaN/Inf/container/huge read None."""
+    if type(value) is int:
+        judged = value
+    elif type(value) is float and value == value \
+            and value not in (float("inf"), float("-inf")) \
+            and float(value).is_integer():
+        judged = int(value)
+    else:
+        return None
+    if not minimum <= judged <= MAX_INTERVAL_SECONDS:
+        return None
+    return judged
+
+
+def judged_slot(value: Any) -> Optional[int]:
+    """Exact bounded slot; bool/str/container/huge read None."""
+    if type(value) is not int or not 0 <= value <= MAX_SLOT:
+        return None
+    return value
+
+
+def judged_target_date(value: Any) -> Optional[str]:
+    """Exact bounded ISO date/datetime text; garbage reads
+    None so the daily chain falls back to now-derivation."""
+    if type(value) is not str or not value or len(value) > 64:
+        return None
+    from src.common.redaction import contains_secret
+
+    if contains_secret(value):
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 0x7f for ch in value):
+        return None
+    return value
+
+
+def judged_cron_outcome(value: Any) -> Optional[dict]:
+    """Natural-schedule outcome: exact dict, exact cron /
+    description text, no secret/bidi/newline riding."""
+    if type(value) is not dict:
+        return None
+    cron = dict.get(value, "cron")
+    description = dict.get(value, "description")
+    if type(cron) is not str or not cron or len(cron) > 100:
+        return None
+    if type(description) is not str or len(description) > 500:
+        return None
+    from src.common.redaction import contains_secret
+
+    for text in (cron, description):
+        if contains_secret(text):
+            return None
+        if any(ord(ch) < 32 or ord(ch) == 0x7f
+               or 0x202a <= ord(ch) <= 0x202e
+               or 0x2066 <= ord(ch) <= 0x2069 for ch in text):
+            return None
+    return {"cron": cron, "description": description}

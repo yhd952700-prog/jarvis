@@ -157,3 +157,9 @@ conftest、常驻旧树、Windows 真机、真 sidecar 判定。
 真缺陷：evil dict/list/int 钩子崩 filter/stats/name/queue、evil str `__str__` 冒充过滤值、secret 形过滤期望照匹配、job payload 重复键/NaN/无界 JSON 照收且 secret 形值骑行、篡改 store get_definition/mark/list 崩整轮 tick、secret config/payload/record 原样进 start_run、expire_overdue 容器 secret 回吐、5000 触发无界全跑、篡改 _thread/_stop/_subscribed 崩 start/stop/订阅、bus event property 钩子崩。现全 exact 判定、单条失败只跳过本条、config/payload/record 清洗副本、触发表封顶 1000、篡改属性重建/中性。
 验证：守卫 `tests/test_scheduler_check_c_20261227.py` 先红 5 后绿 5；窄回归 scheduler a/b/c+schedule-b 19 passed/3 红为 stash 基线同红（稀疏树缺 sidecar，`--noconftest` 高载标注，终态 CI 为准）；ruff/premerge 见 journal。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/真流程触发。
+
+## 续批 f（schedule-check-e 2026-12-27）
+范围：日程残留面——系统作业自续排 payload 形状（interval/slot/target_date/job_key/register/seed）、自然语言排程 outcome 形状；scheduler/schedule a-e、cron/calendar 已判定面未重做，探针只临时目录先实证。判定扩唯一权威 `src/common/scheduler_value.py`（judged_interval_seconds/judged_slot/judged_target_date/judged_cron_outcome）。
+真缺陷：interval inf/nan/天文崩 Overflow、串照收、300.9 截断；slot 容器崩自续排链、job_key 容器/secret/bool/天文 repr 骑行进库；target_date 容器 repr 探针；audit/redteam job_key 垃圾 datetime 裸崩；register/seed 垃圾 scheduler 裸崩；natural outcome evil dict 钩子照跑、secret 形 cron/描述、换行 cron、bidi 描述骑行。现 exact 判定 fail-closed 中性，篡改 slot/target_date 读缺席按 now 派生链不断。
+验证：守卫 `tests/test_schedule_check_e_20261227.py` 先红 5 后绿 6；窄回归 schedule b/c/d/e+scheduler a/b/c 36 passed/2 红为 stash 基线同红（`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
