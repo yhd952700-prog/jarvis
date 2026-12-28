@@ -39,7 +39,8 @@ from ..common.search_value import (
     known_principals_clean, search_identity_or_none, search_limit,
     search_offset, search_query_or_none)
 from ..common.chat_value import (
-    chat_attachments_or_none, chat_content_or_none, chat_label_or_none,
+    chat_attachments_or_none, chat_client_request_id_or_none,
+    chat_content_or_none, chat_keep_or_none, chat_label_or_none,
     chat_limit_or_none, chat_principal_or_none, chat_role_or_none,
     chat_snippet_width, chat_status_or_none, chat_turn_or_none,
     shared_include_unassigned, shared_owner_or_none,
@@ -47,7 +48,8 @@ from ..common.chat_value import (
     shared_thread_id_or_none, stored_attachments, stored_content,
     stored_epoch, stored_flag, stored_shared_active_bot,
     stored_shared_message, stored_shared_owner, stored_shared_title,
-    stored_label, stored_role, stored_status, stored_turn)
+    stored_label, stored_role, stored_seq, stored_status,
+    stored_summary, stored_turn)
 from ..common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none,
     principals_or_empty)
@@ -1778,10 +1780,8 @@ class ConversationStore:
         assistant 行、user 行状态已翻成 completed/interrupted）的轮次
         不再被二次认领。
         """
-        if not isinstance(client_request_id, str):
-            return None
-        key = client_request_id.strip()
-        if not key:
+        key = chat_client_request_id_or_none(client_request_id)
+        if not key or chat_principal_or_none(principal_id) is None:
             return None
         with self._lock:
             row = self._conn.execute(
@@ -1801,10 +1801,8 @@ class ConversationStore:
         只删 ``status='pending'`` 的 user 行：已认领/已完成的轮次绝不
         动。FTS 索引同步清理，避免搜索翻出已撤回的消息。
         """
-        if not isinstance(client_request_id, str):
-            return False
-        key = client_request_id.strip()
-        if not key:
+        key = chat_client_request_id_or_none(client_request_id)
+        if not key or chat_principal_or_none(principal_id) is None:
             return False
         with self._lock:
             try:
@@ -1850,7 +1848,8 @@ class ConversationStore:
         """
         judged_status = chat_status_or_none(status)
         judged_turn = chat_turn_or_none(turn)
-        if judged_status is None or judged_turn is None:
+        if judged_status is None or judged_turn is None \
+                or chat_principal_or_none(principal_id) is None:
             return
         with self._lock:
             try:
@@ -1871,6 +1870,8 @@ class ConversationStore:
 
         返回的列表可直接作为多轮上下文的历史片段。``limit`` 为 None 时全量。
         """
+        if chat_principal_or_none(principal_id) is None:
+            return []
         query = (
             "SELECT role, content FROM conversation_turns "
             "WHERE principal_id = ? ORDER BY seq ASC"
@@ -1899,6 +1900,8 @@ class ConversationStore:
         的读取口，不改动既有调用方契约。``status`` / ``attachments`` 随行
         回显（P0-2 中断恢复 / P1-8 附件）。
         """
+        if chat_principal_or_none(principal_id) is None:
+            return []
         query = (
             "SELECT turn, role, content, created_at, status, attachments "
             "FROM conversation_turns "
@@ -1910,6 +1913,8 @@ class ConversationStore:
 
     def load_recent(self, principal_id: str, limit: int) -> List[Dict[str, str]]:
         """返回最近 ``limit`` 条历史消息（保持顺序）。"""
+        if chat_principal_or_none(principal_id) is None:
+            return []
         query = (
             "SELECT role, content FROM conversation_turns "
             "WHERE principal_id = ? ORDER BY seq DESC LIMIT ?"
@@ -1929,12 +1934,17 @@ class ConversationStore:
 
     def get_summary(self, principal_id: str) -> str:
         """读取该主体已持久化的「超出窗口」分层摘要（无则空串）。"""
+        if chat_principal_or_none(principal_id) is None:
+            return ""
         with self._lock:
             row = self._conn.execute(
                 "SELECT summary FROM conversation_summaries WHERE principal_id = ?",
                 (principal_id,),
             ).fetchone()
-        return str(row[0]) if row and row[0] else ""
+        # Chat check d: blob/garbage summary never repr-rides
+        # into context; exact bounded clean text only.
+        return stored_summary(row[0], SUMMARY_MAX_CHARS * 3) \
+            if row else ""
 
     def summarize_overflow(self, principal_id: str, keep_messages: int) -> int:
         """把超过最近 ``keep_messages`` 条的消息增量折进持久化摘要。
@@ -1944,7 +1954,9 @@ class ConversationStore:
         ``last_seq`` 增量推进，摘要带 ``[#seq]`` 可回溯，且第二句关键约束会进
         「关键事实」层（见 ``deterministic_summary``）。
         """
-        keep = max(1, int(keep_messages or 1))
+        keep = chat_keep_or_none(keep_messages)
+        if keep is None or chat_principal_or_none(principal_id) is None:
+            return 0
         max_summary_chars = SUMMARY_MAX_CHARS * 3
         with self._lock:
             try:
@@ -1974,8 +1986,9 @@ class ConversationStore:
                     "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                previous = str(state[0]) if state else ""
-                last_seq = int(state[1]) if state else 0
+                previous = stored_summary(
+                    state[0], SUMMARY_MAX_CHARS * 3) if state else ""
+                last_seq = stored_seq(state[1]) if state else 0
                 rows = self._conn.execute(
                     "SELECT seq, role, content FROM conversation_turns "
                     "WHERE principal_id = ? AND seq > ? AND seq <= ? "
@@ -1986,7 +1999,9 @@ class ConversationStore:
                     return 0
                 piece = deterministic_summary(
                     [
-                        {"seq": int(seq), "role": str(role), "content": str(content)}
+                        {"seq": stored_seq(seq),
+                         "role": stored_role(role),
+                         "content": stored_content(content)}
                         for seq, role, content in rows
                     ]
                 )
@@ -2005,7 +2020,7 @@ class ConversationStore:
                     "ON CONFLICT(principal_id) DO UPDATE SET "
                     "summary = excluded.summary, last_seq = excluded.last_seq, "
                     "updated_at = excluded.updated_at",
-                    (principal_id, summary, int(rows[-1][0])),
+                    (principal_id, summary, stored_seq(rows[-1][0])),
                 )
                 self._conn.commit()
                 return len(rows)
@@ -2019,22 +2034,26 @@ class ConversationStore:
 
     def get_last_turn(self, principal_id: str) -> int:
         """返回该主体已进行到的轮数（无记录返回 0）。"""
+        if chat_principal_or_none(principal_id) is None:
+            return 0
         with self._lock:
             row = self._conn.execute(
                 "SELECT MAX(turn) FROM conversation_turns WHERE principal_id = ?",
                 (principal_id,),
             ).fetchone()
-        return int(row[0]) if row and row[0] is not None else 0
+        return stored_turn(row[0]) if row else 0
 
     def message_count(self, principal_id: str) -> int:
         """该主体已落盘消息条数（压缩/撤回响应计数用）。"""
+        if chat_principal_or_none(principal_id) is None:
+            return 0
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) FROM conversation_turns "
                 "WHERE principal_id = ?",
                 (principal_id,),
             ).fetchone()
-        return int(row[0]) if row else 0
+        return stored_seq(row[0]) if row else 0
 
     def delete_last_turn(
         self, principal_id: str
@@ -2048,6 +2067,8 @@ class ConversationStore:
         工具副作用、审计、用量不在撤回范围（路由层明示）。
         无消息返回 None；存储失败抛 ConversationStoreError。
         """
+        if chat_principal_or_none(principal_id) is None:
+            return None
         with self._lock:
             try:
                 row = self._conn.execute(
@@ -2055,17 +2076,20 @@ class ConversationStore:
                     "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                if not row or row[0] is None:
+                if chat_principal_or_none(principal_id) is None:
                     return None
-                turn = int(row[0])
+                if not row or stored_turn(row[0]) == 0:
+                    return None
+                turn = stored_turn(row[0])
                 seqs = [
-                    int(r[0])
+                    stored_seq(r[0])
                     for r in self._conn.execute(
                         "SELECT seq FROM conversation_turns "
                         "WHERE principal_id = ? AND turn = ?",
                         (principal_id, turn),
                     ).fetchall()
                 ]
+                seqs = [seq for seq in seqs if seq > 0]
                 if not seqs:
                     return None
                 if self._fts_available:
@@ -2086,7 +2110,7 @@ class ConversationStore:
                     "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                if state and int(state[0] or 0) >= min(seqs):
+                if state and stored_seq(state[0]) >= min(seqs):
                     self._conn.execute(
                         "DELETE FROM conversation_summaries "
                         "WHERE principal_id = ?",
@@ -2118,6 +2142,8 @@ class ConversationStore:
 
     def clear(self, principal_id: str) -> None:
         """清空该主体的对话历史（对应 ``reset`` 语义）。"""
+        if chat_principal_or_none(principal_id) is None:
+            return
         with self._lock:
             try:
                 if self._fts_available:

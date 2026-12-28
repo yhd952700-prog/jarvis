@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from .draft_value import draft_body_or_none, draft_label_or_none
@@ -76,6 +77,8 @@ def chat_content_or_none(value: Any) -> Optional[str]:
 
 
 def chat_principal_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
     # Thread check b: secret-shaped / role: principal keys rode
     # stats verbatim.  Composite session keys
     # (jarvis-{principal}-{session}) stay legitimate.
@@ -107,12 +110,54 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
 # -- stored-row read cleaning (never crash, never promote) --
 
 def stored_role(value: Any) -> str:
-    """Export face: honest label, unknown reads as stored text."""
-    return value if type(value) is str else ""
+    """Export face: bounded honest label; garbage/secret reads empty."""
+    return chat_label_or_none(value, 64) or ""
 
 
 def stored_content(value: Any) -> str:
-    return value if type(value) is str else ""
+    """Stored text cleaned for model/export faces (chat check d).
+
+    Tampered rows bypassed the 100k write bound and rode
+    unbounded, bidi/control/surrogate text into model context.
+    Exact str only, truncated to the write bound, unsafe
+    characters dropped (newline/tab kept).
+    """
+    if type(value) is not str:
+        return ""
+    text = value[:CHAT_CONTENT_MAX_CHARS].replace(
+        "\r\n", "\n").replace("\r", "\n")
+    return "".join(
+        char for char in text
+        if char in "\n\t" or not (
+            ord(char) < 32 or ord(char) == 127
+            or 0xD800 <= ord(char) <= 0xDFFF
+            or (unicodedata.category(char) == "Cf"
+                and char not in "\u200c\u200d")))
+
+
+def stored_summary(value: Any, max_chars: int) -> str:
+    """Persisted summary read face: exact bounded clean text."""
+    if type(value) is not str or type(max_chars) is not int \
+            or max_chars <= 0:
+        return ""
+    return stored_content(value[:max_chars])
+
+
+def chat_keep_or_none(value: Any) -> Optional[int]:
+    """Summarize keep-count: exact bounded positive int only."""
+    if type(value) is not int:
+        return None
+    return value if 1 <= value <= 100_000 else None
+
+
+def stored_seq(value: Any) -> int:
+    if type(value) is not int:
+        return 0
+    return value if 0 <= value <= 2 ** 63 - 1 else 0
+
+
+def chat_client_request_id_or_none(value: Any) -> Optional[str]:
+    return chat_label_or_none(value, 512) or None
 
 
 def stored_turn(value: Any) -> int:
@@ -162,22 +207,40 @@ CHAT_ATTACHMENT_SIZE_MAX = 2 ** 63 - 1
 
 
 def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(item, dict):
+    # Chat check d: exact containers only (evil dict/list hooks
+    # crashed or bypassed the cap), and the stored path is the
+    # gateway logical relative path -- traversal/drive/absolute
+    # shapes never store or ride back out.
+    if type(item) is not dict:
         return None
-    path = chat_label_or_none(item.get("path"),
-                              CHAT_ATTACHMENT_PATH_MAX_CHARS)
-    if not path:
+    from .attachment_value import (
+        attachment_name_or_none, attachment_path_or_none)
+    raw_path = attachment_path_or_none(dict.get(item, "path"))
+    if not raw_path:
+        return None
+    logical = raw_path.strip().replace("\\", "/")
+    if logical.startswith("/") or (
+            len(logical) >= 2 and logical[1] == ":"):
+        return None
+    parts = [part for part in logical.split("/")
+             if part not in ("", ".")]
+    if not parts or ".." in parts:
+        return None
+    path = "/".join(parts)
+    if chat_label_or_none(path, CHAT_ATTACHMENT_PATH_MAX_CHARS) != path:
         return None
     judged: Dict[str, Any] = {"path": path}
-    if item.get("name") is not None:
-        name = chat_label_or_none(item.get("name"),
-                                  CHAT_ATTACHMENT_NAME_MAX_CHARS)
-        if not name:
+    if dict.get(item, "name") is not None:
+        name = attachment_name_or_none(dict.get(item, "name"))
+        if not name or "/" in name or "\\" in name or name == "..":
+            return None
+        if chat_label_or_none(
+                name, CHAT_ATTACHMENT_NAME_MAX_CHARS) != name:
             return None
         judged["name"] = name
-    if item.get("size") is not None:
-        size = item.get("size")
-        if isinstance(size, bool) or not isinstance(size, int):
+    if dict.get(item, "size") is not None:
+        size = dict.get(item, "size")
+        if type(size) is not int:
             return None
         if not 0 <= size <= CHAT_ATTACHMENT_SIZE_MAX:
             return None
@@ -194,12 +257,12 @@ def chat_attachments_or_none(
     """
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     if len(value) > CHAT_ATTACHMENTS_MAX:
         return None
     judged: List[Dict[str, Any]] = []
-    for item in value:
+    for item in list(value):
         clean = _judged_attachment(item)
         if clean is None:
             return None
@@ -207,15 +270,31 @@ def chat_attachments_or_none(
     return judged
 
 
+def _strict_object(pairs):
+    obj = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError("duplicate key")
+        obj[key] = val
+    return obj
+
+
 def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
-    """Read face: stored JSON cleaned, bad rows never crash/ride."""
-    if not isinstance(raw, str) or not raw:
+    """Read face: stored JSON cleaned, bad rows never crash/ride.
+
+    Bounded strict JSON: duplicate keys (path swap) and
+    NaN/Infinity refuse the whole stored value.
+    """
+    if type(raw) is not str or not raw or len(raw) > 65536:
         return []
     try:
-        parsed = json.loads(raw)
-    except (ValueError, TypeError):
+        parsed = json.loads(
+            raw, object_pairs_hook=_strict_object,
+            parse_constant=lambda _c: (_ for _ in ()).throw(
+                ValueError("constant")))
+    except (ValueError, TypeError, RecursionError):
         return []
-    if not isinstance(parsed, list):
+    if type(parsed) is not list:
         return []
     cleaned: List[Dict[str, Any]] = []
     for item in parsed[:CHAT_ATTACHMENTS_MAX]:
@@ -236,7 +315,7 @@ def stored_flag(value: Any) -> bool:
 
 
 def chat_snippet_width(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 60
     return max(0, min(value, 500))
 
