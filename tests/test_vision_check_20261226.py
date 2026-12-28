@@ -137,7 +137,7 @@ def test_video_audio_config_shape_judged():
     assert VideoPerceiver(filename=["x"]).filename == "video.mp4"
     assert VideoPerceiver(filename="../../etc/passwd").filename == "passwd"
     assert AudioPerceiver(language=["zh"]).language == "zh"
-    assert AudioPerceiver(language="EN-us").language == "en-us"
+    assert AudioPerceiver(language="EN-us").language == "en-US"  # locale authority canonical (language-check)
     assert AudioPerceiver(filename=["x"]).filename == "audio.webm"
     # 坏视频/坏音频字节诚实不可用，不崩整单
     assert VideoPerceiver().perceive(

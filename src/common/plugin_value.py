@@ -461,17 +461,22 @@ def translate_result_or_none(value: Any) -> Optional[dict]:
             return None
         return raw
 
-    def _language(field: str) -> Optional[str]:
-        raw = _text(field, 50)
-        if raw is None or not re.fullmatch(
-                r"[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*|auto", raw):
-            return None
-        return raw
+    def _language(field: str, *, source: bool) -> Optional[str]:
+        # Delegate translate authority (language-check
+        # 2026-12-28): local regex returned ZH_cn verbatim,
+        # read fullwidth garbage, let target "auto" ride.
+        from src.common.translate_value import (
+            translate_source_or_none, translate_target_or_none)
+
+        raw = _instance_field(value, field)
+        judge = (translate_source_or_none if source
+                 else translate_target_or_none)
+        return judge(raw)
 
     source_text = _text("source_text", 5000)
     translated_text = _text("translated_text", 20000)
-    source_language = _language("source_language")
-    target_language = _language("target_language")
+    source_language = _language("source_language", source=True)
+    target_language = _language("target_language", source=False)
     confidence = _instance_field(value, "confidence")
     from_cache = _instance_field(value, "from_cache")
     # plugin-check-f: a giant-int confidence crashed isfinite;

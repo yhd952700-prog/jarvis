@@ -376,9 +376,13 @@ def language_input_or_raise(value: Any) -> str:
     """转写语言须真文本/空；容器人话拒绝不进引擎。"""
     if value is None or (type(value) is str and value == ""):
         return "zh"
-    if type(value) is str and len(value) <= 32 \
-            and not _bad_text(value):
-        return value
+    # Tag form via locale_value sole authority (language-check
+    # 2026-12-28): garbage/fullwidth rode verbatim to engine.
+    from src.common.locale_value import language_tag_or_none
+
+    tag = language_tag_or_none(value)
+    if tag is not None:
+        return tag
     raise ValueError("转写语言不对，请换一种语言再试。")
 
 

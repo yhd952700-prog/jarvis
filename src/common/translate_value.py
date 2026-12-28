@@ -64,8 +64,14 @@ def translate_target_or_none(value: Any) -> Optional[str]:
 
 def translate_source_or_none(value: Any) -> Optional[str]:
     """Translation source: "auto" normalized, tag, else None."""
-    if isinstance(value, str) and value.strip().lower() == "auto":
-        return "auto"
+    # Exact type + NFKC (language-check 2026-12-28): evil str
+    # hooks crashed, fullwidth auto read garbage.
+    if type(value) is str and len(value) <= 64:
+        import unicodedata
+
+        if unicodedata.normalize(
+                "NFKC", value).strip().lower() == "auto":
+            return "auto"
     return language_tag_or_none(value)
 
 

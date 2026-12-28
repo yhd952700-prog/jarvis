@@ -31,7 +31,6 @@ MAX_RELATIONS = 1000
 MAX_EVENTS = 10000
 
 _MODALITY_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}\Z")
-_LANGUAGE_RE = re.compile(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})?\Z")
 
 
 def modality_or_none(value: Any) -> Optional[str]:
@@ -110,12 +109,14 @@ def filename_or_default(value: Any, default: str) -> str:
 
 
 def language_or_default(value: Any, default: str = "zh") -> str:
-    """Language tag shape (zh / en-us); garbage reads the default."""
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if _LANGUAGE_RE.fullmatch(text):
-            return text
-    return default
+    """Language tag via locale_value sole authority; else default.
+
+    Local regex copy (language-check 2026-12-28) ran evil str
+    hooks and read fullwidth / zh_CN / zh-Hans-CN as garbage.
+    """
+    from src.common.locale_value import language_tag_or_none
+
+    return language_tag_or_none(value) or default
 
 
 def dict_or_empty(value: Any) -> dict:
