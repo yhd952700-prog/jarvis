@@ -52,7 +52,7 @@ def _caller(payload) -> tuple[str, bool]:
     from src.common.event_value import attribution_id, event_label
     subject = attribution_id(getattr(payload, "sub", None)) or ""
     metadata = getattr(payload, "metadata", None)
-    if not isinstance(metadata, dict):
+    if type(metadata) is not dict:
         metadata = {}
     return subject, event_label(metadata.get("scope")) == "L0"
 
@@ -103,7 +103,7 @@ def _json_safe_judge(method: str, **facts: Any) -> dict[str, Any]:
         method, contract.GLOBAL_SPACE, facts)
 
 
-def _json_safe(value: Any) -> Any:
+def _json_safe(value: Any, _bounded: bool = False) -> Any:
     """把任意事件载荷变成 JSON 安全的表示；无法序列化时回落到 repr。
 
     Representation judgement sole authority is the
@@ -120,6 +120,9 @@ def _json_safe(value: Any) -> Any:
     they are refilled locally per verdict. Core
     unavailable fails closed.
     """
+    if not _bounded:
+        from src.common.event_value import bounded_event_payload
+        value = bounded_event_payload(value)
     if value is None:
         verdict = _json_safe_judge(
             "node", phase="none", is_none=True)
@@ -150,10 +153,10 @@ def _json_safe(value: Any) -> Any:
     if outcome == "isoformat":
         return value.isoformat()
     if outcome == "dict":
-        return {str(k): _json_safe(v)
+        return {str(k): _json_safe(v, True)
                 for k, v in value.items()}
     if outcome == "seq":
-        return [_json_safe(v) for v in value]
+        return [_json_safe(v, True) for v in value]
     if outcome == "repr":
         return repr(value)
     return value
@@ -172,7 +175,8 @@ def _event_summary_text(event: Event) -> str:
     IPC; it is refilled locally per verdict. Core
     unavailable fails closed.
     """
-    data = event.data
+    from src.common.event_value import bounded_event_payload
+    data = bounded_event_payload(event.data)
     is_dict = isinstance(data, dict)
     dict_truthy = bool(data) if is_dict else False
     if is_dict and dict_truthy:
@@ -201,14 +205,19 @@ def _event_summary_text(event: Event) -> str:
             verdict = _json_safe_judge("summary", **facts)
     outcome = verdict["outcome"]
     if outcome == "parts":
-        parts = [f"{k}={_json_safe(v)}"
-                 for k, v in list(data.items())[:3]]
-        return "; ".join(parts)
+        from .audit import _redact
+        from src.common.event_value import summary_text_or_empty
+        safe = _redact(data)
+        parts = [f"{k}={v}" for k, v in list(safe.items())[:3]]
+        return summary_text_or_empty("; ".join(parts))
     if outcome == "text":
-        return data
+        from src.common.event_value import summary_text_or_empty
+        return summary_text_or_empty(data)
     if outcome == "empty":
         return ""
-    return repr(_json_safe(data))
+    from .audit import _redact
+    from src.common.event_value import summary_text_or_empty
+    return summary_text_or_empty(str(_redact(_json_safe(data, True))))
 
 
 def _summarize(event: Event) -> Dict[str, Any]:
@@ -219,11 +228,11 @@ def _summarize(event: Event) -> Dict[str, Any]:
         attribution_id, event_label, priority_or_normal, scope_or_closed,
         timestamp_or_none,
     )
-    data = event.data if isinstance(event.data, dict) else {}
-    outcome = data.get("outcome") or data.get("status")
+    data = event.data if type(event.data) is dict else {}
+    outcome = event_label(data.get("outcome")) or event_label(data.get("status"))
     stamp = timestamp_or_none(getattr(event, "timestamp", None))
-    seq = event.seq if isinstance(event.seq, int) \
-        and not isinstance(event.seq, bool) and event.seq >= 0 else 0
+    from src.common.event_value import counter_or_zero
+    seq = counter_or_zero(event.seq)
     summary = {
         "id": attribution_id(event.correlation_id) or "",
         "type": event_label(event.type) or "",
@@ -278,7 +287,9 @@ def list_events(
         events = [e for e in events if _belongs_to(e, subject)
                   and _space_member_ok(e, subject, sovereign)]
     if space_id:
-        events = [e for e in events if e.space_id == space_id]
+        from src.common.event_value import attribution_id as _aid
+        events = [e for e in events
+                  if _aid(e.space_id) == _aid(space_id)]
     summaries = [_summarize(e) for e in events]
     truncated = len(summaries) == limit
     return {
@@ -417,6 +428,7 @@ async def stream_events(
     replays; ephemeral *.delta/*.progress frames drop instead)."""
     from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+    from src.common.event_value import event_label, frame_event_name
     subject, sovereign = _caller(payload)
     if space_id and not sovereign:
         from ..company_space import IsolationError, resolve_space_context
@@ -437,7 +449,8 @@ async def stream_events(
         try:
             q.put_nowait(event)
         except queue.Full:
-            if event.type.endswith((".delta", ".progress")):
+            if type(event.type) is str and event.type.endswith(
+                    (".delta", ".progress")):
                 return  # ephemeral: drop under backpressure (upstream)
             overflow["hit"] = True  # durable: disconnect -> replay
 
@@ -454,7 +467,8 @@ async def stream_events(
                 if _visible(event, subject, sovereign, space_id):
                     yield ServerSentEvent(
                         data=json.dumps(_summarize(event), ensure_ascii=False),
-                        event=event.type, id=event.cursor)
+                        event=frame_event_name(event.type),
+                        id=event_label(event.cursor) or "")
             while not overflow["hit"]:
                 try:
                     event = await asyncio.to_thread(q.get, True, heartbeat)
@@ -466,7 +480,8 @@ async def stream_events(
                     continue
                 yield ServerSentEvent(
                     data=json.dumps(_summarize(event), ensure_ascii=False),
-                    event=event.type, id=event.cursor)
+                    event=frame_event_name(event.type),
+                        id=event_label(event.cursor) or "")
         finally:
             bus.unsubscribe(sub_id)
 
@@ -505,7 +520,10 @@ def _signal_judge(method: str, **facts: Any) -> dict[str, Any]:
 
 
 def signal_kind(event_type: str) -> str:
-    if event_type is not None and not isinstance(event_type, str):
+    if event_type is not None and type(event_type) is not str:
+        return "events"
+    if event_type and (len(event_type) > 512 or any(
+            ord(c) < 32 or ord(c) == 127 for c in event_type)):
         return "events"
     return _signal_kind_text(event_type or "")
 

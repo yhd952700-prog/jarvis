@@ -100,3 +100,30 @@ unwrap/client/sidecar/judge；首批/b 内核信封网关、TS 判定
 --noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
 残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar 判定、Windows 真机、真 SSE。
+
+## 续批 d（同日）
+
+范围：网关事件投影残留面——摘要文本、载荷投影、SSE 帧名、
+信号 kind；首批/b/c 已判定面未重做，探针只临时目录先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/event_value.py`，
+脱敏委托 audit `projection_redact`/`redact_text`，表示判定
+仍 TS 核心）：
+1. 摘要 parts/text 原样骑行 secret 且无界（十万字照上屏）。
+   现摘要经有界脱敏投影，封顶 512，outcome 只认判定标签。
+2. 载荷投影逐节点遍历深嵌套/循环/十万条/evil 子类/bytes/
+   set：挂死、崩、repr 骑行。现 `bounded_event_payload`
+   exact 形状深度/条目/节点/文本封顶，垃圾读占位不 repr，
+   NaN/Infinity/天文数不进 JSON。
+3. 篡改 type 带换行可伪造 SSE 帧、容器 type 崩 backpressure
+   判断、seq 天文照上屏、space 过滤 evil eq。现帧名/cursor
+   判定、旗标 exact、seq 封顶、归属判定比较。
+4. signal kind 十万字/控制符照回。现有界判定，垃圾读
+   `events`，真映射不变。
+
+验证：守卫 tests/test_event_check_d_20261227.py 先红 4 后
+绿 4；回归首批+b+c+d+signal-coalesce 26 passed / 1 红为
+稀疏树 AUDIT_DB_PATH 既有环境（设临时路径该例单独过，
+--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
+残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
+常驻旧树、真 SSE 长连、Windows 真机、真账号。

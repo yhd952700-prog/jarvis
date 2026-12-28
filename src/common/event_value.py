@@ -41,6 +41,8 @@ __all__ = [
     "subscription_scope", "tags_or_empty", "timestamp_or_none",
     "event_error_parts", "judged_event_method",
     "judged_event_params", "judged_event_space",
+    "bounded_event_payload", "frame_event_name",
+    "summary_text_or_empty",
 ]
 
 
@@ -211,3 +213,73 @@ def event_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+# --- event-check-d: gateway projection residual ---
+# Probe: summary text rode secret/unbounded, payload projection
+# traversed deep/cyclic/huge/evil shapes per node (hang/crash/
+# repr), tampered type could forge SSE frames, signal kind
+# unbounded. Shape/bounds here; representation stays TS core,
+# secret masking delegates audit projection_redact/redact_text.
+MAX_PAYLOAD_DEPTH = 6
+MAX_PAYLOAD_ITEMS = 50
+MAX_PAYLOAD_NODES = 200
+MAX_PAYLOAD_TEXT = 2000
+MAX_SUMMARY_TEXT = 512
+
+
+def bounded_event_payload(value: Any) -> Any:
+    """Exact bounded payload copy; garbage reads placeholder.
+
+    Only exact builtin shapes survive (subclass hooks never run),
+    depth/items/nodes/text capped, non-finite/huge numbers and
+    bytes/set/object shapes read ``[unsupported]``/``[truncated]``
+    instead of repr. Cycles stop at the depth cap.
+    """
+    budget = [MAX_PAYLOAD_NODES]
+
+    def walk(node: Any, depth: int) -> Any:
+        if budget[0] <= 0 or depth > MAX_PAYLOAD_DEPTH:
+            return "[truncated]"
+        budget[0] -= 1
+        kind = type(node)
+        if node is None or kind is bool:
+            return node
+        if kind is int:
+            return node if abs(node) <= 10 ** 18 else "[truncated]"
+        if kind is float:
+            return node if node == node and abs(node) != float("inf") \
+                else "[truncated]"
+        if kind is str:
+            return node[:MAX_PAYLOAD_TEXT]
+        if kind is dict:
+            out = {}
+            for key, item in list(node.items())[:MAX_PAYLOAD_ITEMS]:
+                name = key[:MAX_ID] if type(key) is str \
+                    else "[non-string key]"
+                out[name] = walk(item, depth + 1)
+            return out
+        if kind in (list, tuple):
+            return [walk(item, depth + 1)
+                    for item in list(node)[:MAX_PAYLOAD_ITEMS]]
+        if isinstance(node, datetime) and kind is datetime:
+            return node
+        return "[unsupported]"
+
+    return walk(value, 0)
+
+
+def frame_event_name(raw: Any) -> str:
+    """SSE ``event:`` name: judged label or neutral ``event``.
+
+    A tampered type carrying newlines must never forge frames.
+    """
+    return event_label(raw) or "event"
+
+
+def summary_text_or_empty(raw: Any) -> str:
+    """Bounded redacted summary text (secret forms masked)."""
+    if type(raw) is not str:
+        return ""
+    from src.common.redaction import redact_text
+    return redact_text(raw)[:MAX_SUMMARY_TEXT]
