@@ -21,6 +21,12 @@ pure-punctuation labels fail closed, separator-split secrets
 read secret, reserved principal spellings are not model ids,
 and a shadow-spelled localhost host fails closed as private
 instead of reading public (or borrowing loopback trust).
+Discovery-check g: punctuation/entity/percent/combining-mark
+split secrets delegate to the grant split-secret authority
+plus decoded copies, edge/traversal/device model ids refuse,
+garbage prefixes cannot hide later models/methods (bounded
+scan, capped collection), and empty/percent-encoded host
+labels fail closed as private instead of borrowing loopback.
 Model discovery reads caller config and upstream payloads at the
 exact point where a wrong reading sends a credential to a
 userinfo/query base URL, smuggles CRLF into an Authorization
@@ -48,6 +54,7 @@ MAX_DISPLAY_NAME = 256
 MAX_METHODS = 64
 MAX_METHOD_LEN = 128
 MAX_UPSTREAM_TEXT = 4096
+MAX_SCAN = 10000
 
 
 def _unsafe(text: str, *, identity: bool = False) -> bool:
@@ -106,17 +113,67 @@ def _no_substance(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
-    """Exact plus separator-split secret shape (f): removing
-    separators must not reassemble a credential past judgement,
-    while ordinary dotted/slashed names keep reading clean."""
+    """Exact plus split secret shape (f/g): removing separators
+    must not reassemble a credential past judgement, while
+    ordinary dotted/slashed names keep reading clean.  Any
+    punctuation (s,k- / ghp, / sk;), combining-mark, entity or
+    percent split is the same secret: split judgement delegates
+    to the grant authority, decoded copies judge too (g)."""
     if secret_shaped_text(text):
         return True
     compact = "".join(
         ch for ch in text if ch not in " |._:/\\")
     dashed = "".join(
         "-" if ch in " |._:/\\" else ch for ch in text)
-    return compact != text and (
-        secret_shaped_text(compact) or secret_shaped_text(dashed))
+    if compact != text and (
+            secret_shaped_text(compact)
+            or secret_shaped_text(dashed)):
+        return True
+    # NFKC may compose a combining-mark split into one letter
+    # (s + acute -> \u015b), hiding the mark from the gate
+    # below; the demarked spelling judges exact first (g).
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M"))
+    if demarked != text and secret_shaped_text(demarked):
+        return True
+    suspicious = any(
+        unicodedata.category(ch).startswith("M")
+        or (unicodedata.category(ch).startswith("P")
+            and ch not in "-._/:")
+        or ch in "%&\\" for ch in text)
+    if not suspicious:
+        return False
+    from src.common.grant_value import _split_secret
+
+    if _split_secret(text):
+        return True
+    if demarked != text and _split_secret(demarked):
+        return True
+    if any(ch in text for ch in "%&\\"):
+        import html as _html
+
+        decoded = text
+        for _ in range(3):
+            nxt = _html.unescape(unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+            if secret_shaped_text(decoded) \
+                    or _split_secret(decoded):
+                return True
+    return False
+
+
+def _edge_punctuation(text: str) -> bool:
+    """Identity segments start/end alphanumeric (g): .alice /
+    -alice / (alice) / a..b pose beside the bare identity."""
+    if ".." in text:
+        return True
+    return any(
+        not segment or not segment[0].isalnum()
+        or not segment[-1].isalnum()
+        for segment in text.split("/"))
 
 
 def protocol_or_empty(value: Any) -> str:
@@ -128,7 +185,7 @@ def protocol_or_empty(value: Any) -> str:
     if not text or len(text) > 64 or _unsafe(text, identity=True) \
             or any(ch.isspace() for ch in text) \
             or _no_substance(text) or _shadow_spelling(text) \
-            or _secret_shaped(text):
+            or _edge_punctuation(text) or _secret_shaped(text):
         return ""
     return text
 
@@ -163,7 +220,15 @@ def model_id_or_none(value: Any) -> Optional[str]:
     if _unsafe(text, identity=True) \
             or any(unicodedata.category(ch) == "Zs" for ch in text) \
             or _no_substance(text) or _shadow_spelling(text) \
-            or _secret_shaped(text):
+            or _edge_punctuation(text) or _secret_shaped(text):
+        return None
+    # Traversal/entity/device/ADS shapes delegate to the catalog
+    # label authority (g): alice//bob, c:/alice, conin$,
+    # alice:ads.txt and &#97;lice are not model ids, while
+    # org/model:free and qwen2.5:3b keep.
+    from src.common.catalog_value import _label_shape_refused
+
+    if _label_shape_refused(text):
         return None
     # Reserved principal spellings are not model ids (f).
     from src.common.principal_names import shadow_fold_text
@@ -183,7 +248,11 @@ def string_set_or_empty(value: Any) -> set:
     if type(value) not in (list, tuple):
         return set()
     out = set()
-    for item in value[:MAX_METHODS]:
+    # Garbage prefix must not hide later entries (g): scan
+    # bounded, collect capped.
+    for item in value[:MAX_SCAN]:
+        if len(out) >= MAX_METHODS:
+            break
         if type(item) is not str or len(item) > MAX_METHOD_LEN + 64:
             continue
         text = _canonical(item).strip()
@@ -191,6 +260,7 @@ def string_set_or_empty(value: Any) -> set:
                 and not _unsafe(text, identity=True) \
                 and not _no_substance(text) \
                 and not _shadow_spelling(text) \
+                and not _edge_punctuation(text) \
                 and not _secret_shaped(text):
             out.add(text)
     return out
@@ -301,6 +371,10 @@ def numeric_host_ok(host: Any) -> bool:
     # classifying as numeric garbage there.
     host = unicodedata.normalize("NFKC", host)
     parts = host.rstrip(".").split(".")
+    if any(not part for part in parts):
+        # Empty label beside numeric parts is numeric garbage,
+        # not a DNS name (g): 1..2.3.
+        return not any(_numeric_attempt(part) for part in parts)
     if not all(_numeric_attempt(part) for part in parts):
         return True
     addr = _aton_address(host.rstrip("."))
@@ -328,8 +402,18 @@ def host_class_or_none(base_url: Any) -> Optional[str]:
         host = urlparse(base_url).hostname or ""
     except ValueError:
         return None
+    if "%" in host:
+        # Percent-encoded host labels borrow loopback trust
+        # (%6cocalhost / %31%32%37.0.0.1 read loopback, g):
+        # fail closed as private, never loopback/public.
+        return "private"
     host = unicodedata.normalize("NFKC", unquote(host)).lower()
     host = host.replace("\u3002", ".").replace("\uff61", ".")
+    if host.endswith("..") or host.startswith(".") \
+            or ".." in host:
+        # Empty labels (localhost.. / .localhost /
+        # sub..localhost) are not the owner's loopback (g).
+        return "private"
     host = host.rstrip(".")
     if not host:
         return None

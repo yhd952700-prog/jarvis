@@ -30,7 +30,7 @@ from src.model_gateway.provider_normalization import (
 
 from src.common.catalog_value import context_length_or_none
 from src.common.discovery_value import (
-    MAX_MODELS, display_name_or_none, host_class_or_none,
+    MAX_MODELS, MAX_SCAN, display_name_or_none, host_class_or_none,
     model_id_or_none, protocol_or_empty, status_or_none,
     string_set_or_empty, upstream_text_or_empty,
 )
@@ -84,7 +84,9 @@ def _parse_openai(payload: Any) -> Optional[List[Dict[str, Any]]]:
         return None
     models = []
     seen = set()
-    for item in payload["data"][:MAX_MODELS]:
+    for item in payload["data"][:MAX_SCAN]:
+        if len(models) >= MAX_MODELS:
+            break
         if type(item) is not dict:
             continue
         upstream_id = model_id_or_none(item.get("id"))
@@ -109,7 +111,9 @@ def _parse_anthropic(payload: Any) -> Optional[List[Dict[str, Any]]]:
         return None
     models = []
     seen = set()
-    for item in payload["data"][:MAX_MODELS]:
+    for item in payload["data"][:MAX_SCAN]:
+        if len(models) >= MAX_MODELS:
+            break
         if type(item) is not dict:
             continue
         upstream_id = model_id_or_none(item.get("id"))
@@ -131,7 +135,9 @@ def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
         return None
     models = []
     seen = set()
-    for item in payload["models"][:MAX_MODELS]:
+    for item in payload["models"][:MAX_SCAN]:
+        if len(models) >= MAX_MODELS:
+            break
         if type(item) is not dict:
             continue
         upstream_id = model_id_or_none(item.get("name"))
@@ -181,7 +187,9 @@ def _parse_ollama(payload: Any) -> Optional[List[Dict[str, Any]]]:
         return None
     models = []
     seen = set()
-    for item in payload["models"][:MAX_MODELS]:
+    for item in payload["models"][:MAX_SCAN]:
+        if len(models) >= MAX_MODELS:
+            break
         if type(item) is not dict:
             continue
         upstream_id = model_id_or_none(item.get("name")) \
@@ -311,6 +319,41 @@ def _upstream_error_message(payload: Any, api_key: Optional[str]) -> str:
                     r"%([0-9A-Fa-f]{2})",
                     lambda m: "%(?i:" + m.group(1) + ")", pattern)
                 text = _re.sub(pattern, "[redacted]", text)
+    if api_key and len(api_key) >= 8:
+        # Split/entity/percent/base64 echo of this key is the
+        # same credential (discovery-check g): compact alnum
+        # comparison after decoding/demarking, whole upstream
+        # text redacts rather than reassembling past exact
+        # replacement.
+        import base64 as _base64
+        import html as _html
+        import unicodedata as _unicodedata
+        from urllib.parse import unquote as _unquote
+
+        decoded = text
+        for _ in range(3):
+            nxt = _html.unescape(_unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+
+        def _compact(value: str) -> str:
+            return "".join(
+                ch for ch in _unicodedata.normalize(
+                    "NFKD", value).casefold() if ch.isalnum())
+
+        compact_text = _compact(decoded)
+        key_bytes = api_key.encode()
+        needles = {
+            _compact(api_key),
+            _compact(_base64.b64encode(key_bytes).decode()),
+            _compact(_base64.urlsafe_b64encode(
+                key_bytes).decode()),
+            _compact(key_bytes.hex()),
+        }
+        if any(needle and needle in compact_text
+               for needle in needles):
+            return "[redacted]"
     # Other credential forms delegate to the redaction sole
     # authority (AIza/x-api-key/api_key=/ghp_/sk-/Bearer/...).
     from src.common.redaction import redact_text

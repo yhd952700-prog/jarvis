@@ -46,7 +46,9 @@ from ..common.model_value import (
     discovery_status_or_none,
     discovery_timeout_or_none,
 )
-from ..common.discovery_value import model_id_or_none as model_or_none
+from ..common.discovery_value import (
+    MAX_SCAN, model_id_or_none as model_or_none,
+    string_set_or_empty)
 from ..common.provider_value import api_key_or_empty, base_url_or_none, timeout_or_none
 from .providers import classify_upstream_error
 
@@ -196,6 +198,11 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
         present = bool(text)
         methods = item.get("supportedGenerationMethods")
         prefix = text.startswith("models/")
+        # Method judgement delegates to discovery_value (g):
+        # case/fullwidth variants and a garbage prefix before
+        # generateContent judge the same as the model_hub face.
+        judged_methods = string_set_or_empty(methods) \
+            if type(methods) is list else set()
         return text, {
             "is_dict": True, "candidate_present": present,
             "candidate_empty": not text, "prefix_models": prefix,
@@ -204,13 +211,17 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
             "methods_is_list": type(methods) is list,
             "methods_nonempty": bool(methods) if type(methods) is list
             else False,
-            "methods_has_generate": type(methods) is list and any(
-                type(m) is str and m == "generateContent"
-                for m in methods[:64]),
+            "methods_has_generate": any(
+                m.lower() == "generatecontent"
+                for m in judged_methods),
         }
-    raw = (item.get("name") or item.get("model")) \
-        if shape == "ollama" else item.get("id")
-    text = model_or_none(raw) or ""
+    if shape == "ollama":
+        # Judged fallback (g): a garbage name must not hide a
+        # valid model field, same as the model_hub face.
+        text = model_or_none(item.get("name")) \
+            or model_or_none(item.get("model")) or ""
+    else:
+        text = model_or_none(item.get("id")) or ""
     return text, {
         "is_dict": True, "candidate_present": bool(text),
         "candidate_empty": not text, "prefix_models": False,
@@ -240,12 +251,25 @@ def _parse_verdict(provider: str, data: Any):
     # Cap before IPC: an upstream returning tens of thousands of
     # entries must not blow the sidecar request limit and crash the
     # parse (discovery-check); 1000 names is far beyond any picker.
-    raw_items = data[shape_verdict["raw_key"]][:1000]
+    # A garbage prefix must not hide later real models (g): scan
+    # bounded, collect the first 1000 candidate-present entries;
+    # with none present keep one entry so the empty verdict
+    # shape is unchanged.
+    scanned = []
+    for item in data[shape_verdict["raw_key"]][:MAX_SCAN]:
+        text, fact = _candidate(shape, item)
+        if fact["candidate_present"]:
+            scanned.append((text, fact))
+            if len(scanned) >= 1000:
+                break
+    if not scanned and data[shape_verdict["raw_key"]]:
+        scanned.append(_candidate(
+            shape, data[shape_verdict["raw_key"]][0]))
+    raw_items = scanned
     texts: list[str] = []
     facts: list[dict[str, Any]] = []
     groups: dict[str, int] = {}
-    for item in raw_items:
-        text, fact = _candidate(shape, item)
+    for text, fact in raw_items:
         final = text[len("models/"):] \
             if shape == "google" and text.startswith("models/") else text
         if final not in groups:
