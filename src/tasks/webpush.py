@@ -161,6 +161,11 @@ def validate_push_endpoint(endpoint: str) -> str:
     # 文案不变，坏端口/控制字符/非法转义在此 fail-closed。
     try:
         parsed = parse_absolute_url(raw, allowed_schemes=("https",))
+    except UnicodeError:
+        # Bad punycode labels (xn--a) raised UnicodeError past
+        # the gateway's ValueError handling into a 500
+        # (webpush-check b): judged refusal, neutral text.
+        raise ValueError("推送 endpoint 主机名不合法。") from None
     except UrlParseError as exc:
         if exc.reason == "scheme_not_allowed":
             raise ValueError("推送 endpoint 只接受 https 地址。") from None
@@ -199,7 +204,10 @@ def validate_push_endpoint(endpoint: str) -> str:
     # variants are one subscription, never duplicate rows/sends.
     from src.common.notify_value import canonical_push_endpoint_or_none
 
-    canonical = canonical_push_endpoint_or_none(raw)
+    try:
+        canonical = canonical_push_endpoint_or_none(raw)
+    except (UnicodeError, ValueError):
+        canonical = None
     if canonical is None:
         raise ValueError("推送 endpoint 主机名不合法。")
     return canonical
@@ -603,11 +611,20 @@ def _load_store_state() -> tuple:
 
 def _save_store(store: Dict[str, Any]) -> None:
     from src.common.atomic_write import atomic_write_text
+    from src.common.notify_value import PUSH_STORE_MAX_BYTES
 
     _judged_push_dir()
     path = _store_path()
-    atomic_write_text(
-        path, json.dumps(store, ensure_ascii=False, indent=1))
+    # Compact form, and never write past the read cap: adding
+    # one row to a near-cap store used to succeed and leave a
+    # store every later read judged corrupt, losing every
+    # subscription (webpush-check b). Refuse before writing;
+    # the readable store on disk stays untouched.
+    text = json.dumps(store, ensure_ascii=False, separators=(",", ":"))
+    if len(text.encode("utf-8")) > PUSH_STORE_MAX_BYTES:
+        raise ValueError(
+            "推送订阅库已满，拒绝写入；请先注销旧设备或清理订阅库。")
+    atomic_write_text(path, text)
     # 订阅库含 auth 密钥，与 VAPID 私钥同口径收紧到 0600（落地修正）。
     try:
         import stat as _stat
@@ -693,10 +710,11 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
         from src.common.notify_value import (
             canonical_push_endpoint_or_none as _canon)
 
+        matches = _account_matcher(clean_account)
         rows = [
             row
             for row in store["subscriptions"]
-            if not (_row_is_account(row, clean_account)
+            if not (matches(row)
                     and _canon(row.get("endpoint")) == endpoint)
         ]
         mine = sum(1 for row in judged_push_rows(rows)
@@ -735,10 +753,11 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
     with _store_write_txn():
         store = _load_store()
         before = len(store["subscriptions"])
+        matches = _account_matcher(clean_account)
         store["subscriptions"] = [
             row
             for row in store["subscriptions"]
-            if not (_row_is_account(row, clean_account)
+            if not (matches(row)
                     and canonical_push_endpoint_or_none(
                         row.get("endpoint")) == clean_endpoint)
         ]
@@ -748,12 +767,57 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
         return {"removed": removed}
 
 
+def _account_matcher(clean_account: str):
+    """Cached stock-row account predicate (webpush-check b).
+
+    Exact spelling is already the judged identity and never
+    re-judged per row; shadow spellings reconcile through
+    push_account_or_none once per distinct raw spelling.
+    Re-judging every row made one send over 20000 garbage
+    stock rows take ~13s in principal judgement alone.
+    """
+    from src.common.notify_value import push_account_or_none
+
+    cache: Dict[str, bool] = {}
+
+    def matches(row: Any) -> bool:
+        if type(row) is not dict:
+            return False
+        raw = row.get("account")
+        if type(raw) is not str:
+            return False
+        if raw == clean_account:
+            return True
+        judged = cache.get(raw)
+        if judged is None:
+            judged = push_account_or_none(raw) == clean_account
+            if len(cache) < 10000:
+                cache[raw] = judged
+        return judged
+
+    return matches
+
+
 def _rows_for_account(account: str) -> List[Dict[str, Any]]:
     """Internal send rows: bad dict rows kept for per-row failure
-    counting (stock rows are never silently deleted here)."""
+    counting (stock rows are never silently deleted here).
+
+    Scan-capped at the judged read face's candidate cap: a
+    garbage stock store never makes one send scan/count
+    without bound (webpush-check b).
+    """
+    from src.common.notify_value import PUSH_STORE_ROWS_MAX
+
     with _LOCK:
         rows = list(_load_store()["subscriptions"])
-    return [row for row in rows if _row_is_account(row, account)]
+    matches = _account_matcher(account)
+    out = []
+    for row in rows:
+        if matches(row):
+            out.append(row)
+            if len(out) >= PUSH_STORE_ROWS_MAX:
+                break
+    return out
 
 
 def _row_is_account(row: Any, clean_account: str) -> bool:
@@ -764,10 +828,7 @@ def _row_is_account(row: Any, clean_account: str) -> bool:
     the subscription in the store. Every store operation now
     reconciles through the same judged account identity.
     """
-    from src.common.notify_value import push_account_or_none
-
-    return type(row) is dict \
-        and push_account_or_none(row.get("account")) == clean_account
+    return _account_matcher(clean_account)(row)
 
 
 def list_subscriptions(account: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -895,7 +956,10 @@ def send_push(
         return {"sent": 0, "failed": 0, "reason": "no_subscriptions"}
     post = poster or _default_poster
     plaintext = json.dumps(wire, ensure_ascii=False).encode("utf-8")
+    from src.common.notify_value import PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX
+
     sent = failed = 0
+    attempts = 0
     dead: List[str] = []
     seen_endpoints = set()
     for row in rows:
@@ -932,6 +996,13 @@ def send_push(
             failed += 1
             continue
         seen_endpoints.add(endpoint)
+        if attempts >= PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX:
+            # Registration caps an account at this many devices;
+            # a tampered stock store must not amplify one send
+            # into unbounded signed POSTs (webpush-check b).
+            failed += 1
+            continue
+        attempts += 1
         origin = ""
         try:
             # 发送前复校验（P1 N2）：存量订阅/被篡改的订阅库/DNS
@@ -972,10 +1043,18 @@ def send_push(
             from src.common.notify_value import (
                 canonical_push_endpoint_or_none as _canon_dead)
 
+            matches = _account_matcher(clean_account)
             store["subscriptions"] = [
                 row for row in store["subscriptions"]
-                if not (_row_is_account(row, clean_account)
+                if not (matches(row)
                         and _canon_dead(row.get("endpoint")) in dead)
             ]
-            _save_store(store)
+            try:
+                _save_store(store)
+            except ValueError:
+                # Cleanup must never crash a completed send or
+                # write an unreadable store; rows stay for the
+                # next send to retry (webpush-check b).
+                return {"sent": sent, "failed": failed,
+                        "expired_removed": 0}
     return {"sent": sent, "failed": failed, "expired_removed": len(dead)}

@@ -176,7 +176,10 @@ def push_unsubscribe(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     account = _require_self(context)
-    return webpush.remove_subscription(account, body.endpoint)
+    try:
+        return webpush.remove_subscription(account, body.endpoint)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/test")
