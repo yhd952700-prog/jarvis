@@ -13,7 +13,7 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from itertools import islice
 from typing import Any, Dict, List, Optional
 
@@ -44,10 +44,14 @@ _RECORD_KEYS = (
     "updated_at")
 
 
+def _noncharacter(ch: str) -> bool:
+    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+
+
 def _invisible(text: str, *, body: bool = False) -> bool:
-    """隐形格式字符判定（reminder-check-f）：bidi/零宽/CGJ 绝不
-    拆影子身份或骑行标题；正文保留换行/制表与 emoji 变体选择符，
-    ZWNJ/ZWJ 保留人名合法用法。"""
+    """隐形格式字符判定（reminder-check-f/g）：bidi/零宽/CGJ/非字符
+    绝不拆影子身份或骑行标题；正文保留换行/制表与 emoji 变体
+    选择符（补充变体选择符正文亦拒，g），ZWNJ/ZWJ 保留人名用法。"""
     for ch in text:
         if ch in "\u200c\u200d":
             continue
@@ -55,13 +59,48 @@ def _invisible(text: str, *, body: bool = False) -> bool:
             continue
         if body and "\ufe00" <= ch <= "\ufe0f":
             continue
-        if ch == "\u034f" or unicodedata.category(ch) in (
-                "Cc", "Cf", "Cs", "Zl", "Zp"):
+        if ch == "\u034f" or _noncharacter(ch) \
+                or unicodedata.category(ch) in (
+                    "Cc", "Cf", "Cs", "Zl", "Zp"):
             return True
-        if not body and ("\ufe00" <= ch <= "\ufe0f"
-                         or "\U000e0100" <= ch <= "\U000e01ef"):
+        if "\U000e0100" <= ch <= "\U000e01ef" or (
+                not body and "\ufe00" <= ch <= "\ufe0f"):
             return True
     return False
+
+
+def _canonical(text: str, *, collapse: bool = False) -> str:
+    """NFC + Zs 折叠规范形（g）：NFD/NBSP 拼写与普通形同一身份，
+    绝不拆影子 id/Space/标题。"""
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", text))
+    return " ".join(folded.split()) if collapse else folded.strip()
+
+
+def _has_substance(text: str) -> bool:
+    """须有可见基字（g）：纯组合标记/纯连接符不是身份/标题。"""
+    return any(
+        ch not in "\u200c\u200d"
+        and not ("\ufe00" <= ch <= "\ufe0f")
+        and unicodedata.category(ch) not in ("Mn", "Me", "Zs")
+        for ch in text)
+
+
+def _shadow_word(value: Any, allowed: Any) -> Optional[str]:
+    """可识别影子拼写读真词（g）：active+零宽/大写绝不读 cancelled
+    停掉真提醒，daily+NBSP 绝不读 once；垃圾仍读 None。"""
+    if type(value) is not str or len(value) > 64:
+        return None
+    kept = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", value)
+        if ch != "\u034f" and not _noncharacter(ch)
+        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
+    word = kept.strip().lower()
+    return word if word in allowed else None
 
 
 def _secret(text: str) -> bool:
@@ -77,8 +116,9 @@ def judged_reminder_id(value: Any) -> str:
     """
     if type(value) is not str or len(value) > 1024:
         return ""
-    judged = judged_queue_identity(value)
-    if not judged or _secret(judged) or _invisible(judged):
+    judged = _canonical(judged_queue_identity(value), collapse=True)
+    if not judged or not _has_substance(judged) \
+            or _secret(judged) or _invisible(judged):
         return ""
     return judged
 
@@ -88,18 +128,25 @@ def judged_reminder_text(value: Any, cap: int = 1000) -> str:
     secret 形内容保留（内容口径），审计面另判。"""
     if type(cap) is not int or not 0 <= cap <= 100000:
         cap = 1000
-    if type(value) is not str or len(value) > cap + 1024:
+    if type(value) is not str:
         return ""
-    judged = judged_dispatch_text(value, cap)
-    return "" if _invisible(judged, body=True) else judged
+    # 巨长正文有界头部截断（g）：绝不整段扫描，亦不整份丢弃。
+    judged = _canonical(judged_dispatch_text(value[:cap + 1024], cap))
+    if _invisible(judged, body=True) \
+            or (judged and not _has_substance(judged)):
+        return ""
+    return judged
 
 
 def judged_reminder_title(value: Any) -> str:
     """标题只认真文本封顶；容器读空（调用方中性报错，绝不 repr 落盘）。"""
-    if type(value) is not str or len(value) > 1524:
+    if type(value) is not str:
         return ""
-    judged = judged_dispatch_text(value, 500)
-    return "" if _invisible(judged) else judged
+    judged = _canonical(
+        judged_dispatch_text(value[:1524], 500), collapse=True)
+    if _invisible(judged) or (judged and not _has_substance(judged)):
+        return ""
+    return judged
 
 
 def judged_reminder_flag(value: Any) -> bool:
@@ -170,10 +217,7 @@ def judged_reminder_limit(value: Any, default: int = 50) -> int:
 
 
 def judged_ack_status(value: Any) -> Optional[str]:
-    if type(value) is not str or len(value) > 64:
-        return None
-    text = value.strip().lower()
-    return text if text in _ACK_STATUSES else None
+    return _shadow_word(value, _ACK_STATUSES)
 
 
 def judged_reminder_space_id(value: Any) -> Optional[str]:
@@ -208,15 +252,27 @@ def _judged_clock(value: Any, high: int) -> Optional[int]:
     return value if 0 <= value <= high else None
 
 
-def _judged_run_at(value: Any) -> str:
+def _judged_run_at(value: Any, *, past: bool = False) -> str:
+    """时刻规范形（g）：须带时间成分、年份 2000–2100，带时区
+    折算 naive UTC（生产者形状，describe 按 naive UTC 读）；
+    裸日期/古代/9999 绝不钉死提醒，created/last_fired 未来读空。"""
     if type(value) is not str or len(value) > 128:
         return ""
     text = value.strip()[:64]
+    if "T" not in text and " " not in text:
+        return ""
     try:
-        datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         return ""
-    return text
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    if not 2000 <= parsed.year <= 2100:
+        return ""
+    if past and parsed > datetime.now(timezone.utc).replace(
+            tzinfo=None) + timedelta(seconds=300):
+        return ""
+    return parsed.isoformat()
 
 
 def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
@@ -236,14 +292,10 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     cleaned["source_text"] = judged_reminder_text(
         record.get("source_text"), 2000)
     cleaned["time_text"] = judged_reminder_text(record.get("time_text"), 200)
-    repeat = record.get("repeat_kind")
     cleaned["repeat_kind"] = (
-        repeat if type(repeat) is str and repeat in _REPEAT_KINDS
-        else "once")
-    status = record.get("status")
+        _shadow_word(record.get("repeat_kind"), _REPEAT_KINDS) or "once")
     cleaned["status"] = (
-        status if type(status) is str and status in _STATUSES
-        else "cancelled")
+        _shadow_word(record.get("status"), _STATUSES) or "cancelled")
     cleaned["weekday"] = _judged_clock(record.get("weekday"), 6)
     cleaned["hour"] = _judged_clock(record.get("hour"), 23)
     cleaned["minute"] = _judged_clock(record.get("minute"), 59)
@@ -253,12 +305,32 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     cleaned["space_id"] = judged_reminder_space_id(record.get("space_id"))
     cleaned["version"] = judged_reminder_version(record.get("version"))
     cleaned["last_fired_at"] = _judged_run_at(
-        record.get("last_fired_at")) or None
+        record.get("last_fired_at"), past=True) or None
     last_error = judged_reminder_text(record.get("last_error"), 1000)
+    # 拆分 secret（g）：空格/NBSP/隐形插入绕 exact 脱敏，compact 后同判。
+    compact = "".join(
+        ch for ch in last_error
+        if not ch.isspace() and unicodedata.category(ch) != "Zs"
+        and ch != "\u034f" and not _noncharacter(ch)
+        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
     cleaned["last_error"] = (
-        last_error if last_error and not _secret(last_error) else None)
-    cleaned["created_at"] = _judged_run_at(record.get("created_at"))
-    cleaned["updated_at"] = _judged_run_at(record.get("updated_at"))
+        last_error if last_error and not _secret(last_error)
+        and not _secret(compact) else None)
+    cleaned["created_at"] = _judged_run_at(
+        record.get("created_at"), past=True)
+    cleaned["updated_at"] = _judged_run_at(
+        record.get("updated_at"), past=True)
+    # 重复一致性（g，生产者形状）：daily/weekly 须时刻、weekly 须
+    # weekday，缺则读 once 绝不假装重复；once/daily 不带 weekday。
+    if cleaned["repeat_kind"] in ("daily", "weekly") and (
+            cleaned["hour"] is None or cleaned["minute"] is None
+            or (cleaned["repeat_kind"] == "weekly"
+                and cleaned["weekday"] is None)):
+        cleaned["repeat_kind"] = "once"
+    if cleaned["repeat_kind"] != "weekly":
+        cleaned["weekday"] = None
     return cleaned
 
 
@@ -307,7 +379,8 @@ def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
     epoch_us = outcome.get("run_at_epoch_us")
     if type(epoch_us) is not int:
         return None
-    if not 0 <= epoch_us <= 253402300799_000000:
+    # 年份 2000–2100（g）：epoch 0/9999 篡改绝不读真提醒时刻。
+    if not 946684800_000000 <= epoch_us <= 4102444800_000000:
         return None
     title = judged_reminder_title(outcome.get("title"))
     repeat = outcome.get("repeat_kind")
@@ -327,6 +400,14 @@ def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
             or not 0 <= lead_raw <= MAX_LEAD_MINUTES:
         return None
     lead = lead_raw
+    # 生产者一致性（g）：daily/weekly 须时刻、weekly 须 weekday、
+    # once/daily 不带 weekday，篡改 verdict 整份 fail-closed。
+    if repeat in ("daily", "weekly") and (hour is None or minute is None):
+        return None
+    if repeat == "weekly" and weekday is None:
+        return None
+    if repeat != "weekly" and weekday is not None:
+        return None
     return {
         "run_at_epoch_us": epoch_us, "title": title,
         "repeat_kind": repeat, "weekday": weekday,

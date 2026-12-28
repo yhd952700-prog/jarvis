@@ -74,7 +74,7 @@ def test_adapter_outcome_judged():
             self.outcome = outcome
         def call(self, *a):
             return self.outcome
-    base = {"run_at_epoch_us": 0, "title": "开会",
+    base = {"run_at_epoch_us": 1767225600000000, "title": "开会",
             "repeat_kind": "once", "weekday": None, "hour": 9,
             "minute": 0, "time_text": "九点", "source_text": "九点开会",
             "lead_minutes": 0}

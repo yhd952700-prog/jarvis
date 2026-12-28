@@ -65,7 +65,7 @@ def test_secret_identity_and_invisible_title():
     assert judged_reminder_id("user-1") == "user-1"
     assert judged_reminder_title("hi\u202ethere") == ""
     assert judged_reminder_title("buy milk") == "buy milk"
-    assert judged_reminder_title("x" * 100000) == ""
+    assert judged_reminder_title("x" * 100000) == "x" * 500
 
 
 def test_clean_record_whitelist_and_status():
