@@ -53,6 +53,7 @@ from src.common.audit_value import (
 from src.common.principal_names import shadow_fold_text
 from src.common.usage_value import (
     MAX_STORED_TOKENS,
+    usage_label_or_none,
     MAX_SUMMARY_EVENTS,
     MAX_SUMMARY_ROWS,
     MAX_USAGE_ID_CHARS,
@@ -124,36 +125,9 @@ def _exact_text(value: Any, cap: int) -> Optional[str]:
 
 
 def analytics_label_or_none(value: Any, cap: int) -> Optional[str]:
-    """Canonical analytics label: blank reads empty, garbage None.
-
-    NFKC + Zs folding + whitespace collapse is one identity;
-    homoglyph/filler/noncharacter/pure-punctuation/reserved
-    and separator-split-secret spellings refuse.  Exact str
-    only (evil subclass hooks forged identity in check-b);
-    raw scan bounded, padded legitimate labels pass.
-    """
-    if value is None:
-        return ""
-    if type(value) is not str or len(value) > 8192:
-        return None
-    label = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in unicodedata.normalize("NFKC", value))
-    label = " ".join(label.split())
-    if not label:
-        return ""
-    if len(label) > cap or _unsafe(label) \
-            or _shadow_spelling(label) or _secret(label):
-        return None
-    if not any(ch.isalnum()
-               or unicodedata.category(ch).startswith("S")
-               for ch in label):
-        return None
-    squashed = _squashed(label)
-    if squashed in ("global_legacy", "__unassigned__") \
-            or squashed.startswith(_RESERVED_PREFIXES):
-        return None
-    return label
+    """Canonical analytics label; judgement delegates to the
+    usage label authority (usage-check-e, one identity)."""
+    return usage_label_or_none(value, cap)
 
 
 def _label(value: Any, cap: int) -> Optional[str]:

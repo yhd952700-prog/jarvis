@@ -64,11 +64,11 @@ def _fact(value: Any) -> dict:
     if value is None:
         return {"kind": "none", "int": None,
                 "float": None, "text": None}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool",
                 "int": "1" if value else "0",
                 "float": None, "text": None}
-    if isinstance(value, int):
+    if type(value) is int:
         text = str(value)
         int_fact = text if len(text.lstrip("-")) <= 19 else (
             "overflow_neg" if value < 0 else "overflow_pos")
@@ -78,10 +78,10 @@ def _fact(value: Any) -> dict:
             float_fact = "overflow"
         return {"kind": "int", "int": int_fact,
                 "float": float_fact, "text": None}
-    if isinstance(value, float):
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value), "text": None}
-    if isinstance(value, str):
+    if type(value) is str:
         stripped = value.strip()
         points = [ord(ch) for ch in stripped] \
             if len(stripped) <= 1024 else None
@@ -105,36 +105,138 @@ def _judge(method: str, params: dict):
     return raw if isinstance(raw, str) else None
 
 
-def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
-    """Optional single-line label: None/blank reads empty.
+def _unsafe_label(value: str) -> bool:
+    from src.common.audit_value import _unsafe as _audit_unsafe
+    for index, ch in enumerate(value):
+        code = ord(ch)
+        if _audit_unsafe(ch) \
+                or unicodedata.category(ch) in (
+                    "Cc", "Cf", "Cs", "Zl", "Zp") \
+                or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xE0000 <= code <= 0xE007F \
+                or code in (0x180B, 0x180C, 0x180D, 0x180F):
+            # ZWNJ/ZWJ keep only between substance (Persian /
+            # emoji joins); a joiner suffix is a shadow spelling.
+            if ch in ("\u200c", "\u200d") \
+                    and 0 < index < len(value) - 1 \
+                    and value[index - 1] != " " \
+                    and value[index + 1] != " ":
+                continue
+            return True
+    return False
 
-    Non-strings and overlong/control-bearing text read None
-    (refuse), never a repr in the ledger.
-    """
+
+def _secret_label(value: str) -> bool:
+    from src.common.audit_value import _split_secret
+    if _split_secret(value):
+        return True
+    compact = "".join(ch for ch in value if ch not in ".|:_/")
+    return compact != value and _split_secret(compact)
+
+
+def _shadow_spelling(value: str) -> bool:
+    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
+    if not any(ch.isascii() and ch.isalpha() for ch in value):
+        return False
+    from src.common.principal_names import shadow_fold_text
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", value)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(value) != demarked
+
+
+def _squashed(value: str) -> str:
+    from src.common.principal_names import shadow_fold_text
+    return "".join(shadow_fold_text(value).split())
+
+
+def _fields(value: Any, known, *,
+            refuse_unknown: bool = False) -> Optional[dict]:
+    """Known fields by exact/shadow spelling; conflicts refuse.
+
+    Shadow-field judgement delegates to ``audit_value``; a
+    fullwidth ``cost_complete`` is that field, never an absent
+    one beside it."""
+    if type(value) is not dict:
+        return None
+    from src.common.audit_value import _shadow_fields
+    from src.common.principal_names import shadow_fold_text
+    if refuse_unknown:
+        folds = {shadow_fold_text(k) for k in known}
+        for key in value:
+            if type(key) is not str or len(key) > 4096 \
+                    or shadow_fold_text(key) not in folds:
+                return None
+    return _shadow_fields(value, known)
+
+
+def _word(value: Any, vocab) -> Optional[str]:
+    """Vocabulary word by exact/shadow spelling, else None."""
+    if type(value) is not str or len(value) > 128:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(
+        unicodedata.normalize("NFKC", value).strip())
+    for word in vocab:
+        if folded == shadow_fold_text(word):
+            return word
+    return None
+
+
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+
+
+def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
+    """Canonical single-line label: blank reads empty.
+
+    NFKC + Zs folding + whitespace collapse is one identity
+    (fullwidth/NBSP spellings were second model/actor/Space
+    identities); homoglyph/filler/noncharacter/pure-
+    punctuation/reserved and separator-split-secret spellings
+    refuse.  Exact str only (evil subclass hooks forged
+    identity); raw scan bounded, padded legitimate labels
+    pass.  Analytics labels delegate here."""
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 8192:
         return None
-    trimmed = unicodedata.normalize("NFC", value.strip())
-    if len(trimmed) > cap:
+    if any(unicodedata.category(ch) in ("Cc", "Zl", "Zp")
+           for ch in value):
+        return None  # single-line: newline never folds in
+    label = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", value))
+    label = " ".join(label.split())
+    if not label:
+        return ""
+    if len(label) > cap or _unsafe_label(label) \
+            or _shadow_spelling(label) or _secret_label(label):
         return None
-    if any(unicodedata.category(ch) == "Cc"
-           or ch in _SPOOF_FORMAT for ch in trimmed):
+    if not any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in label):
         return None
-    return trimmed
+    squashed = _squashed(label)
+    if squashed in ("global_legacy", "__unassigned__") \
+            or squashed.startswith(_RESERVED_PREFIXES):
+        return None
+    return label
 
 
 def usage_space_or_none(value: Any) -> Optional[str]:
     """Space attribution: blank/global reads legacy empty.
 
-    ``global`` (any case) is not a Space id; it used to land
-    as a fake Space of its own, invisible to both the legacy
-    claim window and any real Space filter.
-    """
+    ``global`` (any case or shadow spelling) is not a Space
+    id; it used to land as a fake Space of its own, invisible
+    to both the legacy claim window and any real Space
+    filter."""
     space = usage_label_or_none(value, MAX_USAGE_SPACE_CHARS)
     if space is None:
         return None
-    return "" if space.lower() == "global" else space
+    return "" if _squashed(space) == "global" else space
 
 
 def usage_id_set_or_none(value: Any) -> Optional[list]:
@@ -142,17 +244,26 @@ def usage_id_set_or_none(value: Any) -> Optional[list]:
 
     None stays None (unfiltered).  A bare string is ONE id --
     iterating it per character let ``owners="alice"`` match
-    account ``"a"``.  Non-string entries drop fail-closed; an
-    unrecognised container reads as the empty set (matches
-    nothing), never as unfiltered.
-    """
+    account ``"a"``.  Ids canonicalise to one identity and
+    garbage drops fail-closed; an unrecognised container
+    reads as the empty set (matches nothing), never as
+    unfiltered.  Scan bounded, output capped."""
     if value is None:
         return None
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, (list, tuple, set, frozenset)):
-        ids = [item for item in value if isinstance(item, str)]
-        return ids[:MAX_USAGE_IDS]
+    if type(value) is str:
+        label = usage_label_or_none(value, MAX_USAGE_ID_CHARS)
+        return [label] if label else []
+    if type(value) in (list, tuple, set, frozenset):
+        ids: list = []
+        seen: set = set()
+        for index, item in enumerate(value):
+            if index >= 100000 or len(ids) >= MAX_USAGE_IDS:
+                break
+            label = usage_label_or_none(item, MAX_USAGE_ID_CHARS)
+            if label and label not in seen:
+                seen.add(label)
+                ids.append(label)
+        return ids
     return []
 
 
@@ -197,19 +308,12 @@ def stored_tokens(value: Any) -> int:
 
 
 def stored_usage_text(value: Any) -> str:
-    """Stored label cleaned: non-string reads empty.
+    """Stored label cleaned to its canonical identity.
 
-    Blob model/actor read back as ``"b'alice'"`` repr buckets;
-    control characters are flattened so a stored newline
-    cannot forge a line in exports/logs.
-    """
-    if not isinstance(value, str):
-        return ""
-    cleaned = "".join(
-        " " if unicodedata.category(ch) == "Cc"
-        or ch in _SPOOF_FORMAT else ch
-        for ch in value)
-    return " ".join(cleaned.split())
+    Blob/fullwidth/filler/secret/pure-punctuation rows read
+    empty instead of a second bucket or a repr; a stored
+    newline cannot forge a line in exports/logs."""
+    return usage_label_or_none(value, MAX_USAGE_ID_CHARS) or ""
 
 
 def stored_estimated(value: Any) -> bool:
@@ -238,13 +342,15 @@ _AGG_FIELDS = ("tokens_in", "tokens_out", "tokens_cache_read",
 
 
 def _price_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not 0 <= value <= MAX_PRICE_VALUE:
         return None
     number = float(value)
     if not _math.isfinite(number) or number < 0 \
             or number > MAX_PRICE_VALUE:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def price_table_or_none(value: Any) -> Optional[dict]:
@@ -254,15 +360,17 @@ def price_table_or_none(value: Any) -> Optional[dict]:
     finite non-negative number or a dict of only the four
     price fields (a secret key beside them refuses whole).
     """
-    if not isinstance(value, dict) or len(value) > MAX_PRICE_MODELS:
+    if type(value) is not dict or len(value) > MAX_PRICE_MODELS:
         return None
     table: dict = {}
     for model, entry in value.items():
         name = usage_label_or_none(model, MAX_USAGE_MODEL_CHARS)
-        if not name:
+        if not name or name in table:
             return None
-        if isinstance(entry, dict):
-            if not entry or any(k not in _PRICE_FIELDS for k in entry):
+        if type(entry) is dict:
+            entry = _fields(entry, _PRICE_FIELDS,
+                            refuse_unknown=True)
+            if not entry:
                 return None
             cleaned = {}
             for field, raw in entry.items():
@@ -292,13 +400,16 @@ def usage_aggregates_or_none(value: Any) -> Optional[list]:
     only 0/1); garbage reads None so the report fails closed
     instead of crashing or riding a repr into totals.
     """
-    if not isinstance(value, dict) or len(value) > MAX_PRICE_MODELS:
+    if type(value) is not dict or len(value) > MAX_PRICE_MODELS:
         return None
     rows = []
+    seen: set = set()
     for model, agg in value.items():
         name = usage_model_or_none(model)
-        if name is None or not isinstance(agg, dict):
+        agg = _fields(agg, _AGG_FIELDS)
+        if name is None or name in seen or agg is None:
             return None
+        seen.add(name)
         cleaned = {}
         for field in _AGG_FIELDS:
             number = _price_number(agg.get(field, 0.0))
@@ -333,11 +444,8 @@ def usage_report_rows_or_none(value: Any) -> Optional[list]:
 
 
 def usage_report_text_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str or len(value) > 64:
-        return None
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
-        return None
-    return value
+    label = usage_label_or_none(value, 64)
+    return label or None
 
 
 def usage_report_days_or_none(value: Any) -> Optional[int]:
@@ -362,13 +470,17 @@ def _report_index(value: Any, size: int, seen: set) -> Optional[int]:
 def _report_agg(value: Any, size: int) -> Optional[dict]:
     from src.common.spend_value import (
         spend_count_or_none, spend_tokens_or_none)
-    if type(value) is not dict:
+    value = _fields(value, (
+        "calls", "total_tokens", "cost", "cost_known_part",
+        "cost_complete", "pricing_status", "unknown_models"))
+    if value is None:
         return None
     calls = spend_count_or_none(value.get("calls"))
     tokens = spend_tokens_or_none(value.get("total_tokens"))
     known = _report_money(value.get("cost_known_part"))
     complete = value.get("cost_complete")
-    status = value.get("pricing_status")
+    status = _word(value.get("pricing_status"),
+                   ("priced", "unknown_price"))
     unknown_raw = value.get("unknown_models")
     if None in (calls, tokens, known) or type(complete) is not bool \
             or status not in ("priced", "unknown_price") \
@@ -411,7 +523,8 @@ def _report_alloc(value: Any, key: str, size: int) -> Optional[list]:
     seen: set = set()
     out = []
     for row in value:
-        if type(row) is not dict:
+        row = _fields(row, (key, "cost_known_part", "share_pct"))
+        if row is None:
             return None
         index = _report_index(row.get(key), size, seen)
         known = _report_money(row.get("cost_known_part"))
@@ -434,7 +547,8 @@ def _report_buckets(value: Any, key: str, size: int,
     for row in value:
         if type(row) is not dict:
             return None
-        index = _report_index(row.get(key), size, seen)
+        index = _report_index(
+            (_fields(row, (key,)) or {}).get(key), size, seen)
         agg = _report_agg(row, names)
         if index is None or agg is None:
             return None
@@ -446,13 +560,15 @@ def usage_report_error_or_none(value: Any) -> Optional[tuple]:
     """(error, message) for a judged error verdict, (None, None)
     for no error, None for garbage. Unknown errors and raw
     messages never echo; known conversion prefixes keep."""
-    if type(value) is not dict:
+    value = _fields(value, ("error", "message"))
+    if value is None:
         return None
-    error = value.get("error")
+    error = _word(value.get("error"), _REPORT_ERRORS) \
+        if value.get("error") is not None else None
+    if value.get("error") is not None and error is None:
+        return None
     if error is None:
         return (None, None)
-    if error not in _REPORT_ERRORS:
-        return None
     message = value.get("message")
     if type(message) is not str or len(message) > 512 \
             or any(ord(c) < 0x20 or ord(c) == 0x7F for c in message):
@@ -471,7 +587,14 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
                                  empty: bool) -> Optional[dict]:
     from src.common.spend_value import (
         spend_count_or_none, spend_tokens_or_none)
-    if type(value) is not dict:
+    value = _fields(value, (
+        "current", "previous", "daily", "monthly",
+        "allocation_by_bot", "allocation_by_model", "compare",
+        "active_days", "forecast_daily_avg",
+        "forecast_next_30d", "forecast_trend",
+        "forecast_confidence", "tip_unknown", "tip_empty",
+        "tip_top_model", "tip_top_share_pct"))
+    if value is None:
         return None
     current = _report_agg(value.get("current"), names)
     previous = _report_agg(value.get("previous"), prev_names)
@@ -483,7 +606,8 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
                            "bot", names)
     by_model = _report_alloc(value.get("allocation_by_model"),
                              "model", names)
-    compare_raw = value.get("compare")
+    compare_raw = _fields(value.get("compare"), (
+        "calls_delta", "tokens_delta", "cost_known_delta"))
     if None in (current, previous, daily, monthly, by_bot,
                 by_model) or type(compare_raw) is not dict:
         return None
@@ -497,7 +621,7 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
     active = spend_count_or_none(value.get("active_days"))
     avg = _report_money(value.get("forecast_daily_avg"))
     nxt = _report_money(value.get("forecast_next_30d"))
-    trend = value.get("forecast_trend")
+    trend = _word(value.get("forecast_trend"), _REPORT_TRENDS)
     confidence = value.get("forecast_confidence")
     tip_unknown = value.get("tip_unknown")
     tip_empty = value.get("tip_empty")
@@ -505,7 +629,7 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
     tip_share_raw = value.get("tip_top_share_pct")
     if None in (tokens_delta, cost_delta, active, avg, nxt) \
             or active != max(1, len(daily)) \
-            or trend not in _REPORT_TRENDS \
+            or trend is None \
             or type(confidence) not in (int, float) \
             or not 0 <= confidence <= 1 \
             or type(tip_unknown) is not bool \
@@ -532,7 +656,7 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
                     "cost_known_delta": cost_delta},
         "active_days": active, "forecast_daily_avg": avg,
         "forecast_next_30d": nxt, "forecast_trend": trend,
-        "forecast_confidence": float(confidence),
+        "forecast_confidence": float(confidence) + 0.0,
         "tip_unknown": tip_unknown, "tip_empty": tip_empty,
         "tip_top_model": tip_model,
         "tip_top_share_pct": tip_share}
@@ -564,7 +688,8 @@ def usage_page_or_none(value: Any) -> Optional[tuple]:
 
     has_more only true bool and then rows must be non-empty,
     so a tampered page can never loop the pager forever."""
-    if type(value) is not dict:
+    value = _fields(value, ("events", "has_more"))
+    if value is None:
         return None
     rows = value.get("events")
     has_more = value.get("has_more")
@@ -621,7 +746,11 @@ def _summary_text(value: Any) -> Optional[str]:
 
 
 def _summary_model_row(value: Any) -> Optional[dict]:
-    if type(value) is not dict:
+    value = _fields(value, (
+        "model", "tokens_in", "tokens_out", "tokens_cache_read",
+        "tokens_cache_write", "total_tokens", "cost",
+        "pricing_status", "message"))
+    if value is None:
         return None
     model = usage_model_or_none(value.get("model"))
     if model is None:
@@ -636,9 +765,10 @@ def _summary_model_row(value: Any) -> Optional[dict]:
         row[field] = number
     if row["total_tokens"] != row["tokens_in"] + row["tokens_out"]:
         return None
-    status = value.get("pricing_status")
+    status = _word(value.get("pricing_status"),
+                   ("priced", "unknown_price"))
     message = _summary_text(value.get("message", ""))
-    if status not in ("priced", "unknown") or message is None:
+    if status is None or message is None:
         return None
     if status == "priced":
         cost = _summary_money(value.get("cost"))
@@ -662,7 +792,11 @@ def usage_summary_view_or_none(value: Any, *,
     then sum from judged by_model rows. cost is the known
     part (numeric) and cost_complete only true bool,
     consistent with unknown_models."""
-    if type(value) is not dict:
+    value = _fields(value, (
+        "calls", "total", "tokens_in", "tokens_out", "cost",
+        "cost_complete", "unknown_models", "cost_message",
+        "budget_note", "by_model"))
+    if value is None:
         return None
     by_model_raw = value.get("by_model")
     if type(by_model_raw) is not list \
@@ -858,13 +992,18 @@ def _gate_entries(value: Any, key: str) -> Optional[list]:
     if type(value) is not list or len(value) > MAX_SUMMARY_ROWS:
         return None
     out = []
+    seen: set = set()
     for entry in value:
-        if type(entry) is not dict:
+        entry = _fields(entry, (key, "state", "warnings",
+                                "violations"))
+        if entry is None:
             return None
         name = usage_label_or_none(entry.get(key), 512)
-        state = entry.get("state")
-        if not name or state not in ("ok", "warning", "paused"):
+        state = _word(entry.get("state"),
+                      ("ok", "warning", "paused"))
+        if not name or name in seen or state is None:
             return None
+        seen.add(name)
         cleaned = {key: name, "state": state}
         for field in ("warnings", "violations"):
             items = entry.get(field)
@@ -872,7 +1011,9 @@ def _gate_entries(value: Any, key: str) -> Optional[list]:
                 return None
             rows = []
             for item in items:
-                if type(item) is not dict:
+                item = _fields(item, ("kind", "message", "used",
+                                      "limit", "ratio"))
+                if item is None:
                     return None
                 kind = _summary_text(item.get("kind"))
                 message = _summary_text(item.get("message", ""))
@@ -896,8 +1037,8 @@ def _gate_limits(value: Any) -> Optional[dict]:
         return None
     out = {}
     for key, raw in value.items():
-        name = _summary_text(key)
-        if name is None:
+        name = usage_label_or_none(key, 512)
+        if not name or name in out:
             return None
         if type(raw) is bool:
             out[name] = raw
@@ -910,7 +1051,10 @@ def _gate_limits(value: Any) -> Optional[dict]:
 
 
 def usage_spend_gate_view_or_none(value: Any) -> Optional[dict]:
-    if type(value) is not dict:
+    value = _fields(value, (
+        "employees", "tasks", "truncated", "suggested_limits",
+        "default_limits"))
+    if value is None:
         return None
     employees = _gate_entries(value.get("employees"), "employee")
     tasks = _gate_entries(value.get("tasks"), "task_id")
@@ -927,8 +1071,11 @@ def usage_spend_gate_view_or_none(value: Any) -> Optional[dict]:
 
 
 def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
-    if type(value) is not dict \
-            or value.get("engine") != "opik-local":
+    value = _fields(value, ("engine", "total", "by_metric",
+                            "space_id", "unavailable"))
+    if value is None \
+            or _word(value.get("engine"),
+                     ("opik-local",)) is None:
         return None
     total = _summary_count(value.get("total"))
     rows_raw = value.get("by_metric")
@@ -939,8 +1086,11 @@ def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
                 and usage_space_or_none(space) != space):
         return None
     rows = []
+    seen: set = set()
     for entry in rows_raw:
-        if type(entry) is not dict:
+        entry = _fields(entry, ("metric", "count", "avg",
+                                "min", "max"))
+        if entry is None:
             return None
         metric = usage_label_or_none(entry.get("metric"), 128)
         count = _summary_count(entry.get("count"))
@@ -948,12 +1098,17 @@ def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
         for field in ("avg", "min", "max"):
             raw = entry.get(field)
             if type(raw) not in (int, float) \
+                    or (type(raw) is int
+                        and abs(raw) > 10 ** 12) \
                     or not _math.isfinite(float(raw)) \
                     or abs(float(raw)) > 1e12:
                 return None
-            numbers[field] = float(raw)
-        if not metric or not count:
+            numbers[field] = float(raw) + 0.0
+        if not metric or metric in seen or not count \
+                or not numbers["min"] <= numbers["avg"] \
+                <= numbers["max"]:
             return None
+        seen.add(metric)
         rows.append({"metric": metric, "count": count, **numbers})
     if total != sum(r["count"] for r in rows):
         return None
