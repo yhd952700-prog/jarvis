@@ -33,7 +33,14 @@ def _exact_text(value: Any, max_len: int) -> Optional[str]:
     """
     if type(value) is not str or len(value) > max_len:
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+    # Enclosing marks (Me), private-use (Co), unassigned (Cn) and
+    # variation selectors are invisible shadow suffixes on a host /
+    # identity (proxy-check-c); legit proxy text never carries them.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Me", "Co", "Cn")
+           or "\u20d0" <= ch <= "\u20f0"
+           or "\ufe20" <= ch <= "\ufe2f"
+           or "\ufe00" <= ch <= "\ufe0f"
+           or "\U000e0100" <= ch <= "\U000e01ef"
            for ch in value):
         return None
     return value
@@ -77,6 +84,35 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
         return None
     if "@" in parsed.netloc and not parsed.username:
         return None
+    # Shadow host identities (proxy-check-c): fullwidth spelling
+    # crashes httpx IDNA, a mixed homoglyph host is a different
+    # domain than it reads as, and inet_aton numeric spellings
+    # (0x7f000001 / 2130706433 / 0177.0.0.1 / 127.1) resolve to an
+    # IP while every identity check reads a name. Reserved
+    # placeholders and Windows device labels are not proxy hosts.
+    if unicodedata.normalize("NFKC", host) != host:
+        return None
+    from src.common.path_value import _RESERVED_STEMS, mixed_homoglyph
+
+    if mixed_homoglyph(host) or (
+            parsed.username and mixed_homoglyph(parsed.username)):
+        return None
+    bare = host.lower().rstrip(".")
+    if bare in ("null", "none", "undefined"):
+        return None
+    if "." not in bare and bare.upper() in _RESERVED_STEMS:
+        return None
+    labels = bare.split(".")
+    if all(label.isdigit() or (
+            label.startswith("0x") and len(label) > 2
+            and all(ch in "0123456789abcdef" for ch in label[2:]))
+            for label in labels):
+        try:
+            canonical = str(ipaddress.IPv4Address(bare)) == bare
+        except ValueError:
+            canonical = False
+        if not canonical:
+            return None
     hostport = parsed.netloc.rsplit("@", 1)[-1]
     if hostport.startswith("["):
         closing = hostport.find("]")
@@ -92,7 +128,8 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
 def _normalize_host(host: Any) -> str:
     if _exact_text(host, 1024) is None:
         return ""
-    value = host.strip().lower().rstrip(".")
+    value = unicodedata.normalize(
+        "NFKC", host.strip()).lower().rstrip(".")
     if value.startswith("[") and value.endswith("]"):
         value = value[1:-1]
     return value
@@ -120,11 +157,17 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
     a proxy the operator told it to skip.
     """
     normalized = _normalize_host(host)
-    if not normalized or _exact_text(no_proxy, MAX_NO_PROXY_TEXT) is None:
+    if not normalized or type(no_proxy) is not str \
+            or len(no_proxy) > MAX_NO_PROXY_TEXT:
         return False
     host_ip = _coerce_ip(normalized)
     for raw in no_proxy.split(",")[:MAX_NO_PROXY_ENTRIES]:
-        entry = raw.strip().lower()
+        # Per-entry isolation (proxy-check-c): one garbage entry
+        # must not void the whole bypass list; fullwidth entries
+        # fold to the host the operator meant.
+        if _exact_text(raw, 1024) is None:
+            continue
+        entry = unicodedata.normalize("NFKC", raw.strip()).lower()
         if not entry:
             continue
         if entry == "*":
@@ -150,6 +193,10 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
         entry_host = _normalize_host(entry_host.lstrip("*.").lstrip("."))
         if not entry_host:
             continue
+        from src.common.path_value import mixed_homoglyph
+
+        if mixed_homoglyph(entry_host):
+            continue
         entry_ip = _coerce_ip(entry_host)
         if host_ip is not None and entry_ip is not None:
             if host_ip == entry_ip:
@@ -171,15 +218,36 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
     ``host:banana`` -> ``host`` keeps the bypass and parses.
     Garbage/oversized input reads None (drop the variable).
     """
-    exact = _exact_text(value, MAX_NO_PROXY_TEXT)
-    if exact is None:
+    if type(value) is not str or len(value) > MAX_NO_PROXY_TEXT:
         return None
     kept = []
-    for raw in exact.split(",")[:MAX_NO_PROXY_ENTRIES]:
-        entry = raw.strip()
+    for raw in value.split(",")[:MAX_NO_PROXY_ENTRIES]:
+        # Per-entry isolation + fullwidth fold (proxy-check-c): a
+        # fullwidth entry handed to httpx verbatim crashes client
+        # build (invalid IDNA), and one garbage entry must not
+        # void the whole bypass list.
+        if _exact_text(raw, 1024) is None:
+            continue
+        entry = unicodedata.normalize("NFKC", raw.strip())
         if not entry:
             continue
         if any(ch.isspace() for ch in entry):
+            continue
+        from src.common.path_value import mixed_homoglyph
+
+        if mixed_homoglyph(entry):
+            continue
+        # Scheme/path entries mount in httpx as patterns that
+        # never match the host: bypass silently lost. Rewrite to
+        # the host the operator meant (CIDR entries keep).
+        if "://" in entry:
+            entry = entry.split("://", 1)[1]
+        if "/" in entry:
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError:
+                entry = entry.split("/", 1)[0]
+        if not entry or "@" in entry:
             continue
         if entry.startswith("["):
             closing = entry.find("]")
@@ -223,6 +291,13 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
     from src.common.loopback import is_loopback_host
 
     if is_loopback_host(host):
+        return None
+    # RFC 6761: *.localhost resolves loopback (proxy-check-c);
+    # the bind-face authority does not claim the name, but a
+    # credential request to it must never ride a proxy.
+    bare_host = unicodedata.normalize(
+        "NFKC", host).lower().rstrip(".")
+    if bare_host == "localhost" or bare_host.endswith(".localhost"):
         return None
     addr = _coerce_ip(host.lower())
     if addr is not None and addr.is_unspecified:
