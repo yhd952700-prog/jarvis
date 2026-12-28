@@ -26,7 +26,26 @@ as invalid/unknown -- never coerced, never truncated into validity.
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Optional
+
+#: Raw input cap before any split/strip: canonical stored forms
+#: are <=100 chars, so a megabyte of padding is garbage, not a
+#: schedule -- refuse before materialising token lists.
+MAX_RAW_TEXT_CHARS = 1000
+
+
+def _clean_text(value: Any) -> Optional[str]:
+    """Exact bounded text without secret/bidi/surrogate shapes."""
+    if type(value) is not str or len(value) > MAX_RAW_TEXT_CHARS:
+        return None
+    if any(unicodedata.category(char) in ("Cc", "Cs", "Cf")
+           and not char.isspace() for char in value):
+        return None
+    from .redaction import contains_secret
+    if contains_secret(value):
+        return None
+    return value
 
 #: Gateway create contract (RoutineCreateRequest.schedule).
 MAX_CRON_EXPR_CHARS = 100
@@ -45,7 +64,7 @@ def cron_expr_or_none(value: Any) -> Optional[str]:
     ``CronSchedule``. Whitespace is collapsed to the canonical
     single-space form that gets stored.
     """
-    if not isinstance(value, str):
+    if _clean_text(value) is None:
         return None
     expr = " ".join(value.split())
     if not expr or len(expr) > MAX_CRON_EXPR_CHARS:
@@ -60,6 +79,8 @@ def epoch_or_none(value: Any) -> Optional[float]:
     stored shape (REAL column) and read invalid, so a garbage row
     is skipped and surfaced instead of crashing or firing.
     """
+    if type(value) not in (int, float):
+        return None
     from .timestamp_value import judged_epoch
 
     moment = judged_epoch(
@@ -76,9 +97,9 @@ def flag_or_none(value: Any) -> Optional[bool]:
     closed (enabled/auto_run read False) instead of ``bool()``
     turning a stored "off" into on.
     """
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, int) and value in (0, 1):
+    if type(value) is int and value in (0, 1):
         return bool(value)
     return None
 
@@ -90,7 +111,7 @@ def timezone_name_or_none(value: Any) -> Optional[str]:
     ``resolve_timezone``; this only bounds the shape so garbage
     never reaches it or error text verbatim.
     """
-    if not isinstance(value, str):
+    if _clean_text(value) is None:
         return None
     name = value.strip()
     if not name or len(name) > MAX_TIMEZONE_CHARS:
@@ -158,13 +179,11 @@ def cron_verdict_text(verdict: Any, key: str) -> str:
 def judged_epoch_ms(value: Any) -> Optional[int]:
     """Bounded epoch milliseconds: real int (or integral finite
     float) in 1970..2100; bool/str/container/inf read None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, float):
+    if type(value) is float:
         if not value.is_integer():
             return None
         value = int(value)
-    if not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_EPOCH_MS else None
 
