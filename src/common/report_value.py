@@ -328,10 +328,15 @@ def report_mapping(value: Any) -> dict:
     """
     if type(value) is not dict:
         return {}
-    out = {}
+    out, seen = {}, set()
     for key, item in islice(value.items(), 100000):
         text = _identity_text(key)
-        if text and text not in out:
+        # kpi-check-c: case/shadow spellings (a beside A) are
+        # one registry identity, never a second agent/employee
+        # double-counting its work; first row wins.
+        fold = _squashed(text) if text else ""
+        if text and fold not in seen:
+            seen.add(fold)
             out[text] = item
             if len(out) >= 10000:
                 break
@@ -431,9 +436,12 @@ def _agent_stats(value: Any) -> dict:
             "completed": completed,
             "failed": failed,
             "success_rate": report_rate(completed, failed),
+            # kpi-check-c: an average over zero work is a fake
+            # latency beside no tasks; producer reads 0 there.
             "avg_latency_ms": (
                 min(latency, 1e12) + 0.0
-                if latency is not None and latency >= 0 else 0),
+                if latency is not None and latency >= 0
+                and completed + failed > 0 else 0),
         }
     return out
 
@@ -479,7 +487,13 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
             fields.get("employee_name"), strict_colon=True),
         "agent_count": (len(stats) if "agent_stats" in fields
                         else report_count(fields.get("agent_count"))),
-        "agent_types": report_text_list(fields.get("agent_types")),
+        # kpi-check-c: types beside judged stats never read
+        # empty; claimed types keep, else derive from stats.
+        "agent_types": (
+            report_text_list(fields.get("agent_types"))
+            or report_text_list([
+                s["agent_type"] for s in stats.values()
+                if s["agent_type"]])),
         "total_tasks_submitted": submitted,
         "completed_tasks": completed,
         "failed_tasks": failed,
@@ -510,13 +524,16 @@ def clean_employee_stats_row(row: Any) -> dict:
     failed = report_count(fields.get("total_tasks_failed"))
     goals_done = report_count(fields.get("total_goals_completed"))
     goals_failed = report_count(fields.get("total_goals_failed"))
+    queue = report_count(fields.get("task_queue_length"))
     return {
         "name": _identity_text(fields.get("name"),
                                strict_colon=True),
         "agent_count": report_count(fields.get("agent_count")),
+        # kpi-check-c: queued work was submitted too; a
+        # submitted total below terminal+queued hid it.
         "total_tasks_submitted": min(_MAX_COUNT, max(report_count(
             fields.get("total_tasks_submitted")),
-            completed + failed)),
+            completed + failed + queue)),
         "total_tasks_completed": completed,
         "total_tasks_failed": failed,
         "total_goals_submitted": min(_MAX_COUNT, max(report_count(
@@ -524,8 +541,7 @@ def clean_employee_stats_row(row: Any) -> dict:
             goals_done + goals_failed)),
         "total_goals_completed": goals_done,
         "total_goals_failed": goals_failed,
-        "task_queue_length": report_count(
-            fields.get("task_queue_length")),
+        "task_queue_length": queue,
     }
 
 

@@ -50,28 +50,67 @@ def _bots_section(employee_store: Any) -> Dict[str, Any]:
     probation 原始记录与任务计数器）+ ``probation.probation_state()``
     （把原始记录归一成状态面口径）。不构造 Employee 对象（重型）。
     """
-    from src.ai.probation import probation_state
+    from itertools import islice
 
+    from src.ai.probation import probation_state
+    from src.common.report_value import (
+        _squashed, judged_report_identity, report_count)
+
+    # kpi-check-c: raw str()/int() identity and counters rode
+    # this face (container name repr, string/bool/negative/
+    # huge counts, submitted below terminal, a garbage count
+    # crashed the whole section, shadow duplicate bots
+    # double-counted); identity/counts judge by the report
+    # authority, one bot per judged identity, scan bounded.
+    rows = employee_store.export_employees()
+    if type(rows) not in (list, tuple):
+        rows = []
     bots: List[Dict[str, Any]] = []
-    for row in employee_store.export_employees():
-        if not isinstance(row, dict):
+    seen = set()
+    for row in islice(rows, 100000):
+        if type(row) is not dict:
             continue
+        name = judged_report_identity(
+            row.get("name"), strict_colon=True)
+        bot_id = judged_report_identity(
+            row.get("employee_id")) or name
+        key = _squashed(bot_id or name) if (bot_id or name) else ""
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
         probation = probation_state(row)
+        if type(probation) is not dict:
+            probation = {}
+        completed = report_count(
+            row.get("total_tasks_completed"))
+        failed = report_count(row.get("total_tasks_failed"))
         bots.append(
             {
-                "id": str(row.get("employee_id") or row.get("name") or ""),
-                "name": str(row.get("name") or ""),
-                "owner_account_id": str(row.get("owner_account_id") or ""),
-                "probation_state": probation["state"],
-                "probation_level": probation["level"],
-                "approved_streak": probation["approved_streak"],
-                "required_streak": probation["required_streak"],
-                "pending_approvals": probation["pending_approvals"],
-                "total_tasks_submitted": int(row.get("total_tasks_submitted") or 0),
-                "total_tasks_completed": int(row.get("total_tasks_completed") or 0),
-                "total_tasks_failed": int(row.get("total_tasks_failed") or 0),
+                "id": bot_id,
+                "name": name,
+                "owner_account_id": judged_report_identity(
+                    row.get("owner_account_id")),
+                "probation_state": judged_report_identity(
+                    probation.get("state")),
+                "probation_level": report_count(
+                    probation.get("level")),
+                "approved_streak": report_count(
+                    probation.get("approved_streak")),
+                "required_streak": report_count(
+                    probation.get("required_streak")),
+                "pending_approvals": report_count(
+                    probation.get("pending_approvals")),
+                "total_tasks_submitted": min(10 ** 12, max(
+                    report_count(
+                        row.get("total_tasks_submitted")),
+                    completed + failed)),
+                "total_tasks_completed": completed,
+                "total_tasks_failed": failed,
             }
         )
+        if len(bots) >= 10000:
+            break
     return {"bots": bots}
 
 

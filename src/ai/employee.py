@@ -1083,9 +1083,9 @@ class Employee:
         or fake a success rate.
         """
         from ..common.report_value import (
-            judged_report_identity, judged_report_vocab,
-            report_avg_latency, report_count, report_mapping,
-            report_rate, report_text_list,
+            clean_kpi_report_row, judged_report_identity,
+            judged_report_vocab, report_avg_latency,
+            report_count, report_mapping, report_rate,
         )
 
         agent_stats = {}
@@ -1137,24 +1137,21 @@ class Employee:
         # kpi-check/report-check-h: counts reconcile with
         # the judged rows beside them; shadow pending/
         # running never hides work, identity fields judge
-        # as identity, not generic text.
-        return {
-            "employee_name": judged_report_identity(
-                getattr(self, "name", None), strict_colon=True),
+        # as identity, not generic text. kpi-check-c: the
+        # producer row itself judges by the sole authority
+        # cleaner, never a second local reconciliation copy.
+        return clean_kpi_report_row({
+            "employee_name": getattr(self, "name", None),
             "agent_count": len(agent_stats),
-            "agent_types": report_text_list(
-                getattr(self, "agent_types", None)),
-            "total_tasks_submitted": min(10 ** 12, max(
-                report_count(
-                    getattr(self, "total_tasks_submitted", None)),
-                completed + failed + pending + running)),
+            "agent_types": getattr(self, "agent_types", None),
+            "total_tasks_submitted": getattr(
+                self, "total_tasks_submitted", None),
             "completed_tasks": completed,
             "failed_tasks": failed,
-            "success_rate": report_rate(completed, failed),
             "agent_stats": agent_stats,
             "pending_tasks": pending,
             "running_tasks": running,
-        }
+        })
 
     def get_agent_status(self) -> Dict[str, Any]:
         """Get status of all agents (report_value judged)."""
@@ -1381,6 +1378,8 @@ class AgentPool:
         total_submitted = 0
         total_completed = 0
         total_failed = 0
+        total_pending = 0
+        total_running = 0
 
         # aggregate-check-b: registry/KPI shapes judged by
         # aggregate_value; tampered counts never crash or fake
@@ -1410,6 +1409,11 @@ class AgentPool:
             total_submitted += kpi["total_tasks_submitted"]
             total_completed += kpi["completed_tasks"]
             total_failed += kpi["failed_tasks"]
+            # kpi-check-c: submitted includes pending/running
+            # work; the pool totals beside it must show it,
+            # never drop it from the aggregate face.
+            total_pending += kpi["pending_tasks"]
+            total_running += kpi["running_tasks"]
 
         return {
             "pool_name": aggregate_name(getattr(self, "name", None)),
@@ -1420,6 +1424,8 @@ class AgentPool:
             "total_tasks_submitted": total_submitted,
             "total_completed": total_completed,
             "total_failed": total_failed,
+            "total_pending_tasks": total_pending,
+            "total_running_tasks": total_running,
             "overall_success_rate": (total_completed / (total_completed + total_failed) * 100)
             if (total_completed + total_failed) > 0 else 0,
             "employee_kpis": employee_kpis,

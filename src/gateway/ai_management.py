@@ -4179,12 +4179,17 @@ class AIStateManager(SingletonMixin):
     @staticmethod
     def _employee_stats_row(emp) -> Dict[str, Any]:
         """Judged KPI stats row (kpi-check-b, report_value)."""
-        from src.common.report_value import clean_employee_stats_row
+        from src.common.agent_value import id_list_or_empty
+        from src.common.report_value import (
+            clean_employee_stats_row, report_mapping)
         agents = getattr(emp, "agents", None)
         queue = getattr(emp, "task_queue", None)
         return clean_employee_stats_row({
             "name": getattr(emp, "name", None),
-            "agent_count": len(agents) if type(agents) is dict else 0,
+            # kpi-check-c: raw registry/queue lengths counted
+            # garbage/duplicate/shadow rows beside the judged
+            # KPI faces; count judged identities/ids only.
+            "agent_count": len(report_mapping(agents)),
             "total_tasks_submitted": getattr(
                 emp, "total_tasks_submitted", None),
             "total_tasks_completed": getattr(
@@ -4197,8 +4202,7 @@ class AIStateManager(SingletonMixin):
                 emp, "total_goals_completed", None),
             "total_goals_failed": getattr(
                 emp, "total_goals_failed", None),
-            "task_queue_length": (
-                len(queue) if type(queue) in (list, tuple) else 0),
+            "task_queue_length": len(id_list_or_empty(queue)),
         })
 
     @staticmethod
