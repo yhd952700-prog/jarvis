@@ -77,13 +77,40 @@ def judged_quota_owner(value: Any) -> Optional[str]:
     # reserved/split-secret owners rode in.  Canonical label
     # authority judges identity (exact str, one spelling).
     text = usage_label_or_none(value, 256)
-    return text or None
+    if not text:
+        return None
+    # quota-check-c: namespace prefixes (agent:/space:/human/)
+    # and Windows alias/path spellings (CON/alice./a/b) were a
+    # second quota bucket beside the bare owner while approval/
+    # budget/consent already refused them; reserved placeholders
+    # rode too.  Reserved judgement delegates to the approval
+    # authority, component judgement to the path authority;
+    # "system" (the default owner) and café/Chinese keep.
+    from .approval_value import _reserved_identity
+    from .path_value import component_or_none
+
+    if _reserved_identity(text) or component_or_none(text) is None:
+        return None
+    return text
 
 
 def judged_quota_metadata(value: Any) -> dict:
     """Quota/allocation metadata: judged copy, secret keys dropped."""
     if not isinstance(value, dict):
         return {}
+    # quota-check-c: shadow duplicate keys (Name+name, fullwidth
+    # twins) rode as two fields in quota metadata; one spelling
+    # per key or the whole metadata reads empty.
+    from .principal_names import shadow_fold_text
+
+    seen = set()
+    for key in value:
+        if type(key) is not str:
+            return {}
+        folded = shadow_fold_text(key)
+        if folded in seen:
+            return {}
+        seen.add(folded)
     from .log_value import judged_jsonable
 
     cleaned = judged_jsonable(value)
@@ -175,7 +202,10 @@ def judged_quota_cost(value: Any) -> Optional[float]:
     """Cost quota: finite within [0, MAX_QUOTA_COST], else None."""
     if type(value) not in (int, float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None  # quota-check-c: giant int crashed float()
     if not math.isfinite(number) or not 0 <= number <= MAX_QUOTA_COST:
         return None
     return number + 0.0  # -0.0 -> 0.0
@@ -194,6 +224,16 @@ def judged_allocation_id(value: Any) -> Optional[str]:
     if not all(ch.isascii() and (ch.isalnum() or ch in "._-")
                for ch in value):
         return None
+    # quota-check-c: reserved placeholders (null/undefined/
+    # global_legacy), Windows device names and pure-punctuation
+    # ids rode as allocation ids beside real ones.
+    from .approval_value import _reserved_identity
+    from .path_value import _windows_alias_stem
+
+    if not any(ch.isalnum() for ch in value) \
+            or _reserved_identity(value) \
+            or _windows_alias_stem(value):
+        return None
     return value
 
 
@@ -211,9 +251,23 @@ def judged_quota_expiry(value: Any, now: Any) -> Optional[Any]:
 
     if type(value) is not datetime or type(now) is not datetime:
         return False
-    expiry = value
-    if expiry.tzinfo is not None:
-        expiry = expiry.astimezone(timezone.utc).replace(tzinfo=None)
-    if not now < expiry <= now + timedelta(days=3660):
+    # quota-check-c: an aware ``now`` crashed the naive/aware
+    # comparison; normalize both sides to naive UTC.  Only
+    # exact timezone/ZoneInfo tzinfo -- a tzinfo subclass ran
+    # hooks inside astimezone.
+    from zoneinfo import ZoneInfo
+
+    def _naive_utc(moment):
+        if moment.tzinfo is None:
+            return moment
+        if type(moment.tzinfo) not in (timezone, ZoneInfo):
+            return None
+        return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+    expiry = _naive_utc(value)
+    moment = _naive_utc(now)
+    if expiry is None or moment is None:
+        return False
+    if not moment < expiry <= moment + timedelta(days=3660):
         return False
     return expiry
