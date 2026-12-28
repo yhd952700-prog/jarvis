@@ -49,8 +49,7 @@ def test_register_fabrication():
                 model_id = "m1"
             return M()
 
-    base = {"passed": True, "student_pass_rate": 0.85,
-            "teacher_pass_rate": 0.9}
+    base = {"passed": True, "status": "evaluated", "total": 20, "student_pass_rate": 0.85, "teacher_pass_rate": 0.9, "student_cost_per_item": 0.1, "teacher_cost_per_item": 1.0, "student_cheaper": True, "results": [{"student_passed": i < 17, "teacher_passed": i < 18} for i in range(20)]}
     # teacher rate missing never defaults to 0
     assert not register_student(
         Reg(), output_model="student-x",

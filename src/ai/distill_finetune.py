@@ -33,9 +33,9 @@ from src.common.export_value import (
     judged_id_set,
 )
 from src.common.job_value import (
-    clean_job_row, job_channel_or_none, job_id_or_none,
+    clean_job_row, exam_report_or_none, job_channel_or_none, job_id_or_none,
     job_identity_or_none,
-    job_rate_or_none, job_snapshot_or_none, job_text_or_none,
+    job_snapshot_or_none, job_text_or_none,
     judged_job_record)
 from src.common.poll_value import clean_poll_result
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
@@ -112,6 +112,27 @@ def _example_line(example: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
+def _fold_id(value: str) -> str:
+    """One example identity: fullwidth/case spellings are the
+    same example, never a second copy across the exam wall
+    (training-check)."""
+    import unicodedata
+
+    return unicodedata.normalize("NFKC", value).strip().casefold()
+
+
+def _dedup_examples(rows) -> List[Dict[str, Any]]:
+    seen = set()
+    out = []
+    for row in rows:
+        key = _fold_id(row["example_id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 def split_train_heldout(
     store: ExampleStore, *, heldout_every: int = 5
 ) -> Dict[str, List[Dict[str, Any]]]:
@@ -120,10 +141,11 @@ def split_train_heldout(
     考试集与训练集严格隔离：同一条范例只会落在一边；切分只按排序后
     的位置，与内容无关，可复现、可审计。
     """
-    examples = [row for row in
-                (judged_example_row(r)
-                 for r in store.list_examples(limit=100000))
-                if row is not None]
+    examples = _dedup_examples(
+        [row for row in
+         (judged_example_row(r)
+          for r in store.list_examples(limit=100000))
+         if row is not None])
     examples.sort(key=lambda ex: ex["example_id"])
     step = judged_heldout_every(heldout_every)
     train = [ex for i, ex in enumerate(examples) if (i + 1) % step != 0]
@@ -140,7 +162,9 @@ def export_dataset(
     每条再跑一遍脱敏扫描，仍有命中（说明库内数据异常）的整条剔除
     并计数，绝不带出库。exclude_ids 用于把考试集排除在训练集之外。
     """
-    excluded = judged_id_set(exclude_ids, "exclude_ids") or set()
+    excluded = {_fold_id(i) for i in
+                (judged_id_set(exclude_ids, "exclude_ids") or set())}
+    seen_ids = set()
     lines: List[str] = []
     skipped_level = 0
     skipped_dirty = 0
@@ -150,9 +174,12 @@ def export_dataset(
         if ex is None:
             skipped_level += 1
             continue
-        if ex["example_id"] in excluded:
+        if _fold_id(ex["example_id"]) in excluded:
             skipped_excluded += 1
             continue
+        if _fold_id(ex["example_id"]) in seen_ids:
+            continue
+        seen_ids.add(_fold_id(ex["example_id"]))
         if ex["classification"] not in (LEVEL_PUBLIC, LEVEL_INTERNAL):
             skipped_level += 1
             continue
@@ -185,16 +212,18 @@ def exam_items_from_heldout(
     的回答命中全部要点才算通过该题（DistillEvaluator 的默认评分）。
     """
     items = []
-    if not isinstance(heldout, (list, tuple)):
+    if type(heldout) not in (list, tuple):
         return items
-    for raw in heldout:
+    from src.common.grant_value import _split_secret
+
+    for raw in heldout[:10000]:
         ex = judged_example_row(raw)
         if ex is None:
             continue
         phrases = [
             p.strip()
             for p in _split_phrases(ex["answer"])
-            if len(p.strip()) >= 2
+            if len(p.strip()) >= 2 and not _split_secret(p.strip())
         ]
         items.append(
             {
@@ -312,9 +341,12 @@ class StubChannel(FineTuneChannel):
         return 0.0
 
     def submit(self, snapshot, *, base_model, epochs):  # noqa: D102
+        from src.common.estimate_value import epochs_or_none
+
         judged = job_snapshot_or_none(snapshot)
         model = job_identity_or_none(base_model, allow_empty=True)
-        if judged is None or model is None:
+        if judged is None or model is None \
+                or epochs_or_none(epochs) is None:
             raise FineTuneError("invalid_snapshot", "数据集快照不合法，未提交。")
         job_id = "stub-job-" + uuid.uuid4().hex[:12]
         self._jobs[job_id] = {
@@ -328,6 +360,8 @@ class StubChannel(FineTuneChannel):
 
     def poll(self, job_id: str) -> Dict[str, Any]:
         judged = job_id_or_none(job_id)
+        if type(self._jobs) is not dict:
+            self._jobs = {}
         job = self._jobs.get(judged) if judged is not None else None
         if job is None:
             return {"job_id": judged, "status": "unknown",
@@ -531,7 +565,14 @@ class FineTuneService:
                     "status": "awaiting_paid_channel",
                     "reason": reason or "通道当前不可用，未提交。",
                 }
-        estimate = estimate_training_cost_usd(channel, snapshot, epochs=epochs)
+        from src.common.estimate_value import epochs_or_none
+
+        judged_epochs = epochs_or_none(epochs)
+        if judged_epochs is None:
+            return {"submitted": False, "status": "refused_invalid",
+                    "reason": "训练轮数不合法，未提交。"}
+        estimate = estimate_training_cost_usd(
+            channel, snapshot, epochs=judged_epochs)
         if estimate is None:
             return {
                 "submitted": False,
@@ -550,7 +591,7 @@ class FineTuneService:
             }
         try:
             raw_job_id = channel.submit(
-                snapshot, base_model=judged_base, epochs=epochs)
+                snapshot, base_model=judged_base, epochs=judged_epochs)
         except FineTuneError as exc:
             code = job_text_or_none(_safe_attr(exc, "code"), max_len=64) \
                 or "channel_unavailable"
@@ -579,7 +620,14 @@ class FineTuneService:
             "created_at": time.time(),
         }
         if self._store is not None:
-            job = self._store.record(job)
+            try:
+                job = self._store.record(job)
+            except Exception:
+                # training-check: a replayed/conflicting job id
+                # crashed submit after the channel answered; a
+                # neutral refusal, never a second registration.
+                return {"submitted": False, "status": "record_conflict",
+                        "reason": "任务编号与已登记任务冲突，未重复登记。"}
         return {"submitted": True, "status": "submitted", "job": job}
 
     def poll_job(self, channel: FineTuneChannel, job_id: str) -> Dict[str, Any]:
@@ -594,12 +642,17 @@ class FineTuneService:
         # or read as success: whitelist-clean, else unknown.
         result = clean_poll_result(raw, judged) or {
             "job_id": judged, "status": "unknown", "output_model": None}
+        channel_name = job_channel_or_none(_safe_attr(channel, "name"))
         if self._store is not None and judged is not None \
+                and channel_name is not None \
                 and result.get("status") not in (None, "", "unknown"):
             # job-check-c: an unknown poll never downgrades a
             # stored succeeded job or wipes its output model.
             existing = self._store.get(judged)
-            if existing is not None:
+            # training-check: another channel's poll must never
+            # rewrite this job's status/output in the store.
+            if existing is not None \
+                    and existing.get("channel") == channel_name:
                 existing["status"] = result["status"]
                 if result.get("output_model"):
                     existing["output_model"] = result["output_model"]
@@ -650,8 +703,9 @@ def register_student(
                      if type(dataset_snapshot) is dict else None),
          "count": (dataset_snapshot.get("count", 0)
                    if type(dataset_snapshot) is dict else None)})
-    student_rate = job_rate_or_none(report.get("student_pass_rate"))
-    teacher_rate = job_rate_or_none(report.get("teacher_pass_rate"))
+    evidence = exam_report_or_none(report)
+    student_rate = evidence["student_pass_rate"] if evidence else None
+    teacher_rate = evidence["teacher_pass_rate"] if evidence else None
     # job-check-b: a fabricated passed=True with rates below the
     # written pass line (student >= 0.80, gap <= 0.10) never
     # registers; the verdict must agree with its own numbers.
@@ -737,7 +791,7 @@ def distill_savings(
     if type(by_route) in (list, tuple):
         for row in by_route[:10000]:
             if type(row) is dict and type(row.get("route_grade")) is str \
-                    and row["route_grade"].strip().lower() == "light":
+                    and _fold_id(row["route_grade"]) == "light":
                 light_rows.append(row)
     if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,

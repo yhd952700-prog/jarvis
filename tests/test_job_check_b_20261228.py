@@ -115,7 +115,6 @@ def test_exam_verdict_fabrication_refused():
     assert out["registered"] is False and calls == []
     out = ft.register_student(
         Reg(), output_model="student",
-        exam_report={"passed": True, "student_pass_rate": 0.9,
-                     "teacher_pass_rate": 0.95},
+        exam_report={"passed": True, "status": "evaluated", "total": 20, "student_pass_rate": 0.9, "teacher_pass_rate": 0.95, "student_cost_per_item": 0.1, "teacher_cost_per_item": 1.0, "student_cheaper": True, "results": [{"student_passed": i < 18, "teacher_passed": i < 19} for i in range(20)]},
         dataset_snapshot={"sha256": "b" * 64})
     assert out["registered"] is True and len(calls) == 1

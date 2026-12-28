@@ -12,6 +12,11 @@ This module is the single authority: flags are only true ``True``
 costs / epochs / rates are true finite numbers in bounds, and
 garbage is a neutral refusal or a cleaned read -- never a
 fabricated success.
+
+Training-check residual: an exam report's ``passed=True`` must
+agree with its own evidence (evaluated status, non-zero total,
+cheaper student cost, and per-item results recomputing to the
+claimed rates) before a student may register.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ __all__ = [
     "clean_job_row", "job_channel_or_none", "job_cost_or_none",
     "job_count_or_none", "job_sha256_or_none",
     "job_epoch_or_none", "job_flag", "job_id_or_none",
-    "job_identity_or_none", "job_rate_or_none",
+    "exam_report_or_none", "job_identity_or_none", "job_rate_or_none",
     "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
 ]
 
@@ -278,3 +283,46 @@ def clean_job_row(row: Any) -> Optional[dict]:
         "is_stub": job_flag(row.get("is_stub")),
         "created_at": job_epoch_or_none(row.get("created_at")) or 0.0,
     }
+
+
+def exam_report_or_none(report: Any) -> Optional[dict]:
+    """Exam verdict judged against its own evidence, else None.
+
+    A fabricated ``passed=True`` beside a not-implemented status,
+    zero total, a student that is not cheaper, or results that
+    recompute below the claimed rates never registers a student
+    (training-check). Rates/costs reuse this module's judges.
+    """
+    if type(report) is not dict or report.get("passed") is not True:
+        return None
+    if report.get("status") != "evaluated":
+        return None
+    total = report.get("total")
+    if type(total) is not int or not 1 <= total <= 10000:
+        return None
+    student_rate = job_rate_or_none(report.get("student_pass_rate"))
+    teacher_rate = job_rate_or_none(report.get("teacher_pass_rate"))
+    student_cost = job_cost_or_none(report.get("student_cost_per_item"))
+    teacher_cost = job_cost_or_none(report.get("teacher_cost_per_item"))
+    if student_rate is None or teacher_rate is None \
+            or student_cost is None or teacher_cost is None \
+            or not student_cost < teacher_cost \
+            or report.get("student_cheaper") is not True:
+        return None
+    results = report.get("results")
+    if type(results) is not list or len(results) != total:
+        return None
+    student_passed = teacher_passed = 0
+    for item in results:
+        if type(item) is not dict \
+                or type(item.get("student_passed")) is not bool \
+                or type(item.get("teacher_passed")) is not bool:
+            return None
+        student_passed += item["student_passed"]
+        teacher_passed += item["teacher_passed"]
+    # Evaluator rounds rates to 4dp; recomputed counts must agree.
+    if abs(student_passed / total - student_rate) > 0.0001 \
+            or abs(teacher_passed / total - teacher_rate) > 0.0001:
+        return None
+    return {"student_pass_rate": student_rate,
+            "teacher_pass_rate": teacher_rate, "total": total}
