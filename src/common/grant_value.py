@@ -38,6 +38,16 @@ MAX_GRANT_ID_CHARS = 256
 MAX_GRANT_ITEMS = 1000
 MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 MAX_CONSENT_MAP_ITEMS = 10000
+# Read-face prefix masking (grant-check-g): garbage/false rows
+# before the real rows must not hide them, so scanning continues
+# past them -- total rows scanned and rows actually judged
+# (secret scans) stay bounded separately.
+MAX_CONSENT_MAP_SCAN = 200000
+MAX_STORED_SCAN = 100000
+MAX_STORED_JUDGED = 10000
+MAX_GRANT_ID_RAW_CHARS = 4096
+MAX_EVIDENCE_CHARS = 8192
+DEFAULT_EVIDENCE_CHARS = 1024
 
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
@@ -56,6 +66,41 @@ __all__ = [
 def _noncharacter(ch: str) -> bool:
     return 0xFDD0 <= ord(ch) <= 0xFDEF \
         or (ord(ch) & 0xFFFE) == 0xFFFE
+
+
+# Cyrillic/Greek lookalikes folded for judgement only
+# (grant-check-g, same table as license/mcp shadow judgement):
+# a fullwidth/homoglyph/combining spelling of a reserved or
+# human: identity is that identity, never a second one beside it.
+_HOMOGLYPHS = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u0410": "a", "\u0412": "b", "\u0421": "c", "\u0415": "e",
+    "\u041d": "h", "\u041a": "k", "\u041c": "m", "\u041e": "o",
+    "\u0420": "p", "\u0422": "t", "\u0425": "x",
+    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
+    "\u03c7": "x", "\u03c9": "w", "\u0391": "a", "\u0392": "b",
+    "\u0395": "e", "\u0397": "h", "\u0399": "i", "\u039a": "k",
+    "\u039c": "m", "\u039d": "n", "\u039f": "o", "\u03a1": "p",
+    "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
+}
+
+
+def _fold_shadow(text: str) -> str:
+    """Judgement spelling: NFKD, homoglyphs, no marks/invisibles."""
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    return "".join(
+        _HOMOGLYPHS.get(ch, ch) for ch in folded
+        if not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+
+
+def _squashed_shadow(text: str) -> str:
+    return "".join(_fold_shadow(text).split())
 
 
 def _split_secret(text: str) -> bool:
@@ -79,6 +124,16 @@ def _split_secret(text: str) -> bool:
     candidates += ["".join(tokens[i:i + n])
                    for i in range(len(tokens))
                    for n in (2, 3, 4) if i + n <= len(tokens)]
+    # Separator-split spellings judge the same (grant-check-g):
+    # ``sk-/ <token>`` / ``sk-|<token>`` / ``sk-: <token>`` rode
+    # reason/evidence/id past the space-join scan.
+    stripped = ["".join(ch for ch in token if ch not in "/|:")
+                for token in tokens]
+    candidates += [token for token, orig in zip(stripped, tokens)
+                   if token != orig]
+    candidates += ["".join(stripped[i:i + n])
+                   for i in range(len(stripped))
+                   for n in (2, 3, 4) if i + n <= len(stripped)]
     return any(contains_secret(candidate) for candidate in candidates)
 
 
@@ -97,17 +152,32 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     visible substance, and reserved/human spellings split by
     spaces judge as the reserved/human spelling itself.
     """
-    judged = single_line_or_none(value, MAX_GRANT_ID_CHARS)
+    if type(value) is not str or len(value) > MAX_GRANT_ID_RAW_CHARS:
+        return None
+    # Padding is not identity: a legit name padded with 1000
+    # spaces was refused by raw length (grant-check-g); the raw
+    # scan stays bounded, the canonical cap still applies.
+    judged = single_line_or_none(value.strip(), MAX_GRANT_ID_CHARS)
     if judged is None:
         return None
     canonical = normalize_principal(judged)
     canonical = " ".join(
         "".join(" " if unicodedata.category(ch) == "Zs" else ch
                 for ch in canonical).split())
-    while canonical.replace(" ", "").casefold().startswith("human:"):
-        canonical = canonical.split(":", 1)[1].strip()
-        canonical = normalize_principal(canonical)
-    squashed = canonical.replace(" ", "").casefold()
+    while _squashed_shadow(canonical).startswith("human:"):
+        # Split on the first colon spelling (ascii or fullwidth);
+        # a shadow human: prefix is the human: prefix itself.
+        cut = min((i for i, ch in enumerate(canonical)
+                   if ch in ":\uff1a"), default=-1)
+        if cut < 0:
+            return None
+        canonical = normalize_principal(canonical[cut + 1:].strip())
+        canonical = " ".join(
+            "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                    for ch in canonical).split())
+        if not canonical:
+            return None
+    squashed = _squashed_shadow(canonical)
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"
                     or any(ch.isalnum() for ch in canonical)) \
@@ -204,10 +274,19 @@ def consent_map_or_empty(value: Any) -> dict:
         return {}
     out = {}
     # Bounded scan: a tampered 200k-entry map was judged whole
-    # (~9s of secret scans) on every read (grant-check-f).
-    for key, flag in islice(value.items(), MAX_CONSENT_MAP_ITEMS):
+    # (~9s of secret scans) on every read (grant-check-f), but
+    # stopping at the first cap-many rows let garbage/false
+    # prefix rows mask every real opt-out after them
+    # (grant-check-g).  Scan past cheap non-True rows; rows
+    # actually judged and rows returned stay capped.
+    judged_rows = 0
+    for key, flag in islice(value.items(), MAX_CONSENT_MAP_SCAN):
         if flag is not True:
             continue
+        if judged_rows >= MAX_CONSENT_MAP_ITEMS \
+                or len(out) >= MAX_CONSENT_MAP_ITEMS:
+            break
+        judged_rows += 1
         judged = grant_id_or_none(key)
         if judged is not None:
             out[judged] = True
@@ -225,13 +304,24 @@ def stored_grant_ids(value: Any) -> List[str]:
         value = [value]
     if type(value) in (set, frozenset):
         # Never materialise a huge stored set whole to cap it.
-        value = list(islice(iter(value), MAX_GRANT_ITEMS))
-    if type(value) not in (list, tuple):
+        value = islice(iter(value), MAX_STORED_SCAN)
+    elif type(value) in (list, tuple):
+        value = islice(iter(value), MAX_STORED_SCAN)
+    else:
         return []
+    # Garbage/duplicate prefix rows must not mask real identities
+    # after them (grant-check-g); judged rows and output capped.
     judged = []
-    for item in value[:MAX_GRANT_ITEMS]:
+    seen = set()
+    judged_rows = 0
+    for item in value:
+        if len(judged) >= MAX_GRANT_ITEMS \
+                or judged_rows >= MAX_STORED_JUDGED:
+            break
+        judged_rows += 1
         ident = grant_id_or_none(item)
-        if ident is not None and ident not in judged:
+        if ident is not None and ident not in seen:
+            seen.add(ident)
             judged.append(ident)
     return judged
 
@@ -303,7 +393,12 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     format controls is garbage evidence, never stored or read
     back into consent history (grant-check-e 20261227).
     """
-    judged = audit_text_or_none(value, max_chars,
+    # A garbage cap must not refuse all evidence, and a huge cap
+    # must not widen the bound (grant-check-g).
+    cap = min(max_chars, MAX_EVIDENCE_CHARS) \
+        if type(max_chars) is int and max_chars > 0 \
+        else DEFAULT_EVIDENCE_CHARS
+    judged = audit_text_or_none(value, cap,
                                 allow_empty=allow_empty)
     if judged is None:
         return None
