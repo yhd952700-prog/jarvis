@@ -62,7 +62,12 @@ def _secret(text: str) -> bool:
     # the ``.|:_/`` compact scan; owner-check-l shape).
     import re
     from src.common.audit_value import _split_secret
-    if _split_secret(text):
+    from src.common.distill_value import secret_shaped
+    # report-check-i: entity/percent-encoded spellings
+    # (``&#115;k-`` / ``%73k-``) rode report text/cell/title
+    # while distill/trello already refused them; decoded
+    # copies judge by that authority, prose keeps.
+    if secret_shaped(text) or _split_secret(text):
         return True
     compact = re.sub(r"[^A-Za-z0-9_-]", "", text)
     variants = (compact, compact.replace("_", "-"),
@@ -129,7 +134,15 @@ def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
             or _label_shape_refused(text) \
             or ".." in text or "\\" in text \
             or unicodedata.category(text[0]).startswith(("P", "S")) \
-            or unicodedata.category(text[-1]).startswith("P"):
+            or unicodedata.category(text[-1]).startswith("P") \
+            or any(ch in text for ch in ";|<>?#,") \
+            or any(ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
+                   or "\U000e0100" <= ch <= "\U000e01ef"
+                   for ch in text):
+        # report-check-i: separator/angle/query/fragment
+        # spellings (alice;bob, alice?x=1) and invisible
+        # variation-selector/CGJ padding rode beside the
+        # bare identity; email/dotted/colon names keep.
         return ""
     if strict_colon and ":" in text:
         return ""
@@ -147,7 +160,7 @@ def judged_report_identity(value: Any, *,
     return _identity_text(value, strict_colon=strict_colon)
 
 
-_MARKDOWN_ESCAPE = "\\`*_[]()#|~>"
+_MARKDOWN_ESCAPE = "\\`*_[]()#|~<>&"
 
 
 def report_markdown_text(value: Any) -> str:
@@ -156,8 +169,10 @@ def report_markdown_text(value: Any) -> str:
     A title/cell ``[click](javascript:...)`` or
     ``![x](tracker)`` rendered as a live link/image in the
     markdown report while HTML escaped and CSV neutralised
-    formulas (report-check-h); only the markdown face
-    escapes, CSV/HTML keep the plain text.
+    formulas (report-check-h); autolinks
+    ``<https://...>``, raw HTML and entities rendered live
+    too (report-check-i).  Only the markdown face escapes,
+    CSV/HTML keep the plain text.
     """
     if type(value) is not str:
         return ""
@@ -668,6 +683,14 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
                 or any(_summary_fact(sfields.get(key)) is None
                        for key in ("sum", "avg", "min", "max")):
             return None
+        # report-check-i: the verdict summary face judged
+        # shape only -- min above max, a NaN avg beside a
+        # finite sum and impossible bounds rode beside the
+        # judged action while judged_summary_agg refused
+        # them; one consistency authority for both faces.
+        if judged_summary_agg(
+                dict(sfields), sfields["count"]) is None:
+            return None
         out["summary"] = dict(sfields)
     if type(out.get("prefixes")) is list:
         out["prefixes"] = list(out["prefixes"])
@@ -770,6 +793,15 @@ def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
             return None
         if abs(out["sum"] - out["avg"] * count) > \
                 1e-6 * max(1.0, abs(out["sum"])):
+            return None
+        # report-check-i: with min and max both present the
+        # sum is bounded -- count=2/min=0/max=100 can only
+        # sum to 100, never 150 beside avg=75.
+        tol = 1e-6 * max(1.0, abs(out["sum"]),
+                         abs(out["min"]), abs(out["max"]))
+        if out["sum"] < (count - 1) * out["min"] + out["max"] - tol \
+                or out["sum"] > out["min"] \
+                + (count - 1) * out["max"] + tol:
             return None
     return out
 

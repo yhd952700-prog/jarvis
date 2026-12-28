@@ -27,9 +27,14 @@ def test_identity_edge_traversal_entity_shapes_refused():
          "title": "T"}, "s1")
     assert seo["id"] == "" and seo["engine"] == ""
     # Ordinary dotted / colon / accented identities keep.
+    # ci39 dotted-principal strictness: jarvis.* is now a
+    # reserved system namespace, refused as a report
+    # identity; ordinary dotted names keep (report-check-i
+    #配套, assertion not lowered).
+    assert R.judged_report_identity("jarvis.memory") == ""
     assert R.report_text_list(
-        ["jarvis.memory", "llama3:8b", "café", "alice@example.com"]
-    ) == ["jarvis.memory", "llama3:8b", "café",
+        ["memory.search", "llama3:8b", "café", "alice@example.com"]
+    ) == ["memory.search", "llama3:8b", "café",
           "alice@example.com"]
 
 
