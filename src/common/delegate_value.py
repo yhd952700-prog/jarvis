@@ -14,6 +14,12 @@ trust 越界照收、params secret 键与嵌套别名骑行、capabilities
 无界 O(n^2) 扫描。现 principal 委托 chain judged_id、词表
 影子折叠委托 principal_names、trust 委托 gateway trust_unit、
 params 委托 failure params，不另立副本。
+续批 e（边缘/编码/垃圾前缀/拆分 secret 残留）：边缘标点/穿越/
+实体/百分编码/ADS/$设备/Windows 别名身份是规范身份旁的第二
+身份（.alice 子可绕 alice 环判定），垃圾前缀藏链/能力名单，
+标点拆分 secret 照骑标题/目标/错误，影子 secret params 键照骑
+执行载荷。现身份形状委托 principal 权威、拆分 secret 委托
+discovery 权威、影子 secret 键委托 payload/session 权威。
 """
 from __future__ import annotations
 
@@ -23,7 +29,7 @@ import unicodedata
 from itertools import islice
 from typing import Any, Optional, Tuple
 
-from src.common.chain_value import judged_chain_ids, judged_id, judged_text
+from src.common.chain_value import judged_id, judged_text
 from src.common.failure_value import (
     failure_error_parts as _failure_error_parts,
     failure_method_or_none as _failure_method_or_none,
@@ -52,12 +58,35 @@ _TITLE_CAP = 500
 _STEP_CAP = 10000
 
 
+def _identity_bad(text: str) -> bool:
+    """Edge/traversal/encoded/device second identity beside the
+    bare delegate identity; judgement delegates to the principal
+    authority (identity_shape_refused/identity_edge_refused) plus
+    the Windows alias stem, no local copy."""
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return identity_shape_refused(text) \
+        or identity_edge_refused(text) \
+        or _windows_alias_stem(text.split(":", 1)[0].split("/")[0])
+
+
+def _split_secret_text(text: str) -> bool:
+    from src.common.discovery_value import _secret_shaped
+    return bool(text) and _secret_shaped(text)
+
+
 def judged_delegate_id(value: Any) -> str:
-    return judged_id(value)
+    text = judged_id(value)
+    if not text or " " in text or _identity_bad(text) \
+            or _split_secret_text(text):
+        return ""
+    return text
 
 
 def judged_delegate_text(value: Any, cap: int = 500) -> str:
-    return judged_text(value, cap)
+    text = judged_text(value, cap)
+    return "" if _split_secret_text(text) else text
 
 
 def _visible(text: str) -> bool:
@@ -66,7 +95,7 @@ def _visible(text: str) -> bool:
 
 def judged_title(value: Any) -> Optional[str]:
     """标题须为有可见字的文本，封顶；容器/隐形/空白读 None。"""
-    text = judged_text(value, _TITLE_CAP)
+    text = judged_delegate_text(value, _TITLE_CAP)
     text = text.strip()
     if not text or not _visible(text):
         return None
@@ -74,7 +103,26 @@ def judged_title(value: Any) -> Optional[str]:
 
 
 def judged_chain(value: Any) -> Tuple[str, ...]:
-    return judged_chain_ids(value)
+    """Bounded scan collecting judged identities: a garbage
+    prefix must not hide the child already in the chain (cycle
+    bypass), edge/encoded spellings are not second identities."""
+    if value is None:
+        return ()
+    if type(value) is str:
+        one = judged_principal(value)
+        return (one,) if one else ()
+    if type(value) in (list, tuple):
+        out = []
+        seen = set()
+        for item in islice(iter(value), 100000):
+            one = judged_principal(item)
+            if one and one not in seen:
+                seen.add(one)
+                out.append(one)
+                if len(out) >= 1000:
+                    break
+        return tuple(out)
+    return ()
 
 
 def _vocab(value: Any, known: Any, cap: int) -> Optional[str]:
@@ -141,8 +189,7 @@ def judged_timestamp(value: Any) -> Optional[float]:
 
 def judged_principal(value: Any) -> str:
     """委派主体单一规范身份：影子拼写同判，保留/无实质读空。"""
-    text = judged_id(value)
-    return "" if " " in text else text
+    return judged_delegate_id(value)
 
 
 def judged_action(value: Any) -> str:
@@ -151,7 +198,7 @@ def judged_action(value: Any) -> str:
     return judged_principal(value)
 
 
-_CAPS_SCAN = 10000
+_CAPS_SCAN = 100000
 _CAPS_CAP = 1000
 
 
@@ -199,7 +246,30 @@ def judged_params(value: Any) -> Optional[dict]:
                              for v in dict.values(item))
             elif type(item) in (list, tuple):
                 stack.extend((v, depth + 1) for v in item)
-    return _failure_params_or_none(value)
+    cleaned = _failure_params_or_none(value)
+    if cleaned is None:
+        return None
+    return _drop_shadow_secret_keys(cleaned)
+
+
+def _drop_shadow_secret_keys(value: Any) -> Any:
+    """Shadow-spelled secret keys (api,k / pass,word /
+    authorization) ride the execution payload past the exact
+    secret-key judgement; delegate to payload/session authority.
+    Typed numeric/bool facts keep."""
+    from src.common.payload_value import secret_key
+    from src.common.session_value import _shadow_secret_key
+    if type(value) is dict:
+        out = {}
+        for key, item in dict.items(value):
+            if type(key) is str and type(item) not in (bool, int, float) \
+                    and (secret_key(key) or _shadow_secret_key(key)):
+                continue
+            out[key] = _drop_shadow_secret_keys(item)
+        return out
+    if type(value) is list:
+        return [_drop_shadow_secret_keys(item) for item in value]
+    return value
 
 
 def judged_space_id(value: Any) -> str:

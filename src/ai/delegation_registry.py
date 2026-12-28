@@ -36,11 +36,12 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from src.common.chain_value import judged_chain_ids, judged_id, judged_paused, judged_text
+from src.common.chain_value import judged_paused
 from src.common.spawn_value import judged_spawn_flag
 from src.common.delegate_value import (
     delegate_verdict_or_none, judged_chain, judged_delegate_id,
-    judged_delegate_text, judged_status, judged_timestamp,
+    judged_delegate_text, judged_principal, judged_status,
+    judged_timestamp,
 )
 from src.common.limit_value import clamped_limit
 
@@ -211,17 +212,21 @@ class DelegationRegistry:
         task_id: str = "",
         chain: Optional[Sequence[str]] = None,
     ) -> DelegationRecord:
-        parent = judged_id(parent_agent_id)
-        child = judged_id(child_agent_id)
-        space = judged_id(space_id)
-        parent_space = judged_id(parent_space_id)
-        child_space = judged_id(child_space_id)
-        base_chain = judged_chain_ids(chain) if chain is not None else current_chain()
+        parent = judged_principal(parent_agent_id)
+        child = judged_principal(child_agent_id)
+        space = judged_principal(space_id)
+        parent_space = judged_principal(parent_space_id)
+        child_space = judged_principal(child_space_id)
+        base_chain = judged_chain(chain) if chain is not None \
+            else judged_chain(current_chain())
         if not parent or not child:
             # 容器/空 id 绝不 repr 进记录，缺归属 fail-closed。
             raise DelegationRejected("委派登记缺 parent/child 归属，拒绝派活。")
         # 准入判定唯一权威在 TS 核；锁内判定+入表保暂停原子性。
         with self._lock:
+            if type(getattr(self, "_active", None)) is not dict:
+                raise DelegationRejected(
+                    "委派登记表不可用，拒绝派活（fail-closed）。")
             facts = {
                 "parent_present": bool(parent),
                 "child_present": bool(child),
@@ -234,7 +239,7 @@ class DelegationRegistry:
                 "child_equals_parent": child == parent,
                 "child_in_chain": child in base_chain,
                 "chain_length": len(base_chain),
-                "max_depth": self._max_depth,
+                "max_depth": self._judged_max_depth(),
                 "spawn_paused": judged_spawn_flag(self._spawn_paused),
             }
             # 回填判定：篡改 verdict 绝不绕暂停/环/跨 Space 放行。
@@ -249,7 +254,7 @@ class DelegationRegistry:
                     str(verdict.get("reason") or ""),
                     parent=parent, child=child, space=space,
                     parent_space=parent_space, child_space=child_space,
-                    base_chain=base_chain, max_depth=self._max_depth,
+                    base_chain=base_chain, max_depth=self._judged_max_depth(),
                 ))
             # Space 推导来源由 TS 核裁定，本层只按来源取自家值。
             source = verdict.get("space_source")
@@ -264,60 +269,92 @@ class DelegationRegistry:
                 parent_agent_id=parent,
                 child_agent_id=child,
                 space_id=resolved_space,
-                goal=judged_text(goal, 500),
-                task_id=judged_id(task_id),
+                goal=judged_delegate_text(goal, 500),
+                task_id=judged_delegate_id(task_id),
                 chain=base_chain + (parent, child),
             )
             self._active[record.delegation_id] = record
             return record
 
+    def _judged_max_depth(self) -> int:
+        return clamped_limit(getattr(self, "_max_depth", None),
+                             default=MAX_DELEGATION_DEPTH, high=32)
+
+    def _judged_recent_cap(self) -> int:
+        return clamped_limit(getattr(self, "_recent_cap", None),
+                             default=RECENT_CAP, high=10000)
+
+    def _table(self, name: str) -> Dict[str, DelegationRecord]:
+        table = getattr(self, name, None)
+        return table if type(table) is dict else {}
+
     def finish(self, delegation_id: str, *, status: str = "completed",
                error: str = "") -> Optional[DelegationRecord]:
         with self._lock:
-            record = self._active.pop(judged_id(delegation_id), None)
+            active = self._table("_active")
+            recent = self._table("_recent")
+            key = judged_delegate_id(delegation_id)
+            record = active.pop(key, None) if key else None
             if record is None:
-                return self._recent.get(judged_id(delegation_id))
+                found = recent.get(key) if key else None
+                return found if type(found) is DelegationRecord else None
+            if type(record) is not DelegationRecord:
+                return None
             judged = judged_status(status)
             record.status = judged if judged in (
                 "completed", "failed", "cancelled") else "failed"
-            record.error = judged_text(error, 500)
+            record.error = judged_delegate_text(error, 500)
             record.finished_at = time.time()
+            if type(getattr(self, "_recent", None)) is not dict:
+                self._recent = {}
             self._recent[record.delegation_id] = record
-            while len(self._recent) > self._recent_cap:
+            cap = self._judged_recent_cap()
+            while len(self._recent) > cap:
                 self._recent.pop(next(iter(self._recent)))
             return record
 
     # -- 查询 ----------------------------------------------------------------
     def list_active(self, *, space_id: Optional[str] = None) -> List[DelegationRecord]:
         with self._lock:
-            rows = list(self._active.values())
+            rows = [r for r in self._table("_active").values()
+                    if type(r) is DelegationRecord]
         if space_id is not None:
-            wanted = judged_delegate_id(space_id)
-            rows = [r for r in rows if r.space_id == wanted]
+            wanted = judged_principal(space_id)
+            rows = [r for r in rows
+                    if judged_principal(r.space_id) == wanted]
         return rows
 
     def list_recent(self, *, space_id: Optional[str] = None) -> List[DelegationRecord]:
         with self._lock:
-            rows = list(self._recent.values())
+            rows = [r for r in self._table("_recent").values()
+                    if type(r) is DelegationRecord]
         if space_id is not None:
-            wanted = judged_delegate_id(space_id)
-            rows = [r for r in rows if r.space_id == wanted]
+            wanted = judged_principal(space_id)
+            rows = [r for r in rows
+                    if judged_principal(r.space_id) == wanted]
         return rows
 
     def attribution(self, delegation_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            record = self._active.get(judged_id(delegation_id)) or self._recent.get(judged_id(delegation_id))
-        if record is None:
+        key = judged_delegate_id(delegation_id)
+        if not key:
             return None
+        with self._lock:
+            record = self._table("_active").get(key) \
+                or self._table("_recent").get(key)
+        if type(record) is not DelegationRecord:
+            return None
+        # Tampered record fields re-judge on the read face: a
+        # split-secret goal / garbage status never echoes.
         return {
-            "delegation_id": record.delegation_id,
-            "parent_agent_id": record.parent_agent_id,
-            "child_agent_id": record.child_agent_id,
-            "space_id": record.space_id,
-            "goal": record.goal,
-            "task_id": record.task_id,
-            "depth": record.depth,
-            "status": record.status,
+            "delegation_id": judged_delegate_id(record.delegation_id),
+            "parent_agent_id": judged_principal(
+                record.parent_agent_id),
+            "child_agent_id": judged_principal(record.child_agent_id),
+            "space_id": judged_principal(record.space_id),
+            "goal": judged_delegate_text(record.goal, 500),
+            "task_id": judged_delegate_id(record.task_id),
+            "depth": max(0, len(judged_chain(record.chain)) - 1),
+            "status": judged_status(record.status) or "failed",
         }
 
 
@@ -327,7 +364,7 @@ REGISTRY = DelegationRegistry()
 
 def run_with_chain(chain: Sequence[str], fn, *args, **kwargs):
     """在委派链上下文中执行 fn（嵌套派活据此做环/深度检测）。"""
-    token = _chain_var.set(judged_chain_ids(chain))
+    token = _chain_var.set(judged_chain(chain))
     try:
         return fn(*args, **kwargs)
     finally:
