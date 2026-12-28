@@ -13,8 +13,9 @@ import time
 from src.common.deadline_value import derived_epoch_deadline, epoch_deadline_or_none
 from src.common.expiry import epoch_expired
 from src.common.grant_value import (
-    consent_epoch_or_none, consent_scope_or_none,
-    expires_seconds_or_none, grant_id_or_none, text_or_none)
+    consent_epoch_or_none, consent_evidence_or_none,
+    consent_scope_or_none, expires_seconds_or_none,
+    grant_id_or_none, grant_reason_or_none)
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -569,10 +570,11 @@ class ConsentManager:
                 withdrawn_at = consent_epoch_or_none(r.withdrawn_at)
                 if withdrawn_at is None:
                     withdrawn_at = granted_at
-            ip_address = text_or_none(
-                r.ip_address, 128, allow_empty=False) \
+            ip_address = consent_evidence_or_none(
+                r.ip_address, 128) \
                 if r.ip_address is not None else None
-            user_agent = text_or_none(r.user_agent, 1024) \
+            user_agent = consent_evidence_or_none(
+                r.user_agent, 1024, allow_empty=True) \
                 if r.user_agent is not None else None
             try:
                 metadata = compliance_details(r.metadata)
@@ -638,14 +640,15 @@ class ConsentManager:
         judged_scope = consent_scope_or_none(scope)
         method = grant_id_or_none(method)
         version = grant_id_or_none(version)
-        ip_bad = ip_address is not None and text_or_none(
-            ip_address, 128, allow_empty=False) is None
-        ua_bad = user_agent is not None and text_or_none(
-            user_agent, 1024) is None
-        ip_address = (text_or_none(ip_address, 128, allow_empty=False)
+        ip_bad = ip_address is not None and consent_evidence_or_none(
+            ip_address, 128) is None
+        ua_bad = user_agent is not None and consent_evidence_or_none(
+            user_agent, 1024, allow_empty=True) is None
+        ip_address = (consent_evidence_or_none(ip_address, 128)
                       if ip_address is not None else None)
-        user_agent = (text_or_none(user_agent, 1024)
-                      if user_agent is not None else None)
+        user_agent = (consent_evidence_or_none(
+            user_agent, 1024, allow_empty=True)
+            if user_agent is not None else None)
         lifetime = (expires_seconds_or_none(expires_in)
                     if expires_in is not None else None)
         if user_id is None or purpose is None or judged_scope is None \
@@ -698,7 +701,7 @@ class ConsentManager:
         purpose = grant_id_or_none(purpose)
         if user_id is None or purpose is None:
             return None
-        judged_reason = text_or_none(reason, 2000) \
+        judged_reason = grant_reason_or_none(reason) \
             if reason is not None else None
         if reason is not None and judged_reason is None:
             return None

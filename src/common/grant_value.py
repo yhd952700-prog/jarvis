@@ -23,6 +23,8 @@ disabled/denied and never match a real grant.
 from __future__ import annotations
 
 import math
+import unicodedata
+from itertools import islice
 from typing import Any, List, Optional, Tuple
 
 from .capability_value import (
@@ -35,7 +37,8 @@ MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
     "consent_epoch_or_none",
-    "consent_flag_or_none", "consent_map_or_empty",
+    "consent_evidence_or_none", "consent_flag_or_none",
+    "consent_map_or_empty",
     "consent_scope_or_none", "enum_or_none",
     "expires_seconds_or_none", "grant_id_or_none", "grant_ids_or_none",
     "grant_reason_or_none", "lease_grant_id_or_none",
@@ -112,6 +115,8 @@ def consent_epoch_or_none(value: Any) -> Optional[float]:
     """
     if type(value) not in (int, float):
         return None
+    if type(value) is int and not 0 <= value <= 253402300799:
+        return None
     number = float(value)
     if not math.isfinite(number) or number < 0 \
             or number > 253402300799:
@@ -120,12 +125,24 @@ def consent_epoch_or_none(value: Any) -> Optional[float]:
 
 
 def consent_map_or_empty(value: Any) -> dict:
-    """Stored per-principal consent map: non-dict reads empty.
+    """Stored per-principal consent map, cleaned copy.
 
     A tampered bare string / number map must never crash the
-    consent check that reads it.
+    consent check that reads it; garbage keys (secret-shaped /
+    unbounded) and non-True values never ride a rewrite of the
+    stored state, and the returned map never aliases the stored
+    one (grant-check-e 20261227).  Only an exact True opts out.
     """
-    return value if type(value) is dict else {}
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for key, flag in value.items():
+        if flag is not True:
+            continue
+        judged = grant_id_or_none(key)
+        if judged is not None:
+            out[judged] = True
+    return out
 
 
 def stored_grant_ids(value: Any) -> List[str]:
@@ -138,7 +155,8 @@ def stored_grant_ids(value: Any) -> List[str]:
     if type(value) is str:
         value = [value]
     if type(value) in (set, frozenset):
-        value = list(value)[:MAX_GRANT_ITEMS]
+        # Never materialise a huge stored set whole to cap it.
+        value = list(islice(iter(value), MAX_GRANT_ITEMS))
     if type(value) not in (list, tuple):
         return []
     judged = []
@@ -178,6 +196,8 @@ def expires_seconds_or_none(value: Any) -> Optional[float]:
     """
     if type(value) not in (int, float):
         return None
+    if type(value) is int and not 0 < value <= MAX_CONSENT_SECONDS:
+        return None
     number = float(value)
     if not math.isfinite(number) or number <= 0 \
             or number > MAX_CONSENT_SECONDS:
@@ -185,15 +205,42 @@ def expires_seconds_or_none(value: Any) -> Optional[float]:
     return number
 
 
+def _bad_audit_text(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text) or any(
+        unicodedata.category(ch) == "Cf" for ch in text)
+
+
 def grant_reason_or_none(value: Any) -> Optional[str]:
     """Grant/revoke reason: empty allowed, garbage refused.
 
     A container reason must never ride the audit record of a
-    grant that still took effect (grant-check-b 20261227).
+    grant that still took effect (grant-check-b 20261227);
+    neither may a secret-shaped / bidi reason (check e).
     """
     if value is None or (type(value) is str and value == ""):
         return ""
-    return text_or_none(value, 2000)
+    judged = text_or_none(value, 2000)
+    if judged is None or _bad_audit_text(judged):
+        return None
+    return judged
+
+
+def consent_evidence_or_none(value: Any, max_chars: int, *,
+                             allow_empty: bool = False
+                             ) -> Optional[str]:
+    """Consent evidence text (IP / user agent), or None.
+
+    Bounded free text that is secret-shaped or carries bidi /
+    format controls is garbage evidence, never stored or read
+    back into consent history (grant-check-e 20261227).
+    """
+    judged = text_or_none(value, max_chars,
+                          allow_empty=allow_empty)
+    if judged is None or _bad_audit_text(judged):
+        return None
+    return judged
 
 
 def lease_grant_ttl_or_none(value: Any) -> Optional[int]:
@@ -219,7 +266,8 @@ def lease_grant_id_or_none(value: Any) -> Optional[int]:
     """
     if type(value) is int:
         return value if 0 < value <= 2 ** 63 - 1 else None
-    if type(value) is str and value.isdigit() and len(value) <= 19:
+    if type(value) is str and len(value) <= 19 and value \
+            and all("0" <= ch <= "9" for ch in value):
         number = int(value)
         return number if 0 < number <= 2 ** 63 - 1 else None
     return None

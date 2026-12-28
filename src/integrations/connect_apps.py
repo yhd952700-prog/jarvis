@@ -501,15 +501,29 @@ class ConnectAppsService(SqlitePathConnectMixin):
                       owner_principal: Optional[str] = None,
                       is_root: bool = False,
                       space_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        if space_id is not None:
+            space_id = grant_id_or_none(space_id)
+            if space_id is None:
+                return []
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM connection_accounts ORDER BY created_at,"
                 " account_id LIMIT 10000").fetchall()
             grants = {}
             if space_id:
-                grants = {r["account_id"]: dict(r) for r in c.execute(
-                    "SELECT * FROM connection_space_grants WHERE space_id=?",
-                    (space_id,)).fetchall()}
+                # Only a live grant (enabled, read/write ceiling)
+                # makes an account visible in another Space; a
+                # disabled / none / tampered grant row must not
+                # leak it across Spaces (grant-check-e 20261227).
+                grants = {
+                    r["account_id"]: dict(r) for r in c.execute(
+                        "SELECT * FROM connection_space_grants"
+                        " WHERE space_id=? LIMIT 10000",
+                        (space_id,)).fetchall()
+                    if stored_enabled(r["enabled"])
+                    and enum_or_none(r["max_access"],
+                                     SPACE_MAX_ACCESS)
+                    in ("read", "write")}
         out = []
         for row in rows:
             item = self._out(row)
@@ -1238,11 +1252,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
         actor = actor_or_none(actor)
         if account_id is None or space_id is None or actor is None:
             raise ValueError("space grant 参数无效")
-        if not isinstance(enabled, bool):
+        if type(enabled) is not bool:
             raise ValueError("enabled 必须是布尔值")
         self._require(account_id)
-        if enum_or_none(max_access, SPACE_MAX_ACCESS) is None:
+        judged_access = enum_or_none(max_access, SPACE_MAX_ACCESS)
+        if judged_access is None:
             raise ValueError(f"max_access 只能 {'|'.join(SPACE_MAX_ACCESS)}")
+        max_access = judged_access
         self._validate_space(space_id, company_id, owners=owners)
         with self._conn() as c:
             c.execute(
@@ -1295,10 +1311,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 or actor is None:
             raise ValueError("agent_id 与 tool_id 不能为空")
         self._require(account_id)
-        if enum_or_none(access, ACCESS_LEVELS) is None:
+        judged_access = enum_or_none(access, ACCESS_LEVELS)
+        if judged_access is None:
             raise ValueError(f"access 只能 {'|'.join(ACCESS_LEVELS)}")
-        if enum_or_none(policy, TOOL_POLICIES) is None:
+        judged_policy = enum_or_none(policy, TOOL_POLICIES)
+        if judged_policy is None:
             raise ValueError(f"policy 只能 {'|'.join(TOOL_POLICIES)}")
+        access, policy = judged_access, judged_policy
         with self._conn() as c:
             c.execute(
                 "INSERT INTO connection_tool_grants(account_id,agent_id,"
@@ -1543,8 +1562,10 @@ class ConnectAppsService(SqlitePathConnectMixin):
         时未注入 permission_service 一律拒绝——不许绕过员工
         工具授权面直执行（如 Activepieces piece 执行面）。
         """
-        if enum_or_none(operation, ACCESS_LEVELS) is None:
+        judged_operation = enum_or_none(operation, ACCESS_LEVELS)
+        if judged_operation is None:
             raise ValueError(f"operation 只能 {'|'.join(ACCESS_LEVELS)}")
+        operation = judged_operation
         # Grant-shape judgement: only real True opens root/approval
         # paths; garbage identities deny, never bind-crash or repr.
         is_root = true_flag(is_root)
@@ -1640,8 +1661,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 or enum_or_none(tool_grant["policy"],
                                 TOOL_POLICIES) is None:
             return deny("tool", "工具授权记录无效（默认拒绝）")
-        decision["grant"] = {k: tool_grant[k] for k in
-                             ("access", "policy", "tool_id")}
+        decision["grant"] = {
+            "access": enum_or_none(tool_grant["access"],
+                                   ACCESS_LEVELS),
+            "policy": enum_or_none(tool_grant["policy"],
+                                   TOOL_POLICIES),
+            "tool_id": grant_id_or_none(tool_grant["tool_id"]) or "",
+        }
         if tool_grant["policy"] == "deny":
             return deny("tool", "工具策略为禁止")
         if operation == "write" and (
