@@ -253,17 +253,21 @@ def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
              "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
     if not record:
         return empty
-    if viewer is not None and not getattr(viewer, "is_root", False):
-        record_owner = str(record.get("owner") or "")
-        if record_owner != str(getattr(viewer, "principal", "") or ""):
+    from src.common.human_value import viewer_is_root, viewer_principal
+    from ..common.principal_names import normalize_principal
+    if viewer is not None and not viewer_is_root(viewer):
+        # principal-check-f: only real True is root; human: spelling
+        # of the owner is the same principal.
+        if normalize_principal(record.get("owner")) != \
+                normalize_principal(viewer_principal(viewer)):
             return empty
     people = []
     for name, person in (record.get("participants") or {}).items():
-        if viewer is not None and not getattr(viewer, "is_root", False):
+        if viewer is not None and not viewer_is_root(viewer):
             from .space_guard import agent_name_space_member_ok
 
             if not agent_name_space_member_ok(
-                    str(getattr(viewer, "principal", "") or ""), name):
+                    normalize_principal(viewer_principal(viewer)), name):
                 continue
         people.append({
             "name": name,
@@ -517,14 +521,17 @@ def delegation_status(approval_id: str, viewer=None) -> Dict[str, Any]:
     from .decision_approval import decision_status
 
     approval = decision_status(approval_id)
+    from src.common.human_value import viewer_is_root, viewer_principal
+    from ..common.principal_names import (
+        normalize_principal, principals_or_empty)
     if approval is not None and viewer is not None \
-            and not getattr(viewer, "is_root", False):
+            and not viewer_is_root(viewer):
         from .space_guard import (agent_space_member_ok,
                                   entity_space_member_ok)
 
-        principal = str(getattr(viewer, "principal", "") or "")
-        subtree = {str(p) for p in (getattr(viewer, "subtree", ()) or ())}
-        owner = str(approval.get("owner_account_id") or "")
+        principal = normalize_principal(viewer_principal(viewer))
+        subtree = principals_or_empty(getattr(viewer, "subtree", ()))
+        owner = normalize_principal(approval.get("owner_account_id"))
         record = next(
             (r for r in load_state().get("delegations") or []
              if isinstance(r, dict)
@@ -817,7 +824,8 @@ def list_operation_log(kind: str = "", limit: int = 50,
     记录无 owner 字段（系统操作流水，标签/详情可能带任务内容）：
     viewer 给定时（HTTP 面）只给 root，成员得空列表，不再全集
     返回（backend-five21）；viewer=None 为进程内调用。"""
-    if viewer is not None and not getattr(viewer, "is_root", False):
+    from src.common.human_value import viewer_is_root
+    if viewer is not None and not viewer_is_root(viewer):
         return []
     log = load_state().get("op_log", [])
     if kind:
@@ -930,12 +938,15 @@ def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
 
     allowed = set(NOTICE_KINDS)
     items = _a2a_load().get("notifications", [])
-    if viewer is not None and not getattr(viewer, "is_root", False):
+    from src.common.human_value import viewer_is_root, viewer_principal
+    from ..common.principal_names import normalize_principal
+    if viewer is not None and not viewer_is_root(viewer):
         # 审计面同样按 owner 过滤（backend-five21）：成员只审自己
         # 的通知，他人违规标题/计数不泄漏；root/进程内全集。
-        principal = str(getattr(viewer, "principal", "") or "")
-        items = [n for n in items
-                 if str(n.get("owner") or "") == principal]
+        principal = normalize_principal(viewer_principal(viewer))
+        items = [n for n in items if isinstance(n, dict)
+                 and normalize_principal(n.get("owner")) == principal
+                 and principal]
     violations = [n for n in items if str(n.get("kind") or "") not in allowed]
     by_kind: Dict[str, int] = {}
     for notice in items:

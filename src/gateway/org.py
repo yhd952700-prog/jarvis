@@ -496,9 +496,12 @@ def _assignment_space_ok(viewer: Any, item: Dict[str, Any]) -> bool:
         return True
     from .space_guard import agent_name_space_member_ok, agent_space_member_ok
 
-    is_root = bool(getattr(viewer, "is_root", False)
-                   or getattr(viewer, "standalone", False))
-    principal = str(getattr(viewer, "principal", "") or "")
+    from src.common.human_value import viewer_is_root, viewer_principal
+    from ..common.principal_names import normalize_principal
+    # principal-check-f: only real True is root/standalone.
+    is_root = viewer_is_root(viewer) or \
+        getattr(viewer, "standalone", None) is True
+    principal = normalize_principal(viewer_principal(viewer))
     agent_id = str(item.get("subject_agent_id") or "").strip()
     if agent_id and not agent_space_member_ok(
             principal, agent_id, is_root=is_root):

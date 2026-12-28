@@ -340,7 +340,8 @@ def normalize_api_key(raw: Any) -> Optional[str]:
 def _row_owner(row: sqlite3.Row) -> str:
     """安全读取归属列：旧库/测试手工表可能还没有这一列。"""
     try:
-        return str(row["owner_principal"] or "")
+        from src.common.principal_names import normalize_principal
+        return normalize_principal(row["owner_principal"])
     except (IndexError, KeyError):
         return ""
 
@@ -1296,7 +1297,7 @@ class ModelConfigStore:
             ).fetchall()
         exported: List[Dict[str, Any]] = []
         for row in rows:
-            owner = str(row["owner_principal"] or "")
+            owner = _row_owner(row)
             if allowed is not None and owner and owner not in allowed:
                 continue
             exported.append({key: row[key] for key in self._BACKUP_COLUMNS})
@@ -1555,10 +1556,17 @@ class ModelConfigStore:
                     raise ModelConfigError(400, f"{flag} 必须是 true 或 false")
                 judged[flag] = value
         if "owner_principal" in payload and payload["owner_principal"] is not None:
-            owner = label_or_none(payload["owner_principal"], 64)
-            if owner is None and str(payload["owner_principal"]).strip():
-                raise ModelConfigError(400, "归属账号格式不正确")
-            judged["owner_principal"] = owner or ""
+            # principal-check-f: owner is a principal, not a label --
+            # human: spellings fold, role: reserved names refused.
+            from src.common.principal_names import principal_or_none
+            raw_owner = payload["owner_principal"]
+            if isinstance(raw_owner, str) and not raw_owner.strip():
+                judged["owner_principal"] = ""
+            else:
+                owner = principal_or_none(raw_owner)
+                if owner is None:
+                    raise ModelConfigError(400, "归属账号格式不正确")
+                judged["owner_principal"] = owner
         # Key 形态在此统一收口：写库、拼 Authorization、测试连接都从这里过，
         # 避免"入库时带空格 → 请求头非法 → 用户以为 Key 填错"。
         raw_key = payload.get("api_key")
@@ -1582,12 +1590,15 @@ class ModelConfigStore:
         model_id = _uuid.uuid4().hex[:12]
         now = _now_iso()
         if owner_principal is not None:
-            from src.common.catalog_value import label_or_none
+            from src.common.principal_names import principal_or_none
 
-            owner = label_or_none(owner_principal, 64)
-            if owner is None and str(owner_principal).strip():
-                raise ModelConfigError(400, "归属账号格式不正确")
-            owner = owner or ""
+            if isinstance(owner_principal, str) \
+                    and not owner_principal.strip():
+                owner = ""
+            else:
+                owner = principal_or_none(owner_principal)
+                if owner is None:
+                    raise ModelConfigError(400, "归属账号格式不正确")
         else:
             owner = judged.get("owner_principal", "")
         if judged.get("is_default"):
