@@ -528,6 +528,16 @@ class SessionManager:
 
         Returns the Session object.
         """
+        if type(self._sessions) is not dict:
+            raise RuntimeError("session registry unavailable")
+        from src.common.session_value import session_timeout_or_none
+
+        ttl = None if self._session_ttl is None else \
+            session_timeout_or_none(
+                self._session_ttl, default=86400.0,
+                low=1.0, high=30 * 86400.0)
+        if ttl is None:
+            raise ValueError("invalid session_ttl")
         if len(self._sessions) >= 10000:
             self.cleanup_expired()
         if len(self._sessions) >= 10000:
@@ -540,7 +550,7 @@ class SessionManager:
             session_id=session_id,
             user_id=user_id,
             created_at=now,
-            expires_at=now + self._session_ttl,
+            expires_at=now + ttl,
             last_activity_at=now,
             ip_address=ip_address,
             user_agent=user_agent,
@@ -551,13 +561,28 @@ class SessionManager:
         return session
 
     def _row(self, session_id: Any) -> Optional[Session]:
-        from src.common.session_value import session_lookup_key_or_none
+        from src.common.session_value import (
+            session_epoch_or_none, session_lookup_key_or_none,
+            session_principal_or_none)
 
         key = session_lookup_key_or_none(session_id)
-        if key is None:
+        if key is None or type(self._sessions) is not dict:
             return None
         row = self._sessions.get(key)
-        return row if isinstance(row, Session) else None
+        # Exact type + re-judged identity/epochs: an evil Session
+        # subclass property crashed get, and a tampered row under
+        # a mismatched key rode as another session (h).
+        if type(row) is not Session \
+                or type(row.session_id) is not str \
+                or row.session_id != key \
+                or type(row.user_id) is not str \
+                or session_principal_or_none(row.user_id) != row.user_id \
+                or type(row.is_active) is not bool \
+                or session_epoch_or_none(row.created_at) is None \
+                or session_epoch_or_none(row.expires_at) is None \
+                or session_epoch_or_none(row.last_activity_at) is None:
+            return None
+        return row
 
     def get_session(self, session_id: str) -> Optional[Session]:
         """Get a session by ID, updating last activity if valid.
@@ -579,11 +604,19 @@ class SessionManager:
             session.is_active = False
             return None
         # Check idle timeout
-        from src.common.session_value import session_epoch_or_none
+        from src.common.session_value import (
+            session_epoch_or_none, session_timeout_or_none)
 
         last = session_epoch_or_none(session.last_activity_at)
-        idle = now - last if last is not None else float("inf")
-        if idle > self._idle_timeout:
+        idle_limit = None if self._idle_timeout is None else \
+            session_timeout_or_none(
+                self._idle_timeout, default=3600.0,
+                low=1.0, high=7 * 86400.0)
+        # Future last_activity bypassed idle until that future,
+        # and a NaN-tampered idle limit never compared greater
+        # (h): both fail closed.
+        if last is None or idle_limit is None \
+                or last > now + 300 or now - last > idle_limit:
             session.is_active = False
             return None
 
@@ -609,11 +642,12 @@ class SessionManager:
         from src.common.session_value import session_principal_or_none
 
         user = session_principal_or_none(user_id)
-        if user is None:
+        if user is None or type(self._sessions) is not dict:
             return 0
         count = 0
         for session in list(self._sessions.values()):
-            if isinstance(session, Session) \
+            if type(session) is Session \
+                    and type(session.user_id) is str \
                     and session.user_id == user \
                     and session.is_active is True:
                 session.is_active = False
@@ -625,23 +659,26 @@ class SessionManager:
         from src.common.session_value import session_principal_or_none
 
         user = session_principal_or_none(user_id)
-        if user is None:
+        if user is None or type(self._sessions) is not dict:
             return []
         return [s for s in list(self._sessions.values())
-                if isinstance(s, Session) and s.user_id == user]
+                if type(s) is Session and type(s.user_id) is str
+                and s.user_id == user]
 
     def cleanup_expired(self) -> int:
         """Remove expired sessions from memory.
 
         Returns the count of cleaned sessions.
         """
+        if type(self._sessions) is not dict:
+            return 0
         now = time.time()
         from src.common.expiry import epoch_expired
 
         expired_ids = [
             sid
             for sid, s in list(self._sessions.items())
-            if not isinstance(s, Session) or s.is_active is not True
+            if type(s) is not Session or s.is_active is not True
             or s.expires_at is None
             or epoch_expired(s.expires_at, now=now)
         ]

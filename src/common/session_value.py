@@ -60,22 +60,53 @@ def _secret_shaped(text: str) -> bool:
     from .redaction import contains_secret
     if len(text) <= 4096:
         return contains_secret(text)
-    pieces = []
+    # Many-word text joined into one scan was quadratic in the
+    # authority (1M words ~20s, h probe): scan bounded token
+    # batches, carrying the last tokens across each boundary so
+    # two-token shapes (Bearer <token>, key = value) that
+    # straddle a batch still scan whole.
+    markers = {"bearer", "basic", "authorization", "password",
+               "passwd", "secret", "token", "credential",
+               "private", "mnemonic", "seed", "otp", "pin",
+               "totp", "apikey", "begin"}
+
+    def maybe_secret(pieces) -> bool:
+        # Cheap prescreen: every authority secret shape needs a
+        # long token, a punctuated/digit token, or a label word;
+        # a batch of short pure-alpha non-label tokens cannot
+        # match, and scanning it cost ~seconds per MB (h).
+        return any(len(p) >= 24 or not p.isalpha()
+                   or p.lower() in markers for p in pieces)
+
+    batch: list = []
+    size = 0
     for token in text.split():
         if len(token) <= 1024:
-            pieces.append(token)
+            pieces = (token,)
         else:
             # Pure-alnum windows with no known prefix cannot be
             # a secret shape; skipping them keeps a 100k token
             # linear instead of window-quadratic.
-            pieces.extend(
+            pieces = tuple(
                 window for i in range(0, len(token), 768)
                 for window in (token[i:i + 1024],)
                 if not window.isalnum()
                 or any(mark in window for mark in
                        ("AKIA", "AIza", "eyJ", "xox", "ghp_",
                         "gho_", "sk-", "Bearer")))
-    return contains_secret(" ".join(pieces))
+        for piece in pieces:
+            if batch and size + len(piece) > 4096:
+                if maybe_secret(batch) \
+                        and contains_secret(" ".join(batch)):
+                    return True
+                batch = batch[-8:]
+                while batch and sum(len(x) for x in batch) > 1024:
+                    batch.pop(0)
+                size = sum(len(x) for x in batch)
+            batch.append(piece)
+            size += len(piece) + 1
+    return bool(batch) and maybe_secret(batch) \
+        and contains_secret(" ".join(batch))
 
 
 def secret_shaped_text(text: str) -> bool:
@@ -97,7 +128,10 @@ def session_id_or_none(value: Any,
                        ) -> Optional[str]:
     """Bounded single-token session/bot/space id, or None."""
     cap = _judged_max_chars(max_chars)
-    if cap is None or type(value) is not str:
+    if cap is None or type(value) is not str \
+            or len(value) > cap + 64:
+        # Raw length first: a 5M-space padded id was strip-scanned
+        # unbounded before the cap ever applied (h).
         return None
     max_chars = cap
     token = value.strip()
@@ -113,7 +147,7 @@ def session_principal_or_none(value: Any) -> Optional[str]:
 
 def principal_kind_or_unknown(value: Any) -> str:
     """Principal kind token; garbage reads ``unknown`` (closed)."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 128:
         return "unknown"
     kind = value.strip().lower()
     if not kind or len(kind) > 64 or _secret_shaped(kind) \
@@ -125,7 +159,8 @@ def principal_kind_or_unknown(value: Any) -> str:
 def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Bounded single-line label; blank/None reads ``""``."""
     cap = _judged_max_chars(max_chars)
-    if cap is None or (value is not None and type(value) is not str):
+    if cap is None or (value is not None and type(value) is not str) \
+            or (type(value) is str and len(value) > cap + 64):
         return None
     max_chars = cap
     label = draft_label_or_none(value)
@@ -265,23 +300,29 @@ def session_timeout_or_none(value: Any, *, default: float,
     NaN previously survived min/max clamping into the approval
     hash and the runner.
     """
-    bounds = []
-    for bound in (default, low, high):
+    # Range before float(): a giant int bound/value crashed
+    # OverflowError instead of clamping/refusing (h).
+    for bound in (low, high):
         if type(bound) not in (int, float) \
-                or not math.isfinite(float(bound)):
+                or (type(bound) is float
+                    and not math.isfinite(bound)) \
+                or bound < 0 or bound > SESSION_TIMEOUT_MAX:
             return None
-        bounds.append(float(bound))
-    default, low, high = bounds
-    if low < 0 or low > high or high > SESSION_TIMEOUT_MAX:
+    if low > high or type(default) not in (int, float) \
+            or (type(default) is float
+                and not math.isfinite(default)):
         return None
+    low, high = float(low), float(high)
     if value is None:
-        return min(max(default, low), high)
-    if type(value) not in (int, float):
+        value = default
+    if type(value) not in (int, float) \
+            or (type(value) is float and not math.isfinite(value)):
         return None
-    number = float(value)
-    if not math.isfinite(number):
-        return None
-    return min(max(number, low), high)
+    if value <= low:
+        return low
+    if value >= high:
+        return high
+    return float(value)
 
 
 def secret_names_or_none(value: Any) -> Optional[List[str]]:
@@ -302,7 +343,8 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         return None
     names: List[str] = []
     for item in items:
-        if type(item) is not str:
+        if type(item) is not str \
+                or len(item) > SECRET_NAME_MAX_CHARS + 64:
             return None
         name = item.strip()
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
@@ -375,11 +417,15 @@ def session_token_set_or_none(
             return None
         allowed_set = set()
         for entry in allowed:
-            # Exact strings only: an evil-eq entry crashed the
+            # Judged like the tokens themselves: unjudged entries
+            # (case/whitespace variants, huge or secret-shaped)
+            # never matched or rode the set verbatim (h); exact
+            # strings only, an evil-eq entry crashed the
             # membership test and echoed its secret (g).
-            if type(entry) is not str:
+            judged = session_id_or_none(entry, 64)
+            if judged is None:
                 return None
-            allowed_set.add(entry)
+            allowed_set.add(judged.lower())
     tokens = set()
     for item in items:
         token = session_id_or_none(item, 64)
@@ -431,17 +477,18 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
 
 def session_epoch_or_none(value: Any) -> Optional[float]:
     """Finite epoch/activity timestamp, or None (bool refused)."""
-    if type(value) not in (int, float):
+    if type(value) not in (int, float) \
+            or (type(value) is float and not math.isfinite(value)) \
+            or not 0 <= value <= SESSION_EPOCH_MAX:
+        # Range before float(): giant int crashed OverflowError (h).
         return None
-    number = float(value)
-    return number if math.isfinite(number) \
-        and 0 <= number <= SESSION_EPOCH_MAX else None
+    return float(value)
 
 
 def session_text_clean(value: Any, max_chars: int) -> str:
     """Read-face cleaning for header/audit text: garbage reads ""."""
     cap = _judged_max_chars(max_chars)
-    if cap is None or type(value) is not str:
+    if cap is None or type(value) is not str or len(value) > 65536:
         return ""
     text = value.strip()[:cap]
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
@@ -562,6 +609,7 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     if action == "raise":
         source = verdict.get("source")
         if type(source) is str and source and len(source) <= 64 \
+                and not _secret_shaped(source) \
                 and all(c.isalnum() or c == "_" for c in source):
             return {"action": "raise", "source": source}
         return None

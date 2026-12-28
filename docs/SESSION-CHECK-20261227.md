@@ -199,3 +199,36 @@ secret 形委托 `redaction.contains_secret`）：
 为准）；ruff F,E9 见 journal。存量坏行读面清洗不回写不删
 （Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、全量
 conftest、常驻旧树、Windows 真机未验。
+
+## 续批 h（2026-12-27）
+
+范围：会话残留 exact/secret/无界形状；前批 a–g 已判定面不重做，
+探针只临时目录先实证。判定仍唯一权威
+`src/common/session_value.py`，secret 形委托
+`redaction.contains_secret`。
+
+真缺陷与修复：
+
+1. 巨 int epoch/timeout 值与界 `float()` OverflowError 裸崩
+   （SessionManager 巨 ttl 同崩）。现范围先判：epoch 拒绝、
+   timeout 钳界、垃圾 default 仍拒绝。
+2. secret 形扫描多词长文本二次方级慢（1M 词约 20s）。现
+   有界 token 分批 + 跨界携带末尾 token + 纯短字母无标记
+   批次廉价预筛，跨界 Bearer 形与尾部 secret 仍检出。
+3. 巨空白填充 id/kind/label/secret 名 strip 无界扫描照收；
+   巨 header 文本照截断。现原始长度先判拒绝。
+4. token-set allowed 条目未判定：大小写/空白变体永不匹配、
+   巨条目/secret 形条目照进集合。现条目与 token 同判定
+   规范化，垃圾整集拒绝。
+5. lifecycle raise source secret 形照回吐。现拒绝。
+6. SessionManager 篡改行读面照信：evil-eq user_id 结束他人
+   会话、evil Session 子类 property 崩 get、未来
+   last_activity 绕 idle、NaN 篡改 idle 界绕 idle、非 dict
+   注册表崩 create。现 exact 类型 + 身份/epoch 重判定、
+   未来活动与篡改界 fail-closed、注册表 exact dict。
+
+验证：守卫 `tests/test_session_check_h_20261227.py` 先红 8/9
+后绿 9；会话 a–h 回归 48 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写
+不删（Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真账号未验。
