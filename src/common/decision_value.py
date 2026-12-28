@@ -41,18 +41,56 @@ _REFUSAL_REASONS = frozenset({
     "space_missing", "unknown_method"})
 _MAX_ROWS = 1000
 _MAX_KIND_TEXT = 64
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def _unsafe_or_secret(text: str) -> bool:
+    # decision-check-c: secret-shaped / bidi / surrogate text
+    # rode as a Space identity and as a kind fact across IPC.
+    import unicodedata
+    from src.common.session_value import secret_shaped_text
+    return any(unicodedata.category(c) in _UNSAFE_CATEGORIES
+               for c in text) or secret_shaped_text(text)
+
+
+def _params_clean(value: Any) -> bool:
+    # Secret-shaped values under innocent keys rode IPC (only
+    # secret-named keys were dropped). Legit decision facts are
+    # booleans/numbers/enum text; any secret/unsafe string in
+    # the cleaned params fails the whole params closed.
+    stack = [value]
+    budget = 400000
+    while stack:
+        budget -= 1
+        if budget < 0:
+            return False
+        item = stack.pop()
+        if type(item) is str:
+            if _unsafe_or_secret(item):
+                return False
+        elif type(item) is dict:
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif type(item) is list:
+            stack.extend(item)
+    return True
 
 
 def judged_decision_space(value: Any) -> Optional[str]:
     """Exact bounded single-token Space; None/blank unbound."""
     if value is None:
         return "global_legacy"
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 128 + 64:
+        # Raw length first: a huge blank/padded space was
+        # strip-scanned unbounded before the cap applied.
         return None
     if not value.strip():
         return "global_legacy"
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None or _unsafe_or_secret(judged):
+        return None
+    return judged
 
 
 def judged_decision_method(value: Any, methods: Any) -> Optional[str]:
@@ -68,7 +106,10 @@ def judged_decision_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict, MappingProxyType):
         return None
-    return failure_params_or_none(value)
+    cleaned = failure_params_or_none(value)
+    if cleaned is None or not _params_clean(cleaned):
+        return None
+    return cleaned
 
 
 def decision_error_parts(error: Any) -> dict:
@@ -88,6 +129,8 @@ def decision_error_parts(error: Any) -> dict:
         parts["reason"] = None
     # Message text never echoes either; reason carries the refusal.
     parts["message"] = "decision twin core refused"
+    # Error params never ride either (secret values included).
+    parts["params"] = {}
     return parts
 
 
@@ -95,7 +138,8 @@ def decision_kind_fact(value: Any) -> dict:
     """Kind enum fact: exact bounded text crosses, else typed."""
     if isinstance(value, Enum):
         value = enum_raw_or_none(value)
-    if type(value) is str and len(value) <= _MAX_KIND_TEXT:
+    if type(value) is str and len(value) <= _MAX_KIND_TEXT \
+            and not _unsafe_or_secret(value):
         return {"kind": "text", "text": value}
     if isinstance(value, (list, dict)):
         return {"kind": "unhashable"}
@@ -129,9 +173,17 @@ def decision_verdict_or_none(
         indices = value["kept_indices"]
         if type(indices) is not list or len(indices) > _MAX_ROWS \
                 or any(_count(i) is None for i in indices) \
-                or len(set(indices)) != len(indices):
+                or indices != sorted(set(indices)) \
+                or value["clear_key"] is not (
+                    value["deleted"] and not indices):
+            # TS emits kept in row order and clear_key only
+            # when the last row went; a tampered verdict read
+            # clear-with-kept / unsorted, and the shallow copy
+            # aliased the caller's list back into the verdict.
             return None
-        return dict(value)
+        return {"deleted": value["deleted"],
+                "kept_indices": list(indices),
+                "clear_key": value["clear_key"]}
     if method == "clear":
         if set(value) != {"count", "clear_key"} \
                 or _count(value["count"]) is None \
@@ -186,6 +238,15 @@ _INTEL_FORECAST_REASONS = frozenset({
 _INTEL_RISK_NOTES = frozenset({
     "insufficient_samples", "rule_signal_only_no_model"})
 _MAX_INTEL_ROWS = 100000
+# Adapter probe sources (src/intelligence/decision.py); a
+# tampered raise verdict carried arbitrary/secret source text.
+_INTEL_RAISE_SOURCES = frozenset({
+    "space_probe", "text_probe", "finite_probe",
+    "nonneg_probe", "get_probe", "item_probe", "basis_probe",
+    "sensitive_probe", "weights_probe", "seen_probe",
+    "evidence_probe", "scores_probe", "direction_probe",
+    "now_probe", "observed_probe", "key_probe", "age_probe",
+    "card_probe"})
 
 
 def intel_decision_error_parts(error: Any) -> dict:
@@ -208,6 +269,9 @@ def intel_decision_error_parts(error: Any) -> dict:
 def _num(value: Any) -> Optional[float]:
     import math
     if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 1024:
+        # float(10**400) crashed verdict judgement outright.
         return None
     out = float(value)
     return out if math.isfinite(out) else None
@@ -256,9 +320,7 @@ def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:
         source = value.get("source")
         if set(value) != {"action", "source"} \
                 or type(source) is not str \
-                or not 1 <= len(source) <= 64 \
-                or not all(c.islower() or c == "_"
-                           for c in source):
+                or source not in _INTEL_RAISE_SOURCES:
             return None
         return {"action": "raise", "source": source}
     if action == "forecast":
@@ -316,6 +378,16 @@ def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:
         breakdowns = [_num_list(r) for r in breakdowns_raw]
         if any(b is None or len(b) != len(weights)
                for b in breakdowns):
+            return None
+        # Verdict must reconcile: each breakdown sums to its
+        # score (6dp rounding tolerance) and order ranks by
+        # score descending; a tampered verdict otherwise
+        # fabricated the recommendation.
+        tol = 1e-6 * (len(weights) + 1) + 1e-9
+        if any(abs(sum(breakdowns[i]) - scores[i]) > tol
+               for i in range(len(scores))) \
+                or any(scores[order[i]] < scores[order[i + 1]]
+                       for i in range(len(order) - 1)):
             return None
         recommendation = value["recommendation_index"]
         if recommendation is not (order[0] if order else None):
@@ -378,6 +450,12 @@ def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:
         order = _permutation(value["order"], len(ages))
         if order is None:
             return None
+        # stale is raw age > 30; rounded age only proves it
+        # away from the 30.0 boundary (future ages are legal).
+        if any((ages[i] > 30.0 and not stale[i])
+               or (ages[i] < 30.0 and stale[i])
+               for i in range(len(ages))):
+            return None
         return {"action": "opportunity", "order": order,
                 "age_days_rounded": ages, "stale": stale,
                 "rejected": rejected,
@@ -393,4 +471,8 @@ def judged_intel_decision_params(value: Any) -> Optional[dict]:
     if value is not None and type(value) not in (dict,
                                                  MappingProxyType):
         return None
-    return failure_params_or_none(value, max_items=_MAX_INTEL_ROWS)
+    cleaned = failure_params_or_none(
+        value, max_items=_MAX_INTEL_ROWS)
+    if cleaned is None or not _params_clean(cleaned):
+        return None
+    return cleaned
