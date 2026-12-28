@@ -16,11 +16,40 @@ from enum import Enum
 from typing import Any, Optional
 
 from src.common.compliance_value import (
-    compliance_count, compliance_details, compliance_enum, compliance_epoch,
-    compliance_flag, compliance_id, compliance_optional_text,
-    compliance_scale, compliance_str_list, compliance_text,
-    compliance_text_dict, valid_enum_member,
+    compliance_details, compliance_exact_count, compliance_exact_enum,
+    compliance_exact_epoch, compliance_exact_id, compliance_exact_optional,
+    compliance_exact_store_rows, compliance_exact_str_list,
+    compliance_exact_text, compliance_exact_text_or_none, exact_store_get,
 )
+
+_CAP = 10000
+
+
+def _opt(value: Any) -> str:
+    return compliance_exact_text_or_none(value) or ""
+
+
+def _exact_scale(value: Any, default: int = 3) -> int:
+    if type(value) is not int:
+        return default
+    return min(5, max(1, value))
+
+
+def _check_cap(store: Any) -> None:
+    if type(store) is not dict or len(store) >= _CAP:
+        raise ValueError("invalid compliance store")
+
+
+def _clean_topics(value: Any) -> dict:
+    if type(value) is not dict:
+        return {}
+    out: dict = {}
+    for key, item in list(dict.items(value))[:200]:
+        k = compliance_exact_text_or_none(key, cap=256)
+        v = compliance_exact_text_or_none(item)
+        if k and v:
+            out[k] = v
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -171,6 +200,8 @@ class StatementOfApplicability:
     fully_implemented: int = 0
     partially_implemented: int = 0
     not_started: int = 0
+    planned_controls: int = 0
+    certified_controls: int = 0
 
 
 @dataclass
@@ -229,6 +260,7 @@ class ManagementReview:
     action_items: list[str] = field(default_factory=list)
     minutes_location: str = ""
     next_review_date: Optional[float] = None
+    completed_at: Optional[float] = None
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +276,7 @@ class AnnexAFramework:
 
     def __init__(self) -> None:
         self._controls: dict[str, AnnexAControl] = {}
+        self._canonical: dict[str, tuple] = {}
         self._init_controls()
 
     def _init_controls(self) -> None:
@@ -424,20 +457,68 @@ class AnnexAFramework:
         category: str,
         evidence: list[str],
     ) -> None:
-        """Add a control to the framework."""
+        """Add a control to the framework (canonical registry)."""
+        self._canonical[control_id] = (
+            title, clause, description, category, list(evidence))
         self._controls[control_id] = AnnexAControl(
             control_id=control_id,
             title=title,
             clause=clause,
             description=description,
             category=category,
-            evidence=evidence,
+            evidence=list(evidence),
         )
 
+    def _canonical_map(self) -> dict:
+        canonical = getattr(self, "_canonical", None)
+        return canonical if type(canonical) is dict else {}
+
+    def _clean_control(self, row: Any) -> Optional[AnnexAControl]:
+        """Canonical controls only; tampered fields judged in place,
+        canonical title/clause/description/category restored, garbage
+        applicable reads applicable (never hides a control)."""
+        if type(row) is not AnnexAControl:
+            return None
+        canonical = self._canonical_map().get(row.control_id) \
+            if type(row.control_id) is str else None
+        if canonical is None:
+            return None
+        title, clause, description, category, evidence = canonical
+        row.title, row.clause = title, clause
+        row.description, row.category = description, category
+        row.status = row.status if type(
+            row.status) is ControlImplementationStatus else (
+            ControlImplementationStatus.NOT_STARTED)
+        row.applicable = row.applicable if type(
+            row.applicable) is bool else True
+        row.justification = _opt(row.justification)
+        row.implementation_method = _opt(row.implementation_method)
+        judged_evidence = compliance_exact_str_list(row.evidence)
+        row.evidence = judged_evidence if judged_evidence else list(evidence)
+        row.last_reviewed_at = compliance_exact_epoch(row.last_reviewed_at)
+        row.owner = compliance_exact_text_or_none(row.owner)
+        row.risk_treatment = row.risk_treatment if type(
+            row.risk_treatment) is RiskTreatment else RiskTreatment.MITIGATE
+        return row
+
+    def _rows(self) -> list[AnnexAControl]:
+        rows = compliance_exact_store_rows(
+            getattr(self, "_controls", None), AnnexAControl, "control_id")
+        return [c for c in (self._clean_control(r) for r in rows)
+                if c is not None]
+
+    def _row(self, control_id: Any) -> Optional[AnnexAControl]:
+        cid = compliance_exact_id(control_id)
+        if cid is None or cid not in self._canonical_map():
+            return None
+        row = exact_store_get(
+            getattr(self, "_controls", None), cid, AnnexAControl,
+            "control_id")
+        return self._clean_control(row) if row is not None else None
+
     def get_control(self, control_id: str) -> Optional[AnnexAControl]:
-        """Get a control by ID."""
-        cid = compliance_id(control_id)
-        return self._controls.get(cid) if cid else None
+        """Get a judged canonical control by ID."""
+        return self._row(control_id)
 
     def list_controls(
         self,
@@ -445,36 +526,39 @@ class AnnexAFramework:
         status: Optional[ControlImplementationStatus] = None,
         applicable_only: bool = False,
     ) -> list[AnnexAControl]:
-        """List controls with optional filters."""
-        controls = list(self._controls.values())
+        """List judged canonical controls with optional filters."""
+        controls = self._rows()
         if category is not None:
-            cat = compliance_id(category)
+            cat = compliance_exact_text_or_none(category, cap=256)
             if cat is None:
                 return []
             controls = [c for c in controls if c.category == cat]
         if status is not None:
-            try:
-                member = compliance_enum(status, ControlImplementationStatus, "status")
-            except ValueError:
+            member = compliance_exact_enum(
+                status, ControlImplementationStatus)
+            if member is None:
                 return []
             controls = [c for c in controls if c.status is member]
-        if compliance_flag(applicable_only):
+        if applicable_only is True:
             controls = [c for c in controls if c.applicable is True]
         return controls
 
     def update_status(
-        self, control_id: str, status: ControlImplementationStatus, method: str = ""
+        self, control_id: str, status: ControlImplementationStatus,
+        method: str = ""
     ) -> bool:
-        """Update a control's implementation status."""
-        control = self.get_control(control_id)
-        if control is None:
+        """Update a canonical control's implementation status."""
+        control = self._row(control_id)
+        member = compliance_exact_enum(status, ControlImplementationStatus)
+        if control is None or member is None:
             return False
         try:
-            member = compliance_enum(status, ControlImplementationStatus, "status")
-            text = compliance_optional_text(method, "method")
+            text = compliance_exact_optional(method, "method")
         except ValueError:
             return False
         control.status = member
+        control.applicable = (
+            member is not ControlImplementationStatus.NOT_APPLICABLE)
         if text:
             control.implementation_method = text
         control.last_reviewed_at = time.time()
@@ -483,16 +567,23 @@ class AnnexAFramework:
     def set_applicability(
         self, control_id: str, applicable: bool, justification: str
     ) -> bool:
-        """Set whether a control is applicable (for SoA)."""
-        control = self.get_control(control_id)
-        if control is None or not isinstance(applicable, bool):
+        """Set whether a control is applicable (for SoA); excluding a
+        control requires a judged justification."""
+        control = self._row(control_id)
+        if control is None or type(applicable) is not bool:
             return False
         try:
-            text = compliance_optional_text(justification, "justification")
+            text = compliance_exact_optional(justification, "justification")
         except ValueError:
+            return False
+        if applicable is False and not text:
             return False
         control.applicable = applicable
         control.justification = text
+        if applicable is False:
+            control.status = ControlImplementationStatus.NOT_APPLICABLE
+        elif control.status is ControlImplementationStatus.NOT_APPLICABLE:
+            control.status = ControlImplementationStatus.NOT_STARTED
         return True
 
 
@@ -541,6 +632,61 @@ class RiskAssessmentManager:
         self._risks: dict[str, Risk] = {}
         self._assessments: dict[str, RiskAssessment] = {}
 
+    def _clean_risk(self, row: Any) -> Optional[Risk]:
+        """Judged in place: secret/garbage fields cleaned, level
+        recomputed from scale, garbage status reads open."""
+        if type(row) is not Risk:
+            return None
+        row.description = _opt(row.description)
+        row.asset = _opt(row.asset)
+        row.threat = _opt(row.threat)
+        row.vulnerability = _opt(row.vulnerability)
+        row.likelihood = _exact_scale(row.likelihood)
+        row.impact = _exact_scale(row.impact)
+        row.risk_level = self._calculate_risk_level(
+            row.likelihood, row.impact)
+        row.treatment = row.treatment if type(
+            row.treatment) is RiskTreatment else RiskTreatment.MITIGATE
+        controls = compliance_exact_str_list(row.controls)
+        row.controls = controls if controls is not None else []
+        row.owner = compliance_exact_text_or_none(row.owner)
+        row.identified_at = compliance_exact_epoch(row.identified_at) or 0.0
+        row.last_assessed_at = compliance_exact_epoch(row.last_assessed_at)
+        row.residual_risk_level = row.residual_risk_level if type(
+            row.residual_risk_level) is RiskLevel else None
+        row.acceptance_justification = _opt(row.acceptance_justification)
+        if compliance_exact_text_or_none(row.status) not in (
+                "open", "treated", "accepted", "closed"):
+            row.status = "open"
+        row.notes = _opt(row.notes)
+        return row
+
+    def _clean_assessment(self, row: Any) -> Optional[RiskAssessment]:
+        if type(row) is not RiskAssessment:
+            return None
+        row.title = _opt(row.title)
+        row.description = _opt(row.description)
+        row.start_date = compliance_exact_epoch(row.start_date) or 0.0
+        row.end_date = compliance_exact_epoch(row.end_date)
+        row.methodology = _opt(row.methodology)
+        row.scope = _opt(row.scope)
+        row.assessor = compliance_exact_text_or_none(row.assessor)
+        risks = compliance_exact_str_list(row.risks)
+        row.risks = risks if risks is not None else []
+        if compliance_exact_text_or_none(row.status) not in (
+                "in_progress", "completed"):
+            row.status = "in_progress"
+        row.summary = _opt(row.summary)
+        return row
+
+    def _risk_row(self, risk_id: Any) -> Optional[Risk]:
+        rid = compliance_exact_id(risk_id)
+        if rid is None:
+            return None
+        row = exact_store_get(
+            getattr(self, "_risks", None), rid, Risk, "risk_id")
+        return self._clean_risk(row) if row is not None else None
+
     def identify_risk(
         self,
         description: str,
@@ -551,19 +697,20 @@ class RiskAssessmentManager:
         impact: int = 3,
         owner: Optional[str] = None,
     ) -> Risk:
-        """Identify and register a new risk."""
-        likelihood = compliance_scale(likelihood)
-        impact = compliance_scale(impact)
+        """Identify and register a new judged risk (bounded store)."""
+        _check_cap(getattr(self, "_risks", None))
+        likelihood = _exact_scale(likelihood)
+        impact = _exact_scale(impact)
         risk = Risk(
             risk_id=str(uuid.uuid4()),
-            description=compliance_text(description, "risk description"),
-            asset=compliance_text(asset, "asset"),
-            threat=compliance_text(threat, "threat"),
-            vulnerability=compliance_text(vulnerability, "vulnerability"),
+            description=compliance_exact_text(description, "risk description"),
+            asset=compliance_exact_text(asset, "asset"),
+            threat=compliance_exact_text(threat, "threat"),
+            vulnerability=compliance_exact_text(vulnerability, "vulnerability"),
             likelihood=likelihood,
             impact=impact,
             risk_level=self._calculate_risk_level(likelihood, impact),
-            owner=(compliance_optional_text(owner, "owner") or None)
+            owner=(compliance_exact_optional(owner, "owner") or None)
             if owner is not None else None,
         )
         self._risks[risk.risk_id] = risk
@@ -572,13 +719,14 @@ class RiskAssessmentManager:
     def assess_risk(
         self, risk_id: str, likelihood: int, impact: int
     ) -> Optional[Risk]:
-        """Reassess a risk's likelihood and impact."""
-        risk = self.get_risk(risk_id)
-        if risk is None:
+        """Reassess an open risk; closed risks never resurrect."""
+        risk = self._risk_row(risk_id)
+        if risk is None or risk.status == "closed":
             return None
-        risk.likelihood = compliance_scale(likelihood)
-        risk.impact = compliance_scale(impact)
-        risk.risk_level = self._calculate_risk_level(risk.likelihood, risk.impact)
+        risk.likelihood = _exact_scale(likelihood)
+        risk.impact = _exact_scale(impact)
+        risk.risk_level = self._calculate_risk_level(
+            risk.likelihood, risk.impact)
         risk.last_assessed_at = time.time()
         return risk
 
@@ -589,37 +737,39 @@ class RiskAssessmentManager:
         controls: Optional[list[str]] = None,
         justification: str = "",
     ) -> Optional[Risk]:
-        """Set the risk treatment strategy."""
-        risk = self.get_risk(risk_id)
-        if risk is None:
+        """Set treatment on an open risk; garbage never overwrites."""
+        risk = self._risk_row(risk_id)
+        member = compliance_exact_enum(treatment, RiskTreatment)
+        if risk is None or risk.status == "closed" or member is None:
             return None
         try:
-            member = compliance_enum(treatment, RiskTreatment, "treatment")
-            text = compliance_optional_text(justification, "justification")
+            text = compliance_exact_optional(justification, "justification")
         except ValueError:
             return None
-        risk.treatment = member
+        judged_controls = None
         if controls is not None:
-            risk.controls = compliance_str_list(controls)
+            judged_controls = compliance_exact_str_list(controls)
+            if judged_controls is None:
+                return None
+        risk.treatment = member
+        if judged_controls is not None:
+            risk.controls = judged_controls
         if text:
             risk.acceptance_justification = text
         return risk
 
     def set_residual_risk(self, risk_id: str, level: RiskLevel) -> Optional[Risk]:
-        """Set the residual risk level after treatment."""
-        risk = self.get_risk(risk_id)
-        if risk is None:
+        """Set residual level on an open risk."""
+        risk = self._risk_row(risk_id)
+        member = compliance_exact_enum(level, RiskLevel)
+        if risk is None or risk.status == "closed" or member is None:
             return None
-        try:
-            risk.residual_risk_level = compliance_enum(level, RiskLevel, "level")
-        except ValueError:
-            return None
+        risk.residual_risk_level = member
         return risk
 
     def get_risk(self, risk_id: str) -> Optional[Risk]:
-        """Get a risk by ID."""
-        rid = compliance_id(risk_id)
-        return self._risks.get(rid) if rid else None
+        """Get a judged risk by ID (identity must match store key)."""
+        return self._risk_row(risk_id)
 
     def list_risks(
         self,
@@ -627,20 +777,22 @@ class RiskAssessmentManager:
         treatment: Optional[RiskTreatment] = None,
         status: Optional[str] = None,
     ) -> list[Risk]:
-        """List risks with optional filters."""
-        risks = list(self._risks.values())
+        """List judged risks with optional filters."""
+        rows = compliance_exact_store_rows(
+            getattr(self, "_risks", None), Risk, "risk_id")
+        risks = [r for r in (self._clean_risk(x) for x in rows)
+                 if r is not None]
         for value, enum_cls, attr in (
             (level, RiskLevel, "risk_level"),
             (treatment, RiskTreatment, "treatment"),
         ):
             if value is not None:
-                try:
-                    member = compliance_enum(value, enum_cls, attr)
-                except ValueError:
+                member = compliance_exact_enum(value, enum_cls)
+                if member is None:
                     return []
                 risks = [r for r in risks if getattr(r, attr) is member]
         if status is not None:
-            text = compliance_id(status)
+            text = compliance_exact_text_or_none(status)
             if text is None:
                 return []
             risks = [r for r in risks if r.status == text]
@@ -654,26 +806,33 @@ class RiskAssessmentManager:
         scope: str = "",
         assessor: str = "",
     ) -> RiskAssessment:
-        """Create a new risk assessment cycle."""
+        """Create a judged risk assessment cycle (bounded store)."""
+        _check_cap(getattr(self, "_assessments", None))
         assessment = RiskAssessment(
             assessment_id=str(uuid.uuid4()),
-            title=compliance_text(title, "assessment title"),
-            description=compliance_optional_text(description, "description"),
-            methodology=compliance_optional_text(methodology, "methodology"),
-            scope=compliance_optional_text(scope, "scope"),
-            assessor=compliance_optional_text(assessor, "assessor") or None,
+            title=compliance_exact_text(title, "assessment title"),
+            description=compliance_exact_optional(description, "description"),
+            methodology=compliance_exact_optional(methodology, "methodology"),
+            scope=compliance_exact_optional(scope, "scope"),
+            assessor=compliance_exact_optional(assessor, "assessor") or None,
         )
         self._assessments[assessment.assessment_id] = assessment
         return assessment
 
     def close_assessment(self, assessment_id: str, summary: str) -> bool:
-        """Close a risk assessment cycle."""
-        aid = compliance_id(assessment_id)
-        assessment = self._assessments.get(aid) if aid else None
-        if assessment is None:
+        """Close once; a completed assessment never overwrites."""
+        aid = compliance_exact_id(assessment_id)
+        if aid is None:
+            return False
+        row = exact_store_get(
+            getattr(self, "_assessments", None), aid, RiskAssessment,
+            "assessment_id")
+        assessment = self._clean_assessment(row) if row is not None else None
+        if assessment is None or assessment.status == "completed" \
+                or assessment.end_date is not None:
             return False
         try:
-            text = compliance_optional_text(summary, "summary")
+            text = compliance_exact_optional(summary, "summary")
         except ValueError:
             return False
         assessment.end_date = time.time()
@@ -682,35 +841,28 @@ class RiskAssessmentManager:
         return True
 
     def _calculate_risk_level(self, likelihood: int, impact: int) -> RiskLevel:
-        """Calculate risk level from likelihood and impact."""
-        likelihood = compliance_scale(likelihood)
-        impact = compliance_scale(impact)
-        return self._RISK_MATRIX.get((likelihood, impact), RiskLevel.MEDIUM)
+        """Calculate risk level from judged likelihood and impact."""
+        return self._RISK_MATRIX.get(
+            (_exact_scale(likelihood), _exact_scale(impact)),
+            RiskLevel.MEDIUM)
 
     def get_risk_summary(self) -> dict[str, Any]:
-        """Get a summary of all risks by level and treatment."""
+        """Summary over judged rows only; counts reconcile to total."""
+        risks = self.list_risks()
         by_level: dict[str, int] = {}
         by_treatment: dict[str, int] = {}
-
-        for risk in self._risks.values():
-            if not valid_enum_member(risk.risk_level, RiskLevel):
-                continue
-            if not valid_enum_member(risk.treatment, RiskTreatment):
-                continue
-            level = risk.risk_level.value
-            by_level[level] = by_level.get(level, 0) + 1
-            treatment = risk.treatment.value
-            by_treatment[treatment] = by_treatment.get(treatment, 0) + 1
-
+        for risk in risks:
+            by_level[risk.risk_level.value] = (
+                by_level.get(risk.risk_level.value, 0) + 1)
+            by_treatment[risk.treatment.value] = (
+                by_treatment.get(risk.treatment.value, 0) + 1)
         return {
-            "total_risks": len(self._risks),
+            "total_risks": len(risks),
             "by_level": by_level,
             "by_treatment": by_treatment,
             "high_and_above": sum(
-                1 for r in self._risks.values()
-                if valid_enum_member(r.risk_level, RiskLevel)
-                and r.risk_level in (RiskLevel.HIGH, RiskLevel.VERY_HIGH)
-            ),
+                1 for r in risks
+                if r.risk_level in (RiskLevel.HIGH, RiskLevel.VERY_HIGH)),
         }
 
 
@@ -736,42 +888,40 @@ class IsmsManager:
 
     @property
     def annex_a(self) -> AnnexAFramework:
-        """Access the Annex A controls framework."""
-        return self._annex_a
+        """Access the Annex A framework; tampered attrs never ride."""
+        value = getattr(self, "_annex_a", None)
+        if type(value) is not AnnexAFramework:
+            raise TypeError("invalid compliance annex_a")
+        return value
 
     @property
     def risk_manager(self) -> RiskAssessmentManager:
-        """Access the risk assessment manager."""
-        return self._risk
+        """Access the risk manager; tampered attrs never ride."""
+        value = getattr(self, "_risk", None)
+        if type(value) is not RiskAssessmentManager:
+            raise TypeError("invalid compliance risk_manager")
+        return value
 
     # ---- Statement of Applicability ----
 
     def generate_soa(
         self, approved_by: Optional[str] = None
     ) -> StatementOfApplicability:
-        """Generate the Statement of Applicability (SoA)."""
-        controls = self._annex_a.list_controls()
-        applicable = [c for c in controls if c.applicable is True]
-        not_applicable = [c for c in controls if c.applicable is False]
-        fully_implemented = [
-            c for c in applicable
-            if valid_enum_member(c.status, ControlImplementationStatus)
-            and c.status == ControlImplementationStatus.FULLY_IMPLEMENTED
-        ]
-        partially_implemented = [
-            c for c in applicable
-            if valid_enum_member(c.status, ControlImplementationStatus)
-            and c.status == ControlImplementationStatus.PARTIALLY_IMPLEMENTED
-        ]
-        not_started = [
-            c for c in applicable
-            if valid_enum_member(c.status, ControlImplementationStatus)
-            and c.status == ControlImplementationStatus.NOT_STARTED
-        ]
+        """Generate SoA over judged canonical controls; counts
+        reconcile (total = applicable + not applicable, applicable =
+        fully + partially + not started + planned + certified)."""
+        controls = self.annex_a.list_controls()
+        applicable = [
+            c for c in controls if c.applicable is True and c.status is not
+            ControlImplementationStatus.NOT_APPLICABLE]
+        not_applicable = [c for c in controls if c not in applicable]
+
+        def count(status: ControlImplementationStatus) -> int:
+            return sum(1 for c in applicable if c.status is status)
 
         try:
             approved_text = (
-                compliance_optional_text(approved_by, "approved by") or None
+                compliance_exact_optional(approved_by, "approved by") or None
             ) if approved_by is not None else None
         except ValueError:
             approved_text = None
@@ -780,9 +930,13 @@ class IsmsManager:
             total_controls=len(controls),
             applicable_controls=len(applicable),
             not_applicable_controls=len(not_applicable),
-            fully_implemented=len(fully_implemented),
-            partially_implemented=len(partially_implemented),
-            not_started=len(not_started),
+            fully_implemented=count(
+                ControlImplementationStatus.FULLY_IMPLEMENTED),
+            partially_implemented=count(
+                ControlImplementationStatus.PARTIALLY_IMPLEMENTED),
+            not_started=count(ControlImplementationStatus.NOT_STARTED),
+            planned_controls=count(ControlImplementationStatus.PLANNED),
+            certified_controls=count(ControlImplementationStatus.CERTIFIED),
             last_updated_at=time.time(),
             approved_by=approved_text,
             approved_at=time.time() if approved_text else None,
@@ -790,10 +944,77 @@ class IsmsManager:
         return self._soa
 
     def get_soa(self) -> Optional[StatementOfApplicability]:
-        """Get the current SoA."""
-        return self._soa
+        """Current SoA only if exact and counts reconcile."""
+        soa = getattr(self, "_soa", None)
+        if type(soa) is not StatementOfApplicability:
+            return None
+        if compliance_exact_id(soa.soa_id) is None:
+            return None
+        soa.version = _opt(soa.version) or "1.0"
+        soa.created_at = compliance_exact_epoch(soa.created_at) or 0.0
+        soa.last_updated_at = compliance_exact_epoch(soa.last_updated_at)
+        soa.approved_by = compliance_exact_text_or_none(soa.approved_by)
+        soa.approved_at = (
+            compliance_exact_epoch(soa.approved_at)
+            if soa.approved_by else None)
+        for attr in ("total_controls", "applicable_controls",
+                     "not_applicable_controls", "fully_implemented",
+                     "partially_implemented", "not_started",
+                     "planned_controls", "certified_controls"):
+            setattr(soa, attr, compliance_exact_count(getattr(soa, attr)))
+        if soa.total_controls != (
+                soa.applicable_controls + soa.not_applicable_controls):
+            return None
+        if soa.applicable_controls != (
+                soa.fully_implemented + soa.partially_implemented
+                + soa.not_started + soa.planned_controls
+                + soa.certified_controls):
+            return None
+        return soa
 
     # ---- Internal Audit ----
+
+    def _clean_audit(self, row: Any) -> Optional[InternalAudit]:
+        if type(row) is not InternalAudit:
+            return None
+        row.title = _opt(row.title)
+        row.start_date = compliance_exact_epoch(row.start_date) or 0.0
+        row.end_date = compliance_exact_epoch(row.end_date) or 0.0
+        if compliance_exact_text_or_none(row.audit_type) not in (
+                "internal", "external", "surveillance"):
+            row.audit_type = "internal"
+        row.lead_auditor = _opt(row.lead_auditor)
+        auditors = compliance_exact_str_list(row.auditors)
+        row.auditors = auditors if auditors is not None else []
+        row.scope = _opt(row.scope)
+        row.status = row.status if type(
+            row.status) is AuditStatus else AuditStatus.PLANNED
+        findings = []
+        if type(row.findings) in (list, tuple):
+            for item in list(row.findings)[:200]:
+                if type(item) is dict:
+                    cleaned = compliance_details(item)
+                    if cleaned:
+                        findings.append(cleaned)
+        row.findings = findings
+        row.major_nonconformities = compliance_exact_count(
+            row.major_nonconformities)
+        row.minor_nonconformities = compliance_exact_count(
+            row.minor_nonconformities)
+        row.nonconformities = (
+            row.major_nonconformities + row.minor_nonconformities)
+        row.observations = compliance_exact_count(row.observations)
+        row.report_location = _opt(row.report_location)
+        row.follow_up_date = compliance_exact_epoch(row.follow_up_date)
+        return row
+
+    def _audit_row(self, audit_id: Any) -> Optional[InternalAudit]:
+        aid = compliance_exact_id(audit_id)
+        if aid is None:
+            return None
+        row = exact_store_get(
+            getattr(self, "_audits", None), aid, InternalAudit, "audit_id")
+        return self._clean_audit(row) if row is not None else None
 
     def schedule_audit(
         self,
@@ -803,18 +1024,20 @@ class IsmsManager:
         lead_auditor: str = "",
         scope: str = "",
     ) -> InternalAudit:
-        """Schedule a new internal audit."""
-        start = compliance_epoch(start_date)
-        end = compliance_epoch(end_date)
-        if start is None or end is None:
+        """Schedule a judged audit; reversed dates refused."""
+        _check_cap(getattr(self, "_audits", None))
+        start = compliance_exact_epoch(start_date)
+        end = compliance_exact_epoch(end_date)
+        if start is None or end is None or end < start:
             raise ValueError("invalid compliance audit dates")
         audit = InternalAudit(
             audit_id=str(uuid.uuid4()),
-            title=compliance_text(title, "audit title"),
+            title=compliance_exact_text(title, "audit title"),
             start_date=start,
             end_date=end,
-            lead_auditor=compliance_optional_text(lead_auditor, "lead auditor"),
-            scope=compliance_optional_text(scope, "scope"),
+            lead_auditor=compliance_exact_optional(
+                lead_auditor, "lead auditor"),
+            scope=compliance_exact_optional(scope, "scope"),
         )
         self._audits[audit.audit_id] = audit
         return audit
@@ -827,46 +1050,84 @@ class IsmsManager:
         minor_nc: int = 0,
         observations: int = 0,
     ) -> bool:
-        """Complete an audit with findings."""
-        audit = self.get_audit(audit_id)
-        if audit is None or not isinstance(findings, (list, tuple)):
+        """Complete once from planned/in-progress; counts clamp to
+        judged findings so totals reconcile."""
+        audit = self._audit_row(audit_id)
+        if audit is None or audit.status not in (
+                AuditStatus.PLANNED, AuditStatus.IN_PROGRESS):
+            return False
+        if type(findings) not in (list, tuple):
             return False
         judged_findings = []
-        for item in findings[:200]:
-            if isinstance(item, dict):
+        for item in list(findings)[:200]:
+            if type(item) is dict:
                 cleaned = compliance_details(item)
                 if cleaned:
                     judged_findings.append(cleaned)
-        major = compliance_count(major_nc)
-        minor = compliance_count(minor_nc)
+        cap = len(judged_findings)
+        major = min(compliance_exact_count(major_nc), cap)
+        minor = min(compliance_exact_count(minor_nc), cap - major)
         audit.findings = judged_findings
         audit.major_nonconformities = major
         audit.minor_nonconformities = minor
-        audit.observations = compliance_count(observations)
+        audit.observations = min(compliance_exact_count(observations), cap)
         audit.nonconformities = major + minor
         audit.status = (
             AuditStatus.FOLLOW_UP_REQUIRED if (major + minor) > 0
-            else AuditStatus.COMPLETED
-        )
+            else AuditStatus.COMPLETED)
         return True
 
     def get_audit(self, audit_id: str) -> Optional[InternalAudit]:
-        """Get an audit by ID."""
-        aid = compliance_id(audit_id)
-        return self._audits.get(aid) if aid else None
+        """Get a judged audit by ID."""
+        return self._audit_row(audit_id)
 
-    def list_audits(self, status: Optional[AuditStatus] = None) -> list[InternalAudit]:
-        """List audits with optional status filter."""
-        audits = list(self._audits.values())
+    def list_audits(
+            self, status: Optional[AuditStatus] = None) -> list[InternalAudit]:
+        """List judged audits with optional status filter."""
+        rows = compliance_exact_store_rows(
+            getattr(self, "_audits", None), InternalAudit, "audit_id")
+        audits = [a for a in (self._clean_audit(r) for r in rows)
+                  if a is not None]
         if status is not None:
-            try:
-                member = compliance_enum(status, AuditStatus, "status")
-            except ValueError:
+            member = compliance_exact_enum(status, AuditStatus)
+            if member is None:
                 return []
             audits = [a for a in audits if a.status is member]
         return audits
 
     # ---- Corrective Actions ----
+
+    def _clean_action(self, row: Any) -> Optional[CorrectiveAction]:
+        if type(row) is not CorrectiveAction:
+            return None
+        row.title = _opt(row.title)
+        row.description = _opt(row.description)
+        row.source = _opt(row.source)
+        row.root_cause = _opt(row.root_cause)
+        plan = compliance_exact_str_list(row.action_plan)
+        row.action_plan = plan if plan is not None else []
+        row.status = row.status if type(
+            row.status) is CorrectiveActionStatus else (
+            CorrectiveActionStatus.IDENTIFIED)
+        row.owner = compliance_exact_text_or_none(row.owner)
+        row.identified_at = compliance_exact_epoch(row.identified_at) or 0.0
+        row.due_date = compliance_exact_epoch(row.due_date)
+        row.completed_at = compliance_exact_epoch(row.completed_at)
+        row.verified_at = compliance_exact_epoch(row.verified_at)
+        row.effectiveness_verified = row.effectiveness_verified is True
+        for attr in ("related_risk_ids", "related_control_ids"):
+            judged = compliance_exact_str_list(getattr(row, attr))
+            setattr(row, attr, judged if judged is not None else [])
+        return row
+
+    def _action_row(self, action_id: Any) -> Optional[CorrectiveAction]:
+        aid = compliance_exact_id(action_id)
+        if aid is None:
+            return None
+        row = exact_store_get(
+            getattr(self, "_corrective_actions", None), aid,
+            CorrectiveAction, "action_id")
+        return self._clean_action(row) if row is not None else None
 
     def create_corrective_action(
         self,
@@ -876,15 +1137,18 @@ class IsmsManager:
         owner: Optional[str] = None,
         due_date: Optional[float] = None,
     ) -> CorrectiveAction:
-        """Create a new corrective action."""
+        """Create a judged corrective action (bounded store)."""
+        _check_cap(getattr(self, "_corrective_actions", None))
         action = CorrectiveAction(
             action_id=str(uuid.uuid4()),
-            title=compliance_text(title, "action title"),
-            description=compliance_text(description, "action description"),
-            source=compliance_optional_text(source, "source"),
-            owner=(compliance_optional_text(owner, "owner") or None)
+            title=compliance_exact_text(title, "action title"),
+            description=compliance_exact_text(
+                description, "action description"),
+            source=compliance_exact_optional(source, "source"),
+            owner=(compliance_exact_optional(owner, "owner") or None)
             if owner is not None else None,
-            due_date=compliance_epoch(due_date) if due_date is not None else None,
+            due_date=compliance_exact_epoch(due_date)
+            if due_date is not None else None,
         )
         self._corrective_actions[action.action_id] = action
         return action
@@ -892,41 +1156,76 @@ class IsmsManager:
     def update_corrective_action_status(
         self, action_id: str, status: CorrectiveActionStatus
     ) -> bool:
-        """Update corrective action status."""
-        action = self.get_corrective_action(action_id)
-        if action is None:
+        """Update status; closed never resurrects, verified only
+        proceeds to closed."""
+        action = self._action_row(action_id)
+        member = compliance_exact_enum(status, CorrectiveActionStatus)
+        if action is None or member is None:
             return False
-        try:
-            status = compliance_enum(status, CorrectiveActionStatus, "status")
-        except ValueError:
+        if action.status is CorrectiveActionStatus.CLOSED and member is not (
+                CorrectiveActionStatus.CLOSED):
             return False
-        action.status = status
-        if status == CorrectiveActionStatus.VERIFIED:
-            action.verified_at = time.time()
+        if action.status is CorrectiveActionStatus.VERIFIED and member not in (
+                CorrectiveActionStatus.VERIFIED,
+                CorrectiveActionStatus.CLOSED):
+            return False
+        action.status = member
+        if member is CorrectiveActionStatus.VERIFIED:
+            if action.verified_at is None:
+                action.verified_at = time.time()
             action.effectiveness_verified = True
-        if status == CorrectiveActionStatus.CLOSED:
-            action.completed_at = time.time()
+        if member is CorrectiveActionStatus.CLOSED:
+            if action.completed_at is None:
+                action.completed_at = time.time()
         return True
 
-    def get_corrective_action(self, action_id: str) -> Optional[CorrectiveAction]:
-        """Get a corrective action by ID."""
-        aid = compliance_id(action_id)
-        return self._corrective_actions.get(aid) if aid else None
+    def get_corrective_action(
+            self, action_id: str) -> Optional[CorrectiveAction]:
+        """Get a judged corrective action by ID."""
+        return self._action_row(action_id)
 
     def list_corrective_actions(
         self, status: Optional[CorrectiveActionStatus] = None
     ) -> list[CorrectiveAction]:
-        """List corrective actions with optional filter."""
-        actions = list(self._corrective_actions.values())
+        """List judged corrective actions with optional filter."""
+        rows = compliance_exact_store_rows(
+            getattr(self, "_corrective_actions", None), CorrectiveAction,
+            "action_id")
+        actions = [a for a in (self._clean_action(r) for r in rows)
+                   if a is not None]
         if status is not None:
-            try:
-                member = compliance_enum(status, CorrectiveActionStatus, "status")
-            except ValueError:
+            member = compliance_exact_enum(status, CorrectiveActionStatus)
+            if member is None:
                 return []
             actions = [a for a in actions if a.status is member]
         return actions
 
     # ---- Management Review ----
+
+    def _clean_review(self, row: Any) -> Optional[ManagementReview]:
+        if type(row) is not ManagementReview:
+            return None
+        row.title = _opt(row.title)
+        row.review_date = compliance_exact_epoch(row.review_date) or 0.0
+        attendees = compliance_exact_str_list(row.attendees)
+        row.attendees = attendees if attendees is not None else []
+        row.topics = _clean_topics(row.topics)
+        for attr in ("decisions", "action_items"):
+            judged = compliance_exact_str_list(getattr(row, attr))
+            setattr(row, attr, judged if judged is not None else [])
+        row.minutes_location = _opt(row.minutes_location)
+        row.next_review_date = compliance_exact_epoch(row.next_review_date)
+        row.completed_at = compliance_exact_epoch(row.completed_at)
+        return row
+
+    def _review_row(self, review_id: Any) -> Optional[ManagementReview]:
+        rid = compliance_exact_id(review_id)
+        if rid is None:
+            return None
+        row = exact_store_get(
+            getattr(self, "_reviews", None), rid, ManagementReview,
+            "review_id")
+        return self._clean_review(row) if row is not None else None
 
     def create_management_review(
         self,
@@ -934,12 +1233,16 @@ class IsmsManager:
         attendees: list[str],
         topics: dict[str, str],
     ) -> ManagementReview:
-        """Create a new management review record."""
+        """Create a judged management review (bounded store)."""
+        _check_cap(getattr(self, "_reviews", None))
+        judged_attendees = compliance_exact_str_list(attendees)
+        if judged_attendees is None:
+            raise ValueError("invalid compliance attendees")
         review = ManagementReview(
             review_id=str(uuid.uuid4()),
-            title=compliance_text(title, "review title"),
-            attendees=compliance_str_list(attendees),
-            topics=compliance_text_dict(topics),
+            title=compliance_exact_text(title, "review title"),
+            attendees=judged_attendees,
+            topics=_clean_topics(topics),
         )
         self._reviews[review.review_id] = review
         return review
@@ -951,19 +1254,23 @@ class IsmsManager:
         action_items: list[str],
         next_review_date: Optional[float] = None,
     ) -> bool:
-        """Complete a management review."""
-        review = self.get_review(review_id)
-        if review is None:
+        """Complete once; a completed review never overwrites."""
+        review = self._review_row(review_id)
+        if review is None or review.completed_at is not None or (
+                review.decisions or review.action_items):
             return False
-        review.decisions = compliance_str_list(decisions)
-        review.action_items = compliance_str_list(action_items)
+        judged_decisions = compliance_exact_str_list(decisions)
+        judged_items = compliance_exact_str_list(action_items)
+        if judged_decisions is None or judged_items is None:
+            return False
+        review.decisions = judged_decisions
+        review.action_items = judged_items
         review.next_review_date = (
-            compliance_epoch(next_review_date)
-            if next_review_date is not None else None
-        )
+            compliance_exact_epoch(next_review_date)
+            if next_review_date is not None else None)
+        review.completed_at = time.time()
         return True
 
     def get_review(self, review_id: str) -> Optional[ManagementReview]:
-        """Get a management review by ID."""
-        rid = compliance_id(review_id)
-        return self._reviews.get(rid) if rid else None
+        """Get a judged management review by ID."""
+        return self._review_row(review_id)
