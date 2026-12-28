@@ -23,9 +23,9 @@ from typing import Any, Dict, List, Optional, Set
 from packaging.version import InvalidVersion, Version
 
 from src.common.capability_value import (
-    MAX_CAPABILITIES, enum_value_or_none, metadata_or_none,
-    string_items_or_none, string_set_or_none, text_or_none,
-    token_or_none)
+    MAX_CAPABILITIES, audit_text_or_none, enum_value_or_none,
+    metadata_or_none, single_line_or_none, string_items_or_none,
+    string_set_or_none, token_or_none)
 from src.common.trace_value import judged_traceability
 from src.kernels._crosscutting import kernel_action
 
@@ -78,11 +78,13 @@ class CapabilityEntry:
                 raise ValueError(
                     f"capability {field_name} must be a bounded token")
             setattr(self, field_name, judged)
-        name = text_or_none(self.name, 256, allow_empty=False)
+        # Display name is single-line judged text: secret/bidi/
+        # newline names never ride the registry (check d).
+        name = single_line_or_none(self.name, 256)
         if name is None:
             raise ValueError("capability name must be bounded text")
         self.name = name
-        description = text_or_none(self.description, 2000)
+        description = audit_text_or_none(self.description, 2000)
         if description is None:
             raise ValueError("capability description must be bounded text")
         self.description = description
@@ -114,6 +116,31 @@ class CapabilityEntry:
             value = getattr(self, field_name)
             if value is not None and type(value) is not datetime:
                 raise ValueError(f"capability {field_name} must be datetime")
+        # Date consistency (check d): no future stamps, no
+        # deprecated_at on a live entry, no out-of-order stamps
+        # riding the sealed presentation.
+        from datetime import timedelta, timezone
+
+        def _aware(value):
+            return value if value.tzinfo is not None else \
+                value.replace(tzinfo=timezone.utc)
+
+        horizon = _aware(utc_now()) + timedelta(seconds=300)
+        created = _aware(self.created_at) \
+            if self.created_at is not None else None
+        for field_name in ("created_at", "updated_at", "deprecated_at"):
+            value = getattr(self, field_name)
+            if value is None:
+                continue
+            stamp = _aware(value)
+            if stamp > horizon or (created is not None and stamp
+                                   < created - timedelta(seconds=300)):
+                raise ValueError(
+                    f"capability {field_name} is not a judged stamp")
+        if self.deprecated_at is not None and self.status not in (
+                CapabilityStatus.DEPRECATED, CapabilityStatus.RETIRED):
+            raise ValueError(
+                "deprecated_at requires a deprecated/retired status")
         if self.traceability_chain:
             if type(self.traceability_chain) not in (list, tuple):
                 raise ValueError("traceability_chain must be bounded tokens")
@@ -225,10 +252,21 @@ class CapabilityRegistry(Kernel):
 
     @staticmethod
     def _fingerprint(cap: CapabilityEntry) -> tuple:
+        # Metadata and stamps are sealed too (check d): tampering
+        # either behind the registry reads absent, never as the
+        # registered presentation.
+        import json
+
         return (cap.id, cap.version, cap.namespace, cap.name,
                 cap.description, cap.scope, cap.owner, cap.status,
                 frozenset(cap.tags), tuple(cap.dependencies),
-                tuple(cap.traceability_chain))
+                tuple(cap.traceability_chain),
+                json.dumps(cap.metadata, sort_keys=True,
+                           ensure_ascii=False, default=str),
+                cap.created_at.isoformat() if cap.created_at else None,
+                cap.updated_at.isoformat() if cap.updated_at else None,
+                cap.deprecated_at.isoformat()
+                if cap.deprecated_at else None)
 
     def _sealed_entry(self, key: Any,
                       cap: Any) -> Optional[CapabilityEntry]:
@@ -546,6 +584,13 @@ class CapabilityRegistry(Kernel):
         stored = self._stored(cap.full_id)
         if self._sealed_entry(cap.full_id, stored) is None:
             return False
+        # Alias storage judged before any mutation: a tampered
+        # alias dict must not crash after the status flipped
+        # (half-applied deprecation, check d).
+        if alias is not None and (
+                type(self._deprecated_aliases) is not dict
+                or type(self._alias_seals) is not dict):
+            return False
         stored.status = CapabilityStatus.DEPRECATED
         stored.deprecated_at = utc_now()
         stored.updated_at = utc_now()
@@ -618,9 +663,9 @@ class CapabilityRegistry(Kernel):
         return alias
 
     def count(self) -> int:
-        if type(self._capabilities) is not dict:
-            return 0
-        return min(len(self._capabilities), MAX_CAPABILITIES)
+        # Only sealed-valid rows count (check d): tampered/junk
+        # rows never inflate the registry size.
+        return sum(1 for _k, _c in self._valid_entries())
 
     def count_active(self) -> int:
         return sum(1 for _k, c in self._valid_entries()

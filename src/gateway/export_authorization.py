@@ -21,7 +21,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ..common.capability_value import (
-    days_or_none, single_line_or_none, text_or_none, token_or_none)
+    audit_text_or_none, days_or_none, single_line_or_none,
+    token_or_none)
 from ..common.data_paths import data_store_path
 from src.common.iso_time import parse_iso_datetime
 from ..kernels.identity import get_identity_manager
@@ -139,7 +140,7 @@ def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if parsed < created:
                 return None
     note_raw = raw.get("note")
-    note = text_or_none("" if note_raw is None else note_raw, 500)
+    note = audit_text_or_none("" if note_raw is None else note_raw, 500)
     if note is None:
         return None
     return {
@@ -236,7 +237,7 @@ def create_grant(
         if document_id:
             raise ValueError("document_id only applies to document scope")
         document_id = ""
-    judged_note = text_or_none(note, 500)
+    judged_note = audit_text_or_none(note, 500)
     if judged_note is None:
         raise ValueError("note must be bounded text")
     now = _now()

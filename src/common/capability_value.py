@@ -45,7 +45,8 @@ MAX_GRANTS = 10000
 
 __all__ = [
     "MAX_CAPABILITIES", "MAX_GRANTS", "actions_or_none",
-    "days_or_none", "enum_value_or_none", "finite_epoch_or_none",
+    "audit_text_or_none", "days_or_none", "enum_value_or_none",
+    "finite_epoch_or_none",
     "description_text_or_none", "metadata_or_none",
     "single_line_or_none", "string_items_or_none",
     "string_set_or_none", "text_or_none",
@@ -59,13 +60,23 @@ def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
     return value
 
 
-def _bad_line_text(text: str) -> bool:
+def _invisible(ch: str) -> bool:
+    """Format/line-separator invisibles that split one visual
+    identity into shadow spellings (check d): Cf, Zl/Zp, CGJ and
+    variation selectors (Mn, so category checks alone miss them).
+    """
     import unicodedata
 
+    return unicodedata.category(ch) in ("Cf", "Zl", "Zp") \
+        or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
+        or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def _bad_line_text(text: str) -> bool:
     from .session_value import secret_shaped_text
 
     return secret_shaped_text(text) or any(
-        unicodedata.category(ch) == "Cf" for ch in text)
+        _invisible(ch) for ch in text)
 
 
 def true_flag(value: Any) -> bool:
@@ -105,6 +116,34 @@ def text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
     if not allow_empty and not value.strip():
         return None
     return value
+
+
+def audit_text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
+                       *, allow_empty: bool = True) -> Optional[str]:
+    """Display/audit free text (name-adjacent description, grant
+    reason, export note): bounded text that is secret-shaped or
+    carries bidi/format invisibles is garbage, never stored or
+    read back onto a screen or audit record (check d).  Plain
+    ``text_or_none`` stays raw for owner content (diff text);
+    ZWNJ/ZWJ keep their legitimate joining use, emoji variation
+    selectors stay legal in prose.
+    """
+    judged = text_or_none(value, max_chars, allow_empty=allow_empty)
+    if judged is None:
+        return None
+    from .session_value import secret_shaped_text
+
+    if secret_shaped_text(judged):
+        return None
+    import unicodedata
+
+    for ch in judged:
+        if ch in ("\n", "\t", "\u200c", "\u200d"):
+            continue
+        if ord(ch) < 0x20 or ord(ch) == 0x7f or ch == "\u034f" \
+                or unicodedata.category(ch) in ("Cf", "Zl", "Zp"):
+            return None
+    return judged
 
 
 def enum_value_or_none(value: Any,
@@ -201,7 +240,11 @@ def token_or_none(value: Any,
 def description_text_or_none(value: Any) -> Optional[str]:
     if value is not None and type(value) is not str:
         return None
-    return _shell_description_or_none(value)
+    judged = _shell_description_or_none(value)
+    if judged is None:
+        return None
+    # Display text: secret/bidi descriptions never ride (check d).
+    return audit_text_or_none(judged, MAX_TEXT_CAP_CHARS)
 
 
 def metadata_or_none(value: Any) -> Optional[dict]:
@@ -225,4 +268,22 @@ def metadata_or_none(value: Any) -> Optional[dict]:
         if type(node) is dict:
             return {k: _bound(v) for k, v in node.items()}
         return node
-    return _shell_metadata_or_none(_bound(cleaned))
+
+    bounded = _shell_metadata_or_none(_bound(cleaned))
+    if bounded is None:
+        return None
+
+    def _clean(node) -> bool:
+        # Bidi/invisible metadata text never rides the registry
+        # presentation (check d); secret values already drop in
+        # the shell judgement above.
+        if type(node) is str:
+            return not any(_invisible(ch) for ch in node)
+        if type(node) is list:
+            return all(_clean(item) for item in node)
+        if type(node) is dict:
+            return all(type(k) is str and _clean(k) and _clean(v)
+                       for k, v in node.items())
+        return True
+
+    return bounded if _clean(bounded) else None

@@ -81,9 +81,9 @@ import uuid
 from dataclasses import dataclass
 
 from src.common.capability_value import (
-    MAX_GRANTS, actions_or_none, finite_epoch_or_none,
-    single_line_or_none, text_or_none, token_or_none, true_flag,
-    ttl_or_none)
+    MAX_GRANTS, actions_or_none, audit_text_or_none,
+    finite_epoch_or_none, single_line_or_none, token_or_none,
+    true_flag, ttl_or_none)
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 
 logger = logging.getLogger("jarvis.kernel.sovereignty")
@@ -208,22 +208,30 @@ class SovereigntyGrant:
             raise ValueError("sovereignty grant target must be single-line")
         object.__setattr__(self, "target", target)
         for field_name in ("reason", "revoke_reason"):
-            judged = text_or_none(getattr(self, field_name), 2000)
+            judged = audit_text_or_none(getattr(self, field_name), 2000)
             if judged is None:
                 raise ValueError(
                     f"sovereignty grant {field_name} must be bounded text")
             object.__setattr__(self, field_name, judged)
         granted = finite_epoch_or_none(self.granted_at)
         expires = finite_epoch_or_none(self.expires_at)
-        if granted is None or expires is None or expires <= granted:
+        # No future-dated grant opens a window early (check d).
+        if granted is None or expires is None or expires <= granted \
+                or granted > time.time() + 300:
             raise ValueError("sovereignty grant times must be finite and ordered")
         object.__setattr__(self, "granted_at", granted)
         object.__setattr__(self, "expires_at", expires)
         if self.revoked_at is not None:
             revoked = finite_epoch_or_none(self.revoked_at)
-            if revoked is None:
+            if revoked is None or revoked < granted \
+                    or revoked > time.time() + 300:
                 raise ValueError("sovereignty revoked_at must be finite")
             object.__setattr__(self, "revoked_at", revoked)
+        elif self.revoke_reason:
+            # A revoke reason with no revocation is inconsistent
+            # audit state, never presented as revoked (check d).
+            raise ValueError(
+                "sovereignty revoke_reason requires revoked_at")
 
     @property
     def is_wildcard(self) -> bool:
@@ -332,8 +340,9 @@ def set_active_sovereignty(sov: Optional[ActiveSovereignty]) -> None:
         sov.grant_id, 256)
     target = None if sov.target is None else single_line_or_none(
         sov.target, 512)
-    reason = text_or_none(sov.reason, 2000)
+    reason = audit_text_or_none(sov.reason, 2000)
     if principal is None or not actions or granted is None \
+            or granted > time.time() + 300 \
             or (sov.grant_id is not None and grant_id is None) \
             or (sov.target is not None
                 and (target is None or target == WILDCARD_TARGET)) \
@@ -412,14 +421,15 @@ class human_sovereign:
             raise ValueError("sovereignty principal must be a bounded token")
         judged_granted = time.time() if granted_at is None else \
             finite_epoch_or_none(granted_at)
-        if judged_granted is None:
+        if judged_granted is None \
+                or judged_granted > time.time() + 300:
             raise ValueError("sovereignty granted_at must be finite")
         judged_target = None
         if target is not None:
             judged_target = single_line_or_none(target, 512)
             if judged_target is None:
                 raise ValueError("sovereignty target must be single-line")
-        judged_reason = text_or_none(reason, 2000)
+        judged_reason = audit_text_or_none(reason, 2000)
         if judged_reason is None:
             raise ValueError("sovereignty reason must be bounded text")
         self._sov = ActiveSovereignty(
@@ -659,7 +669,7 @@ def issue_grant(
         raise ValueError(
             f"ttl_seconds must be in (0, {MAX_GRANT_TTL_SECONDS}]"
         )
-    judged_reason = text_or_none(reason, 2000)
+    judged_reason = audit_text_or_none(reason, 2000)
     if judged_reason is None:
         raise ValueError("sovereignty grant reason must be bounded text")
     judged_issued_by = pid
@@ -726,7 +736,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
         KeyError: no grant with that id.
     """
     judged_id = token_or_none(grant_id, 256)
-    judged_reason = text_or_none(reason, 2000)
+    judged_reason = audit_text_or_none(reason, 2000)
     if judged_reason is None:
         raise ValueError("revoke reason must be bounded text")
     judged_by = token_or_none(revoked_by, 256) if revoked_by else ""
@@ -800,7 +810,7 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
 
     if token_or_none(principal, 256) is None:
         return 0
-    judged_reason = text_or_none(reason, 2000)
+    judged_reason = audit_text_or_none(reason, 2000)
     if judged_reason is None:
         raise ValueError("revoke reason must be bounded text")
     wanted = normalize_principal(principal).strip()
