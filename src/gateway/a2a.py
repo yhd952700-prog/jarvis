@@ -254,30 +254,46 @@ def _load_notice_state() -> Dict[str, Any]:
         # load_state 接缝被替换（测试内存态/备用后端）：以它为准，
         # 只做形状校验，不绕过它直读文件。
         raw = load_state()
-        if not isinstance(raw, dict):
+        if type(raw) is not dict:
             raise NoticeStateCorruptError("通知状态格式不对，拒绝读写")
         merged = _default_state()
         merged.update(raw)
         notices = merged.get("notifications")
-        if not isinstance(notices, list) or not all(
-                isinstance(item, dict) for item in notices):
+        if type(notices) is not list or len(notices) > 10000 or not all(
+                type(item) is dict for item in notices):
             raise NoticeStateCorruptError("通知记录格式不对，拒绝读写")
         return merged
     path = Path(_state_path())
+    if path.is_symlink():
+        raise NoticeStateCorruptError("通知状态文件是符号链接，拒绝读写")
     if not path.is_file():
         return _default_state()
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        # Bounded strict read: duplicate keys must not swap the
+        # notifications list last-wins, NaN must not ride, and an
+        # oversized file must not be read whole into memory
+        # (notification-check 2026-12-27).
+        with path.open("rb") as handle:
+            blob = handle.read(16 * 1024 * 1024 + 1)
+        if len(blob) > 16 * 1024 * 1024:
+            raise NoticeStateCorruptError("通知状态文件过大，拒绝读写")
+        from src.common.atomic_value import strict_json_loads
+
+        ok, raw = strict_json_loads(blob.decode("utf-8"))
+        if not ok:
+            raise NoticeStateCorruptError("通知状态文件损坏，拒绝读写")
+    except NoticeStateCorruptError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
         raise NoticeStateCorruptError(
-            f"通知状态文件损坏，拒绝读写：{exc}") from exc
-    if not isinstance(raw, dict):
+            f"通知状态文件损坏，拒绝读写：{type(exc).__name__}") from exc
+    if type(raw) is not dict:
         raise NoticeStateCorruptError("通知状态文件格式不对，拒绝读写")
     merged = _default_state()
     merged.update(raw)
     notices = merged.get("notifications")
-    if not isinstance(notices, list) or not all(
-            isinstance(item, dict) for item in notices):
+    if type(notices) is not list or len(notices) > 10000 or not all(
+            type(item) is dict for item in notices):
         raise NoticeStateCorruptError("通知记录格式不对，拒绝读写")
     return merged
 
@@ -637,7 +653,7 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "",
     带 bot_id 时按该员工高级设置的通知偏好过滤：关掉的事件不记
     通知、不推送，返回 suppressed 标记（不是发送失败）。
     """
-    if kind not in NOTICE_KINDS:
+    if type(kind) is not str or kind not in NOTICE_KINDS:
         raise ValueError(f"通知只分四类：{', '.join(NOTICE_KINDS)}，不推过程流水")
     from src.common.notify_value import (
         NOTICE_STORE_MAX,
@@ -654,7 +670,8 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "",
             or clean_owner is None or clean_bot is None:
         raise ValueError("通知标题/正文/归属格式不对，拒绝记录")
     # 未知事件不原样落盘：读作 kind 的事件（偏好过滤口径不变）。
-    resolved_event = event if event in _NOTICE_KIND_EVENT.values() \
+    resolved_event = event if type(event) is str \
+        and event in _NOTICE_KIND_EVENT.values() \
         else _NOTICE_KIND_EVENT.get(kind, "")
     if _notice_filtered_by_preference(clean_owner, clean_bot, resolved_event):
         return {
@@ -693,19 +710,25 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "",
 
 def report_done(what: str, where: str, *, owner: str = "",
                 bot_id: str = "") -> Dict[str, Any]:
+    if type(what) is not str or type(where) is not str:
+        raise ValueError("通知文案格式不对，拒绝记录")
     return push_notice("done", f"搞定了：{what}", f"结果在{where}。",
                        owner=owner, bot_id=bot_id)
 
 
 def report_stuck(where: str, missing: str, *, owner: str = "",
                  bot_id: str = "") -> Dict[str, Any]:
+    if type(where) is not str or type(missing) is not str:
+        raise ValueError("通知文案格式不对，拒绝记录")
     return push_notice("stuck", f"卡住了：{where}", f"缺的是：{missing}。",
                        owner=owner, bot_id=bot_id)
 
 
 def report_needs_decision(what: str, *, owner: str = "",
                           bot_id: str = "") -> Dict[str, Any]:
-    return push_notice("needs_decision", "要你拍板", str(what),
+    if type(what) is not str:
+        raise ValueError("通知文案格式不对，拒绝记录")
+    return push_notice("needs_decision", "要你拍板", what,
                        owner=owner, bot_id=bot_id)
 
 
@@ -716,20 +739,27 @@ def _notice_belongs_to(notice: Dict[str, Any], owner: str,
     无主通知此前对所有人可见、ack-all 还会被任何人顺手确认——
     共享即泄漏+抹除。root 也只见自己+无主，不见他人通知。
     """
+    if type(notice) is not dict:
+        return False
     raw_owner = notice.get("owner")
-    notice_owner = raw_owner if isinstance(raw_owner, str) else ""
+    notice_owner = raw_owner if type(raw_owner) is str else ""
     if notice_owner:
-        return bool(owner) and notice_owner == owner
-    return bool(is_root)
+        return type(owner) is str and bool(owner) \
+            and notice_owner == owner
+    return is_root is True
 
 
 def _notice_out(notice: Dict[str, Any]) -> Dict[str, Any]:
     """对外形状：存量坏类型读空/未确认，不把容器原样送出。"""
     from src.common.notify_value import notice_acked, notice_text_or_empty
 
-    out = dict(notice)
+    # Whitelist only: tampered extra fields (api_key etc.) must
+    # never ride outward (notification-check 2026-12-27).
+    if type(notice) is not dict:
+        notice = {}
+    out = {}
     for field in ("id", "kind", "title", "body", "owner", "bot_id",
-                  "event"):
+                  "event", "created_at"):
         out[field] = notice_text_or_empty(notice.get(field))
     out["acked"] = notice_acked(notice.get("acked"))
     return out
@@ -739,7 +769,8 @@ def list_notices(owner: str = "", *, only_unacked: bool = False,
                  is_root: bool = False) -> List[Dict[str, Any]]:
     from src.common.notify_value import notice_acked
 
-    items = [n for n in _load_notice_state().get("notifications", [])
+    stored = _load_notice_state().get("notifications", [])
+    items = [n for n in stored[-1000:]
              if _notice_belongs_to(n, owner, is_root)]
     if only_unacked:
         items = [n for n in items if not notice_acked(n.get("acked"))]
@@ -747,8 +778,10 @@ def list_notices(owner: str = "", *, only_unacked: bool = False,
     # 防 sorted 混型崩；id 作同刻 tiebreaker 保确定序。
     ordered = sorted(
         items,
-        key=lambda n: (str(n.get("created_at") or ""),
-                       n.get("id") if isinstance(n.get("id"), str) else ""),
+        key=lambda n: (
+            n.get("created_at") if type(n.get("created_at")) is str
+            and len(n.get("created_at")) <= 128 else "",
+            n.get("id") if type(n.get("id")) is str else ""),
         reverse=True)
     return [_notice_out(n) for n in ordered]
 
@@ -761,7 +794,8 @@ def ack_notice(notice_id: str) -> bool:
         return False
     state = _load_notice_state()
     for notice in state.get("notifications", []):
-        if notice.get("id") == wanted:
+        if type(notice.get("id")) is str \
+                and notice.get("id") == wanted:
             notice["acked"] = True
             save_state(state)
             return True
@@ -782,7 +816,8 @@ def delete_notice(notice_id: str) -> bool:
     state = _load_notice_state()
     items = state.get("notifications", [])
     for index, notice in enumerate(items):
-        if notice.get("id") == wanted:
+        if type(notice.get("id")) is str \
+                and notice.get("id") == wanted:
             items.pop(index)
             save_state(state)
             return True
@@ -2738,7 +2773,7 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
     # to root only (not any write-capable account); root may ack any.
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if n.get("id") == notice_id),
+         if type(n.get("id")) is str and n.get("id") == notice_id),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(
@@ -2751,7 +2786,7 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
 def post_ack_all_notices(context=Depends(_write_principal)) -> Dict[str, Any]:
     """E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。"""
     return {"acked_count": ack_all_notices(
-        context.principal, is_root=bool(context.is_root))}
+        context.principal, is_root=context.is_root is True)}
 
 
 @router.delete("/notifications/{notice_id}")
@@ -2759,7 +2794,7 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
     """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if n.get("id") == notice_id),
+         if type(n.get("id")) is str and n.get("id") == notice_id),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(

@@ -32,6 +32,7 @@ notification caps and canonical-shape reads:
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Optional
 
 from src.common.draft_value import draft_body_or_none, draft_label_or_none
@@ -53,9 +54,21 @@ PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX = 20
 _B64URL = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
 
 
+def _secret_shaped(text: str) -> bool:
+    from src.common.redaction import contains_secret
+
+    return contains_secret(text)
+
+
 def _label(value: Any, max_len: int) -> Optional[str]:
+    # Exact str only: an evil subclass strip() hook must never
+    # manufacture the judged text (notification-check 2026-12-27).
+    # Raw length is capped before draft judgement so a megabyte
+    # of padding cannot be strip()-scanned into a short label.
+    if type(value) is not str or len(value) > max_len + 1024:
+        return None
     text = draft_label_or_none(value)
-    if text is None or len(text) > max_len:
+    if text is None or len(text) > max_len or _secret_shaped(text):
         return None
     return text
 
@@ -68,8 +81,13 @@ def notice_title_or_none(value: Any) -> Optional[str]:
 
 def notice_body_or_none(value: Any) -> Optional[str]:
     """Multiline body within cap ("" allowed), else None."""
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > NOTICE_BODY_MAX + 1024:
+        return None
     text = draft_body_or_none(value)
-    if text is None or len(text) > NOTICE_BODY_MAX:
+    if text is None or len(text) > NOTICE_BODY_MAX \
+            or _secret_shaped(text):
         return None
     return text
 
@@ -77,6 +95,8 @@ def notice_body_or_none(value: Any) -> Optional[str]:
 def notice_owner_or_none(value: Any) -> Optional[str]:
     """Owner/bot id: "" is ownerless legacy, garbage is None."""
     if value is None:
+        return ""
+    if type(value) is str and value.strip() == "":
         return ""
     return _label(value, NOTICE_OWNER_MAX)
 
@@ -95,8 +115,22 @@ def notice_acked(value: Any) -> bool:
 
 
 def notice_text_or_empty(value: Any) -> str:
-    """Outward shape for stored rows: non-strings read ""."""
-    return value if isinstance(value, str) else ""
+    """Outward shape for stored rows: garbage reads "".
+
+    Exact bounded text only; secret-shaped, bidi/control/
+    surrogate-bearing or oversized stored values never ride
+    outward (notification-check 2026-12-27).
+    """
+    if type(value) is not str or len(value) > NOTICE_BODY_MAX:
+        return ""
+    for char in value:
+        if char in "\n\t":
+            continue
+        category = unicodedata.category(char)
+        if category in ("Cc", "Cs") or (
+                category == "Cf" and char not in "\u200c\u200d"):
+            return ""
+    return "" if _secret_shaped(value) else value
 
 
 def push_enabled_value(value: Any) -> bool:
@@ -112,7 +146,7 @@ def push_account_or_none(value: Any) -> Optional[str]:
 def subscription_key_or_none(value: Any, *, min_len: int,
                              max_len: int) -> Optional[str]:
     """Base64url subscription key within its size band, else None."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > max_len + 64:
         return None
     text = value.strip()
     if not min_len <= len(text) <= max_len or not _B64URL.match(text):
@@ -128,15 +162,15 @@ def push_payload_or_none(payload: Any) -> Optional[dict]:
     deep link).  ``url`` must be a same-origin path: an external
     or ``javascript:`` click target never rides a notification.
     """
-    if not isinstance(payload, dict):
+    if type(payload) is not dict:
         return None
     title = _label(payload.get("title"), PUSH_TITLE_MAX)
-    body = draft_body_or_none(payload.get("body"))
+    body = notice_body_or_none(payload.get("body"))
     if not title or body is None or len(body) > PUSH_BODY_MAX:
         return None
     wire = {"title": title, "body": body}
     url = payload.get("url")
-    if isinstance(url, str):
+    if type(url) is str:
         url = url.strip()
         if (url.startswith("/") and not url.startswith("//")
                 and "\\" not in url and len(url) <= PUSH_URL_MAX
@@ -160,7 +194,7 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
     or a fragment is garbage and reads None (caller falls back
     to the placeholder, never signs a malformed claim).
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > 512 or _label(text, 512) != text:
@@ -237,7 +271,8 @@ def shorten_text_or_none(value: Any) -> Optional[str]:
     """Real bounded text (None reads empty); containers refuse."""
     if value is None:
         return ""
-    if not isinstance(value, str) or len(value) > SHORTEN_TEXT_MAX:
+    if type(value) is not str or len(value) > SHORTEN_TEXT_MAX \
+            or _secret_shaped(value):
         return None
     return value
 
@@ -248,20 +283,22 @@ def shorten_units_or_none(verdict: Any, text_len: int) -> Optional[list]:
     Unknown error kinds and oversized unit lists refuse; only
     canonical True ellipsis is honoured by the caller.
     """
-    if not isinstance(verdict, dict) or "units" not in verdict:
+    if type(verdict) is not dict or "units" not in verdict:
         return None
-    if verdict.get("error") not in (None, "limit_compare",
-                                    "slice_type"):
+    error = verdict.get("error")
+    if error is not None and not (
+            type(error) is str
+            and error in ("limit_compare", "slice_type")):
         return None
     units = verdict["units"]
-    if not isinstance(units, list) or len(units) > text_len + 1:
+    if type(units) is not list or len(units) > text_len + 1:
         return None
     for unit in units:
-        if isinstance(unit, bool) or not isinstance(unit, int):
+        if type(unit) is not int:
             return None
         if unit != -1 and not 0 <= unit < text_len:
             return None
-    return units
+    return list(units)
 
 
 # --- push-check 2026-12-27: approval/reminder residual faces ---
@@ -288,7 +325,7 @@ def approval_id_or_none(value: Any) -> Optional[str]:
 
 def push_sent_count(value: Any) -> int:
     """Delivered count: real non-negative int only, else 0."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0 or value > 10000:
         return 0
     return value
 
@@ -296,3 +333,26 @@ def push_sent_count(value: Any) -> int:
 def push_reason_or_empty(value: Any) -> str:
     """Machine reason token; garbage/container reads empty."""
     return _label(value, 64) or ""
+
+
+def shorten_limit_facts(limit: Any) -> tuple:
+    """Typed limit facts for the shorten core; evil hooks refuse.
+
+    Exact int/float/bool only -- a subclass __repr__/__int__
+    must never manufacture the fact text sent to the core.
+    """
+    import math
+
+    if type(limit) is bool:
+        return "int", str(int(limit)), "bool"
+    if type(limit) is int:
+        if abs(limit) > 10 ** 18:
+            return "other", "", "int"
+        return "int", str(limit), "int"
+    if type(limit) is float:
+        if math.isnan(limit):
+            return "float", "nan", "float"
+        if math.isinf(limit):
+            return "float", "inf" if limit > 0 else "-inf", "float"
+        return "float", repr(limit), "float"
+    return "other", "", type(limit).__name__

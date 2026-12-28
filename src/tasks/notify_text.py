@@ -11,24 +11,15 @@ split 折叠单空格、len<=limit 直回、value[:limit-1].rstrip()
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
 __all__ = ["shorten_text"]
 
 
 def _limit_facts(limit: Any) -> tuple[str, str, str]:
-    if isinstance(limit, bool):
-        return "int", str(int(limit)), "bool"
-    if isinstance(limit, int):
-        return "int", str(limit), "int"
-    if isinstance(limit, float):
-        if math.isnan(limit):
-            return "float", "nan", "float"
-        if math.isinf(limit):
-            return "float", "inf" if limit > 0 else "-inf", "float"
-        return "float", repr(limit), "float"
-    return "other", "", type(limit).__name__
+    from src.common.notify_value import shorten_limit_facts
+
+    return shorten_limit_facts(limit)
 
 
 def shorten_text(text: Any, limit: int) -> str:
