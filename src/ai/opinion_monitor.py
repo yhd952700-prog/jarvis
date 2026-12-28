@@ -69,7 +69,7 @@ def _require_space(space_id: Any) -> str:
 
     # Container space is garbage, never its repr as identity
     # (monitor-check): only real text reaches the TS space gate.
-    space = _mv.clean_text_or_none(space_id) or ""
+    space = _mv.opinion_identity_or_none(space_id) or ""
     verdict = _judge(space, "space_gate",
                      {"stripped_len": len(space)})
     if verdict.get("action") == "raise_space":
@@ -110,8 +110,18 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         shape_code = 1
         unreadable = exc
     if shape_code == 5:
+        def _no_dup_keys(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    # Duplicate keys last-wins silently swapped
+                    # the whole rule ledger (opinion-check).
+                    raise ValueError("duplicate ledger key")
+                obj[key] = value
+            return obj
+
         try:
-            raw = json.loads(text)
+            raw = json.loads(text, object_pairs_hook=_no_dup_keys)
         except ValueError:
             shape_code = 2
     if shape_code == 5 and not isinstance(raw, dict):
@@ -135,7 +145,10 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         raise OpinionError("舆情账本已损坏（根节点不是对象），原文件保留。")
     if action == "raise_rules":
         raise OpinionError("舆情账本已损坏（rules 形状非法），原文件保留。")
-    return raw
+    # Only the judged ledger shape rides a rewrite; extra
+    # top-level keys (a stored secret token rode every save)
+    # are dropped, never preserved (opinion-check).
+    return {"rules": raw["rules"]}
 
 
 def _txn(path=None):
@@ -159,22 +172,30 @@ def _judged_rules(rows: Any) -> List[tuple]:
     from src.common import monitor_value as _mv
 
     out = []
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return out
-    for index, row in enumerate(rows):
-        if not isinstance(row, dict):
+    seen = set()
+    for index, row in enumerate(rows[:5000]):
+        if type(row) is not dict:
             continue
-        rule_id = _mv.clean_text_or_none(row.get("id"))
-        space = _mv.clean_text_or_none(row.get("space_id"))
-        name = _mv.clean_text_or_none(row.get("name"), 80)
-        raw_words = row.get("keywords")
-        if not rule_id or not space or not isinstance(
-                raw_words, (list, tuple)):
+        rule_id = _mv.opinion_identity_or_none(
+            dict.get(row, "id"))
+        space = _mv.opinion_identity_or_none(
+            dict.get(row, "space_id"))
+        name = _mv.clean_text_or_none(dict.get(row, "name"), 80)
+        raw_words = dict.get(row, "keywords")
+        if not rule_id or not space or type(raw_words) not in (
+                list, tuple):
             continue
-        words = [w for w in (_mv.keyword(k) for k in raw_words[:20])
-                 if w]
+        # Duplicate stored ids listed three times and one
+        # delete removed every copy (opinion-check): first
+        # judged row wins, later copies stay untouched.
+        if (space, rule_id) in seen:
+            continue
+        words = _mv.judged_keywords(list(raw_words)[:20])
         if not words:
             continue
+        seen.add((space, rule_id))
         out.append((index, {"id": rule_id, "space_id": space,
                             "name": name or words[0],
                             "keywords": words}))
@@ -184,19 +205,18 @@ def _judged_rules(rows: Any) -> List[tuple]:
 def add_rule(*, space_id: str, name: str, keywords: List[str],
              path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    if keywords is not None and not isinstance(keywords, (list, tuple)):
+    if keywords is not None and type(keywords) not in (list, tuple):
         raise OpinionError("watch 规则关键词须为列表")
-    if any(not isinstance(k, str) for k in (keywords or [])):
+    if any(type(k) is not str for k in (keywords or [])):
         raise OpinionError("watch 规则关键词须为字符串")
-    if name is not None and not isinstance(name, str):
+    if name is not None and type(name) is not str:
         raise OpinionError("watch 规则名称须为字符串")
     from src.common import monitor_value as _mv
 
     if name is not None and name != "" and \
             _mv.clean_text_or_none(name) is None:
         raise OpinionError("watch 规则名称须为真实文本")
-    words = [w for w in (_mv.keyword(k) for k in (keywords or []))
-             if w]
+    words = _mv.judged_keywords(keywords or [])
     if keywords and not words:
         raise OpinionError("watch 规则至少一个关键词")
     name_text = ((name or "").strip() or words[0]) if words else ""
@@ -229,12 +249,17 @@ def list_rules(*, space_id: str,
 def delete_rule(rule_id: str, *, space_id: str,
                 path: Optional[Path] = None) -> bool:
     space = _require_space(space_id)
+    from src.common import monitor_value as _mv
+
+    judged_id = _mv.opinion_identity_or_none(rule_id)
+    if judged_id is None:
+        return False
     with _txn(path):
         state = _load(path)
         rows = state["rules"]
         judged = _judged_rules(rows)
         verdict = _judge(space, "delete_rule", {
-            "rows": [{"id_eq": r["id"] == rule_id,
+            "rows": [{"id_eq": r["id"] == judged_id,
                       "space_eq": r["space_id"] == space}
                      for _, r in judged],
         })
@@ -283,6 +308,9 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
         if stem is None:
             continue
         negated = negation_parity(words, i, _NEG_EN_WORDS)
+        if negated and i >= 2 and words[i - 2] in _NEG_EN_WORDS \
+                and words[i - 1] == "only":
+            negated = False  # "not only good but great"
         if (stem in _POS_EN) != negated:
             pos_en.add(stem)
         else:
@@ -292,6 +320,13 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
     # (sentiment-check-b); judgement scan only.
     raw = shadow_stripped_text(raw)
     pos_zh, neg_zh = set(), set()
+    # Double negation governs positively (不得不/没有不满意),
+    # degree negation is absence (不太/未必满意) -- both read
+    # backwards before (opinion-check).
+    _double_zh = ("不得不", "没有不", "不是不", "并非不",
+                  "无不", "没不")
+    _degree_zh = ("不太", "未必", "不怎么", "不是很",
+                  "没那么", "不一定")
     for lexicon, plain, flipped in (
             (_POS_ZH, pos_zh, neg_zh), (_NEG_ZH, neg_zh, pos_zh)):
         for word in lexicon:
@@ -300,9 +335,11 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
                 at = raw.find(word, start)
                 if at < 0:
                     break
-                prefix = raw[:at]
-                if any(prefix.rstrip().endswith(m)
-                       for m in _NEG_ZH_PREFIXES):
+                prefix = raw[:at].rstrip()
+                if any(prefix.endswith(m) for m in _double_zh):
+                    plain.add(word)
+                elif any(prefix.endswith(m)
+                         for m in _degree_zh + _NEG_ZH_PREFIXES):
                     flipped.add(word)
                 else:
                     plain.add(word)
@@ -319,7 +356,7 @@ def sentiment(text: str) -> Dict[str, Any]:
     """透明词典情感：返回 score(-1..1)/label/engine，逐词可解释。"""
     if text is None:
         raw = ""
-    elif not isinstance(text, str) or len(text) > _MAX_TEXT_CHARS \
+    elif type(text) is not str or len(text) > _MAX_TEXT_CHARS \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in text):
         raise OpinionError("情感文本须为有界字符串（fail-closed）")
     else:
@@ -334,34 +371,35 @@ def sentiment(text: str) -> Dict[str, Any]:
 def analyze_entries(entries: List[Dict[str, Any]], *,
                     keywords: List[str]) -> Dict[str, Any]:
     """对 rss 条目（title/summary/link/fetched_at）做命中+情感聚合。"""
-    if not isinstance(entries, (list, tuple)) \
+    if type(entries) not in (list, tuple) \
             or len(entries) > _MAX_ENTRIES:
         raise OpinionError("舆情条目须为有界列表（fail-closed）")
-    if not isinstance(keywords, (list, tuple)) \
+    if type(keywords) not in (list, tuple) \
             or len(keywords) > _MAX_KEYWORDS \
-            or any(not isinstance(k, str) for k in keywords):
+            or any(type(k) is not str for k in keywords):
         raise OpinionError("舆情关键词须为有界字符串列表（fail-closed）")
     from src.common import monitor_value as _mv
 
-    words = [w.lower() for w in (_mv.keyword(k) for k in keywords)
-             if w]
+    words = [_mv.keyword_match_text(w)
+             for w in (_mv.keyword(k) for k in keywords) if w]
     probed = []
     facts = []
     for entry in entries:
-        if not isinstance(entry, dict):
+        if type(entry) is not dict:
             raise OpinionError("舆情条目须为对象（fail-closed）")
-        title, summary = entry.get("title", ""), entry.get("summary", "")
+        title = dict.get(entry, "title", "")
+        summary = dict.get(entry, "summary", "")
         if title is None:
             title = ""
         if summary is None:
             summary = ""
-        if not isinstance(title, str) or not isinstance(summary, str) \
+        if type(title) is not str or type(summary) is not str \
                 or len(title) + len(summary) > _MAX_TEXT_CHARS \
                 or any(0xD800 <= ord(c) <= 0xDFFF
                        for c in title + summary):
             raise OpinionError("舆情条目标题/摘要须为有界字符串")
         text = f"{title} {summary}"
-        lowered = text.lower()
+        lowered = _mv.keyword_match_text(text)
         probed.append(entry)
         facts.append({
             "matched": [w in lowered for w in words],
@@ -377,10 +415,11 @@ def analyze_entries(entries: List[Dict[str, Any]], *,
         sent = hit["sentiment"]
         hits.append({
             "title": _mv.clean_text_or_none(
-                entry.get("title"), _MAX_TEXT_CHARS),
-            "link": _mv.clean_text_or_none(entry.get("link"), 2048),
-            "fetched_at": _mv.clean_text_or_none(
-                entry.get("fetched_at")),
+                dict.get(entry, "title"), _MAX_TEXT_CHARS),
+            "link": _mv.evidence_link_or_none(
+                dict.get(entry, "link")),
+            "fetched_at": _mv.evidence_fetched_or_none(
+                dict.get(entry, "fetched_at")),
             "matched": [words[index]
                         for index in hit["matched_indices"]],
             "sentiment": {"score": float(sent["score"]),
@@ -404,7 +443,8 @@ def surge(current: int, previous: int, *, factor: float = 2.0,
     judged_factor = _mv.surge_factor_or_none(factor)
     judged_minimum = _mv.surge_count_or_none(minimum)
     if judged_current is None or judged_previous is None \
-            or judged_factor is None or judged_minimum is None:
+            or judged_factor is None or judged_minimum is None \
+            or judged_minimum < 1:
         raise OpinionError("突增计数/倍数须为真实有界数值（fail-closed）")
     verdict = _judge("", "surge", {
         "current": judged_current,
@@ -423,8 +463,11 @@ def report(*, space_id: str, rule_id: str, limit: int = 200,
     """按规则对本 Space RSS 条目出舆情报告（跨 Space 规则不可见）。"""
     space = _require_space(space_id)
     rules = list_rules(space_id=space, path=path)
+    from src.common import monitor_value as _mv
+
+    judged_id = _mv.opinion_identity_or_none(rule_id)
     verdict = _judge(space, "report_rule", {
-        "matches": [r.get("id") == rule_id for r in rules],
+        "matches": [r.get("id") == judged_id for r in rules],
     })
     if verdict.get("action") == "raise_no_rule":
         raise OpinionError("规则不存在或不属于本 Space")
@@ -434,6 +477,6 @@ def report(*, space_id: str, rule_id: str, limit: int = 200,
     entries = rss_monitor.list_entries(
         space_id=space, limit=limit, path=rss_path)
     result = analyze_entries(entries, keywords=rule["keywords"])
-    result.update({"rule_id": rule_id, "space_id": space,
+    result.update({"rule_id": judged_id, "space_id": space,
                    "entries_scanned": len(entries)})
     return result

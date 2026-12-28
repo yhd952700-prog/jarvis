@@ -79,6 +79,12 @@ def text(value: Any, default: str = "") -> str:
 
 
 def keyword(value: Any) -> Optional[str]:
+    # Invisible glyphs inside a keyword are dropped, never
+    # turned into a space that can match nothing
+    # (opinion-check: g<ZWSP>ood read "g ood").
+    if type(value) is str:
+        value = _strip_invisible(
+            unicodedata.normalize("NFKC", value[:8192]))
     return clean_text_or_none(value, MAX_KEYWORD)
 
 
@@ -134,8 +140,11 @@ def surge_count_or_none(value: Any) -> Optional[int]:
 
 
 def surge_factor_or_none(value: Any) -> Optional[float]:
+    # A surge factor below 1 read a decline as a surge, and
+    # an astronomical factor crashed past judgement into the
+    # core refusal (opinion-check).
     judged = _exact_finite_or_none(value)
-    if judged is None or judged <= 0:
+    if judged is None or judged < 1 or judged > 10 ** 6:
         return None
     return judged
 
@@ -406,3 +415,111 @@ def patrol_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "content patrol core refused"
     return parts
+
+
+# --- opinion residual shapes (opinion-check 20261228) ---
+# src.ai.opinion_monitor residual surface: space/rule identity,
+# keyword shadow matching, evidence link/time, surge bounds.
+# Identity delegates to grant authority; no second copy.
+
+_RESERVED_OPINION_SPACES = {"shared", "accounts"}
+
+
+def opinion_identity_or_none(value: Any) -> Optional[str]:
+    """One space/rule identity: namespace/ADS/encoded/device/
+    traversal spellings refuse, human:/fullwidth fold to the
+    one identity, reserved/edge/double-dot refuse."""
+    from .grant_value import grant_id_or_none
+
+    judged = grant_id_or_none(value)
+    if judged is None:
+        return None
+    if judged.casefold() in _RESERVED_OPINION_SPACES:
+        return None
+    if judged.startswith(".") or judged.endswith(".") \
+            or ".." in judged:
+        return None
+    return judged
+
+
+def _strip_invisible(text: str) -> str:
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in (
+            "Cf", "Co", "Cn", "Zl", "Zp")
+        and ch != "\u00ad")
+
+
+def judged_keywords(values: Any) -> list:
+    """Keyword list, shadow duplicates one keyword (first wins):
+    Good/good/fullwidth GOOD stored three times was three
+    watch words for one match (opinion-check)."""
+    out = []
+    seen = set()
+    for value in values:
+        word = keyword(value)
+        if not word:
+            continue
+        key = unicodedata.normalize("NFKC", word).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(word)
+    return out
+
+
+def keyword_match_text(value: Any) -> str:
+    """Match surface for keyword search: fullwidth/invisible
+    spellings in feed text match the judged keyword, instead
+    of the keyword folding while the text never did."""
+    if type(value) is not str:
+        return ""
+    folded = unicodedata.normalize("NFKC", value)
+    return _strip_invisible(folded).casefold()
+
+
+def evidence_link_or_none(value: Any) -> Optional[str]:
+    """Evidence link: http/https only, no credentials, no
+    javascript:/data:/ftp:/protocol-relative riding into a
+    report a reader may click."""
+    judged = clean_text_or_none(value, 2048)
+    if judged is None or " " in judged:
+        return None
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(judged)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host \
+            or parts.username or parts.password:
+        return None
+    return judged
+
+
+def evidence_fetched_or_none(value: Any) -> Any:
+    """Fetched stamp: real epoch or ISO text only; numeric
+    stamps (the RSS shape) were dropped while garbage text
+    and year-9999 stamps rode."""
+    if type(value) in (int, float):
+        judged = _exact_finite_or_none(value)
+        if judged is None or judged < 0 or judged > MAX_EPOCH:
+            return None
+        return value if type(value) is int else judged
+    judged = clean_text_or_none(value, 64)
+    if judged is None:
+        return None
+    from datetime import datetime, timezone
+
+    try:
+        parsed = datetime.fromisoformat(
+            judged.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    epoch = parsed.timestamp()
+    if epoch < 0 or epoch > MAX_EPOCH:
+        return None
+    return judged
