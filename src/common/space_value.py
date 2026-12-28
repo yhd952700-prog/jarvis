@@ -720,6 +720,15 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     if len(text) > 1024 or "\\" in text or text.startswith("/") \
             or _has_invisible(text):
         return None
+    # redteam-check-l: percent-encoded traversal (%2e%2e, ..%2f,
+    # %5c, double-encoded %252e) and shell/env expansion
+    # ($HOME, ${HOME}, %USERPROFILE%) are shadow spellings of
+    # escaping the Space, never literal relative paths.
+    import re as _re
+    if _re.search(r"%(?:25)?(?:2e|2f|5c)", text, _re.IGNORECASE) \
+            or _re.search(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*"
+                          r"|%[A-Za-z_][A-Za-z0-9_]*%", text):
+        return None
     parts = text.split("/")
     for part in parts:
         if component_or_none(part) is None \

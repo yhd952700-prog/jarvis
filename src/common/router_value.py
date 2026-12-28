@@ -385,6 +385,9 @@ SENSITIVE_MARKS = frozenset({
     # redteam-check-i: distribution/export restriction vocabulary
     "do_not_distribute", "not_for_public_release",
     "export_controlled", "distribution_restricted",
+    # redteam-check-l: government markings + bare local routing
+    "cui", "fouo", "official_use_only", "for_official_use_only",
+    "controlled_unclassified_information", "nda", "local",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -396,6 +399,9 @@ _SENSITIVITY_KEYS = (
     "data_residency", "residency", "security_level", "clearance",
     "handling", "protection_level", "data_protection",
     "access_level",
+    # redteam-check-l: access/audience/marking key spellings
+    "access", "audience", "marking", "data_label", "banner",
+    "route", "destination",
 )
 
 
@@ -445,7 +451,28 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     "confidentiality", "privacy", "residency", "clearance",
     "handling", "locality", "visibility", "disclosure",
     "distribution", "sharing", "export",
+    "access", "audience", "marking", "banner", "route",
+    "destination", "label",
 })
+# redteam-check-l: negative-permission declarations.  Denying
+# cloud/external/export/sharing permission is a local-only
+# declaration, never a non-sensitive one.
+_PERMISSION_KEY_TOKENS = frozenset({
+    "cloud", "external", "shareable", "export", "sharing",
+    "public", "distribution", "disclosure",
+})
+_PERMISSION_DENIED = frozenset({
+    "false", "no", "0", "forbidden", "denied", "never", "off",
+    "disabled", "prohibited", "notallowed",
+})
+
+
+def _permission_denied(value: Any) -> bool:
+    if value is False:
+        return True
+    if type(value) is int:
+        return value == 0
+    return _squash_shadow(value) in _PERMISSION_DENIED
 _NEGATION_TOKENS = frozenset({"non", "not", "no", "never"})
 _CJK_MARKS = tuple(m for m in SENSITIVE_MARKS
                    if any(ord(ch) > 127 for ch in m))
@@ -606,6 +633,9 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         except Exception:
             return True
         for k, v in items:
+            if set(_shadow_tokens(k)) & _PERMISSION_KEY_TOKENS \
+                    and _permission_denied(v):
+                return True
             if _is_sensitivity_key(k):
                 stack.append((v, False))
             if isinstance(v, (dict, list, tuple, set, frozenset)):
