@@ -89,7 +89,9 @@ def compute_hash(alg: str, data: bytes) -> str:
     judged = judged_alg(alg, HASH_ALGORITHMS)
     data_bytes = judged_bytes(data)
     if judged is None or data_bytes is None:
-        raise ValueError(f"unknown hash algorithm or non-bytes data: {alg!r}")
+        # 原始声明值绝不回显进异常/日志（secret 形垃圾骑行，
+        # chain-check-b；bool-check-d 日志回显同形）。
+        raise ValueError("unknown hash algorithm or non-bytes data")
     return HASH_ALGORITHMS[judged](data_bytes)
 
 
