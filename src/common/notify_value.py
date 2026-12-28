@@ -356,3 +356,102 @@ def shorten_limit_facts(limit: Any) -> tuple:
             return "float", "inf" if limit > 0 else "-inf", "float"
         return "float", repr(limit), "float"
     return "other", "", type(limit).__name__
+
+
+# --- push-check b 2026-12-27: store/registration/send residual ---
+# The subscription store was read unbounded with plain json.loads
+# (duplicate "enabled" key flipped push on, NaN rode, a symlinked
+# store was followed, 20k rows loaded whole), evil dict/str hooks
+# manufactured registrations, length-band-only keys accepted fake
+# subscriptions that can never deliver, a 410 for one account
+# deleted another account's row on the same endpoint, an evil-int
+# poster code read as delivered, outward rows carried extra
+# secret fields, and counts tallied garbage/duplicate rows.
+
+#: Whole subscription store cap (20 rows/account; 1MiB is generous).
+PUSH_STORE_MAX_BYTES = 1024 * 1024
+#: Rows scanned from a stored store, whatever it claims.
+PUSH_STORE_ROWS_MAX = 10000
+PUSH_ENDPOINT_MAX = 2048
+
+
+def push_endpoint_text_or_none(value: Any) -> Optional[str]:
+    """Exact bounded endpoint text; evil strip hooks refuse."""
+    if type(value) is not str or len(value) > PUSH_ENDPOINT_MAX + 64:
+        return None
+    text = value.strip()
+    return text if text and len(text) <= PUSH_ENDPOINT_MAX else None
+
+
+def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
+    """Decoded-shape subscription keys, else None.
+
+    p256dh decodes to 65 bytes and auth to exactly 16 bytes;
+    base64url length bands alone let
+    fake subscriptions register and fail every send forever.
+    """
+    import base64
+
+    if type(keys) is not dict:
+        return None
+    p256dh = subscription_key_or_none(keys.get("p256dh"),
+                                      min_len=80, max_len=128)
+    auth = subscription_key_or_none(keys.get("auth"),
+                                    min_len=16, max_len=64)
+    if not p256dh or not auth:
+        return None
+    try:
+        raw_point = base64.urlsafe_b64decode(
+            p256dh + "=" * (-len(p256dh) % 4))
+        raw_auth = base64.urlsafe_b64decode(
+            auth + "=" * (-len(auth) % 4))
+    except Exception:  # noqa: BLE001 - undecodable key is garbage
+        return None
+    if len(raw_point) != 65 or len(raw_auth) != 16:
+        return None
+    return {"p256dh": p256dh, "auth": auth}
+
+
+def judged_push_row(row: Any) -> Optional[dict]:
+    """Whitelisted outward subscription row copy, else None.
+
+    Extra stored fields (secret-shaped or not) never ride out;
+    the copy is detached from the stored row.
+    """
+    if type(row) is not dict:
+        return None
+    account = push_account_or_none(row.get("account"))
+    endpoint = push_endpoint_text_or_none(row.get("endpoint"))
+    keys = row.get("keys")
+    if account is None or endpoint is None or type(keys) is not dict:
+        return None
+    p256dh = subscription_key_or_none(keys.get("p256dh"),
+                                      min_len=80, max_len=128)
+    auth = subscription_key_or_none(keys.get("auth"),
+                                    min_len=16, max_len=64)
+    if not p256dh or not auth:
+        return None
+    clean = {"account": account, "endpoint": endpoint,
+             "keys": {"p256dh": p256dh, "auth": auth}}
+    created = row.get("created_at")
+    if type(created) is int and 0 <= created <= 4102444800:
+        clean["created_at"] = created
+    return clean
+
+
+def judged_push_rows(rows: Any) -> list:
+    """Judged distinct rows (account+endpoint), scan-capped."""
+    if type(rows) is not list:
+        return []
+    out = []
+    seen = set()
+    for row in rows[:PUSH_STORE_ROWS_MAX]:
+        clean = judged_push_row(row)
+        if clean is None:
+            continue
+        identity = (clean["account"], clean["endpoint"])
+        if identity in seen:
+            continue
+        seen.add(identity)
+        out.append(clean)
+    return out

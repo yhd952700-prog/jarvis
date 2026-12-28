@@ -65,16 +65,25 @@ self.addEventListener('notificationclick', function (event) {
 
 
 def _require_self(context: AccountContext) -> str:
-    if getattr(context, "viewed_as_by", None):
+    # Exact shapes only (push-check-b): a garbage viewed marker
+    # (0/False/"") never reads as self, and the principal itself
+    # is judged before any push surface trusts it.
+    from src.common.notify_value import push_account_or_none
+
+    if getattr(context, "viewed_as_by", None) is not None:
         raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权执行该操作")
-    return context.principal
+    principal = push_account_or_none(getattr(context, "principal", None))
+    if principal is None:
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权执行该操作")
+    return principal
 
 
 def _require_owner(context: AccountContext) -> str:
     """全局推送开关仅 owner/root（P1 N1）：普通已认证账号只能管
     自己订阅（登记/注销/测试），不能开关全体账号共用的总开关。"""
     account = _require_self(context)
-    if not (getattr(context, "is_owner", False) or getattr(context, "is_root", False)):
+    if not (getattr(context, "is_owner", False) is True
+            or getattr(context, "is_root", False) is True):
         raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权执行该操作")
     return account
 

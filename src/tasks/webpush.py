@@ -146,7 +146,12 @@ def validate_push_endpoint(endpoint: str) -> str:
     私网/回环/链路本地/metadata 即拒绝，防 rebinding 基本面）。解析
     失败同样拒绝——推送本就需要公网可达，解析不了的端点发不出去。
     """
-    raw = str(endpoint or "").strip()
+    from src.common.notify_value import push_endpoint_text_or_none
+
+    judged = push_endpoint_text_or_none(endpoint)
+    if judged is None:
+        raise ValueError("推送 endpoint 主机名不合法。")
+    raw = judged
     # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
     # 第二十批分片 A；IDN 归一仍走其内 idna_host 权威）。策略与
     # 文案不变，坏端口/控制字符/非法转义在此 fail-closed。
@@ -214,9 +219,9 @@ def push_backend() -> str:
     raw = (os.environ.get(BACKEND_ENV) or "").strip().lower()
     if raw not in ("", BACKEND_PYWEBPUSH, "new") and not _backend_warned:
         logger.warning(
-            "%s 取值 %r 已无手写后端可切，按唯一后端 %s 处理",
+            "%s 取值不合法（长度 %d）已无手写后端可切，按唯一后端 %s 处理",
             BACKEND_ENV,
-            raw,
+            len(raw),
             BACKEND_PYWEBPUSH,
         )
         _backend_warned = True
@@ -260,13 +265,31 @@ def _load_private_key_file(path: Path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
+    # 符号链接/非普通文件绝不跟随：此前链接目标被 chmod 0600
+    # 并当私钥读（push-check-b）；有界读，巨文件不整段载入。
+    import stat as _stat
+
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as exc:
+        raise ValueError("VAPID 私钥文件不可读，推送不可用。") from exc
+    if not _stat.S_ISREG(mode):
+        raise ValueError(
+            "VAPID 私钥不是普通文件，推送不可用；请删除后重新开启推送"
+            "生成新密钥（浏览器订阅需重新登记）。")
     try:
         os.chmod(path, 0o600)  # 存量私钥文件权限不对时收紧
     except OSError:
         pass
     try:
-        key = serialization.load_pem_private_key(
-            path.read_bytes(), password=None)
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            raw_key = os.read(fd, 16385)
+        finally:
+            os.close(fd)
+        if len(raw_key) > 16384:
+            raise ValueError("oversized")
+        key = serialization.load_pem_private_key(raw_key, password=None)
     except Exception as exc:  # noqa: BLE001 - 损坏密钥明说不崩
         raise ValueError(
             "VAPID 私钥文件损坏，推送不可用；请删除后重新开启推送生成新密钥"
@@ -417,17 +440,36 @@ def _store_write_txn():
 
 
 def _load_store() -> Dict[str, Any]:
+    # 严格有界不跟随链接（push-check-b）：重复键翻开关、NaN、
+    # 符号链接库、巨库整段载入一律读空库 fail-closed；严格
+    # JSON 委托 atomic_value 唯一权威。
+    from src.common.atomic_value import strict_json_loads
+    from src.common.notify_value import (
+        PUSH_STORE_MAX_BYTES,
+        PUSH_STORE_ROWS_MAX,
+    )
+
     try:
-        loaded = json.loads(_store_path().read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("enabled", False)
+        fd = os.open(str(_store_path()),
+                     os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            raw = os.read(fd, PUSH_STORE_MAX_BYTES + 1)
+        finally:
+            os.close(fd)
+        if len(raw) > PUSH_STORE_MAX_BYTES:
+            return {"enabled": False, "subscriptions": []}
+        ok, loaded = strict_json_loads(raw.decode("utf-8"))
+        if ok and type(loaded) is dict:
             rows = loaded.get("subscriptions")
-            # 形状判定：非列表/非 dict 行读空，不让计数与发送崩
-            # （notify-check；损坏文件覆盖口径登记残留）。
-            loaded["subscriptions"] = (
-                [row for row in rows if isinstance(row, dict)]
-                if isinstance(rows, list) else [])
-            return loaded
+            return {
+                "enabled": loaded.get("enabled", False),
+                # 非 dict 行读空不崩计数/发送（notify-check）；
+                # dict 坏行保留，发送逐条计失败、存量不擅删。
+                "subscriptions": (
+                    [row for row in rows[:PUSH_STORE_ROWS_MAX]
+                     if type(row) is dict]
+                    if type(rows) is list else []),
+            }
     except Exception:  # noqa: BLE001 - 文件不存在/损坏按空库处理，不炸推送
         pass
     return {"enabled": False, "subscriptions": []}
@@ -441,7 +483,10 @@ def _save_store(store: Dict[str, Any]) -> None:
         path, json.dumps(store, ensure_ascii=False, indent=1))
     # 订阅库含 auth 密钥，与 VAPID 私钥同口径收紧到 0600（落地修正）。
     try:
-        os.chmod(path, 0o600)
+        import stat as _stat
+
+        if _stat.S_ISREG(os.lstat(path).st_mode):
+            os.chmod(path, 0o600)
     except OSError:
         pass
 
@@ -461,33 +506,33 @@ def set_push_enabled(enabled: bool) -> Dict[str, Any]:
         # 只有规范 True 开：bool("false") 不许把推送打开。
         store["enabled"] = push_enabled_value(enabled)
         _save_store(store)
-        return {"enabled": store["enabled"], "subscriptions": len(store["subscriptions"])}
+        from src.common.notify_value import judged_push_rows
+
+        return {"enabled": store["enabled"],
+                "subscriptions": len(judged_push_rows(store["subscriptions"]))}
 
 
 def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, Any]:
     """登记一条浏览器订阅（同账号同 endpoint 覆盖更新密钥）。"""
     from src.common.notify_value import (
         PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX,
+        judged_push_rows,
         push_account_or_none,
         push_enabled_value,
-        subscription_key_or_none,
+        push_endpoint_text_or_none,
+        push_subscription_keys_or_none,
     )
 
     clean_account = push_account_or_none(account)
-    if clean_account is None or not isinstance(subscription, dict):
+    if clean_account is None or type(subscription) is not dict:
         raise ValueError("订阅不完整：账号或订阅格式不对。")
-    raw_endpoint = subscription.get("endpoint")
-    endpoint = raw_endpoint.strip() if isinstance(raw_endpoint, str) else ""
-    keys = subscription.get("keys")
-    if not isinstance(keys, dict):
+    endpoint = push_endpoint_text_or_none(subscription.get("endpoint")) or ""
+    # 解码形状判定（push-check-b）：p256dh 须 65 字节未压缩点、
+    # auth 须 16 字节；evil dict/str 钩子与假键一律拒绝。
+    clean_keys = push_subscription_keys_or_none(subscription.get("keys"))
+    if not endpoint or clean_keys is None:
         raise ValueError("订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth。")
-    # p256dh 是 65 字节未压缩点（b64url 约 87 字），auth 是
-    # 16 字节（约 22 字）；list/带空格的假键拒绝，不 str() 化。
-    p256dh = subscription_key_or_none(
-        keys.get("p256dh"), min_len=80, max_len=128)
-    auth = subscription_key_or_none(keys.get("auth"), min_len=16, max_len=64)
-    if not endpoint or not p256dh or not auth:
-        raise ValueError("订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth。")
+    p256dh, auth = clean_keys["p256dh"], clean_keys["auth"]
     # 防 SSRF（P1 N2）：不合规 endpoint 拒绝保存（白名单域名 + 443 +
     # DNS 解析公网校验），不进订阅库、更不会被发送路径打到。
     endpoint = validate_push_endpoint(endpoint)
@@ -501,7 +546,8 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
             if not (row.get("account") == clean_account
                     and row.get("endpoint") == endpoint)
         ]
-        mine = sum(1 for row in rows if row.get("account") == clean_account)
+        mine = sum(1 for row in judged_push_rows(rows)
+                   if row["account"] == clean_account)
         if mine >= PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX:
             raise ValueError("本账号订阅设备已达上限，先注销旧设备。")
         rows.append(
@@ -514,15 +560,17 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
         )
         store["subscriptions"] = rows
         _save_store(store)
-        return {"subscriptions": len(rows)}
+        return {"subscriptions": len(judged_push_rows(rows))}
 
 
 def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
     from src.common.notify_value import push_account_or_none
 
     clean_account = push_account_or_none(account)
-    clean_endpoint = endpoint.strip() if isinstance(endpoint, str) else ""
-    if clean_account is None or not clean_endpoint or len(clean_endpoint) > 2048:
+    from src.common.notify_value import push_endpoint_text_or_none
+
+    clean_endpoint = push_endpoint_text_or_none(endpoint) or ""
+    if clean_account is None or not clean_endpoint:
         # 无效注销是 no-op：绝不读改写订阅库（损坏库会被空库
         # 覆盖，push-check）。
         return {"removed": 0}
@@ -541,16 +589,26 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
         return {"removed": removed}
 
 
-def list_subscriptions(account: Optional[str] = None) -> List[Dict[str, Any]]:
+def _rows_for_account(account: str) -> List[Dict[str, Any]]:
+    """Internal send rows: bad dict rows kept for per-row failure
+    counting (stock rows are never silently deleted here)."""
     with _LOCK:
         rows = list(_load_store()["subscriptions"])
-    if account is not None:
-        from src.common.notify_value import push_account_or_none
+    return [row for row in rows if row.get("account") == account]
 
+
+def list_subscriptions(account: Optional[str] = None) -> List[Dict[str, Any]]:
+    # 对外只给判定白名单副本（push-check-b）：额外 secret 字段
+    # 不骑行、重复/垃圾行不计数、调用方改副本不毒化存量。
+    from src.common.notify_value import judged_push_rows, push_account_or_none
+
+    with _LOCK:
+        rows = judged_push_rows(_load_store()["subscriptions"])
+    if account is not None:
         clean = push_account_or_none(account)
         if clean is None:
             return []
-        rows = [row for row in rows if row.get("account") == clean]
+        rows = [row for row in rows if row["account"] == clean]
     return rows
 
 
@@ -559,12 +617,15 @@ def push_status(account: Optional[str] = None) -> Dict[str, Any]:
         store = _load_store()
     from src.common.notify_value import push_account_or_none, push_enabled_value
 
+    from src.common.notify_value import judged_push_rows
+
     clean = push_account_or_none(account) if account is not None else None
+    judged = judged_push_rows(store["subscriptions"])
     mine = (
-        len(store["subscriptions"])
+        len(judged)
         if account is None
-        else sum(1 for row in store["subscriptions"]
-                 if clean is not None and row.get("account") == clean)
+        else sum(1 for row in judged
+                 if clean is not None and row["account"] == clean)
     )
     enabled = push_enabled_value(store.get("enabled"))
     public_key = ""
@@ -579,7 +640,7 @@ def push_status(account: Optional[str] = None) -> Dict[str, Any]:
         "enabled": enabled,
         "backend": push_backend(),
         "subscriptions_here": mine,
-        "subscriptions_total": len(store["subscriptions"]),
+        "subscriptions_total": len(judged),
         "vapid_public_key": public_key,
         "vapid_error": vapid_error,
         "note": "推送默认关；开启后简报与提醒只推通用文案，不带正文。",
@@ -633,7 +694,7 @@ def send_push(
         return {"sent": 0, "failed": 0, "reason": "invalid_payload"}
     if not push_enabled():
         return {"sent": 0, "failed": 0, "reason": "disabled"}
-    rows = list_subscriptions(clean_account)
+    rows = _rows_for_account(clean_account)
     if not rows:
         return {"sent": 0, "failed": 0, "reason": "no_subscriptions"}
     post = poster or _default_poster
@@ -645,13 +706,13 @@ def send_push(
         # 存量坏行（缺 endpoint/keys、非字符串）只计本条失败，
         # 绝不拖垮整批发送；同 endpoint 重复行只发一次
         # （push-check：此前 KeyError 崩整批、重复行双发）。
-        raw_endpoint = row.get("endpoint") if isinstance(row, dict) else None
-        endpoint = raw_endpoint.strip() if isinstance(raw_endpoint, str) else ""
-        keys = row.get("keys") if isinstance(row, dict) else None
+        raw_endpoint = row.get("endpoint") if type(row) is dict else None
+        endpoint = raw_endpoint.strip() if type(raw_endpoint) is str else ""
+        keys = row.get("keys") if type(row) is dict else None
         if (not endpoint or endpoint in seen_endpoints
-                or not isinstance(keys, dict)
-                or not isinstance(keys.get("p256dh"), str)
-                or not isinstance(keys.get("auth"), str)):
+                or type(keys) is not dict
+                or type(keys.get("p256dh")) is not str
+                or type(keys.get("auth")) is not str):
             if endpoint and endpoint in seen_endpoints:
                 continue
             failed += 1
@@ -677,7 +738,7 @@ def send_push(
             logger.warning("推送发送失败（%s）：%s", origin, type(exc).__name__)
             failed += 1
             continue
-        if isinstance(code, bool) or not isinstance(code, int):
+        if type(code) is not int:
             failed += 1
         elif code in (200, 201, 202):
             sent += 1
@@ -689,9 +750,12 @@ def send_push(
     if dead:
         with _store_write_txn():
             store = _load_store()
+            # 只删本账号失效行：同 endpoint 他账号行绝不连带
+            # 删除（push-check-b）。
             store["subscriptions"] = [
                 row for row in store["subscriptions"]
-                if row.get("endpoint") not in dead
+                if not (row.get("account") == clean_account
+                        and row.get("endpoint") in dead)
             ]
             _save_store(store)
     return {"sent": sent, "failed": failed, "expired_removed": len(dead)}
