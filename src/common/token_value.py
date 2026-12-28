@@ -40,7 +40,18 @@ MAX_REVOCATION_HORIZON_SECONDS = 366 * 24 * 3600
 
 def _secret_shaped(text: str) -> bool:
     from src.common.redaction import contains_secret
-    return contains_secret(text)
+    if contains_secret(text):
+        return True
+    # Whitespace/invisible inserts must not split a secret past
+    # the exact scan ("sk-<NBSP>..." rode subject/metadata/params,
+    # token-check-i; same compact rule as provider/model checks).
+    compact = "".join(
+        ch for ch in text
+        if not ch.isspace() and unicodedata.category(ch) != "Zs"
+        and ch != "\u034f" and not _is_variation_selector(ch)
+        and not _is_noncharacter(ch)
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp"))
+    return compact != text and contains_secret(compact)
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -141,7 +152,10 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
     if not token or len(token) > MAX_TOKEN_CHARS:
         return None
     body = token.rstrip("=")
-    if not body or any(ch not in _BEARER_TOKEN_CHARS for ch in body):
+    # b64 padding is at most two chars; a hundred "=" rode as a
+    # well-formed token and shadowed the next header.
+    if not body or len(token) - len(body) > 2 \
+            or any(ch not in _BEARER_TOKEN_CHARS for ch in body):
         return None
     return token
 
@@ -154,8 +168,9 @@ def token_text_or_none(value: Any) -> Optional[str]:
     token = value.strip()
     if not token or len(token) > MAX_TOKEN_CHARS:
         return None
-    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in token):
+    # CGJ/variation-selector/noncharacter inserts split one
+    # presented token into shadow spellings (token-check-i).
+    if any(ch.isspace() or _invisible(ch) for ch in token):
         return None
     return token
 
@@ -202,7 +217,14 @@ def _placeholder_secret(token: str) -> bool:
             and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
             for period in range(1, 33)):
         return True
-    lowered = token.lower()
+    # Invisible/whitespace inserts must not break a keyboard run
+    # or weak word past the placeholder judgement (HS face).
+    lowered = "".join(
+        ch for ch in token.lower()
+        if not ch.isspace() and unicodedata.category(ch) != "Zs"
+        and ch != "\u034f" and not _is_variation_selector(ch)
+        and not _is_noncharacter(ch)
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp"))
     for seq, window in (("0123456789", 12),
                         ("abcdefghijklmnopqrstuvwxyz", 12),
                         ("qwertyuiop", 10), ("asdfghjkl", 9),
@@ -273,17 +295,23 @@ def _metadata_text_ok(value: str) -> bool:
 _SENSITIVE_METADATA_PARTS = (
     "secret", "password", "passwd", "api_key", "apikey",
     "credential", "private_key", "access_token", "refresh_token",
-    "authorization")
+    "authorization", "signing_key", "signingkey", "master_key",
+    "masterkey", "encryption_key", "encryptionkey")
 # Segment-exact sensitive names (jwt-check-c, auth-check-d rule):
 # cookie/bearer/otp/auth/x-api-key rode verbatim; "author" stays.
 _SENSITIVE_METADATA_SEGMENTS = frozenset({
-    "cookie", "bearer", "otp", "auth", "session"})
+    "cookie", "bearer", "otp", "totp", "mfa", "pwd", "auth",
+    "session", "private"})
 
 
 def _sensitive_metadata_key(key: str) -> bool:
     lowered = key.lower().replace("-", "_")
+    # Separator shadow spellings ("api key", "signing key") are
+    # the same sensitive name (token-check-i).
+    compact = lowered.replace("_", "").replace(" ", "")
     if _secret_shaped(key) or any(
-            part in lowered for part in _SENSITIVE_METADATA_PARTS):
+            part in lowered or part.replace("_", "") in compact
+            for part in _SENSITIVE_METADATA_PARTS):
         return True
     segments = [seg for seg in
                 key.replace("-", " ").replace("_", " ").split()
@@ -435,9 +463,9 @@ def metadata_clean(value: Any) -> Dict[str, Any]:
 def algorithm_or_raise(value: Any) -> str:
     if type(value) is not str:
         raise ValueError("token algorithm must be a string")
-    if len(value) > 32:
+    if len(value) > 32 or value != value.strip():
         raise ValueError("unsupported token algorithm")
-    algorithm = value.strip().upper()
+    algorithm = value.upper()
     if algorithm not in TOKEN_ALGORITHMS:
         # Never echo the presented value: it may be secret-shaped
         # or a hundred kilobytes into logs/exceptions.
@@ -451,7 +479,7 @@ def ttl_or_raise(value: Any, name: str) -> int:
     if type(value) not in (int, float):
         raise ValueError(f"{judged_name} must be a number of seconds")
     # Range before float(): a giant int overflows float() bare.
-    if value <= 0 or value > MAX_REVOCATION_HORIZON_SECONDS \
+    if value < 1 or value > MAX_REVOCATION_HORIZON_SECONDS \
             or (type(value) is float and not math.isfinite(value)):
         raise ValueError(f"{judged_name} out of range")
     return int(value)
@@ -486,10 +514,10 @@ def audience_or_raise(value: Any) -> Any:
 
 
 def revocation_kind_or_raise(value: Any) -> str:
-    if type(value) is not str \
-            or value.strip().lower() not in REVOCATION_KINDS:
+    if type(value) is not str or value != value.strip() \
+            or value.lower() not in REVOCATION_KINDS:
         raise ValueError("revocation kind must be access or refresh")
-    return value.strip().lower()
+    return value.lower()
 
 
 def revocation_expiry(value: Any, *, now: float,
@@ -499,8 +527,8 @@ def revocation_expiry(value: Any, *, now: float,
     conservative horizon, capped so rows cannot be made
     permanent by a forged far-future exp."""
     judged_now = float(now) if type(now) in (int, float) \
-        and not (type(now) is int and abs(now) > 253402300799) \
-        and math.isfinite(float(now)) else 0.0
+        and 0 <= now <= 253402300799 \
+        and (type(now) is int or math.isfinite(now)) else 0.0
     judged_fallback = float(fallback_seconds) \
         if type(fallback_seconds) in (int, float) \
         and 0 <= fallback_seconds <= MAX_REVOCATION_HORIZON_SECONDS \
@@ -535,9 +563,9 @@ def attempts_or_max(value: Any, maximum: int) -> int:
 
 
 def hash_hex_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str or len(value) > 80:
+    if type(value) is not str or len(value) != 64:
         return None
-    text = value.strip().lower()
+    text = value.lower()
     if len(text) != 64 or any(ch not in "0123456789abcdef"
                               for ch in text):
         return None
@@ -580,17 +608,25 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
         return None
     if type(value.get("used")) is not bool:
         return None
+    # Timestamps must be real producer stamps, mutually
+    # consistent: "banana" created/expires and a used_at on an
+    # unused row rode back out and read valid (token-check-i).
+    # Expiry parsing delegates to the expiry authority.
+    from src.common.expiry_value import iso_expiry_or_none
+    created = iso_expiry_or_none(value.get("created_at"), 300.0)
+    expires = iso_expiry_or_none(
+        value.get("expires_at"), 90 * 86400.0)
+    if created is None or expires is None or expires <= created:
+        return None
+    used_at = value.get("used_at")
+    if value.get("used") is True:
+        if iso_expiry_or_none(used_at, 300.0) is None:
+            return None
+    elif used_at is not None:
+        return None
     row: Dict[str, Any] = {}
     for field in _INVITE_ROW_FIELDS:
-        item = value.get(field)
-        if field in ("created_at", "expires_at", "used_at"):
-            # Bounded single-line timestamps only; a huge/garbage
-            # stamp must not ride back out or read as a live invite.
-            if item is not None:
-                item = _single_line(item, 64)
-                if item is None:
-                    return None
-        row[field] = item
+        row[field] = value.get(field)
     row["principal"] = principal
     row["created_by"] = created_by
     return row
@@ -622,8 +658,7 @@ def proof_token_or_none(value: Any) -> Optional[str]:
     token = value.strip()
     if not token or len(token) > MAX_PROOF_TOKEN_CHARS:
         return None
-    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in token):
+    if any(ch.isspace() or _invisible(ch) for ch in token):
         return None
     return token
 
@@ -649,10 +684,12 @@ def finite_expiry_or_none(value: Any) -> Optional[float]:
     """Stored expiry: a real finite number, never NaN-immortal."""
     if type(value) not in (int, float):
         return None
-    if type(value) is int and abs(value) > 253402300799:
+    # A float 1e308 expiry was immortal; the int face was capped
+    # but the float face was not (token-check-i).
+    if not 0 < value <= 253402300799 \
+            or (type(value) is float and not math.isfinite(value)):
         return None
-    expiry = float(value)
-    return expiry if math.isfinite(expiry) else None
+    return float(value)
 
 
 def mint_bytes_or_raise(value: Any) -> int:
@@ -727,10 +764,14 @@ def _token_param_clean(value: Any, depth: int = 0,
     if type(value) is float:
         return value if math.isfinite(value) else None
     if type(value) is str:
-        if len(value) > 10000 or any(
-                unicodedata.category(ch) in ("Cf", "Cs")
-                or (unicodedata.category(ch) == "Cc"
-                    and ch not in ("\n", "\t", "\r"))
+        # Char budget is real: 300 keys x 10000 chars rode 3M
+        # chars of params before (token-check-i).
+        if len(value) > 10000:
+            return None
+        budget[1] -= len(value)
+        if budget[1] < 0 or any(
+                ch not in ("\n", "\t", "\r")
+                and _invisible(ch, display=True)
                 for ch in value) or _secret_shaped(value):
             return None
         return value
@@ -742,31 +783,46 @@ def _token_param_clean(value: Any, depth: int = 0,
         extra = _judged_extra_keys(extra_numeric_keys)
         out: Dict[str, Any] = {}
         for key, item in list(value.items())[:1000]:
-            if type(key) is not str or len(key) > 128 or any(
-                    unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-                    for ch in key):
+            # Canonical keys, first-wins: CGJ/NBSP/"a " shadow
+            # spellings of a sensitive or duplicate key rode
+            # verbatim before (token-check-i).
+            if type(key) is not str or len(key) > 144:
                 continue
-            lowered = key.lower()
+            canonical = _canonical_text(key)
+            if not canonical or len(canonical) > 128 \
+                    or canonical in out or any(
+                        _invisible(ch) for ch in canonical):
+                continue
+            budget[1] -= len(canonical)
+            if budget[1] < 0:
+                continue
+            lowered = canonical.lower()
             if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens") \
-                    or lowered in extra:
+                    or lowered in extra or canonical in extra:
                 # Numeric fact, or the adapter's encoded fact dict
                 # {"t": "number"|"none"|..., "v": <number>}.
                 if item is None or type(item) in (int, float):
-                    out[key] = _token_param_clean(
+                    out[canonical] = _token_param_clean(
                         item, depth + 1, extra_numeric_keys, budget)
-                elif type(item) is dict and set(item) <= {"t", "v"} \
+                elif type(item) is dict and all(
+                        type(k) is str and k in ("t", "v")
+                        for k in item) \
                         and type(item.get("t")) is str:
-                    out[key] = _token_param_clean(
+                    out[canonical] = _token_param_clean(
                         item, depth + 1, extra_numeric_keys, budget)
                 continue
-            if "token" in lowered or any(
-                    part in lowered for part in _TOKEN_SECRET_PARTS):
+            compact = lowered.replace("_", "").replace(" ", "") \
+                .replace("-", "")
+            if "token" in compact \
+                    or _sensitive_metadata_key(canonical) or any(
+                        part.replace("_", "") in compact
+                        for part in _TOKEN_SECRET_PARTS):
                 continue
             cleaned_item = _token_param_clean(
                 item, depth + 1, extra_numeric_keys, budget)
             if cleaned_item is None and item is not None:
                 continue
-            out[key] = cleaned_item
+            out[canonical] = cleaned_item
         return out
     return None
 
@@ -800,7 +856,10 @@ def judged_search_token_params(
     if type(value) is not dict:
         return None
     codes = value.get("codes")
-    rest = {k: v for k, v in value.items() if k != "codes"}
+    # Exact-str keys only: comparing an evil str subclass key
+    # ran its eq hook (token-check-i).
+    rest = {k: v for k, v in value.items()
+            if type(k) is str and k != "codes"}
     cleaned = _token_param_clean(rest)
     if not isinstance(cleaned, dict):
         return None
@@ -818,7 +877,10 @@ def token_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
+        # The fallback itself is judged: a secret/huge fallback
+        # rode verbatim into the error parts (token-check-i).
+        parts["message"] = _single_line(fallback, 256) \
+            or "token core refused"
     return parts
 
 
@@ -1017,10 +1079,16 @@ def judged_jwt_payload(token: Any,
         "metadata", "device_id", "session_id", "ip_address",
         "user_agent"})
     seen = set()
-    for key in payload:
+    for key, item in payload.items():
         canonical = _canonical_text(key)
         folded = canonical.lower()
+        # Invisible/secret extra keys and secret-shaped top-level
+        # values never ride a judged payload (token-check-i).
         if not canonical or canonical in seen \
+                or any(_invisible(ch) for ch in key) \
+                or _secret_shaped(key) \
+                or (type(item) is str and _secret_shaped(item)
+                    and not _sensitive_metadata_key(canonical)) \
                 or (folded in reserved and key not in reserved):
             return None
         seen.add(canonical)
@@ -1045,4 +1113,20 @@ def store_path_or_raise(value: Any) -> str:
             or len(value) > 4096 \
             or any(_invisible(ch) for ch in value):
         raise ValueError("revocation store path is malformed")
+    # Windows alias segments (CON/ADS/trailing dot-space/NBSP
+    # shadow) write a different file than read back; segment
+    # judgement delegates to the path authority (token-check-i).
+    from src.common.path_value import component_or_none
+    segments = value.replace("\\", "/").split("/")
+    for index, segment in enumerate(segments):
+        if segment in ("", ".", ".."):
+            continue
+        if index == 0 and len(segment) == 2 \
+                and segment[1] == ":" and segment[0].isalpha():
+            continue  # Windows drive
+        if segment != unicodedata.normalize("NFC", segment) \
+                or any(unicodedata.category(ch) == "Zs"
+                       and ch != " " for ch in segment) \
+                or component_or_none(segment) is None:
+            raise ValueError("revocation store path is malformed")
     return value
