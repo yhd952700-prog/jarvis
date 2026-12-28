@@ -350,6 +350,13 @@ class FigmaAdapter(BaseIntegrationAdapter):
                 result.get("linkAccess"), 255),
             extra=figma_extra_clean(result),
         )
+        # figma-check-b: a tampered cache crashed get_file on
+        # item assignment; recreate the bounded cache instead.
+        if type(getattr(self, "_cached_files", None)) is not dict \
+                and not isinstance(
+                    getattr(self, "_cached_files", None),
+                    BoundedTtlDict):
+            self._cached_files = BoundedTtlDict()
         self._cached_files[judged_key] = fig_file
         return fig_file
 
@@ -757,7 +764,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
             raise ValueError("invalid figma event_type")
         judged_endpoint = figma_endpoint_or_raise(endpoint)
         judged_passcode = figma_text_or_raise(
-            passcode, "passcode", 512)
+            passcode, "passcode", 512, secret_ok=True)
         # figma-check：[]/{}/0/False 此前 falsy 照收读空。
         if not isinstance(description, str):
             raise ValueError("invalid figma description")
@@ -790,6 +797,9 @@ class FigmaAdapter(BaseIntegrationAdapter):
             description=judged_description,
             extra=figma_extra_clean(result),
         )
+        if type(getattr(self, "_webhook_endpoints", None)) \
+                is not list:
+            self._webhook_endpoints = []
         self._webhook_endpoints.append(webhook)
         return webhook
 
@@ -807,6 +817,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"teams/{quote_segment(judged_team)}/webhooks")
         rows = []
+        seen = set()
         for row in figma_rows(result, "webhooks"):
             webhook_id = figma_id_value(row.get("id"))
             endpoint = figma_webhook_endpoint_value(
@@ -815,8 +826,15 @@ class FigmaAdapter(BaseIntegrationAdapter):
                 event = FigmaWebhookEvent(row.get("event_type"))
             except (ValueError, TypeError):
                 continue
-            if not webhook_id or not endpoint:
+            # figma-check-b: duplicate ids double-counted and a
+            # row naming another team was presented as this
+            # team's webhook.
+            row_team = figma_id_value(row.get("team_id"))
+            if not webhook_id or not endpoint \
+                    or webhook_id in seen \
+                    or (row_team and row_team != judged_team):
                 continue
+            seen.add(webhook_id)
             rows.append(FigmaWebhook(
                 id=webhook_id,
                 team_id=judged_team,
@@ -846,9 +864,11 @@ class FigmaAdapter(BaseIntegrationAdapter):
         confirmed = isinstance(result, dict) and \
             figma_id_value(result.get("id")) == judged_id
         if confirmed:
+            endpoints = getattr(self, "_webhook_endpoints", None)
             self._webhook_endpoints = [
-                w for w in self._webhook_endpoints
-                if w.id != judged_id]
+                w for w in endpoints
+                if getattr(w, "id", None) != judged_id] \
+                if type(endpoints) is list else []
         return confirmed
 
     def verify_webhook(self, request_body: str,
@@ -868,15 +888,15 @@ class FigmaAdapter(BaseIntegrationAdapter):
             True if the webhook is verified.
         """
         # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) \
+        if type(request_body) is not str \
                 or len(request_body) > 1_000_000 \
-                or not isinstance(x_figma_timestamp, str) \
+                or type(x_figma_timestamp) is not str \
                 or not x_figma_timestamp \
                 or len(x_figma_timestamp) > 64 \
-                or not isinstance(x_figma_signature, str) \
+                or type(x_figma_signature) is not str \
                 or not x_figma_signature \
                 or len(x_figma_signature) > 512 \
-                or not isinstance(passcode, str) or not passcode \
+                or type(passcode) is not str or not passcode \
                 or len(passcode) > 512:
             return False
         # figma-check：远古/垃圾时间戳签名此前照过（重放）。
