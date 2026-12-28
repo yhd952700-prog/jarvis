@@ -34,6 +34,12 @@ ADS/encoded/Windows/slash/edge identity spellings rode beside
 the canonical node, case spellings were second nodes/variables,
 and config stage types were case-sensitive second identities.
 
+Stage-check (2026-12-28) residual shapes: a generator stage
+inside Pipeline.run read COMPLETED before its stream was
+consumed, tampered hooks/status crashed run/repr, and the same
+stage instance could be added twice sharing status/stats.
+Stream/member judgement lives here; base delegates.
+
 Pipeline-check-e (2026-12-28) residual shapes: entity-encoded
 and reserved-placeholder identities rode beside the canonical
 node, diacritic/separator spellings were second nodes and
@@ -101,6 +107,9 @@ __all__ = [
     "pipeline_validation_issue_or_none",
     "pipeline_validation_list",
     "pipeline_validation_counts",
+    "PIPELINE_STREAM_CAP",
+    "pipeline_stream_or_none",
+    "pipeline_member_or_default",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -1108,3 +1117,40 @@ def pipeline_result_verdict(status_ok: Any, error_count: Any,
     if errors is None or done is None or total is None:
         return False
     return errors == 0 and done == total
+
+
+PIPELINE_STREAM_CAP = 10 ** 6
+
+
+def pipeline_stream_or_none(value: Any) -> Any:
+    """A real iterator (generator stage output) only; else None.
+
+    Strings/bytes/dicts/lists are data, never streams. The
+    caller consumes with PIPELINE_STREAM_CAP so a stream error
+    surfaces inside the pipeline result, never after a fake
+    COMPLETED (stage-check).
+    """
+    if type(value) in (str, bytes, bytearray, dict, list, tuple,
+                       set, frozenset):
+        return None
+    next_method = getattr(type(value), "__next__", None)
+    iter_method = getattr(type(value), "__iter__", None)
+    if callable(next_method) and callable(iter_method):
+        return value
+    return None
+
+
+def pipeline_member_or_default(value: Any, allowed: Any,
+                               default: Any) -> Any:
+    """Exact identity member of ``allowed`` only; else default.
+
+    Tampered status fields read the default, never crash a
+    repr or ride as a fake state (stage-check).
+    """
+    try:
+        for member in allowed:
+            if value is member:
+                return member
+    except TypeError:
+        return default
+    return default

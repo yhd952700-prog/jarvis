@@ -1,5 +1,13 @@
 """Transform shape judgement sole authority (transform-check 2026-12-27).
 
+Stage-check (2026-12-28) residual shapes: rename mapping target
+collisions silently overwrote fields, reduce aggregation results
+rode inf/secret/container shapes and could overwrite the count /
+group fields, join labels could collide, and tampered transform
+flags read on. Mapping/agg-result judgement lives here; the
+transform bodies delegate and re-judge tampered config at run.
+
+
 Pipeline transform bodies (``src/pipelines/transforms.py``) took
 tampered shapes straight through: bare-string/dict data iterated
 as records, predicate/mapper/aggregation exceptions echoed raw
@@ -41,6 +49,8 @@ __all__ = [
     "transform_range_or_none",
     "transform_records_or_none",
     "transform_scalar_text_or_none",
+    "transform_agg_result_or_none",
+    "TRANSFORM_JOIN_CAP",
 ]
 
 _MAX_FIELD_CHARS = 128
@@ -206,7 +216,10 @@ def transform_mapping_or_none(value: Any) -> Optional[Dict[str, str]]:
         judged_key = transform_field_or_none(key)
         judged_target = transform_field_or_none(target)
         if judged_key is None or judged_target is None \
-                or judged_key in mapping:
+                or judged_key in mapping \
+                or judged_target in mapping.values():
+            # Two sources renaming onto one target silently
+            # overwrote a field (stage-check).
             return None
         mapping[judged_key] = judged_target
     return mapping
@@ -244,3 +257,28 @@ def transform_range_or_none(value: Any) -> Optional[Tuple[float, float]]:
     if low is None or high is None or low > high:
         return None
     return (low, high)
+
+
+TRANSFORM_JOIN_CAP = 10 ** 6
+
+
+def transform_agg_result_or_none(value: Any) -> Any:
+    """Judged scalar aggregation result only; garbage reads None.
+
+    Callable agg results rode inf/NaN, secret text and containers
+    straight into output records (stage-check). Finite numbers,
+    bools, None and judged text cross; -0.0 normalises.
+    """
+    if value is None or type(value) is bool:
+        return value
+    if type(value) in (int, float):
+        number = transform_number_or_none(value)
+        if number is None:
+            return None
+        return int(number) if type(value) is int else number
+    if type(value) is str:
+        judged = failure_text_or_empty(value, 8192)
+        if not judged and value:
+            return None
+        return judged
+    return None

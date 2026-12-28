@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from src.common.transform_value import (
+    TRANSFORM_JOIN_CAP,
+    transform_agg_result_or_none,
     transform_aggregations_or_none,
     transform_bool_or_none,
     transform_callable_or_none,
@@ -309,6 +311,12 @@ class ReduceTransform(BaseTransform):
             raise ValueError("ReduceTransform aggregations are not supported")
         self.group_by = group_by if callable(group_by) else (
             transform_field_or_none(group_by) if group_by else None)
+        if any(out == "count" or out == self.group_by
+               for out in judged_aggs):
+            # Aggregation output overwrote the real count / group
+            # field in the result record (stage-check).
+            raise ValueError(
+                "ReduceTransform aggregation overwrites count/group")
         self.aggregations = judged_aggs
 
     def _get_group_key(self, record: Record) -> Any:
@@ -327,7 +335,11 @@ class ReduceTransform(BaseTransform):
             field_values = [v.get(src_field) for v in values
                             if isinstance(v, dict) and src_field in v]
             try:
-                result[out_field] = agg_func(field_values)
+                judged_result = transform_agg_result_or_none(
+                    agg_func(field_values))
+                if judged_result is None:
+                    self._stats.errors += 1
+                result[out_field] = judged_result
             except Exception as e:
                 self._stats.errors += 1
                 if context is not None:
@@ -421,7 +433,8 @@ class SortTransform(BaseTransform):
         """Sort records."""
         try:
             key_func = self._make_key_func()
-            return sorted(records, key=key_func, reverse=self.reverse)
+            return sorted(records, key=key_func,
+                          reverse=transform_flag(self.reverse))
         except Exception as e:
             self._stats.errors += 1
             self._warn(context, "SortTransform", e)
@@ -477,6 +490,10 @@ class DeduplicateTransform(BaseTransform):
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Remove duplicates."""
+        if transform_enum_or_none(self.keep, ("first", "last")) is None:
+            raise PipelineError(
+                "DeduplicateTransform keep is not supported",
+                stage_name=self.name)
         seen: Dict[Any, Record] = {}
 
         for record in records:
@@ -546,15 +563,21 @@ class RenameTransform(BaseTransform):
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Rename fields in each record."""
+        mapping = transform_mapping_or_none(self.mapping)
+        if mapping is None:
+            raise PipelineError(
+                "RenameTransform mapping is not supported",
+                stage_name=self.name)
+        keep_original = transform_flag(self.keep_original)
         result: Records = []
         for record in records:
             if not isinstance(record, dict):
                 self._stats.errors += 1
                 continue
-            new_record = dict(record) if self.keep_original else {}
+            new_record = dict(record) if keep_original else {}
             for key, value in record.items():
-                new_key = self.mapping.get(key, key)
-                if self.keep_original:
+                new_key = mapping.get(key, key)
+                if keep_original:
                     new_record[new_key] = value
                 else:
                     new_record[new_key] = value
@@ -635,6 +658,11 @@ class TypeCastTransform(BaseTransform):
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Cast field types."""
+        if type(self.type_map) is not dict:
+            raise PipelineError(
+                "TypeCastTransform type_map is not supported",
+                stage_name=self.name)
+        strict = transform_flag(self.strict)
         result: Records = []
         for record in records:
             if not isinstance(record, dict):
@@ -647,7 +675,7 @@ class TypeCastTransform(BaseTransform):
                         new_record[field] = self._cast_value(new_record[field], target_type)
                     except Exception as e:
                         self._stats.errors += 1
-                        if self.strict:
+                        if strict:
                             raise PipelineError(
                                 f"Type cast failed for field '{field}'",
                                 stage_name=self.name,
@@ -677,6 +705,11 @@ class NormalizeTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "NormalizeTransform", description=description)
+        if isinstance(fields, dict) and min_max is not None:
+            # min_max was silently ignored beside dict fields
+            # (stage-check).
+            raise ValueError(
+                "NormalizeTransform fields/min_max are ambiguous")
         if isinstance(fields, dict):
             judged_fields: Any = {}
             for field_name, bounds in fields.items():
@@ -777,7 +810,10 @@ class SplitTransform(BaseTransform):
         super().__init__(name=name or "SplitTransform", description=description)
         judged_source = transform_field_or_none(source_field)
         judged_targets = transform_field_names_or_none(target_fields)
-        if judged_source is None or not judged_targets:
+        if judged_source is None or not judged_targets \
+                or judged_source in judged_targets:
+            # A target equal to the source was written then
+            # deleted with the source field (stage-check).
             raise ValueError("SplitTransform fields are not supported")
         if not isinstance(delimiter, str) or not delimiter \
                 or len(delimiter) > 32:
@@ -793,6 +829,15 @@ class SplitTransform(BaseTransform):
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Split fields in each record."""
+        if not isinstance(self.delimiter, str) or not self.delimiter \
+                or len(self.delimiter) > 32 \
+                or isinstance(self.maxsplit, bool) \
+                or not isinstance(self.maxsplit, int) \
+                or not -1 <= self.maxsplit <= 10000:
+            raise PipelineError(
+                "SplitTransform delimiter/maxsplit is not supported",
+                stage_name=self.name)
+        keep_source = transform_flag(self.keep_source)
         result: Records = []
         for record in records:
             if not isinstance(record, dict):
@@ -812,7 +857,7 @@ class SplitTransform(BaseTransform):
             for i, target in enumerate(self.target_fields):
                 new_record[target] = parts[i] if i < len(parts) else None
 
-            if not self.keep_source and self.source_field in new_record:
+            if not keep_source and self.source_field in new_record:
                 del new_record[self.source_field]
 
             result.append(new_record)
@@ -855,7 +900,11 @@ class JoinTransform(BaseTransform):
         judged_right_label = transform_field_or_none(right_label)
         if judged_left is None or judged_right is None \
                 or judged_type is None or judged_left_label is None \
-                or judged_right_label is None:
+                or judged_right_label is None \
+                or judged_left_label == judged_right_label:
+            # Equal labels prefixed both sides onto the same
+            # keys and the right value overwrote the left
+            # (stage-check).
             raise ValueError("JoinTransform configuration is not supported")
         self.left_key = judged_left
         self.right_key = judged_right
@@ -875,11 +924,21 @@ class JoinTransform(BaseTransform):
         """
         self._stats = TransformStats()
 
-        if not isinstance(data, dict) or len(data) < 2:
+        if not isinstance(data, dict) or len(data) != 2:
+            # Extra datasets were silently dropped (stage-check).
             raise PipelineError(
                 "JoinTransform requires two input datasets (dict with 2 keys)",
                 stage_name=self.name,
             )
+        if transform_enum_or_none(
+                self.join_type,
+                ("inner", "left", "right", "outer")) is None \
+                or transform_field_or_none(self.left_label) is None \
+                or transform_field_or_none(self.right_label) is None \
+                or self.left_label == self.right_label:
+            raise PipelineError(
+                "JoinTransform configuration is not supported",
+                stage_name=self.name)
 
         keys = list(data.keys())
         left_records = transform_records_or_none(data[keys[0]])
@@ -938,6 +997,12 @@ class JoinTransform(BaseTransform):
                             merged[f"{self.right_label}_{k}"] = v
                         else:
                             merged[k] = v
+                    if len(result) >= TRANSFORM_JOIN_CAP:
+                        # Same-key join exploded unbounded
+                        # (stage-check).
+                        raise PipelineError(
+                            "JoinTransform result exceeds cap",
+                            stage_name=self.name)
                     result.append(merged)
             elif self.join_type in ("left", "outer"):
                 # Left join: include left record with null right fields
@@ -945,6 +1010,12 @@ class JoinTransform(BaseTransform):
                 for k in set().union(*(r.keys() for r in right)) if right else []:
                     if k not in merged:
                         merged[k] = None
+                if len(result) >= TRANSFORM_JOIN_CAP:
+                    # Same-key join exploded unbounded
+                    # (stage-check).
+                    raise PipelineError(
+                        "JoinTransform result exceeds cap",
+                        stage_name=self.name)
                 result.append(merged)
 
         # Right/outer join: include unmatched right records
@@ -958,6 +1029,12 @@ class JoinTransform(BaseTransform):
                     for k in set().union(*(rec.keys() for rec in left)) if left else []:
                         if k not in merged:
                             merged[k] = None
+                    if len(result) >= TRANSFORM_JOIN_CAP:
+                        # Same-key join exploded unbounded
+                        # (stage-check).
+                        raise PipelineError(
+                            "JoinTransform result exceeds cap",
+                            stage_name=self.name)
                     result.append(merged)
 
         return result

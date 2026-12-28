@@ -39,17 +39,20 @@ from src.common.callback_value import (
     unregister_callback,
 )
 from src.common.pipeline_value import (
+    PIPELINE_STREAM_CAP,
     pipeline_context_map,
     pipeline_count_or_none,
     pipeline_duration_or_zero,
     pipeline_error_text,
     pipeline_history_or_none,
     pipeline_identity_fold,
+    pipeline_member_or_default,
     pipeline_name_or_default,
     pipeline_node_id_or_none,
     pipeline_node_refs_or_none,
     pipeline_result_verdict,
     pipeline_started_at_or_none,
+    pipeline_stream_or_none,
     pipeline_warning_or_none,
 )
 from src.common.topo_sort import TopoCycleError, topological_order
@@ -406,8 +409,9 @@ class PipelineStage(ABC, Generic[T, R]):
 
     @property
     def status(self) -> PipelineStatus:
-        """Current status of this stage."""
-        return self._status
+        """Current status; tampered values read IDLE (stage-check)."""
+        return pipeline_member_or_default(
+            self._status, tuple(PipelineStatus), PipelineStatus.IDLE)
 
     @property
     def stats(self) -> Any:
@@ -643,12 +647,22 @@ class Pipeline:
         hooks: Optional[PipelineHooks] = None,
     ) -> None:
         self.name = pipeline_name_or_default(name, "pipeline")
-        self.status: PipelineStatus = PipelineStatus.IDLE
+        self._status: PipelineStatus = PipelineStatus.IDLE
         self.hooks = hooks if isinstance(hooks, PipelineHooks) \
             else PipelineHooks()
         self._nodes: Dict[str, DAGNode] = {}
         self._entry_points: List[str] = []
         self._exit_points: List[str] = []
+
+    @property
+    def status(self) -> PipelineStatus:
+        """Current status; tampered values read IDLE (stage-check)."""
+        return pipeline_member_or_default(
+            self._status, tuple(PipelineStatus), PipelineStatus.IDLE)
+
+    @status.setter
+    def status(self, value: PipelineStatus) -> None:
+        self._status = value
 
     # --- DAG construction ---
 
@@ -676,6 +690,10 @@ class Pipeline:
         """
         if not isinstance(stage, PipelineStage):
             raise ValueError("Pipeline stage must be a PipelineStage")
+        if any(node.stage is stage for node in self._nodes.values()):
+            # One instance in two nodes shares status/stats and
+            # silently overwrites its own first run (stage-check).
+            raise ValueError("Stage instance already in pipeline")
         nid = (pipeline_node_id_or_none(node_id) if node_id is not None
                else pipeline_node_id_or_none(stage.name))
         if nid is None:
@@ -864,6 +882,10 @@ class Pipeline:
         """
         start_time = time.time()
         self.name = pipeline_name_or_default(self.name, "pipeline")
+        if not isinstance(self.hooks, PipelineHooks):
+            # Tampered hooks crashed run() and left status
+            # RUNNING forever (stage-check).
+            self.hooks = PipelineHooks()
         context = PipelineContext(data=initial_data)
         context.metadata["pipeline_name"] = self.name
 
@@ -901,6 +923,20 @@ class Pipeline:
 
                 try:
                     output = stage(stage_input, context)
+                    stream = pipeline_stream_or_none(output)
+                    if stream is not None:
+                        # Consume inside the result: a generator
+                        # stage read COMPLETED before its stream
+                        # ran, and its error surfaced later
+                        # outside the result (stage-check).
+                        items = []
+                        for item in stream:
+                            items.append(item)
+                            if len(items) > PIPELINE_STREAM_CAP:
+                                raise PipelineError(
+                                    "Stage stream exceeds cap",
+                                    stage_name=judged_name)
+                        output = items
                     node_outputs[nid] = output
                     completed.add(nid)
                     stages_completed += 1
@@ -1048,6 +1084,7 @@ class GeneratorPipelineStage(PipelineStage[T, Generator[R, None, None]], Generic
         try:
             self.setup(context)
             stream = self.process_stream(data, context)
+            iter(stream)
         except PipelineError:
             self._status = PipelineStatus.FAILED
             raise
@@ -1060,6 +1097,11 @@ class GeneratorPipelineStage(PipelineStage[T, Generator[R, None, None]], Generic
         def _wrapped():
             try:
                 yield from stream
+            except GeneratorExit:
+                # Abandoned mid-stream: never completed, and
+                # teardown still runs in finally (stage-check).
+                self._status = PipelineStatus.FAILED
+                raise
             except PipelineError:
                 self._status = PipelineStatus.FAILED
                 raise
