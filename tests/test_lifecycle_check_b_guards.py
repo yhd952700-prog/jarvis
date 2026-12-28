@@ -93,9 +93,9 @@ def test_pool_garbage_shapes():
     assert pool.get_employee(["x"]) is None
     e = _emp()
     pool.add_employee(e)
-    assert pool.distribute_workload("abc") == {"E1": []}
+    assert pool.distribute_workload("abc") == {"e1": []}
     assert pool.distribute_workload([{"t": 1}, "junk", 42]) == {
-        "E1": [{"t": 1}]}
+        "e1": [{"t": 1}]}
 
 
 def test_terminal_transition_unhashable_neutral():

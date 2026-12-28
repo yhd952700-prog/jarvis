@@ -4264,11 +4264,15 @@ class AIStateManager(SingletonMixin):
             raise ValueError(f"Agent {agent_id} not found")
         row = self._agent_kpi_row(
             agent, getattr(employee, "name", None))
-        metadata = getattr(agent, "metadata", None)
-        row["metadata"] = dict(metadata) \
-            if type(metadata) is dict else {}
-        row["checkpoint_state"] = getattr(
-            agent, "checkpoint_state", None)
+        from src.common.lifecycle_value import (
+            clean_metadata, judged_checkpoint_state,
+            lifecycle_attr_or_none)
+        row["metadata"] = clean_metadata(
+            lifecycle_attr_or_none(agent, "metadata"))
+        checkpoint = lifecycle_attr_or_none(agent, "checkpoint_state")
+        row["checkpoint_state"] = (
+            judged_checkpoint_state(checkpoint)
+            if checkpoint is not None else None)
         return row
 
     def pause_agent(
@@ -5183,11 +5187,13 @@ class AIStateManager(SingletonMixin):
         # 字段覆盖回旧值（真实现象：改名成功但职责/状态没保存）。
         next_status: Optional[str] = None
         if employment_status is not None:
-            status = str(employment_status).strip().lower()
+            from src.common.lifecycle_value import (
+                employment_status_value)
+            status = employment_status_value(employment_status)
             if status not in (emp.ACTIVE, emp.DISABLED):
                 raise GoalWorkError(
                     400, "invalid_status",
-                    f"employment_status 只能是 active/disabled，收到：{employment_status}",
+                    "employment_status 只能是 active/disabled",
                 )
             if status == emp.DISABLED and emp.name == self._SEED_DEFAULT_NAME:
                 raise GoalWorkError(

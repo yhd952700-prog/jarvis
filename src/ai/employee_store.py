@@ -45,7 +45,7 @@ from src.common.data_paths import (
     workspace_store_path,
 )
 
-from .employee import Agent, AgentStatus, Employee, EmployeeTask, EmployeeTaskStatus
+from .employee import Agent, Employee, EmployeeTask
 from .providers import BaseProvider
 from src.common import counter_value as _cv
 from src.common.bool_value import parse_bool
@@ -432,42 +432,78 @@ class EmployeeStore:
         # kpi-check-b: KPI counters judge on the way to disk
         # too; tampered counts never persist as-is.
         from src.common.aggregate_value import aggregate_latency
+        from src.common.lifecycle_value import (
+            agent_status_value, clean_metadata, judged_task_text,
+            lifecycle_attr_or_none, lifecycle_identity_or_none,
+            text_or_empty)
         from src.common.report_value import report_count
+        # lifecycle-check-d: tampered/shadow status, secret
+        # metadata/current_task never persist or crash the save.
         return {
-            "id": agent.id,
-            "agent_type": agent.agent_type,
-            "name": agent.name,
-            "system_prompt": agent.system_prompt,
-            "status": agent.status.value,
+            "id": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(agent, "id")) or "",
+            "agent_type": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(agent, "agent_type")) or "",
+            "name": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(agent, "name")) or "",
+            "system_prompt": text_or_empty(
+                lifecycle_attr_or_none(agent, "system_prompt")),
+            "status": agent_status_value(
+                lifecycle_attr_or_none(agent, "status")) or "failed",
             "completed_tasks": report_count(
                 getattr(agent, "completed_tasks", None)),
             "failed_tasks": report_count(
                 getattr(agent, "failed_tasks", None)),
             "total_latency_ms": aggregate_latency(
                 getattr(agent, "total_latency_ms", None)),
-            "metadata": agent.metadata,
-            "current_task": agent.current_task,
+            "metadata": clean_metadata(
+                lifecycle_attr_or_none(agent, "metadata")),
+            "current_task": judged_task_text(
+                lifecycle_attr_or_none(agent, "current_task")),
         }
 
     def _serialize_task(self, task: EmployeeTask) -> Dict[str, Any]:
+        from src.common.agent_value import (
+            clean_record, entries_or_empty, epoch_judged,
+            priority_judged)
+        from src.common.lifecycle_value import (
+            clean_metadata, judged_task_text,
+            lifecycle_attr_or_none, lifecycle_identity_or_none,
+            task_status_value)
+        started = lifecycle_attr_or_none(task, "started_at")
+        completed = lifecycle_attr_or_none(task, "completed_at")
         return {
-            "id": task.id,
-            "description": task.description,
-            "task_type": task.task_type,
-            "depends_on": list(task.depends_on),
-            "status": task.status.value,
-            "assigned_agent": task.assigned_agent,
-            "result": self._safe_json(task.result),
-            "error": getattr(task, "error", None),
-            "priority": task.priority,
-            "metadata": getattr(task, "metadata", {}) or {},
-            "created_at": task.created_at,
-            "started_at": task.started_at,
-            "completed_at": task.completed_at,
+            "id": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(task, "id")) or "",
+            "description": judged_task_text(
+                lifecycle_attr_or_none(task, "description")) or "",
+            "task_type": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(task, "task_type")) or "general",
+            "depends_on": entries_or_empty(
+                lifecycle_attr_or_none(task, "depends_on")),
+            "status": task_status_value(
+                lifecycle_attr_or_none(task, "status")) or "failed",
+            "assigned_agent": lifecycle_identity_or_none(
+                lifecycle_attr_or_none(task, "assigned_agent")),
+            "result": clean_record(
+                lifecycle_attr_or_none(task, "result")),
+            "error": judged_task_text(
+                lifecycle_attr_or_none(task, "error")),
+            "priority": priority_judged(
+                lifecycle_attr_or_none(task, "priority")),
+            "metadata": clean_metadata(
+                lifecycle_attr_or_none(task, "metadata")),
+            "created_at": epoch_judged(
+                lifecycle_attr_or_none(task, "created_at")),
+            "started_at": epoch_judged(started)
+            if started is not None else None,
+            "completed_at": epoch_judged(completed)
+            if completed is not None else None,
         }
 
     def _serialize_employee(self, employee: Employee) -> Dict[str, Any]:
         from src.common.agent_value import entries_or_empty
+        from src.common.lifecycle_value import employment_status_value
         from src.common.report_value import report_count
         return {
             "name": employee.name,
@@ -479,7 +515,9 @@ class EmployeeStore:
             "role_description": employee.role_description,
             "default_capabilities": list(employee.default_capabilities),
             "owner_account_id": employee.owner_account_id,
-            "employment_status": employee.employment_status,
+            "employment_status": employment_status_value(
+                getattr(employee, "employment_status", None))
+            or Employee.DISABLED,
             # 稳定 id（改名不变）与"最后一次做了什么/什么时候"。
             "employee_id": employee.employee_id,
             "last_activity": dict(employee.last_activity or {}),
@@ -552,15 +590,20 @@ class EmployeeStore:
 
         # Reconstruct agents (overwrite the freshly-built pool).
         emp.agents = {}
-        for ad in data.get("agents", []):
+        from src.common.lifecycle_value import (
+            agent_status_value, task_status_value)
+        for ad in data.get("agents", []) \
+                if type(data.get("agents")) is list else []:
+            if type(ad) is not dict:
+                continue
             agent = Agent(
-                id=ad["id"],
-                agent_type=ad["agent_type"],
-                name=ad["name"],
+                id=ad.get("id"),
+                agent_type=ad.get("agent_type"),
+                name=ad.get("name"),
                 provider=emp.provider,
                 provider_resolver=getattr(emp, "_provider_resolver", None),
                 system_prompt=ad.get("system_prompt", ""),
-                status=AgentStatus(ad["status"]),
+                status=agent_status_value(ad.get("status")) or "failed",
                 current_task=ad.get("current_task"),
                 # kpi-check-b: int()/float() on stored garbage
                 # crashed the whole roster load (or counted
@@ -576,14 +619,17 @@ class EmployeeStore:
 
         # Reconstruct tasks.
         emp.tasks = {}
-        for td in data.get("tasks", []):
+        for td in data.get("tasks", []) \
+                if type(data.get("tasks")) is list else []:
+            if type(td) is not dict:
+                continue
             task = EmployeeTask(
-                id=td["id"],
+                id=td.get("id"),
                 description=td.get("description", ""),
                 task_type=td.get("task_type", "general"),
-                priority=int(td.get("priority", 0)),
-                depends_on=list(td.get("depends_on", []) or []),
-                status=EmployeeTaskStatus(td["status"]),
+                priority=td.get("priority", 0),
+                depends_on=td.get("depends_on"),
+                status=task_status_value(td.get("status")) or "failed",
                 assigned_agent=td.get("assigned_agent"),
                 result=td.get("result"),
                 created_at=td.get("created_at", time.time()),
@@ -593,8 +639,10 @@ class EmployeeStore:
             # ``error`` / ``metadata`` exist on the planner's TaskNode but not on
             # the Employee EmployeeTask dataclass; restore them as ad-hoc attributes so
             # the serialized shape round-trips without altering the dataclass.
-            task.error = td.get("error")
-            task.metadata = td.get("metadata", {}) or {}
+            from src.common.lifecycle_value import (
+                clean_metadata, judged_task_text)
+            task.error = judged_task_text(td.get("error"))
+            task.metadata = clean_metadata(td.get("metadata"))
             emp.tasks[task.id] = task
 
         # Reconstruct queue + completion lists + aggregate counters.
@@ -982,6 +1030,7 @@ class EmployeeStore:
         ``strict=True`` 时读取失败会抛出 ``EmployeeStoreError``，让调用方能区分
         "确实没人用"与"读不出来"——需要据此拦截删除的调用方必须用 strict。
         """
+        from src.common.lifecycle_value import employment_status_value
         store = self._load_store(strict=strict)
         rows: List[Dict[str, Any]] = []
         for key, data in (store.get("employees") or {}).items():
@@ -990,9 +1039,12 @@ class EmployeeStore:
             rows.append(
                 {
                     "name": str(data.get("name") or key),
-                    "employment_status": str(
-                        data.get("employment_status") or Employee.ACTIVE
-                    ),
+                    "employment_status": (
+                        employment_status_value(
+                            data.get("employment_status"))
+                        or (Employee.ACTIVE
+                            if "employment_status" not in data
+                            else Employee.DISABLED)),
                     "default_capabilities": [
                         str(cap) for cap in (data.get("default_capabilities") or [])
                     ],

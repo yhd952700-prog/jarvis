@@ -99,7 +99,10 @@ def _active_employees(
             continue
         if bot_name_or_none(getattr(employee, "name", None)) is None:
             continue
-        if getattr(employee, "employment_status", Employee.ACTIVE) != Employee.ACTIVE:
+        from src.common.lifecycle_value import employment_status_value
+        if employment_status_value(
+                getattr(employee, "employment_status", Employee.ACTIVE)
+        ) != Employee.ACTIVE:
             continue
         if owner_account_id is not None and owner_judged(
                 getattr(employee, "owner_account_id", "")) != owner_judged(owner_account_id):

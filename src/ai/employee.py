@@ -156,19 +156,36 @@ class Agent:
         # （lifecycle-check 20261226）：字符串状态归一同枚举，
         # 垃圾状态直构拒绝，计数判定。
         from ..common.count_value import nonneg_int
-        from ..common.lifecycle_value import agent_status_value
+        from ..common.lifecycle_value import (
+            agent_status_value, clean_metadata,
+            judged_checkpoint_state, judged_task_text,
+            lifecycle_identity_or_none, text_or_empty)
         from ..common.money_amount import finite_nonnegative
 
         judged = agent_status_value(self.status)
         if not judged:
             raise ValueError("invalid agent status")
         self.status = AgentStatus(judged)
+        # lifecycle-check-d: identity fields judged (a secret or
+        # container id/type/name never rides results/notifications),
+        # metadata cleaned+copied at construction (secret keys
+        # dropped, caller alias broken), task/checkpoint judged.
+        for field_name in ("id", "agent_type", "name"):
+            identity = lifecycle_identity_or_none(
+                getattr(self, field_name))
+            if identity is None:
+                raise ValueError(f"invalid agent {field_name}")
+            setattr(self, field_name, identity)
+        self.system_prompt = text_or_empty(self.system_prompt)
+        self.current_task = judged_task_text(self.current_task)
         self.completed_tasks = nonneg_int(self.completed_tasks)
         self.failed_tasks = nonneg_int(self.failed_tasks)
         self.total_latency_ms = finite_nonnegative(
             self.total_latency_ms) or 0.0
-        if not isinstance(self.metadata, dict):
-            self.metadata = {}
+        self.metadata = clean_metadata(self.metadata)
+        self.checkpoint_state = (
+            judged_checkpoint_state(self.checkpoint_state)
+            if self.checkpoint_state is not None else None)
 
     def _status_value(self) -> str:
         from ..common.lifecycle_value import agent_status_value
@@ -187,15 +204,20 @@ class Agent:
         from ..common.lifecycle_value import (
             EXECUTABLE_VALUES,
             clean_provider_kwargs,
+            judged_task_text,
+            lifecycle_identity_or_none,
         )
 
         judged = self._status_value()
-        if judged not in EXECUTABLE_VALUES or not isinstance(task, str) \
-                or not task.strip():
+        # lifecycle-check-d: secret-shaped task text is refused
+        # zero-call and never echoed; identity fields judged.
+        judged_task = judged_task_text(task)
+        if judged not in EXECUTABLE_VALUES or judged_task is None:
             return {
-                "agent_id": self.id,
-                "agent_type": self.agent_type,
-                "task": task if isinstance(task, str) else None,
+                "agent_id": lifecycle_identity_or_none(self.id) or "",
+                "agent_type": lifecycle_identity_or_none(
+                    self.agent_type) or "",
+                "task": judged_task,
                 "result": None,
                 "status": "failed",
                 "latency_ms": 0.0,
@@ -203,6 +225,7 @@ class Agent:
                 if judged not in EXECUTABLE_VALUES
                 else "invalid task",
             }
+        task = judged_task
         kwargs = clean_provider_kwargs(kwargs)
         # Mutated counters/latency judged before increment; a
         # container system_prompt never reprs into the prompt
@@ -262,8 +285,9 @@ class Agent:
                 end_span(span)
 
             return {
-                "agent_id": self.id,
-                "agent_type": self.agent_type,
+                "agent_id": lifecycle_identity_or_none(self.id) or "",
+                "agent_type": lifecycle_identity_or_none(
+                    self.agent_type) or "",
                 "task": task,
                 "result": response,
                 "status": "completed",
@@ -286,8 +310,9 @@ class Agent:
             # Exception text may carry secrets; only the type name
             # is presented (lifecycle-check-b 20261227).
             return {
-                "agent_id": self.id,
-                "agent_type": self.agent_type,
+                "agent_id": lifecycle_identity_or_none(self.id) or "",
+                "agent_type": lifecycle_identity_or_none(
+                    self.agent_type) or "",
                 "task": task,
                 "result": None,
                 "status": "failed",
@@ -296,10 +321,13 @@ class Agent:
             }
 
     def _avatar_agent_id(self) -> str:
-        # 员工归属优先 metadata.bot_key（Employee 注入），否则自身 id。
-        meta = self.metadata if isinstance(self.metadata, dict) else {}
-        key = meta.get("bot_key")
-        return str(key) if isinstance(key, str) and key.strip() else self.id
+        # 员工归属优先 metadata.bot_key（Employee 注入），否则自身 id；
+        # lifecycle-check-d: judged identity only, a secret bot_key
+        # never rides the notification face.
+        from ..common.lifecycle_value import lifecycle_identity_or_none
+        meta = self.metadata if type(self.metadata) is dict else {}
+        return (lifecycle_identity_or_none(meta.get("bot_key"))
+                or lifecycle_identity_or_none(self.id) or "")
 
     def pause(self) -> bool:
         """Pause the agent if it is idle or running (lifecycle: pause)."""
@@ -307,9 +335,10 @@ class Agent:
                 AgentStatus.IDLE.value, AgentStatus.RUNNING.value):
             self.status = AgentStatus.PAUSED
             from ..avatar_state_adapters import notify_agent_paused
+            from ..common.lifecycle_value import judged_task_text
 
             notify_agent_paused(self._avatar_agent_id(),
-                                task_id=self.current_task)
+                                task_id=judged_task_text(self.current_task))
             return True
         return False
 
@@ -318,9 +347,10 @@ class Agent:
         if self._status_value() == AgentStatus.PAUSED.value:
             self.status = AgentStatus.IDLE
             from ..avatar_state_adapters import notify_agent_resumed
+            from ..common.lifecycle_value import judged_task_text
 
             notify_agent_resumed(self._avatar_agent_id(),
-                                 task_id=self.current_task)
+                                 task_id=judged_task_text(self.current_task))
             return True
         return False
 
@@ -347,16 +377,20 @@ class Agent:
 
     def recover(self) -> bool:
         """Restore execution state from a checkpoint (lifecycle: recover)."""
-        if not isinstance(self.checkpoint_state, dict):
+        from ..common.lifecycle_value import (
+            checkpoint_fields_or_none, checkpoint_snapshot)
+        # lifecycle-check-d: shadow field spellings are those
+        # fields; exact+shadow conflicts and dict subclasses
+        # fail closed instead of a fabricated empty recovery.
+        fields = checkpoint_fields_or_none(self.checkpoint_state)
+        if fields is None:
             return False
-        from ..common.lifecycle_value import checkpoint_snapshot
-
         snap = checkpoint_snapshot(
-            "idle", self.checkpoint_state.get("current_task"),
-            self.checkpoint_state.get("completed_tasks", 0),
-            self.checkpoint_state.get("failed_tasks", 0),
-            self.checkpoint_state.get("total_latency_ms", 0.0),
-            self.checkpoint_state.get("metadata"))
+            "idle", fields.get("current_task"),
+            fields.get("completed_tasks", 0),
+            fields.get("failed_tasks", 0),
+            fields.get("total_latency_ms", 0.0),
+            fields.get("metadata"))
         self.status = AgentStatus.RECOVERING
         self.current_task = snap["current_task"]
         self.completed_tasks = snap["completed_tasks"]
@@ -385,6 +419,36 @@ class EmployeeTask:
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
     completed_at: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        # lifecycle-check-d: string/shadow status is that status
+        # (never hidden work beside the KPI count), garbage
+        # status refused like Agent; identity/text/count faces
+        # judged, secret description/result never rides.
+        from ..common.lifecycle_value import (
+            judged_task_text, lifecycle_identity_or_none,
+            task_status_value)
+        judged_id = lifecycle_identity_or_none(self.id)
+        if judged_id is None:
+            raise ValueError("invalid employee task id")
+        self.id = judged_id
+        self.description = judged_task_text(self.description) or ""
+        self.task_type = lifecycle_identity_or_none(
+            self.task_type) or "general"
+        self.priority = priority_judged(self.priority)
+        self.depends_on = entries_or_empty(self.depends_on)
+        judged_status = task_status_value(self.status)
+        if not judged_status:
+            raise ValueError("invalid employee task status")
+        self.status = EmployeeTaskStatus(judged_status)
+        self.assigned_agent = lifecycle_identity_or_none(
+            self.assigned_agent)
+        self.result = clean_record(self.result)
+        self.created_at = epoch_judged(self.created_at)
+        self.started_at = (epoch_judged(self.started_at)
+                           if self.started_at is not None else None)
+        self.completed_at = (epoch_judged(self.completed_at)
+                             if self.completed_at is not None else None)
 
 
 class Employee:
@@ -467,11 +531,13 @@ class Employee:
         self.role_description = bounded_text(role_description)
         self.default_capabilities = entries_or_empty(default_capabilities)
         self.owner_account_id = employee_name_or_none(owner_account_id) or ""
+        # lifecycle-check-d: shadow/padded disabled is disabled
+        # and garbage fails closed disabled, never active by
+        # default (missing-field old rows pass ACTIVE explicitly
+        # from the store face).
+        from ..common.lifecycle_value import employment_status_value
         self.employment_status = (
-            employment_status
-            if employment_status in (self.ACTIVE, self.DISABLED)
-            else self.ACTIVE
-        )
+            employment_status_value(employment_status) or self.DISABLED)
         # 试用期记录随员工本体持久化（见 src/ai/probation.py）；None 表示
         # 存量员工没有这个字段，probation_state() 按 promoted 解读。
         # employee-check: judged copy, secret keys dropped, no
@@ -574,9 +640,11 @@ class Employee:
         self, description: str, outcome: str, when: Optional[float] = None
     ) -> None:
         """记录"最后一次做了什么、什么时候、结果如何"（人可读，不含内部 id）。"""
+        from ..common.lifecycle_value import (
+            judged_task_text, outcome_value)
         self.last_activity = {
-            "description": bounded_text(description, 500),
-            "outcome": bounded_text(outcome, 64),
+            "description": (judged_task_text(description) or "")[:500],
+            "outcome": outcome_value({"outcome": outcome}),
             "at": epoch_judged(when) if when is not None else time.time(),
         }
 
@@ -590,10 +658,11 @@ class Employee:
             agent_status_value, employment_status_value, outcome_value)
         if employment_status_value(self.employment_status) != self.ACTIVE:
             return self.STATUS_DISABLED
-        agents = self.agents.values() if isinstance(
-            self.agents, dict) else []
+        from ..common.lifecycle_value import lifecycle_attr_or_none
+        agents = self.agents.values() if type(
+            self.agents) is dict else []
         if any(
-            agent_status_value(getattr(agent, "status", None))
+            agent_status_value(lifecycle_attr_or_none(agent, "status"))
             in (AgentStatus.BUSY.value, AgentStatus.RUNNING.value)
             for agent in agents
         ):
@@ -640,23 +709,33 @@ class Employee:
         paused/resumed agent mid-lifecycle (important for the pause/resume
         endpoint's semantics).
         """
-        from ..common.lifecycle_value import agent_status_value
-        agents = self.agents.values() if isinstance(
-            self.agents, dict) else []
+        from ..common.lifecycle_value import (
+            agent_status_value, lifecycle_attr_or_none)
+        agents = self.agents.values() if type(
+            self.agents) is dict else []
         for agent in agents:
-            if agent_status_value(getattr(agent, "status", None)) in (
+            if agent_status_value(
+                    lifecycle_attr_or_none(agent, "status")) in (
                     AgentStatus.IDLE.value, AgentStatus.BUSY.value):
-                agent.status = AgentStatus.BUSY
+                try:
+                    agent.status = AgentStatus.BUSY
+                except Exception:
+                    pass
 
     def mark_agents_idle(self) -> None:
         """Release the goal-level BUSY flag back to IDLE once the goal ends."""
-        from ..common.lifecycle_value import agent_status_value
-        agents = self.agents.values() if isinstance(
-            self.agents, dict) else []
+        from ..common.lifecycle_value import (
+            agent_status_value, lifecycle_attr_or_none)
+        agents = self.agents.values() if type(
+            self.agents) is dict else []
         for agent in agents:
-            if agent_status_value(getattr(agent, "status", None)) \
+            if agent_status_value(
+                    lifecycle_attr_or_none(agent, "status")) \
                     == AgentStatus.BUSY.value:
-                agent.status = AgentStatus.IDLE
+                try:
+                    agent.status = AgentStatus.IDLE
+                except Exception:
+                    pass
 
     @staticmethod
     def _canonical_goal_id(goal_id) -> Optional[str]:
@@ -755,12 +834,14 @@ class Employee:
         """
         self.tasks = registry_or_empty(getattr(self, "tasks", None))
         self.agents = registry_or_empty(getattr(self, "agents", None))
+        from ..common.lifecycle_value import (
+            lifecycle_attr_or_none, task_status_value)
         if tasks is None:
             tasks = [t for t in id_list_or_empty(
                 getattr(self, "task_queue", None))
-                if t in self.tasks and getattr(
-                    self.tasks[t], "status", None)
-                == EmployeeTaskStatus.PENDING]
+                if t in self.tasks and task_status_value(
+                    lifecycle_attr_or_none(self.tasks[t], "status"))
+                == EmployeeTaskStatus.PENDING.value]
         else:
             tasks = task_ids_or_empty(tasks)
 
@@ -770,11 +851,13 @@ class Employee:
         from ..common.lifecycle_value import agent_status_value
         available_agents = [
             a for a in self.agents.values()
-            if agent_status_value(getattr(a, "status", None)) in (
+            if agent_status_value(
+                lifecycle_attr_or_none(a, "status")) in (
                 AgentStatus.IDLE.value, AgentStatus.COMPLETED.value,
                 AgentStatus.FAILED.value)
-            and employee_name_or_none(getattr(a, "id", None))
-            and callable(getattr(a, "execute", None))
+            and employee_name_or_none(
+                lifecycle_attr_or_none(a, "id"))
+            and callable(lifecycle_attr_or_none(a, "execute"))
         ]
 
         agent_idx = 0
@@ -797,20 +880,27 @@ class Employee:
             self._notify_task_unblocked(task)
 
             task.status = EmployeeTaskStatus.ASSIGNED
-            task.assigned_agent = employee_name_or_none(agent.id)
-            agent.current_task = task_id
+            task.assigned_agent = employee_name_or_none(
+                lifecycle_attr_or_none(agent, "id"))
+            try:
+                agent.current_task = task_id
+            except Exception:
+                pass
             distribution[task.assigned_agent] = task_id
 
         return distribution
 
     def _dependencies_met(self, task: EmployeeTask) -> bool:
         """Check if all task dependencies are completed."""
+        from ..common.lifecycle_value import (
+            lifecycle_attr_or_none, task_status_value)
         tasks = registry_or_empty(getattr(self, "tasks", None))
         for dep_id in entries_or_empty(
-                getattr(task, "depends_on", None)):
+                lifecycle_attr_or_none(task, "depends_on")):
             dep = tasks.get(dep_id)
-            if dep is None or getattr(dep, "status", None) \
-                    != EmployeeTaskStatus.COMPLETED:
+            if dep is None or task_status_value(
+                    lifecycle_attr_or_none(dep, "status")) \
+                    != EmployeeTaskStatus.COMPLETED.value:
                 return False
         return True
 
@@ -827,19 +917,23 @@ class Employee:
 
     def _unmet_dependencies(self, task: EmployeeTask) -> List[str]:
         """未满足的前置任务的人话清单（描述优先，缺失/失败写明）。"""
+        from ..common.lifecycle_value import (
+            lifecycle_attr_or_none, task_status_value)
         unmet = []
         tasks = registry_or_empty(getattr(self, "tasks", None))
         for dep_id in entries_or_empty(
-                getattr(task, "depends_on", None)):
+                lifecycle_attr_or_none(task, "depends_on")):
             dep = tasks.get(dep_id)
             if dep is None:
                 unmet.append(f"不存在的前置任务 {dep_id}")
-            elif getattr(dep, "status", None) \
-                    == EmployeeTaskStatus.FAILED:
+            elif task_status_value(
+                    lifecycle_attr_or_none(dep, "status")) \
+                    == EmployeeTaskStatus.FAILED.value:
                 unmet.append(
                     f"已失败的前置任务「{bounded_text(getattr(dep, 'description', None), 200)}」")
-            elif getattr(dep, "status", None) \
-                    != EmployeeTaskStatus.COMPLETED:
+            elif task_status_value(
+                    lifecycle_attr_or_none(dep, "status")) \
+                    != EmployeeTaskStatus.COMPLETED.value:
                 unmet.append(
                     f"前置任务「{bounded_text(getattr(dep, 'description', None), 200)}」")
         return unmet
@@ -908,12 +1002,14 @@ class Employee:
         self.total_tasks_failed = counter_judged(
             getattr(self, "total_tasks_failed", None))
         timeout_seconds = timeout_or_default(timeout_seconds, 3600.0)
+        from ..common.lifecycle_value import (
+            lifecycle_attr_or_none, task_status_value)
         if tasks is None:
             tasks = [t for t in id_list_or_empty(
                 getattr(self, "task_queue", None))
-                if t in self.tasks and getattr(
-                    self.tasks[t], "status", None)
-                == EmployeeTaskStatus.ASSIGNED]
+                if t in self.tasks and task_status_value(
+                    lifecycle_attr_or_none(self.tasks[t], "status"))
+                == EmployeeTaskStatus.ASSIGNED.value]
         else:
             tasks = task_ids_or_empty(tasks)
 
@@ -930,14 +1026,16 @@ class Employee:
 
             for task_id in tasks:
                 task = self.tasks.get(task_id)
-                if task is None or getattr(task, "status", None) \
-                        != EmployeeTaskStatus.ASSIGNED:
+                if task is None or task_status_value(
+                        lifecycle_attr_or_none(task, "status")) \
+                        != EmployeeTaskStatus.ASSIGNED.value:
                     continue
 
                 agent = self.agents.get(employee_name_or_none(
-                    getattr(task, "assigned_agent", None)) or "")
+                    lifecycle_attr_or_none(task, "assigned_agent"))
+                    or "")
                 if agent is None or not callable(
-                        getattr(agent, "execute", None)):
+                        lifecycle_attr_or_none(agent, "execute")):
                     continue
 
                 task.status = EmployeeTaskStatus.RUNNING
@@ -1084,7 +1182,7 @@ class Employee:
         """
         from ..common.report_value import (
             clean_kpi_report_row, judged_report_identity,
-            judged_report_vocab, report_avg_latency,
+            report_avg_latency,
             report_count, report_mapping, report_rate,
         )
 
@@ -1113,12 +1211,10 @@ class Employee:
             getattr(self, "total_tasks_failed", None))
 
         def _task_status(task) -> str:
-            status = getattr(task, "status", None)
-            if isinstance(status, EmployeeTaskStatus):
-                status = status.value
-            return judged_report_vocab(
-                status, ("pending", "assigned", "running",
-                         "completed", "failed"))
+            from ..common.lifecycle_value import (
+                lifecycle_attr_or_none, task_status_value)
+            return task_status_value(
+                lifecycle_attr_or_none(task, "status"))
 
         # kpi-check-b: assigned work counted nowhere and
         # terminal task rows / per-agent sums above the
@@ -1156,27 +1252,27 @@ class Employee:
     def get_agent_status(self) -> Dict[str, Any]:
         """Get status of all agents (report_value judged)."""
         from ..common.report_value import (
-            judged_report_identity, judged_report_vocab,
+            judged_report_identity,
             report_count, report_mapping, report_text,
         )
 
         out = {}
         for agent_id, agent in report_mapping(
                 getattr(self, "agents", None)).items():
-            status = getattr(agent, "status", None)
+            from ..common.lifecycle_value import (
+                agent_status_value, lifecycle_attr_or_none)
             out[agent_id] = {
                 "agent_type": judged_report_identity(
-                    getattr(agent, "agent_type", None)),
-                "status": judged_report_vocab(
-                    status.value if isinstance(status, AgentStatus)
-                    else status,
-                    tuple(s.value for s in AgentStatus)),
+                    lifecycle_attr_or_none(agent, "agent_type")),
+                "status": agent_status_value(
+                    lifecycle_attr_or_none(agent, "status")) or "",
                 "current_task": report_text(
-                    getattr(agent, "current_task", None)) or None,
+                    lifecycle_attr_or_none(agent, "current_task"))
+                or None,
                 "completed": report_count(
-                    getattr(agent, "completed_tasks", None)),
+                    lifecycle_attr_or_none(agent, "completed_tasks")),
                 "failed": report_count(
-                    getattr(agent, "failed_tasks", None)),
+                    lifecycle_attr_or_none(agent, "failed_tasks")),
             }
         return out
 

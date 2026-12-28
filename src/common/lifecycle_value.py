@@ -4,18 +4,31 @@ Agent lifecycle surfaces read mutated or caller shapes: a stored
 ``"paused"`` string must close the same execute gate the enum closes,
 garbage status must never execute, and checkpoint metadata must not
 ride sensitive keys.  checkpoint->stop->recover is the established
-offline-restore path and stays; STOPPED only refuses execute/resume.  Generic cleaning delegates to memory_value /
-count_value / money_amount; this module only judges lifecycle shapes.
+offline-restore path and stays; STOPPED only refuses execute/resume.
+Generic cleaning delegates to memory_value / count_value /
+money_amount, shadow folding to principal_names, secret shape to
+distill_value; this module only judges lifecycle shapes.
+
+lifecycle-check-d 20261228 residual: shadow (fullwidth/homoglyph)
+status/employment/outcome spellings are that word, never a second
+identity beside it (a shadow ``disabled`` constructed active, a
+shadow ``paused`` checkpoint read idle); evil str/dict subclasses
+never run hooks or crash cleaning; split/encoded secret task text
+never rides a checkpoint or the provider; garbage-prefix sensitive
+keys never hide the judged rows behind them.
 """
 from __future__ import annotations
-from .enum_value import canonical_enum_folded_or_none
 
 import copy
+import unicodedata
+from itertools import islice
 from typing import Any, Optional
 
 from .count_value import nonneg_int
+from .enum_value import enum_raw_or_none
 from .memory_value import clean_context
 from .money_amount import finite_nonnegative
+from .principal_names import shadow_fold_text
 
 #: Agent status values (mirrors AgentStatus; plain strings so this
 #: module never imports the ai layer).
@@ -24,41 +37,161 @@ AGENT_STATUS_VALUES = (
     "stopped", "completed", "failed", "recovering",
 )
 
+#: Employee task status values (mirrors EmployeeTaskStatus).
+TASK_STATUS_VALUES = (
+    "pending", "assigned", "running", "completed", "failed",
+)
+
 #: Statuses from which execute() may run.  PAUSED is suspended,
 #: STOPPED is terminal, RUNNING/RECOVERING are mid-flight, garbage
 #: fails closed.
 EXECUTABLE_VALUES = ("idle", "busy", "completed", "failed")
 
+#: A real task/prompt text is far below this; above it the text is
+#: truncated to the bound after secret judgement of the kept part.
+MAX_LIFECYCLE_TEXT = 20000
+_SCAN = 100000
+_KEPT = 1000
+
+
+def _vocab(value: Any, allowed) -> str:
+    """Canonical vocabulary word by exact/shadow spelling, else "".
+
+    Exact str / real enum member only (subclass hooks never run);
+    fullwidth/homoglyph/filler spellings fold to the same word.
+    """
+    raw = enum_raw_or_none(value)
+    if type(raw) is not str or len(raw) > 64:
+        return ""
+    folded = "".join(shadow_fold_text(raw).split())
+    return folded if folded in allowed else ""
+
 
 def agent_status_value(value: Any) -> Optional[str]:
-    """Judged status value, ``None`` absent, ``""`` garbage.
-
-    Enum members judged by identity in the caller first; strings
-    normalize strip/lower so ``" PAUSED "`` is paused.
-    """
+    """Judged status value, ``None`` absent, ``""`` garbage."""
     if value is None:
         return None
-    return canonical_enum_folded_or_none(
-        value, AGENT_STATUS_VALUES) or ""
+    return _vocab(value, AGENT_STATUS_VALUES)
+
+
+def task_status_value(value: Any) -> str:
+    """Judged employee-task status, ``""`` garbage."""
+    return _vocab(value, TASK_STATUS_VALUES)
+
+
+def employment_status_value(value: Any) -> str:
+    """Judged employment status: ``active``/``disabled``/``""``.
+
+    Shadow/padded ``disabled`` is disabled; garbage reads ``""``
+    so callers fail closed (not active), never active by default.
+    """
+    return _vocab(value, ("active", "disabled"))
+
+
+def outcome_value(value: Any) -> str:
+    """Judged last-activity outcome from a possibly mutated record."""
+    if type(value) is not dict:
+        return ""
+    return _vocab(value.get("outcome"),
+                  ("completed", "failed", "error", "cancelled"))
+
+
+def _secret(text: str) -> bool:
+    from src.common.distill_value import secret_shaped
+    return secret_shaped(text)
+
+
+def judged_task_text(value: Any) -> Optional[str]:
+    """Bounded exact task text, else None.
+
+    Secret-shaped (plain/split/encoded), bidi-control or
+    private-use text never rides a checkpoint, a result row or
+    the provider; containers/subclasses never repr into it.
+    """
+    if type(value) is not str or not value.strip():
+        return None
+    kept = value[:MAX_LIFECYCLE_TEXT]
+    if _secret(kept):
+        return None
+    for ch in kept:
+        if unicodedata.category(ch) == "Co" or ch in (
+                "\u202a\u202b\u202c\u202d\u202e"
+                "\u2066\u2067\u2068\u2069"):
+            return None
+    return kept
+
+
+def text_or_empty(value: Any) -> str:
+    """Exact bounded non-secret text or empty (system prompt face)."""
+    if type(value) is not str:
+        return ""
+    kept = value[:MAX_LIFECYCLE_TEXT]
+    return "" if _secret(kept) else kept
+
+
+def lifecycle_identity_or_none(value: Any) -> Optional[str]:
+    """Judged agent identity/name, else None; secret never an id."""
+    # 512: an agent id/name is employee-name (<=256) plus suffix.
+    from src.common.profile_value import judge_single_line
+    judged = judge_single_line(value, 512)
+    if not judged or _secret(judged):
+        return None
+    return judged
+
+
+def lifecycle_attr_or_none(obj: Any, name: str) -> Any:
+    """Attribute read that never crashes on an evil property."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
+
+
+def _clean_mapping(value: Any) -> dict:
+    """clean_context over exact dicts, garbage-prefix proof.
+
+    A dict subclass reads {} (its items hook never runs and
+    clean_context's exact-type refusal never crashes the
+    lifecycle face); sensitive/secret/unsafe keys are skipped
+    during a bounded scan so a thousand of them cannot hide
+    the judged rows behind them from clean_context's cap.
+    """
+    if type(value) is not dict:
+        return {}
+    from src.common.memory_value import _secret as _mem_secret
+    from src.common.memory_value import _sensitive_key, _unsafe
+    candidate = {}
+    for key, item in islice(value.items(), _SCAN):
+        if type(key) is not str or len(key) > 512 \
+                or _unsafe(key, multiline=False, identity=True) \
+                or _mem_secret(key) or _sensitive_key(key) \
+                or (type(item) is str and _mem_secret(item)):
+            continue
+        candidate[key] = item
+        if len(candidate) >= _KEPT:
+            break
+    return clean_context(candidate)
 
 
 def clean_metadata(value: Any) -> dict:
-    """Deep-copied metadata with sensitive keys stripped; non-dict {}."""
-    if not isinstance(value, dict):
-        return {}
-    return copy.deepcopy(clean_context(value))
+    """Deep-copied metadata with sensitive keys stripped."""
+    return copy.deepcopy(_clean_mapping(value))
+
+
+def clean_provider_kwargs(kwargs: Any) -> dict:
+    """Provider kwargs with sensitive/reserved keys stripped."""
+    return _clean_mapping(kwargs)
 
 
 def checkpoint_snapshot(status_value: Any, current_task: Any,
                         completed: Any, failed: Any,
                         latency_ms: Any, metadata: Any) -> dict:
     """Judged checkpoint snapshot; counts/latency finite, task text
-    or None, metadata cleaned and deep-copied (no aliasing)."""
-    task = current_task if isinstance(current_task, str) \
-        and current_task.strip() else None
+    judged or None, metadata cleaned and deep-copied.  A garbage
+    status reads failed, never a fabricated idle."""
     return {
-        "status": agent_status_value(status_value) or "idle",
-        "current_task": task,
+        "status": agent_status_value(status_value) or "failed",
+        "current_task": judged_task_text(current_task),
         "completed_tasks": nonneg_int(completed),
         "failed_tasks": nonneg_int(failed),
         "total_latency_ms": finite_nonnegative(latency_ms) or 0.0,
@@ -66,38 +199,48 @@ def checkpoint_snapshot(status_value: Any, current_task: Any,
     }
 
 
-def employment_status_value(value: Any) -> str:
-    """Judged employment status: ``active``/``disabled``/``""`` garbage.
+_CHECKPOINT_FIELDS = (
+    "status", "current_task", "completed_tasks", "failed_tasks",
+    "total_latency_ms", "metadata",
+)
 
-    Mutated ``" disabled "`` is disabled; garbage reads ``""`` so
-    callers fail closed (not active), never idle/active by default
-    (lifecycle-check-b 20261227).
+
+def checkpoint_fields_or_none(value: Any) -> Optional[dict]:
+    """Known checkpoint fields by exact/shadow spelling.
+
+    A shadow ``current_task`` is that field, never an absent one
+    beside it; exact+shadow (or two shadow) spellings of one
+    field conflict and read None; unknown keys drop; a dict
+    subclass reads None.  Bounded scan: garbage keys cannot
+    hide the known fields behind them.
     """
-    if isinstance(value, str):
-        text = value.strip().lower()
-        return text if text in ("active", "disabled") else ""
-    return ""
+    if type(value) is not dict:
+        return None
+    folds = {shadow_fold_text(k): k for k in _CHECKPOINT_FIELDS}
+    out = {}
+    for key, item in islice(value.items(), _SCAN):
+        if type(key) is not str or len(key) > 512:
+            continue
+        name = key if key in _CHECKPOINT_FIELDS \
+            else folds.get(shadow_fold_text(key))
+        if name is None:
+            continue
+        if name in out:
+            return None
+        out[name] = item
+    return out
 
 
-def text_or_empty(value: Any) -> str:
-    """Real text or empty; containers never repr into prompts."""
-    return value if isinstance(value, str) else ""
-
-
-def outcome_value(value: Any) -> str:
-    """Judged last-activity outcome from a possibly mutated record."""
-    if isinstance(value, dict):
-        outcome = value.get("outcome")
-        if isinstance(outcome, str):
-            return outcome.strip().lower()
-    return ""
-
-
-def clean_provider_kwargs(kwargs: Any) -> dict:
-    """Provider kwargs with sensitive/reserved keys stripped."""
-    if not isinstance(kwargs, dict):
-        return {}
-    return clean_context(kwargs)
+def judged_checkpoint_state(value: Any) -> Optional[dict]:
+    """Judged checkpoint state copy, else None (no secret riding)."""
+    fields = checkpoint_fields_or_none(value)
+    if fields is None:
+        return None
+    return checkpoint_snapshot(
+        fields.get("status") or "idle", fields.get("current_task"),
+        fields.get("completed_tasks", 0),
+        fields.get("failed_tasks", 0),
+        fields.get("total_latency_ms", 0.0), fields.get("metadata"))
 
 
 # --- kernels lifecycle dual adapter + verdict refill (lifecycle-check-c) ---
