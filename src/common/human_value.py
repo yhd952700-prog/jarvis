@@ -41,6 +41,10 @@ _FORMAT_KEEP = frozenset("\u200c\u200d")
 def _unsafe_char(c: str, *, multiline: bool, identity: bool) -> bool:
     if multiline and c in "\n\t":
         return False
+    # Human-check-d: noncharacters render as nothing/replacement
+    # and split one visual identity into two stock identities.
+    if 0xFDD0 <= ord(c) <= 0xFDEF or (ord(c) & 0xFFFE) == 0xFFFE:
+        return True
     if unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp"):
         return True
     if unicodedata.category(c) == "Cf" and c not in _FORMAT_KEEP:
@@ -65,7 +69,44 @@ def _bad(value: Any, limit: int, *, multiline: bool = False,
 
 def _secret(value: str) -> bool:
     from .redaction import contains_secret
-    return contains_secret(value)
+    if contains_secret(value):
+        return True
+    # Human-check-d: "sk- <token>"/NBSP-split secrets bypassed the
+    # exact scan and rode into ids/questions/op-log labels; the
+    # whitespace-compacted spelling is the same secret.
+    tokens = value.split()
+    if len(tokens) < 2:
+        return False
+    # Adjacent-token joins: "key sk- <token>" compacts to a
+    # non-secret whole, but tokens[1:3] is the secret itself.
+    return any(contains_secret("".join(tokens[i:i + 4]))
+               for i in range(len(tokens)))
+
+
+def _canonical(value: str) -> str:
+    """NFC + Zs folding + whitespace collapse: one identity.
+
+    Human-check-d: NBSP/ideographic-space spellings listed one
+    person twice and a wait for "alice\\u00a0bob" never matched
+    the viewer "alice bob".
+    """
+    folded = "".join(
+        " " if unicodedata.category(c) == "Zs" else c
+        for c in unicodedata.normalize("NFC", value))
+    return " ".join(folded.split())
+
+
+def _substance(clean: str) -> bool:
+    """A visible base character, not only marks/joiners."""
+    return any(not unicodedata.category(c).startswith("M")
+               and unicodedata.category(c) != "Cf" for c in clean)
+
+
+def _exact(record: Any) -> dict:
+    """Exact-str-key view; evil subclass keys never hash/eq."""
+    if type(record) is not dict:
+        return {}
+    return {k: v for k, v in dict.items(record) if type(k) is str}
 
 
 def judged_id(value: Any) -> Optional[str]:
@@ -75,8 +116,10 @@ def judged_id(value: Any) -> Optional[str]:
     """
     if _bad(value, MAX_ID, identity=True) or not value.strip():
         return None
-    clean = unicodedata.normalize("NFC", value.strip())
-    return None if _secret(clean) else clean
+    clean = _canonical(value)
+    if not clean or not _substance(clean) or _secret(clean):
+        return None
+    return clean
 
 
 def judged_participant_id(value: Any) -> Optional[str]:
@@ -91,10 +134,11 @@ def judged_participant_id(value: Any) -> Optional[str]:
         return None
     from .principal_names import (
         is_reserved_role_principal, normalize_principal)
-    clean = normalize_principal(value)
+    clean = _canonical(normalize_principal(_canonical(value)) or "")
     # __unassigned__ is the quarantine marker, never a person
     # (chat_value shared-bot face already refuses it there).
     if not clean or clean == "__unassigned__" \
+            or not _substance(clean) \
             or is_reserved_role_principal(clean) or _secret(clean):
         return None
     return clean
@@ -117,15 +161,18 @@ def judged_optional_id(value: Any) -> Optional[str]:
         return ""
     if _bad(value, MAX_ID, identity=True):
         return None
-    clean = unicodedata.normalize("NFC", value.strip())
-    return None if clean and _secret(clean) else clean
+    if not value.strip():
+        return ""
+    return judged_id(value)
 
 
 def judged_question(value: Any) -> Optional[str]:
     if _bad(value, MAX_QUESTION, multiline=True) or not value.strip():
         return None
-    clean = value.strip()
-    return None if _secret(clean) else clean
+    clean = unicodedata.normalize("NFC", value.strip())
+    if not _substance(clean) or _secret(clean):
+        return None
+    return clean
 
 
 def judged_context(value: Any) -> Optional[str]:
@@ -238,26 +285,27 @@ def clean_participant_rows(record: Any) -> list:
     """
     if type(record) is not dict:
         return []
-    people = dict.get(record, "participants")
+    people = _exact(record).get("participants")
     if type(people) is not dict:
         return []
     from itertools import islice
     merged: dict = {}
-    for name in islice(people, 1000):
+    # Items, never dict.get: an evil subclass key's hash/eq hook
+    # must not run during judgement (human-check-d).
+    for name, person in islice(dict.items(people), 1000):
         clean_name = judged_participant_id(name)
-        person = dict.get(people, name)
         if clean_name is None or type(person) is not dict:
             continue
-        said = dict.get(person, "said")
+        person = _exact(person)
+        said = person.get("said")
         texts = []
         if type(said) is list:
             for entry in list.__getitem__(said, slice(-50, None)):
                 if type(entry) is dict:
-                    text = judged_text(dict.get(entry, "text"), 4000)
+                    text = judged_text(_exact(entry).get("text"), 4000)
                     if text:
                         texts.append(text)
-        responsible = clean_responsible_rows(
-            dict.get(person, "responsible"))
+        responsible = clean_responsible_rows(person.get("responsible"))
         row = merged.get(clean_name)
         if row is None:
             merged[clean_name] = {
@@ -301,23 +349,25 @@ def clean_op_log(log: Any, kind: Any, limit: Any) -> list:
     for entry in reversed(log[-10000:]):
         if type(entry) is not dict:
             continue
-        entry_kind = judged_id(dict.get(entry, "kind"))
+        entry = _exact(entry)
+        entry_kind = judged_id(entry.get("kind"))
         if entry_kind is None:
             continue
         if kind_clean and entry_kind != kind_clean:
             continue
-        label = judged_text(dict.get(entry, "label", ""), 200)
-        detail = judged_text(dict.get(entry, "detail", ""), 500)
+        label = judged_text(entry.get("label", ""), 200)
+        detail = judged_text(entry.get("detail", ""), 500)
         if label is None or detail is None:
             continue
         row = {"kind": entry_kind, "label": label, "detail": detail}
-        at = judged_optional_id(dict.get(entry, "at", ""))
+        # at is the writer's ISO timestamp, never free text.
+        at = _judged_created_at(entry.get("at", ""))
         if at:
             row["at"] = at
-        attempt = dict.get(entry, "attempt")
+        attempt = entry.get("attempt")
         if type(attempt) is int and 0 <= attempt <= 1000:
             row["attempt"] = attempt
-        if type(dict.get(entry, "ok")) is bool:
+        if type(entry.get("ok")) is bool:
             row["ok"] = entry["ok"]
         rows.append(row)
         if len(rows) >= cap:
@@ -341,14 +391,18 @@ def clean_notice_audit(items: Any, allowed: Any) -> tuple:
     for notice in items[:10000]:
         if type(notice) is not dict:
             continue
-        kind = judged_id(dict.get(notice, "kind")) or ""
+        notice = _exact(notice)
+        kind = judged_id(notice.get("kind")) or ""
         total += 1
-        by_kind[kind] = by_kind.get(kind, 0) + 1
+        # Distinct kinds bounded; overflow folds into the
+        # unjudged bucket instead of a 10000-key presentation.
+        bucket = kind if kind in by_kind or len(by_kind) < 1000 else ""
+        by_kind[bucket] = by_kind.get(bucket, 0) + 1
         if kind not in allowed_set \
                 and len(violations) < MAX_NOTICE_VIOLATIONS:
-            title = judged_text(dict.get(notice, "title", ""), 200)
+            title = judged_text(notice.get("title", ""), 200)
             violations.append({
-                "id": judged_optional_id(dict.get(notice, "id", "")) or "",
+                "id": judged_optional_id(notice.get("id", "")) or "",
                 "kind": kind,
                 "title": title or "",
             })
@@ -360,6 +414,8 @@ def _judged_created_at(value: Any) -> str:
     if type(value) is not str or not value or len(value) > 64:
         return ""
     text = value.strip()
+    if "T" not in text and " " not in text:
+        return ""  # bare date is not a wait timestamp
     from datetime import datetime, timedelta, timezone
     try:
         parsed = datetime.fromisoformat(
@@ -368,6 +424,8 @@ def _judged_created_at(value: Any) -> str:
         return ""
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
+    if parsed.year < 2000:
+        return ""
     if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
         return ""
     return text
@@ -383,23 +441,24 @@ def clean_wait_record(record: Any, task_id: str) -> Optional[dict]:
     """
     if type(record) is not dict:
         return None
-    if judged_id(dict.get(record, "task_id")) != task_id:
+    record = _exact(record)
+    if judged_id(record.get("task_id")) != task_id:
         return None
-    question = judged_question(dict.get(record, "question"))
-    context = judged_context(dict.get(record, "context", ""))
+    question = judged_question(record.get("question"))
+    context = judged_context(record.get("context", ""))
     # Human-check-c: an empty/role:/quarantine person is a tampered
     # row, never an unowned wait any viewer may read; human:
     # spellings fold to the one person being waited on.
-    person = judged_participant_id(dict.get(record, "person", ""))
+    person = judged_participant_id(record.get("person", ""))
     if question is None or context is None or person is None:
         return None
     clean = {"task_id": task_id, "question": question,
              "context": context, "person": person}
     for key in ("approval_id", "run_id"):
-        value = judged_optional_id(dict.get(record, key, ""))
+        value = judged_optional_id(record.get(key, ""))
         if value:
             clean[key] = value
-    created = _judged_created_at(dict.get(record, "created_at", ""))
+    created = _judged_created_at(record.get("created_at", ""))
     if created:
         clean["created_at"] = created
     clean["status"] = "等你确认"
