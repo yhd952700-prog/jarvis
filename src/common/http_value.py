@@ -171,15 +171,40 @@ def http_params_or_raise(params: Any) -> Any:
 
 
 def http_transport_or_raise(transport: Any) -> Any:
-    """transport 须真传输形状（handle_request + close）。
+    """transport 须真 httpx 同步传输（BaseTransport 子类实例）。
 
-    垃圾对象此前构造照收、关闭时 AttributeError 迟崩。
+    鸭子/描述符/元类/static 形状此前判定照收、请求时才
+    ``__enter__`` 迟崩，描述符钩子还在判定里跑（secret 回吐）；
+    实例影子 handle_request/close 只判类也照收。现只认 MRO 里
+    有 httpx/httpx2 BaseTransport、handle_request/close/__enter__/
+    __exit__ 在类字典里是普通函数、实例字典无影子的真传输；
+    全程不 getattr，钩子永不跑。异步传输同拒（同步出口）。
     """
     if transport is None:
         return None
+    import types as _types
+
     cls = type(transport)
-    if not (callable(getattr(cls, "handle_request", None))
-            and callable(getattr(cls, "close", None))):
+    mro = cls.__mro__
+    if not any(c.__name__ == "BaseTransport"
+               and c.__module__.split(".")[0] in ("httpx", "httpx2")
+               for c in mro):
+        raise TypeError("invalid http transport")
+    for name in ("handle_request", "close", "__enter__", "__exit__"):
+        for klass in mro:
+            if name in klass.__dict__:
+                if type(klass.__dict__[name]) is not _types.FunctionType:
+                    raise TypeError("invalid http transport")
+                break
+        else:
+            raise TypeError("invalid http transport")
+    try:
+        shadow = vars(transport)
+    except TypeError:
+        shadow = {}
+    if type(shadow) is dict and any(
+            name in shadow for name in
+            ("handle_request", "close", "__enter__", "__exit__")):
         raise TypeError("invalid http transport")
     return transport
 
@@ -193,6 +218,24 @@ def http_auth_or_raise(auth: Any) -> Any:
                 or not auth[0]:
             raise ValueError("invalid http auth")
         return (auth[0], auth[1])
-    if callable(getattr(type(auth), "auth_flow", None)):
-        return auth
+    # 真 httpx Auth 子类且 auth_flow 为类字典普通函数；描述符/
+    # 元类钩子此前在判定里跑并回吐 secret（transport-check）。
+    import types as _types
+
+    mro = type(auth).__mro__
+    if any(c.__name__ == "Auth"
+           and c.__module__.split(".")[0] in ("httpx", "httpx2")
+           for c in mro):
+        for klass in mro:
+            if "auth_flow" in klass.__dict__:
+                if type(klass.__dict__["auth_flow"]) \
+                        is _types.FunctionType:
+                    try:
+                        shadow = vars(auth)
+                    except TypeError:
+                        shadow = {}
+                    if not (type(shadow) is dict
+                            and "auth_flow" in shadow):
+                        return auth
+                break
     raise ValueError("invalid http auth")

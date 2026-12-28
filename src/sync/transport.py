@@ -25,7 +25,9 @@ import secrets
 import time
 from typing import Any, Dict
 from src.common.base64_codec import b64_decode
-from src.common.sync_value import envelope_parts, finite_clock_or_none, label_or_none
+from src.common.atomic_value import strict_json_loads
+from src.common.sync_value import (
+    MAX_CT_B64, envelope_parts, finite_clock_or_none, label_or_none)
 from src.common.token_value import token_text_or_none
 
 ENVELOPE_VERSION = 1
@@ -41,8 +43,10 @@ def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
-def _unb64(text: Any, what: str) -> bytes:
-    if not isinstance(text, str) or not text:
+def _unb64(text: Any, what: str, limit: int = MAX_CT_B64) -> bytes:
+    # exact str + 有界：子类 strip/encode 钩子与巨串整段解码此前
+    # 照收（transport-check）。
+    if type(text) is not str or not text or len(text) > limit:
         raise TransportError(f"同步信封 {what} 不是合法 base64")
     try:
         return b64_decode(text)
@@ -61,7 +65,10 @@ def _proof_message(method: str, path: str, ts: int, nonce: str,
                    client_pub_b64: str) -> bytes:
     judged_method = label_or_none(method, 16)
     judged_path = label_or_none(path, 2048)
-    if judged_method is None or judged_path is None:
+    if judged_method is None or judged_path is None \
+            or type(ts) is not int \
+            or label_or_none(nonce, 4096) is None \
+            or label_or_none(client_pub_b64, 4096) is None:
         raise TransportError("同步证明不完整")
     return "|".join(
         [judged_method.upper(), judged_path, str(ts), nonce, client_pub_b64]
@@ -81,24 +88,29 @@ def verify_proof(token_hashes, method: str, path: str, ts: Any,
                  nonce: str, client_pub_b64: str, proof: str,
                  *, now: float | None = None) -> None:
     """验发起方证明；任一不合格抛 TransportError（不区分细节给对端）。"""
-    # HTTP 头恒为字符串：十进制整数字符串与 int 同判，余形拒绝。
-    if isinstance(ts, str) and ts.strip().isdigit():
-        ts = int(ts.strip())
-    if not isinstance(ts, int) or isinstance(ts, bool):
+    # exact 形状（transport-check）：evil str strip() 造当前时间戳、
+    # evil list 迭代造哈希、存量哈希表无界逐个 HMAC（2 万条数秒）
+    # 此前照收。HTTP 头恒为字符串：有界十进制与 int 同判。
+    if type(ts) is str and 0 < len(ts) <= 20 and ts.isascii() \
+            and ts.isdigit():
+        ts = int(ts)
+    if type(ts) is not int:
         raise TransportError("同步证明时间戳不合格")
     ts_int = ts
     current = finite_clock_or_none(time.time() if now is None else now)
     if current is None or abs(current - ts_int) > MAX_CLOCK_SKEW_SECONDS:
         raise TransportError("同步证明已过期（两台设备时钟差过大？）")
-    if not all(isinstance(v, str) and v and len(v) <= 4096
+    if not all(type(v) is str and v and len(v) <= 4096
                for v in (nonce, client_pub_b64, proof)):
         raise TransportError("同步证明不完整")
     message = _proof_message(method, path, ts_int, nonce, client_pub_b64)
-    if not isinstance(token_hashes, (list, tuple)):
+    if type(token_hashes) not in (list, tuple) \
+            or len(token_hashes) > 1024:
         raise TransportError("配对令牌不对")
     for stored in token_hashes:
         try:
-            key = bytes.fromhex(stored) if isinstance(stored, str) else b''
+            key = bytes.fromhex(stored) \
+                if type(stored) is str and len(stored) == 64 else b''
             if len(key) != 32:
                 continue
         except ValueError:
@@ -155,14 +167,23 @@ def _aad(direction: str, method: str, path: str,
 
 
 def _seal(key: bytes, payload: Dict[str, Any], aad: bytes) -> str:
-    if not isinstance(payload, dict):
+    # exact dict + 严格 JSON（transport-check）：evil dict、NaN/inf
+    # 此前照封出对端严格解析必拒的信封；超对端密文上限同拒。
+    if type(payload) is not dict or type(key) is not bytes \
+            or len(key) != 32:
         raise TransportError("同步信封明文形状不合格")
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+    try:
+        plain = json.dumps(
+            payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise TransportError("同步信封明文形状不合格") from exc
     nonce = secrets.token_bytes(12)
-    ct = AESGCM(key).encrypt(
-        nonce, json.dumps(payload, ensure_ascii=False).encode("utf-8"), aad)
-    return _b64(nonce + ct)
+    ct = _b64(nonce + AESGCM(key).encrypt(nonce, plain, aad))
+    if len(ct) > MAX_CT_B64:
+        raise TransportError("同步信封明文太大")
+    return ct
 
 
 def _open(key: bytes, ct_b64: str, aad: bytes) -> Dict[str, Any]:
@@ -176,12 +197,26 @@ def _open(key: bytes, ct_b64: str, aad: bytes) -> Dict[str, Any]:
         plain = AESGCM(key).decrypt(blob[:12], blob[12:], aad)
     except InvalidTag as exc:
         raise TransportError("同步信封解封失败（篡改或密钥不对）") from exc
+    # 严格 JSON（atomic_value 唯一权威）：重复键 last-wins、NaN、
+    # 1e999 inf、深嵌套此前照收（transport-check）。
     try:
-        data = json.loads(plain.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
+        text = plain.decode("utf-8")
+    except UnicodeDecodeError as exc:
         raise TransportError("同步信封明文不是 JSON") from exc
-    if not isinstance(data, dict):
-        raise TransportError("同步信封明文形状不合格")
+    ok, data = strict_json_loads(text)
+    if not ok or type(data) is not dict:
+        raise TransportError("同步信封明文不是 JSON")
+    # 深度封顶 100（与 atomic_value JSON 口径一致）：500 深嵌套
+    # 此前照收，下游递归合并必崩。
+    stack = [(data, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > 100:
+            raise TransportError("同步信封明文不是 JSON")
+        if type(node) is dict:
+            stack.extend((v, depth + 1) for v in node.values())
+        elif type(node) is list:
+            stack.extend((v, depth + 1) for v in node)
     return data
 
 
@@ -189,9 +224,10 @@ class ClientSession:
     """发起方一轮会话：一把临时私钥贯穿拉/推两个请求各自的信封。"""
 
     def __init__(self, token: str) -> None:
-        if token_text_or_none(token) is None:
+        judged = token_text_or_none(token)
+        if judged is None:
             raise TransportError("配对令牌不能为空")
-        self._token = token
+        self._token = judged
         self._private, self._pub_raw = _new_keypair()
         self.pub_b64 = _b64(self._pub_raw)
 
@@ -212,7 +248,7 @@ class ClientSession:
         if parts is None:
             raise TransportError("同步信封形状不合格")
         server_pub_b64, ct_b64 = parts
-        server_pub_raw = _unb64(server_pub_b64, "pub")
+        server_pub_raw = _unb64(server_pub_b64, "pub", 4096)
         key = _derive_key(
             self._private, server_pub_raw, self._pub_raw, server_pub_raw)
         return _open(key, ct_b64,
@@ -223,7 +259,7 @@ class ClientSession:
 def seal_response(client_pub_b64: str, method: str, path: str,
                   payload: Dict[str, Any]) -> Dict[str, Any]:
     """接收方回应信封：新临时密钥对，密钥由 client 公钥交换派生。"""
-    client_pub_raw = _unb64(client_pub_b64, "pub")
+    client_pub_raw = _unb64(client_pub_b64, "pub", 4096)
     private, server_pub_raw = _new_keypair()
     key = _derive_key(private, client_pub_raw, client_pub_raw, server_pub_raw)
     server_pub_b64 = _b64(server_pub_raw)
@@ -245,7 +281,9 @@ def seal_response(client_pub_b64: str, method: str, path: str,
 def seal_request(client: ClientSession, server_pub_b64: str,
                  method: str, path: str,
                  payload: Dict[str, Any]) -> Dict[str, Any]:
-    server_pub_raw = _unb64(server_pub_b64, "pub")
+    if type(client) is not ClientSession:
+        raise TransportError("同步信封形状不合格")
+    server_pub_raw = _unb64(server_pub_b64, "pub", 4096)
     key = _derive_key(
         client._private, server_pub_raw, client._pub_raw, server_pub_raw)
     return {
@@ -271,7 +309,7 @@ class ServerHandshake:
         if parts is None:
             raise TransportError("同步信封形状不合格")
         client_pub_b64, ct_b64 = parts
-        client_pub_raw = _unb64(client_pub_b64, "pub")
+        client_pub_raw = _unb64(client_pub_b64, "pub", 4096)
         key = _derive_key(
             self._private, client_pub_raw, client_pub_raw, self._pub_raw)
         return _open(key, ct_b64,
@@ -280,7 +318,7 @@ class ServerHandshake:
 
     def seal_response(self, client_pub_b64: str, method: str, path: str,
                       payload: Dict[str, Any]) -> Dict[str, Any]:
-        client_pub_raw = _unb64(client_pub_b64, "pub")
+        client_pub_raw = _unb64(client_pub_b64, "pub", 4096)
         key = _derive_key(
             self._private, client_pub_raw, client_pub_raw, self._pub_raw)
         return {
