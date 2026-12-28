@@ -318,27 +318,39 @@ def mail_phone_or_raise(value: Any, what: str = "recipient") -> str:
 
 
 def mail_attachments_or_raise(value: Any) -> list:
-    if value is None or value == []:
+    # attachment-check-b: exact containers only (evil list/dict
+    # hooks crashed with secret echo or read fake-empty), name
+    # judged by attachment_value, aggregate content capped, and
+    # numeric-IP host spellings cannot bypass the private-host
+    # refusal (the provider fetches the URL server-side).
+    from src.common.attachment_value import attachment_name_or_none
+    from src.common.redaction import contains_secret
+
+    if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > 20:
+    if type(value) not in (list, tuple) or len(value) > 20:
         raise ValueError("invalid mail attachment")
     out = []
-    for item in value:
-        if not isinstance(item, dict) \
-                or not set(item) <= {"content", "name", "url"}:
+    total_content = 0
+    for item in list(value):
+        if type(item) is not dict \
+                or not set(dict.keys(item)) <= {"content", "name", "url"}:
             raise ValueError("invalid mail attachment")
         _reject_sensitive(item, "attachment")
-        name = mail_text_or_raise(item.get("name"), "attachment", 255)
-        if "/" in name or "\\" in name:
+        name = attachment_name_or_none(dict.get(item, "name"))
+        if name is None:
             raise ValueError("invalid mail attachment")
         has_content = "content" in item
         has_url = "url" in item
         if has_content == has_url:
             raise ValueError("invalid mail attachment")
         if has_content:
-            content = item["content"]
-            if not isinstance(content, str) or not content \
+            content = dict.get(item, "content")
+            if type(content) is not str or not content \
                     or len(content) > 20_000_000:
+                raise ValueError("invalid mail attachment")
+            total_content += len(content)
+            if total_content > 20_000_000:
                 raise ValueError("invalid mail attachment")
             try:
                 b64_decode(content)
@@ -346,19 +358,32 @@ def mail_attachments_or_raise(value: Any) -> list:
                 raise ValueError("invalid mail attachment") from exc
             out.append({"content": content, "name": name})
         else:
-            url = mail_url_or_raise(item["url"], "attachment")
-            host = urlsplit(url).hostname or ""
-            if host.lower() in ("localhost",) or host.endswith(".local"):
+            raw_url = dict.get(item, "url")
+            if type(raw_url) is not str or contains_secret(raw_url):
+                raise ValueError("invalid mail attachment")
+            url = mail_url_or_raise(raw_url, "attachment")
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower().rstrip(".")
+            if parts.fragment or not host \
+                    or host == "localhost" or host.endswith(".local") \
+                    or host.endswith(".localhost"):
                 raise ValueError("invalid mail attachment")
             try:
                 addr = ipaddress.ip_address(host)
             except ValueError:
                 addr = None
-            if addr is not None and not addr.is_global:
+            if addr is not None:
+                if not addr.is_global:
+                    raise ValueError("invalid mail attachment")
+            elif all(ch.isdigit() or ch in ".xXaAbBcCdDeEfF"
+                     for ch in host):
+                # Decimal/octal/hex numeric host spellings
+                # (2130706433, 0177.0.0.1, 0x7f000001) are not
+                # canonical IPs ipaddress accepts, but resolvers
+                # and fetchers still read them as loopback.
                 raise ValueError("invalid mail attachment")
             out.append({"url": url, "name": name})
     return out
-
 
 # ---- email-check 20261227: gmail sync / policy verdict / typo ----
 

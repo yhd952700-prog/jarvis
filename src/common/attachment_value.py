@@ -46,9 +46,29 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
     return value
 
 
+def _secret_shaped(text: str) -> bool:
+    from .redaction import contains_secret
+
+    return contains_secret(text)
+
+
 def attachment_path_or_none(value: Any) -> Optional[str]:
+    # Residual b: the logical path itself is judged here, not
+    # only downstream -- traversal/absolute/drive shapes and
+    # secret-shaped segments never enter chat history.
     path = _exact_text(value, CHAT_ATTACHMENT_PATH_MAX_CHARS)
-    if path is None or not path.strip():
+    if path is None or not path.strip() or path != path.strip():
+        return None
+    logical = path.replace("\\", "/")
+    if logical.startswith("/") or (
+            len(logical) >= 2 and logical[1] == ":"):
+        return None
+    parts = logical.split("/")
+    # "."/empty segments are normalised downstream (gateway and
+    # stored-row read face); ".." never is.
+    if ".." in parts or not any(part not in ("", ".") for part in parts):
+        return None
+    if _secret_shaped(path):
         return None
     return path
 
@@ -57,7 +77,11 @@ def attachment_name_or_none(value: Any) -> Optional[str]:
     if value is None:
         return None
     name = _exact_text(value, CHAT_ATTACHMENT_NAME_MAX_CHARS)
-    if name is None or not name.strip():
+    if name is None or not name.strip() or name != name.strip():
+        return None
+    if name in (".", "..") or "/" in name or "\\" in name:
+        return None
+    if _secret_shaped(name):
         return None
     return name
 
@@ -82,7 +106,7 @@ def chat_attachment_paths(value: Any) -> Optional[List[str]]:
         except Exception:  # noqa: BLE001 - evil property hook
             return None
         path = attachment_path_or_none(raw)
-        if path is None:
+        if path is None or path in paths:
             return None
         paths.append(path)
     return paths
@@ -98,7 +122,9 @@ def attachment_display_name(basename: Any) -> str:
         and not 0xD800 <= ord(char) <= 0xDFFF
         and unicodedata.category(char) not in ("Cf", "Cc"))
     clean = clean.strip()[:CHAT_ATTACHMENT_NAME_MAX_CHARS].strip()
-    return clean or "attachment"
+    if not clean or clean in (".", "..") or _secret_shaped(clean):
+        return "attachment"
+    return clean
 
 
 def email_attachment_facts(message: Any) -> Dict[str, Any]:
@@ -133,6 +159,8 @@ def email_attachment_facts(message: Any) -> Dict[str, Any]:
         if row["is_dict"]:
             filename = _exact_text(att.get("filename"),
                                    EMAIL_FILENAME_MAX_CHARS)
+            if filename and _secret_shaped(filename):
+                filename = None
             if filename:
                 row["filename_truthy"] = True
                 row["filename_len"] = len(filename)
@@ -186,8 +214,22 @@ def judged_email_verdict(verdict: Any,
                          facts: Dict[str, Any]) -> Dict[str, Any]:
     """Accept only the exact verdict for the staged facts."""
     expected = _expected_email_verdict(facts)
-    if type(verdict) is not dict \
-            or set(verdict) != {"error_source", "selected"} \
-            or verdict != expected:
+    # Exact shapes first: an evil __eq__ value must never be
+    # able to claim equality with the expected verdict.
+    exact = type(verdict) is dict \
+        and set(dict.keys(verdict)) == {"error_source", "selected"} \
+        and (dict.get(verdict, "error_source") is None
+             or type(dict.get(verdict, "error_source")) is str) \
+        and type(dict.get(verdict, "selected")) is list \
+        and all(
+            type(row) is dict
+            and set(dict.keys(row)) == {
+                "index", "filename_take", "mime_source", "size"}
+            and type(dict.get(row, "index")) is int
+            and type(dict.get(row, "filename_take")) is int
+            and type(dict.get(row, "mime_source")) is str
+            and type(dict.get(row, "size")) is str
+            for row in dict.get(verdict, "selected"))
+    if not exact or verdict != expected:
         raise TypeError("email attachment verdict contract mismatch")
     return verdict
