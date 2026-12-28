@@ -438,3 +438,68 @@ def host_summary_clean(value: Any) -> dict:
         "timeout_seconds": timeout if timeout_raw is None
         or timeout is not None else "\x00invalid-stored",
     }
+
+
+#: Workflow approval statuses (gateway approvals face; ``executed``
+#: is the consumed terminal the consumer writes).
+WORKFLOW_STATUSES = frozenset({
+    "pending", "approved", "rejected", "expired", "superseded",
+    "invalidated", "executed"})
+
+REVERSIBILITY_LEVELS = frozenset({
+    "reversible", "partially_reversible", "irreversible"})
+
+
+def row_field(row: Any, key: str) -> Any:
+    """Stored-row field read that never runs an evil dict hook.
+
+    A dict subclass ``get`` override could crash the presentation
+    face or echo a secret; unbound ``dict.get`` reads the real cell.
+    Non-dict rows read missing.
+    """
+    if not isinstance(row, dict):
+        return None
+    return dict.get(row, key)
+
+
+def exact_token_or_empty(value: Any, cap: int = 128) -> str:
+    """Exact-str token (kind/status/space), \"\" for anything else.
+
+    A str subclass ``__str__`` override previously hid ``ai_gate``
+    kind / ``approved`` status behind ``str(...)`` and bypassed the
+    special-kind and terminal gates; containers str()-ified into
+    repr identities. Only a true ``str`` within cap, stripped, with
+    no whitespace/control/surrogate chars is a token.
+    """
+    if type(value) is not str or len(value) > cap:
+        return ""
+    text = value.strip()
+    if not text or len(text) > cap:
+        return ""
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+        return ""
+    return text
+
+
+def workflow_status_or_empty(value: Any) -> str:
+    """Canonical workflow approval status, \"\" for garbage."""
+    text = exact_token_or_empty(value, 64).lower()
+    return text if text in WORKFLOW_STATUSES else ""
+
+
+def presentation_text_or_empty(value: Any, cap: int = 500) -> str:
+    """Bounded exact-str presentation text, \"\" for garbage/secret.
+
+    Container label/remedy/category values str()-ified their repr
+    (secret included) into the reversibility card the owner reads
+    before deciding; secret-shaped text never presents either.
+    """
+    if type(value) is not str:
+        return ""
+    text = text_or_empty(value, cap)
+    if not text:
+        return ""
+    from .redaction import contains_secret
+
+    return "" if contains_secret(text) else text

@@ -20,6 +20,11 @@ from pydantic import BaseModel, Field
 from src._time import epoch_local_text_or_none
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
+from src.common.approval_value import (
+    INVALID_IDENTITY, REVERSIBILITY_LEVELS, epoch_or_none,
+    exact_token_or_empty, identity_or_invalid,
+    presentation_text_or_empty, row_field, text_or_empty,
+    workflow_status_or_empty)
 from src.common.owner_value import (
     approvers_or_none, owner_flag, owner_principal_or_none, owner_subtree)
 from src.workflow.engine import get_workflow_runtime
@@ -119,45 +124,64 @@ _REVERSIBILITY_KEYWORDS: tuple = (
 )
 
 
+_REVERSIBILITY_RANK = {
+    "reversible": 0, "partially_reversible": 1, "irreversible": 2}
+
+
 def classify_reversibility(approval: Dict[str, Any]) -> Dict[str, str]:
     """按动作/工具类别给出可撤性明示（等级 + 标签 + 补救一句话）。
 
-    审批自带结构化 ``reversibility``（含合法 level）时尊重上游标注；
-    否则按关键词分类；识别不出类别时 fail-closed 落 ``unknown``
-    （不可撤销）。返回值恒为新 dict，调用方改动不污染集中映射。
+    审批自带结构化 ``reversibility``（含合法 level）时尊重上游标注，
+    但标注不得把已知危险类别（桌面/消息/主机命令/数据写入）降级成
+    更可撤——篡改存量行曾把 host_command 标成「可撤销」误导机主；
+    未知类别仍尊重标注。识别不出类别时 fail-closed 落 ``unknown``
+    （不可撤销）。存量行形状不可信：容器 label/remedy/category 不
+    str() 骑行、evil dict/str 子类钩子不跑、targets 有界。返回值
+    恒为新 dict，调用方改动不污染集中映射。
     """
-    explicit = approval.get("reversibility")
-    if isinstance(explicit, dict):
-        level = str(explicit.get("level") or "")
-        for category, entry in REVERSIBILITY_BY_CATEGORY.items():
-            if entry["level"] == level and level:
-                merged = dict(entry)
-                merged["category"] = str(explicit.get("category") or category)
-                if explicit.get("label"):
-                    merged["label"] = str(explicit["label"])
-                if explicit.get("remedy"):
-                    merged["remedy"] = str(explicit["remedy"])
-                return merged
     text_parts = [
-        str(approval.get("kind") or ""),
-        str(approval.get("def_id") or ""),
-        str(approval.get("node_id") or ""),
-        str(approval.get("title") or ""),
-        str(approval.get("operation") or ""),
-        str(approval.get("action_text") or ""),
-        str(approval.get("reason") or ""),
+        text_or_empty(row_field(approval, field), 500)
+        for field in ("kind", "def_id", "node_id", "title",
+                      "operation", "action_text", "reason")
     ]
-    targets = approval.get("targets")
-    if isinstance(targets, (list, tuple)):
-        text_parts.extend(str(item) for item in targets)
+    targets = row_field(approval, "targets")
+    if type(targets) in (list, tuple):
+        text_parts.extend(
+            text_or_empty(item, 500) for item in targets[:100])
     haystack = " ".join(text_parts).lower()
+    keyword_category = "unknown"
     for category, keywords in _REVERSIBILITY_KEYWORDS:
         if any(keyword in haystack for keyword in keywords):
-            entry = dict(REVERSIBILITY_BY_CATEGORY[category])
-            entry["category"] = category
-            return entry
-    entry = dict(REVERSIBILITY_BY_CATEGORY["unknown"])
-    entry["category"] = "unknown"
+            keyword_category = category
+            break
+    explicit = row_field(approval, "reversibility")
+    if isinstance(explicit, dict):
+        level = exact_token_or_empty(row_field(explicit, "level"), 64)
+        if level in REVERSIBILITY_LEVELS:
+            keyword_level = REVERSIBILITY_BY_CATEGORY[
+                keyword_category]["level"]
+            downgrade = (
+                keyword_category != "unknown"
+                and _REVERSIBILITY_RANK[level]
+                < _REVERSIBILITY_RANK[keyword_level])
+            if not downgrade:
+                entry = next(
+                    item for item in REVERSIBILITY_BY_CATEGORY.values()
+                    if item["level"] == level)
+                merged = dict(entry)
+                merged["category"] = presentation_text_or_empty(
+                    row_field(explicit, "category"), 64) or keyword_category
+                label = presentation_text_or_empty(
+                    row_field(explicit, "label"), 64)
+                if label:
+                    merged["label"] = label
+                remedy = presentation_text_or_empty(
+                    row_field(explicit, "remedy"), 500)
+                if remedy:
+                    merged["remedy"] = remedy
+                return merged
+    entry = dict(REVERSIBILITY_BY_CATEGORY[keyword_category])
+    entry["category"] = keyword_category
     return entry
 
 
@@ -296,7 +320,11 @@ def approval_space_gate_visible(
         owners = _owners_for(viewer)
     if owners is None:
         return True
-    space_id = str(approval.get("space_id") or "").strip()
+    # Garbage/container space identity denies members: it must not
+    # collapse to the legacy empty scope (approval-check-e).
+    space_id = identity_or_invalid(row_field(approval, "space_id"))
+    if space_id == INVALID_IDENTITY:
+        return False
     if not space_id:
         return True
     from src.ai.approval import approval_space_visible
@@ -310,8 +338,10 @@ def filter_approvals_space_gate(
     rows: List[Dict[str, Any]], viewer: Any = None,
     owners: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    return [row for row in rows
-            if approval_space_gate_visible(row, viewer, owners)]
+    if type(rows) not in (list, tuple):
+        return []
+    return [row for row in rows[:100000] if isinstance(row, dict)
+            and approval_space_gate_visible(row, viewer, owners)]
 
 
 #: 本面不直批的 kind：决定权威在各自专属入口（引擎/store 同口径拒直批）。
@@ -331,11 +361,11 @@ def approval_is_expired(
     approval: Dict[str, Any], *, now: Optional[float] = None,
 ) -> bool:
     """pending 但已过 expires_at：有效状态已是 expired（落盘扫描前也算）。"""
-    if str(approval.get("status") or "") != "pending":
+    if workflow_status_or_empty(row_field(approval, "status")) != "pending":
         return False
     from src.common.expiry import epoch_expired
 
-    return epoch_expired(approval.get("expires_at"), now=now)
+    return epoch_expired(row_field(approval, "expires_at"), now=now)
 
 
 def approval_effective_status(
@@ -344,7 +374,7 @@ def approval_effective_status(
     """计数/列表同口径的有效状态：过期未落盘的 pending 按 expired 计。"""
     if approval_is_expired(approval, now=now):
         return "expired"
-    return str(approval.get("status") or "")
+    return workflow_status_or_empty(row_field(approval, "status"))
 
 
 def approval_visible_to(
@@ -360,8 +390,9 @@ def approval_visible_to(
     if owners is None:
         return True
     principal = owner_principal_or_none(_principal(viewer))
-    approvers = approvers_or_none(approval.get("approvers"))
-    owner_id = owner_principal_or_none(approval.get("owner_account_id"))
+    approvers = approvers_or_none(row_field(approval, "approvers"))
+    owner_id = owner_principal_or_none(
+        row_field(approval, "owner_account_id"))
     if owner_id not in owners and not (
             principal and approvers is not None
             and principal in approvers):
@@ -377,7 +408,13 @@ def approval_can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
     host_command 本面永不直批（root 也不例外，专属入口才算数）；
     已过期/已终态不可决；跨 Space 不可决。
     """
-    if str(approval.get("kind") or "") in SPECIAL_APPROVAL_KINDS:
+    raw_kind = row_field(approval, "kind")
+    kind = exact_token_or_empty(raw_kind)
+    # Present-but-garbage kind (evil subclass/container) never
+    # decidable here: it could be a special kind in disguise.
+    if raw_kind not in (None, "") and not kind:
+        return False
+    if kind in SPECIAL_APPROVAL_KINDS:
         return False
     if approval_effective_status(approval) != "pending":
         return False
@@ -388,7 +425,7 @@ def approval_can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
     principal = owner_principal_or_none(_principal(viewer))
     if not principal:
         return False
-    approvers = approvers_or_none(approval.get("approvers"))
+    approvers = approvers_or_none(row_field(approval, "approvers"))
     if approvers is None:
         # 坏形状（裸字符串等）fail-closed：不子串命中、也不回落
         # owner 本人可决（owner-check 2026-12-26）。
@@ -396,7 +433,7 @@ def approval_can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
     if approvers:
         return principal in approvers
     return principal == owner_principal_or_none(
-        approval.get("owner_account_id"))
+        row_field(approval, "owner_account_id"))
 
 
 def approval_decide_precheck(approval: Dict[str, Any]) -> None:
@@ -406,15 +443,24 @@ def approval_decide_precheck(approval: Dict[str, Any]) -> None:
     → 过期未落盘。审计先行只对真决定成立，注定失败的决定不许
     留孤儿审计事件、更不许先建常驻规则。
     """
-    if str(approval.get("status") or "") in TERMINAL_APPROVAL_STATUSES:
+    status = workflow_status_or_empty(row_field(approval, "status"))
+    if status in TERMINAL_APPROVAL_STATUSES:
         raise HTTPException(
             status_code=409,
             detail={
                 "code": "approval_already_decided",
-                "message": f"该审批已是 {approval.get('status')}，不能重复处理",
+                "message": f"该审批已是 {status}，不能重复处理",
             },
         )
-    special = SPECIAL_APPROVAL_KINDS.get(str(approval.get("kind") or ""))
+    raw_kind = row_field(approval, "kind")
+    kind = exact_token_or_empty(raw_kind)
+    if raw_kind not in (None, "") and not kind:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "approval_kind_invalid",
+                    "message": "该审批种类形状异常，不能在本面处理"},
+        )
+    special = SPECIAL_APPROVAL_KINDS.get(kind)
     if special is not None:
         raise HTTPException(
             status_code=409,
@@ -476,14 +522,18 @@ def visible_approvals(
             run_id=run_id, limit=_SCAN_BATCH, offset=offset)
         if not batch:
             break
+        if type(batch) not in (list, tuple):
+            break
         for row in batch:
+            if not isinstance(row, dict):
+                continue
             if not approval_space_gate_visible(row, viewer, owners):
                 continue
             if status is not None and \
                     approval_effective_status(row) != status:
                 continue
-            if kind is not None and \
-                    str(row.get("kind") or "").casefold() != kind:
+            if kind is not None and exact_token_or_empty(
+                    row_field(row, "kind")).casefold() != kind:
                 continue
             rows.append(row)
         if len(batch) < _SCAN_BATCH:
@@ -521,30 +571,30 @@ def audit_trail_projection(events: Any) -> List[Dict[str, Any]]:
     from src.common.audit_value import projection_redact, token_or_none
 
     trail: List[Dict[str, Any]] = []
-    if not isinstance(events, (list, tuple)):
+    if type(events) not in (list, tuple):
         return trail
-    for event in events:
+    for event in events[:1000]:
         if not isinstance(event, dict):
             continue
-        details = event.get("details")
+        details = row_field(event, "details")
         action = ""
         if isinstance(details, dict):
-            raw_action = details.get("action")
-            if isinstance(raw_action, str) and len(raw_action) <= 256:
-                action = raw_action
+            action = exact_token_or_empty(
+                row_field(details, "action"), 256)
         if action and not action.startswith("workflow."):
             continue
         projected = projection_redact(details) if isinstance(details, dict) else {}
+        # inf/NaN/huge timestamps read missing, never ride to JSON.
+        timestamp = epoch_or_none(row_field(event, "timestamp"))
         trail.append({
-            "event_id": token_or_none(event.get("event_id"), 256)
-            or token_or_none(event.get("id"), 256),
-            "timestamp": event.get("timestamp")
-            if isinstance(event.get("timestamp"), (int, float))
-            and not isinstance(event.get("timestamp"), bool) else None,
-            "timestamp_text": _text_time(event.get("timestamp")),
-            "event_type": token_or_none(event.get("event_type"), 256),
-            "principal_id": token_or_none(event.get("principal_id"), 256),
-            "outcome": token_or_none(event.get("outcome"), 64),
+            "event_id": token_or_none(row_field(event, "event_id"), 256)
+            or token_or_none(row_field(event, "id"), 256),
+            "timestamp": timestamp,
+            "timestamp_text": _text_time(timestamp),
+            "event_type": token_or_none(row_field(event, "event_type"), 256),
+            "principal_id": token_or_none(
+                row_field(event, "principal_id"), 256),
+            "outcome": token_or_none(row_field(event, "outcome"), 64),
             "action": action,
             "details": projected if isinstance(projected, dict) else {},
         })
@@ -614,7 +664,8 @@ def build_router(
             effective = approval_effective_status(item, now=now)
             if effective in by_status:
                 by_status[effective] += 1
-            if str(item.get("status") or "") != "pending":
+            if workflow_status_or_empty(
+                    row_field(item, "status")) != "pending":
                 continue
             expires_at = item.get("expires_at")
             if expires_at is None:
@@ -904,15 +955,17 @@ def build_router(
         asserted_space = space_id
         if asserted_space is None and payload is not None:
             asserted_space = payload.space_id
-        if asserted_space is not None and str(
-                approval.get("space_id") or "") != str(asserted_space or ""):
+        if asserted_space is not None and exact_token_or_empty(
+                row_field(approval, "space_id"), 200) != \
+                exact_token_or_empty(asserted_space, 200):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found",
                         "message": f"审批不存在：{approval_id}"},
             )
-        if not _is_root(viewer) and principal != str(
-                approval.get("owner_account_id") or ""):
+        if not _is_root(viewer) and principal != \
+                (owner_principal_or_none(
+                    row_field(approval, "owner_account_id")) or ""):
             raise HTTPException(
                 status_code=403,
                 detail={"code": "not_approval_owner",
@@ -921,11 +974,13 @@ def build_router(
         # 预检门（与 store 事务内复核同口径）：已决定/run/plan 绑定
         # 在写审计前就 409，不留孤儿审计事件；竞态窗口由 store
         # pending 谓词原子裁决。
-        if approval["status"] != "pending":
+        if workflow_status_or_empty(
+                row_field(approval, "status")) != "pending":
             raise HTTPException(
                 status_code=409,
                 detail={"code": "approval_already_decided",
-                        "message": f"该审批已是 {approval['status']}，"
+                        "message": "该审批已是 "
+                        f"{workflow_status_or_empty(row_field(approval, 'status'))}，"
                         "不能删除或失效"},
             )
         if approval_is_expired(approval):
@@ -934,14 +989,14 @@ def build_router(
                 detail={"code": "approval_expired",
                         "message": "该审批已超时自动失效，不能再处理"},
             )
-        if str(approval.get("run_id") or ""):
+        if exact_token_or_empty(row_field(approval, "run_id")):
             raise HTTPException(
                 status_code=409,
                 detail={"code": "approval_bound_to_run",
                         "message": "该审批绑定工作流运行，不能单独删除"
                                    "或失效；请取消运行"},
             )
-        if str(approval.get("kind") or "") == "plan":
+        if exact_token_or_empty(row_field(approval, "kind")) == "plan":
             raise HTTPException(
                 status_code=409,
                 detail={"code": "approval_bound_to_plan",
