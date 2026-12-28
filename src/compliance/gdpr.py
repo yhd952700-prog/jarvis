@@ -323,10 +323,19 @@ class DataSubjectRightsManager:
                         r, DataSubjectRequest).get("right") is member]
         return requests
 
+    @staticmethod
+    def _submitted_ok(request: DataSubjectRequest) -> bool:
+        """Future-dated (tampered) submission proves nothing yet:
+        no processing/completion/rejection/overdue before it."""
+        submitted = compliance_exact_epoch(exact_row_fields(
+            request, DataSubjectRequest).get("submitted_at"))
+        return submitted is not None and submitted <= time.time() + 300
+
     def process_request(self, request_id: str, handler: str) -> bool:
         """Mark a request as being processed."""
         request = self.get_request(request_id)
-        if request is None or exact_row_fields(
+        if request is None or not self._submitted_ok(request) \
+                or exact_row_fields(
                 request, DataSubjectRequest).get("status") != "pending" \
                 or type(exact_row_fields(
                     request, DataSubjectRequest).get("status")) is not str:
@@ -356,14 +365,15 @@ class DataSubjectRightsManager:
             True if the request was found and completed.
         """
         request = self.get_request(request_id)
-        if request is None or type(exact_row_fields(
+        if request is None or not self._submitted_ok(request) \
+                or type(exact_row_fields(
                 request, DataSubjectRequest).get("status")) is not str \
             or exact_row_fields(
                 request, DataSubjectRequest).get("status") not in (
                 "pending", "processing"):
             return False
         try:
-            text = compliance_exact_optional(response, "response")
+            text = compliance_exact_text(response, "response")
             exported = compliance_details(
                 {"exported_data": data}).get("exported_data") \
                 if data is not None else None
@@ -390,7 +400,8 @@ class DataSubjectRightsManager:
         unfounded or excessive.
         """
         request = self.get_request(request_id)
-        if request is None or type(exact_row_fields(
+        if request is None or not self._submitted_ok(request) \
+                or type(exact_row_fields(
                 request, DataSubjectRequest).get("status")) is not str \
             or exact_row_fields(
                 request, DataSubjectRequest).get("status") not in (
@@ -507,9 +518,11 @@ class DataSubjectRightsManager:
                 self._requests, DataSubjectRequest, "request_id"):
             fields = exact_row_fields(r, DataSubjectRequest)
             deadline = compliance_exact_epoch(fields.get("deadline"))
+            submitted = compliance_exact_epoch(fields.get("submitted_at"))
             if type(fields.get("status")) is str \
                     and fields.get("status") in ("pending", "processing") \
-                    and deadline is not None \
+                    and deadline is not None and submitted is not None \
+                    and submitted <= now + 300 and deadline >= submitted \
                     and epoch_expired(deadline, now=now):
                 out.append(r)
         return out
@@ -601,7 +614,10 @@ class ConsentManager:
                 if expires_at is None:
                     expires_at = 0.0
             if f.get("withdrawn_at") is None:
-                withdrawn_at = None
+                # A withdrawn row with no withdrawal time still
+                # reads withdrawn (at grant time), never granted.
+                withdrawn_at = granted_at \
+                    if f.get("status") is ConsentStatus.WITHDRAWN else None
             else:
                 withdrawn_at = consent_epoch_or_none(f.get("withdrawn_at"))
                 if withdrawn_at is None:
@@ -824,6 +840,7 @@ class ConsentManager:
         """Get all expired consents across all users."""
         now = time.time()
         expired = []
+        seen_ids = set()
         if type(self._consents) is not dict:
             return expired
         for user_id in list(self._consents)[:10000]:
@@ -835,6 +852,9 @@ class ConsentManager:
                         and r.withdrawn_at is None \
                         and r.expires_at is not None \
                         and epoch_expired(r.expires_at, now=now):
+                    if r.consent_id in seen_ids:
+                        continue
+                    seen_ids.add(r.consent_id)
                     expired.append(r)
                     if len(expired) >= 10000:
                         return expired
@@ -974,8 +994,8 @@ class ProcessingRecordsManager:
                 elif key == "ended_at":
                     epoch = compliance_exact_epoch(value)
                     started = compliance_exact_epoch(fields.get("started_at"))
-                    if epoch is not None and (
-                            started is None or epoch >= started):
+                    if epoch is not None and epoch <= time.time() + 300 \
+                            and (started is None or epoch >= started):
                         judged[key] = epoch
                 # unknown/identity fields are ignored, never smuggled
             except ValueError:
@@ -989,6 +1009,10 @@ class ProcessingRecordsManager:
         record = self.get_record(record_id)
         if record is None or exact_row_fields(
                 record, DataProcessingRecord).get("ended_at") is not None:
+            return False
+        started = compliance_exact_epoch(exact_row_fields(
+            record, DataProcessingRecord).get("started_at"))
+        if started is None or started > time.time() + 300:
             return False
         record.ended_at = time.time()
         return True
@@ -1014,8 +1038,11 @@ class ProcessingRecordsManager:
         for r, f in active:
             type_name = f["activity_type"].value
             by_type[type_name] = by_type.get(type_name, 0) + 1
+            seen_cats = set()
             for cat in f["data_categories"][:200]:
-                if valid_enum_member(cat, DataCategory):
+                if valid_enum_member(cat, DataCategory) \
+                        and cat.value not in seen_cats:
+                    seen_cats.add(cat.value)
                     by_category[cat.value] = by_category.get(cat.value, 0) + 1
 
         return {
@@ -1028,9 +1055,9 @@ class ProcessingRecordsManager:
                 "controller": compliance_exact_text_or_none(f.get("controller"), cap=256),
                 "processor": compliance_exact_text_or_none(f.get("processor"), cap=256),
                 "activity_type": f["activity_type"].value,
-                "data_categories": [
+                "data_categories": list(dict.fromkeys(
                     c.value for c in f["data_categories"][:200]
-                    if valid_enum_member(c, DataCategory)],
+                    if valid_enum_member(c, DataCategory))),
                 "data_subjects": compliance_exact_str_list_or_empty(f.get("data_subjects")),
                 "purposes": compliance_exact_str_list_or_empty(f.get("purposes")),
                 "recipients": compliance_exact_str_list_or_empty(f.get("recipients")),
@@ -1122,11 +1149,15 @@ class DpiaManager:
         if dpia is None or type(current) is not DpiaStatus \
                 or current is DpiaStatus.COMPLETED:
             return False
+        levels = [compliance_risk_level(v)
+                  for v in (likelihood, severity, overall)]
+        if any(level is None for level in levels):
+            return False
         try:
             judged = {
-                "likelihood": compliance_exact_text(likelihood, "likelihood"),
-                "severity": compliance_exact_text(severity, "severity"),
-                "overall": compliance_exact_text(overall, "overall"),
+                "likelihood": levels[0],
+                "severity": levels[1],
+                "overall": levels[2],
                 "notes": compliance_exact_optional(notes, "notes"),
             }
         except ValueError:
@@ -1246,11 +1277,12 @@ class DataBreachManager(BreachWindowMixin):
         detected_at: Optional[float] = None,
     ) -> DataBreachRecord:
         """Record a detected data breach."""
+        detected = compliance_exact_epoch(detected_at)
+        if detected is None or detected > time.time() + 300:
+            detected = time.time()
         breach = DataBreachRecord(
             breach_id=str(uuid.uuid4()),
-            detected_at=(compliance_exact_epoch(detected_at)
-                         if compliance_exact_epoch(detected_at) is not None
-                         else time.time()),
+            detected_at=detected,
             status=BreachStatus.DETECTED,
             description=compliance_exact_text(description, "breach description"),
             nature_of_breach=compliance_exact_optional(
@@ -1305,6 +1337,23 @@ class DataBreachManager(BreachWindowMixin):
                 0, 1000 - len(taken))])
         return True
 
+    @staticmethod
+    def _notified_proven(fields: dict, flag: str, at: str) -> bool:
+        """Notification is proven only by flag + a judged timestamp
+        not before detection and not in the future; a flag-only
+        tamper proves nothing and never hides a pending duty."""
+        if fields.get(flag) is not True:
+            return False
+        stamp = compliance_exact_epoch(fields.get(at))
+        detected = compliance_exact_epoch(fields.get("detected_at"))
+        return stamp is not None and stamp <= time.time() + 300 \
+            and (detected is None or stamp >= detected - 300)
+
+    @staticmethod
+    def _detected_future(fields: dict) -> bool:
+        detected = compliance_exact_epoch(fields.get("detected_at"))
+        return detected is not None and detected > time.time() + 300
+
     def notify_supervisory_authority(self, breach_id: str) -> bool:
         """Record notification to supervisory authority.
 
@@ -1317,7 +1366,10 @@ class DataBreachManager(BreachWindowMixin):
             if breach is not None else {}
         if breach is None or type(fields.get("status")) is not BreachStatus \
                 or fields.get("status") is BreachStatus.CLOSED \
-                or fields.get("supervisory_authority_notified") is True:
+                or self._detected_future(fields) \
+                or self._notified_proven(
+                    fields, "supervisory_authority_notified",
+                    "supervisory_authority_notified_at"):
             return False
         breach.supervisory_authority_notified = True
         breach.supervisory_authority_notified_at = time.time()
@@ -1336,7 +1388,9 @@ class DataBreachManager(BreachWindowMixin):
             if breach is not None else {}
         if breach is None or type(fields.get("status")) is not BreachStatus \
                 or fields.get("status") is BreachStatus.CLOSED \
-                or fields.get("subjects_notified") is True:
+                or self._detected_future(fields) \
+                or self._notified_proven(
+                    fields, "subjects_notified", "subjects_notified_at"):
             return False
         breach.subjects_notified = True
         breach.subjects_notified_at = time.time()
@@ -1370,10 +1424,15 @@ class DataBreachManager(BreachWindowMixin):
         for b in compliance_exact_store_rows(
                 self._breaches, DataBreachRecord, "breach_id"):
             f = exact_row_fields(b, DataBreachRecord)
-            if f.get("supervisory_authority_notified") is not True \
+            if not self._notified_proven(
+                    f, "supervisory_authority_notified",
+                    "supervisory_authority_notified_at") \
+                    and not self._detected_future(f) \
                     and type(f.get("status")) is BreachStatus \
                     and f.get("status") in (BreachStatus.DETECTED,
-                                            BreachStatus.ASSESSING) \
+                                            BreachStatus.ASSESSING,
+                                            BreachStatus.NOTIFIED,
+                                            BreachStatus.RESOLVED) \
                     and compliance_risk_level(f.get("risk_level")) in (
                         "medium", "high"):
                 out.append(b)
@@ -1423,6 +1482,14 @@ class PrivacyByDesignChecker:
         """Mark a checklist item as completed or not."""
         if type(checklist) is not PrivacyByDesignChecklist \
                 or type(getattr(checklist, "items", None)) is not dict:
+            return False
+        fields = exact_row_fields(checklist, PrivacyByDesignChecklist)
+        if compliance_exact_id(fields.get("checklist_id")) is None \
+                or compliance_exact_text_or_none(
+                    fields.get("project_name"), cap=256) is None \
+                or (fields.get("reviewer") is not None
+                    and compliance_exact_text_or_none(
+                        fields.get("reviewer"), cap=256) is None):
             return False
         if type(completed) is not bool:
             return False
