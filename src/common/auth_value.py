@@ -13,8 +13,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 from src.common.session_value import (
-    session_epoch_or_none, session_label_or_none, session_params_or_none,
-    session_principal_or_none, session_text_clean)
+    secret_shaped_text, session_epoch_or_none, session_label_or_none,
+    session_params_or_none, session_principal_or_none, session_text_clean)
 
 ALGORITHMS = frozenset({
     "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
@@ -34,20 +34,31 @@ def auth_principal_or_none(value: Any) -> Optional[str]:
 
 
 def auth_secret_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not value.strip():
+    # Exact str only: a subclass strip()/__len__ hook previously
+    # read a blank/oversized secret as judged (auth-check-c).
+    if type(value) is not str or len(value) > 8192 or not value.strip():
         return None
-    return value if len(value) <= 8192 else None
+    return value
 
 
 def auth_algorithm_or_none(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and value in ALGORITHMS else None
+    # Exact str only: an evil-eq "none" previously matched the
+    # allowlist by __eq__/__hash__ and rode as the algorithm.
+    return value if type(value) is str and value in ALGORITHMS else None
+
+
+def _judged_cap(cap: Any) -> Optional[int]:
+    return cap if type(cap) is int and 0 <= cap <= 366 * 86400 else None
 
 
 def auth_ttl_or_none(value: Any, cap: int) -> Optional[float]:
     """Bounded ttl; small negative stays (already-expired tokens)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    judged_cap = _judged_cap(cap)
+    if judged_cap is None or type(value) not in (int, float):
         return None
-    if not math.isfinite(value) or value < -86400 or value > cap:
+    if type(value) is float and not math.isfinite(value):
+        return None
+    if value < -86400 or value > judged_cap:
         return None
     return float(value)
 
@@ -60,7 +71,9 @@ def auth_issuer_or_none(value: Any) -> Optional[str]:
 def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > 64:
+    # Exact container only: an evil list __iter__ fabricated an
+    # "admin" scope from an empty list (auth-check-c).
+    if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out = []
     for item in value:
@@ -101,7 +114,7 @@ def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if claims is None:
         return None
     claims = {k: v for k, v in claims.items()
-              if k not in RESERVED_CLAIMS}
+              if k.lower() not in RESERVED_CLAIMS}
     try:
         if len(json.dumps(claims)) > 8192:
             return None
@@ -111,58 +124,105 @@ def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def auth_token_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not value or len(value) > 16384:
+    if type(value) is not str or not value or len(value) > 16384:
         return None
     return value if all(33 <= ord(c) <= 126 for c in value) else None
 
 
 def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
-    """Verified-token payload shape; garbage reads invalid."""
-    if not isinstance(payload, dict):
+    """Verified-token payload shape; garbage reads invalid.
+
+    Exact dict/str only (an evil dict get() fabricated a payload
+    and then crashed on the missing key; an evil-eq type rode as
+    refresh).  Extra claims are cleaned like minted claims, so
+    secret-named/secret-shaped extras never ride out of verify.
+    """
+    if type(payload) is not dict or len(payload) > 64:
         return None
-    sub = auth_principal_or_none(payload.get("sub"))
+    sub = auth_principal_or_none(dict.get(payload, "sub"))
     if sub is None:
         return None
-    if not isinstance(payload.get("type"), str) or \
-            payload["type"] not in TOKEN_TYPES:
+    token_type = dict.get(payload, "type")
+    if type(token_type) is not str or token_type not in TOKEN_TYPES:
         return None
-    jti = payload.get("jti")
-    if jti is not None and session_label_or_none(jti, 256) != jti:
-        return None
-    if "scopes" in payload and \
-            auth_scopes_or_none(payload["scopes"]) is None:
-        return None
-    for name in ("exp", "iat", "nbf"):
-        if name in payload and session_epoch_or_none(payload[name]) is None:
+    out: Dict[str, Any] = {"sub": sub, "type": token_type}
+    jti = dict.get(payload, "jti")
+    if jti is not None:
+        if type(jti) is not str or session_label_or_none(jti, 256) != jti:
             return None
-    out = dict(payload)
-    out["sub"] = sub
+        out["jti"] = jti
+    if "scopes" in payload:
+        scopes = auth_scopes_or_none(payload["scopes"])
+        if scopes is None:
+            return None
+        out["scopes"] = scopes
+    for name in ("exp", "iat", "nbf"):
+        if name in payload:
+            if session_epoch_or_none(payload[name]) is None:
+                return None
+            out[name] = payload[name]
+    if "iss" in payload:
+        iss = auth_issuer_or_none(payload["iss"])
+        if not iss:
+            return None
+        out["iss"] = iss
+    if "aud" in payload:
+        aud = payload["aud"]
+        if type(aud) is str:
+            label = session_label_or_none(aud, 256)
+            if not label:
+                return None
+            out["aud"] = label
+        elif type(aud) in (list, tuple) and 0 < len(aud) <= 32:
+            labels = [session_label_or_none(item, 256) for item in aud]
+            if not all(labels):
+                return None
+            out["aud"] = labels
+        else:
+            return None
+    extras = {k: v for k, v in payload.items()
+              if type(k) is str and k.lower() not in RESERVED_CLAIMS}
+    if len(extras) != len(payload) - sum(
+            1 for k in payload
+            if type(k) is str and k.lower() in RESERVED_CLAIMS):
+        return None
+    cleaned = auth_metadata_or_none(extras)
+    if cleaned is None:
+        return None
+    out.update(cleaned)
     return out
 
 
 def auth_event_type_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > 128:
+    if type(value) is not str or len(value) > 128:
+        return None
+    if secret_shaped_text(value):
         return None
     return value if _EVENT_TYPE_RE.match(value) else None
 
 
 def auth_count_or_none(value: Any, cap: int,
                        minimum: int = 0) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or type(cap) is not int \
+            or type(minimum) is not int:
+        return None
+    if not 0 <= minimum <= cap <= 10 ** 9:
         return None
     return value if minimum <= value <= cap else None
 
 
 def auth_window_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    if not math.isfinite(value) or value < 0 or value > 366 * 86400:
+    if type(value) is float and not math.isfinite(value):
+        return None
+    if value < 0 or value > 366 * 86400:
         return None
     return float(value)
 
 
 def auth_password_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not value or len(value) > 1024:
+    if type(value) is not str or not value or len(value) > 1024:
         return None
     return value
 
@@ -176,7 +236,7 @@ def auth_text_or_none(value: Any, cap: int) -> Optional[str]:
 
 def api_key_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-token API-key id, or None."""
-    if not isinstance(value, str) or type(value) is not str:
+    if type(value) is not str or len(value) > 512:
         return None
     token = value.strip()
     if not token or len(token) > 256:
@@ -270,7 +330,14 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
     """
     if value is None:
         return [] if stored else None
-    if isinstance(value, str) and type(value) is str and not stored:
+    # Exact allowed set only: an evil __contains__ granted any
+    # scope name (auth-check-c).
+    if type(allowed) not in (set, frozenset, list, tuple) \
+            or len(allowed) > 256 or any(
+                type(item) is not str for item in allowed):
+        return None
+    allowed_names = frozenset(allowed)
+    if type(value) is str and not stored:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > 32:
         return None
@@ -279,7 +346,7 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
         if type(item) is not str:
             return None
         name = item.strip().lower()
-        if name not in allowed:
+        if name not in allowed_names:
             return None
         if name not in out:
             out.append(name)
