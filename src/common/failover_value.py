@@ -234,7 +234,26 @@ def is_cancelled(token: Any) -> bool:
 # -- load-balancer shapes ---------------------------------------------
 
 def endpoint_id(value: Any) -> str:
-    return _single_line(value, MAX_ENDPOINT_ID)
+    # pool-check-c: shadow spellings were a second pool/endpoint
+    # identity (fullwidth/human:/case) and namespace/ADS/device/
+    # encoded names rode as ids. Grant identity authority folds
+    # the first, refuses the rest; casefold one identity.
+    from src.common.grant_value import grant_id_or_none
+
+    single = _single_line(value, MAX_ENDPOINT_ID)
+    if not single:
+        return ""
+    # Legitimate internal ZWNJ names stay (failover-check-c);
+    # judge the ZWNJ-stripped spelling, keep the judged shape.
+    if "\u200c" in single:
+        if grant_id_or_none(single.replace("\u200c", "")) is None:
+            return ""
+        folded = unicodedata.normalize("NFKC", single).strip()
+        if folded.casefold().startswith("human:"):
+            folded = folded[6:].strip()
+        return folded.casefold()
+    judged = grant_id_or_none(single)
+    return judged.casefold() if judged is not None else ""
 
 
 def model_id(value: Any) -> str:

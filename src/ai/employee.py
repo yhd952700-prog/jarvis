@@ -16,7 +16,8 @@ from ..common.agent_value import (
     agent_count_judged, bounded_text, clean_record, counter_judged,
     employee_name_or_none, entries_or_empty, epoch_judged,
     id_list_or_empty, last_activity_clean, priority_judged,
-    pool_employee_name, pool_employee_or_none, pool_result_clean,
+    MAX_POOL_EMPLOYEES, pool_employee_key, pool_employee_name,
+    pool_employee_or_none, pool_result_clean,
     pool_task_rows, prompts_clean,
     registry_or_empty, result_row_clean, task_ids_or_empty,
     timeout_or_default)
@@ -1221,14 +1222,22 @@ class AgentPool:
             return
         if pool_employee_or_none(self.employees, name) is not None:
             return
+        # Bounded registry (pool-check-c): 20000 adds rode
+        # unbounded; abuse bound, shadow spellings already one.
+        if len(self.employees) >= MAX_POOL_EMPLOYEES:
+            return
         self.employees[name] = employee
 
     def remove_employee(self, name: str) -> bool:
         """Remove an employee from the pool."""
-        judged = employee_name_or_none(name)
-        if judged is not None and isinstance(self.employees, dict) \
-                and judged in self.employees:
-            del self.employees[judged]
+        # Exact dict + canonical key: an evil dict subclass
+        # __contains__ crashed remove with its secret, and a
+        # shadow spelling could not reach the live row.
+        judged = pool_employee_key(name)
+        employees = getattr(self, "employees", None)
+        if judged is not None and type(employees) is dict \
+                and pool_employee_or_none(employees, judged) is not None:
+            del employees[judged]
             return True
         return False
 
@@ -1239,11 +1248,20 @@ class AgentPool:
 
     def distribute_workload(self, tasks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
         """Distribute tasks across employees based on capacity."""
-        # Simple round-robin for now
-        self.employees = {
-            name: emp for name, emp in registry_or_empty(
-                getattr(self, "employees", None)).items()
-            if pool_employee_or_none({name: emp}, name) is not None}
+        # Simple round-robin for now. Canonical dedupe, first
+        # judged row wins: shadow spellings in a tampered
+        # registry are one employee, never two shares.
+        rebuilt: Dict[str, Employee] = {}
+        for name, emp in registry_or_empty(
+                getattr(self, "employees", None)).items():
+            key = pool_employee_key(name)
+            if key is None or key in rebuilt \
+                    or pool_employee_name(emp) != key:
+                continue
+            rebuilt[key] = emp
+            if len(rebuilt) >= MAX_POOL_EMPLOYEES:
+                break
+        self.employees = rebuilt
         employee_names = list(self.employees.keys())
         if not employee_names:
             return {}

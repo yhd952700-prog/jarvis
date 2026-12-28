@@ -292,6 +292,30 @@ def id_list_or_empty(value: Any) -> List[str]:
 # distributed task rows rode secret live, and parallel results
 # rode secret/container shapes to the caller.
 
+MAX_POOL_EMPLOYEES = 10000
+
+
+def pool_employee_key(name: Any) -> Optional[str]:
+    """Canonical pool identity (pool-check-c): grant identity
+    authority folds fullwidth/human: spellings and refuses
+    namespace/ADS/device/secret names; casefold makes
+    Alice/alice one employee, never a shadow second."""
+    from src.common.grant_value import grant_id_or_none
+
+    if type(name) is str and "\u200c" in name:
+        # Legitimate internal ZWNJ names stay; judge stripped.
+        if grant_id_or_none(name.replace("\u200c", "")) is None:
+            return None
+        import unicodedata
+
+        folded = unicodedata.normalize("NFKC", name).strip()
+        if folded.casefold().startswith("human:"):
+            folded = folded[6:].strip()
+        return folded.casefold() or None
+    judged = grant_id_or_none(name)
+    return judged.casefold() if judged is not None else None
+
+
 def pool_employee_name(value: Any) -> Optional[str]:
     """Judged name of a pool employee object; containers and an
     evil ``name`` property read None, never crash or echo."""
@@ -302,13 +326,13 @@ def pool_employee_name(value: Any) -> Optional[str]:
         name = getattr(value, "name", None)
     except Exception:
         return None
-    return employee_name_or_none(name)
+    return pool_employee_key(name)
 
 
 def pool_employee_or_none(registry: Any, name: Any) -> Any:
     """Registry employee only when its judged name matches the
     judged key; a tampered row reads None, never secret."""
-    judged = employee_name_or_none(name)
+    judged = pool_employee_key(name)
     if judged is None or type(registry) is not dict:
         return None
     employee = registry.get(judged)
@@ -317,15 +341,37 @@ def pool_employee_or_none(registry: Any, name: Any) -> Any:
     return employee
 
 
+def _row_split_secret(row: Any, depth: int = 0) -> bool:
+    """Split-secret text anywhere in a cleaned row (grant
+    authority); exact secret already redacted by clean_record,
+    separator spellings (``s.k-...``) rode live (pool-check-c)."""
+    if depth > 8:
+        return True
+    if type(row) is str:
+        from src.common.grant_value import _split_secret
+
+        return _split_secret(row)
+    if type(row) is dict:
+        return any(_row_split_secret(key, depth + 1)
+                   or _row_split_secret(item, depth + 1)
+                   for key, item in list(row.items())[:1000])
+    if type(row) is list:
+        return any(_row_split_secret(item, depth + 1)
+                   for item in row[:1000])
+    return False
+
+
 def pool_task_rows(value: Any) -> List[dict]:
     """Distributed task rows: plain-dict copies, secret keys
-    dropped (clean_record); garbage rows dropped, bounded."""
-    if not isinstance(value, (list, tuple)):
+    dropped (clean_record); garbage rows dropped, bounded.
+    Exact list/tuple only: an evil list subclass __iter__ crashed
+    distribute with its secret (pool-check-c)."""
+    if type(value) not in (list, tuple):
         return []
     rows = []
     for item in list(value)[:10000]:
         row = clean_record(item)
-        if row is not None:
+        if row is not None and not _row_split_secret(row):
             rows.append(row)
     return rows
 
@@ -334,4 +380,6 @@ def pool_result_clean(value: Any) -> dict:
     """Parallel result: plain-dict copy secret-stripped; a
     garbage/container result reads a neutral error row."""
     row = clean_record(value)
-    return row if row is not None else {"error": "invalid result"}
+    if row is None or _row_split_secret(row):
+        return {"error": "invalid result"}
+    return row

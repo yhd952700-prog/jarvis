@@ -61,31 +61,37 @@ def bounded_workers(value, *, default: int = 4,
                     cap: int = MAX_POOL_WORKERS) -> int:
     # 探针：cap/default 只认有界真整数（pool-check 2026-12-27：
     # 容器/inf/<=0 的 cap/default 曾崩或铸无界池）；垃圾 fail-closed 1。
-    if isinstance(cap, bool) or isinstance(default, bool):
+    # pool-check-c: exact types only -- an evil int/float subclass
+    # __int__ hook crashed the judgement with its secret, and
+    # int() coerced shadow spellings ("５"/"+5") into a count.
+    if type(cap) is not int or type(default) is not int:
         return 1
     # Non-finite worker count is not a missing/garbage config that
     # may fall back to default: inf asks for an unbounded pool, so
     # fail closed to 1 (pool-check). NaN likewise never defaults.
-    if isinstance(value, float) and not _math.isfinite(value):
+    if type(value) is float and not _math.isfinite(value):
         return 1
-    try:
-        cap_int, default_int = int(cap), int(default)
-    except (TypeError, ValueError, OverflowError):
-        return 1
+    cap_int, default_int = cap, default
     if cap_int < 1 or default_int < 1:
         return 1
     cap_fact = str(cap_int)
     default_fact = str(default_int)
     if value is None:
         kind, workers_fact = "none", None
-    elif isinstance(value, bool):
+    elif type(value) is bool:
         kind, workers_fact = "bool", None
+    elif type(value) is int:
+        kind, workers_fact = "value", str(value)
+    elif type(value) is float:
+        kind, workers_fact = "value", str(int(value))
+    elif type(value) is str and len(value) <= 18 and (
+            value.isascii()
+            and value[1 if value.startswith("-") else 0:].isdigit()
+            and (value.lstrip("-") == "0"
+                 or not value.lstrip("-").startswith("0"))):
+        kind, workers_fact = "value", value
     else:
-        try:
-            workers_fact = str(int(value))
-            kind = "value"
-        except (TypeError, ValueError, OverflowError):
-            kind, workers_fact = "invalid", None
+        kind, workers_fact = "invalid", None
     try:
         from src.dual_engine.pool_bounds_judgement import judge
 

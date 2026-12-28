@@ -205,7 +205,12 @@ class ExportPool:
                 target=self._worker_loop, name=name, daemon=True
             )
             self._workers.add(thread)
+            # Bounded diagnostics (pool-check-c): history grew
+            # one entry per retired worker forever.
+            if type(getattr(self, "worker_history", None)) is not list:
+                self.worker_history = []
             self.worker_history.append(name)
+            del self.worker_history[:-256]
             thread.start()
 
     def _worker_loop(self) -> None:
@@ -283,7 +288,9 @@ def get_export_pool() -> ExportPool:
     """进程内单例导出池（懒建；线程安全）。"""
     global _pool
     with _pool_lock:
-        if _pool is None:
+        # Tampered singleton (pool-check-c): a garbage/secret
+        # object assigned to _pool rode back to every caller.
+        if type(_pool) is not ExportPool:
             # 单例生产口径有界排队：导出重活，队列满显性拒绝（503），
             # 不让无界 future+口令闭包在内存里堆积。类默认仍可无界（测试/显式）。
             _pool = ExportPool(max_queue=4)
@@ -296,5 +303,5 @@ def reset_export_pool() -> None:
     with _pool_lock:
         old = _pool
         _pool = None
-    if old is not None:
+    if type(old) is ExportPool:
         old.shutdown(wait=False)
