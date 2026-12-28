@@ -21,11 +21,14 @@ def judged_savings(value: Any) -> Optional[float]:
     TS verdict numbers cross IPC as canonical decimal strings;
     only that shape (never nan/inf/hex/underscore) is parsed.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         import re
 
+        # savings-check-b: canonical ASCII decimal only; fullwidth
+        # or Arabic-Indic digits are a shadow spelling, and an
+        # evil str subclass must not run hooks.
         if len(value) > 64 or not re.fullmatch(
-                r"-?\d+(\.\d+)?([eE][+-]?\d+)?", value):
+                r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?", value):
             return None
         try:
             value = float(value)
@@ -48,14 +51,37 @@ def savings_fact_or_none(fact: Any) -> Optional[float]:
     """
     if type(fact) is not dict:
         return None
-    if fact.get("kind") in ("nan", "inf", "-inf"):
+    # savings-check-b: shadow field spellings are that field
+    # (fullwidth value/neg_zero were hidden, exact+shadow
+    # conflict fails closed, evil keys never run eq hooks);
+    # unknown keys do not ride a verdict fact.
+    from src.common.audit_value import _shadow_fields
+    from src.common.principal_names import shadow_fold_text
+
+    fields = _shadow_fields(fact, ("kind", "value", "neg_zero"))
+    if fields is None or len(fields) != len(fact):
         return None
-    if fact.get("neg_zero") is True:
-        return -0.0
-    value = fact.get("value")
+    kind = fields.get("kind")
+    if type(kind) is not str:
+        return None
+    kind = shadow_fold_text(kind)
+    if kind in ("nan", "inf", "-inf"):
+        return None
+    if kind != "finite":
+        return None
+    value = fields.get("value")
     if type(value) not in (int, float):
         return None
-    return judged_savings(value)
+    judged = judged_savings(value)
+    if judged is None:
+        return None
+    if fields.get("neg_zero") is True:
+        # neg_zero only describes a zero value; it must not
+        # override a nonzero savings figure.
+        if judged != 0:
+            return None
+        return -0.0
+    return judged
 
 
 def tokens_saved_or_none(before: Any, after: Any) -> Optional[int]:
