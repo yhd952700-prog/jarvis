@@ -1,0 +1,148 @@
+"""Screen producer shape judgement sole authority (screen-check).
+
+The SSE consumer face was judged in sse-check, but the producer
+side still took backend shapes on trust: ``is_real_backend="false"``
+read as a real backend so a fake frame could render as a live
+screen, capture converted list data to bytes and logged empty
+frames ok+verified, an empty/garbage screenshot still issued the
+verify-before-click observation token, and an evil-``__eq__``
+epoch+sha256 token passed that verification.  Expected-element
+re-observation likewise took ``supported="false"`` and evil-eq
+identity values as verified.  Garbage now fails closed: only a
+literal ``True`` real flag, exact bounded frame bytes (delegated
+to the sse authority), exact-type observation tokens and exact
+element identity/bounds verify anything.
+"""
+from __future__ import annotations
+
+import hmac
+import re
+from typing import Any, Dict, Optional, Tuple
+
+from src.common.sse_value import screenshot_bytes_or_none
+
+__all__ = [
+    "element_covers",
+    "element_identity_or_none",
+    "elements_payload_supported",
+    "frame_bytes_or_none",
+    "observation_matches",
+    "real_backend_flag",
+]
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_MAX_ELEMENTS = 10000
+_MAX_IDENTITY_CHARS = 512
+_IDENTITY_KEYS = ("automation_id", "control_type", "index")
+
+
+def real_backend_flag(backend: Any) -> bool:
+    """Only a literal ``True`` is a real backend; a raising or
+    false-string flag is not real (never render a fake screen)."""
+    if backend is None:
+        return False
+    try:
+        return getattr(backend, "is_real_backend", False) is True
+    except Exception:
+        return False
+
+
+def frame_bytes_or_none(value: Any) -> Optional[bytes]:
+    """Exact bounded non-empty frame bytes; garbage reads None.
+
+    The byte judgement itself is the sse authority's -- one cap,
+    one shape, no second copy to drift.
+    """
+    return screenshot_bytes_or_none(value)
+
+
+def _judged_token(token: Any) -> Optional[Tuple[int, str]]:
+    if type(token) is not dict:
+        return None
+    epoch = token.get("epoch")
+    digest = token.get("sha256")
+    if type(epoch) is not int or epoch < 1:
+        return None
+    if type(digest) is not str or not _SHA256_RE.match(digest):
+        return None
+    return epoch, digest
+
+
+def observation_matches(expected: Any, issued: Any) -> bool:
+    """Exact-type epoch + sha256 match; evil-__eq__ never verifies."""
+    wanted = _judged_token(expected)
+    actual = _judged_token(issued)
+    if wanted is None or actual is None:
+        return False
+    return wanted[0] == actual[0] and hmac.compare_digest(
+        wanted[1], actual[1])
+
+
+def elements_payload_supported(payload: Any) -> bool:
+    """Only a plain dict payload with literal ``supported is True``."""
+    return type(payload) is dict and payload.get("supported") is True
+
+
+def element_identity_or_none(
+        expected: Any) -> Optional[Dict[str, Any]]:
+    """Judged element identity, or None when nothing exact is given."""
+    if type(expected) is not dict:
+        return None
+    wanted: Dict[str, Any] = {}
+    for key in _IDENTITY_KEYS:
+        value = expected.get(key)
+        if value is None or (type(value) is str and value == ""):
+            continue
+        if key == "index":
+            if type(value) is not int or value < 0:
+                return None
+        elif type(value) is not str or len(value) > _MAX_IDENTITY_CHARS:
+            return None
+        wanted[key] = value
+    return wanted or None
+
+
+def _judged_bounds(element: Dict[str, Any]) -> Optional[Tuple[int, int, int, int]]:
+    bounds = element.get("bounds")
+    if type(bounds) is not dict:
+        return None
+    coords = []
+    for key in ("left", "top", "right", "bottom"):
+        value = bounds.get(key)
+        if type(value) is not int:
+            return None
+        coords.append(value)
+    return coords[0], coords[1], coords[2], coords[3]
+
+
+def element_covers(payload: Any, wanted: Dict[str, Any],
+                   x: Any, y: Any) -> Optional[bool]:
+    """True covers, False identity matched but moved, None absent.
+
+    Identity compares exact type and value (evil-__eq__ values in
+    the re-observed payload never match), offscreen only counts on
+    a literal True, bounds are exact ints, and the element list is
+    an exact bounded list/tuple -- a bare string never iterates.
+    """
+    if type(x) is not int or type(y) is not int:
+        return None
+    elements = payload.get("elements") if type(payload) is dict else None
+    if type(elements) not in (list, tuple) or len(elements) > _MAX_ELEMENTS:
+        return None
+    for element in elements:
+        if type(element) is not dict or element.get("offscreen") is True:
+            continue
+        matched = True
+        for key, value in wanted.items():
+            actual = element.get(key)
+            if type(actual) is not type(value) or actual != value:
+                matched = False
+                break
+        if not matched:
+            continue
+        bounds = _judged_bounds(element)
+        if bounds is None:
+            return False
+        left, top, right, bottom = bounds
+        return left <= x < right and top <= y < bottom
+    return None

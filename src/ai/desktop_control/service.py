@@ -363,7 +363,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         return {
             "session_id": sess["session_id"], "bot_key": sess["bot_key"],
             "actor": sess["actor"], "owner_account_id": sess["owner_account_id"],
-            "status": sess["status"], "paused": bool(ctl.paused),
+            "status": sess["status"], "paused": ctl.paused is True,
             "pause_origin": ctl.pause_origin,
             "pause_reason": ctl.pause_reason,
             "space_id": sess.get("space_id", ""),
@@ -380,7 +380,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             "browser_backend_real": ctl.browser_backend_real,
             # 诚实状态：钩子已接线 != 正在录制（无进行中 Teach
             # 录制时事件如实丢弃）；真机输入钩子仍待真机。
-            "teach_hook_wired": bool(sess.get("teach_hook_wired")),
+            "teach_hook_wired": sess.get("teach_hook_wired") is True,
             "physical_pause_triggers": {
                 "estop_file": str(self._estop_file),
                 "estop_active": self._estop_active(),
@@ -397,7 +397,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         reported unavailable with the reason -- never rendered."""
         sess = self._session(session_id)
         if sess["status"] == "closed":
-            raise SessionClosedError(f"session closed: {session_id}")
+            # Neutral: the raw id never rides the error (screen-check).
+            raise SessionClosedError("desktop session closed")
         self._check_whitelist(sess["bot_key"])
         # Observation is Space-scoped too: a disabled Space, expired
         # lease or stale fence must not keep yielding screen frames.

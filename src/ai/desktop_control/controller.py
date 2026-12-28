@@ -33,6 +33,14 @@ from src.computer import guard
 from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.interval_value import interval_or_raise
 from src.common.owner_value import owner_actor_or_empty, owner_flag
+from src.common.screen_value import (
+    element_covers,
+    element_identity_or_none,
+    elements_payload_supported,
+    frame_bytes_or_none,
+    observation_matches,
+    real_backend_flag,
+)
 from .backend import BrowserBackend, DesktopBackend
 from .models import (RECORD_KINDS, DesktopActionResult, DesktopAuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
@@ -240,11 +248,13 @@ class DesktopController:
     def desktop_backend_real(self) -> bool:
         # Explicit attribute, never class-name guessing: unknown/fake
         # backends are not real (fail-closed for screen rendering).
-        return bool(getattr(self._desktop, "is_real_backend", False))
+        # Only a literal True counts -- "false"/1/raising flags are
+        # not real (screen-check).
+        return real_backend_flag(self._desktop)
 
     @property
     def browser_backend_real(self) -> bool:
-        return bool(getattr(self._browser, "is_real_backend", False))
+        return real_backend_flag(self._browser)
 
     def capture_frame(self) -> bytes:
         """Raw screenshot bytes for the owner screen view (H1).
@@ -254,14 +264,28 @@ class DesktopController:
         showing -- a fake backend's frame must never be rendered as a
         screen."""
         self._gate("wait", {})
-        data = self._desktop.screenshot()
+        data = frame_bytes_or_none(self._desktop.screenshot())
+        if data is None:
+            # Garbage/empty/oversize frame: honest audit failure,
+            # empty bytes so the caller reports unavailable --
+            # never a converted or fake-success frame.
+            self._log("screenshot", {}, False, False,
+                      "invalid_frame_bytes")
+            return b""
         self._log("screenshot", {}, True, True)
-        return bytes(data or b"")
+        return data
 
     # ---- desktop actions ----
     def capture_screenshot(self) -> DesktopActionResult:
         self._gate("wait", {})  # screenshot is read-only; gated only by pause
-        data = self._desktop.screenshot()
+        data = frame_bytes_or_none(self._desktop.screenshot())
+        if data is None:
+            # No observation token for an empty/garbage frame: a
+            # later click must never verify against nothing.
+            self._fail_verify(
+                "screenshot", {},
+                "invalid_frame_bytes: backend returned no usable "
+                "screen frame; not issuing an observation token")
         digest = hashlib.sha256(data).hexdigest()
         self._observation_epoch += 1
         self._observation = {"epoch": self._observation_epoch,
@@ -299,9 +323,8 @@ class DesktopController:
                 "coordinate click requires the observation token from "
                 "capture_screenshot (epoch + sha256); observe first")
         issued = self._observation
-        if issued is None or \
-                expected_observation.get("epoch") != issued["epoch"] or \
-                expected_observation.get("sha256") != issued["sha256"]:
+        if issued is None or not observation_matches(
+                expected_observation, issued):
             self._fail_verify(
                 "mouse_click", p,
                 "stale_observation: token is not the latest issued "
@@ -314,7 +337,13 @@ class DesktopController:
                 "mouse_click", p,
                 "stale_observation: observation expired; re-observe "
                 "and re-approve before clicking")
-        before = hashlib.sha256(self._desktop.screenshot()).hexdigest()
+        frame = frame_bytes_or_none(self._desktop.screenshot())
+        if frame is None:
+            self._fail_verify(
+                "mouse_click", p,
+                "invalid_frame_bytes: re-observed screen is not a "
+                "usable frame; not clicking")
+        before = hashlib.sha256(frame).hexdigest()
         if before != issued["sha256"]:
             self._fail_verify(
                 "mouse_click", p,
@@ -328,33 +357,20 @@ class DesktopController:
         """The named element must still cover the click point NOW."""
         reader = getattr(self._desktop, "read_foreground_elements", None)
         payload = reader() if callable(reader) else None
-        if not isinstance(payload, dict) or not payload.get("supported"):
+        if not elements_payload_supported(payload):
             self._fail_verify(
                 "mouse_click", p,
                 "expected_element_unverifiable: backend cannot "
                 "re-observe foreground elements; not clicking")
-        wanted = {k: expected_element.get(k) for k in
-                  ("automation_id", "control_type", "index")
-                  if isinstance(expected_element, dict)
-                  and expected_element.get(k) not in (None, "")}
-        if not wanted:
+        wanted = element_identity_or_none(expected_element)
+        if wanted is None:
             self._fail_verify(
                 "mouse_click", p,
                 "expected_element_unverifiable: no element identity given")
-        for element in payload.get("elements") or []:
-            if not isinstance(element, dict) or element.get("offscreen"):
-                continue
-            if any(element.get(k) != v for k, v in wanted.items()):
-                continue
-            bounds = element.get("bounds") or {}
-            try:
-                inside = (int(bounds["left"]) <= int(x) < int(bounds["right"])
-                          and int(bounds["top"]) <= int(y)
-                          < int(bounds["bottom"]))
-            except (KeyError, TypeError, ValueError):
-                inside = False
-            if inside:
-                return
+        covers = element_covers(payload, wanted, x, y)
+        if covers is True:
+            return
+        if covers is False:
             self._fail_verify(
                 "mouse_click", p,
                 "expected_element_moved: element no longer covers "
@@ -375,8 +391,12 @@ class DesktopController:
     def mouse_click(self, x, y, button="left", expected_observation=None,
                     expected_element=None):
         p = {"x": int(x), "y": int(y), "button": button}
-        if isinstance(expected_observation, dict):
-            p["observation_epoch"] = expected_observation.get("epoch")
+        if type(expected_observation) is dict and \
+                type(expected_observation.get("epoch")) is int:
+            # Only a judged epoch rides the audit params; a raw
+            # evil/container epoch crashed the audit entry and the
+            # fail-closed pause never landed (screen-check).
+            p["observation_epoch"] = expected_observation["epoch"]
         self._gate("mouse_click", p)
         before = self._verify_click_observation(
             p, expected_observation, expected_element, x, y)
@@ -387,7 +407,13 @@ class DesktopController:
         self._desktop.mouse_click(x, y, button)
         if tuple(self._desktop.mouse_position()) != (int(x), int(y)):
             self._fail_verify("mouse_click", p, "cursor position mismatch after click")
-        after = hashlib.sha256(self._desktop.screenshot()).hexdigest()
+        after_frame = frame_bytes_or_none(self._desktop.screenshot())
+        if after_frame is None:
+            self._fail_verify(
+                "mouse_click", p,
+                "invalid_frame_bytes: post-click screen is not a "
+                "usable frame")
+        after = hashlib.sha256(after_frame).hexdigest()
         return self._done("mouse_click", p,
                           {"screenshot_before": before,
                            "screenshot_after": after,
