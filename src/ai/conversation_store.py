@@ -44,7 +44,7 @@ from ..common.chat_value import (
     chat_limit_or_none, chat_principal_or_none, chat_role_or_none,
     chat_snippet_width, chat_status_or_none, chat_turn_or_none,
     shared_include_unassigned, shared_owner_or_none,
-    shared_participants_or_empty,
+    shared_bot_name_or_none, shared_participants_or_empty,
     shared_thread_id_or_none, stored_attachments, stored_content,
     stored_epoch, stored_flag, stored_shared_active_bot,
     stored_shared_message, stored_shared_owner, stored_shared_title,
@@ -2847,7 +2847,7 @@ class ConversationStore:
         if type(bot_names) not in (list, tuple) or len(bot_names) > 1000:
             raise ConversationStoreError("参与 Bot 的名字不能为空。")
         for raw in bot_names:
-            name = chat_label_or_none(raw, 120)
+            name = shared_bot_name_or_none(raw)
             if not name:
                 raise ConversationStoreError("参与 Bot 的名字不能为空。")
             if name in seen:
@@ -3087,7 +3087,7 @@ class ConversationStore:
             raise ConversationStoreError(
                 f"单条发言最多 {self.SHARED_THREAD_MAX_MESSAGE_CHARS} 个字符。"
             )
-        clean_bot = chat_label_or_none(bot_name, 120)
+        clean_bot = shared_bot_name_or_none(bot_name)
         if not clean_bot:
             raise ConversationStoreError("发言 Bot 的名字不能为空。")
         with self._lock:
@@ -3154,7 +3154,7 @@ class ConversationStore:
         E11：话题不存在或调用方不可见时一律按“找不到”拒绝，与不存在
         同形。
         """
-        clean_to = chat_label_or_none(to_bot, 120) or ""
+        clean_to = shared_bot_name_or_none(to_bot) or ""
         if not clean_to:
             raise ConversationStoreError("交接目标 Bot 的名字不能为空。")
         with self._lock:

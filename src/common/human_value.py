@@ -13,14 +13,16 @@ or deleted here.
 from __future__ import annotations
 
 from typing import Any, Optional
+import unicodedata
 
 __all__ = [
     "MAX_PARTICIPANTS", "MAX_PARTICIPANT_SESSIONS",
     "clean_notice_audit", "clean_op_log", "clean_participant_rows",
-    "clean_wait_record", "judged_context", "judged_id",
-    "judged_limit", "judged_optional_id", "judged_question",
-    "judged_responsible", "judged_text", "viewer_is_root",
-    "viewer_principal",
+    "clean_responsible_rows", "clean_wait_record", "judged_context",
+    "judged_id", "judged_limit", "judged_optional_id",
+    "judged_optional_participant_id", "judged_participant_id",
+    "judged_question", "judged_responsible", "judged_text",
+    "viewer_is_root", "viewer_principal",
 ]
 
 MAX_ID = 256
@@ -54,8 +56,37 @@ def judged_id(value: Any) -> Optional[str]:
     """
     if _bad(value, MAX_ID) or not value.strip():
         return None
-    clean = value.strip()
+    clean = unicodedata.normalize("NFC", value.strip())
     return None if _secret(clean) else clean
+
+
+def judged_participant_id(value: Any) -> Optional[str]:
+    """Participant identity: human:/NFC spellings are one person.
+
+    Participant-check-b: "alice"/"human:alice" and NFD/NFC names
+    listed (and were recorded) as two participants, and the
+    reserved ``role:`` namespace could pose as a speaker/owner.
+    Folding delegates to the principal_names sole authority.
+    """
+    if _bad(value, MAX_ID) or not value.strip():
+        return None
+    from .principal_names import (
+        is_reserved_role_principal, normalize_principal)
+    clean = normalize_principal(value)
+    if not clean or is_reserved_role_principal(clean) or _secret(clean):
+        return None
+    return clean
+
+
+def judged_optional_participant_id(value: Any) -> Optional[str]:
+    """None/blank reads empty; judged participant id; garbage None."""
+    if value is None:
+        return ""
+    if _bad(value, MAX_ID):
+        return None
+    if not value.strip():
+        return ""
+    return judged_participant_id(value)
 
 
 def judged_optional_id(value: Any) -> Optional[str]:
@@ -64,7 +95,7 @@ def judged_optional_id(value: Any) -> Optional[str]:
         return ""
     if _bad(value, MAX_ID):
         return None
-    clean = value.strip()
+    clean = unicodedata.normalize("NFC", value.strip())
     return None if clean and _secret(clean) else clean
 
 
@@ -97,7 +128,8 @@ def viewer_is_root(viewer: Any) -> bool:
 
 
 def viewer_principal(viewer: Any) -> str:
-    principal = judged_optional_id(_safe_attr(viewer, "principal"))
+    principal = judged_optional_participant_id(
+        _safe_attr(viewer, "principal"))
     return principal or ""
 
 
@@ -129,10 +161,26 @@ def judged_responsible(value: Any) -> Optional[list]:
         return None
     out = []
     for item in value:
-        clean = judged_id(item)
+        clean = judged_participant_id(item)
         if clean is None:
             return None
         if clean not in out:
+            out.append(clean)
+    return out
+
+
+def clean_responsible_rows(value: Any) -> list:
+    """Stock responsible list -> first 50 judged participant ids.
+
+    Participant-check-b: a stock list past the write cap judged
+    None as a whole and the next record_turn wiped it to [].
+    """
+    if type(value) is not list:
+        return []
+    out = []
+    for item in list.__getitem__(value, slice(50)):
+        clean = judged_participant_id(item)
+        if clean and clean not in out:
             out.append(clean)
     return out
 
@@ -153,7 +201,7 @@ def clean_participant_rows(record: Any) -> list:
     from itertools import islice
     merged: dict = {}
     for name in islice(people, 1000):
-        clean_name = judged_id(name)
+        clean_name = judged_participant_id(name)
         person = dict.get(people, name)
         if clean_name is None or type(person) is not dict:
             continue
@@ -165,10 +213,8 @@ def clean_participant_rows(record: Any) -> list:
                     text = judged_text(dict.get(entry, "text"), 4000)
                     if text:
                         texts.append(text)
-        raw_parts = dict.get(person, "responsible")
-        responsible = [c for c in (judged_id(x) for x in
-                       list.__getitem__(raw_parts, slice(50)))
-                       if c] if type(raw_parts) is list else []
+        responsible = clean_responsible_rows(
+            dict.get(person, "responsible"))
         row = merged.get(clean_name)
         if row is None:
             merged[clean_name] = {
@@ -186,7 +232,9 @@ def clean_participant_rows(record: Any) -> list:
             row["responsible"] = row["responsible"][:50]
     rows = list(merged.values())
     rows.sort(key=lambda r: r["said_count"], reverse=True)
-    return rows
+    # Read face obeys the same participant cap as the write face;
+    # stock rows past it never present as extra participants.
+    return rows[:MAX_PARTICIPANTS]
 
 
 def clean_op_log(log: Any, kind: Any, limit: Any) -> list:

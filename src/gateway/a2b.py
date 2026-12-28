@@ -190,6 +190,24 @@ def _emit(event_type: str, data: Dict[str, Any], *,
 # A1. 多人对话理解记录
 # ---------------------------------------------------------------------------
 
+def _participant_key(mapping: Any, clean: str, judge: Any) -> Any:
+    """Stock key spelling (human:/NFD/padded) of ``clean``, else None.
+
+    Participant-check-b: continuation keyed only the exact clean
+    name, so a stock "human:alice" row split from "alice" on the
+    next turn instead of continuing the same participant.
+    """
+    if type(mapping) is not dict:
+        return None
+    if clean in mapping:
+        return clean
+    from itertools import islice
+    for key in islice(mapping, 10000):
+        if judge(key) == clean:
+            return key
+    return None
+
+
 def record_turn(
     session_id: str,
     speaker: str,
@@ -208,16 +226,18 @@ def record_turn(
     # not split into characters, text is bounded.
     from src.common.human_value import (
         MAX_PARTICIPANTS, MAX_PARTICIPANT_SESSIONS,
-        judged_id, judged_optional_id, judged_responsible, judged_text)
+        clean_responsible_rows, judged_id,
+        judged_optional_participant_id, judged_participant_id,
+        judged_responsible, judged_text)
     from ..common.principal_names import normalize_principal
 
     session = judged_id(session_id)
-    who = judged_id(speaker)
+    who = judged_participant_id(speaker)
     if not session or not who:
         raise ValueError("会话 id 和说话人不能为空")
     body_raw = judged_text(text, 4000)
     parts = judged_responsible(responsible)
-    owner_clean = judged_optional_id(owner)
+    owner_clean = judged_optional_participant_id(owner)
     if body_raw is None or parts is None or owner_clean is None:
         raise ValueError("这一轮对话的形状不对")
     body = body_raw.strip()
@@ -226,7 +246,8 @@ def record_turn(
     if type(sessions) is not dict:
         sessions = {}
         state["participants"] = sessions
-    existing = sessions.get(session)
+    session_key = _participant_key(sessions, session, judged_id)
+    existing = sessions.get(session_key) if session_key else None
     if type(existing) is dict:
         # 续记门（backend-five21 + participant-check）：有主会话
         # 只有 owner 本人/root 可续记，无 owner 调用不得污染；
@@ -234,7 +255,15 @@ def record_turn(
         # 只有进程内无 owner 口径可续。human: 拼写同一人。
         # 中性报错不泄漏会话存在性细节。
         record_owner = normalize_principal(existing.get("owner"))
-        if record_owner:
+        from ..common.principal_names import is_reserved_role_principal
+        if record_owner and is_reserved_role_principal(record_owner):
+            # Tampered reserved-namespace owner: nobody continues
+            # it by presenting that name (participant-check-b).
+            from .space_guard import principal_is_root
+            if not owner_clean or not principal_is_root(owner_clean):
+                raise ValueError(
+                    "这个会话还没记过多人对话，谁参与了什么还没记下来。")
+        elif record_owner:
             if normalize_principal(owner_clean) != record_owner:
                 from .space_guard import principal_is_root
 
@@ -244,7 +273,7 @@ def record_turn(
         elif owner_clean:
             raise ValueError(
                 "这个会话还没记过多人对话，谁参与了什么还没记下来。")
-    elif session not in sessions and len(sessions) >= MAX_PARTICIPANT_SESSIONS:
+    elif session_key is None and len(sessions) >= MAX_PARTICIPANT_SESSIONS:
         raise ValueError("参与者会话记录已满，暂时记不下新会话。")
     if type(existing) is not dict:
         existing = {"session_id": session, "owner": owner_clean,
@@ -255,13 +284,14 @@ def record_turn(
     if type(people) is not dict:
         people = {}
         record["participants"] = people
-    person = people.get(who)
-    if type(person) is not dict and who not in people \
+    person_key = _participant_key(people, who, judged_participant_id)
+    person = people.get(person_key) if person_key else None
+    if type(person) is not dict and person_key is None \
             and len(people) >= MAX_PARTICIPANTS:
         raise ValueError("这个会话的参与者已满，暂时记不下新参与者。")
     if type(person) is not dict:
         person = {"name": who, "said": [], "responsible": []}
-        people[who] = person
+        people[person_key or who] = person
     if body:
         said = person.get("said")
         if type(said) is not list:
@@ -269,7 +299,7 @@ def record_turn(
             person["said"] = said
         said.append({"text": body, "at": _now_iso()})
         del said[: max(0, len(said) - 50)]  # 每人只留最近 50 句，状态文件不无限长
-    current = judged_responsible(person.get("responsible")) or []
+    current = clean_responsible_rows(person.get("responsible"))
     for part in parts:
         if part not in current:
             current.append(part)
@@ -300,14 +330,19 @@ def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
     if session is None:
         return empty
     sessions = load_state().get("participants")
-    record = sessions.get(session) if type(sessions) is dict else None
+    session_key = _participant_key(sessions, session, judged_id)
+    record = sessions.get(session_key) if session_key else None
     if type(record) is not dict:
         return empty
     if viewer is not None and not viewer_is_root(viewer):
         # principal-check-f: only real True is root; human: spelling
-        # of the owner is the same principal.
-        if normalize_principal(record.get("owner")) != \
-                normalize_principal(viewer_principal(viewer)):
+        # of the owner is the same principal.  Participant-check-b:
+        # an unowned record is NOT readable by an empty-principal
+        # viewer ("" == "" used to pass); only root/internal reads it.
+        record_owner = normalize_principal(record.get("owner"))
+        from ..common.principal_names import is_reserved_role_principal
+        if not record_owner or is_reserved_role_principal(record_owner) \
+                or record_owner != viewer_principal(viewer):
             return empty
     people = clean_participant_rows(record)
     if viewer is not None and not viewer_is_root(viewer):
@@ -620,7 +655,8 @@ def request_human_decision(
     """
     from .decision_approval import TEAM_DEF_ID, create_decision_approval
     from src.common.human_value import (
-        judged_context, judged_id, judged_optional_id, judged_question)
+        judged_context, judged_id, judged_optional_id,
+        judged_optional_participant_id, judged_question)
 
     # Human-check 20261227: judge every shape before any approval
     # is created; containers must not stringify into it/state.
@@ -628,8 +664,8 @@ def request_human_decision(
     question_clean = judged_question(question)
     context_clean = judged_context(context_text)
     submitted_clean = judged_id(submitted_by)
-    owner_clean = judged_optional_id(owner)
-    person_clean = judged_optional_id(person)
+    owner_clean = judged_optional_participant_id(owner)
+    person_clean = judged_optional_participant_id(person)
     bot_clean = judged_optional_id(bot_id)
     if (task_clean is None or question_clean is None
             or context_clean is None or submitted_clean is None
@@ -738,9 +774,9 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
 
 def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
     """所有在等人的任务（只列本账号的；没在等的就是空列表）。"""
-    from src.common.human_value import judged_id, judged_optional_id
+    from src.common.human_value import judged_id, judged_optional_participant_id
 
-    owner_clean = judged_optional_id(owner)
+    owner_clean = judged_optional_participant_id(owner)
     if owner_clean is None:
         return []
     waits = load_state().get("human_waits", {})

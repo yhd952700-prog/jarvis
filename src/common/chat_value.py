@@ -483,6 +483,25 @@ def stored_shared_owner(value: Any) -> str:
     return shared_owner_or_none(value) or ""
 
 
+def shared_bot_name_or_none(value: Any) -> Optional[str]:
+    """Shared-thread participant identity (participant-check-b).
+
+    "bot"/"human:bot" and NFD/NFC spellings are one participant,
+    never two gate entries; the reserved ``role:`` namespace and
+    the ``__unassigned__`` quarantine marker never pose as a bot.
+    """
+    label = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
+    if not label:
+        return None
+    from .principal_names import (
+        is_reserved_role_principal, normalize_principal)
+    clean = normalize_principal(label)
+    if not clean or clean == SHARED_UNASSIGNED_OWNER \
+            or is_reserved_role_principal(clean):
+        return None
+    return clean
+
+
 def shared_participants_or_empty(value: Any) -> List[str]:
     """Stored participants JSON/list -> clean bounded participant list.
 
@@ -501,7 +520,7 @@ def shared_participants_or_empty(value: Any) -> List[str]:
         return []
     out: List[str] = []
     for item in list.__getitem__(value, slice(1000)):
-        name = chat_label_or_none(item, SHARED_BOT_MAX_CHARS)
+        name = shared_bot_name_or_none(item)
         if name and name not in out:
             out.append(name)
             if len(out) >= SHARED_MAX_PARTICIPANTS:
@@ -519,7 +538,7 @@ def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
     if value is None:
         return []
     if type(value) is str:
-        name = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
+        name = shared_bot_name_or_none(value)
         return [name] if name else None
     if type(value) not in (list, tuple):
         return None
@@ -527,7 +546,7 @@ def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
         return None
     out = []
     for item in value:
-        name = chat_label_or_none(item, SHARED_BOT_MAX_CHARS)
+        name = shared_bot_name_or_none(item)
         if not name:
             return None
         if name not in out:
@@ -542,7 +561,7 @@ def stored_shared_title(value: Any) -> str:
 
 
 def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
-    name = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
+    name = shared_bot_name_or_none(value)
     return name if name and name in participants else ""
 
 
