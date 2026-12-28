@@ -54,21 +54,43 @@ _MAX_PAYLOAD_DEPTH = 5
 _MAX_PAYLOAD_STR = 10000
 
 
+_INVISIBLE = frozenset(
+    "\u00ad\u034f\u061c\u180e\ufe0e\ufe0f")
+
+
 def _has_control(text: str) -> bool:
     # ZWJ/ZWNJ stay legal (emoji sequences); other format/control
-    # characters (incl. bidi overrides) do not ride into ids/text.
+    # characters (incl. bidi overrides, soft hyphen, CGJ, ALM,
+    # variation selectors) do not ride into ids/text.
     return any(
-        ch not in ("‍", "‌")
-        and unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+        ch not in ("\u200d", "\u200c")
+        and (ch in _INVISIBLE
+             or unicodedata.category(ch)
+             in ("Cc", "Cf", "Cs", "Zl", "Zp"))
         for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _judged_cap(cap: Any) -> int | None:
+    if type(cap) is not int or not 1 <= cap <= 100000:
+        return None
+    return cap
 
 
 def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
     """Agent/task/session/run/event-type id: bounded single line."""
-    if not isinstance(value, str):
+    judged_cap = _judged_cap(cap)
+    if type(value) is not str or judged_cap is None:
+        return None
+    if len(value) > judged_cap + 1024:
         return None
     text = value.strip()
-    if not text or len(text) > cap or _has_control(text):
+    if (not text or len(text) > judged_cap or _has_control(text)
+            or _secret_shaped(text)):
         return None
     return text
 
@@ -76,7 +98,7 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
 def epoch_or_none(value: Any) -> float | None:
     """Finite epoch seconds inside the datetime range; bool is not
     an epoch and numeric strings are not coerced."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -89,7 +111,7 @@ def epoch_or_none(value: Any) -> float | None:
 
 def seq_or_none(value: Any) -> int | None:
     """True-int sequence inside SQLite INTEGER range."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 0 or value > _MAX_SEQ:
         return None
@@ -99,24 +121,31 @@ def seq_or_none(value: Any) -> int | None:
 def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     """Waiting prompt / blocked reason / step text: string-only,
     capped; anything else reads empty (never a repr)."""
-    if not isinstance(value, str):
+    judged_cap = _judged_cap(cap)
+    if type(value) is not str or judged_cap is None:
+        return ""
+    window = value[:judged_cap + 1024]
+    if _secret_shaped(window) or _has_control(
+            window.replace("\n", "").replace("\t", "")):
         return ""
     text = "".join(
-        ch for ch in value
-        if unicodedata.category(ch) not in ("Cs",)
-        and (ch in ("\n", "\t") or unicodedata.category(ch) != "Cc"))
-    return text[:cap]
+        ch for ch in window
+        if ch in ("\n", "\t")
+        or (ch not in _INVISIBLE
+            and unicodedata.category(ch)
+            not in ("Cc", "Cf", "Cs", "Zl", "Zp")))
+    return text[:judged_cap]
 
 
 def collaborators_or_empty(value: Any) -> list[str]:
     """Collaborator ids: a bare string is one id; only valid ids
     survive, deduped in order and capped."""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     result: list[str] = []
-    for item in value:
+    for item in value[:1000]:
         judged = mascot_id_or_none(item)
         if judged is not None and judged not in result:
             result.append(judged)
@@ -125,24 +154,34 @@ def collaborators_or_empty(value: Any) -> list[str]:
     return result
 
 
-def _json_value_or_none(value: Any, depth: int) -> Any:
-    if value is None or isinstance(value, bool):
+def _json_value_or_none(value: Any, depth: int,
+                        budget: list[int] | None = None) -> Any:
+    if budget is None:
+        budget = [10000, 1000000]
+    budget[0] -= 1
+    if budget[0] < 0:
+        return None
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= _MAX_SEQ else None
-    if isinstance(value, float):
+    if type(value) is float:
         return value if math.isfinite(value) else None
-    if isinstance(value, str):
-        if len(value) > _MAX_PAYLOAD_STR or _has_control(
-                value.replace("\n", "").replace("\t", "")):
+    if type(value) is str:
+        budget[1] -= len(value)
+        if (budget[1] < 0 or len(value) > _MAX_PAYLOAD_STR
+                or _has_control(
+                    value.replace("\n", "").replace("\t", ""))
+                or _secret_shaped(value)):
             return None
         return value
     if depth >= _MAX_PAYLOAD_DEPTH:
         return None
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         if len(value) > _MAX_PAYLOAD_ITEMS:
             return None
-        items = [_json_value_or_none(item, depth + 1) for item in value]
+        items = [_json_value_or_none(item, depth + 1, budget)
+                 for item in value]
         # A rejected nested value rejects the payload rather than
         # silently rewriting the producer's event.
         if any(item is None and original is not None
@@ -150,7 +189,7 @@ def _json_value_or_none(value: Any, depth: int) -> Any:
             return None
         return items
     if _plain_mapping(value):
-        return _payload_mapping_or_none(value, depth + 1)
+        return _payload_mapping_or_none(value, depth + 1, budget)
     return None
 
 
@@ -166,8 +205,14 @@ def _secret_key(key: str, value: Any) -> bool:
     return judge(key, value)
 
 
-def _payload_mapping_or_none(value: Any, depth: int) -> dict | None:
-    if not _plain_mapping(value) or len(value) > _MAX_PAYLOAD_KEYS:
+def _payload_mapping_or_none(value: Any, depth: int,
+                             budget: list[int] | None = None,
+                             ) -> dict | None:
+    if budget is None:
+        budget = [10000, 1000000]
+    budget[0] -= 1
+    if (budget[0] < 0 or not _plain_mapping(value)
+            or len(value) > _MAX_PAYLOAD_KEYS):
         return None
     result: dict[str, Any] = {}
     for key, item in value.items():
@@ -176,7 +221,7 @@ def _payload_mapping_or_none(value: Any, depth: int) -> dict | None:
             return None
         if _secret_key(judged_key, item):
             continue  # secret material never rides journal/snapshot
-        judged = _json_value_or_none(item, depth)
+        judged = _json_value_or_none(item, depth, budget)
         if judged is None and item is not None:
             return None
         result[judged_key] = judged
@@ -201,7 +246,8 @@ def detail_or_empty(value: Any) -> dict:
     if not _plain_mapping(value):
         return {}
     result: dict[str, Any] = {}
-    for key, item in value.items():
+    budget = [10000, 1000000]
+    for key, item in list(value.items())[:1000]:
         judged_key = mascot_id_or_none(key, cap=100)
         if judged_key is None or _secret_key(judged_key, item):
             continue
@@ -217,7 +263,7 @@ def detail_or_empty(value: Any) -> dict:
             if judged_seq is not None:
                 result[judged_key] = judged_seq
         else:
-            judged = _json_value_or_none(item, 0)
+            judged = _json_value_or_none(item, 0, budget)
             if judged is not None or item is None:
                 result[judged_key] = judged
     return result
@@ -227,7 +273,8 @@ def activity_or_none(value: Any) -> dict | None:
     """Stored collaborating activity: judged shape or None."""
     if not _plain_mapping(value):
         return None
-    if value.get("type") != "collaborating":
+    if type(value.get("type")) is not str \
+            or value.get("type") != "collaborating":
         return None
     return {
         "type": "collaborating",
@@ -244,15 +291,16 @@ def persist_path_or_none(value: Any) -> str | None:
     filename (secret riding the path and status()).
     """
     import os
-    if isinstance(value, os.PathLike):
-        try:
-            value = os.fspath(value)
-        except (TypeError, ValueError):
-            return None
-    if not isinstance(value, str):
+    from pathlib import (Path, PosixPath, PurePosixPath,
+                         PureWindowsPath, WindowsPath)
+    if type(value) in (Path, PosixPath, WindowsPath,
+                       PurePosixPath, PureWindowsPath):
+        value = os.fspath(value)
+    if type(value) is not str or len(value) > 5120:
         return None
     text = value.strip()
-    if not text or len(text) > 4096 or _has_control(text):
+    if (not text or len(text) > 4096 or _has_control(text)
+            or _secret_shaped(text)):
         return None
     return text
 
@@ -260,19 +308,17 @@ def persist_path_or_none(value: Any) -> str | None:
 def applied_flag(value: Any) -> bool:
     """Stored applied flag: only true 1/True replays; the text
     'false' (or any other garbage) is a rejected event."""
-    return value is True or (
-        isinstance(value, int) and not isinstance(value, bool)
-        and value == 1)
+    return value is True or (type(value) is int and value == 1)
 
 
 def seen_ids_or_empty(value: Any) -> list[str]:
     """Exported seen_event_ids: list/tuple of judged ids only; a
     bare string is not iterated character by character."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     result: list[str] = []
     seen: set[str] = set()
-    for item in value[:1000000]:
+    for item in value[:100000]:
         judged = mascot_id_or_none(item)
         if judged is not None and judged not in seen:
             seen.add(judged)
@@ -283,10 +329,11 @@ def seen_ids_or_empty(value: Any) -> list[str]:
 def meta_seq_or_none(value: Any) -> int | None:
     """Stored meta next_seq text: short digit string in seq range;
     huge-digit garbage never reaches int() conversion limits."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     text = value.strip()
-    if not text.isdigit() or len(text) > 19:
+    if (not text or len(text) > 19
+            or any(ch not in "0123456789" for ch in text)):
         return None
     return seq_or_none(int(text))
 
@@ -303,7 +350,9 @@ def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
     really emits; tampered badge/class/detail_keys read None so
     the caller fails closed instead of riding containers or
     crashing on unknown detail keys."""
-    if type(value) is not dict or value.get("state", state) != state:
+    if (type(value) is not dict or type(state) is not str
+            or type(value.get("state", state)) is not str
+            or value.get("state", state) != state):
         return None
     badge = value.get("badge")
     if type(badge) is not dict:
@@ -314,15 +363,17 @@ def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
     reduced = mascot_id_or_none(value.get("reduced_motion_class"), cap=128)
     static = value.get("static_badge")
     if (icon is None or tone is None or animation is None
-            or reduced is None or not isinstance(static, str)
+            or reduced is None or type(static) is not str
             or not static.strip() or len(static) > 64
-            or _has_control(static)):
+            or _has_control(static) or _secret_shaped(static)):
         return None
     detail_keys = value.get("detail_keys")
     if (type(detail_keys) is not list
-            or len(detail_keys) != len(set(detail_keys))
-            or any(k not in _PRESENTATION_DETAIL_KEYS
-                   for k in detail_keys)):
+            or len(detail_keys) > len(_PRESENTATION_DETAIL_KEYS)
+            or any(type(k) is not str
+                   or k not in _PRESENTATION_DETAIL_KEYS
+                   for k in detail_keys)
+            or len(detail_keys) != len(set(detail_keys))):
         return None
     activity = value.get("activity_badge")
     if activity is not None:
@@ -332,8 +383,9 @@ def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
         cleaned = {}
         for key in _ACTIVITY_BADGE_KEYS:
             text = activity.get(key)
-            if (not isinstance(text, str) or not text.strip()
-                    or len(text) > 128 or _has_control(text)):
+            if (type(text) is not str or not text.strip()
+                    or len(text) > 128 or _has_control(text)
+                    or _secret_shaped(text)):
                 return None
             cleaned[key] = text
         activity = cleaned
@@ -371,5 +423,6 @@ def avatar_error_parts(error, label):
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
+        safe = mascot_id_or_none(label, cap=64) or "avatar"
+        parts["message"] = f"{safe} core refused"
     return parts
