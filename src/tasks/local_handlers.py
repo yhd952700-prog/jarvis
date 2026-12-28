@@ -894,7 +894,7 @@ async def daily_backup(
         scheduler.audit_event(
             "local_scheduler.daily_backup",
             "deferred",
-            {"reason": str(exc), "scheduler_owner": scheduler.owner},
+            {"reason": type(exc).__name__, "scheduler_owner": scheduler.owner},
         )
         next_run_at, job_key = await asyncio.to_thread(
             _daily_chain, next_daily_backup_run, _daily_backup_job_key,
@@ -973,7 +973,7 @@ async def retention_daily(
         scheduler.audit_event(
             "local_scheduler.retention.daily",
             "error",
-            {"error": str(exc), "scheduler_owner": scheduler.owner},
+            {"error": type(exc).__name__, "scheduler_owner": scheduler.owner},
         )
         raise
     scheduler.audit_event(
@@ -1070,7 +1070,7 @@ async def memory_sleep_daily(
         scheduler.audit_event(
             "local_scheduler.memory_sleep.daily",
             "error",
-            {"error": str(exc), "scheduler_owner": scheduler.owner},
+            {"error": type(exc).__name__, "scheduler_owner": scheduler.owner},
         )
         raise
     scheduler.audit_event(
@@ -1221,7 +1221,7 @@ async def task_residual_poll(
         scheduler.audit_event(
             "local_scheduler.task_residual",
             "error",
-            {"error": f"{type(exc).__name__}: {exc}",
+            {"error": type(exc).__name__,
              "scheduler_owner": scheduler.owner},
         )
         raise

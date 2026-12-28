@@ -489,7 +489,13 @@ async def run_patrol_once(
         queue_status = queue.status() if hasattr(queue, "status") else {}
     except Exception:  # noqa: BLE001
         queue_status = {}
-    estop_active = judged_flag(estop_fn())
+    try:
+        estop_active = judged_flag(estop_fn()) \
+            if callable(estop_fn) else True
+    except Exception:  # noqa: BLE001 - 急停读不到 fail-closed 不盲拉
+        logger.warning("patrol: estop unreadable, fail closed",
+                       exc_info=True)
+        estop_active = True
 
     async with _PatrolStateLock(state_path):
         state = _load_state(state_path)
