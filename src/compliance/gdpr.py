@@ -439,7 +439,7 @@ class DataSubjectRightsManager:
             return []
         from itertools import islice
 
-        return [key for key in islice(dict.keys(self._user_data), 10000)
+        return [key for key in islice(dict.keys(self._user_data), 100000)
                 if compliance_stored_identity_key(key) == uid]
 
     def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
@@ -455,8 +455,14 @@ class DataSubjectRightsManager:
                 continue
             from itertools import islice
 
-            for key, value in islice(dict.items(raw), 10000):
-                merged[compliance_scope_key(key) or key] = value
+            for key, value in islice(dict.items(raw), 100000):
+                judged_key = compliance_scope_key(key)
+                if judged_key is None:
+                    continue
+                if judged_key not in merged \
+                        and len(merged) >= 10000:
+                    break
+                merged[judged_key] = value
         cleaned = clean_export_value(merged)
         return cleaned if type(cleaned) is dict else {}
 
@@ -530,7 +536,7 @@ class DataSubjectRightsManager:
                     # Every shadow spelling of the category erases,
                     # not only the exact stored spelling.
                     for stored_cat in list(islice(
-                            dict.keys(user_data), 10000)):
+                            dict.keys(user_data), 100000)):
                         if compliance_scope_key(stored_cat) != category:
                             continue
                         key = compliance_category_key(stored_cat)
@@ -541,7 +547,7 @@ class DataSubjectRightsManager:
                         del user_data[stored_cat]
             else:
                 for category in list(islice(
-                        dict.keys(user_data), 10000)):
+                        dict.keys(user_data), 100000)):
                     key = compliance_category_key(category)
                     if key is not None:
                         erased[key] = erased.get(key, 0) + \
@@ -608,9 +614,10 @@ class DataSubjectRightsManager:
         for stored in self._stored_user_keys(uid):
             raw = dict.get(self._user_data, stored)
             if type(raw) is dict:
-                for key, value in list(dict.items(raw))[:10000]:
-                    existing.setdefault(
-                        compliance_scope_key(key) or key, value)
+                for key, value in list(dict.items(raw))[:100000]:
+                    judged_key = compliance_scope_key(key)
+                    if judged_key is not None:
+                        existing.setdefault(judged_key, value)
             if stored != uid:
                 del self._user_data[stored]
         self._user_data[uid] = existing
@@ -664,7 +671,7 @@ class ConsentManager:
         if type(rows) is not list:
             return []
         pairs = []
-        for r in rows[:10000]:
+        for r in rows[:100000]:
             if type(r) is not ConsentRecord:
                 continue
             f = exact_row_fields(r, ConsentRecord)
@@ -720,6 +727,8 @@ class ConsentManager:
                 ip_address=ip_address, user_agent=user_agent,
                 version=version, metadata=metadata)
             pairs.append((r, cleaned))
+            if len(pairs) >= 10000:
+                break
         # One consent id is one record: duplicate stock rows
         # presented twice and double-counted active (check f);
         # the last row is the record's latest state.
@@ -948,7 +957,7 @@ class ConsentManager:
             return expired
         from itertools import islice
 
-        for user_id in islice(dict.keys(self._consents), 10000):
+        for user_id in islice(dict.keys(self._consents), 100000):
             judged = grant_id_or_none(user_id)
             if judged is None:
                 continue

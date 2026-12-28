@@ -103,6 +103,72 @@ def compliance_approved(value: Any) -> bool:
     return value is True
 
 
+def _decoded_shadow(text: str) -> str:
+    """Entity/percent/escape-decoded judgement spelling, bounded
+    rounds (gdpr-check-g).  Ordinary prose (``100% coverage``,
+    ``rock & roll``) decodes to itself."""
+    import html
+    import re
+    from urllib.parse import unquote
+
+    decoded = text
+    for _ in range(3):
+        nxt = re.sub(
+            r"\\u([0-9a-fA-F]{4})",
+            lambda m: chr(int(m.group(1), 16)),
+            re.sub(r"\\x([0-9a-fA-F]{2})",
+                   lambda m: chr(int(m.group(1), 16)),
+                   unquote(html.unescape(decoded))))
+        if nxt == decoded or len(nxt) > len(decoded):
+            break
+        decoded = nxt
+    return decoded
+
+
+def _stock_unwrap(value: Any) -> Any:
+    """Stock wrapped/encoded spelling resolved to its bare form
+    (gdpr-check-g): ``(alice)`` / ``.alice`` / ``&#97;lice`` /
+    ``%61lice`` stock rows are alice, so access/erasure never
+    leave personal data behind a second identity.  A spaced
+    label keeps unless fully wrapped (``[draft] report``)."""
+    if type(value) is not str or len(value) > 256:
+        return value
+    import re
+    import unicodedata
+
+    text = _decoded_shadow(value).strip()
+    text = "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in ("Cf", "Cs", "Me")
+        and ch != "\u034f"
+        and not ("\ufe00" <= ch <= "\ufe0f")
+        and not (0x20D0 <= ord(ch) <= 0x20F0))
+    pairs = {"(": ")", "[": "]", "{": "}", "<": ">"}
+    for _ in range(4):
+        if len(text) >= 2 and text[0] in pairs \
+                and text[-1] == pairs[text[0]]:
+            text = text[1:-1].strip()
+            continue
+        if " " in text:
+            break
+        stripped = text
+        while stripped and unicodedata.category(
+                stripped[0])[0] in "PS" \
+                and unicodedata.category(stripped[0]) != "So":
+            stripped = stripped[1:]
+        while stripped and unicodedata.category(
+                stripped[-1])[0] in "PS" \
+                and unicodedata.category(stripped[-1]) != "So":
+            stripped = stripped[:-1]
+        if stripped == text:
+            break
+        text = stripped
+    if " " not in text:
+        text = re.sub(r"\.{2,}", ".", text)
+        text = re.sub(r":{2,}", ":", text)
+    return text
+
+
 def _shadow_word(value: Any) -> Optional[str]:
     """Recognizable shadow spelling of a status word (gdpr-check-d):
     case / NBSP / invisible-inserted "HIGH" reads its true level,
@@ -111,6 +177,12 @@ def _shadow_word(value: Any) -> Optional[str]:
         return None
     import unicodedata
 
+    # Encoded/wrapped spelling (gdpr-check-g): "h&#105;gh" /
+    # "%68igh" / "(high)" / ".high," read garbage/medium,
+    # hiding a pending duty while the plain spelling counts.
+    # Decode bounded rounds and strip edge punctuation; the
+    # judgement spelling only, stored text never rewritten.
+    value = _decoded_shadow(value)
     # NFKC (gdpr-check-f): a fullwidth "ｈｉｇｈ" is the same
     # risk word, not a garbage word hiding a pending duty;
     # enclosing/Me marks strip like other invisibles.
@@ -124,6 +196,12 @@ def _shadow_word(value: Any) -> Optional[str]:
         and not (0xFDD0 <= ord(ch) <= 0xFDEF)
         and ord(ch) & 0xFFFE != 0xFFFE)
     word = " ".join(text.split()).casefold()
+    while word and unicodedata.category(word[0])[0] in "PS" \
+            and unicodedata.category(word[0]) != "So":
+        word = word[1:].lstrip()
+    while word and unicodedata.category(word[-1])[0] in "PS" \
+            and unicodedata.category(word[-1]) != "So":
+        word = word[:-1].rstrip()
     if not word:
         return None
     # Homoglyph shadow (compliance-check-d): "hіgh" with a
@@ -293,8 +371,14 @@ def compliance_risk_level(value: Any) -> Optional[str]:
 
 
 def compliance_category_key(value: Any) -> Optional[str]:
-    """Erasure-report category: judged id, secret-shaped never rides."""
-    return compliance_exact_text_or_none(value, cap=256)
+    """Erasure-report category: canonical scope spelling,
+    secret-shaped never rides (gdpr-check-g: a stock
+    "(profile)" category reports as profile, matching the
+    scope that erased it)."""
+    text = compliance_scope_key(value)
+    if text is None or _contains_secret_joined(text):
+        return None
+    return text
 
 
 def compliance_erased_count(value: Any) -> int:
@@ -333,11 +417,18 @@ def exact_store_values(store: Any, row_cls: Any,
     Bounded scan: a tampered huge store is never fully materialized."""
     if type(store) is not dict:
         return []
+    # Garbage prefix (gdpr-check-g): 10001 garbage rows hid
+    # the one true row behind the scan cap; scan bounded
+    # wider and collect judged rows to the cap.
     from itertools import islice
 
-    return [row for row in islice(
-        dict.values(store), _judged_cap(cap))
-        if type(row) is row_cls]
+    out = []
+    for row in islice(dict.values(store), 100000):
+        if type(row) is row_cls:
+            out.append(row)
+            if len(out) >= _judged_cap(cap):
+                break
+    return out
 
 
 def compliance_exact_store_rows(store: Any, row_cls: Any,
@@ -350,12 +441,14 @@ def compliance_exact_store_rows(store: Any, row_cls: Any,
     from itertools import islice
 
     out = []
-    for key, row in islice(dict.items(store), _judged_cap(cap)):
+    for key, row in islice(dict.items(store), 100000):
         if type(key) is not str or type(row) is not row_cls:
             continue
         row_id = getattr(row, id_attr, None)
         if type(row_id) is str and row_id == key:
             out.append(row)
+            if len(out) >= _judged_cap(cap):
+                break
     return out
 
 
@@ -388,51 +481,25 @@ def _unsafe_text(text: str) -> bool:
 
 
 def _contains_secret_joined(text: str) -> bool:
-    """Secret scan over space-split spellings (gdpr-check-d):
-    "sk- <token>" rode compliance text/details verbatim because
-    the exact scan never saw it joined.  Adjacent tokens (up to
-    four) are scanned joined; judgement delegates to the
-    redaction authority, no second copy."""
+    """Secret scan over split spellings (gdpr-check-d/f/g):
+    space/separator/punctuation/encoded splits (``s,k-...`` /
+    ``&#115;k-...``) rode body text/details verbatim while
+    grant/owner faces refused them.  Judgement delegates to
+    the grant split-secret authority; the local weak
+    separator table is deleted, not kept in parallel.
+    Long text scans in overlapping windows so a secret past
+    the old 10000-token scan cap still judges."""
+    from src.common.grant_value import _split_secret
     from src.common.redaction import contains_secret
 
     if contains_secret(text):
         return True
-    # Separator-split spellings (gdpr-check-f, label-check-d
-    # precedent): "sk/-AAA", "s.k-AAA", "ghp/.AAA" rode body
-    # text/details verbatim when only space splits were joined.
-    # Judge each token with separators deleted and folded to
-    # the secret's own - / _ spellings; judgement still
-    # delegates to the redaction authority.
-    separators = " |./:\\·•・\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
-
-    def _variants(token: str) -> tuple:
-        compact = "".join(ch for ch in token if ch not in separators)
-
-        def _folded(mark: str) -> str:
-            out = []
-            for ch in token:
-                if ch in separators:
-                    if not out or out[-1] != mark:
-                        out.append(mark)
-                else:
-                    out.append(ch)
-            return "".join(out)
-
-        return (compact, _folded("-"), _folded("_"),
-                token.replace("_", "-"), token.replace("-", "_"))
-
-    tokens = text.split()
-    for start in range(min(len(tokens), 10000)):
-        joined = ""
-        for token in tokens[start:start + 4]:
-            joined += token
-            if len(joined) > 256:
-                break
-            if len(joined) >= 12 and (
-                    contains_secret(joined)
-                    or any(contains_secret(v)
-                           for v in _variants(joined))):
-                return True
+    if len(text) <= 20000:
+        return _split_secret(text)
+    step = 7000
+    for start in range(0, len(text), step):
+        if _split_secret(text[start:start + step + 1000]):
+            return True
     return False
 
 
@@ -496,8 +563,16 @@ def compliance_exact_id(value: Any) -> Optional[str]:
         return None
     from src.common.approval_value import _reserved_identity
     from src.common.path_value import component_or_none
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
 
-    if _reserved_identity(text) or component_or_none(text) is None:
+    # Wrapped/edge second identity (gdpr-check-g): "(alice)" /
+    # ".alice" / "alice," / "a..b" rode id faces beside the
+    # bare identity while principal already refused them;
+    # shape/edge judgement delegates the principal authority.
+    if _reserved_identity(text) or component_or_none(text) is None \
+            or identity_shape_refused(text) \
+            or identity_edge_refused(text):
         return None
     return text
 
@@ -527,6 +602,15 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
     # reserved stem before the colon is still an alias.
     if _reserved_identity(text):
         return None
+    # Wrapped/edge second identity (gdpr-check-g): data
+    # registered under "(alice)" / ".alice" survived erasure
+    # of alice; shape/edge judgement delegates principal.
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+
+    if identity_shape_refused(text) \
+            or identity_edge_refused(text):
+        return None
     head = text.replace("\\", "/").split("/")[0]
     stem = head.split(":")[0].split(".")[0].strip().upper()
     from src.common.path_value import _RESERVED_STEMS
@@ -551,6 +635,10 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     (agent:alice) are the same person, so access/erasure
     resolve them instead of leaving personal data behind a
     second identity; reserved placeholders resolve to None."""
+    # Stock wrapped/encoded row (gdpr-check-g): "(alice)" /
+    # "&#97;lice" / "(agent:alice)" resolve to the bare
+    # person before namespace partition.
+    value = _stock_unwrap(value)
     # ci38: a stock namespace row (agent:alice) is refused by
     # scope judgement whole, so partition the namespace head
     # first -- otherwise access/erasure never resolves it.
@@ -652,7 +740,7 @@ def compliance_exact_enum_list(value: Any, enum_cls: Any) -> Optional[list]:
     elif type(value) in (list, tuple, set, frozenset):
         from itertools import islice
 
-        items = islice(iter(value), 200)
+        items = islice(iter(value), 100000)
     else:
         return None
     out: list = []
@@ -660,6 +748,8 @@ def compliance_exact_enum_list(value: Any, enum_cls: Any) -> Optional[list]:
         member = compliance_exact_enum(item, enum_cls)
         if member is not None and member not in out:
             out.append(member)
+            if len(out) >= len(enum_cls):
+                break
     return out
 
 
@@ -673,7 +763,7 @@ def compliance_exact_str_list(value: Any) -> Optional[list]:
     elif type(value) in (list, tuple, set, frozenset):
         from itertools import islice
 
-        items = islice(iter(value), 200)
+        items = islice(iter(value), 100000)
     else:
         return None
     # Entries are labels: canonical identity judgement, so shadow
@@ -685,6 +775,8 @@ def compliance_exact_str_list(value: Any) -> Optional[list]:
         text = label_or_none(item, 10000)
         if text and text not in out:
             out.append(text)
+            if len(out) >= 200:
+                break
     return out
 
 
@@ -697,13 +789,19 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
     if len(value) > 200:
         return None
     out: dict = {}
+    seen = set()
+    from src.common.principal_names import shadow_fold_text
+
     for key, item in dict.items(value):
         k = compliance_exact_text_or_none(key, cap=256)
         v = compliance_exact_text_or_none(item)
-        if k is None or v is None or k in out:
-            # Canonical duplicate keys ("a"/"a ", NFD/NFC) never
-            # silently overwrite or double-present (gdpr-check-d).
+        # Shadow duplicate keys ("name"/"Name"/fullwidth)
+        # double-presented one field (gdpr-check-g); shadow
+        # folding delegates the principal authority.
+        folded = shadow_fold_text(k) if k is not None else None
+        if k is None or v is None or folded in seen:
             return None
+        seen.add(folded)
         out[k] = v
     return out
 
@@ -725,9 +823,19 @@ def compliance_exact_rows(store: Any, row_cls: Any,
     if type(store) is not list:
         return []
     cap = _judged_cap(cap)
-    rows = store[-cap:] if cap and len(store) > cap else \
-        (list(store) if cap else [])
-    return [row for row in rows if type(row) is row_cls]
+    if not cap:
+        return []
+    # Garbage newest rows hid older true rows behind the
+    # slice cap (gdpr-check-g); collect judged from the end,
+    # bounded scan, original order preserved.
+    out = []
+    for row in reversed(store[-100000:]):
+        if type(row) is row_cls:
+            out.append(row)
+            if len(out) >= cap:
+                break
+    out.reverse()
+    return out
 
 
 def compliance_metadata_or_empty(value: Any) -> dict:
@@ -775,10 +883,14 @@ def exact_row_fields(row: Any, row_cls: Any) -> dict:
 def compliance_scope_key(value: Any) -> Optional[str]:
     """Canonical erasure-scope key: catalog label judgement with
     secret-shaped selectors allowed to select (never reported),
-    so a stored shadow category still matches its scope."""
+    so a stored shadow category still matches its scope.
+    Wrapped/encoded stock categories ("(profile)" /
+    "&#112;rofile") are the bare category (gdpr-check-g):
+    scope=["profile"] left them behind erasure."""
     from src.common.catalog_value import label_or_none
 
-    return label_or_none(value, 256, allow_secret=True)
+    return label_or_none(_stock_unwrap(value), 256,
+                         allow_secret=True)
 
 
 def compliance_exact_scope_list(value: Any) -> Optional[list]:
@@ -793,7 +905,7 @@ def compliance_exact_scope_list(value: Any) -> Optional[list]:
     elif type(value) in (list, tuple, set, frozenset):
         from itertools import islice
 
-        items = islice(iter(value), 10000)
+        items = islice(iter(value), 100000)
     else:
         return None
     out: list = []
@@ -803,4 +915,6 @@ def compliance_exact_scope_list(value: Any) -> Optional[list]:
             return None
         if text not in out:
             out.append(text)
+            if len(out) >= 10000:
+                break
     return out
