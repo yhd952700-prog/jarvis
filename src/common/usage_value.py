@@ -36,7 +36,6 @@ import math as _math
 import unicodedata
 from typing import Any, Optional
 
-from src.common.session_value import secret_shaped_text
 
 MAX_USAGE_MODEL_CHARS = 200
 MAX_USAGE_ID_CHARS = 512
@@ -596,17 +595,27 @@ def _summary_money(value: Any,
     number = float(value)
     if not _math.isfinite(number) or not 0 <= number <= cap:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def _summary_text(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > _MESSAGE_CHARS:
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs",
-                                        "Zl", "Zp")
-           or ch in _SPOOF_FORMAT for ch in value):
+    # analytics-check-c: noncharacters/fillers/CGJ/variation
+    # selectors and separator-split secrets rode summary text;
+    # unsafe/split judgement delegates to audit_value.
+    from src.common.audit_value import _split_secret, _unsafe
+    if any(_unsafe(ch)
+           or unicodedata.category(ch) in ("Cc", "Cf", "Cs",
+                                           "Zl", "Zp")
+           or ch in _SPOOF_FORMAT
+           or ord(ch) == 0x034F
+           or 0xFE00 <= ord(ch) <= 0xFE0F
+           for ch in value):
         return None
-    if secret_shaped_text(value):
+    compact = "".join(ch for ch in value if ch not in ".|:_/")
+    if _split_secret(value) or (
+            compact != value and _split_secret(compact)):
         return None
     return value
 
@@ -703,17 +712,21 @@ def usage_summary_view_or_none(value: Any, *,
 
 
 def _summary_date_ok(text: str) -> bool:
-    if len(text) != 10 or text[4] != "-" or text[7] != "-":
-        return False
-    if not (text[:4].isdigit() and text[5:7].isdigit()
-            and text[8:].isdigit()):
+    # ASCII digits only (fullwidth grouped as a shadow date);
+    # future dates pin a fake fresh bucket (one day slack).
+    if len(text) != 10 or text[4] != "-" or text[7] != "-" \
+            or not text.replace("-", "").isascii() \
+            or not text.replace("-", "").isdigit():
         return False
     try:
         day = _datetime.date(int(text[:4]), int(text[5:7]),
                              int(text[8:]))
     except ValueError:
         return False
-    return 1970 <= day.year <= 2100
+    latest = _datetime.datetime.now(
+        _datetime.timezone.utc).date() \
+        + _datetime.timedelta(days=1)
+    return 1970 <= day.year and day <= latest
 
 
 def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
@@ -722,9 +735,25 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
     # daily rows that did not reconcile with the totals (or an
     # unavailable verdict carrying fake numbers).  Empty
     # date/model are the cleaned-row shape and stay legal.
-    if type(value) is not dict \
+    # analytics-check-c: shadow field keys hid/duplicated the
+    # true fields, fullwidth model was a second identity, and
+    # split-secret version text rode.  Shadow-field judgement
+    # delegates to audit_value, label identity to
+    # analytics_value (lazy: it imports this module).
+    from src.common.analytics_value import (
+        analytics_label_or_none, analytics_version)
+    from src.common.audit_value import _shadow_fields
+    if type(value) is not dict:
+        return None
+    value = _shadow_fields(value, (
+        "engine", "available", "calls", "total_tokens",
+        "cost_complete", "daily_by_model", "cost_known_part",
+        "p95_total_tokens", "version", "note", "reason",
+        "space_id"))
+    if value is None \
             or type(value.get("engine")) is not str \
-            or value.get("engine") != "duckdb" \
+            or unicodedata.normalize(
+                "NFKC", value["engine"]) != "duckdb" \
             or type(value.get("available")) is not bool:
         return None
     calls = _summary_count(value.get("calls"))
@@ -760,13 +789,14 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
     for entry in daily_raw:
         if type(entry) is not dict:
             return None
-        date = _summary_text(entry.get("date"))
-        raw_model = entry.get("model")
-        model = "" if raw_model == "" and type(raw_model) is str \
-            else usage_model_or_none(raw_model) \
-            if type(raw_model) is str else None
-        if model is not None and secret_shaped_text(model):
+        entry = _shadow_fields(entry, (
+            "date", "model", "calls", "tokens_in", "tokens_out",
+            "total_tokens", "cost_complete", "cost_known_part"))
+        if entry is None:
             return None
+        date = _summary_text(entry.get("date"))
+        model = analytics_label_or_none(
+            entry.get("model"), MAX_USAGE_MODEL_CHARS)
         row_calls = _summary_count(entry.get("calls"))
         row_in = _summary_count(entry.get("tokens_in"))
         row_out = _summary_count(entry.get("tokens_out"))
@@ -811,11 +841,14 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
             "calls": calls, "total_tokens": tokens,
             "daily_by_model": daily, "p95_total_tokens": p95,
             "cost_known_part": known, "cost_complete": complete}
-    for field in ("version", "note", "reason"):
-        text = _summary_text(value[field]) \
-            if field in value else None
-        if text is not None and field != "reason":
-            view[field] = text
+    if "version" in value:
+        version = analytics_version(value["version"])
+        if version:
+            view["version"] = version
+    if "note" in value:
+        note = _summary_text(value["note"])
+        if note is not None:
+            view["note"] = note
     if not value["available"]:
         view["reason"] = "分析引擎不可用"
     return view

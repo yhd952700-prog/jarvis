@@ -26,6 +26,17 @@ crashed float(), and a tampered verdict that did not reconcile
 rode whole.  Labels are exact-str only here (the usage label
 authority still trims/caps), created_at must carry a real
 date, and the verdict must reconcile or read None.
+
+Residual (analytics-check-c): fullwidth/NBSP/multi-space
+spellings were second model/actor/Space identities (fullwidth
+``global`` a fake Space), homoglyph/filler/noncharacter/
+pure-punctuation/reserved and separator-split-secret labels
+rode, shadow field keys hid or duplicated row fields, evil
+keys ran eq hooks, fullwidth-digit/future/garbage-time
+created_at grouped, and -0.0 money/p95 rode non-canonical.
+Identity is NFKC one spelling here; shadow folding delegates
+to ``principal_names.shadow_fold_text``, unsafe/split-secret/
+shadow-field judgement to ``audit_value``.
 """
 from __future__ import annotations
 
@@ -34,15 +45,19 @@ import math
 import unicodedata
 from typing import Any, Optional
 
-from src.common.session_value import secret_shaped_text
+from src.common.audit_value import (
+    _shadow_fields,
+    _split_secret,
+    _unsafe as _audit_unsafe,
+)
+from src.common.principal_names import shadow_fold_text
 from src.common.usage_value import (
     MAX_STORED_TOKENS,
     MAX_SUMMARY_EVENTS,
     MAX_SUMMARY_ROWS,
     MAX_USAGE_ID_CHARS,
     MAX_USAGE_MODEL_CHARS,
-    usage_label_or_none,
-    usage_space_or_none,
+    MAX_USAGE_SPACE_CHARS,
 )
 
 MAX_ANALYTICS_ROWS = MAX_SUMMARY_EVENTS
@@ -53,61 +68,137 @@ _VERSION_CHARS = 64
 
 
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+_ROW_FIELDS = ("created_at", "model", "actor", "space_id",
+               "tokens_in", "tokens_out", "cost")
 
 
 def _unsafe(value: str) -> bool:
-    return any(unicodedata.category(ch) in _UNSAFE_CATEGORIES
-               for ch in value) or secret_shaped_text(value)
+    for index, ch in enumerate(value):
+        code = ord(ch)
+        if _audit_unsafe(ch) \
+                or unicodedata.category(ch) in _UNSAFE_CATEGORIES \
+                or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xE0000 <= code <= 0xE007F \
+                or code in (0x180B, 0x180C, 0x180D, 0x180F):
+            # ZWNJ/ZWJ keep only between substance (Persian /
+            # emoji joins); a joiner suffix is a shadow spelling.
+            if ch in ("\u200c", "\u200d") and 0 < index < len(value) - 1 \
+                    and value[index - 1] != " " \
+                    and value[index + 1] != " ":
+                continue
+            return True
+    return False
+
+
+def _secret(value: str) -> bool:
+    if _split_secret(value):
+        return True
+    compact = "".join(ch for ch in value if ch not in ".|:_/")
+    return compact != value and _split_secret(compact)
+
+
+def _shadow_spelling(value: str) -> bool:
+    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
+    if not any(ch.isascii() and ch.isalpha() for ch in value):
+        return False
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", value)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(value) != demarked
+
+
+def _squashed(value: str) -> str:
+    return "".join(shadow_fold_text(value).split())
 
 
 def _exact_text(value: Any, cap: int) -> Optional[str]:
     if type(value) is not str or len(value) > cap:
         return None
-    if _unsafe(value):
+    if _unsafe(value) or _secret(value):
         return None
     return value
 
 
-def _label(value: Any, cap: int) -> Optional[str]:
-    # Exact str only: an evil subclass strip()/lower() forged
-    # the model/actor identity the label authority returned.
-    if value is not None and type(value) is not str:
+def analytics_label_or_none(value: Any, cap: int) -> Optional[str]:
+    """Canonical analytics label: blank reads empty, garbage None.
+
+    NFKC + Zs folding + whitespace collapse is one identity;
+    homoglyph/filler/noncharacter/pure-punctuation/reserved
+    and separator-split-secret spellings refuse.  Exact str
+    only (evil subclass hooks forged identity in check-b);
+    raw scan bounded, padded legitimate labels pass.
+    """
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > 8192:
         return None
-    label = usage_label_or_none(value, cap)
-    if label is None or _unsafe(label):
+    label = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", value))
+    label = " ".join(label.split())
+    if not label:
+        return ""
+    if len(label) > cap or _unsafe(label) \
+            or _shadow_spelling(label) or _secret(label):
+        return None
+    if not any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in label):
+        return None
+    squashed = _squashed(label)
+    if squashed in ("global_legacy", "__unassigned__") \
+            or squashed.startswith(_RESERVED_PREFIXES):
         return None
     return label
 
 
+def _label(value: Any, cap: int) -> Optional[str]:
+    return analytics_label_or_none(value, cap)
+
+
 def _space(value: Any) -> Optional[str]:
-    if value is not None and type(value) is not str:
+    space = analytics_label_or_none(value, MAX_USAGE_SPACE_CHARS)
+    if space is None:
         return None
-    space = usage_space_or_none(value)
-    if space is None or _unsafe(space):
-        return None
-    return space
+    # Fullwidth/NBSP ``global`` is the legacy bucket too.
+    return "" if _squashed(space) == "global" else space
 
 
 def _valid_date(text: str) -> bool:
-    if len(text) != 10 or text[4] != "-" or text[7] != "-":
-        return False
-    if not (text[:4].isdigit() and text[5:7].isdigit()
-            and text[8:].isdigit()):
+    # ASCII digits only: fullwidth digits parsed via int() and
+    # grouped as a shadow date beside the canonical one.
+    if len(text) != 10 or text[4] != "-" or text[7] != "-" \
+            or not text.replace("-", "").isascii() \
+            or not text.replace("-", "").isdigit():
         return False
     try:
         day = datetime.date(int(text[:4]), int(text[5:7]),
                             int(text[8:]))
     except ValueError:
         return False
-    return 1970 <= day.year <= 2100
+    # Future rows pin a fake fresh bucket; one day of timezone
+    # slack, no more.
+    latest = datetime.datetime.now(
+        datetime.timezone.utc).date() + datetime.timedelta(days=1)
+    return 1970 <= day.year and day <= latest
 
 
 def _created(value: Any) -> str:
     text = _exact_text(value, _CREATED_CHARS)
     if not text or not _valid_date(text[:10]):
         return ""
-    if len(text) > 10 and text[10] not in ("T", " "):
-        return ""
+    if len(text) > 10:
+        if text[10] not in ("T", " "):
+            return ""
+        try:
+            datetime.datetime.fromisoformat(
+                text.replace("Z", "+00:00"))
+        except ValueError:
+            return ""
     return text
 
 
@@ -121,8 +212,10 @@ def analytics_error_name(exc: BaseException) -> str:
         name = type(exc).__name__
     except Exception:  # noqa: BLE001 - hook must not crash face
         return "Error"
-    if type(name) is not str or not name or len(name) > 128 \
-            or secret_shaped_text(name):
+    if type(name) is not str or not name or len(name) > 128:
+        return "Error"
+    name = unicodedata.normalize("NFKC", name)
+    if _unsafe(name) or _shadow_spelling(name) or _secret(name):
         return "Error"
     if all(part.isidentifier() and len(part) <= 32
            for part in name.split(".")):
@@ -131,8 +224,8 @@ def analytics_error_name(exc: BaseException) -> str:
 
 
 def analytics_version(value: Any) -> str:
-    """Engine version text: exact bounded str, else empty."""
-    return _exact_text(value, _VERSION_CHARS) or ""
+    """Engine version text: canonical bounded label, else empty."""
+    return analytics_label_or_none(value, _VERSION_CHARS) or ""
 
 
 def analytics_space_or_none(value: Any) -> Optional[str]:
@@ -171,7 +264,7 @@ def _cost(value: Any) -> Optional[float]:
     if not math.isfinite(number) \
             or not 0 <= number <= MAX_ANALYTICS_COST:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def analytics_rows_or_none(rows: Any) -> Optional[list]:
@@ -189,16 +282,21 @@ def analytics_rows_or_none(rows: Any) -> Optional[list]:
     for row in rows:
         if type(row) is not dict:
             continue
-        created = _created(row.get("created_at"))
-        model = _label(row.get("model"),
+        # Shadow field keys read the true field; exact+shadow
+        # conflict or evil keys make the row garbage (skipped).
+        fields = _shadow_fields(row, _ROW_FIELDS)
+        if fields is None:
+            continue
+        created = _created(fields.get("created_at"))
+        model = _label(fields.get("model"),
                        MAX_USAGE_MODEL_CHARS) or ""
-        actor = _label(row.get("actor"),
+        actor = _label(fields.get("actor"),
                        MAX_USAGE_ID_CHARS) or ""
-        space = _space(row.get("space_id")) or ""
+        space = _space(fields.get("space_id")) or ""
         out.append((created, model, actor, space,
-                    _tokens(row.get("tokens_in")),
-                    _tokens(row.get("tokens_out")),
-                    _cost(row.get("cost"))))
+                    _tokens(fields.get("tokens_in")),
+                    _tokens(fields.get("tokens_out")),
+                    _cost(fields.get("cost"))))
     return out
 
 
@@ -221,7 +319,7 @@ def _p95(value: Any) -> Optional[float]:
     number = float(value)
     if not math.isfinite(number) or not 0 <= number <= cap:
         return None
-    return number
+    return number + 0.0
 
 
 def analytics_result_or_none(totals: Any, daily: Any) -> Optional[dict]:
