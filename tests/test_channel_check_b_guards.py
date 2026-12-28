@@ -54,7 +54,7 @@ def test_discord_send_payload_judged(monkeypatch):
     assert captured == {}
     mod.DiscordAdapter.send_message.__wrapped__(a, msg)
     assert captured["body"]["content"] == "hi"
-    assert "allowed_mentions" not in captured["body"] and "SECRET" not in str(captured)
+    assert captured["body"]["allowed_mentions"] == {"parse": []} and "SECRET" not in str(captured)
     with pytest.raises(Exception):
         mod.DiscordAdapter.send_embeds.__wrapped__(a, "123", "abc")
     with pytest.raises(Exception):
