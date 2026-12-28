@@ -28,6 +28,15 @@ matching, mixed homoglyph/filler/noncharacter shapes read
 unprotected, and separator-split secrets rode glob text and
 literal cleanup names.  Shadow shapes refuse here; spelling
 canonicalisation lives in path_glob.
+
+path-check-c: store/component/alias/quote/path-text shadow
+residuals -- fullwidth reserved stems (``ＣＯＮ``), homoglyph
+reserved names, filler/noncharacter, fullwidth separators/ADS
+colon, pure-punctuation stems, joiner edges and NFD/NBSP second
+identities rode through.  Store/component/quote identities
+canonicalise (NFKC + Zs collapse) to one spelling or refuse;
+alias/path-text refuse shadow shapes without rewriting a real
+existing name.
 """
 from __future__ import annotations
 
@@ -126,6 +135,39 @@ def _invisible(text: str) -> bool:
     return False
 
 
+def _joiner_edge(text: str) -> bool:
+    """ZWJ/ZWNJ only between letters/symbols, never an edge."""
+    for i, ch in enumerate(text):
+        if ch in ("\u200c", "\u200d"):
+            prev = text[i - 1] if i else ""
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            ok = lambda c: bool(c) and unicodedata.category(c)[0] in "LNS"
+            if not (ok(prev) and ok(nxt)):
+                return True
+    return False
+
+
+def _stem_substance(text: str) -> bool:
+    """Stem (hidden-file aware) needs a letter/digit/symbol."""
+    core = text[1:] if text.startswith(".") else text
+    stem = core.split(".", 1)[0]
+    return any(unicodedata.category(ch)[0] in "LNS" for ch in stem)
+
+
+def _shadow_shape(text: str) -> bool:
+    return (_invisible(text) or filler_or_noncharacter(text)
+            or mixed_homoglyph(text) or _joiner_edge(text)
+            or bool(text) and unicodedata.category(text[0]).startswith("M"))
+
+
+def _canonical_identity(text: str) -> str:
+    """NFKC + Zs collapse: one spelling per visual identity."""
+    folded = unicodedata.normalize("NFKC", text)
+    folded = "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                     for ch in folded)
+    return re.sub(r" {2,}", " ", folded)
+
+
 def component_or_none(value: Any) -> Optional[str]:
     """One exact path component; Windows alias/reserved None.
 
@@ -133,15 +175,22 @@ def component_or_none(value: Any) -> Optional[str]:
     dot/space, ADS colon) and reserves device stems; a store
     written under an alias reads back as a different file.
     Secret-shaped/invisible names never name a store file.
+    Shadow spellings canonicalise to the one identity or refuse
+    (path-check-c): fullwidth reserved/illegal/separator shapes
+    fold then judge, homoglyph/filler/noncharacter refuse.
     """
     from .session_value import secret_shaped_text
 
-    text = _exact_text(value, _MAX_FILENAME_CHARS)
-    if text is None or not text or text in (".", "..") \
+    raw = _exact_text(value, _MAX_FILENAME_CHARS)
+    if raw is None or not raw or _shadow_shape(raw):
+        return None
+    text = _canonical_identity(raw)
+    if not text or text in (".", "..") \
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or text.startswith(" ") \
             or _ILLEGAL_COMPONENT.intersection(text) \
-            or _invisible(text) or secret_shaped_text(text):
+            or _invisible(text) or secret_shaped_text(text) \
+            or _split_secret_shape(text) or not _stem_substance(text):
         return None
     if text.split(".", 1)[0].upper() in _RESERVED_STEMS:
         return None
@@ -166,13 +215,24 @@ def exact_bool(value: Any) -> bool:
 
 
 def alias_component_or_none(value: Any) -> Optional[str]:
-    """Existing-file component; Windows alias/reserved None only."""
+    """Existing-file component; Windows alias/reserved None only.
+
+    Shadow shapes refuse without rewriting the real name
+    (path-check-c): filler/noncharacter/homoglyph, fullwidth
+    separator/ADS colon, shadow reserved stem, split secret,
+    pure-punctuation stem.  Legit fullwidth punctuation in a
+    real name (``报告（最终）.txt``) keeps its spelling.
+    """
     text = _exact_text(value, _MAX_FILENAME_CHARS)
     if text is None or not text or text in (".", "..") \
             or "/" in text or "\\" in text \
-            or text.endswith((".", " ")) or ":" in text:
+            or text.endswith((".", " ")) or ":" in text \
+            or _shadow_shape(text) or _split_secret_shape(text) \
+            or not _stem_substance(text) \
+            or any(ch in text for ch in "／＼："):
         return None
-    if text.split(".", 1)[0].upper() in _RESERVED_STEMS:
+    folded = _canonical_identity(text)
+    if folded.split(".", 1)[0].upper() in _RESERVED_STEMS:
         return None
     return text
 
@@ -188,10 +248,10 @@ def store_filename_or_none(value: Any) -> Optional[str]:
     if text is None or not text.strip() or "\\" in text \
             or text.startswith("/") or _DRIVE.match(text):
         return None
-    if any(component_or_none(part) is None
-           for part in text.split("/")):
+    parts = [component_or_none(part) for part in text.split("/")]
+    if any(part is None for part in parts):
         return None
-    return text
+    return "/".join(parts)
 
 
 def path_text_or_none(value: Any) -> Optional[str]:
@@ -202,7 +262,8 @@ def path_text_or_none(value: Any) -> Optional[str]:
             and type(value).__module__ == "pathlib":
         value = str(value)
     text = _exact_text(value, _MAX_PATH_CHARS)
-    if text is None or not text.strip():
+    if text is None or not text.strip() \
+            or _invisible(text) or filler_or_noncharacter(text):
         return None
     return text
 
@@ -275,6 +336,9 @@ def quote_value_or_none(value: Any) -> Optional[str]:
             return None
         return str(value)
     text = _exact_text(value, _MAX_QUOTE_CHARS)
-    if not text or _invisible(text):
+    if not text or _shadow_shape(text):
         return None
-    return text
+    # One canonical identity: fullwidth dots fold to the dot
+    # segment the caller encodes, fullwidth letters to ASCII.
+    # Secret-shaped values keep (bot-token API paths, path-check-b).
+    return _canonical_identity(text)

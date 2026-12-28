@@ -81,3 +81,31 @@ Residual: stock bad rows not rewritten/deleted (Hughes
 approved deletion needs backup+list+CI-green round).
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine, real accounts.
+
+## path-check-c (2026-12-27)
+Shadow/invisible/consistency residuals; first batch + b +
+glob-c judged surfaces not redone. Probe temp-dir only, all hit.
+Authority stays `src/common/path_value.py`.
+1. Store/component: fullwidth reserved stems, homoglyph
+   reserved names, filler/noncharacter, fullwidth separator/ADS
+   colon, pure-punctuation stems, joiner edges rode through;
+   NFD/NBSP/fullwidth were second identities. Now shadow shapes
+   refuse and identities canonicalise (NFKC + Zs collapse) to
+   one spelling; café/Chinese/★/Москва/hidden names keep.
+2. Alias: same shadow shapes refuse without rewriting a real
+   existing name; legit fullwidth punctuation keeps spelling.
+3. Quote: filler/noncharacter/homoglyph/joiner-edge refuse;
+   fullwidth dots fold to the encoded dot segment, fullwidth
+   letters to ASCII. Secret-shaped values keep (bot-token paths).
+4. Path text: invisible/filler/noncharacter refuse.
+Validation: guard 4 passed (red first); narrow regression
+path/glob/quote/archive 50 passed / 1 red = stash baseline same
+red (ttl env), zip/preview/settings/space/restore 30 passed
+(--noconftest, high load, terminal CI authoritative);
+ruff F,E9 clean; premerge script not in tree, not run.
+Residual: stock bad rows not rewritten/deleted (Hughes
+approved deletion needs backup+list+CI-green round).
+Deployment: fullwidth/NFD/NBSP store names canonicalise to one
+identity; shadow reserved/pure-punctuation names refuse.
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, real accounts.
