@@ -173,7 +173,7 @@ def label_or_empty(value: Any) -> str:
     judged = workflow_label_or_none(value)
     if not judged:
         return ""
-    if any(_is_noncharacter(ch) for ch in judged) \
+    if any(_is_noncharacter(ch) or _is_invisible(ch) or ch == "\ufe0f" for ch in judged) \
             or not _has_visible_base(judged) \
             or _split_secret(judged):
         return ""
@@ -227,6 +227,10 @@ def filter_matches(config: Any, payload: Any) -> bool:
         elif type(expected) is str and type(actual) is str:
             if _canonical(expected) != _canonical(actual):
                 return False
+        elif type(expected) in (int, float) \
+                and type(actual) in (int, float):
+            if float(expected) != float(actual):
+                return False
         elif str(actual) != str(expected):
             # Judged loose scalar contract ("1" matches 1);
             # bool above stays exact, never "True".
@@ -265,14 +269,20 @@ def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
     reads the true canonical status, never a phantom state."""
     if value is None:
         return None
-    if type(value) is not str or type(statuses) not in (list, tuple):
+    if type(value) is not str or len(value) > 256 \
+            or type(statuses) not in (list, tuple):
         return None
     cleaned = "".join(
         ch for ch in value
         if not _is_invisible(ch) and not _is_noncharacter(ch))
     folded = _canonical(cleaned).casefold()
+    if not folded or _secret_shaped(folded) or _split_secret(folded):
+        return None
     for item in statuses[:64]:
-        if type(item) is str and _canonical(item).casefold() == folded:
+        if type(item) is str and len(item) <= 256 \
+                and _canonical(item).casefold() == folded \
+                and not _secret_shaped(item) \
+                and not _split_secret(item):
             return item
     return None
 
@@ -363,7 +373,7 @@ def _stamp_or_none(value: Any, *, future_ok: bool) -> Optional[str]:
                 return None
         except (OverflowError, OSError, ValueError):
             return None
-    return text
+    return parsed.isoformat()
 
 
 def _stamp_moment(text: Optional[str]) -> Any:
@@ -530,7 +540,7 @@ def minutes_or_none(value: Any, *, maximum: float,
         return None
     if judged == 0 and not allow_zero:
         return None
-    return judged
+    return judged + 0.0 if judged else 0.0
 
 
 def slot_limit_or_none(value: Any) -> Optional[int]:
@@ -657,8 +667,9 @@ def retry_seconds(value: Any, default: float, maximum: float) -> float:
     judged_default = min(judged_max, judged_default)
     judged = _finite_number(value)
     if judged is None or judged < 0:
-        return judged_default
-    return min(judged_max, judged)
+        return judged_default + 0.0 if judged_default else 0.0
+    judged = min(judged_max, judged)
+    return judged + 0.0 if judged else 0.0
 
 
 # --- tick-check: LocalScheduler._tick residual shapes ---
@@ -710,6 +721,8 @@ def claimed_job_rows(value: Any, slots: Any) -> list:
         if type(row) is not dict:
             continue
         row_id = event_id_or_none(dict.get(row, "id"))
+        if "id" in row and row_id is None:
+            continue
         if row_id is not None:
             marker = (type(row_id).__name__, str(row_id))
             if marker in seen_ids:
@@ -740,6 +753,8 @@ def trigger_rows(value: Any) -> list:
             continue
         marker = label_or_empty(dict.get(row, "trigger_key"))
         if not marker:
+            if "trigger_key" in row and dict.get(row, "trigger_key"):
+                continue
             row_id = event_id_or_none(dict.get(row, "id"))
             marker = "" if row_id is None else f"id:{row_id}"
         if marker:
@@ -838,6 +853,12 @@ def judged_target_date(value: Any) -> Optional[str]:
         return None
     if parsed.year < 2000 or parsed.year > 2100:
         return None
+    if parsed.tzinfo is not None:
+        from datetime import timezone
+
+        parsed = parsed.astimezone(timezone.utc)
+        if parsed.year < 2000 or parsed.year > 2100:
+            return None
     return parsed.date().isoformat()
 
 
@@ -855,9 +876,18 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
     from src.common.redaction import contains_secret
 
     for text in (cron, description):
-        if contains_secret(text) or _secret_shaped(text):
+        if contains_secret(text) or _secret_shaped(text) \
+                or _split_secret(text):
             return None
-        if any(_is_invisible(ch) for ch in text):
+        if any(_is_noncharacter(ch) for ch in text):
+            return None
+        # Cron itself: no invisible at all. Description: emoji
+        # variation selectors legitimate, other invisible not.
+        if text is cron and any(_is_invisible(ch) for ch in text):
+            return None
+        if text is description and any(
+                _is_invisible(ch) and not ("\ufe00" <= ch <= "\ufe0f")
+                for ch in text):
             return None
     aliases = {"@hourly", "@daily", "@midnight", "@weekly",
                "@monthly", "@yearly", "@annually"}
@@ -898,7 +928,8 @@ def _cron_fields_ok(cron: str) -> bool:
                 return False
             base, slash, step = part.partition("/")
             if slash:
-                if not step.isdigit() or not 1 <= int(step) <= high:
+                if not step.isascii() or not step.isdigit() \
+                        or not 1 <= int(step) <= high:
                     return False
             if base == "*":
                 continue
@@ -907,7 +938,8 @@ def _cron_fields_ok(cron: str) -> bool:
             for token in (start, end) if dash else (start,):
                 if name_map and token.upper() in name_map:
                     values.append(name_map[token.upper()])
-                elif token.isdigit() and len(token) <= 2:
+                elif token.isascii() and token.isdigit() \
+                        and len(token) <= 2:
                     values.append(int(token))
                 else:
                     return False

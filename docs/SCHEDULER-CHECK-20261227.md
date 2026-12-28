@@ -175,3 +175,9 @@ conftest、常驻旧树、Windows 真机、真 sidecar 判定。
 真缺陷：NFD/NFC 与 NBSP 拼写是两个 job/stats/name/expired 身份，非字符/纯组合标记/纯 ZWJ 照进身份，空格拆分 secret 绕脱敏进 label/presentation/last_error/error fallback；status 影子拼写读空；cron `99 99 99 99 99`/`banana split foo bar baz` 照收；filter 影子键不匹配、bool 与 "True" 混同、拆分 secret 照匹配（"1" 匹配 1 为既有判定契约保留）；job 行 run_at/created/completed 假日期/未来照呈现、completed 早于 created、attempts 超 max_attempts、max 超生产者 1000；due 古代 epoch、datetime 0001/9999 年照收；claimed/trigger 重复 id/key 双执行/双触发；queue critical_reserve 超 max_queue。现 canonical NFC/Zs 身份、非字符/无可见基字/拆分 secret 拒绝、status 影子读真状态、cron 字段范围/名称/步长判定、filter canonical 键+bool exact、job 戳真日期/未来/先后对账+attempts 对账、due/datetime 年份界、claimed/trigger/expired 去重、reserve 钳制。
 验证：守卫 `tests/test_schedule_check_g_20261227.py` 先红 7 后绿 7；窄回归 schedule b-g+scheduler a-c+cron-e+reminder-g 63 passed/1 红为 stash 基线同红（稀疏树缺 error_types，`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
 残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 i（scheduler-check-d 2026-12-27）
+范围：调度残留影子/隐形/一致性形状；scheduler a-c、schedule a-h、cron/calendar/reminder 已判定面未重做，探针只临时目录先实证全中。判定仍归唯一权威 `src/common/scheduler_value.py`。
+真缺陷：CGJ/变体选择符（含 VS16）/补充变体选择符后缀照进 label 身份，name/stats/expired 同一视觉名双身份、filter 影子键不匹配、job status 影子呈现；cron outcome 描述空格/NBSP 拆分 secret 与非字符照骑、Unicode 数字/步长 cron 照收；存量戳 basic/空格格式原样呈现非规范、target_date 带时区按本地日期截断错日；trigger secret key/claimed secret id 行不去重双触发双执行；job_status secret 形状态照回、无界长状态串扫描；filter 0 与 -0.0、1 与 1.0 数值不一致不匹配；retry/minutes -0.0 非规范。现身份隐形拒绝（ZWNJ/ZWJ 合法名、emoji 显示面 VS 保留）、cron 拆分 secret/非字符拒绝+ASCII 数字、戳规范 isoformat、target 按 UTC 日期、垃圾 key/id 行跳过、status 有界+secret 拒绝、filter 数值相等、-0.0 归一。
+验证：守卫 `tests/test_scheduler_check_d_20261227.py` 先红 6 后绿 6；窄回归 scheduler a-d+schedule b-g+cron-f 62 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净；tests 零删除。
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
