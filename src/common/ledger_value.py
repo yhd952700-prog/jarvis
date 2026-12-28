@@ -387,3 +387,183 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
 
 def ledger_pricing_status_or_none(value: Any) -> Optional[str]:
     return value if value in LEDGER_PRICING_STATUSES else None
+
+
+# -- Ledger check D (2026-12-27): ops usage-ledger drilldown
+# adapter + verdict backfill.  The TS core judges which rows
+# are kept; this authority judges only the Python-side shape
+# crossing to/from it.  Before: a tampered verdict index -1
+# wrapped to another row, count 999 / duplicate indices /
+# a total that did not reconcile rode through, a container
+# error crashed unhashable and a secret error string echoed,
+# a container actor matched a filter equal to its repr,
+# secret container fields rode the output and the filters
+# echo, evil __bool__/__int__ hooks ran, a 100k-digit token
+# int crossed IPC whole, and bare-string/dict rows were
+# iterated per character/key with no row bound.
+
+MAX_DRILL_TEXT_CHARS = 1024
+#: Token/limit decimal magnitude bound (digits).
+MAX_DRILL_DECIMAL_DIGITS = 64
+DRILL_ERROR_NAMES = ("ValueError", "TypeError",
+                     "OverflowError", "AttributeError")
+_DRILL_TEXT_FIELDS = frozenset({
+    "actor", "model", "key_id", "session_id",
+    "correlation_id", "route_grade", "created_at",
+    "pricing_status"})
+_DRILL_DECIMAL = re.compile(r"-?(?:0|[1-9]\d*)\Z")
+
+
+def drill_truthy(value: Any) -> bool:
+    """Truthiness without running object hooks.
+
+    Exact scalars/containers keep Python truthiness; any
+    other object reads truthy (the default) and its
+    ``__bool__``/``__len__`` never runs.
+    """
+    kind = type(value)
+    if value is None or value is False:
+        return False
+    if value is True:
+        return True
+    if kind in (int, float, complex):
+        return value != 0
+    if kind in (str, bytes, list, tuple, dict, set,
+                frozenset):
+        return len(value) > 0
+    return True
+
+
+def drill_text_or_none(value: Any) -> Optional[str]:
+    """Exact bounded text (empty allowed), else None.
+
+    Subclasses are refused: their hooks never run and a
+    container identity can never match its repr filter.
+    """
+    if type(value) is str and len(value) <= MAX_DRILL_TEXT_CHARS:
+        return value
+    return None
+
+
+def drill_rows_or_none(value: Any) -> Optional[list]:
+    """Drilldown rows: exact list/tuple within bound.
+
+    A bare string/dict is not rows (iterating it judged
+    characters/keys); generator sources are outside the
+    typed surface per the TS core contract.
+    """
+    if type(value) not in (list, tuple):
+        return None
+    if len(value) > MAX_LEDGER_BATCH_ROWS:
+        return None
+    return list(value)
+
+
+def drill_int_fact(value: Any) -> dict:
+    """int(value) outcome fact, exact types only, bounded.
+
+    Evil ``__int__`` never runs (reads TypeError, as a
+    container did); a huge int reads OverflowError instead
+    of crossing IPC as a 100k-digit decimal.
+    """
+    truthy = drill_truthy(value)
+    kind = type(value)
+    converted = None
+    error = None
+    if kind is bool:
+        converted = int(value)
+    elif kind is int:
+        if abs(value) >= 10 ** MAX_DRILL_DECIMAL_DIGITS:
+            error = "OverflowError"
+        else:
+            converted = value
+    elif kind is float:
+        try:
+            converted = int(value)
+        except (OverflowError, ValueError) as exc:
+            error = type(exc).__name__
+    elif kind in (str, bytes) and len(value) <= 64:
+        try:
+            converted = int(value)
+        except ValueError:
+            error = "ValueError"
+    elif kind in (str, bytes):
+        error = "OverflowError"
+    else:
+        error = "TypeError"
+    return {"truthy": truthy,
+            "value": None if error else str(converted),
+            "error": error}
+
+
+def drill_field_or_none(field: str, value: Any) -> Any:
+    """Output field cleaned: garbage reads None, never rides.
+
+    Text fields keep exact bounded text; token/cost fields
+    keep exact finite numbers or bounded numeric text.
+    """
+    if field in _DRILL_TEXT_FIELDS:
+        return drill_text_or_none(value)
+    kind = type(value)
+    if kind is int and abs(value) < 10 ** MAX_DRILL_DECIMAL_DIGITS:
+        return value
+    if kind is float and value == value \
+            and value not in (float("inf"), float("-inf")):
+        return value
+    if kind is str and len(value) <= 64:
+        return value
+    return None
+
+
+def drill_verdict_or_none(value: Any, row_count: int) -> Optional[dict]:
+    """TS drilldown verdict judged before refill, else None.
+
+    Exact TS shape only: an error verdict is exactly
+    ``{"error": <known name>}``; a success verdict's items
+    are strictly increasing in-range indices whose decimal
+    totals reconcile with count and total_tokens.  Garbage
+    (index -1 wrap, count 999, duplicate, secret extra key)
+    refuses whole -- no row is fabricated or swapped.
+    """
+    if type(value) is not dict:
+        return None
+    if set(value) == {"error"}:
+        error = value["error"]
+        if error in DRILL_ERROR_NAMES:
+            return {"error": error}
+        return None
+    if set(value) != {"items", "count", "total_tokens",
+                      "error"} or value["error"] is not None:
+        return None
+    items = value["items"]
+    if type(items) is not list or len(items) > row_count:
+        return None
+    if type(value["count"]) is not int \
+            or value["count"] != len(items):
+        return None
+    judged_items = []
+    total = 0
+    previous = -1
+    for item in items:
+        if type(item) is not dict \
+                or set(item) != {"index", "total_tokens"}:
+            return None
+        index = ledger_index_or_none(item["index"], row_count)
+        if index is None or index <= previous:
+            return None
+        previous = index
+        text = item["total_tokens"]
+        if type(text) is not str or len(text) > 70 \
+                or not _DRILL_DECIMAL.match(text):
+            return None
+        amount = int(text)
+        total += amount
+        judged_items.append(
+            {"index": index, "total_tokens": amount})
+    total_text = value["total_tokens"]
+    if type(total_text) is not str or len(total_text) > 76 \
+            or not _DRILL_DECIMAL.match(total_text) \
+            or int(total_text) != total:
+        return None
+    return {"items": judged_items, "count": len(items),
+            "total_tokens": total, "error": None}

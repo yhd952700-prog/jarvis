@@ -1197,16 +1197,12 @@ def _drill_int_fact(value: Any) -> dict[str, Any]:
 
     Which outcome applies (truthy total vs in/out fallback,
     limit after a kept row) is judged only in the TS core.
+    Shape judgement (exact types, magnitude bound, no
+    object hooks) is ledger_value's (ledger-check-d).
     """
-    truthy = bool(value)
-    try:
-        converted = int(value)
-    except Exception as exc:  # noqa: BLE001 - error name is the fact
-        return {"truthy": truthy, "value": None,
-                "error": type(exc).__name__}
-    return {"truthy": truthy,
-            "value": _overview_decimal_of_int(converted),
-            "error": None}
+    from src.common.ledger_value import drill_int_fact
+
+    return drill_int_fact(value)
 
 
 def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
@@ -1222,99 +1218,135 @@ def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
     # no name, id, timestamp or credential crosses IPC. Core
     # unavailable fails closed (raises); no Python fallback
     # judgement runs and no drilldown is fabricated.
-    from collections.abc import Mapping
+    # Python-side shape (rows/identity/fields/filters and
+    # the verdict backfill) is judged by the sole authority
+    # src/common/ledger_value.py (ledger-check-d): garbage
+    # rows refuse before IPC, a container identity never
+    # matches its repr filter, secret fields never ride the
+    # output, and a tampered verdict (index -1 wrap, count
+    # or total not reconciling) fails closed neutral.
+    from src.common.ledger_value import (
+        drill_field_or_none, drill_rows_or_none,
+        drill_text_or_none, drill_truthy,
+        drill_verdict_or_none)
     from src.dual_engine.ledger_drilldown import (
         GLOBAL_SPACE, default_client)
 
-    rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    row_list = list(rows)
+    rows = usage_rows if usage_rows is not None \
+        else _default_usage_rows()
+    row_list = drill_rows_or_none(rows)
+    if row_list is None:
+        raise ValueError("ledger drilldown rows rejected")
     spaces: dict[str, dict[str, int]] = {
         name: {} for name in ("actor", "task", "model", "key")}
+    garbage_code = [0]
 
-    def code_of(space: str, text: str) -> int:
+    def code_of(space: str, value: Any) -> int:
+        # Missing/falsy scalar identity is the empty identity
+        # (legacy口径); any other garbage gets a unique
+        # negative code that matches no filter and no other
+        # garbage field.
+        if value is None or value is False \
+                or type(value) in (int, float) and value == 0:
+            value = ""
+        text = drill_text_or_none(value)
+        if text is None:
+            garbage_code[0] -= 1
+            return garbage_code[0]
         codes = spaces[space]
         if text not in codes:
             codes[text] = len(codes)
         return codes[text]
 
     def filter_fact(value: Any, space: str) -> dict[str, Any]:
-        if isinstance(value, str):
-            return {"truthy": bool(value), "kind": "str",
-                    "code": code_of(space, value)}
-        return {"truthy": bool(value), "kind": "other", "code": None}
+        text = drill_text_or_none(value)
+        if text is not None:
+            return {"truthy": bool(text), "kind": "str",
+                    "code": code_of(space, text)}
+        return {"truthy": drill_truthy(value),
+                "kind": "other", "code": None}
 
     bot_fact = filter_fact(bot, "actor")
     task_fact = filter_fact(task, "task")
     model_fact = filter_fact(model, "model")
     key_fact = filter_fact(key_id, "key")
-    created_texts = {
-        str(row.get("created_at") or "")
-        for row in row_list if isinstance(row, Mapping)}
+
+    def created_text(row: Any) -> str:
+        if type(row) is not dict:
+            return ""
+        return drill_text_or_none(row.get("created_at")) or ""
+
+    created_texts = {created_text(row) for row in row_list}
     for bound in (since, until):
-        if isinstance(bound, str):
-            created_texts.add(bound)
+        text = drill_text_or_none(bound)
+        if text is not None:
+            created_texts.add(text)
     created_rank = {text: index for index, text in
                     enumerate(sorted(created_texts))}
 
     def bound_fact(value: Any) -> dict[str, Any]:
-        if isinstance(value, str):
-            return {"truthy": bool(value), "kind": "str",
-                    "code": created_rank[value]}
-        return {"truthy": bool(value), "kind": "other", "code": None}
+        text = drill_text_or_none(value)
+        if text is not None:
+            return {"truthy": bool(text), "kind": "str",
+                    "code": created_rank[text]}
+        return {"truthy": drill_truthy(value),
+                "kind": "other", "code": None}
 
     row_facts: list[dict[str, Any]] = []
     for row in row_list:
-        if not isinstance(row, Mapping):
-            row_facts.append({"bad": type(row).__name__})
+        if type(row) is not dict:
+            row_facts.append({"bad": "row"})
             continue
         row_facts.append({
             "bad": None,
-            "actor_code": code_of(
-                "actor", str(row.get("actor") or "")),
+            "actor_code": code_of("actor", row.get("actor")),
             "session_code": code_of(
-                "task", str(row.get("session_id") or "")),
+                "task", row.get("session_id")),
             "correlation_code": code_of(
-                "task", str(row.get("correlation_id") or "")),
-            "model_code": code_of(
-                "model", str(row.get("model") or "")),
-            "key_code": code_of(
-                "key", str(row.get("key_id") or "")),
-            "created_rank": created_rank[
-                str(row.get("created_at") or "")],
+                "task", row.get("correlation_id")),
+            "model_code": code_of("model", row.get("model")),
+            "key_code": code_of("key", row.get("key_id")),
+            "created_rank": created_rank[created_text(row)],
             "total": _drill_int_fact(row.get("total_tokens")),
             "tokens_in": _drill_int_fact(row.get("tokens_in")),
-            "tokens_out": _drill_int_fact(row.get("tokens_out")),
+            "tokens_out": _drill_int_fact(
+                row.get("tokens_out")),
         })
-    verdict = default_client().call("judge", GLOBAL_SPACE, {
-        "rows": row_facts,
-        "bot": bot_fact,
-        "task": task_fact,
-        "model": model_fact,
-        "key_id": key_fact,
-        "since": bound_fact(since),
-        "until": bound_fact(until),
-        "limit": _drill_int_fact(limit),
-    })
+    verdict = drill_verdict_or_none(
+        default_client().call("judge", GLOBAL_SPACE, {
+            "rows": row_facts,
+            "bot": bot_fact,
+            "task": task_fact,
+            "model": model_fact,
+            "key_id": key_fact,
+            "since": bound_fact(since),
+            "until": bound_fact(until),
+            "limit": _drill_int_fact(limit),
+        }), len(row_list))
+    if verdict is None:
+        raise ValueError("ledger drilldown verdict rejected")
     error = verdict.get("error")
     if error:
         raise {"ValueError": ValueError, "TypeError": TypeError,
                "OverflowError": OverflowError,
-               "AttributeError": AttributeError}.get(
-                   error, ValueError)(
-                       f"ledger drilldown conversion failed: {error}")
+               "AttributeError": AttributeError}[error](
+                   f"ledger drilldown conversion failed: {error}")
     out: list[dict[str, Any]] = []
     for kept in verdict["items"]:
         row = row_list[kept["index"]]
-        item = {field: row.get(field) for field in _DRILL_FIELDS}
-        item["total_tokens"] = _overview_int_from_decimal(
-            kept["total_tokens"])
+        item = {field: drill_field_or_none(field, row.get(field))
+                for field in _DRILL_FIELDS}
+        item["total_tokens"] = kept["total_tokens"]
         out.append(item)
     return {"items": out, "count": verdict["count"],
-            "total_tokens": _overview_int_from_decimal(
-                verdict["total_tokens"]),
-            "filters": {"bot": bot, "task": task, "model": model,
-                        "key_id": key_id, "since": since,
-                        "until": until}}
+            "total_tokens": verdict["total_tokens"],
+            "filters": {
+                "bot": drill_text_or_none(bot),
+                "task": drill_text_or_none(task),
+                "model": drill_text_or_none(model),
+                "key_id": drill_text_or_none(key_id),
+                "since": drill_text_or_none(since),
+                "until": drill_text_or_none(until)}}
 
 
 # Owner-clean / export-format / batch-merge judgement sole
