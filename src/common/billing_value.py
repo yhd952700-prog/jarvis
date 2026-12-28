@@ -24,6 +24,11 @@ from __future__ import annotations
 # space/identity/params/error text rode, an evil method
 # container admitted unknown methods. Exact shapes only;
 # secret shape delegates to session_value (bounded scan).
+# billing-check-e 2026-12-28: namespace/Windows/ADS/encoded
+# Space second identities, PUA/unassigned/leading-mark text,
+# case-shadow param/model duplicates, NaN/inf savings priced
+# and NaN cap uncapped. Judgement delegates to grant/org/
+# principal authorities; no second tables here.
 # billing-check-d 2026-12-27: shadow/invisible/consistency
 # residuals -- a fullwidth Space was a second identity, a
 # shadow gate ``failure`` field hid "disabled" behind
@@ -41,6 +46,10 @@ def _unsafe_text(value) -> bool:
     # billing-check-d: filler/noncharacter bytes likewise.
     if type(value) is not str:
         return False
+    if value:
+        from src.common.org_value import _shadow_text
+        if _shadow_text(value):
+            return True
     import unicodedata
     from src.common.principal_names import _INVISIBLE_FILLERS
     return any(
@@ -83,14 +92,22 @@ def _drop_secret_values(value):
     if type(value) is float:
         return 0.0 if value == 0 else value
     if type(value) is dict:
-        return {key: _drop_secret_values(item)
-                for key, item in value.items()
-                if not _secret_shaped(key)
-                and not _unsafe_text(key)
-                and not _secret_shaped(item)
-                and not _unsafe_text(item)
-                and not (type(item) is float
-                         and not abs(item) <= 1e15)}
+        from src.common.principal_names import shadow_fold_text
+        out, seen = {}, set()
+        for key, item in value.items():
+            if _secret_shaped(key) or _unsafe_text(key) \
+                    or _secret_shaped(item) or _unsafe_text(item) \
+                    or (type(item) is float
+                        and not abs(item) <= 1e15):
+                continue
+            fold = shadow_fold_text(key).casefold() \
+                if type(key) is str else None
+            if fold is not None:
+                if fold in seen:
+                    continue
+                seen.add(fold)
+            out[key] = _drop_secret_values(item)
+        return out
     if type(value) is list:
         return [_drop_secret_values(item) for item in value
                 if not _secret_shaped(item)
@@ -140,6 +157,18 @@ def judged_billing_space(value):
     space = usage_label_or_none(value, 128)
     if not space or " " in space or _secret_shaped(space) \
             or _unsafe_text(space):
+        return None
+    # Namespace/Windows/ADS/encoded spellings are a second
+    # Space beside the bare one (identity face already
+    # refused them); judgement delegates, never a copy.
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+    if reserved_principal_identity(space) or _colon_shadow(space) \
+            or _encoded_shadow(space) or "/" in space \
+            or "\\" in space or space.endswith((".", " ")) \
+            or _windows_alias_stem(space.split(":", 1)[0]) \
+            or space.casefold().endswith((":ads", ":$data")):
         return None
     return space
 
@@ -295,7 +324,8 @@ def judged_metering_models(value):
         if len(out) >= 100:
             break
         judged = judged_billing_identity(item)
-        if judged is not None and judged not in out:
+        if judged is not None and judged.casefold() not in \
+                {m.casefold() for m in out}:
             out.append(judged)
     return out
 
@@ -350,6 +380,12 @@ def reconcile_metering_cap(capped, warning, cap, cost,
     closed upstream). Returns a dict of judged values.
     """
     ratio = None
+    import math
+    if (cap is not None and not math.isfinite(cap)) \
+            or (cost is not None and not math.isfinite(cost)):
+        # Garbage amounts never read uncapped/complete.
+        return {"capped": True, "warning": False,
+                "usage_ratio": None, "cost_complete": False}
     if cap is not None and cost is not None:
         if cap > 0:
             ratio = cost / cap
@@ -376,8 +412,11 @@ def reconcile_metering_savings(unknown, actual, baseline,
     two known costs derive baseline-actual (round6, -0.0
     normalised), never a tampered savings figure.
     """
+    import math
     if unknown or actual is None or baseline is None \
-            or status != "priced":
+            or status != "priced" \
+            or not math.isfinite(actual) \
+            or not math.isfinite(baseline):
         return None, "unknown_price"
     savings = round(baseline - actual, 6)
     return (0.0 if savings == 0 else savings), "priced"
