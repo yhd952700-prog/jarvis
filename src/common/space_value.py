@@ -34,6 +34,12 @@ alias), secret template/scene text rode office rows, and
 file-map paths accepted ADS/reserved/trailing-dot aliases and
 shadow-duplicate manifest entries.
 
+space-check-c residuals: homoglyph/filler duplicate keys
+presented two identities in one row/layout/meta, separator-
+split secrets (``sk.``/``sk_``) rode names/ids/layouts, and
+Windows-alias ids (``CON``/trailing dot/ADS colon) posed as
+Spaces/bots.
+
 company-check-b residuals: homoglyph company names bypassed
 the duplicate gate, shadow forbidden keys and split-secret /
 invisible layout text landed then read back as an empty layout,
@@ -106,6 +112,10 @@ def _secret_variant(text: str) -> bool:
                 if not unicodedata.category(ch).startswith("M")),
         "".join(ch for ch in text if ch != " "
                 and not unicodedata.category(ch).startswith("M")),
+        # Separator-split secret is the same secret
+        # (space-check-c: ``sk.``/``sk_`` spellings rode).
+        "".join("-" if ch in "./|:_ \t" else ch for ch in text
+                if not unicodedata.category(ch).startswith("M")),
     }
     return any(secret_shaped_text(variant) for variant in variants)
 
@@ -174,14 +184,17 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(meta, dict):
         return None
     out: Dict[str, Any] = {}
+    seen = set()
     for key, value in dict.items(meta):
         if type(key) is not str or len(out) >= 1000:
             return None
         squashed = shadow_key_or_none(key)
         if squashed in _OWNERSHIP_KEYS and key not in _OWNERSHIP_KEYS:
             return None
-        if key in out:
+        canonical = _canonical_key(key)
+        if canonical in seen:
             return None
+        seen.add(canonical)
         out[key] = value
     return out
 
@@ -208,6 +221,11 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if squashed in _RESERVED_IDS \
             or squashed.startswith(_RESERVED_PREFIXES):
         return None
+    # Windows-alias ids (CON/trailing dot/ADS colon) are not
+    # Spaces (space-check-c); component judgement delegates
+    # to the path authority.
+    if component_or_none(ident) is None:
+        return None
     return ident
 
 
@@ -223,11 +241,15 @@ def _exact_copy(value: Any) -> Optional[str]:
 
 
 def _canonical_key(key: str) -> str:
+    # Homoglyph/filler spellings are the same key
+    # (space-check-c); judgement spelling delegates to the
+    # principal shadow-fold authority.
+    from .principal_names import shadow_fold_text
     folded = unicodedata.normalize("NFKC", key)
     folded = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in folded if not _invisible_char(ch))
-    return " ".join(folded.split()).casefold()
+    return " ".join(shadow_fold_text(folded).split()).casefold()
 
 
 def _row_view(row: Any) -> Optional[Dict[str, Any]]:
