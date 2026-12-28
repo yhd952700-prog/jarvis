@@ -207,3 +207,216 @@ def relative_path_or_none(value: Any) -> Optional[str]:
     if Path(rel).is_absolute() or ".." in parts or not parts:
         return None
     return rel
+
+
+
+# -- terminal-check-c: gateway/service residual presentation shapes --
+# Fake/tampered terminal shapes rode verbatim through the gateway
+# (connected="false", history api_key, unbounded reason), a
+# surrogate command crashed the approval hash, and a missing
+# approval expiry executed.  Presentation faces below keep only
+# judged fields; garbage reads disconnected/unknown, never fake
+# active/executed, and secret/container fields never ride.
+
+_BIDI_CONTROLS = frozenset(
+    chr(c) for c in list(range(0x202A, 0x202F))
+    + list(range(0x2066, 0x206A)))
+MAX_HISTORY_PRESENTATION = 50
+MAX_SESSION_PRESENTATION = 64
+MAX_REASON_CHARS = 500
+
+
+def terminal_command_or_none(value: Any,
+                             max_chars: int = 2000) -> Optional[str]:
+    """Exact bounded command text, or None.
+
+    Surrogates can never reach a shell (they crashed the approval
+    hash with UnicodeEncodeError), DEL/C1/bidi-override controls
+    only disguise what the approver reads.
+    """
+    if type(max_chars) is not int or not 1 <= max_chars <= 100_000:
+        return None
+    if type(value) is not str:
+        return None
+    command = value.strip()
+    if not command or len(command) > max_chars:
+        return None
+    for ch in command:
+        code = ord(ch)
+        if code < 32 or 127 <= code <= 159 or ch in _BIDI_CONTROLS:
+            return None
+    try:
+        command.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return command
+
+
+def _bounded_text(value: Any, limit: int) -> str:
+    if type(value) is not str:
+        return ""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return value[:limit]
+
+
+def _finite_number(value: Any, *, low: float, high: float) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not low <= number <= high:
+        return None
+    return number
+
+
+def terminal_history_entry_presentation(value: Any) -> Optional[Dict[str, Any]]:
+    """One judged history entry, or None for a garbage row."""
+    if type(value) is not dict:
+        return None
+    from .exit_value import terminal_result_or_invalid
+    from .session_value import secret_names_or_none
+
+    result = terminal_result_or_invalid(value)
+    command = terminal_command_or_none(value.get("command"))
+    argv = argv_or_none(value.get("argv"))
+    names = secret_names_or_none(value.get("secret_names"))
+    timeout = _finite_number(value.get("timeout_seconds"),
+                             low=0.0, high=3600.0)
+    ts = _finite_number(value.get("ts"), low=0.0, high=4102444800.0)
+    return {
+        **result,
+        "command": command or "",
+        "argv": argv or [],
+        "approval_id": terminal_id_or_none(
+            value.get("approval_id")) or "",
+        "space_id": terminal_id_or_none(value.get("space_id")) or "",
+        "risk": risk_or_unknown(value.get("risk")),
+        "secret_names": names or [],
+        "timeout_seconds": timeout if timeout is not None else 0,
+        "ts": ts if ts is not None else 0,
+    }
+
+
+def terminal_session_presentation(value: Any) -> Dict[str, Any]:
+    """Judged session shape; garbage reads unknown, never active."""
+    if type(value) is not dict:
+        value = {}
+    status = value.get("status")
+    pending = value.get("pending_approval_ids")
+    judged_pending: List[str] = []
+    if type(pending) in (list, tuple):
+        for item in list(pending)[:MAX_SESSION_PRESENTATION]:
+            judged = terminal_id_or_none(item)
+            if judged and judged not in judged_pending:
+                judged_pending.append(judged)
+    history = value.get("history")
+    judged_history: List[Dict[str, Any]] = []
+    if type(history) in (list, tuple):
+        for item in list(history)[-MAX_HISTORY_PRESENTATION:]:
+            entry = terminal_history_entry_presentation(item)
+            if entry is not None:
+                judged_history.append(entry)
+    created = _finite_number(value.get("created_at"),
+                             low=0.0, high=4102444800.0)
+    return {
+        "session_id": terminal_id_or_none(value.get("session_id")) or "",
+        "bot_key": terminal_id_or_none(value.get("bot_key")) or "",
+        "space_id": terminal_id_or_none(value.get("space_id")) or "",
+        "status": status if status in ("active", "closed") else "unknown",
+        "created_at": created if created is not None else 0,
+        "pending_approval_ids": sorted(judged_pending),
+        "history": judged_history,
+    }
+
+
+def terminal_state_presentation(value: Any) -> Dict[str, Any]:
+    """Judged terminal state; only literal True reads connected."""
+    if type(value) is not dict:
+        value = {}
+    connected = true_flag(value.get("connected")) \
+        and true_flag(value.get("enabled"))
+    sessions = value.get("sessions")
+    judged_sessions: List[Dict[str, Any]] = []
+    if type(sessions) in (list, tuple):
+        for item in list(sessions)[:MAX_SESSION_PRESENTATION]:
+            if type(item) is dict:
+                judged_sessions.append(
+                    terminal_session_presentation(item))
+    return {
+        "connected": connected,
+        "enabled": connected,
+        "approval_required": True,
+        "flag_env": _bounded_text(value.get("flag_env"), 128),
+        "backend": "local",
+        "space_required": True,
+        "sessions": judged_sessions,
+        "reason": "" if connected else _bounded_text(
+            value.get("reason"), MAX_REASON_CHARS),
+    }
+
+
+def terminal_command_result_presentation(value: Any) -> Dict[str, Any]:
+    """Judged run_command result; garbage never reads executed."""
+    if type(value) is not dict:
+        value = {}
+    status = value.get("status")
+    if status not in ("pending_approval", "executed"):
+        status = "unknown"
+    entry = terminal_history_entry_presentation(value) or {}
+    timeout = _finite_number(value.get("timeout_seconds"),
+                             low=0.0, high=3600.0)
+    out: Dict[str, Any] = {
+        "status": status,
+        "session_id": terminal_id_or_none(value.get("session_id")) or "",
+        "space_id": terminal_id_or_none(value.get("space_id")) or "",
+        "risk": risk_or_unknown(value.get("risk")),
+        "command": terminal_command_or_none(value.get("command")) or "",
+        "timeout_seconds": timeout if timeout is not None else 0,
+    }
+    approval_id = terminal_id_or_none(value.get("approval_id"))
+    if approval_id:
+        out["approval_id"] = approval_id
+    if status == "pending_approval":
+        out["requires_approval"] = True
+        out["tier_requires_approval"] = true_flag(
+            value.get("tier_requires_approval"))
+        out["message"] = _bounded_text(value.get("message"),
+                                       MAX_REASON_CHARS)
+    if status == "executed":
+        for key in ("exit_code", "timed_out", "stdout", "stderr",
+                    "duration_ms", "argv", "secret_names", "ts"):
+            if key in entry:
+                out[key] = entry[key]
+    return out
+
+
+def terminal_approval_judged(value: Any, *, kind: str,
+                             session_id: str, space_id: str,
+                             now: float) -> bool:
+    """Exact approval shape: kind/ref/space/status/expiry judged.
+
+    A tampered row with a missing/garbage expiry previously read
+    as never-expiring and executed; expiry must be a finite
+    epoch in the future (bounded, never a string/bool/inf).
+    """
+    if type(value) is not dict:
+        return False
+    if value.get("kind") != kind \
+            or type(value.get("kind")) is not str:
+        return False
+    if type(value.get("ref_id")) is not str \
+            or value.get("ref_id") != session_id:
+        return False
+    approval_space = value.get("space_id")
+    if approval_space not in (None, ""):
+        if type(approval_space) is not str \
+                or approval_space != space_id:
+            return False
+    if type(value.get("status")) is not str \
+            or value.get("status") != "approved":
+        return False
+    expiry = _finite_number(value.get("expires_at"), low=0.0,
+                            high=4102444800.0)
+    return expiry is not None and expiry > now

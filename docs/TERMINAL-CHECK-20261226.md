@@ -91,3 +91,53 @@ sanitize digest 用 surrogatepass 不崩，安全名原样不变。
 后绿 3；回归 computer terminal authority + terminal-check
 合计 22 passed（`--noconftest` 高载标注，CI 终态为准）；
 ruff F,E9 净。CI/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 c：网关终端面与服务残留形状（2026-12-27）
+
+范围：网关 per-bot 终端路由（请求/错误/返回形状）+ 服务残留面
+（enabled/resolver/store/provider/runner/lease 异常、篡改会话行、
+审批 expiry）；首批本体、续批 b detection 入口、shell-check-f
+heredoc/token、exit-check 结果判定未重做，探针只临时目录先实证。
+判定扩唯一权威 `src/common/terminal_value.py`
+（terminal_command_or_none、session/state/result 呈现判定、
+terminal_approval_judged），secret 名委托 session_value、vault
+码委托 vault_value、结果字段委托 exit_value。
+
+真缺陷与修复：
+
+1. **网关 secret_names str() 化截断**：容器/数字/None 变
+   `"['API_KEY']"`/`'123'`/`'None'`，100 字名截成 64 字换变量；
+   timeout `True` 读 1.0。现请求判定走 secret_names_or_none
+   （垃圾 422、合法长名原样、去重），timeout 只认 int/float。
+2. **代理字符命令崩**：`echo \ud800hi` 在审批哈希
+   UnicodeEncodeError 裸崩，DEL/bidi 覆盖照建单。现命令判定
+   exact 文本拒代理/DEL/C1/bidi，干净 ValueError。
+3. **异常原文回吐 + 预留泄漏**：enabled/resolver/store 抛错
+   secret 原文崩/回吐；provider 非 Permission 异常原文回吐且
+   approval 预留永不释放（重试报 already_consumed）；runner
+   抛错原文回吐无历史；lease close 抛错掩盖结果。现全部
+   fail-closed 固定文案（vault 只留判定码），provider 失败
+   释放预留可重试，runner 失败记 invalid 历史且批准已消费，
+   lease close 安全收口。
+4. **篡改会话行骑行/崩**：history api_key 原样上屏、pending
+   篡改键骑行、一行坏会话 state KeyError 崩。现 _public/state
+   走呈现判定清洗（secret 键丢弃、pending 只认判定 digest、
+   坏行跳过不崩）。
+5. **缺 expiry 审批照执行**：expires_at None/字符串/inf/bool
+   读永不过期。现 terminal_approval_judged exact 形状
+   kind/ref/space/status + 有限未来 expiry，垃圾不执行。
+   配套三处审批替身补真 store 形状（space_id+expires_at）。
+6. **网关假形状照回**：connected="false"、history secret、
+   五千字 reason、run 结果 api_key 原样回前端，错误 str(exc)
+   回吐。现终端端点/bot_computer 返回走呈现判定（只认真
+   True、字段白名单、reason 封顶），错误固定文案。
+
+验证：守卫 `tests/test_terminal_check_c_20261227.py` 先红 8
+后绿 8；窄回归守卫+terminal 首批/b+authority+session-b+
+five4 vault **43 passed**（`--noconftest` 高载标注，终态以
+CI 为准）；screen-terminal 套因稀疏树缺 ui2-workbench/index.html
+收集失败（既有环境）；ruff F,E9 净。
+
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机终端、真账号。

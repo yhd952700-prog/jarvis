@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from src.common.interval_value import interval_ms_or_default
@@ -74,6 +74,26 @@ class TerminalCommandRequest(BaseModel):
     # 只记变量名（vault env 条目引用）；值执行瞬间注入，绝不经 HTTP 回显
     secret_names: list = Field(default_factory=list, max_length=8)
 
+    @field_validator("timeout_seconds", mode="before")
+    @classmethod
+    def _judge_timeout(cls, value):
+        # terminal-check-c: bool/str timeouts never coerce.
+        if value is not None and type(value) not in (int, float):
+            raise ValueError("timeout_seconds 无效")
+        return value
+
+    @field_validator("secret_names", mode="before")
+    @classmethod
+    def _judge_secret_names(cls, value):
+        # terminal-check-c: names are judged, never str()-ified
+        # or truncated into a different variable.
+        from src.common.session_value import secret_names_or_none
+
+        judged = secret_names_or_none(value)
+        if judged is None or len(judged) > 8:
+            raise ValueError("secret_names 无效")
+        return judged
+
 
 def _http(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
@@ -110,15 +130,20 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             TerminalBlockedError, TerminalDisabledError,
             TerminalSessionNotFoundError)
 
+        # terminal-check-c: fixed messages, exception text (which
+        # may carry provider/store internals) never echoes.
         if isinstance(exc, TerminalSessionNotFoundError):
-            return _http(404, "terminal_session_not_found", str(exc))
+            return _http(404, "terminal_session_not_found",
+                         "terminal session not found for bot")
         if isinstance(exc, TerminalDisabledError):
-            return _http(409, "terminal_disabled", str(exc))
+            return _http(409, "terminal_disabled",
+                         "终端未接通（默认关），不执行任何命令")
         if isinstance(exc, TerminalBlockedError):
-            return _http(403, "terminal_blocked", str(exc))
+            return _http(403, "terminal_blocked",
+                         "终端命令被安全门拒绝，未执行")
         if isinstance(exc, ValueError):
-            return _http(422, "bad_terminal_command", str(exc))
-        return _http(500, "terminal_failed", str(exc))
+            return _http(422, "bad_terminal_command", "命令无效")
+        return _http(500, "terminal_failed", "终端操作失败")
 
     def _require_owner(viewer: Any) -> str:
         from .ai_management import _as_viewer
@@ -277,10 +302,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         审批态（pending_approval_id），不代答审批。
         """
         owner = _require_owner(viewer)
-        sessions = [s for s in _svc().list_sessions()
-                    if s.get("bot_key") == bot_key or s.get("actor") == bot_key]
+        raw_sessions = _svc().list_sessions()
+        sessions = [s for s in raw_sessions
+                    if type(s) is dict
+                    and (s.get("bot_key") == bot_key
+                         or s.get("actor") == bot_key)] \
+            if type(raw_sessions) in (list, tuple) else []
         browser = _browser_state(bot_key)
-        terminal = _term().state(bot_key)
+        from src.common.terminal_value import terminal_state_presentation
+
+        try:
+            terminal = terminal_state_presentation(_term().state(bot_key))
+        except Exception:
+            terminal = terminal_state_presentation(None)
         active = [s for s in sessions if s.get("status") != "closed"]
         waiting = [s for s in active if s.get("pending_approval_id")]
         from src.integrations.rakazo.computer_status import (
@@ -293,7 +327,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 "scope": "bot",
                 "controlHolder": "user" if sess.get("holder") else "bot",
                 "controlBotId": bot_key, "homeRevision": None,
-                "terminalAvailable": bool(terminal.get("connected")),
+                "terminalAvailable": terminal["connected"] is True,
             }
             work = {"busyBotName": bot_key if not sess.get("paused")
                     else None,
@@ -456,7 +490,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     @router.get("/bots/{bot_key}/terminal")
     def bot_terminal_state(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
-        return {"terminal": _term().state(bot_key)}
+        from src.common.terminal_value import terminal_state_presentation
+
+        try:
+            return {"terminal": terminal_state_presentation(
+                _term().state(bot_key))}
+        except Exception:
+            return {"terminal": terminal_state_presentation(None)}
 
     @router.post("/bots/{bot_key}/terminal/sessions", status_code=201)
     def bot_terminal_start(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -465,14 +505,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             sess = _term().start_session(bot_key=bot_key, owner_account_id=owner)
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
-        return {"session": sess}
+        from src.common.terminal_value import (
+            terminal_session_presentation)
+
+        return {"session": terminal_session_presentation(sess)}
 
     @router.get("/bots/{bot_key}/terminal/sessions/{session_id}")
     def bot_terminal_session(bot_key: str, session_id: str,
                              viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:
-            return {"session": _term().session_status(bot_key, session_id)}
+            from src.common.terminal_value import (
+                terminal_session_presentation)
+
+            return {"session": terminal_session_presentation(
+                _term().session_status(bot_key, session_id))}
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
 
@@ -483,11 +530,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         """无 approval_id 只建待批单不执行；批准后凭 id 执行一次。"""
         _require_owner(viewer)
         try:
-            return _term().run_command(
-                bot_key=bot_key, session_id=session_id, command=payload.command,
-                approval_id=payload.approval_id,
-                timeout_seconds=payload.timeout_seconds,
-                secret_names=[str(n)[:64] for n in payload.secret_names])
+            from src.common.terminal_value import (
+                terminal_command_result_presentation)
+
+            return terminal_command_result_presentation(
+                _term().run_command(
+                    bot_key=bot_key, session_id=session_id,
+                    command=payload.command,
+                    approval_id=payload.approval_id,
+                    timeout_seconds=payload.timeout_seconds,
+                    secret_names=list(payload.secret_names)))
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
 
@@ -496,7 +548,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:
-            return {"session": _term().close_session(bot_key, session_id)}
+            from src.common.terminal_value import (
+                terminal_session_presentation)
+
+            return {"session": terminal_session_presentation(
+                _term().close_session(bot_key, session_id))}
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
 

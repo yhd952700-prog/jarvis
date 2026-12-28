@@ -20,8 +20,13 @@ class MemoryApprovalStore:
     def create_approval(self, **kw):
         self._n += 1
         aid = f"ap_t{self._n}"
+        import time as _time
+
         self.rows[aid] = {"approval_id": aid, "status": "pending",
                           "kind": kw.get("kind"), "ref_id": kw.get("ref_id"),
+                          "space_id": kw.get("space_id", ""),
+                          "expires_at": _time.time()
+                          + (kw.get("timeout_seconds") or 1800),
                           "operation": kw.get("operation")}
         return dict(self.rows[aid])
 
