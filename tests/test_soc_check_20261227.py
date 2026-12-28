@@ -46,9 +46,12 @@ def test_fake_controls_never_inflate_report():
     c.status = "operating_effectively"
     c.title = SECRET
     report = m.generate_report([TrustPrinciple.SECURITY])
-    assert report.total_controls == base.total_controls - 1
+    # soc-check-b: denominator is the canonical set; the tampered
+    # row reads not_started, never vanishes and shrinks the total
+    assert report.total_controls == base.total_controls
     assert report.operating_effectively == 0
-    assert m.framework.get_control(CID) is None
+    assert m.framework.get_control(CID).status is (
+        Soc2ControlStatus.NOT_STARTED)
     cleaned = m.framework.get_control("CC6.2")
     assert cleaned.status is Soc2ControlStatus.NOT_STARTED
     assert SECRET not in cleaned.title
@@ -70,7 +73,12 @@ def test_gaps_deduped_close_once_and_judged():
     first = m.identify_gaps()
     second = m.identify_gaps()
     assert len(first) == len(second) == len(m.get_open_gaps())
-    assert m.generate_report().open_gaps == len(first)
+    # soc-check-b: report gaps scope to the reported principles
+    assert m.generate_report().open_gaps == sum(
+        1 for g in first
+        if m.framework.get_control(g.control_id).principle in (
+            TrustPrinciple.SECURITY, TrustPrinciple.AVAILABILITY,
+            TrustPrinciple.CONFIDENTIALITY))
     gap = first[0]
     assert m.close_gap(gap.gap_id) is True
     closed_at = m._gaps[gap.gap_id].closed_at
@@ -86,7 +94,11 @@ def test_gaps_deduped_close_once_and_judged():
     m._gaps["z"] = None
     open_gaps = m.get_open_gaps()
     assert all(g.gap_id != "y" for g in open_gaps)
-    assert m.generate_report().open_gaps == len(open_gaps)
+    assert m.generate_report().open_gaps == sum(
+        1 for g in open_gaps
+        if m.framework.get_control(g.control_id).principle in (
+            TrustPrinciple.SECURITY, TrustPrinciple.AVAILABILITY,
+            TrustPrinciple.CONFIDENTIALITY))
 
 
 def test_testing_lifecycle_and_counts_judged():
@@ -103,10 +115,16 @@ def test_testing_lifecycle_and_counts_judged():
         findings=SECRET) is False  # secret refused, no state change
     assert m.testing.get_test(test.test_id).status is (
         Soc2ControlStatus.NOT_STARTED)
+    # soc-check-b: exceptions beyond/throughout the sample never
+    # complete as operating effectively
     assert m.testing.complete_test(
-        test.test_id, "operating_effectively", exceptions=999) is True
+        test.test_id, "operating_effectively", exceptions=999) is False
+    assert m.testing.complete_test(
+        test.test_id, "operating_effectively", exceptions=2) is False
+    assert m.testing.complete_test(
+        test.test_id, "operating_effectively", exceptions=1) is True
     cleaned = m.testing.get_test(test.test_id)
-    assert cleaned.exceptions_found == 2  # clamped to sample
+    assert cleaned.exceptions_found == 1
     assert m.testing.complete_test(test.test_id, "failed") is False
     assert m.testing.get_test(test.test_id).status is (
         Soc2ControlStatus.OPERATING_EFFECTIVELY)

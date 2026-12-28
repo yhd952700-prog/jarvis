@@ -16,17 +16,26 @@ from enum import Enum
 from typing import Any, Optional, Union
 
 from src.common.compliance_value import (
-    compliance_enum_list, compliance_exact_count, compliance_exact_enum,
-    compliance_exact_epoch, compliance_exact_id, compliance_exact_optional,
-    compliance_exact_store_rows, compliance_exact_str_list,
-    compliance_exact_text, compliance_exact_text_or_none,
-    exact_store_get,
+    compliance_exact_count, compliance_exact_enum,
+    compliance_exact_enum_list, compliance_exact_epoch, compliance_exact_id,
+    compliance_exact_optional, compliance_exact_store_rows,
+    compliance_exact_str_list, compliance_exact_text,
+    compliance_exact_text_or_none, exact_store_get,
 )
 
 _CAP = 10000
 _FREQUENCIES = ("daily", "weekly", "monthly", "quarterly", "annually")
 _RISKS = ("low", "medium", "high")
 _SEVERITIES = ("critical", "high", "medium", "low")
+
+
+def _past_epoch(value):
+    """Judged epoch that has actually happened; future tampered
+    stamps (collected/tested/closed) read unset (soc-check-b)."""
+    epoch = compliance_exact_epoch(value)
+    if epoch is None or epoch > time.time() + 300:
+        return None
+    return epoch
 
 
 def _opt(value):
@@ -187,6 +196,7 @@ class Soc2Gap:
     owner: Optional[str] = None
     closed: bool = False
     closed_at: Optional[float] = None
+    auto: bool = False  # identify_gaps-created; resolves with control
 
 
 @dataclass
@@ -224,10 +234,30 @@ class Soc2ControlsFramework:
     trust services criteria.
     """
 
+    _template: Optional[dict] = None
+
     def __init__(self) -> None:
         self._controls: dict[str, Soc2Control] = {}
-        self._canonical: dict[str, tuple] = {}
-        self._init_controls()
+        self._canonical: dict[str, tuple] = dict(self._canonical_template())
+        for cid, (title, description, principle, category, points) in \
+                self._canonical.items():
+            self._controls[cid] = Soc2Control(
+                control_id=cid, title=title, description=description,
+                principle=principle, category=category,
+                points_of_focus=list(points))
+
+    @classmethod
+    def _canonical_template(cls) -> dict:
+        """Module-owned canonical control set, built once.  A tampered
+        instance ``_canonical`` map can never mint fake controls or
+        shrink the report denominator (soc-check-b)."""
+        if cls._template is None:
+            probe = object.__new__(cls)
+            probe._controls = {}
+            probe._canonical = {}
+            probe._init_controls()
+            cls._template = dict(probe._canonical)
+        return cls._template
 
     def _init_controls(self) -> None:
         """Initialize SOC 2 controls framework."""
@@ -679,8 +709,15 @@ class Soc2ControlsFramework:
         )
 
     def _canonical_map(self) -> dict:
-        return self._canonical if type(
-            getattr(self, "_canonical", None)) is dict else {}
+        return self._canonical_template()
+
+    def _synthesized(self, control_id: str) -> Soc2Control:
+        title, description, principle, category, points = \
+            self._canonical_map()[control_id]
+        return Soc2Control(
+            control_id=control_id, title=title, description=description,
+            principle=principle, category=category,
+            points_of_focus=list(points))
 
     def _clean_control(self, row) -> Optional[Soc2Control]:
         """Judged copy: canonical controls only, tampered fields
@@ -692,19 +729,19 @@ class Soc2ControlsFramework:
         title, description, principle, category, points = canonical
         status = row.status if type(row.status) is Soc2ControlStatus \
             else Soc2ControlStatus.NOT_STARTED
-        judged_points = compliance_exact_str_list(row.points_of_focus)
+        # canonical text/points always restored; tampered renames
+        # never ride into presentation (soc-check-b)
         return Soc2Control(
             control_id=row.control_id,
-            title=compliance_exact_text_or_none(row.title) or title,
-            description=(compliance_exact_text_or_none(row.description)
-                         or description),
+            title=title,
+            description=description,
             principle=principle,
             category=category,
             status=status,
-            points_of_focus=judged_points if judged_points else list(points),
+            points_of_focus=list(points),
             implementation_details=_opt(row.implementation_details),
             evidence=_clean_evidence_links(row.evidence),
-            last_tested_at=compliance_exact_epoch(row.last_tested_at),
+            last_tested_at=_past_epoch(row.last_tested_at),
             test_frequency=(row.test_frequency
                             if type(row.test_frequency) is str
                             and row.test_frequency in _FREQUENCIES
@@ -716,10 +753,17 @@ class Soc2ControlsFramework:
         )
 
     def _rows(self) -> list:
-        rows = compliance_exact_store_rows(
-            getattr(self, "_controls", None), Soc2Control, "control_id")
-        cleaned = [self._clean_control(row) for row in rows]
-        return [c for c in cleaned if c is not None]
+        # denominator is the canonical set: deleted/tampered rows
+        # read not_started, never vanish and inflate the score
+        out = []
+        for cid in self._canonical_map():
+            row = exact_store_get(
+                getattr(self, "_controls", None), cid, Soc2Control,
+                "control_id")
+            cleaned = self._clean_control(row) if row is not None else None
+            out.append(cleaned if cleaned is not None
+                       else self._synthesized(cid))
+        return out
 
     def _raw_control(self, control_id) -> Optional[Soc2Control]:
         cid = compliance_exact_id(control_id)
@@ -728,10 +772,30 @@ class Soc2ControlsFramework:
         return exact_store_get(
             getattr(self, "_controls", None), cid, Soc2Control, "control_id")
 
+    def _writable_control(self, control_id) -> Optional[Soc2Control]:
+        """Raw canonical row for writes; a deleted/tampered row is
+        recreated canonical so the control is never stuck vanished."""
+        cid = compliance_exact_id(control_id)
+        if cid is None or cid not in self._canonical_map():
+            return None
+        row = self._raw_control(cid)
+        if row is not None:
+            return row
+        if type(getattr(self, "_controls", None)) is not dict:
+            self._controls = {}
+        row = self._synthesized(cid)
+        self._controls[cid] = row
+        return row
+
     def get_control(self, control_id: str) -> Optional[Soc2Control]:
-        """Get a judged copy of a canonical control by ID."""
-        row = self._raw_control(control_id)
-        return self._clean_control(row) if row is not None else None
+        """Get a judged copy of a canonical control by ID; a deleted
+        canonical row reads not_started, unknown ids read None."""
+        cid = compliance_exact_id(control_id)
+        if cid is None or cid not in self._canonical_map():
+            return None
+        row = self._raw_control(cid)
+        cleaned = self._clean_control(row) if row is not None else None
+        return cleaned if cleaned is not None else self._synthesized(cid)
 
     def list_controls(
         self,
@@ -758,7 +822,7 @@ class Soc2ControlsFramework:
         self, control_id: str, status: Soc2ControlStatus, details: str = ""
     ) -> bool:
         """Update a control's implementation status (judged)."""
-        control = self._raw_control(control_id)
+        control = self._writable_control(control_id)
         member = compliance_exact_enum(status, Soc2ControlStatus)
         if control is None or member is None:
             return False
@@ -773,7 +837,7 @@ class Soc2ControlsFramework:
 
     def set_control_owner(self, control_id: str, owner: str) -> bool:
         """Assign an owner to a control (judged, secret refused)."""
-        control = self._raw_control(control_id)
+        control = self._writable_control(control_id)
         if control is None:
             return False
         try:
@@ -833,7 +897,7 @@ class EvidenceManager:
             location=compliance_exact_optional(location, "location"),
         )
         self._evidence[record.evidence_id] = record
-        control = self._fw()._raw_control(cid)
+        control = self._fw()._writable_control(cid)
         if control is not None:
             if type(control.evidence) is not list:
                 control.evidence = []
@@ -859,7 +923,7 @@ class EvidenceManager:
             evidence_type=row.evidence_type,
             title=title,
             description=_opt(row.description),
-            collected_at=compliance_exact_epoch(row.collected_at) or 0.0,
+            collected_at=_past_epoch(row.collected_at) or 0.0,
             collected_by=_opt(row.collected_by),
             location=_opt(row.location),
             retention_period=_opt(row.retention_period) or "12 months",
@@ -991,14 +1055,23 @@ class ControlTestingManager:
             return False
         sample = compliance_exact_count(test.sample_size)
         found = compliance_exact_count(exceptions)
+        # exceptions must agree with the verdict: none can be found
+        # in an empty sample, and a sample that failed throughout
+        # never completes as implemented/operating (soc-check-b)
+        if found > sample:
+            return False
+        if sample and found >= sample and member in (
+                Soc2ControlStatus.IMPLEMENTED,
+                Soc2ControlStatus.OPERATING_EFFECTIVELY):
+            return False
         test.sample_size = sample
-        test.exceptions_found = min(found, sample) if sample else found
+        test.exceptions_found = found
         test.status = member
         test.findings = findings_text
         test.recommendations = recommendations_text
         test.tested_at = time.time()
         self._fw().update_control_status(test.control_id, member)
-        control = self._fw()._raw_control(test.control_id)
+        control = self._fw()._writable_control(test.control_id)
         if control is not None:
             control.last_tested_at = test.tested_at
         return True
@@ -1014,13 +1087,13 @@ class ControlTestingManager:
         return ControlTest(
             test_id=row.test_id,
             control_id=row.control_id,
-            tested_at=compliance_exact_epoch(row.tested_at) or 0.0,
+            tested_at=_past_epoch(row.tested_at) or 0.0,
             tested_by=_opt(row.tested_by),
             status=(row.status if type(row.status) is Soc2ControlStatus
                     else Soc2ControlStatus.NOT_STARTED),
             test_procedure=procedure,
             sample_size=sample,
-            exceptions_found=min(found, sample) if sample else found,
+            exceptions_found=min(found, sample),
             findings=_opt(row.findings),
             recommendations=_opt(row.recommendations),
             evidence_attachment_ids=(
@@ -1090,17 +1163,23 @@ class Soc2ComplianceManager:
 
     @property
     def evidence(self) -> EvidenceManager:
-        """Access the evidence manager (tampered attr never rides)."""
-        return self._evidence if type(
-            getattr(self, "_evidence", None)) is EvidenceManager \
-            else EvidenceManager(self.framework)
+        """Access the evidence manager (tampered or foreign-framework
+        attr never rides; evidence always links this framework)."""
+        manager = getattr(self, "_evidence", None)
+        if type(manager) is EvidenceManager and \
+                getattr(manager, "_framework", None) is self.framework:
+            return manager
+        return EvidenceManager(self.framework)
 
     @property
     def testing(self) -> ControlTestingManager:
-        """Access the testing manager (tampered attr never rides)."""
-        return self._testing if type(
-            getattr(self, "_testing", None)) is ControlTestingManager \
-            else ControlTestingManager(self.framework)
+        """Access the testing manager (tampered or foreign-framework
+        attr never rides)."""
+        manager = getattr(self, "_testing", None)
+        if type(manager) is ControlTestingManager and \
+                getattr(manager, "_framework", None) is self.framework:
+            return manager
+        return ControlTestingManager(self.framework)
 
     # ---- Gap Analysis ----
 
@@ -1121,7 +1200,9 @@ class Soc2ComplianceManager:
             target_date=compliance_exact_epoch(row.target_date),
             owner=_opt(row.owner) or None,
             closed=row.closed is True,
-            closed_at=compliance_exact_epoch(row.closed_at),
+            closed_at=(_past_epoch(row.closed_at)
+                       if row.closed is True else None),
+            auto=getattr(row, "auto", False) is True,
         )
 
     def _gap_rows(self) -> list:
@@ -1162,6 +1243,7 @@ class Soc2ComplianceManager:
                     "Test control operating effectiveness",
                 ],
                 owner=control.owner,
+                auto=True,
             )
             self._gaps[gap.gap_id] = gap
             gaps.append(self._clean_gap(gap))
@@ -1212,8 +1294,23 @@ class Soc2ComplianceManager:
         return True
 
     def get_open_gaps(self) -> list[Soc2Gap]:
-        """Get judged copies of all open (unclosed) gaps."""
-        return [g for g in self._gap_rows() if g.closed is not True]
+        """Get judged copies of open gaps; auto-identified gaps
+        resolve once their control is implemented/operating/
+        not-applicable, manual gaps stay until closed."""
+        resolved = (Soc2ControlStatus.IMPLEMENTED,
+                    Soc2ControlStatus.OPERATING_EFFECTIVELY,
+                    Soc2ControlStatus.NOT_APPLICABLE)
+        out = []
+        for gap in self._gap_rows():
+            if gap.closed is True:
+                continue
+            control = self.framework.get_control(gap.control_id)
+            if control is None:
+                continue
+            if gap.auto and control.status in resolved:
+                continue
+            out.append(gap)
+        return out
 
     # ---- Compliance Reporting ----
 
@@ -1222,16 +1319,18 @@ class Soc2ComplianceManager:
     ) -> Soc2ComplianceReport:
         """Generate a SOC 2 report from judged canonical rows only;
         fake/tampered controls and gaps never inflate or crash it."""
-        principles = (
-            compliance_enum_list(trust_principles, TrustPrinciple)
-            if trust_principles else [
+        if trust_principles is None:
+            principles = [
                 TrustPrinciple.SECURITY,
                 TrustPrinciple.AVAILABILITY,
                 TrustPrinciple.CONFIDENTIALITY,
             ]
-        )
-        # exact members only (evil-eq/subclass entries dropped)
-        principles = [p for p in principles if type(p) is TrustPrinciple]
+        else:
+            # explicit selection judged exact; an empty selection is
+            # an empty report, never silently the defaults
+            judged = compliance_exact_enum_list(
+                trust_principles, TrustPrinciple)
+            principles = judged if judged is not None else []
         controls = [c for c in self.framework.list_controls()
                     if c.principle in principles]
 
@@ -1285,11 +1384,14 @@ class Soc2ComplianceManager:
                                   Soc2ControlStatus.OPERATING_EFFECTIVELY):
                 by_category[cat]["implemented"] += 1
 
-        open_gaps = self.get_open_gaps()
+        in_scope = {c.control_id for c in controls}
+        open_gaps = [g for g in self.get_open_gaps()
+                     if g.control_id in in_scope]
         high_risk_gaps = [g for g in open_gaps
                           if g.severity in ("high", "critical")]
+        applicable = total - not_applicable
         score = ((operating + implemented + 0.5 * in_progress)
-                 / total * 100 if total else 0)
+                 / applicable * 100 if applicable else 0)
         summary = (
             f"SOC 2 compliance report: {total} total controls. "
             f"{operating} operating effectively, {implemented} implemented, "
@@ -1319,7 +1421,7 @@ class Soc2ComplianceManager:
     def set_audit_period(self, start: float, end: float, auditor: str) -> None:
         """Set judged audit period/auditor; reversed or garbage
         periods and secret-shaped auditors read unset."""
-        start_epoch = compliance_exact_epoch(start)
+        start_epoch = _past_epoch(start)
         end_epoch = compliance_exact_epoch(end)
         if start_epoch is None or end_epoch is None or end_epoch < start_epoch:
             self._audit_period_start = None
