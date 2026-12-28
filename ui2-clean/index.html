@@ -485,7 +485,7 @@ body .modal input,body .modal select{padding-top:0;padding-bottom:0}
 .modal .jc-create details.adv>summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--ctl-modal);padding:var(--sp-2) var(--spx-2);font-size:var(--fs-14);font-weight:var(--fw-med);color:var(--ink)}
 .jc-create details.adv>summary::after{content:"›";font-size:var(--fs-20);line-height:var(--lh-flat);color:var(--ink3);transition:transform var(--dur-fast) var(--ease-out)}
 .jc-create details.adv[open]>summary::after{transform:rotate(90deg)}
-/* 头像图片编辑(fe-suggest2-c) react-easy-crop（详见 programme 日志） */
+/*crop react-easy-crop*/
 .usage-chart{width:100%;overflow:hidden}
 .usage-chart .uplot{line-height:var(--lh-normal)}
 .usage-chart .u-wrap{position:relative;user-select:none}
@@ -2050,6 +2050,13 @@ details.jc-adv[open]>summary::after{transform:rotate(90deg)}
 .jc-switch.on::before{opacity:.4}
 @media(min-width:641px){body.no-emp:not(.mobile) .empty-create{min-height:min(460px,calc(100dvh - 200px));width:min(880px,calc(100% - 48px))}#workWrap .empty-state{min-height:440px}.jc-crumb{min-height:48px}}
 @media(max-width:640px){.work-tabs{gap:var(--sp-1);mask-image:none}#phWorkWrap .work-tabs .chip{padding:0 var(--sp-2)}.jc-cal .fc{height:500px}.jc-apps-pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,black 92%,transparent)}.jc-apps-pills>*{flex:none}#phOrgWrap .org-empty-guide{min-height:340px}}
+/*beauty6-b104*/
+@media(min-width:641px){body.no-emp:not(.mobile) .empty-create{min-height:min(560px,calc(100dvh - 160px));width:min(920px,calc(100% - 48px))}#workWrap .empty-state{min-height:500px}body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note p{display:none}}
+.jc-connect-go:disabled{border-color:var(--amber-strong);color:var(--ink)}
+details.jc-adv>summary::after{font-size:calc(var(--fs-20)*1.2);color:var(--ink2);font-weight:var(--fw-bold)}
+.jc-switch.on::before{opacity:.3}
+.jc-cal .fc-day-today{box-shadow:inset 0 0 0 2px var(--amber-strong)}
+@media(max-width:640px){.jc-apps-pills{mask-image:linear-gradient(90deg,black 86%,transparent);-webkit-mask-image:linear-gradient(90deg,black 86%,transparent)}#phWorkWrap .work-tabs{justify-content:space-between}#phWorkWrap .empty-state{min-height:440px}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -3760,9 +3767,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     if (e.code && GW_NON_RECOVERABLE_CODES[e.code]) return true;
     return e.status === 401 || e.status === 403 || e.status === 404;
   }
-  /* 统一 SSE 帧解析（删旧 chat/avatar 两份手写解析）：\r\n/\r/\n
-     行尾、注释心跳帧、多行 data: 拼接、event:/id: 字段。注释帧
-     无 data 不回调，但入站字节仍喂静默看门狗（调用方 pump 计时）。 */
+  /* SSE帧解析 */
   function gwCreateSseParser(onFrame) {
     var buf = "";
     function emit(raw) {
@@ -9251,9 +9256,7 @@ function sendCore(t){if(LIVE&&typeof liveSending!=="undefined"&&liveSending[sel]
  (state.chats[agentId]=state.chats[agentId]||[]).push({from:"me",text:t,time:now(),requestId,sessionId});
  state.chats[agentId].push({kind:"notice",text:"消息先帮你记下了。连接一个模型后，它就能回复你、开始干活。",time:now(),requestId,sessionId});
  renderAll()}
-/* 建议 chip「看待批准的事」是真入口不是发消息（主人视角④）：
-   点击直达待批审批列表，复用汇总条②同一 openAppr 路径
-   （GET /v1/approvals?status=pending，可批准/拒绝），绝不发聊天消息。 */
+/* 建议chip真入口 */
 function memberBoss(e){if(!e)return null;var b=emp(e.parentAgentId);if(b&&b.id!==e.id)return b;b=state.employees.filter(x=>x.id!==e.id&&e.companyId&&x.companyId===e.companyId&&(x.identity==="lead"||x.role==="空间负责人"))[0];if(b)return b;return state.employees.filter(x=>x.id!==e.id&&(x.identity==="chief"||x.role==="CEO"))[0]||null}
 function escalateToBoss(){var e=emp(sel);var boss=memberBoss(e);if(!boss){toast("还没有负责人：先创建空间负责人，成员才有请示对象");return}pick(boss.id);toast("已切到"+boss.name+"的聊天，有拿不准的事在这里请示")}
 function sendSuggestion(t){if(t==="问负责人"){escalateToBoss();return}if(t==="给负责人指派空间"){if(window.openCreateCompany)openCreateCompany();return}if(t==="看待批准的事"||t==="看各空间待批准的事"){if(window.JarvisClean&&JarvisClean.ownerSummary&&JarvisClean.ownerSummary.openApprovals)JarvisClean.ownerSummary.openApprovals();return}sendCore(t)}
@@ -16363,9 +16366,7 @@ function subscribe(){
  .then(function(){toast("这台设备已订阅推送");loadMeta()})
  .catch(function(e){toast(JarvisAdapter.errorText?JarvisAdapter.errorText(e):String(e&&e.message||e))});
 }
-/* 语音输入:先打开麦克风,真录音才聆听中,转写填输入框不自动发。
-   渲染单权威 voice-island(第七批片A):宿主只持有录音状态/真计时/
-   转写单 adapter 通道,快照推送 island,旧字符串渲染已删。 */
+/* 语音输入 */
 var rec=null,chunks=[],recInputId=null,recTimer=null,recStartedAt=0,voiceIsland=null;
 function voiceBoot(){if(voiceIsland)return voiceIsland;
  if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountVoiceIsland)return null;
