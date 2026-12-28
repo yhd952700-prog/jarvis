@@ -74,7 +74,6 @@ SHINGLE_BACKFILL_ENV = "JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL"
 MAX_PER_HOUR_ENV = "JARVIS_SKILL_DRAFT_AUTO_MAX_PER_HOUR"
 GLOBAL_MAX_PER_HOUR_ENV = "JARVIS_SKILL_DRAFT_AUTO_GLOBAL_MAX_PER_HOUR"
 
-_ON_VALUES = {"1", "true", "yes", "on"}
 #: 可触发自动产出的真实完成事件（点式别名归一后比对）。
 ELIGIBLE_EVENTS = {
     "task_completed",
@@ -121,7 +120,10 @@ _LOCK = threading.Lock()
 
 
 def auto_enabled() -> bool:
-    return (os.environ.get(AUTO_ENABLED_ENV) or "").strip().lower() in _ON_VALUES
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(AUTO_ENABLED_ENV) or "",
+                     {"1", "true", "yes", "on"})
 
 
 def _limit(env_name: str, default: int) -> int:

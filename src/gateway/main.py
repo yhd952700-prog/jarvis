@@ -725,14 +725,20 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     #   * JARVIS_HTTP_DOCS=1（单独临时打开，不改变其他运行配置）。
     # 未设置 APP_ENV 时即使 config/default.yaml 写着 development，也不开会话
     # —— 安装版与源码直跑都默认关闭。
-    explicit_env = (os.environ.get("APP_ENV") or "").strip().lower()
-    raw_docs = (os.environ.get("JARVIS_HTTP_DOCS") or "").strip().lower()
-    if raw_docs in {"1", "true", "yes", "on"}:
+    # flag-check-b: canonical switch word -- a shadow
+    # explicit "false" must not fall through to dev-env
+    # docs-on; shadow true/false read as themselves.
+    from ..common.env_parse import truthy_in
+
+    explicit_env = os.environ.get("APP_ENV") or ""
+    raw_docs = os.environ.get("JARVIS_HTTP_DOCS") or ""
+    if truthy_in(raw_docs, {"1", "true", "yes", "on"}):
         http_docs = True
-    elif raw_docs in {"0", "false", "no", "off"}:
+    elif truthy_in(raw_docs, {"0", "false", "no", "off"}):
         http_docs = False
     else:
-        http_docs = explicit_env in {"development", "testing"}
+        http_docs = truthy_in(
+            explicit_env, {"development", "testing"})
     http_docs = bool(http_docs and not production)
 
     if not allow_origins:
@@ -2075,10 +2081,13 @@ async def lifespan(app: FastAPI):
                 "Failed to record the executor-fence install failure: %s",
                 _fence_exc, exc_info=True,
             )
-        _require_fence = os.environ.get(
-            "JARVIS_REQUIRE_EXECUTOR_FENCE", ""
-        ).strip().lower()
-        if _require_fence in ("1", "true", "yes", "on"):
+        # flag-check-b: shadow true must still require the
+        # fence (ad-hoc table served un-fenced).
+        from ..common.env_parse import truthy_in
+
+        if truthy_in(
+                os.environ.get("JARVIS_REQUIRE_EXECUTOR_FENCE", ""),
+                ("1", "true", "yes", "on")):
             # fail-closed: refuse to serve autonomous actions un-fenced.
             raise RuntimeError(
                 "EXECUTOR FENCE REQUIRED (JARVIS_REQUIRE_EXECUTOR_FENCE=1) "

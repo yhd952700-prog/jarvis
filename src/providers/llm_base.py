@@ -18,13 +18,14 @@ from error_types import ProviderError
 #: test or demo can flip it for a single call. Deliberately NOT imported
 #: from the kernel: a provider adapter must not depend on an upper layer.
 SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
-_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def simulation_opted_in() -> bool:
     """Whether the operator explicitly opted into simulated results."""
-    value = (os.environ.get(SIMULATION_OPT_IN_ENV) or "").strip().lower()
-    return value in _TRUTHY_ENV_VALUES
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(SIMULATION_OPT_IN_ENV) or "",
+                     {"1", "true", "yes", "on"})
 
 
 class ProviderNotConfiguredError(ProviderError):

@@ -302,8 +302,10 @@ def _declares_secrets_excluded(backup_dir: Path) -> bool:
 
 
 def _allow_new_master_key() -> bool:
+    from src.common.env_parse import truthy_in
+
     value = os.environ.get("JARVIS_RESTORE_ALLOW_NEW_KEY", "")
-    return value.strip().lower() in ("1", "true", "yes", "on")
+    return truthy_in(value, ("1", "true", "yes", "on"))
 
 
 def _protected_files_in(directory: Path) -> List[str]:

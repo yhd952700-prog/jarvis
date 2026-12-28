@@ -49,7 +49,6 @@ from .keyformat import (
 
 #: 显式放行开关。启动器把 ``--allow-data-downgrade`` 映射成它，网关子进程继承。
 ALLOW_ENV = "JARVIS_ALLOW_DATA_DOWNGRADE"
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
 @dataclass(frozen=True)
@@ -108,7 +107,10 @@ class StartupDataBlocked(RuntimeError):
 
 def allow_downgrade_requested() -> bool:
     """环境变量是否显式允许降级运行。"""
-    return (os.environ.get(ALLOW_ENV) or "").strip().lower() in _TRUTHY
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(ALLOW_ENV) or "",
+                     {"1", "true", "yes", "on"})
 
 
 def _launch_command(app_root: Optional[Union[str, Path]]) -> str:

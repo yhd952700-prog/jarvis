@@ -89,7 +89,12 @@ def legacy_notice_path() -> Path:
 
 
 def _env_truthy(name: str) -> bool:
-    return (os.environ.get(name) or "").strip().lower() in {"1", "true", "on", "yes"}
+    # flag-check-b: canonical switch word (shadow spellings
+    # read as themselves), sole authority env_parse.truthy_in.
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(name) or "",
+                     {"1", "true", "on", "yes"})
 
 
 def remote_recovery_enabled() -> bool:

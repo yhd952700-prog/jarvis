@@ -106,7 +106,10 @@ class DurableSpaceError(ValueError):
 
 
 def is_enabled() -> bool:
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in {"1", "true", "yes", "on"}
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(ENV_SWITCH, ""),
+                     {"1", "true", "yes", "on"})
 
 
 def _validate_id(value: str, field: str) -> str:

@@ -58,9 +58,11 @@ _MAX_TOOL_CALLS = 64
 
 def model_tools_enabled() -> bool:
     """Slice C switch, default OFF (agent.step stays 503)."""
-    return os.environ.get(
-        "JARVIS_OPENCLAW_MODEL_TOOLS", "").strip().lower() in (
-            "1", "true", "on", "yes")
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(
+        os.environ.get("JARVIS_OPENCLAW_MODEL_TOOLS", ""),
+        ("1", "true", "on", "yes"))
 
 
 def _validate_tools(payload: dict[str, Any]) -> list[dict[str, Any]]:

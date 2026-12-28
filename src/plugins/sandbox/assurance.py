@@ -71,9 +71,12 @@ class SandboxIsolationUnavailable(RuntimeError):
 
 
 def _enforce_default() -> bool:
-    return os.environ.get("JARVIS_SANDBOX_ENFORCE", "").strip().lower() in (
-        "on", "1", "true", "yes",
-    )
+    # flag-check-b: shadow true spelling must still arm the
+    # fail-closed posture; canonical word authority.
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get("JARVIS_SANDBOX_ENFORCE", ""),
+                     ("on", "1", "true", "yes"))
 
 
 def genuine_isolation_available(manager: SandboxBackendManager) -> bool:

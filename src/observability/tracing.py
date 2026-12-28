@@ -381,10 +381,18 @@ def _otlp_exporter(kind: str, endpoint: str):
     return OTLPMetricExporter(endpoint=endpoint)
 
 
+def _sdk_disabled() -> bool:
+    # flag-check-b: shadow true spelling must still disable
+    # (ad-hoc table kept exporting); canonical word authority.
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get("OTEL_SDK_DISABLED", ""),
+                     ("1", "true", "yes", "on"))
+
+
 def _env_endpoint() -> str | None:
     """环境配置的 OTLP 端点；未设或 OTEL_SDK_DISABLED 时为 None（不出网）。"""
-    if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() in (
-            "1", "true", "yes", "on"):
+    if _sdk_disabled():
         return None
     # 凭证端点/异 scheme/垃圾端点读无端点：不出网、不骑 exporter。
     return _tv.endpoint_or_none(
@@ -580,8 +588,7 @@ def tracing_status() -> Dict[str, Any]:
         "provider_configured": _tracer_provider is not None,
         "provider_type": type(_tracer_provider).__name__ if _tracer_provider else None,
         "endpoint_configured": _env_endpoint() is not None,
-        "sdk_disabled": os.environ.get("OTEL_SDK_DISABLED", "").strip().lower()
-        in ("1", "true", "yes", "on"),
+        "sdk_disabled": _sdk_disabled(),
         "service_name": _tv.name(
             os.environ.get("OTEL_SERVICE_NAME", ""), _DEFAULT_SERVICE_NAME),
         "http_instrumented_apps": len(_instrumented_apps),

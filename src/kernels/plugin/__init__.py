@@ -931,13 +931,16 @@ def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
     if not isinstance(cfg, dict) or "auto_start" not in cfg:
         return True
     raw = cfg.get("auto_start")
-    if isinstance(raw, bool):
+    if type(raw) is bool:
         return raw
-    if isinstance(raw, str):
-        text = raw.strip().lower()
-        if text in {"1", "true", "yes", "on"}:
+    if type(raw) is str:
+        # flag-check-b: canonical switch word, shadow
+        # spellings read as themselves.
+        from src.common.env_parse import truthy_in
+
+        if truthy_in(raw, {"1", "true", "yes", "on"}):
             return True
-        if text in {"0", "false", "no", "off"}:
+        if truthy_in(raw, {"0", "false", "no", "off"}):
             return False
     return False
 

@@ -638,7 +638,6 @@ def reset_dedupe_advisories() -> None:
 #: be mistaken for a real execution.
 SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
-_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def simulated_execution_enabled() -> bool:
@@ -647,7 +646,10 @@ def simulated_execution_enabled() -> bool:
     Read from the environment on **every call** (not cached at import) so tests /
     demos can flip it for the duration of a single run.
     """
-    return (os.environ.get(SIMULATION_OPT_IN_ENV) or "").strip().lower() in _TRUTHY_ENV_VALUES
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(os.environ.get(SIMULATION_OPT_IN_ENV) or "",
+                     {"1", "true", "yes", "on"})
 
 
 class GoalCancelled(Exception):

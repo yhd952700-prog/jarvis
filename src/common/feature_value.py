@@ -36,17 +36,43 @@ def identity(value: Any) -> str:
     """
     if type(value) is not str or len(value) > MAX_IDENTITY:
         return ""
-    cleaned = value.strip()
+    # flag-check-b: shadow identities -- NFD/NFC and NBSP
+    # spellings were two keys/subjects/Spaces, CGJ/VS/tag/
+    # noncharacter/Zl/Zp and pure-combining names stored,
+    # space-split secrets rode.  Canonical NFC + Zs fold;
+    # ZWNJ/ZWJ legit names retained.
+    if any(unicodedata.category(ch) in ("Zl", "Zp")
+           for ch in value):
+        return ""
+    cleaned = unicodedata.normalize("NFC", value)
+    cleaned = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in cleaned)
+    cleaned = " ".join(cleaned.split())
     if not cleaned or len(cleaned) > MAX_IDENTITY:
         return ""
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in cleaned):
+    for ch in cleaned:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp") \
+                or ch == "\u034f" \
+                or "\ufe00" <= ch <= "\ufe0f" \
+                or "\U000e0100" <= ch <= "\U000e01ef" \
+                or "\ufdd0" <= ch <= "\ufdef" \
+                or ch in ("\ufffe", "\uffff"):
+            return ""
+    if not any(unicodedata.category(ch)[0] in "LNMPS"
+               and unicodedata.category(ch) not in ("Mn", "Me")
+               for ch in cleaned):
         return ""
     try:
         cleaned.encode("utf-8")
     except UnicodeEncodeError:
         return ""
-    if len(cleaned) >= 8 and contains_secret(cleaned):
+    compact = cleaned.replace(" ", "")
+    if len(compact) >= 8 and (contains_secret(cleaned)
+                              or contains_secret(compact)):
         return ""
     return cleaned
 

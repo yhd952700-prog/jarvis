@@ -34,9 +34,11 @@ def _refuse(reason: str, message: str) -> RuntimeContractError:
 
 
 def tool_execute_enabled() -> bool:
-    return os.environ.get(
-        "JARVIS_OPENCLAW_TOOL_EXECUTE", "").strip().lower() in (
-            "1", "true", "on", "yes")
+    from src.common.env_parse import truthy_in
+
+    return truthy_in(
+        os.environ.get("JARVIS_OPENCLAW_TOOL_EXECUTE", ""),
+        ("1", "true", "on", "yes"))
 
 
 def _default_registry_factory(employee_id: str) -> Any:
