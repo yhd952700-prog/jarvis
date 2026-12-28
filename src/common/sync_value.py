@@ -362,3 +362,74 @@ def bundle_shape_ok(bundle: Any) -> bool:
                     or label_or_none(err) is None:
                 return False
     return True
+
+
+# --- crdt-check 20261227: materialized Doc field judgement ---
+
+MAX_CRDT_FIELDS = 10_000
+DELETED_KEY = "__deleted__"
+DELETED_MARKER = "1"
+
+
+def judged_client_id(value: Any) -> Optional[int]:
+    """CRDT client id: exact int in u64 range, never bool/str hooks."""
+    if type(value) is not int or not 1 <= value <= 2 ** 64 - 1:
+        return None
+    return value
+
+
+def _strict_field_json(encoded: str) -> Any:
+    def no_dupes(pairs):
+        out = {}
+        for key, sub in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = sub
+        return out
+
+    def no_constant(_name):
+        raise ValueError("non-finite constant")
+
+    return _json.loads(encoded, object_pairs_hook=no_dupes,
+                       parse_constant=no_constant)
+
+
+def clean_crdt_fields(fields: Any):
+    """(payload, deleted) of a materialized CRDT Map, judged.
+
+    Peer-crafted Docs materialized raw before: NaN / nested-Map
+    values crashed winner hashing after the poisoned Doc was
+    already saved to the ledger, duplicate keys last-won, plain
+    non-JSON strings became payload, huge keys / unbounded field
+    counts rode in, and any ``__deleted__`` value (even "0")
+    counted as deletion while a legit payload field of that name
+    was swallowed.  Invalid shapes raise ValueError so the caller
+    keeps local state and never saves the Doc; credential fields
+    are scrubbed (caller purges them from the Doc).  The legacy
+    delete marker is exactly ``"1"``; any other value under the
+    key is a payload field (int 1 is the one ambiguous encoding
+    and reads as the marker, delete-wins).
+    """
+    if type(fields) is not dict or len(fields) > MAX_CRDT_FIELDS:
+        raise ValueError("crdt fields must be a bounded object")
+    payload: Dict[str, Any] = {}
+    deleted = False
+    for key, encoded in dict.items(fields):
+        if type(encoded) is not str or len(encoded) > MAX_CRDT_B64:
+            raise ValueError("crdt field value must be bounded JSON text")
+        if key == DELETED_KEY and encoded == DELETED_MARKER:
+            deleted = True
+            continue
+        if label_or_none(key) is None and key != DELETED_KEY:
+            raise ValueError("crdt field name must be a bounded label")
+        try:
+            value = _strict_field_json(encoded)
+        except (ValueError, RecursionError):
+            raise ValueError("crdt field value must be strict JSON") from None
+        if not json_shape_ok(value):
+            raise ValueError("crdt field value must be JSON-shaped")
+        payload[key] = value
+    scrubbed = scrub_credentials(payload)
+    if type(scrubbed) is not dict:
+        scrubbed = {}
+    return scrubbed, deleted, scrubbed != payload

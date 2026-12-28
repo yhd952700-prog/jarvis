@@ -84,3 +84,18 @@ b64 字母表、时钟巨 int 中性、json 只认 exact JSON+有限数+有界�
 终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写不删
 （Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：
 CI 终态、全量 conftest、常驻旧树、真双机同步、Windows 真机。
+
+## crdt-check 20261227（协同残留面）
+
+范围：pycrdt Doc 物化/对账/合并残留；sync a/b/c/d 已判定面未重做，探针只临时目录先实证全中。判定扩唯一权威 `src/common/sync_value.py`（`clean_crdt_fields`/`judged_client_id`）。
+
+真缺陷与修复：
+1. 远端 Doc 物化未判定：NaN/嵌套 Map 值崩 winner 哈希且毒 Doc 已先落账本、重复键后者胜、非 JSON 串成 payload、巨键/无界字段数照入。现严格 JSON+exact 有界判定，非法实体 kept 且不落账。
+2. 删除标记任意值判删（"0" 也删）、本地 payload 同名字段被吞。现标记只认精确 "1"，其余值作 payload 字段保留（int 1 编码歧义 delete-wins，reconcile 时丢弃不传播删除）。
+3. secret 字段进物化 payload 与账本。现 scrub 且合并时对账清除账本内凭证字段再落账；reconcile 写 Doc 前先 scrub。
+4. 本地毒 Doc 对账在 try 外崩整包；适配器 collect/put/delete 遇毒账本永久崩。现合并 kept 不拖垮整包，适配器以 store 真相重建 Doc 自愈。
+5. client_id 垃圾（bool/负/天文/串）崩、deleted="false" 真值写删除标记。现 exact 判定中性 ValueError。
+6. append-only outcome/conflicts 垃圾崩报告。现 outcome 白名单、conflicts exact list 封顶。
+
+验证：守卫先红 6 后绿 6；窄回归守卫+sync a/b/c/d+crdt+conflict-replay 43 passed（--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；tests 零删除。
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、真双机同步、Windows 真机。

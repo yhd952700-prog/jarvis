@@ -81,6 +81,18 @@ class SyncAdapter:
     def save_doc(self, kind: str, entity_id: str, doc_b64: str) -> None:
         self._pending_docs[self._doc_key(kind, entity_id)] = doc_b64
 
+    def _reconcile_or_fresh(self, doc_b64, payload, *, deleted=False):
+        # A poisoned ledger Doc (invalid update / judged-out fields)
+        # must not crash collect/put/delete forever: store current
+        # value is truth, so rebuild the Doc from it and overwrite
+        # the ledger entry on flush.
+        try:
+            return reconcile_doc(doc_b64, payload, deleted=deleted,
+                                 client_id=self.client_id())
+        except ValueError:
+            return reconcile_doc(None, payload, deleted=deleted,
+                                 client_id=self.client_id())
+
     def flush_docs(self) -> None:
         sync_state.save_crdt_docs(self._pending_docs)
         self._pending_docs = {}
@@ -88,11 +100,10 @@ class SyncAdapter:
     def _attach_crdt(self, entity: Dict[str, Any]) -> Dict[str, Any]:
         """把实体与本地 Doc 对账并附上 update（合并权威的输入）。"""
         kind, entity_id = entity["kind"], entity["id"]
-        doc_b64, _payload, _deleted = reconcile_doc(
+        doc_b64, _payload, _deleted = self._reconcile_or_fresh(
             self.local_doc(kind, entity_id),
             None if entity.get("deleted") else dict(entity.get("payload") or {}),
-            deleted=bool(entity.get("deleted")),
-            client_id=self.client_id(),
+            deleted=entity.get("deleted") is True,
         )
         self.save_doc(kind, entity_id, doc_b64)
         entity["crdt"] = doc_b64
@@ -528,9 +539,9 @@ class SyncAdapter:
                     pass
         # Doc 与刚写入的 store 值对账（以合并后 Doc 为基，吸收
         # put 时补的 id/updated_at 等字段差异）。
-        doc_b64, _p, _d = reconcile_doc(
+        doc_b64, _p, _d = self._reconcile_or_fresh(
             entity.get("crdt") or self.local_doc(kind, entity["id"]),
-            payload, client_id=self.client_id(),
+            payload,
         )
         self.save_doc(kind, entity["id"], doc_b64)
 
@@ -540,9 +551,8 @@ class SyncAdapter:
         if not self._write_ok(kind, entity_id):
             return
         # Doc 先写删除标记（合并账本），再删 store 当前值。
-        doc_b64, _p, _d = reconcile_doc(
+        doc_b64, _p, _d = self._reconcile_or_fresh(
             self.local_doc(kind, entity_id), None, deleted=True,
-            client_id=self.client_id(),
         )
         self.save_doc(kind, entity_id, doc_b64)
         if kind == "workbench_bots":

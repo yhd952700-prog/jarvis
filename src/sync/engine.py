@@ -44,14 +44,16 @@ from pycrdt import Doc, Map
 
 from ..common.iso_time import iso_order_key
 from src.common.base64_codec import b64_decode
-from src.common.sync_value import (MAX_ENTITIES, bundle_shape_ok,
-                                   crdt_b64_ok, entity_shape_ok,
+from src.common.sync_value import (DELETED_KEY, DELETED_MARKER,
+                                   MAX_ENTITIES, bundle_shape_ok,
+                                   clean_crdt_fields, crdt_b64_ok,
+                                   entity_shape_ok, judged_client_id,
                                    json_shape_ok, label_or_none,
-                                   stamp_or_none)
+                                   scrub_credentials, stamp_or_none)
 
 BUNDLE_FORMAT = "jarvis.sync.v2"
 APPEND_ONLY_KINDS = {"conversations"}
-_DELETED_KEY = "__deleted__"
+_DELETED_KEY = DELETED_KEY
 _MAP_NAME = "entity"
 
 
@@ -142,25 +144,25 @@ def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) 
 # CRDT Doc 对账 / 合并（唯一合并权威）
 # --------------------------------------------------------------------- #
 def _load_doc(update_b64: Optional[str], client_id: Optional[int] = None) -> Doc:
-    doc = Doc(client_id=client_id) if client_id else Doc()
+    judged_client = None
+    if client_id is not None:
+        judged_client = judged_client_id(client_id)
+        if judged_client is None:
+            raise ValueError("crdt client_id must be a judged u64")
+    doc = Doc(client_id=judged_client) if judged_client else Doc()
     if update_b64:
-        doc.apply_update(b64_decode(update_b64))
+        if not crdt_b64_ok(update_b64):
+            raise ValueError("crdt update must be base64 text")
+        try:
+            doc.apply_update(b64_decode(update_b64))
+        except Exception:
+            raise ValueError("crdt update is not a valid update") from None
     return doc
 
 
-def _materialize(doc: Doc) -> Tuple[Dict[str, Any], bool]:
+def _materialize(doc: Doc) -> Tuple[Dict[str, Any], bool, bool]:
     fields = doc.get(_MAP_NAME, type=Map)
-    payload: Dict[str, Any] = {}
-    deleted = False
-    for key, value in dict(fields).items():
-        if key == _DELETED_KEY:
-            deleted = True
-            continue
-        try:
-            payload[key] = json.loads(value)
-        except (TypeError, ValueError):
-            payload[key] = value
-    return payload, deleted
+    return clean_crdt_fields(dict(fields))
 
 
 def _encode(doc: Doc) -> str:
@@ -177,18 +179,29 @@ def reconcile_doc(update_b64: Optional[str], payload: Optional[Dict[str, Any]],
     deleted=True = 本地已删：写删除标记，字段保留供冲突留痕/复活。
     两者皆否 = 仅载入已有 Doc 原样返回。
     """
+    if type(deleted) is not bool:
+        raise ValueError("entity deleted must be bool")
     doc = _load_doc(update_b64, client_id)
     fields = doc.get(_MAP_NAME, type=Map)
     if deleted:
-        if _DELETED_KEY not in fields:
+        if dict(fields).get(_DELETED_KEY) != DELETED_MARKER:
             with doc.transaction():
-                fields[_DELETED_KEY] = "1"
+                fields[_DELETED_KEY] = DELETED_MARKER
     elif payload is not None:
-        if not json_shape_ok(payload):
+        if type(payload) is not dict or not json_shape_ok(payload):
             raise ValueError("entity payload must be JSON-shaped")
+        # Credentials never enter the Doc ledger; the one ambiguous
+        # __deleted__ encoding (int 1 == legacy marker) is dropped
+        # rather than propagated as a deletion.
+        clean_payload = scrub_credentials(payload)
+        if type(clean_payload) is not dict:
+            clean_payload = {}
+        if type(clean_payload.get(_DELETED_KEY)) is int \
+                and clean_payload.get(_DELETED_KEY) == 1:
+            clean_payload.pop(_DELETED_KEY, None)
         wanted = {
             key: json.dumps(value, ensure_ascii=False, sort_keys=True)
-            for key, value in payload.items()
+            for key, value in clean_payload.items()
         }
         current = dict(fields)
         with doc.transaction():
@@ -200,7 +213,7 @@ def reconcile_doc(update_b64: Optional[str], payload: Optional[Dict[str, Any]],
             for key in current:
                 if key != _DELETED_KEY and key not in wanted:
                     del fields[key]
-    materialized, is_deleted = _materialize(doc)
+    materialized, is_deleted, _scrubbed = _materialize(doc)
     return _encode(doc), materialized, is_deleted
 
 
@@ -222,8 +235,18 @@ def merge_docs(local_b64: Optional[str], remote_b64: str,
     local_has_new = remote.get_state() != remote_state_before
     local.apply_update(b64_decode(remote_b64))
     remote_has_new = local.get_state() != local_state_before
-    payload, deleted = _materialize(local)
-    return _encode(local), payload, deleted, bool(remote_has_new and local_has_new)
+    payload, deleted, scrubbed = _materialize(local)
+    merged_b64 = _encode(local)
+    if scrubbed:
+        # Credential fields a peer crafted into the Doc are purged
+        # from the ledger before it is saved/propagated, not merely
+        # hidden from the materialized payload.
+        merged_b64, _p, _d = reconcile_doc(
+            merged_b64, payload, client_id=client_id)
+        if deleted:
+            merged_b64, _p, _d = reconcile_doc(
+                merged_b64, None, deleted=True, client_id=client_id)
+    return merged_b64, payload, deleted, bool(remote_has_new and local_has_new)
 
 
 def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
@@ -279,7 +302,11 @@ def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
             continue
         if kind in APPEND_ONLY_KINDS:
             outcome, conflicts = adapter.merge_append_only(kind, entity)
-            for conflict in conflicts:
+            if outcome not in ("applied", "kept", "identical"):
+                outcome = "kept"
+            if type(conflicts) is not list:
+                conflicts = []
+            for conflict in conflicts[:1000]:
                 conflict_logger(conflict)
                 report["conflicts"].append(conflict)
                 _bump(kind, "conflicts")
@@ -302,15 +329,17 @@ def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
         local_doc = adapter.local_doc(kind, entity_id) or (local or {}).get("crdt")
         had_local_doc = bool(local_doc)
         had_tombstone = bool(tombstone_at and tombstone_at(kind, entity_id))
-        if local is None and local_doc:
-            # 已知实体在本地 store 缺席 = 本地已删（删除可能还没经过
-            # collect 消失检测入 Doc）：先写删除标记再合并，否则远端
-            # 并发编辑会把本地删除复活。
-            local_doc, _p, _d = reconcile_doc(
-                local_doc, None, deleted=True, client_id=adapter.client_id())
         try:
+            if local is None and local_doc:
+                # 已知实体在本地 store 缺席 = 本地已删（删除可能还没
+                # 经过 collect 消失检测入 Doc）：先写删除标记再合并，
+                # 否则远端并发编辑会把本地删除复活。本地账本损坏
+                # 同样只保留本地，不拖垮整包。
+                local_doc, _p, _d = reconcile_doc(
+                    local_doc, None, deleted=True,
+                    client_id=adapter.client_id())
             merged_b64, merged_payload, merged_deleted, concurrent = merge_docs(
-                local_doc, str(remote_crdt), client_id=adapter.client_id()
+                local_doc, remote_crdt, client_id=adapter.client_id()
             )
         except Exception:  # noqa: BLE001 - 损坏的 update 不拖垮整包
             _conflict(kind, entity_id, "invalid_crdt_update",
