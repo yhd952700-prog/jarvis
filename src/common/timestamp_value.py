@@ -55,6 +55,27 @@ def judged_finite_number(value: Any) -> Optional[float]:
     return 0.0 if number == 0 else number
 
 
+def _numeric_text(value: str) -> Optional[float]:
+    """数值串唯一拼写：NFKC 一身份，下划线/隐形控制符拒绝。
+
+    ``float()`` 本会收 ``1_000`` 影子拼写，与其他数值权威
+    口径不一致；全角数字经 NFKC 读真值。exact str 才进，
+    evil 子类 strip 钩子不跑（调用方已 exact 判定）。
+    """
+    if len(value) > 64:
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if not text or "_" in text:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in text):
+        return None
+    try:
+        return float(text)
+    except (OverflowError, ValueError):
+        return None
+
+
 def judged_epoch(
     value: Any,
     *,
@@ -68,14 +89,8 @@ def judged_epoch(
     出口保留契约；存量数值列口径默认拒串。
     """
     if allow_str and type(value) is str:
-        if len(value) > 64:
-            return None
-        text = unicodedata.normalize("NFKC", value).strip()
-        if not text:
-            return None
-        try:
-            value = float(text)
-        except (OverflowError, ValueError):
+        value = _numeric_text(value)
+        if value is None:
             return None
     number = judged_finite_number(value)
     if number is None:
@@ -137,13 +152,9 @@ def epoch_local_text_or_none(value: Any) -> Optional[str]:
 
 def clock_jump_threshold(raw: Any) -> float:
     """env 墙钟跳变阈值判定：垃圾回默认，绝不崩导入/关防护。"""
-    if isinstance(raw, str):
-        raw = raw.strip()
-        if not raw:
-            return DEFAULT_CLOCK_JUMP_THRESHOLD
-        try:
-            raw = float(raw)
-        except (OverflowError, ValueError):
+    if type(raw) is str:
+        raw = _numeric_text(raw)
+        if raw is None:
             return DEFAULT_CLOCK_JUMP_THRESHOLD
     number = judged_finite_number(raw)
     if number is None or not 0 < number <= MAX_CLOCK_JUMP_THRESHOLD:

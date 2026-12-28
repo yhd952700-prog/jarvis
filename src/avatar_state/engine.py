@@ -450,11 +450,11 @@ class Snapshot:
 
     @property
     def updated_at_iso(self) -> Optional[str]:
-        if self.updated_at is None:
-            return None
-        return datetime.fromtimestamp(
-            self.updated_at, tz=timezone.utc
-        ).isoformat()
+        # 变异后垃圾（inf/巨值/bool/串）读 None 不崩 to_dict；
+        # 判定归 timestamp_value 唯一权威。
+        from src.common.timestamp_value import epoch_utc_iso_or_none
+
+        return epoch_utc_iso_or_none(self.updated_at)
 
     def to_dict(self) -> dict:
         return {

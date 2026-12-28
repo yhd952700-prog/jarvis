@@ -10,13 +10,13 @@ export_value/import_value/upgrade_value，不另立副本。
 """
 from __future__ import annotations
 
-import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
 from src.common.export_value import clean_export_value, judged_export_count
 from src.common.import_value import judged_tags
+from src.common.timestamp_value import judged_epoch
 
 __all__ = [
     "clean_bot_config",
@@ -48,18 +48,14 @@ def text_or_empty(value: Any) -> str:
 
 
 def judged_epoch_iso(value: Any) -> str:
-    """epoch 秒判定：bool/容器/非有限/超范围读空绝不崩。"""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, str):
-        try:
-            value = float(value.strip())
-        except ValueError:
-            return ""
-    if not isinstance(value, (int, float)):
-        return ""
-    stamp = float(value)
-    if not math.isfinite(stamp) or stamp <= 0 or stamp > _EPOCH_CAP:
+    """epoch 秒判定：委托 timestamp_value 唯一权威。
+
+    bool/evil 子类/巨 int/影子拼写读空绝不崩；零与负数
+    读空（本面旧口径），全角数字读真值。渲染 naive UTC
+    iso（无偏移后缀，旧契约）。
+    """
+    stamp = judged_epoch(value, minimum=0.0, allow_str=True)
+    if stamp is None or stamp == 0:
         return ""
     return datetime.fromtimestamp(
         stamp, timezone.utc).replace(tzinfo=None).isoformat()
