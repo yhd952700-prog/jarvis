@@ -282,3 +282,27 @@ def trust_unit(value: Any) -> Optional[float]:
         return None
     out = float(value)
     return out if math.isfinite(out) and 0.0 <= out <= 1.0 else None
+
+
+def console_text(value: Any, *, limit: int = 8192) -> Optional[str]:
+    """Exact bounded single-line text for console-static shapes.
+
+    A container/evil-subclass path used to crash the 404 fallback
+    (or ride into it as a repr); garbage reads as None and the
+    caller fails closed -- never the SPA shell, never a repr.
+    Empty text is a real shape (root path / absent header).
+    """
+    if type(value) is not str or len(value) > limit:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return None
+    return value
+
+
+def path_echo(value: Any) -> str:
+    """Bounded path for error bodies/logs; garbage reads empty."""
+    text = console_text(value, limit=8192)
+    if text is None:
+        return ""
+    return text[:200]

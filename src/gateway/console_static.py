@@ -118,8 +118,18 @@ FALLBACK_HANDLER_NAME = "console_fallback"
 
 
 def _is_reserved(path: str) -> bool:
-    """True when ``path`` addresses the API rather than a console route."""
-    head = (path or "").strip("/").split("/", 1)[0]
+    """True when ``path`` addresses the API rather than a console route.
+
+    gateway-check-e: garbage shapes read reserved (fail closed,
+    never the SPA shell) and the head compares case-insensitively
+    -- ``/V1/...`` is an API typo, not a client-side route.
+    """
+    from ..common.gateway_value import console_text
+
+    text = console_text(path)
+    if text is None:
+        return True
+    head = text.strip("/").split("/", 1)[0].lower()
     return head in RESERVED_PREFIXES
 
 
@@ -146,7 +156,12 @@ _ASSET_SUFFIXES = frozenset(
 
 def _looks_like_asset(path: str) -> bool:
     """True when a missing ``path`` is a static asset, not a client-side route."""
-    clean = (path or "").lower()
+    from ..common.gateway_value import console_text
+
+    text = console_text(path)
+    if text is None:
+        return False
+    clean = text.split("?", 1)[0].split("#", 1)[0].lower()
     if clean.startswith("/assets/"):
         return True
     suffix = Path(clean).suffix
@@ -173,12 +188,14 @@ def cache_control_for(path: str) -> str:
     ``sw.js`` 也不能强缓存：Service Worker 的更新检查依赖拿到最新的脚本，
     否则旧 SW 会继续回放旧外壳。
     """
-    rel = (path or "").lstrip("/").split("?", 1)[0]
+    from ..common.gateway_value import console_text
+
+    rel = (console_text(path) or "").lstrip("/").split("?", 1)[0]
     if not rel or rel.endswith("/"):
         rel += "index.html"
     if _HASHED_ASSET_RE.match(rel):
         return f"public, max-age={_IMMUTABLE_MAX_AGE}, immutable"
-    if rel == "index.html":
+    if rel.lower() == "index.html":
         return "no-store"
     return "no-cache, must-revalidate"
 
@@ -199,8 +216,14 @@ def is_installed(app: FastAPI) -> bool:
     installed" on a correctly mounted app -- which is exactly what happened
     when the state-based refactor landed.
     """
-    handler = getattr(getattr(app, "state", None), "console_fallback", None)
-    return callable(handler) and getattr(handler, "__name__", "") == FALLBACK_HANDLER_NAME
+    try:
+        handler = getattr(getattr(app, "state", None),
+                          "console_fallback", None)
+        name = getattr(handler, "__name__", "")
+    except Exception:  # noqa: BLE001 - evil state reads not installed
+        return False
+    return callable(handler) and type(name) is str \
+        and name == FALLBACK_HANDLER_NAME
 
 
 def _warm_mimetypes() -> None:
@@ -230,10 +253,15 @@ def _mark_first_screen(request: Request) -> None:
     秒）。用事件而不是固定延时，是因为"浏览器什么时候真的来拿首屏"只有这里
     知道；固定延时要么白等、要么正好撞上首屏渲染抢 GIL。
     """
-    app = getattr(request, "app", None)
-    event = getattr(app.state, "first_screen_served", None) if app is not None else None
-    if event is not None:
-        event.set()
+    try:
+        app = getattr(request, "app", None)
+        event = getattr(app.state, "first_screen_served", None) \
+            if app is not None else None
+        setter = getattr(event, "set", None)
+        if callable(setter):
+            setter()
+    except Exception:  # noqa: BLE001 - warmup signal must never 500
+        pass
 
 
 def _warm_static_in_thread(
@@ -304,7 +332,12 @@ def _shell_entry(shell_path: Path) -> _ShellEntry:
     构建在锁内单飞：预热线程与首请求并发时只建一次。stat 是唯一
     每请求文件系统动作（微秒级），读盘/正则/压缩只在变更时发生。
     """
+    if type(shell_path) not in (Path,) and \
+            type(shell_path).__name__ not in ("PosixPath", "WindowsPath"):
+        raise TypeError("shell path must be a Path")
     stat = shell_path.stat()
+    if stat.st_size > 32 * 1024 * 1024:
+        raise ValueError("shell file too large")
     key = (stat.st_mtime_ns, stat.st_size)
     cache_key = str(shell_path)
     entry = _shell_entries.get(cache_key)
@@ -314,11 +347,18 @@ def _shell_entry(shell_path: Path) -> _ShellEntry:
         entry = _shell_entries.get(cache_key)
         if entry is not None and entry.key == key:
             return entry
-        raw_body = shell_path.read_bytes()
+        with shell_path.open("rb") as fh:
+            raw_body = fh.read(32 * 1024 * 1024 + 1)
+        if len(raw_body) > 32 * 1024 * 1024:
+            raise ValueError("shell file too large")
         # 根变体逐字复刻旧 _serve_ui2_shell：read_text 的通用换行
         # 归一（\r\n/\r -> \n）+ base 注入 + utf-8 编码，响应字节
         # 与改前一致；/ui2/ 变体保持 StaticFiles 的文件原字节。
-        html = raw_body.decode("utf-8").replace("\r\n", "\n").replace(
+        try:
+            decoded = raw_body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("shell file is not utf-8") from None
+        html = decoded.replace("\r\n", "\n").replace(
             "\r", "\n")
         if "<base " not in html:
             html = re.sub(
@@ -329,13 +369,20 @@ def _shell_entry(shell_path: Path) -> _ShellEntry:
                 flags=re.IGNORECASE,
             )
         entry = _ShellEntry(key, html.encode("utf-8"), raw_body)
+        if len(_shell_entries) >= 8:
+            _shell_entries.clear()
         _shell_entries[cache_key] = entry
         return entry
 
 
 def _accepts_gzip(accept_encoding: str) -> bool:
     """Accept-Encoding 是否接受 gzip（q=0 或 q 解析不出均视为不接受）。"""
-    for part in (accept_encoding or "").split(","):
+    from ..common.gateway_value import console_text
+
+    judged = console_text(accept_encoding)
+    if judged is None:
+        return False
+    for part in judged.split(","):
         token, _, params = part.strip().partition(";")
         if token.strip().lower() != "gzip":
             continue
@@ -363,7 +410,9 @@ def _if_none_match_matches(header: str, etag: str) -> bool:
     只认当前标签与 ``*``：旧/过期标签不命中，调用方回 200 全量
     （L06 旧 ETag 门）。
     """
-    if not isinstance(header, str) or not isinstance(etag, str) \
+    from ..common.gateway_value import console_text
+
+    if console_text(header) is None or console_text(etag) is None \
             or not etag:
         return False
     for part in header.split(","):
@@ -394,13 +443,22 @@ def _shell_response(headers, shell_path: Path, *, root: bool):
         "ETag": etag,
         "Vary": "Accept-Encoding",
     }
-    if _if_none_match_matches(headers.get("if-none-match") or "", etag):
+    def _header(name):
+        try:
+            value = headers.get(name)
+        except Exception:  # noqa: BLE001 - evil headers read absent
+            return ""
+        from ..common.gateway_value import console_text
+
+        return console_text(value) or ""
+
+    if _if_none_match_matches(_header("if-none-match"), etag):
         response = Response(status_code=304, headers=base_headers)
         # 304 不带 Content-Length（RFC 9110：除非等于 200 时长度）。
         if "content-length" in response.headers:
             del response.headers["content-length"]
         return response
-    if _accepts_gzip(headers.get("accept-encoding") or ""):
+    if _accepts_gzip(_header("accept-encoding")):
         return Response(
             content=compressed,
             media_type="text/html",
@@ -422,16 +480,34 @@ def resolve_ui2_dir(override: Optional[Path] = None) -> Optional[Path]:
     指向坏目录时拒绝并返回 ``None``，绝不悄悄改用别处。是否记日志由
     调用方决定（``/ui2`` 挂载与默认入口回落各记各的，不重复刷屏）。
     """
+    from ..common.gateway_value import console_text
+
     if override is not None:
-        candidate = Path(override)
+        if type(override).__name__ in ("PosixPath", "WindowsPath", "Path"):
+            candidate = override
+        else:
+            text = console_text(override, limit=4096)
+            if not text or not text.strip():
+                # Explicit garbage/empty config rejects; Path("") used
+                # to read as cwd and could serve whatever index.html
+                # happened to sit there.
+                return None
+            candidate = Path(text.strip())
     else:
-        configured = (os.environ.get(UI2_DIR_ENV) or "").strip()
+        configured = console_text(os.environ.get(UI2_DIR_ENV) or "",
+                                  limit=4096)
+        if configured is None:
+            return None
+        configured = configured.strip()
         candidate = (
             Path(configured).expanduser()
             if configured
             else Path(__file__).resolve().parents[2] / "ui2-workbench"
         )
-    return candidate if (candidate / "index.html").is_file() else None
+    try:
+        return candidate if (candidate / "index.html").is_file() else None
+    except (OSError, ValueError):
+        return None
 
 
 class _Ui2StaticFiles(StaticFiles):
@@ -442,9 +518,18 @@ class _Ui2StaticFiles(StaticFiles):
     """
 
     async def get_response(self, path, scope):
-        name = str(path or "").rsplit("/", 1)[-1]
-        if str(path or "") in ("index.html", "", ".") \
-                and str(scope.get("method") or "").upper() \
+        from ..common.gateway_value import (
+            console_text, method_label, scope_or_none)
+
+        judged_path = console_text(path)
+        judged_scope = scope_or_none(scope)
+        if judged_path is None or judged_scope is None:
+            raise StarletteHTTPException(status_code=404)
+        path = judged_path
+        scope = judged_scope
+        name = path.rsplit("/", 1)[-1]
+        if path in ("index.html", "", ".") \
+                and method_label(scope.get("method")) \
                 in ("GET", "HEAD"):
             # 壳本体走预压缩缓存（CB3）：与根入口同 ETag/304 口径，
             # 不再每请求读盘+外层现压；其余静态文件仍走 StaticFiles。
@@ -458,7 +543,7 @@ class _Ui2StaticFiles(StaticFiles):
                     root=False,
                 )
         response = await super().get_response(path, scope)
-        name = str(path or "").rsplit("/", 1)[-1]
+        name = path.rsplit("/", 1)[-1]
         if name in ("index.html", "", "."):
             # 入口外壳与根入口同口径 no-store：升级后绝不回放旧资产清单
             # （cache_control_for 对 index.html 亦为 no-store）。
@@ -490,6 +575,8 @@ def mount_console(
     404 exception handler (see module contract), so it cannot shadow
     any route registered before or after it.
     """
+    if not hasattr(app, "exception_handlers") or not hasattr(app, "state"):
+        raise TypeError("app must be a FastAPI application")
     ui2_resolved = resolve_ui2_dir(ui2_dir)
     ui2_static = (
         _Ui2StaticFiles(directory=str(ui2_resolved), html=True)
@@ -525,10 +612,13 @@ def mount_console(
 
     def _asset_missing(path: str, method: str):
         """缺失静态资源真 404：绝不用外壳顶上（白屏而日志全绿的故障 6）。"""
+        from ..common.gateway_value import path_echo
+
+        shown = path_echo(path)
         logger.warning(
             'evt=console.asset.missing path=%s method=%s action="缺少'
             '构建产物：重新部署 ui2 工作台（或检查 JARVIS_UI2_DIR）"',
-            path,
+            shown,
             method,
         )
         return JSONResponse(
@@ -536,7 +626,7 @@ def mount_console(
             content={
                 "detail": {
                     "code": "CONSOLE_ASSET_NOT_FOUND",
-                    "message": f"静态资源不存在：{path}",
+                    "message": f"静态资源不存在：{shown}",
                 }
             },
         )
@@ -566,8 +656,16 @@ def mount_console(
         让持有旧 SW（scope /）的浏览器清旧缓存并 unregister；ui2 SW
         在 ``/ui2/sw.js`` 独立注册，不受影响。
         """
-        path = str(request.scope.get("path") or "")
-        method = str(request.scope.get("method") or "").upper()
+        from ..common.gateway_value import (
+            console_text, method_label, scope_or_none)
+
+        scope = scope_or_none(getattr(request, "scope", None))
+        if scope is None:
+            return None
+        path = console_text(scope.get("path"))
+        if path is None:
+            return None
+        method = method_label(scope.get("method"))
         if exc.status_code != 404 or method not in ("GET", "HEAD") \
                 or _is_reserved(path):
             return None
