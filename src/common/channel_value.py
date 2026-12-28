@@ -1,16 +1,31 @@
 """Channel shape judgement sole authority (channel-check, 2026-12-26).
 
-Chat-connect rules/enabled-map judgement stays in chat_connect_value,
+Chat-connect rules judgement stays in chat_connect_value,
 callback fields in callback_value, sender identity in owner_value;
 this module judges the residual channel surface: channel names,
 store paths, enabled/whitelist saves, inbound direct construction,
 fetch parameters, sender credentials/targets/text and approval
 cards. Garbage is refused or read empty, never repr-ridden, never
 truthy-string enabled.
+
+channel-check-c (2026-12-28): the authority itself judged with
+isinstance, so evil str/dict/list/int subclasses crashed every
+face; fullwidth/homoglyph/bidi/namespace/reserved channel names
+posed beside the bare name, shadow duplicate enabled/whitelist
+spellings silently overwrote (deny lost), credential/text rode
+bidi/private-use/unassigned glyphs, the local webhook copy was
+weaker than callback_value (loopback/metadata/localhost rode),
+embed images and interaction options rode inf/giant-int/-0.0 and
+shadow duplicate names, and secret-shaped approval titles rode
+the card. Exact types only; reserved identity delegates to
+principal_names, Windows alias/homoglyph to path_value, secret
+shape to session_value, webhook URL to callback_value -- no
+second copies.
 """
 from __future__ import annotations
 
-import os
+import math
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -20,8 +35,15 @@ from src.common.callback_value import (
     callback_label_or_empty,
     epoch_or_zero,
 )
-from src.common.chat_connect_value import clean_enabled_map
+from src.common.callback_value import (
+    webhook_url_or_none as _callback_webhook_url_or_none,
+)
 from src.common.owner_value import channel_sender_or_none
+from src.common.path_value import component_or_none, mixed_homoglyph
+from src.common.principal_names import (
+    RESERVED_PRINCIPAL_NAMESPACES,
+    reserved_principal_identity,
+)
 
 MAX_CHANNEL_TEXT = 10000
 _KNOWN_UPDATES = frozenset({
@@ -30,87 +52,147 @@ _KNOWN_UPDATES = frozenset({
     "shipping_query", "pre_checkout_query", "poll", "poll_answer",
     "my_chat_member", "chat_member", "chat_join_request",
 })
+_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+_EXACT_CONTAINERS = (list, tuple, set, frozenset)
+
+
+def _unsafe(text: str, *, body: bool = False) -> bool:
+    for char in text:
+        if body and char in "\n\t\u200c\u200d":
+            continue
+        code = ord(char)
+        if char in _FILLERS or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0000 <= code <= 0xE01EF \
+                or 0x20D0 <= code <= 0x20F0 \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or (code & 0xFFFE) == 0xFFFE:
+            return True
+        if unicodedata.category(char) in (
+                "Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Me"):
+            return True
+    return False
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
 
 
 def channel_key(value: Any) -> str:
-    """Channel/platform name: string only, stripped lower, else empty."""
-    return value.strip().lower() if isinstance(value, str) else ""
+    """Channel name: exact str, NFKC one identity, shadow refused."""
+    if type(value) is not str or len(value) > 256:
+        return ""
+    key = unicodedata.normalize("NFKC", value).strip().lower()
+    if not key or len(key) > 64 or _unsafe(key) \
+            or mixed_homoglyph(key) \
+            or reserved_principal_identity(key) \
+            or component_or_none(key) is None:
+        return ""
+    return key
 
 
 def store_path_or_none(value: Any) -> Optional[Path]:
     if value is None:
         return None
-    if isinstance(value, (str, os.PathLike)):
-        try:
-            text = os.fspath(value)
-        except Exception:  # noqa: BLE001 - exploding pathlike
-            return None
-        if isinstance(text, str) and text.strip() and "\x00" not in text:
-            return Path(text)
-    return None
+    if type(value) is str:
+        text = value
+    elif type(value) is type(Path()):
+        text = str(value)
+    else:
+        return None
+    if not text.strip() or len(text) > 4096 or "\x00" in text \
+            or _unsafe(text):
+        return None
+    return Path(text)
+
+
+def _known_names(known: Any) -> set:
+    if type(known) not in _EXACT_CONTAINERS:
+        return set()
+    return {k for item in list(known)[:1000]
+            if (k := channel_key(item))}
 
 
 def clean_enabled_save(value: Any, known: Any) -> Dict[str, bool]:
-    cleaned = clean_enabled_map(value)
-    names = {channel_key(k) for k in known} if isinstance(
-        known, (list, tuple, set, frozenset)) else set()
-    return {k: v for k, v in cleaned.items() if k in names}
+    """Enabled map save: shadow duplicate spelling, deny covers."""
+    if type(value) is not dict:
+        return {}
+    names = _known_names(known)
+    out: Dict[str, bool] = {}
+    for channel, enabled in list(value.items())[:1000]:
+        key = channel_key(channel)
+        if key in names:
+            judged = enabled is True
+            out[key] = out[key] and judged if key in out else judged
+    return out
 
 
 def _members(channel: str, value: Any) -> List[str]:
-    if isinstance(value, str):
+    if type(value) is str:
         items = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        items = list(value)
+    elif type(value) in _EXACT_CONTAINERS:
+        items = list(value)[:10000]
     else:
         return []
     return sorted({s for m in items
-                   if (s := channel_sender_or_none(channel, m))})
+                   if (s := channel_sender_or_none(channel, m))})[:1000]
 
 
 def clean_whitelist_map(value: Any, wired: Any) -> Dict[str, List[str]]:
-    if not isinstance(value, dict):
+    """Whitelist map: shadow duplicate channel drops the channel."""
+    if type(value) is not dict:
         return {}
-    names = {channel_key(k) for k in wired} if isinstance(
-        wired, (list, tuple, set, frozenset)) else set()
+    names = _known_names(wired)
     out: Dict[str, List[str]] = {}
-    for channel, members in value.items():
+    seen = set()
+    for channel, members in list(value.items())[:1000]:
         key = channel_key(channel)
-        if key in names:
-            out[key] = _members(key, members)
+        if key not in names:
+            continue
+        if key in seen:
+            out.pop(key, None)
+            continue
+        seen.add(key)
+        out[key] = _members(key, members)
     return out
 
 
 def credential_or_none(value: Any) -> Optional[str]:
-    """Token/sid/secret shape: single token, bounded, no surrogates."""
-    if not isinstance(value, str):
+    """Token/sid/secret shape: exact single token, no shadow glyphs."""
+    if type(value) is not str or len(value) > 1024:
         return None
     text = value.strip()
-    if not text or len(text) > 512:
+    if not text or len(text) > 512 or _unsafe(text) \
+            or reserved_principal_identity(text):
         return None
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+           for ch in text):
         return None
     return text
 
 
 def channel_text_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_CHANNEL_TEXT + 1024:
         return None
     text = value.strip()
-    if not text or len(text) > MAX_CHANNEL_TEXT:
-        return None
-    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+    if not text or len(text) > MAX_CHANNEL_TEXT or _unsafe(text, body=True):
         return None
     return text
 
 
+def _ascii_digits(text: str) -> bool:
+    return bool(text) and all("0" <= ch <= "9" for ch in text)
+
+
 def telegram_target_or_none(value: Any) -> Optional[str]:
     text = callback_id_or_empty(value)
-    if not text:
+    if not text or len(text) > 32:
         return None
     digits = text[1:] if text.startswith("-") else text
-    return text if digits.isdigit() else None
+    return text if _ascii_digits(digits) else None
 
 
 def whatsapp_target_or_none(value: Any) -> Optional[str]:
@@ -118,38 +200,38 @@ def whatsapp_target_or_none(value: Any) -> Optional[str]:
 
 
 def approval_action_or_none(value: Any) -> Optional[tuple]:
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
+    if type(value) not in (tuple, list) or len(value) != 2:
         return None
     decision, approval_id = value
-    if decision not in ("approve", "reject"):
+    if type(decision) is not str or decision not in ("approve", "reject"):
         return None
     judged = approval_id_or_none(approval_id)
     return (decision, judged) if judged else None
 
 
-def approval_card_fields(value: Any) -> Optional[Dict[str, str]]:
-    """Approval card dict -> judged fields; non-dict reads None.
+def _card_text(value: Any) -> Optional[str]:
+    text = channel_text_or_none(value)
+    return text if text and not _secret(text) else None
 
-    A garbage approval_id reads empty (card still sends without a
-    usable callback id rather than repr-riding a token container).
-    """
-    if not isinstance(value, dict):
+
+def approval_card_fields(value: Any) -> Optional[Dict[str, str]]:
+    """Approval card dict -> judged fields; non-dict reads None."""
+    if type(value) is not dict:
         return None
     approval_id = approval_id_or_none(value.get("approval_id")) or ""
-    title = channel_text_or_none(value.get("title")) or approval_id
+    title = _card_text(value.get("title")) or approval_id
     return {
         "approval_id": approval_id,
         "title": title,
-        "action_text": channel_text_or_none(value.get("action_text")) or "",
-        "risk_note": channel_text_or_none(value.get("risk_note"))
-        or "见审批中心",
+        "action_text": _card_text(value.get("action_text")) or "",
+        "risk_note": _card_text(value.get("risk_note")) or "见审批中心",
     }
 
 
 def fetch_params_or_none(timeout: Any, limit: Any, offset: Any,
                          allowed_updates: Any) -> Optional[Dict[str, Any]]:
     def _int(v: Any, lo: int, hi: int) -> Optional[int]:
-        if isinstance(v, bool) or not isinstance(v, int):
+        if type(v) is not int:
             return None
         return v if lo <= v <= hi else None
 
@@ -165,7 +247,8 @@ def fetch_params_or_none(timeout: Any, limit: Any, offset: Any,
             return None
         payload["offset"] = judged_offset
     if allowed_updates is not None:
-        if not isinstance(allowed_updates, (list, tuple)):
+        if type(allowed_updates) not in (list, tuple) \
+                or len(allowed_updates) > 100:
             return None
         updates = []
         for item in allowed_updates:
@@ -178,8 +261,23 @@ def fetch_params_or_none(timeout: Any, limit: Any, offset: Any,
     return payload
 
 
+def _identity_or_empty(value: Any, *, employee: bool = False) -> str:
+    text = callback_id_or_empty(value)
+    if not text or reserved_principal_identity(text) \
+            or ":" in text or "/" in text or "\\" in text:
+        return ""
+    # Bare namespace word as employee claims the system actor
+    # (``system``/``root``/``admin``); jarvis is the legit default.
+    if employee and text.lower() in {
+            ns[:-1] for ns in RESERVED_PRINCIPAL_NAMESPACES} - {"jarvis"}:
+        return ""
+    return text
+
+
 def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     """Judge InboundMessage fields (direct construction + mutation)."""
+    if type(fields) is not dict:
+        fields = {}
     text = channel_text_or_none(fields.get("text")) or ""
     return {
         "channel": channel_key(fields.get("channel")),
@@ -194,8 +292,8 @@ def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         "session_id": callback_id_or_empty(fields.get("session_id")),
         "conversation_id": callback_id_or_empty(
             fields.get("conversation_id")),
-        "space_id": callback_id_or_empty(fields.get("space_id")),
-        "employee_id": callback_id_or_empty(fields.get("employee_id"))
+        "space_id": _identity_or_empty(fields.get("space_id")),
+        "employee_id": _identity_or_empty(fields.get("employee_id"), employee=True)
         or "jarvis",
         "received_at": epoch_or_zero(fields.get("received_at")),
         "persisted_id": callback_label_or_empty(fields.get("persisted_id")),
@@ -208,49 +306,75 @@ def judged_flag(value: Any) -> bool:
 
 
 def channel_id_or_none(value: Any) -> Optional[str]:
-    """Snowflake/channel id: bounded digit text or true int."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    """Snowflake/channel id: bounded ASCII digit text or true int."""
+    if type(value) is int:
         return str(value) if 0 < value < 2 ** 63 else None
     text = callback_id_or_empty(value)
-    return text if text.isdigit() and len(text) <= 32 else None
+    return text if _ascii_digits(text) and len(text) <= 32 else None
 
 
 def channel_limit(value: Any, default: int, hi: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
+    if type(value) is not int or type(default) is not int \
+            or type(hi) is not int:
+        return default if type(default) is int else 1
     return max(1, min(value, hi))
+
+
+def webhook_url_or_none(value: Any) -> Optional[str]:
+    """Registered webhook: https only, callback_value judgement."""
+    judged = _callback_webhook_url_or_none(value)
+    if judged is None or not judged.startswith("https://"):
+        return None
+    # callback_value judges literal IPs; a registered Discord
+    # webhook/avatar host is never localhost or a private suffix.
+    host = judged[8:].split("/", 1)[0].split("?", 1)[0] \
+        .rsplit(":", 1)[0].strip("[]").lower()
+    if "." not in host or host == "localhost" or host.endswith(
+            (".localhost", ".local", ".internal", ".home", ".lan")):
+        return None
+    return judged
 
 
 def clean_embed_dict(embed: Any) -> Dict[str, Any]:
     """Discord embed object/dict -> judged API dict, garbage dropped."""
     def _get(obj: Any, key: str) -> Any:
-        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+        if type(obj) is dict:
+            return obj.get(key)
+        if obj is None or type(obj) in (str, int, float, bool,
+                                        list, tuple, set):
+            return None
+        try:
+            return getattr(obj, key, None)
+        except Exception:  # noqa: BLE001 - evil attribute hook
+            return None
+
     data: Dict[str, Any] = {"type": "rich"}
-    for key, cap in (("title", 256), ("description", 4096), ("url", 2048),
+    for key, cap in (("title", 256), ("description", 4096),
                      ("timestamp", 64)):
-        text = channel_text_or_none(_get(embed, key))
+        text = _card_text(_get(embed, key))
         if text and len(text) <= cap:
             data[key] = text
+    url = webhook_url_or_none(_get(embed, "url"))
+    if url:
+        data["url"] = url
     color = _get(embed, "color")
-    if isinstance(color, int) and not isinstance(color, bool) and 0 < color <= 0xFFFFFF:
+    if type(color) is int and 0 < color <= 0xFFFFFF:
         data["color"] = color
     footer = _get(embed, "footer")
-    ftext = channel_text_or_none(_get(footer, "text")) if footer else None
+    ftext = _card_text(_get(footer, "text")) if footer else None
     if ftext:
         data["footer"] = {"text": ftext[:2048]}
     for key in ("image", "thumbnail"):
         img = _get(embed, key)
-        url = channel_text_or_none(_get(img, "url")) if img else None
-        if url and url.startswith(("https://", "http://")):
-            data[key] = {"url": url}
+        img_url = webhook_url_or_none(_get(img, "url")) if img else None
+        if img_url:
+            data[key] = {"url": img_url}
     fields = _get(embed, "fields")
-    if isinstance(fields, (list, tuple)):
+    if type(fields) in (list, tuple):
         cleaned = []
         for f in fields[:25]:
-            name = channel_text_or_none(_get(f, "name"))
-            val = channel_text_or_none(_get(f, "value"))
+            name = _card_text(_get(f, "name"))
+            val = _card_text(_get(f, "value"))
             if name and val:
                 cleaned.append({"name": name[:256], "value": val[:1024],
                                 "inline": judged_flag(_get(f, "inline"))})
@@ -261,30 +385,41 @@ def clean_embed_dict(embed: Any) -> Dict[str, Any]:
 
 def clean_interaction_fields(payload: Any) -> Dict[str, Any]:
     """Discord interaction payload -> judged fields, garbage empty."""
-    if not isinstance(payload, dict):
+    if type(payload) is not dict:
         payload = {}
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    member = payload.get("member") if isinstance(payload.get("member"), dict) else {}
-    user = member.get("user") if isinstance(member.get("user"), dict) else {}
-    if not user and isinstance(payload.get("user"), dict):
+    data = payload.get("data") if type(payload.get("data")) is dict else {}
+    member = payload.get("member") \
+        if type(payload.get("member")) is dict else {}
+    user = member.get("user") if type(member.get("user")) is dict else {}
+    if not user and type(payload.get("user")) is dict:
         user = payload["user"]
     options: Dict[str, Any] = {}
     raw_opts = data.get("options")
-    if isinstance(raw_opts, (list, tuple)):
+    if type(raw_opts) in (list, tuple):
         for opt in raw_opts[:25]:
-            if not isinstance(opt, dict):
+            if type(opt) is not dict:
                 continue
             name = channel_text_or_none(opt.get("name"))
-            if not name or len(name) > 64:
+            if not name or len(name) > 64 or _unsafe(name):
+                continue
+            name = unicodedata.normalize("NFKC", name).strip()
+            if not name or name in options or mixed_homoglyph(name):
                 continue
             val = opt.get("value")
-            if isinstance(val, (str, int, float, bool)) and not (
-                    isinstance(val, float) and val != val):
-                options[name] = val[:1000] if isinstance(val, str) else val
+            if type(val) is bool:
+                options[name] = val
+            elif type(val) is int and abs(val) <= 2 ** 53:
+                options[name] = val
+            elif type(val) is float and math.isfinite(val):
+                options[name] = val + 0.0
+            elif type(val) is str:
+                text = channel_text_or_none(val)
+                if text and not _secret(text):
+                    options[name] = text[:1000]
     itype = payload.get("type")
     return {
         "id": callback_id_or_empty(payload.get("id")),
-        "type": itype if isinstance(itype, int) and not isinstance(itype, bool) else 0,
+        "type": itype if type(itype) is int else 0,
         "token": credential_or_none(payload.get("token")) or "",
         "guild_id": channel_id_or_none(payload.get("guild_id")) or "",
         "channel_id": channel_id_or_none(payload.get("channel_id")) or "",
@@ -292,16 +427,3 @@ def clean_interaction_fields(payload: Any) -> Dict[str, Any]:
         "command_name": (channel_text_or_none(data.get("name")) or "")[:64],
         "options": options,
     }
-
-
-def webhook_url_or_none(value: Any) -> Optional[str]:
-    """Registered webhook: https only, bounded, no credentials/fragment."""
-    text = channel_text_or_none(value)
-    if not text or len(text) > 2048 or not text.startswith("https://"):
-        return None
-    rest = text[8:]
-    if not rest or "@" in rest.split("/")[0] or "#" in text:
-        return None
-    if any(ch.isspace() for ch in text):
-        return None
-    return text
