@@ -56,6 +56,21 @@ def _secret_text(text: str) -> bool:
     variants += ["".join(stripped[i:i + n])
                  for i in range(len(stripped))
                  for n in (1, 2, 3, 4) if i + n <= len(stripped)]
+    # Dot/middle-dot/dash separator spellings judge the same
+    # (owner-check-k; label-check-d shape): ``s.k-...``,
+    # ``sk·-...`` and ``ghp/. ...`` rode the owner face.
+    separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
+                  "\u2015\u2212")
+    variants.append("".join(ch for ch in text if ch not in separators))
+    for mark in ("-", "_"):
+        folded = []
+        for ch in text:
+            if ch in separators:
+                if not folded or folded[-1] != mark:
+                    folded.append(mark)
+            else:
+                folded.append(ch)
+        variants.append("".join(folded))
     return any(secret_shaped_text(variant) for variant in variants)
 
 
@@ -137,12 +152,22 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     # (redteam-check-h): alice self-approved as agent:alice,
     # and a stored bot:alice requester was decided by alice.
     def _bare(text: str) -> str:
-        squashed = "".join(shadow_fold_text(text).split())
+        # Separator and extended namespace spellings are the same
+        # person too (owner-check-k; redteam-check-j/m approval
+        # prefix set): ``agent/alice`` and ``space:alice``
+        # self-approved as ``alice``.
+        squashed = "".join(shadow_fold_text(text).split()).translate(
+            {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
         changed = True
         while changed:
             changed = False
             for prefix in ("human:", "agent:", "bot:", "user:",
-                           "owner:", "role:", "principal:"):
+                           "owner:", "role:", "principal:",
+                           "space:", "company:", "system:",
+                           "admin:", "root:", "service:", "team:",
+                           "group:", "member:", "employee:",
+                           "ceo:", "jarvis:", "session:",
+                           "device:"):
                 if squashed.startswith(prefix):
                     squashed = squashed[len(prefix):]
                     changed = True
@@ -215,24 +240,34 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             return str(exact)
         if isinstance(value, str):
             text = str.__str__(value).strip()
-            if re.fullmatch(r"-?[0-9]+", text):
+            # Fullwidth digits / leading ``+`` are the same chat
+            # id (owner-check-k), not a no-identity spelling.
+            folded = "".join(
+                str(unicodedata.decimal(ch))
+                if unicodedata.category(ch) == "Nd" else ch
+                for ch in unicodedata.normalize("NFKC", text))
+            if re.fullmatch(r"[+-]?[0-9]+", folded):
                 # Owner-check-h/j: "0012345"/"-00123"/"-0" and
                 # the plain id were shadow whitelist identities.
-                exact = int(text)
+                exact = int(folded)
                 if exact == 0 or abs(exact) >= 10 ** 19:
                     return None
                 return str(exact)
             # ``@alice`` and ``alice`` are one sender; reserved
             # placeholders / owner names are no sender identity
             # (owner-check-j).  Real usernames start with a
-            # letter and carry no dot/hyphen.
+            # letter and carry no dot/hyphen.  Telegram
+            # usernames are case-insensitive, so ``@Alice`` /
+            # ``ALICE`` canonicalize to one identity and
+            # ``global_legacy`` is no sender (owner-check-k).
             name = text[1:] if text.startswith("@") else text
             if name.casefold() in (
                     "null", "none", "undefined", "n/a",
+                    "global_legacy", "__unassigned__",
                     "owner", "human", "hughes"):
                 return None
             if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
-                return name
+                return name.casefold()
         return None
     if key == "whatsapp":
         if not isinstance(value, str):
@@ -251,7 +286,12 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             str(unicodedata.decimal(ch))
             if unicodedata.category(ch) == "Nd" else ch
             for ch in text)
-        digits = re.sub(r"[\s\-()]", "", folded)
+        # Dot-grouped and ``00`` international spellings are the
+        # same sender (owner-check-k): ``+1.555.123.4567`` and
+        # ``0015551234567`` read no identity beside ``+1...``.
+        digits = re.sub(r"[\s\-().]", "", folded)
+        if digits.startswith("00"):
+            digits = "+" + digits[2:]
         match = _WHATSAPP_DIGITS_RE.fullmatch(digits)
         if match is not None and match.group(1).startswith("0"):
             return None
@@ -285,8 +325,12 @@ def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
     if _unsafe_text(raw):
         return ""
     text = " ".join(raw.split())
+    # Pure invisible fillers (braille blank / Hangul filler) are
+    # no actor substance (owner-check-k).
+    from .principal_names import _INVISIBLE_FILLERS
     if not any(not unicodedata.category(ch).startswith("M")
-               and unicodedata.category(ch) != "Cf" for ch in text):
+               and unicodedata.category(ch) != "Cf"
+               and ch not in _INVISIBLE_FILLERS for ch in text):
         return ""
     if _secret_text(text):
         return ""
@@ -365,8 +409,11 @@ def owner_warnings(value: Any) -> List[str]:
             # Owner-check-h: shadow spellings listed one warning
             # twice and split secrets rode the migration notes.
             judged = " ".join(judged.split())
-            if judged and judged not in seen and not _secret_text(judged):
-                seen.add(judged)
+            # Fullwidth/homoglyph spellings are one warning
+            # (owner-check-k), listed once under the first form.
+            key = " ".join(shadow_fold_text(judged).split())
+            if judged and key not in seen and not _secret_text(judged):
+                seen.add(key)
                 out.append(judged)
         if len(out) >= MAX_OWNER_WARNINGS:
             break
@@ -397,7 +444,8 @@ def owner_source_is_migration(value: Any) -> bool:
     # Homoglyph / separator / filler spellings are the same
     # origin (owner-check-j): ``m\u0456gration`` hid migration.
     folded = "".join(
-        ch for ch in shadow_fold_text(raw) if ch not in " -_")
+        ch for ch in shadow_fold_text(raw)
+        if ch not in " -_./|:")
     return folded == "migration"
 
 
