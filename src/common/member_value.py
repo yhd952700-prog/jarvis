@@ -114,7 +114,10 @@ def _invisible_char(ch: str) -> bool:
     if ch in ("\u200c", "\u200d"):
         return False
     code = ord(ch)
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+    # Enclosing marks (Me / U+20D0-U+20F0) are invisible shadow
+    # padding (redteam-check-d; principal-check-j shape).
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me") \
+        or 0x20D0 <= code <= 0x20F0 \
         or ch == "\u034f" or 0xFE00 <= code <= 0xFE0F \
         or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F \
         or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE

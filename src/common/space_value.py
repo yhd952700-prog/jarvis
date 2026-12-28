@@ -52,6 +52,12 @@ company-check-c residuals: reserved placeholder company
 names/departments (null/undefined/n/a) rode as real labels,
 and reserved/homoglyph owners minted shadow companies.
 
+redteam-check-d residuals: enclosing-mark (Me) suffixes
+minted shadow Space/bot identities, joiner-spelled
+principals rode legacy-member/file-map rows as a second
+principal beside the owner face that refused them, and
+homoglyph manifest twins presented two identical files.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -91,7 +97,10 @@ def _invisible_char(ch: str) -> bool:
     if ch in ("\u200c", "\u200d"):
         return False
     code = ord(ch)
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+    # Enclosing marks (Me / U+20D0-U+20F0) are invisible shadow
+    # padding (redteam-check-d; principal-check-j shape).
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me") \
+        or 0x20D0 <= code <= 0x20F0 \
         or ch == "\u034f" or 0xFE00 <= code <= 0xFE0F \
         or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F \
         or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
@@ -136,6 +145,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
         value = str.__str__(value)
     text = label_or_none(value, high)
     if text is None or not _has_substance(text) \
+            or _has_invisible(text) \
             or _secret_variant(text) \
             or _reserved_or_homoglyph(text):
         # company-check-c: "null"/"undefined"/"n/a" company
@@ -426,7 +436,11 @@ def legacy_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     if row is None:
         return None
     space_id = _canonical_id(row, "space_id")
-    principal = principal_or_none(row.get("principal"))
+    # Same principal judgement as the owner face
+    # (redteam-check-d: joiner-spelled "alice" rode legacy
+    # membership as a second principal while company_owner
+    # refused it).
+    principal = company_owner_or_none(row.get("principal"))
     role = row.get("role")
     if space_id is None or principal is None \
             or principal != _exact_copy(row.get("principal")) \
@@ -674,7 +688,8 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         for ch in text)
     if not text:
         return "" if allow_empty else None
-    if len(text) > 1024 or "\\" in text or text.startswith("/"):
+    if len(text) > 1024 or "\\" in text or text.startswith("/") \
+            or _has_invisible(text):
         return None
     parts = text.split("/")
     for part in parts:
@@ -704,7 +719,11 @@ def manifest_or_none(value: Any) -> Optional[list]:
         total += len(rel)
         if total > 1_000_000:
             return None
-        canonical = unicodedata.normalize("NFKC", rel).casefold()
+        # Homoglyph twins are one file (redteam-check-d);
+        # judgement spelling delegates to the principal
+        # shadow-fold authority.
+        from .principal_names import shadow_fold_text
+        canonical = shadow_fold_text(rel)
         if canonical not in seen:
             seen.add(canonical)
             out.append(rel)
@@ -733,7 +752,7 @@ def file_map_row_out(row: Any) -> Optional[Dict[str, Any]]:
     if type(owner_raw) is str and owner_raw == "":
         owner: Optional[str] = ""
     else:
-        owner = principal_or_none(owner_raw)
+        owner = company_owner_or_none(owner_raw)
         if owner is not None and owner != _exact_copy(owner_raw):
             owner = None
     space_id = _canonical_id(row, "space_id")
