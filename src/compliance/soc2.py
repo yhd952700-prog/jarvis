@@ -16,10 +16,41 @@ from enum import Enum
 from typing import Any, Optional, Union
 
 from src.common.compliance_value import (
-    compliance_count, compliance_enum, compliance_enum_list, compliance_epoch,
-    compliance_id, compliance_optional_text, compliance_priority,
-    compliance_str_list, compliance_text, valid_enum_member,
+    compliance_enum_list, compliance_exact_count, compliance_exact_enum,
+    compliance_exact_epoch, compliance_exact_id, compliance_exact_optional,
+    compliance_exact_store_rows, compliance_exact_str_list,
+    compliance_exact_text, compliance_exact_text_or_none,
+    exact_store_get,
 )
+
+_CAP = 10000
+_FREQUENCIES = ("daily", "weekly", "monthly", "quarterly", "annually")
+_RISKS = ("low", "medium", "high")
+_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+def _opt(value):
+    try:
+        return compliance_exact_optional(value, "text")
+    except ValueError:
+        return ""
+
+
+def _clean_evidence_links(value):
+    if type(value) is not list:
+        return []
+    out = []
+    for item in value[:1000]:
+        if type(item) is not dict:
+            continue
+        eid = compliance_exact_id(dict.get(item, "evidence_id"))
+        title = compliance_exact_text_or_none(dict.get(item, "title"))
+        etype = compliance_exact_enum(dict.get(item, "type"), EvidenceType)
+        if eid and title and etype is not None:
+            out.append({"evidence_id": eid, "title": title,
+                        "type": etype.value})
+    return out
+
 
 
 # ---------------------------------------------------------------------------
@@ -196,6 +227,7 @@ class Soc2ControlsFramework:
 
     def __init__(self) -> None:
         self._controls: dict[str, Soc2Control] = {}
+        self._canonical: dict[str, tuple] = {}
         self._init_controls()
 
     def _init_controls(self) -> None:
@@ -636,6 +668,8 @@ class Soc2ControlsFramework:
         points_of_focus: list[str],
     ) -> None:
         """Add a control to the framework."""
+        self._canonical[control_id] = (
+            title, description, principle, category, tuple(points_of_focus))
         self._controls[control_id] = Soc2Control(
             control_id=control_id,
             title=title,
@@ -645,10 +679,60 @@ class Soc2ControlsFramework:
             points_of_focus=points_of_focus,
         )
 
+    def _canonical_map(self) -> dict:
+        return self._canonical if type(
+            getattr(self, "_canonical", None)) is dict else {}
+
+    def _clean_control(self, row) -> Optional[Soc2Control]:
+        """Judged copy: canonical controls only, tampered fields
+        fail closed (status reads not_started, secret text dropped,
+        canonical title/principle/category restored)."""
+        canonical = self._canonical_map().get(row.control_id)
+        if canonical is None:
+            return None
+        title, description, principle, category, points = canonical
+        status = row.status if type(row.status) is Soc2ControlStatus \
+            else Soc2ControlStatus.NOT_STARTED
+        judged_points = compliance_exact_str_list(row.points_of_focus)
+        return Soc2Control(
+            control_id=row.control_id,
+            title=compliance_exact_text_or_none(row.title) or title,
+            description=(compliance_exact_text_or_none(row.description)
+                         or description),
+            principle=principle,
+            category=category,
+            status=status,
+            points_of_focus=judged_points if judged_points else list(points),
+            implementation_details=_opt(row.implementation_details),
+            evidence=_clean_evidence_links(row.evidence),
+            last_tested_at=compliance_exact_epoch(row.last_tested_at),
+            test_frequency=(row.test_frequency
+                            if type(row.test_frequency) is str
+                            and row.test_frequency in _FREQUENCIES
+                            else "quarterly"),
+            owner=_opt(row.owner) or None,
+            risk_rating=(row.risk_rating if type(row.risk_rating) is str
+                         and row.risk_rating in _RISKS else "medium"),
+            notes=_opt(row.notes),
+        )
+
+    def _rows(self) -> list:
+        rows = compliance_exact_store_rows(
+            getattr(self, "_controls", None), Soc2Control, "control_id")
+        cleaned = [self._clean_control(row) for row in rows]
+        return [c for c in cleaned if c is not None]
+
+    def _raw_control(self, control_id) -> Optional[Soc2Control]:
+        cid = compliance_exact_id(control_id)
+        if cid is None or cid not in self._canonical_map():
+            return None
+        return exact_store_get(
+            getattr(self, "_controls", None), cid, Soc2Control, "control_id")
+
     def get_control(self, control_id: str) -> Optional[Soc2Control]:
-        """Get a control by ID."""
-        cid = compliance_id(control_id)
-        return self._controls.get(cid) if cid else None
+        """Get a judged copy of a canonical control by ID."""
+        row = self._raw_control(control_id)
+        return self._clean_control(row) if row is not None else None
 
     def list_controls(
         self,
@@ -656,31 +740,31 @@ class Soc2ControlsFramework:
         category: Optional[ControlCategory] = None,
         status: Optional[Soc2ControlStatus] = None,
     ) -> list[Soc2Control]:
-        """List controls with optional filters."""
-        controls = list(self._controls.values())
+        """List judged control copies with optional filters."""
+        controls = self._rows()
         for value, enum_cls, attr in (
             (principle, TrustPrinciple, "principle"),
             (category, ControlCategory, "category"),
             (status, Soc2ControlStatus, "status"),
         ):
             if value is not None:
-                try:
-                    member = compliance_enum(value, enum_cls, attr)
-                except ValueError:
+                member = compliance_exact_enum(value, enum_cls)
+                if member is None:
                     return []
-                controls = [c for c in controls if getattr(c, attr) is member]
+                controls = [c for c in controls
+                            if getattr(c, attr) is member]
         return controls
 
     def update_control_status(
         self, control_id: str, status: Soc2ControlStatus, details: str = ""
     ) -> bool:
-        """Update a control's implementation status."""
-        control = self.get_control(control_id)
-        if control is None:
+        """Update a control's implementation status (judged)."""
+        control = self._raw_control(control_id)
+        member = compliance_exact_enum(status, Soc2ControlStatus)
+        if control is None or member is None:
             return False
         try:
-            member = compliance_enum(status, Soc2ControlStatus, "status")
-            text = compliance_optional_text(details, "details")
+            text = compliance_exact_optional(details, "details")
         except ValueError:
             return False
         control.status = member
@@ -689,12 +773,12 @@ class Soc2ControlsFramework:
         return True
 
     def set_control_owner(self, control_id: str, owner: str) -> bool:
-        """Assign an owner to a control."""
-        control = self.get_control(control_id)
+        """Assign an owner to a control (judged, secret refused)."""
+        control = self._raw_control(control_id)
         if control is None:
             return False
         try:
-            text = compliance_optional_text(owner, "owner")
+            text = compliance_exact_optional(owner, "owner")
         except ValueError:
             return False
         control.owner = text or None
@@ -713,6 +797,11 @@ class EvidenceManager:
         self._framework = framework
         self._evidence: dict[str, Soc2EvidenceRecord] = {}
 
+    def _fw(self) -> Soc2ControlsFramework:
+        return self._framework if type(
+            getattr(self, "_framework", None)) is Soc2ControlsFramework \
+            else Soc2ControlsFramework()
+
     def add_evidence(
         self,
         control_id: str,
@@ -722,70 +811,109 @@ class EvidenceManager:
         location: str = "",
         collected_by: str = "",
     ) -> Soc2EvidenceRecord:
-        """Add evidence for a control."""
-        # Convert string to enum if needed; containers refused, never repr
-        if isinstance(evidence_type, str):
-            try:
-                evidence_type = EvidenceType(evidence_type.strip())
-            except ValueError:
-                evidence_type = EvidenceType.OTHER
-        else:
-            evidence_type = compliance_enum(evidence_type, EvidenceType, "evidence type")
-        control_id = compliance_text(control_id, "control id")
-        title = compliance_text(title, "evidence title")
+        """Add judged evidence for a canonical control; unknown type,
+        orphan control and secret-shaped text are refused."""
+        member = compliance_exact_enum(evidence_type, EvidenceType)
+        if member is None:
+            raise ValueError("invalid compliance evidence type")
+        cid = compliance_exact_text(control_id, "control id")
+        if self._fw().get_control(cid) is None:
+            raise ValueError("invalid compliance control id")
+        if type(getattr(self, "_evidence", None)) is not dict:
+            self._evidence = {}
+        if len(self._evidence) >= _CAP:
+            raise ValueError("evidence store full")
+        title_text = compliance_exact_text(title, "evidence title")
         record = Soc2EvidenceRecord(
             evidence_id=str(uuid.uuid4()),
-            control_id=control_id,
-            evidence_type=evidence_type,
-            title=title,
-            description=compliance_optional_text(description, "description"),
-            collected_by=compliance_optional_text(collected_by, "collected by"),
-            location=compliance_optional_text(location, "location"),
+            control_id=cid,
+            evidence_type=member,
+            title=title_text,
+            description=compliance_exact_optional(description, "description"),
+            collected_by=compliance_exact_optional(collected_by, "collected by"),
+            location=compliance_exact_optional(location, "location"),
         )
         self._evidence[record.evidence_id] = record
-
-        # Link to control
-        control = self._framework.get_control(control_id)
-        if control:
-            control.evidence.append({
-                "evidence_id": record.evidence_id,
-                "title": title,
-                "type": evidence_type.value,
-            })
-
+        control = self._fw()._raw_control(cid)
+        if control is not None:
+            if type(control.evidence) is not list:
+                control.evidence = []
+            if len(control.evidence) < 1000:
+                control.evidence.append({
+                    "evidence_id": record.evidence_id,
+                    "title": title_text,
+                    "type": member.value,
+                })
         return record
 
+    def _clean(self, row) -> Optional[Soc2EvidenceRecord]:
+        if self._fw().get_control(row.control_id) is None:
+            return None
+        if type(row.evidence_type) is not EvidenceType:
+            return None
+        title = compliance_exact_text_or_none(row.title)
+        if title is None:
+            return None
+        return Soc2EvidenceRecord(
+            evidence_id=row.evidence_id,
+            control_id=row.control_id,
+            evidence_type=row.evidence_type,
+            title=title,
+            description=_opt(row.description),
+            collected_at=compliance_exact_epoch(row.collected_at) or 0.0,
+            collected_by=_opt(row.collected_by),
+            location=_opt(row.location),
+            retention_period=_opt(row.retention_period) or "12 months",
+            is_archived=row.is_archived is True,
+        )
+
+    def _rows(self) -> list:
+        rows = compliance_exact_store_rows(
+            getattr(self, "_evidence", None), Soc2EvidenceRecord,
+            "evidence_id")
+        cleaned = [self._clean(row) for row in rows]
+        return [r for r in cleaned if r is not None]
+
     def get_evidence(self, evidence_id: str) -> Optional[Soc2EvidenceRecord]:
-        """Get evidence by ID."""
-        eid = compliance_id(evidence_id)
-        return self._evidence.get(eid) if eid else None
+        """Get a judged evidence copy by ID."""
+        eid = compliance_exact_id(evidence_id)
+        if eid is None:
+            return None
+        row = exact_store_get(getattr(self, "_evidence", None), eid,
+                              Soc2EvidenceRecord, "evidence_id")
+        return self._clean(row) if row is not None else None
 
     def list_evidence(
         self,
         control_id: Optional[str] = None,
         evidence_type: Optional[EvidenceType] = None,
     ) -> list[Soc2EvidenceRecord]:
-        """List evidence with optional filters."""
-        evidence = list(self._evidence.values())
+        """List judged evidence copies with optional filters."""
+        evidence = self._rows()
         if control_id is not None:
-            cid = compliance_id(control_id)
+            cid = compliance_exact_id(control_id)
             if cid is None:
                 return []
             evidence = [e for e in evidence if e.control_id == cid]
         if evidence_type is not None:
-            try:
-                member = compliance_enum(evidence_type, EvidenceType, "evidence type")
-            except ValueError:
+            member = compliance_exact_enum(evidence_type, EvidenceType)
+            if member is None:
                 return []
             evidence = [e for e in evidence if e.evidence_type is member]
         return evidence
 
     def archive_evidence(self, evidence_id: str) -> bool:
-        """Archive evidence that is no longer current."""
-        evidence = self.get_evidence(evidence_id)
-        if evidence is None:
+        """Archive evidence once; re-archive never overwrites."""
+        eid = compliance_exact_id(evidence_id)
+        if eid is None:
             return False
-        evidence.is_archived = True
+        row = exact_store_get(getattr(self, "_evidence", None), eid,
+                              Soc2EvidenceRecord, "evidence_id")
+        if row is None or self._clean(row) is None:
+            return False
+        if row.is_archived is True:
+            return False
+        row.is_archived = True
         return True
 
 
@@ -801,6 +929,11 @@ class ControlTestingManager:
         self._framework = framework
         self._tests: dict[str, ControlTest] = {}
 
+    def _fw(self) -> Soc2ControlsFramework:
+        return self._framework if type(
+            getattr(self, "_framework", None)) is Soc2ControlsFramework \
+            else Soc2ControlsFramework()
+
     def create_test(
         self,
         control_id: str,
@@ -808,13 +941,20 @@ class ControlTestingManager:
         tested_by: str = "",
         sample_size: int = 0,
     ) -> ControlTest:
-        """Create a new control test."""
+        """Create a judged test for a canonical control."""
+        cid = compliance_exact_text(control_id, "control id")
+        if self._fw().get_control(cid) is None:
+            raise ValueError("invalid compliance control id")
+        if type(getattr(self, "_tests", None)) is not dict:
+            self._tests = {}
+        if len(self._tests) >= _CAP:
+            raise ValueError("test store full")
         test = ControlTest(
             test_id=str(uuid.uuid4()),
-            control_id=compliance_text(control_id, "control id"),
-            test_procedure=compliance_text(procedure, "test procedure"),
-            tested_by=compliance_optional_text(tested_by, "tested by"),
-            sample_size=compliance_count(sample_size),
+            control_id=cid,
+            test_procedure=compliance_exact_text(procedure, "test procedure"),
+            tested_by=compliance_exact_optional(tested_by, "tested by"),
+            sample_size=compliance_exact_count(sample_size),
         )
         self._tests[test.test_id] = test
         return test
@@ -827,52 +967,94 @@ class ControlTestingManager:
         findings: str = "",
         recommendations: str = "",
     ) -> bool:
-        """Complete a control test with results."""
-        test = self.get_test(test_id)
-        if test is None:
+        """Complete a test once; a completed test never revives or
+        downgrades, exceptions never exceed the sample."""
+        tid = compliance_exact_id(test_id)
+        if tid is None:
+            return False
+        test = exact_store_get(getattr(self, "_tests", None), tid,
+                               ControlTest, "test_id")
+        member = compliance_exact_enum(status, Soc2ControlStatus)
+        if test is None or member is None:
+            return False
+        if member is Soc2ControlStatus.NOT_STARTED:
+            return False
+        if type(test.status) is not Soc2ControlStatus or \
+                test.status is not Soc2ControlStatus.NOT_STARTED:
+            return False
+        if self._fw().get_control(test.control_id) is None:
             return False
         try:
-            member = compliance_enum(status, Soc2ControlStatus, "status")
-            findings_text = compliance_optional_text(findings, "findings")
-            recommendations_text = compliance_optional_text(
+            findings_text = compliance_exact_optional(findings, "findings")
+            recommendations_text = compliance_exact_optional(
                 recommendations, "recommendations")
         except ValueError:
             return False
+        sample = compliance_exact_count(test.sample_size)
+        found = compliance_exact_count(exceptions)
+        test.sample_size = sample
+        test.exceptions_found = min(found, sample) if sample else found
         test.status = member
-        test.exceptions_found = compliance_count(exceptions)
         test.findings = findings_text
         test.recommendations = recommendations_text
         test.tested_at = time.time()
-
-        # Update control status
-        self._framework.update_control_status(test.control_id, member)
-        control = self._framework.get_control(test.control_id)
-        if control:
+        self._fw().update_control_status(test.control_id, member)
+        control = self._fw()._raw_control(test.control_id)
+        if control is not None:
             control.last_tested_at = test.tested_at
-
         return True
 
+    def _clean(self, row) -> Optional[ControlTest]:
+        if self._fw().get_control(row.control_id) is None:
+            return None
+        procedure = compliance_exact_text_or_none(row.test_procedure)
+        if procedure is None:
+            return None
+        sample = compliance_exact_count(row.sample_size)
+        found = compliance_exact_count(row.exceptions_found)
+        return ControlTest(
+            test_id=row.test_id,
+            control_id=row.control_id,
+            tested_at=compliance_exact_epoch(row.tested_at) or 0.0,
+            tested_by=_opt(row.tested_by),
+            status=(row.status if type(row.status) is Soc2ControlStatus
+                    else Soc2ControlStatus.NOT_STARTED),
+            test_procedure=procedure,
+            sample_size=sample,
+            exceptions_found=min(found, sample) if sample else found,
+            findings=_opt(row.findings),
+            recommendations=_opt(row.recommendations),
+            evidence_attachment_ids=(
+                compliance_exact_str_list(row.evidence_attachment_ids)
+                or []),
+        )
+
     def get_test(self, test_id: str) -> Optional[ControlTest]:
-        """Get a test by ID."""
-        tid = compliance_id(test_id)
-        return self._tests.get(tid) if tid else None
+        """Get a judged test copy by ID."""
+        tid = compliance_exact_id(test_id)
+        if tid is None:
+            return None
+        row = exact_store_get(getattr(self, "_tests", None), tid,
+                              ControlTest, "test_id")
+        return self._clean(row) if row is not None else None
 
     def list_tests(
         self,
         control_id: Optional[str] = None,
         status: Optional[Soc2ControlStatus] = None,
     ) -> list[ControlTest]:
-        """List tests with optional filters."""
-        tests = list(self._tests.values())
+        """List judged test copies with optional filters."""
+        rows = compliance_exact_store_rows(
+            getattr(self, "_tests", None), ControlTest, "test_id")
+        tests = [t for t in (self._clean(r) for r in rows) if t is not None]
         if control_id is not None:
-            cid = compliance_id(control_id)
+            cid = compliance_exact_id(control_id)
             if cid is None:
                 return []
             tests = [t for t in tests if t.control_id == cid]
         if status is not None:
-            try:
-                member = compliance_enum(status, Soc2ControlStatus, "status")
-            except ValueError:
+            member = compliance_exact_enum(status, Soc2ControlStatus)
+            if member is None:
                 return []
             tests = [t for t in tests if t.status is member]
         return tests
@@ -902,47 +1084,89 @@ class Soc2ComplianceManager:
 
     @property
     def framework(self) -> Soc2ControlsFramework:
-        """Access the controls framework."""
-        return self._framework
+        """Access the controls framework (tampered attr never rides)."""
+        return self._framework if type(
+            getattr(self, "_framework", None)) is Soc2ControlsFramework \
+            else Soc2ControlsFramework()
 
     @property
     def evidence(self) -> EvidenceManager:
-        """Access the evidence manager."""
-        return self._evidence
+        """Access the evidence manager (tampered attr never rides)."""
+        return self._evidence if type(
+            getattr(self, "_evidence", None)) is EvidenceManager \
+            else EvidenceManager(self.framework)
 
     @property
     def testing(self) -> ControlTestingManager:
-        """Access the testing manager."""
-        return self._testing
+        """Access the testing manager (tampered attr never rides)."""
+        return self._testing if type(
+            getattr(self, "_testing", None)) is ControlTestingManager \
+            else ControlTestingManager(self.framework)
 
     # ---- Gap Analysis ----
 
+    def _clean_gap(self, row) -> Optional[Soc2Gap]:
+        if self.framework.get_control(row.control_id) is None:
+            return None
+        description = compliance_exact_text_or_none(row.description)
+        if description is None:
+            return None
+        return Soc2Gap(
+            gap_id=row.gap_id,
+            control_id=row.control_id,
+            description=description,
+            severity=(row.severity if type(row.severity) is str
+                      and row.severity in _SEVERITIES else "medium"),
+            remediation_steps=(
+                compliance_exact_str_list(row.remediation_steps) or []),
+            target_date=compliance_exact_epoch(row.target_date),
+            owner=_opt(row.owner) or None,
+            closed=row.closed is True,
+            closed_at=compliance_exact_epoch(row.closed_at),
+        )
+
+    def _gap_rows(self) -> list:
+        rows = compliance_exact_store_rows(
+            getattr(self, "_gaps", None), Soc2Gap, "gap_id")
+        cleaned = [self._clean_gap(row) for row in rows]
+        return [g for g in cleaned if g is not None]
+
     def identify_gaps(self) -> list[Soc2Gap]:
-        """Identify compliance gaps based on current control status."""
+        """Identify gaps once per control; re-running never duplicates
+        open gaps for the same control."""
+        if type(getattr(self, "_gaps", None)) is not dict:
+            self._gaps = {}
+        open_by_control = {g.control_id: g for g in self.get_open_gaps()}
         gaps: list[Soc2Gap] = []
-        for control in self._framework.list_controls():
-            if not valid_enum_member(control.status, Soc2ControlStatus):
+        for control in self.framework.list_controls():
+            if control.status not in (Soc2ControlStatus.NOT_STARTED,
+                                      Soc2ControlStatus.FAILED):
                 continue
-            if not isinstance(control.title, str):
+            existing = open_by_control.get(control.control_id)
+            if existing is not None:
+                gaps.append(existing)
                 continue
-            if control.status in (Soc2ControlStatus.NOT_STARTED, Soc2ControlStatus.FAILED):
-                severity = "high" if control.risk_rating == "high" else "medium"
-                gap = Soc2Gap(
-                    gap_id=str(uuid.uuid4()),
-                    control_id=control.control_id,
-                    description=f"Control {control.control_id} - {control.title} is not implemented",
-                    severity=severity,
-                    remediation_steps=[
-                        f"Implement {control.title}",
-                        f"Address points of focus: {', '.join(compliance_str_list(control.points_of_focus)[:3])}",
-                        "Collect evidence of implementation",
-                        "Test control operating effectiveness",
-                    ],
-                    owner=control.owner if isinstance(control.owner, str) else None,
-                )
-                self._gaps[gap.gap_id] = gap
-                gaps.append(gap)
-        return gaps
+            if len(self._gaps) >= _CAP:
+                break
+            severity = "high" if control.risk_rating == "high" else "medium"
+            gap = Soc2Gap(
+                gap_id=str(uuid.uuid4()),
+                control_id=control.control_id,
+                description=(f"Control {control.control_id} - "
+                             f"{control.title} is not implemented"),
+                severity=severity,
+                remediation_steps=[
+                    f"Implement {control.title}",
+                    "Address points of focus: "
+                    + ", ".join(control.points_of_focus[:3]),
+                    "Collect evidence of implementation",
+                    "Test control operating effectiveness",
+                ],
+                owner=control.owner,
+            )
+            self._gaps[gap.gap_id] = gap
+            gaps.append(self._clean_gap(gap))
+        return [g for g in gaps if g is not None]
 
     def add_gap(
         self,
@@ -951,37 +1175,54 @@ class Soc2ComplianceManager:
         severity: str = "medium",
         remediation_steps: Optional[list[str]] = None,
     ) -> Soc2Gap:
-        """Manually add a gap."""
+        """Manually add a judged gap for a canonical control."""
+        cid = compliance_exact_text(control_id, "control id")
+        if self.framework.get_control(cid) is None:
+            raise ValueError("invalid compliance control id")
+        if type(getattr(self, "_gaps", None)) is not dict:
+            self._gaps = {}
+        if len(self._gaps) >= _CAP:
+            raise ValueError("gap store full")
+        steps = compliance_exact_str_list(remediation_steps)
+        if steps is None:
+            raise ValueError("invalid compliance remediation steps")
         gap = Soc2Gap(
             gap_id=str(uuid.uuid4()),
-            control_id=compliance_text(control_id, "control id"),
-            description=compliance_text(description, "gap description"),
-            severity=compliance_priority(severity),
-            remediation_steps=compliance_str_list(remediation_steps),
+            control_id=cid,
+            description=compliance_exact_text(description, "gap description"),
+            severity=(severity if type(severity) is str
+                      and severity in _SEVERITIES else "medium"),
+            remediation_steps=steps,
         )
         self._gaps[gap.gap_id] = gap
         return gap
 
     def close_gap(self, gap_id: str) -> bool:
-        """Close a gap as remediated."""
-        gid = compliance_id(gap_id)
-        gap = self._gaps.get(gid) if gid else None
-        if gap is None:
+        """Close a gap once; re-close never overwrites closed_at."""
+        gid = compliance_exact_id(gap_id)
+        if gid is None:
+            return False
+        gap = exact_store_get(getattr(self, "_gaps", None), gid,
+                              Soc2Gap, "gap_id")
+        if gap is None or self._clean_gap(gap) is None:
+            return False
+        if gap.closed is True:
             return False
         gap.closed = True
         gap.closed_at = time.time()
         return True
 
     def get_open_gaps(self) -> list[Soc2Gap]:
-        """Get all open (unclosed) gaps."""
-        return [g for g in self._gaps.values() if g.closed is not True]
+        """Get judged copies of all open (unclosed) gaps."""
+        return [g for g in self._gap_rows() if g.closed is not True]
 
     # ---- Compliance Reporting ----
 
     def generate_report(
         self, trust_principles: Optional[list[TrustPrinciple]] = None
     ) -> Soc2ComplianceReport:
-        """Generate a SOC 2 compliance status report."""
+        """Generate a SOC 2 report from judged canonical rows only;
+        fake/tampered controls and gaps never inflate or crash it."""
         principles = (
             compliance_enum_list(trust_principles, TrustPrinciple)
             if trust_principles else [
@@ -990,51 +1231,66 @@ class Soc2ComplianceManager:
                 TrustPrinciple.CONFIDENTIALITY,
             ]
         )
-
-        controls = [
-            c for c in self._framework.list_controls()
-            if valid_enum_member(c.principle, TrustPrinciple)
-            and valid_enum_member(c.category, ControlCategory)
-            and valid_enum_member(c.status, Soc2ControlStatus)
-            and c.principle in principles
-        ]
+        # exact members only (evil-eq/subclass entries dropped)
+        principles = [p for p in principles if type(p) is TrustPrinciple]
+        controls = [c for c in self.framework.list_controls()
+                    if c.principle in principles]
 
         total = len(controls)
-        operating = sum(1 for c in controls if c.status == Soc2ControlStatus.OPERATING_EFFECTIVELY)
-        implemented = sum(1 for c in controls if c.status == Soc2ControlStatus.IMPLEMENTED)
-        in_progress = sum(1 for c in controls if c.status == Soc2ControlStatus.IN_PROGRESS)
-        not_started = sum(1 for c in controls if c.status == Soc2ControlStatus.NOT_STARTED)
-        failed = sum(1 for c in controls if c.status == Soc2ControlStatus.FAILED)
-        not_applicable = sum(1 for c in controls if c.status == Soc2ControlStatus.NOT_APPLICABLE)
+        operating = sum(1 for c in controls
+                        if c.status is Soc2ControlStatus.OPERATING_EFFECTIVELY)
+        implemented = sum(1 for c in controls
+                          if c.status is Soc2ControlStatus.IMPLEMENTED)
+        in_progress = sum(1 for c in controls
+                          if c.status is Soc2ControlStatus.IN_PROGRESS)
+        not_started = sum(1 for c in controls
+                          if c.status is Soc2ControlStatus.NOT_STARTED)
+        failed = sum(1 for c in controls
+                     if c.status is Soc2ControlStatus.FAILED)
+        not_applicable = sum(
+            1 for c in controls
+            if c.status is Soc2ControlStatus.NOT_APPLICABLE)
 
-        # By principle
         by_principle: dict[str, dict[str, int]] = {}
         for principle in principles:
-            p_controls = [c for c in controls if c.principle == principle]
+            p_controls = [c for c in controls if c.principle is principle]
             by_principle[principle.value] = {
                 "total": len(p_controls),
-                "operating_effectively": sum(1 for c in p_controls if c.status == Soc2ControlStatus.OPERATING_EFFECTIVELY),
-                "implemented": sum(1 for c in p_controls if c.status == Soc2ControlStatus.IMPLEMENTED),
-                "in_progress": sum(1 for c in p_controls if c.status == Soc2ControlStatus.IN_PROGRESS),
-                "not_started": sum(1 for c in p_controls if c.status == Soc2ControlStatus.NOT_STARTED),
+                "operating_effectively": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.OPERATING_EFFECTIVELY),
+                "implemented": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.IMPLEMENTED),
+                "in_progress": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.IN_PROGRESS),
+                "not_started": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.NOT_STARTED),
+                "failed": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.FAILED),
+                "not_applicable": sum(
+                    1 for c in p_controls
+                    if c.status is Soc2ControlStatus.NOT_APPLICABLE),
             }
 
-        # By category
         by_category: dict[str, dict[str, int]] = {}
         for control in controls:
             cat = control.category.value
             if cat not in by_category:
                 by_category[cat] = {"total": 0, "implemented": 0}
             by_category[cat]["total"] += 1
-            if control.status in (Soc2ControlStatus.IMPLEMENTED, Soc2ControlStatus.OPERATING_EFFECTIVELY):
+            if control.status in (Soc2ControlStatus.IMPLEMENTED,
+                                  Soc2ControlStatus.OPERATING_EFFECTIVELY):
                 by_category[cat]["implemented"] += 1
 
-        open_gaps = [g for g in self._gaps.values() if g.closed is not True]
-        high_risk_gaps = [g for g in open_gaps if g.severity in ("high", "critical")]
-
-        # Calculate score: operating + implemented + 0.5*in_progress / total
-        score = (operating + implemented + 0.5 * in_progress) / total * 100 if total else 0
-
+        open_gaps = self.get_open_gaps()
+        high_risk_gaps = [g for g in open_gaps
+                          if g.severity in ("high", "critical")]
+        score = ((operating + implemented + 0.5 * in_progress)
+                 / total * 100 if total else 0)
         summary = (
             f"SOC 2 compliance report: {total} total controls. "
             f"{operating} operating effectively, {implemented} implemented, "
@@ -1042,7 +1298,6 @@ class Soc2ComplianceManager:
             f"Overall score: {score:.1f}%. "
             f"{len(open_gaps)} open gaps ({len(high_risk_gaps)} high risk)."
         )
-
         return Soc2ComplianceReport(
             report_id=str(uuid.uuid4()),
             generated_at=time.time(),
@@ -1063,10 +1318,18 @@ class Soc2ComplianceManager:
         )
 
     def set_audit_period(self, start: float, end: float, auditor: str) -> None:
-        """Set the audit period and auditor info."""
-        self._audit_period_start = compliance_epoch(start)
-        self._audit_period_end = compliance_epoch(end)
+        """Set judged audit period/auditor; reversed or garbage
+        periods and secret-shaped auditors read unset."""
+        start_epoch = compliance_exact_epoch(start)
+        end_epoch = compliance_exact_epoch(end)
+        if start_epoch is None or end_epoch is None or end_epoch < start_epoch:
+            self._audit_period_start = None
+            self._audit_period_end = None
+        else:
+            self._audit_period_start = start_epoch
+            self._audit_period_end = end_epoch
         try:
-            self._auditor = compliance_optional_text(auditor, "auditor") or None
+            self._auditor = compliance_exact_optional(
+                auditor, "auditor") or None
         except ValueError:
             self._auditor = None
