@@ -102,7 +102,9 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if type(method) is not str or method not in METHODS:
+    # dashboard-check-c: shadow method spelling is the method.
+    method = _dv.vocab_or_none(method, METHODS)
+    if method is None:
         raise DashboardAnalyticsContractError(
             "unknown dashboard analytics method")
     # dashboard-check-b: params are a bounded judged copy --
@@ -122,13 +124,16 @@ def build_request(
 def unwrap_response(response: Mapping[str, Any]) -> Any:
     # dashboard-check: exact judged shapes only; container /
     # secret error shapes never echo.
-    if type(response) is not dict:
+    # dashboard-check-c: shadow envelope/error fields read
+    # true values; exact+shadow conflicts refuse neutrally.
+    fields = _dv.fields_or_none(response, ("ok", "result", "error"))
+    if fields is None:
         raise DashboardAnalyticsContractError(
             "dashboard analytics core refused")
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error")
-    error = error if type(error) is dict else {}
+    if fields.get("ok") is True:
+        return fields.get("result")
+    error = _dv.fields_or_none(
+        fields.get("error"), ("name", "message", "reason")) or {}
     name = _dv.token_or_none(error.get("name"), 64) or "Error"
     message = _dv.text_or_none(error.get("message")) \
         or "dashboard analytics core refused"
@@ -173,7 +178,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
             raise SidecarUnavailableError(
                 "dashboard analytics op has no IPC envelope without a Space"
             )
-        space_id = _dv.token_or_none(request.get("space_id")) or ""
+        request_fields = _dv.fields_or_none(
+            request, ("method", "space_id", "params")) or {}
+        space_id = _dv.token_or_none(
+            request_fields.get("space_id")) or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "dashboard analytics op has no IPC envelope without a Space"
@@ -181,12 +189,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
         # dashboard-check-b: only a known exact method and a
         # bounded judged params copy cross; a missing/evil
         # method never KeyError-crashes or rides raw.
-        method = request.get("method")
+        method = _dv.vocab_or_none(
+            request_fields.get("method"), METHODS)
         params = _dv.params_or_none(
-            request.get("params")
-            if request.get("params") is not None else {})
-        if type(method) is not str or method not in METHODS \
-                or params is None:
+            request_fields.get("params")
+            if request_fields.get("params") is not None else {})
+        if method is None or params is None:
             raise SidecarUnavailableError(
                 "dashboard analytics sidecar unavailable: "
                 "malformed envelope")
@@ -344,13 +352,15 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     verdict = default_client().call(method, envelope_space_id(None), params)
     # dashboard-check: a garbage verdict refuses neutrally;
     # error/message shapes never echo container/secret reprs.
-    if type(verdict) is not dict:
+    verdict_fields = _dv.fields_or_none(
+        verdict, ("error", "message"))
+    if verdict_fields is None:
         raise ValueError("dashboard analytics verdict refused")
-    error = verdict.get("error")
+    error = verdict_fields.get("error")
     if error is not None:
         error_name = error if type(error) is str \
             and error in _ERROR_CLASSES else "ValueError"
-        message = _dv.text_or_none(verdict.get("message")) \
+        message = _dv.text_or_none(verdict_fields.get("message")) \
             or "dashboard analytics failed"
         raise _ERROR_CLASSES[error_name](message)
     return verdict
@@ -405,10 +415,12 @@ def judge_breakdown(
     judged_rows = []
     for row in rows:
         # dashboard-check-b: secret/unsafe keys never cross IPC.
-        if type(row) not in (list, tuple) or len(row) != 2 \
-                or _dv.text_or_none(row[0], 512) is None:
+        key = _dv.text_or_none(row[0], 512) \
+            if type(row) in (list, tuple) and len(row) == 2 \
+            else None
+        if key is None:
             raise ValueError("dashboard analytics verdict refused")
-        judged_rows.append({"key": row[0],
+        judged_rows.append({"key": key,
                             "count": _fact(row[1])})
     verdict = _judge("breakdown", {
         "rows": judged_rows,

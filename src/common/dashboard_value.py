@@ -37,8 +37,13 @@ import math
 import unicodedata
 from typing import Any, Optional
 
-from src.common.audit_value import stats_principals
-from src.common.redaction import contains_secret
+from src.common.audit_value import (
+    _shadow_fields,
+    _split_secret,
+    _unsafe as _audit_unsafe,
+    stats_principals,
+)
+from src.common.principal_names import shadow_fold_text
 from src.common.retention_value import epoch_or_none
 
 MAX_TOKEN = 256
@@ -57,9 +62,71 @@ def _unsafe(text: str) -> bool:
     # dashboard-check-b: surrogates (Cs) and line/paragraph
     # separators ride no further than control/format chars --
     # a surrogate token crashes strict JSON encoding downstream.
+    # dashboard-check-c: noncharacters/invisible fillers too
+    # (audit authority per char); ZWNJ/ZWJ keep for real text.
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        _audit_unsafe(ch)
+        or unicodedata.category(ch) in ("Zl", "Zp")
         for ch in text)
+
+
+def _shadow_spelling(text: str) -> bool:
+    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
+    if not any(ch.isascii() and ch.isalpha() for ch in text):
+        return False
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(text) != demarked
+
+
+def _secret(text: str) -> bool:
+    """Split-secret judgement: separator-inserted spellings
+    (``s.k.-<token>`` / ``sk_-|<token>``) judge as the secret."""
+    if _split_secret(text):
+        return True
+    compact = "".join(ch for ch in text if ch not in ".|:_/")
+    return compact != text and _split_secret(compact)
+
+
+def _squashed(text: str) -> str:
+    return "".join(shadow_fold_text(text).split())
+
+
+def _vocab(value: Any, vocab) -> Optional[str]:
+    """Vocabulary word by exact or shadow spelling, else None.
+
+    dashboard-check-c: a fullwidth/ZWSP/homoglyph ``real`` /
+    ``subtree`` read unknown/self, hiding the true mode.
+    """
+    if type(value) is not str or len(value) > 64:
+        return None
+    folded = _squashed(value)
+    for word in vocab:
+        if folded == _squashed(word):
+            return word
+    return None
+
+
+def _fields(value: Any, known) -> Optional[dict]:
+    """Known fields by exact/shadow spelling; conflict None."""
+    if type(value) is not dict:
+        return None
+    return _shadow_fields(value, known)
+
+
+def vocab_or_none(value: Any, vocab) -> Optional[str]:
+    """Public vocabulary judgement for adapter method words."""
+    return _vocab(value, vocab)
+
+
+def fields_or_none(value: Any, known) -> Optional[dict]:
+    """Public shadow-field judgement for adapter envelopes."""
+    return _fields(value, known)
+
+
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
 
 
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
@@ -67,58 +134,99 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
 
     dashboard-check-b: a secret-shaped token (provider type,
     principal, session id, envelope Space, error name/reason)
-    never rides verbatim.
+    never rides verbatim.  dashboard-check-c: NFKC one identity;
+    homoglyph/filler/noncharacter/pure-punctuation and
+    separator-split secret spellings refuse, padded legitimate
+    tokens within the raw bound pass); reserved identity
+    spellings refuse.  ``global_legacy`` stays: it is the
+    documented unbound envelope bucket, not an identity here.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 4096:
         return None
-    text = value.strip()
+    text = unicodedata.normalize("NFKC", value).strip()
     if not text or len(text) > cap or _unsafe(text):
         return None
     if any(ch.isspace() for ch in text):
         return None
-    if contains_secret(text):
+    if text != "*" and not any(
+            ch.isalnum()
+            or unicodedata.category(ch).startswith("S")
+            for ch in text):
+        return None
+    if _shadow_spelling(text) or _secret(text):
+        return None
+    squashed = _squashed(text)
+    if squashed == "__unassigned__" or squashed.startswith(
+            _RESERVED_PREFIXES):
         return None
     return text
 
 
 def secret_shaped(value: Any) -> bool:
-    """Exact string carrying a secret shape (redaction
-    authority); fact strings keep their other quirks."""
-    return type(value) is str and contains_secret(value)
+    """Exact string carrying a secret shape, split spellings
+    included (audit/session authority); fact strings keep
+    their other quirks."""
+    return type(value) is str and len(value) <= 8192 \
+        and _secret(value)
 
 
 def name_or_none(value: Any) -> Optional[str]:
     """Bounded dotted-identifier name (exception class names in
-    transport errors), else None; secret shapes never echo."""
+    transport errors), else None; secret shapes never echo.
+
+    dashboard-check-c: fullwidth spellings are the canonical
+    name, homoglyph spellings refuse.
+    """
     if type(value) is not str or not value or len(value) > 128:
         return None
-    if contains_secret(value):
+    text = unicodedata.normalize("NFKC", value)
+    if _unsafe(text) or _shadow_spelling(text) \
+            or _secret(text):
         return None
     # Segment cap: an underscore-mangled secret is one long
     # identifier segment and evades the secret-shape scan.
     if all(part.isidentifier() and len(part) <= 32
-           for part in value.split(".")):
-        return value
+           for part in text.split(".")):
+        return text
     return None
 
 
 def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
-    """Exact bounded single-line text (may contain spaces)."""
-    if type(value) is not str or len(value) > cap:
+    """Exact bounded single-line text (may contain spaces).
+
+    dashboard-check-c: NFKC + Zs folding + whitespace collapse
+    is one text identity (fullwidth/NBSP/multi-space spellings
+    are not second rows); homoglyph/filler/noncharacter,
+    pure-punctuation and split-secret text refuse.  Pure
+    non-Latin text and café/★ keep.
+    """
+    if type(value) is not str or len(value) > 4096:
         return None
-    if _unsafe(value) or contains_secret(value):
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", value))
+    text = " ".join(text.split())
+    if not text or len(text) > cap or _unsafe(text) \
+            or _shadow_spelling(text) or _secret(text):
         return None
-    return value
+    if not any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in text):
+        return None
+    return text
 
 
 def count_or_none(value: Any, cap: int = MAX_COUNT) -> Optional[int]:
     """Exact int in [0, cap]; decimal-string verdict counts too."""
     if type(value) is int:
         return value if 0 <= value <= cap else None
-    if type(value) is str and value.isascii() and value.isdigit() \
-            and len(value) <= 13:
-        number = int(value)
-        return number if number <= cap else None
+    if type(value) is str and len(value) <= 64:
+        # dashboard-check-c: fullwidth digit spelling is the
+        # same count, never a garbage second spelling.
+        text = unicodedata.normalize("NFKC", value).strip()
+        if text.isascii() and text.isdigit() and len(text) <= 13:
+            number = int(text)
+            return number if number <= cap else None
     return None
 
 
@@ -131,10 +239,11 @@ def principals_or_none(value: Any):
 def provider_presentation(status: Any, model: Any,
                           name: Any) -> dict:
     """Allowlisted provider presentation; nothing else rides."""
-    raw = status if type(status) is dict else {}
-    mode = raw.get("mode")
-    mode = mode if type(mode) is str and mode in _PROVIDER_MODES \
-        else "unknown"
+    # dashboard-check-c: shadow field spellings read the true
+    # fields; exact+shadow conflicts read empty (unknown).
+    raw = _fields(status, ("mode", "type", "simulated",
+                           "source", "error")) or {}
+    mode = _vocab(raw.get("mode"), _PROVIDER_MODES) or "unknown"
     info = {
         "type": token_or_none(raw.get("type"), 64) or "unknown",
         "mode": mode,
@@ -155,8 +264,7 @@ def scope_presentation(is_root: Any, principals: Any,
     """Read-scope marker: root view only on exact True +
     subtree; garbage mode/principals fail closed to self/[].
     """
-    judged_mode = mode if type(mode) is str \
-        and mode in _SCOPE_MODES else "self"
+    judged_mode = _vocab(mode, _SCOPE_MODES) or "self"
     judged = principals_or_none(principals)
     if judged is None and judged_mode != "all":
         judged = []
@@ -184,19 +292,27 @@ def activity_rows(events: Any, limit: int) -> list:
     # __eq__ hid real rows as state_change).
     limit = activity_limit(limit)
     out = []
-    for row in list(events)[:MAX_ACTIVITY_ROWS]:
-        if type(row) is not dict:
+    # dashboard-check-c: scan past a garbage/noise prefix
+    # (bounded) so real rows are not masked; shadow field
+    # spellings read true values and shadow state_change is
+    # still noise, never a business row.
+    for row in list(events)[:100_000]:
+        fields = _fields(row, ("event_type", "outcome",
+                               "principal_id", "timestamp",
+                               "correlation_id"))
+        if fields is None:
             continue
-        if type(row.get("event_type")) is str \
-                and row.get("event_type") == "state_change":
+        event_type = fields.get("event_type")
+        if type(event_type) is str and len(event_type) <= 4096 \
+                and _squashed(event_type) == "state_change":
             continue
         out.append({
-            "type": token_or_none(row.get("event_type")),
-            "outcome": token_or_none(row.get("outcome")),
-            "principal": token_or_none(row.get("principal_id")),
-            "timestamp": epoch_or_none(row.get("timestamp")),
+            "type": token_or_none(event_type),
+            "outcome": token_or_none(fields.get("outcome")),
+            "principal": token_or_none(fields.get("principal_id")),
+            "timestamp": epoch_or_none(fields.get("timestamp")),
             "correlation_id": token_or_none(
-                row.get("correlation_id")),
+                fields.get("correlation_id")),
         })
         if len(out) >= limit:
             break
@@ -210,12 +326,16 @@ def session_ids(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out, seen = [], set()
-    for item in list(value)[:MAX_SESSIONS]:
+    # dashboard-check-c: bounded scan past garbage/duplicate
+    # prefix rows; output cap unchanged.
+    for item in list(value)[:100_000]:
         judged = token_or_none(item)
         if judged is None or judged in seen:
             continue
         seen.add(judged)
         out.append(judged)
+        if len(out) >= MAX_SESSIONS:
+            break
     return out
 
 
@@ -232,10 +352,18 @@ def owners_or_empty(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out = {}
-    for key, owner in list(value.items())[:MAX_SESSIONS]:
-        sid, judged = token_or_none(key), token_or_none(owner)
-        if sid is not None and judged is not None:
+    # dashboard-check-c: canonical ids only, first owner wins
+    # a shadow duplicate; bounded scan past garbage prefix.
+    for key, owner in list(value.items())[:100_000]:
+        if not isinstance(key, str):
+            continue
+        sid = token_or_none(str.__str__(key))
+        judged = token_or_none(owner)
+        if sid is not None and judged is not None \
+                and sid not in out:
             out[sid] = judged
+            if len(out) >= MAX_SESSIONS:
+                break
     return out
 
 
@@ -251,11 +379,13 @@ def event_facts(events: Any, bucket_index: dict,
     index = bucket_index if type(bucket_index) is dict else {}
     facts = []
     for row in list(events)[:MAX_FACT_EVENTS]:
-        if type(row) is not dict:
+        fields = _fields(row, ("timestamp", "event_type",
+                               "outcome"))
+        if fields is None:
             facts.append({"bucket": -1, "event_type": None,
                           "outcome": ""})
             continue
-        epoch = epoch_or_none(row.get("timestamp"))
+        epoch = epoch_or_none(fields.get("timestamp"))
         bucket = -1
         if epoch is not None:
             try:
@@ -269,8 +399,8 @@ def event_facts(events: Any, bucket_index: dict,
                     bucket = candidate
         facts.append({
             "bucket": bucket,
-            "event_type": token_or_none(row.get("event_type")),
-            "outcome": token_or_none(row.get("outcome")) or "",
+            "event_type": token_or_none(fields.get("event_type")),
+            "outcome": token_or_none(fields.get("outcome")) or "",
         })
     return facts
 
@@ -290,16 +420,18 @@ def fact_events_or_none(events: Any, bucket_count: Any):
         return None
     out = []
     for row in events:
-        if type(row) is not dict:
+        fields = _fields(row, ("bucket", "event_type",
+                               "outcome"))
+        if fields is None:
             return None
-        bucket = row.get("bucket")
+        bucket = fields.get("bucket")
         if type(bucket) is not int \
                 or not -1 <= bucket < bucket_count:
             bucket = -1
         out.append({
             "bucket": bucket,
-            "event_type": token_or_none(row.get("event_type")),
-            "outcome": token_or_none(row.get("outcome")) or "",
+            "event_type": token_or_none(fields.get("event_type")),
+            "outcome": token_or_none(fields.get("outcome")) or "",
         })
     return out
 
@@ -331,14 +463,18 @@ def params_or_none(params: Any):
                 raise ValueError
             return value
         if type(value) is float:
-            if not math.isfinite(value):
+            # dashboard-check-c: -0.0 canonical, astronomical
+            # floats refuse like every other judged number.
+            if not math.isfinite(value) or abs(value) > 1e15:
                 raise ValueError
-            return value
+            return 0.0 if value == 0 else value
         if type(value) is str:
-            if len(value) > MAX_TEXT or _unsafe(value) \
-                    or contains_secret(value):
+            if value == "":
+                return value
+            judged = text_or_none(value, MAX_TEXT)
+            if judged is None:
                 raise ValueError
-            return value
+            return judged
         if type(value) in (list, tuple):
             if len(value) > MAX_FACT_EVENTS:
                 raise ValueError
@@ -376,9 +512,12 @@ def _refuse() -> None:
 
 
 def clamp_days_verdict(verdict: Any) -> int:
-    if type(verdict) is not dict:
+    # dashboard-check-c: shadow field spellings read the true
+    # field; exact+shadow conflicts refuse.
+    fields = _fields(verdict, ("days",))
+    if fields is None:
         _refuse()
-    days = verdict.get("days")
+    days = fields.get("days")
     if type(days) is not int or not 1 <= days <= 90:
         _refuse()
     return days
@@ -386,22 +525,27 @@ def clamp_days_verdict(verdict: Any) -> int:
 
 def timeseries_verdict(verdict: Any, bucket_count: Any,
                        sampled: Any, actual: Any) -> dict:
+    fields = _fields(verdict, ("buckets", "sampled_events",
+                               "actual_events",
+                               "sampled_lt_actual"))
     if type(bucket_count) is not int \
             or not 1 <= bucket_count <= 90 \
             or count_or_none(sampled) is None \
             or count_or_none(actual) is None \
-            or type(verdict) is not dict:
+            or fields is None:
         _refuse()
-    buckets = verdict.get("buckets")
+    buckets = fields.get("buckets")
     if type(buckets) is not list or len(buckets) != bucket_count:
         _refuse()
     judged = []
     for bucket in buckets:
-        if type(bucket) is not dict:
+        bucket_fields = _fields(
+            bucket, ("total", "allowed", "denied", "noise"))
+        if bucket_fields is None:
             _refuse()
         row = {}
         for key in ("total", "allowed", "denied", "noise"):
-            number = count_or_none(bucket.get(key))
+            number = count_or_none(bucket_fields.get(key))
             if number is None:
                 _refuse()
             row[key] = number
@@ -414,9 +558,9 @@ def timeseries_verdict(verdict: Any, bucket_count: Any,
     # the sampled rows are a subset of the actual window.
     if actual < sampled:
         _refuse()
-    if verdict.get("sampled_events") != sampled \
-            or verdict.get("actual_events") != actual \
-            or verdict.get("sampled_lt_actual") is not (sampled < actual):
+    if count_or_none(fields.get("sampled_events")) != sampled \
+            or count_or_none(fields.get("actual_events")) != actual \
+            or fields.get("sampled_lt_actual") is not (sampled < actual):
         _refuse()
     return {"buckets": judged, "sampled_events": sampled,
             "actual_events": actual,
@@ -424,37 +568,47 @@ def timeseries_verdict(verdict: Any, bucket_count: Any,
 
 
 def breakdown_verdict(verdict: Any, row_count: Any) -> dict:
+    fields = _fields(verdict, ("items", "excluded_noise_events",
+                               "total_events"))
     if type(row_count) is not int or row_count < 0 \
-            or type(verdict) is not dict:
+            or fields is None:
         _refuse()
-    items = verdict.get("items")
+    items = fields.get("items")
     if type(items) is not list or len(items) > row_count:
         _refuse()
-    judged, previous = [], None
+    judged, previous, seen = [], None, set()
     for item in items:
-        if type(item) is not dict:
+        item_fields = _fields(item, ("type", "outcome", "count"))
+        if item_fields is None:
             _refuse()
-        type_text = item.get("type")
-        outcome_text = item.get("outcome")
         # Empty type/outcome is the TS core's no-colon quirk.
         # dashboard-check-b: secret-shaped type/outcome refuses
-        # like every other presentation text.
-        if type(type_text) is not str or len(type_text) > MAX_TOKEN \
-                or _unsafe(type_text) or contains_secret(type_text) \
-                or type(outcome_text) is not str \
-                or len(outcome_text) > MAX_TOKEN \
-                or _unsafe(outcome_text) \
-                or contains_secret(outcome_text):
+        # like every other presentation text.  dashboard-check-c:
+        # canonical text only, and a shadow duplicate row is a
+        # fabricated second row for one identity.
+        judged_text = []
+        for key in ("type", "outcome"):
+            raw = item_fields.get(key)
+            if raw == "":
+                judged_text.append("")
+                continue
+            text = text_or_none(raw, MAX_TOKEN)
+            if text is None:
+                _refuse()
+            judged_text.append(text)
+        type_text, outcome_text = judged_text
+        if (type_text, outcome_text) in seen:
             _refuse()
-        count = count_or_none(item.get("count"))
+        seen.add((type_text, outcome_text))
+        count = count_or_none(item_fields.get("count"))
         if count is None or (previous is not None
                              and count > previous):
             _refuse()
         previous = count
         judged.append({"type": type_text, "outcome": outcome_text,
                        "count": count})
-    excluded = count_or_none(verdict.get("excluded_noise_events"))
-    total = count_or_none(verdict.get("total_events"))
+    excluded = count_or_none(fields.get("excluded_noise_events"))
+    total = count_or_none(fields.get("total_events"))
     if excluded is None or total is None:
         _refuse()
     # dashboard-check-b: items + excluded noise are part of
