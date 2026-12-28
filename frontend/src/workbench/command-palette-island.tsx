@@ -102,7 +102,7 @@ export function mountGlobalSearch(el: HTMLElement,
             ? <div className="jc-gs-empty" role="status">正在搜索…</div>
             : null}
           {!loading && !items.length
-            ? <div className="jc-gs-empty">没有找到</div>
+            ? <div className="jc-gs-empty"><span className="jc-gs-shrug" aria-hidden="true">🤷</span>没有找到<span className="jc-gs-hint">换个关键词，或搜员工名、设置名试试</span></div>
             : null}
           {items.map((it) => {
             index += 1;

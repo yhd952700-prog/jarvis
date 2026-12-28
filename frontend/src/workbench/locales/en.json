@@ -5432,6 +5432,7 @@
  "没有待审批，全部处理完了。": "No pending approvals; all handled.",
  "没有扫到条码/二维码（后端真识别为空）。": "No barcode/QR code scanned (backend recognition was empty).",
  "没有找到": "Not found",
+ "换个关键词，或搜员工名、设置名试试": "Try another keyword, or search an employee or setting name",
  "没有找到匹配项，换个关键词试试": "No matches found. Try another keyword.",
  "没有找到员工，先创建员工或换个名字": "No employee found; create an employee first or try another name",
  "没有找到这位员工": "Employee not found",
