@@ -26,10 +26,10 @@ from typing import Collection, List, Optional
 from src.common.calendar_value import (
     COMPONENT_MAX, DESCRIPTION_MAX, EVENT_SCAN_MAX, ICS_MAX_BYTES,
     LOCATION_MAX, SOURCE_MAX,
-    TITLE_MAX, UID_MAX, account_ids_or_none, account_or_none,
+    TITLE_MAX, account_ids_or_none, account_or_none,
     caldav_url_or_none, datetime_or_none, due_minutes,
     event_id_or_none, judged_calendar_verdict, path_or_none,
-    text_or_none,
+    text_or_none, uid_or_none,
 )
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
@@ -190,7 +190,7 @@ class CalendarStore(SqlitePathConnectMixin):
             description=text_or_none(row["description"], DESCRIPTION_MAX,
                                      allow_empty=True) or "",
             source=text_or_none(row["source"], SOURCE_MAX) or "local",
-            uid=text_or_none(row["uid"], UID_MAX, allow_empty=True) or "",
+            uid=uid_or_none(row["uid"]) or "",
             account_id=account,
         )
 
@@ -209,8 +209,7 @@ class CalendarStore(SqlitePathConnectMixin):
                                    DESCRIPTION_MAX, allow_empty=True)
         source = text_or_none(fields.get("source"), SOURCE_MAX,
                               allow_empty=True)
-        uid = text_or_none(fields.get("uid"), UID_MAX, allow_empty=True,
-                           identity=True)
+        uid = uid_or_none(fields.get("uid"))
         account = account_or_none(fields.get("account_id"))
         raw_id = fields.get("id")
         event_id = "" if raw_id == "" and type(raw_id) is str \

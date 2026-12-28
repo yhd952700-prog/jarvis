@@ -36,6 +36,7 @@ __all__ = [
     "event_id_or_none", "judged_calendar_method",
     "judged_calendar_params", "judged_calendar_space",
     "judged_calendar_verdict", "path_or_none", "text_or_none",
+    "uid_or_none",
 ]
 
 
@@ -54,10 +55,21 @@ def text_or_none(value: Any, max_len: int, *,
     if type(value) is not str or len(value) > max_len:
         return None
     # NFC fold: NFD/NFC spellings are one visual text, never
-    # two shadow titles/ids (calendar-check-e).
-    text = unicodedata.normalize("NFC", str.strip(value))
+    # two shadow titles/ids (calendar-check-e). Identity
+    # faces fold NFKC too: a fullwidth id is the one id, not
+    # a second beside it (calendar-check-f). Zs variants
+    # canonicalise to a plain space for the same reason.
+    text = unicodedata.normalize(
+        "NFKC" if identity else "NFC", str.strip(value))
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
     if not text:
         return "" if allow_empty else None
+    # calendar-check-f: a leading combining mark has no base
+    # glyph; it only splits a shadow spelling.
+    if unicodedata.category(text[0]).startswith("M"):
+        return None
     # calendar-check-d: control/format/surrogate chars and
     # secret-shaped text never ride into the store or back out.
     # calendar-check-e: Zl/Zp line/paragraph separators, CGJ
@@ -67,17 +79,30 @@ def text_or_none(value: Any, max_len: int, *,
     # presentation in body text stays legitimate).
     for ch in text:
         code = ord(ch)
-        if code == 0x034F or 0xE0000 <= code <= 0xE007F:
+        if code == 0x034F or 0xE0000 <= code <= 0xE007F \
+                or 0x20D0 <= code <= 0x20F0 \
+                or 0xFE20 <= code <= 0xFE2F:
             return None
         if identity and (0xFE00 <= code <= 0xFE0F
                          or 0xE0100 <= code <= 0xE01EF):
             return None
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        # calendar-check-f: enclosing/private-use/unassigned
+        # glyphs (Me/Co/Cn) rode titles/ids as shadow
+        # spellings; approval/auth faces already refuse them.
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn") \
                 and ch not in "\n\t\u200c\u200d":
             return None
     from src.common.redaction import contains_secret
 
     if contains_secret(text):
+        return None
+    # calendar-check-f: separator-split secrets (s.k-/sk_-/
+    # ghp/.) rode titles past the exact scan; split-secret
+    # judgement delegates to the auth authority.
+    from src.common.auth_value import _split_secret
+
+    if _split_secret(text):
         return None
     return text
 
@@ -98,7 +123,47 @@ def account_or_none(value: Any) -> Optional[str]:
 
 
 def event_id_or_none(value: Any) -> Optional[str]:
-    return text_or_none(value, ID_MAX, identity=True)
+    """Event id/UID identity (calendar-check-f).
+
+    Namespace/reserved placeholders, Windows device aliases,
+    percent-encoded and traversal spellings, colon shadows
+    and mixed-script homoglyphs were second ids beside the
+    real one (import upsert never converged on them).
+    Reserved judgement delegates to the principal authority,
+    device stems and homoglyphs to the path authority;
+    legitimate UID shapes (abc@google.com, urn:uuid:...)
+    keep."""
+    text = text_or_none(value, ID_MAX, identity=True)
+    if text is None:
+        return None
+    import re
+
+    from src.common.path_value import (
+        _windows_alias_stem, mixed_homoglyph)
+    from src.common.principal_names import (
+        reserved_principal_identity)
+
+    if reserved_principal_identity(text) \
+            or mixed_homoglyph(text) \
+            or text.endswith(".") \
+            or _windows_alias_stem(text.split(":", 1)[0]) \
+            or re.search(r"%[0-9a-fA-F]{2}", text) \
+            or "\\" in text or text.startswith("/") \
+            or ".." in text.split("/") \
+            or text.startswith(":") or text.endswith(":") \
+            or "::" in text or ":$" in text \
+            or ": " in text or " :" in text:
+        return None
+    return text
+
+
+def uid_or_none(value: Any) -> Optional[str]:
+    """Import UID: empty is legitimate (generated on insert);
+    a present UID judges exactly as an event id, so a shadow
+    spelling cannot split one imported event into two."""
+    if type(value) is str and not str.strip(value):
+        return ""
+    return event_id_or_none(value)
 
 
 def account_ids_or_none(value: Any) -> Optional[List[str]]:

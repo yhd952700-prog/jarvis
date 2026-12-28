@@ -154,3 +154,34 @@ calendar 套件 23 红为稀疏树缺 sidecar，stash 基线
 真机、真 CalDAV/真账号。存量坏行读面清洗/跳过不
 回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
 本线未删）。
+
+## 续批 f（2026-12-28）
+
+探针实证真缺陷：包围标记/私用区/未分配字形与行首
+组合标记照骑标题/ID，NBSP/全角空格拆影子标题；
+分隔符拆分 secret（s.k-/sk_-/ghp/.）照进标题；
+事件 ID/UID 命名空间/保留占位/Windows 别名/百分号
+编码/穿越/冒号影子/混合同形照作第二身份，导入
+upsert 不收敛；存量 UID 读面未走 identity 判定，
+与写面不一致。
+
+修复：判定仍归唯一权威 `src/common/calendar_value.py`；
+文本拒 Me/Co/Cn 与包围标记范围、行首组合标记，Zs
+变体规范为普通空格，身份面 NFKC 折叠；拆分 secret
+委托 auth 唯一权威；`event_id_or_none` 拒命名空间/
+保留（委托 principal）、Windows 茎与混合同形（委托
+path）、编码/穿越/冒号影子，合法 UID 形状
+（abc@google.com、urn:uuid:...、café/中文）保留；
+新增 `uid_or_none`，store 存量读与写同判。
+
+验证：守卫 `tests/test_calendar_check_f_20261228.py`
+先红 4 后绿 4；窄回归 calendar b/c/d/e/f + caldav b
+35 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净；tests 零删除。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真 CalDAV/真账号。存量坏行读面清洗/跳过不
+回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
+本线未删）。部署注意：影子字形标题、拆分 secret、
+命名空间/别名/编码 ID 今后拒绝，存量此类行读面
+跳过/UID 读空。
