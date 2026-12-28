@@ -242,18 +242,23 @@ def shared_secret_or_none(value: Any,
 _WEAK_SECRET_WORDS = (
     "changeme", "password", "letmein", "qwerty", "123456",
     "secret", "admin", "default", "placeholder", "replace-me",
-    "your-secret")
+    "your-secret", "welcome", "iloveyou", "sunshine", "monkey",
+    "dragon", "football", "princess", "superman", "whatever",
+    "freedom", "computer", "shadow", "master", "killer",
+    "jordan", "michael", "starwars", "hello", "login",
+    "guest", "jarvis")
 
 
 def _placeholder_secret(token: str) -> bool:
     raw = token.encode("utf-8", "ignore")
-    # Two exact tilings of a period up to 32 are a placeholder
-    # ("0123456789abcdef" twice met the HS256 floor, jwt-check-c);
-    # a random secret tiling exactly is negligible.
-    if len(set(raw)) <= 4 or any(
-            len(raw) >= 2 * period
-            and raw == (raw[:period] * (len(raw) // period + 1))[:len(raw)]
-            for period in range(1, 33)):
+    # Two exact tilings of any period are a placeholder
+    # ("0123456789abcdef" twice met the HS256 floor, jwt-check-c;
+    # a 39-char unit twice passed the old period<=32 cap,
+    # bearer-check-e); a random secret tiling exactly is
+    # negligible.  Smallest period via the doubled-string find
+    # keeps this O(n) at the token cap.
+    period = (raw + raw).find(raw, 1) if raw else -1
+    if len(set(raw)) <= 4 or (0 < period <= len(raw) // 2):
         return True
     # Invisible/whitespace inserts must not break a keyboard run
     # or weak word past the placeholder judgement (HS face).
@@ -263,34 +268,47 @@ def _placeholder_secret(token: str) -> bool:
         and ch != "\u034f" and not _is_variation_selector(ch)
         and not _is_noncharacter(ch)
         and unicodedata.category(ch) not in ("Cf", "Zl", "Zp"))
+    # Separators must not break a run either ("qwerty-uiop-asdf"
+    # passed the floor, bearer-check-e): judge runs and weak
+    # words on the separator-free spelling too.
+    squashed = "".join(ch for ch in lowered if ch not in "-._~")
     for seq, window in (("0123456789", 12),
                         ("abcdefghijklmnopqrstuvwxyz", 12),
                         ("qwertyuiop", 10), ("asdfghjkl", 9),
                         ("zxcvbnm", 7)):
         doubled = seq * 3
-        if len(lowered) >= 12 and lowered in doubled:
+        if len(squashed) >= 12 and squashed in doubled:
             return True
         # A long keyboard/alphabet run anywhere dominates entropy
         # ("qwertyuiopasdfghjkl..." is not a random secret).
-        if any(doubled[i:i + window] in lowered
+        if any(doubled[i:i + window] in squashed
                for i in range(len(doubled) - window + 1)):
             return True
     # A weak word repeated / padded to length is still the weak
     # word; a random secret merely containing one once is not
-    # refused unless the word dominates the value.
-    if any(lowered.count(word) >= 2
-           or (word in lowered
-               and len(word) * 2 >= len(lowered))
-           for word in _WEAK_SECRET_WORDS):
-        return True
-    # Weak word + digit/punct tail met the floor ("letmein" +
-    # 9 digits, "admin" + 11 digits) and leetspeak hid it
-    # ("p@ssw0rd..." ): strip the tail, un-leet, compare the
-    # core (bearer-check-d).
-    core = lowered.rstrip("0123456789!@#$%^&*._-").translate(
+    # refused unless the word dominates the value.  Leet +
+    # separators hid repeats ("p@ssw0rd-p@ssw0rd-x",
+    # bearer-check-e): count on the un-leet squashed spelling.
+    unleet = squashed.translate(
         str.maketrans({"@": "a", "0": "o", "1": "i", "3": "e",
                        "$": "s", "5": "s", "7": "t"}))
-    return core in _WEAK_SECRET_WORDS
+    words = tuple(word.replace("-", "") for word in _WEAK_SECRET_WORDS)
+    if any(unleet.count(word) >= 2
+           or (word in unleet
+               and len(word) * 2 >= len(unleet))
+           for word in words):
+        return True
+    # Weak word framed by junk/digits met the floor
+    # ("xxxpassword1234567", "2024password2024x",
+    # bearer-check-e): the letters-only core (raw and un-leet)
+    # containing a weak word with at most a short frame is
+    # still the weak word.
+    for core in ("".join(ch for ch in lowered if ch.isalpha()),
+                 "".join(ch for ch in unleet if ch.isalpha())):
+        if any(word in core and len(core) <= len(word) + 4
+               for word in words if word.isalpha()):
+            return True
+    return False
 
 
 def claim_list_or_raise(value: Any, name: str) -> List[str]:
