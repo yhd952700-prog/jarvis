@@ -232,25 +232,47 @@ def webhook_url_or_none(value: Any) -> Optional[str]:
             return None
         if not address.is_global:
             return None
-    return text
+    # Canonical scheme/host one identity; path case preserved.
+    rest = text.split("://", 1)[1]
+    cuts = [i for i in (rest.find("/"), rest.find("?")) if i >= 0]
+    tail = rest[min(cuts):] if cuts else ""
+    return f"{parsed.origin}{tail}"
 
 
 def webhook_payload_text_or_none(value: Any) -> Optional[str]:
     """投递 payload：dict、JSON 可序列化、≤256KiB，坏读 None。"""
     if type(value) is not dict or len(value) > 1000:
         return None
-    judged: Dict[str, Any] = {}
-    for key, item in value.items():
-        if type(key) is not str or len(key) > 256:
-            return None
-        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-               for ch in key):
-            return None
-        norm = unicodedata.normalize("NFKC", key)
-        if norm in judged:
-            return None
-        judged[norm] = item
-    value = judged
+    def clean(node: Any, depth: int) -> Any:
+        if depth > 32:
+            raise ValueError
+        if type(node) is dict:
+            if len(node) > 1000:
+                raise ValueError
+            out: Dict[str, Any] = {}
+            for key, item in node.items():
+                if type(key) is not str or len(key) > 256:
+                    raise ValueError
+                if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                       for ch in key):
+                    raise ValueError
+                norm = unicodedata.normalize("NFKC", key)
+                if norm in out:
+                    raise ValueError
+                out[norm] = clean(item, depth + 1)
+            return out
+        if type(node) in (list, tuple):
+            if len(node) > 1000:
+                raise ValueError
+            return [clean(item, depth + 1) for item in node]
+        if type(node) is float and node == 0.0:
+            return 0.0
+        return node
+
+    try:
+        value = clean(value, 0)
+    except ValueError:
+        return None
     try:
         # allow_nan=False：NaN/Infinity 不是合法 JSON，接收方解析
         # 必失败，不许冒充可投递 payload 落盘。
@@ -313,6 +335,9 @@ def delivery_secret_or_none(value: Any) -> Optional[str]:
 
 def attempts_cap_or_default(value: Any, default: int = 3) -> int:
     """重试上限：exact int 封顶 1..10；bool/str/垃圾读默认。"""
+    if type(default) is not int:
+        default = 3
+    default = max(1, min(10, default))
     if type(value) is not int:
         return default
     return max(1, min(10, value))
@@ -320,6 +345,9 @@ def attempts_cap_or_default(value: Any, default: int = 3) -> int:
 
 def backoff_or_default(value: Any, default: float = 0.5) -> float:
     """退避基数秒：exact 有限数字封顶 0..60；bool/str/垃圾读默认。"""
+    if type(default) not in (int, float) or not math.isfinite(default):
+        default = 0.5
+    default = min(max(float(default), 0.0), 60.0)
     if type(value) not in (int, float) or not math.isfinite(value):
         return default
     return min(max(float(value), 0.0), 60.0)
@@ -373,7 +401,7 @@ def delivery_counts_or_empty(rows: Any) -> Dict[str, int]:
             status = unicodedata.normalize("NFKC", status).strip()
         if status not in out or type(count) is not int or count < 0:
             continue
-        out[status] = min(count, 10 ** 12)
+        out[status] = min(out[status] + count, 10 ** 12)
     return out
 
 
@@ -420,7 +448,11 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
         key = unicodedata.normalize("NFKC", key)
         if key in out:
             return None
-        out[key] = value
+        out[key] = "".join(
+            ch for ch in value
+            if ch in "\n\t\u200c\u200d"
+            or unicodedata.category(ch) not in
+            ("Cc", "Cf", "Cs", "Zl", "Zp"))
     return out
 
 
@@ -530,7 +562,13 @@ def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
 def callback_timeout_or_default(value: Any, default: float = 10.0,
                                 cap: float = 10.0) -> float:
     """回叫探活超时：exact 有限正数封顶，垃圾/bool/inf 读默认。"""
+    if type(default) not in (int, float) \
+            or not math.isfinite(default) or default <= 0:
+        default = 10.0
+    if type(cap) not in (int, float) or not math.isfinite(cap) \
+            or cap <= 0:
+        cap = 10.0
     if type(value) not in (int, float) or not math.isfinite(value) \
             or value <= 0:
-        return float(default)
+        return min(float(default), float(cap))
     return min(float(value), float(cap))

@@ -1,0 +1,2 @@
+# CALLBACK-CHECK-C 20261228
+回调残留：垃圾默认值骑行/崩（attempts/backoff/timeout default/cap）、嵌套 payload 影子重复键与 bidi 键照骑、-0.0、表单值 bidi、计数影子行覆盖、URL scheme/host 非规范第二身份。判定仍归唯一权威 src/common/callback_value.py：默认值本身判定回落出厂默认，payload 递归清洗（深度/节点有界），表单值剥 Cc/Cf/Cs/Zl/Zp，计数影子行求和封顶，URL 返回规范 origin+原路径。守卫 tests/test_callback_check_c_20261228.py 先红5后绿5；窄回归 23 passed/5红 stash基线同红（--noconftest标注）；ruff F,E9净；premerge脚本不在树内未跑。存量坏行不回写不删。未验 CI终态/全量conftest/常驻旧树/Windows真机/真平台推送。
