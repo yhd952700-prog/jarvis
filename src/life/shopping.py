@@ -101,14 +101,14 @@ def _money_gate(method, envelope, value, field, allow_zero=True):
 
 
 def _currency_gate(method, envelope, value):
-    errors, code = {}, ""
-    length_ok, alpha = False, False
-    try:
-        code = str(value or "").strip().upper()
-        length_ok = len(code) == 3
-        alpha = bool(code.isalpha()) if length_ok else False
-    except BaseException as exc:
-        errors["currency_probe"] = exc
+    # Currency identity is the locale authority
+    # (currency-check 2026-12-28): isalpha() stored
+    # "ÄBC" and fullwidth "ＵＳＤ" as other currencies.
+    from src.common.locale_value import currency_code_or_none
+
+    errors = {}
+    code = currency_code_or_none(value) or ""
+    length_ok, alpha = len(code) == 3, bool(code)
     verdict = _gate(method, envelope, "currency",
                     {"length_ok": length_ok, "alpha": alpha}, errors)
     if verdict.get("action") == "refuse_currency":
@@ -188,10 +188,15 @@ def compare(*, space_id: str, item: str, currency: str = "CNY",
     same_space, same_item, same_currency = [], [], []
     ages, totals, units = [], [], []
     errors = {}
+    from src.common.locale_value import currency_code_or_none
+
     for offer in offers:
         ss = offer.get("space_id") == space
         si = offer.get("item") == item
-        sc = offer.get("currency") == code
+        # Stored shadow spelling matches its currency;
+        # junk stored code matches nothing.
+        sc = currency_code_or_none(
+            offer.get("currency")) == code
         same_space.append(bool(ss))
         same_item.append(bool(si))
         same_currency.append(bool(sc))
@@ -227,7 +232,8 @@ def compare(*, space_id: str, item: str, currency: str = "CNY",
     rows = []
     for pos, idx in enumerate(order):
         offer = offers[idx]
-        rows.append({**offer, "landed_total": str(totals[idx]),
+        rows.append({**offer, "currency": code,
+                     "landed_total": str(totals[idx]),
                      "unit_landed": str(units[idx]),
                      "age_days": ages[idx],
                      "stale": bool(stale[pos])})

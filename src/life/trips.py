@@ -113,17 +113,17 @@ def _currency_gate(method: str, currency: Any) -> Any:
     the Space gate, under global_legacy."""
     from src.dual_engine.life_trips_judgement import GLOBAL_SPACE
 
+    # Currency identity is the locale authority
+    # (currency-check 2026-12-28): the local isalpha()
+    # probe stored "ÄBC" as a currency and fullwidth
+    # "ＵＳＤ" as a second USD bucket. Canonical code
+    # or refusal facts; evil subclasses never run.
+    from src.common.locale_value import currency_code_or_none
+
     errors: dict = {}
-    code: Any = ""
-    length_ok = False
-    alpha = False
-    try:
-        code = str(currency or "").strip().upper()
-        length_ok = len(code) == 3
-        if length_ok:
-            alpha = code.isalpha()
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["currency_probe"] = exc
+    code = currency_code_or_none(currency) or ""
+    length_ok = len(code) == 3
+    alpha = bool(code)
     verdict = _probe_gate(
         method, GLOBAL_SPACE, "currency",
         {"length_ok": bool(length_ok), "alpha": bool(alpha)},
@@ -410,9 +410,18 @@ def trip_summary(*, space_id: str, trip_id: str,
     try:
         items = sorted(trip.get("items", []),
                        key=lambda i: i["start"])
+        from src.common.locale_value import (
+            currency_code_or_none)
+
         for item in items:
-            costs[item["currency"]] = (
-                costs.get(item["currency"], Decimal("0"))
+            # Stored shadow spelling is the same currency;
+            # junk stored code refuses, never a fake bucket.
+            code = currency_code_or_none(item["currency"])
+            if code is None:
+                raise LifeError("存量币种非法（须三字母代码）")
+            item["currency"] = code
+            costs[code] = (
+                costs.get(code, Decimal("0"))
                 + Decimal(item["cost"]))
         for idx, item in enumerate(items):
             begin = _parse_dt_probe(item["start"])

@@ -174,9 +174,15 @@ def record_offer(*, space_id: str, sku: str, supplier: str,
                       "freight_per_unit")
     moq_probe = int(moq or 1)
     lead_probe = int(lead_days or 0)
-    currency_raw = currency or ""
-    currency_upper = str(currency_raw).strip().upper() \
-        if currency_raw else ""
+    # Currency identity is the locale authority
+    # (currency-check 2026-12-28): fullwidth spelling
+    # is the same code, junk refuses via TS facts.
+    from src.common.locale_value import currency_code_or_none
+
+    blank = currency is None or (
+        type(currency) is str and not currency.strip())
+    currency_upper = "" if blank else (
+        currency_code_or_none(currency) or "!")
     verdict = _judge("record_normalize", envelope, {
         "moq_text": str(moq_probe),
         "lead_text": str(lead_probe),
