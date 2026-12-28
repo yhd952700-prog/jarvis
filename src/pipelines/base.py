@@ -44,6 +44,7 @@ from src.common.pipeline_value import (
     pipeline_duration_or_zero,
     pipeline_error_text,
     pipeline_history_or_none,
+    pipeline_identity_fold,
     pipeline_name_or_default,
     pipeline_node_id_or_none,
     pipeline_node_refs_or_none,
@@ -156,6 +157,7 @@ class PipelineContext:
     started_at: float = field(default_factory=time.time)
     variables: Dict[str, Any] = field(default_factory=dict)
     _pipeline_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    _error_total: int = 0
 
     def __post_init__(self) -> None:
         self.metadata = pipeline_context_map(self.metadata)
@@ -169,6 +171,11 @@ class PipelineContext:
                           (pipeline_warning_or_none(w)
                            for w in list(self.warnings)[:10000]) if w]
                          if type(self.warnings) is list else [])
+        # Monotonic error total: clearing the list after
+        # add_error must not read fake success (pipeline-e).
+        judged_total = pipeline_count_or_none(self._error_total)
+        self._error_total = max(
+            judged_total or 0, len(self.errors))
         started = pipeline_started_at_or_none(self.started_at)
         self.started_at = started if started is not None else time.time()
         if pipeline_node_id_or_none(self._pipeline_id) is None:
@@ -182,6 +189,11 @@ class PipelineContext:
     @property
     def elapsed(self) -> float:
         """Elapsed time since pipeline start in seconds."""
+        # Monotonic error total: clearing the list after
+        # add_error must not read fake success (pipeline-e).
+        judged_total = pipeline_count_or_none(self._error_total)
+        self._error_total = max(
+            judged_total or 0, len(self.errors))
         started = pipeline_started_at_or_none(self.started_at)
         return time.time() - started if started is not None else 0.0
 
@@ -206,6 +218,11 @@ class PipelineContext:
         """
         if not isinstance(self.errors, list):
             self.errors = []
+        judged_total = pipeline_count_or_none(
+            getattr(self, "_error_total", 0))
+        self._error_total = min(
+            max(judged_total or 0, len(self.errors)) + 1,
+            10 ** 9)
         if len(self.errors) < 10000:
             self.errors.append(
                 error if isinstance(error, PipelineError)
@@ -226,7 +243,10 @@ class PipelineContext:
 
     def has_errors(self) -> bool:
         """Check if any errors have been recorded."""
-        return isinstance(self.errors, list) and len(self.errors) > 0
+        total = pipeline_count_or_none(
+            getattr(self, "_error_total", 0))
+        return (isinstance(self.errors, list)
+                and len(self.errors) > 0) or bool(total)
 
     def set_variable(self, key: str, value: Any) -> None:
         """Set a variable in the context.
@@ -242,7 +262,8 @@ class PipelineContext:
             existing = next(
                 (k for k in self.variables
                  if type(k) is str
-                 and k.casefold() == judged.casefold()), None)
+                 and pipeline_identity_fold(k)
+                 == pipeline_identity_fold(judged)), None)
             if existing is not None:
                 self.variables[existing] = value
             elif len(self.variables) < 10000:
@@ -266,7 +287,8 @@ class PipelineContext:
         existing = next(
             (k for k in self.variables
              if type(k) is str
-             and k.casefold() == judged.casefold()), None)
+             and pipeline_identity_fold(k)
+             == pipeline_identity_fold(judged)), None)
         return (dict.get(self.variables, existing, default)
                 if existing is not None else default)
 
@@ -307,11 +329,17 @@ class PipelineResult:
         # Counts reconcile with the context they claim to sum:
         # a result hiding context errors read fake success.
         ctx = self.context
+        if not isinstance(ctx, PipelineContext):
+            # A context-free result read fake success (pipeline-e).
+            self.status = PipelineStatus.FAILED
+            self.error_count = max(self.error_count, 1)
         if isinstance(ctx, PipelineContext):
             if type(ctx.errors) is list:
+                total = pipeline_count_or_none(
+                    getattr(ctx, "_error_total", 0)) or 0
                 self.error_count = max(
                     self.error_count,
-                    min(len(ctx.errors), 10 ** 9))
+                    min(max(len(ctx.errors), total), 10 ** 9))
             if type(ctx.warnings) is list:
                 self.warning_count = max(
                     self.warning_count,
@@ -334,10 +362,15 @@ class PipelineResult:
         counts/status must not fabricate success.
         """
         ctx = self.context
+        if not isinstance(ctx, PipelineContext):
+            return False
         if isinstance(ctx, PipelineContext):
             # Errors added after construction (or a tampered
             # error list) must not read fake success.
-            if type(ctx.errors) is not list or ctx.errors:
+            total = pipeline_count_or_none(
+                getattr(ctx, "_error_total", 0))
+            if type(ctx.errors) is not list or ctx.errors \
+                    or total is None or total > 0:
                 return False
         return pipeline_result_verdict(
             self.status is PipelineStatus.COMPLETED,
@@ -647,7 +680,8 @@ class Pipeline:
                else pipeline_node_id_or_none(stage.name))
         if nid is None:
             raise ValueError("Invalid pipeline node id")
-        if any(existing.casefold() == nid.casefold()
+        if any(pipeline_identity_fold(existing)
+               == pipeline_identity_fold(nid)
                for existing in self._nodes):
             raise ValueError(f"Node '{nid}' already exists in pipeline '{self.name}'")
         preds = pipeline_node_refs_or_none(after)
@@ -656,10 +690,12 @@ class Pipeline:
             raise ValueError("Invalid pipeline node references")
         # Case spellings resolve to the one canonical node,
         # never a second/ghost identity (pipeline-check-d).
-        by_fold = {existing.casefold(): existing
+        by_fold = {pipeline_identity_fold(existing): existing
                    for existing in self._nodes}
-        preds = [by_fold.get(ref.casefold(), ref) for ref in preds]
-        succs = [by_fold.get(ref.casefold(), ref) for ref in succs]
+        preds = [by_fold.get(pipeline_identity_fold(ref), ref)
+                 for ref in preds]
+        succs = [by_fold.get(pipeline_identity_fold(ref), ref)
+                 for ref in succs]
         for pred_id in preds:
             if pred_id == nid or pred_id not in self._nodes:
                 raise ValueError(
@@ -703,10 +739,12 @@ class Pipeline:
         """
         src = pipeline_node_id_or_none(from_node)
         dst = pipeline_node_id_or_none(to_node)
-        by_fold = {existing.casefold(): existing
+        by_fold = {pipeline_identity_fold(existing): existing
                    for existing in self._nodes}
-        src = by_fold.get(src.casefold(), src) if src else None
-        dst = by_fold.get(dst.casefold(), dst) if dst else None
+        src = by_fold.get(
+            pipeline_identity_fold(src), src) if src else None
+        dst = by_fold.get(
+            pipeline_identity_fold(dst), dst) if dst else None
         if src is None or src not in self._nodes:
             raise ValueError("Source node not found")
         if dst is None or dst not in self._nodes:
@@ -854,7 +892,12 @@ class Pipeline:
                         pred: node_outputs[pred] for pred in node.predecessors
                     }
 
-                self.hooks.fire("on_stage_start", stage.name, context)
+                # Tampered stage.name must not ride hooks raw
+                # (pipeline-e); the node id is canonical.
+                judged_name = pipeline_node_id_or_none(
+                    stage.name) or nid
+                self.hooks.fire(
+                    "on_stage_start", judged_name, context)
 
                 try:
                     output = stage(stage_input, context)
@@ -862,7 +905,9 @@ class Pipeline:
                     completed.add(nid)
                     stages_completed += 1
 
-                    self.hooks.fire("on_stage_end", stage.name, output, context)
+                    self.hooks.fire(
+                        "on_stage_end", judged_name, output,
+                        context)
 
                 except PipelineError as pe:
                     pe.pipeline_name = self.name
@@ -885,7 +930,7 @@ class Pipeline:
                 status=PipelineStatus.COMPLETED,
                 context=context,
                 output=final_output,
-                error_count=len(context.errors),
+                error_count=max(len(context.errors), context._error_total),
                 warning_count=len(context.warnings),
                 stages_completed=stages_completed,
                 total_stages=len(self._nodes),
@@ -898,7 +943,7 @@ class Pipeline:
                 status=PipelineStatus.FAILED,
                 context=context,
                 output=None,
-                error_count=len(context.errors),
+                error_count=max(len(context.errors), context._error_total),
                 warning_count=len(context.warnings),
                 stages_completed=stages_completed,
                 total_stages=len(self._nodes),
@@ -917,7 +962,7 @@ class Pipeline:
                 status=PipelineStatus.FAILED,
                 context=context,
                 output=None,
-                error_count=len(context.errors),
+                error_count=max(len(context.errors), context._error_total),
                 warning_count=len(context.warnings),
                 stages_completed=stages_completed,
                 total_stages=len(self._nodes),

@@ -34,6 +34,13 @@ ADS/encoded/Windows/slash/edge identity spellings rode beside
 the canonical node, case spellings were second nodes/variables,
 and config stage types were case-sensitive second identities.
 
+Pipeline-check-e (2026-12-28) residual shapes: entity-encoded
+and reserved-placeholder identities rode beside the canonical
+node, diacritic/separator spellings were second nodes and
+variables, config param values took giant/NaN/evil shapes, and
+validation issues/reports rode raw (secret message/value,
+unbounded, tampered lists reading valid, fake counts).
+
 Source-check-d (2026-12-28) residual shapes: URL credentials,
 underscore/inet_aton hosts and encoded traversal or split-
 secret paths rode beside the canonical endpoint, percent-
@@ -90,6 +97,10 @@ __all__ = [
     "pipeline_history_or_none",
     "pipeline_context_map",
     "pipeline_result_verdict",
+    "pipeline_identity_fold",
+    "pipeline_validation_issue_or_none",
+    "pipeline_validation_list",
+    "pipeline_validation_counts",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -159,6 +170,29 @@ _DEVICE_STEMS = frozenset({
     *(f"lpt{i}" for i in range(1, 10))})
 
 
+_RESERVED_FOLDS = frozenset({
+    "null", "none", "undefined", "nan", "infinity",
+    "globallegacy", "unassigned"})
+_ENTITY_REF = re.compile(
+    r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
+
+
+def pipeline_identity_fold(value: Any) -> str:
+    """Shadow fold: case/diacritic/separator spellings are one.
+
+    ``álice``/``alice-bob``/``alice_bob`` were second nodes and
+    variables beside ``alice``/``alice-bob`` while refs to the
+    shadow spelling read ghost (pipeline-check-e).  The fold
+    only decides sameness; the canonical spelling keeps.
+    """
+    if type(value) is not str:
+        return ""
+    text = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(
+        ch for ch in text
+        if ch.isalnum() and not unicodedata.combining(ch))
+
+
 def _identity_or_none(value: Any) -> Optional[str]:
     """One canonical pipeline identity; second spellings refuse.
 
@@ -170,6 +204,15 @@ def _identity_or_none(value: Any) -> Optional[str]:
     """
     text = _label_or_none(value)
     if text is None:
+        return None
+    # Entity-encoded (``a&#108;ice``/``alice&#58;ads``),
+    # reserved-placeholder (``null``/``global legacy``) and
+    # injection-separator (``alice;bob``) spellings rode beside
+    # the canonical node (pipeline-check-e).
+    if _ENTITY_REF.search(text) or any(
+            ch in text for ch in ';|<>"`'):
+        return None
+    if pipeline_identity_fold(text) in _RESERVED_FOLDS:
         return None
     squashed = "".join(text.casefold().split())
     if squashed.startswith("agent:"):
@@ -234,7 +277,7 @@ def pipeline_node_refs_or_none(value: Any) -> Optional[List[str]]:
         ref = pipeline_node_id_or_none(item)
         if ref is None:
             return None
-        folded = ref.casefold()
+        folded = pipeline_identity_fold(ref)
         if folded not in seen:
             seen.add(folded)
             refs.append(ref)
@@ -324,6 +367,157 @@ def _canonical_keys(view: dict, cap: int) -> Optional[dict]:
     return out
 
 
+def _judged_data_value(value: Any, depth: int, budget: list,
+                       *, secret_refuse: bool) -> Any:
+    """Bounded exact data copy; garbage raises ValueError.
+
+    Config param values took giant ints (crashing float()),
+    NaN/Infinity, evil subclasses and unbounded strings/depth
+    straight into stage constructors (pipeline-check-e).
+    Validation issue values additionally refuse secret-shaped
+    strings and sensitive-key containers: a report stored in
+    context variables must not echo the credential it flagged.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 32:
+        raise ValueError("too large")
+    if type(value) is dict:
+        if len(value) > 10000:
+            raise ValueError("too wide")
+        out = {}
+        for key in dict.keys(value):
+            item = dict.__getitem__(value, key)
+            if type(key) is str:
+                if len(key) > 1024:
+                    raise ValueError("bad key")
+                if secret_refuse:
+                    from src.common.audit_value import (
+                        _sensitive_key, _split_secret)
+                    if _sensitive_key(key) or _split_secret(key):
+                        raise ValueError("secret")
+                judged_key = unicodedata.normalize("NFKC", key)
+                if judged_key in out:
+                    raise ValueError("duplicate key")
+            elif type(key) is int:
+                judged_key = key
+            else:
+                raise ValueError("bad key")
+            out[judged_key] = _judged_data_value(
+                item, depth + 1, budget,
+                secret_refuse=secret_refuse)
+        return out
+    if type(value) in (list, tuple):
+        if len(value) > 100000:
+            raise ValueError("too wide")
+        items = [_judged_data_value(
+            item, depth + 1, budget, secret_refuse=secret_refuse)
+            for item in value]
+        return tuple(items) if type(value) is tuple else items
+    if type(value) is str:
+        if len(value) > 1000000:
+            raise ValueError("too large")
+        budget[1] -= len(value)
+        if budget[1] < 0:
+            raise ValueError("too large")
+        if secret_refuse:
+            from src.common.audit_value import _split_secret
+            if _split_secret(value):
+                raise ValueError("secret")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("bad value")
+        return value + 0.0 if value else 0.0
+    if type(value) is int:
+        if not -(10 ** 30) <= value <= 10 ** 30:
+            raise ValueError("bad value")
+        return value
+    if type(value) is bool or value is None:
+        return value
+    raise ValueError("bad value")
+
+
+def pipeline_validation_issue_or_none(
+        severity: Any, field: Any, message: Any,
+        record_index: Any, value: Any,
+        validator: Any) -> Optional[dict]:
+    """One judged validation issue dict; garbage reads None.
+
+    Raw issues rode secret message/value/validator, giant
+    record indexes and container values into context-stored
+    reports (pipeline-check-e).
+    """
+    if type(severity) is not str or severity not in (
+            "error", "warning"):
+        return None
+    judged_field = _label_or_none(field, 256) or "field"
+    judged_message = pipeline_error_text(message)
+    if type(record_index) is int and \
+            -1 <= record_index <= _MAX_COUNT:
+        judged_index = record_index
+    else:
+        judged_index = -1
+    try:
+        judged_value = _judged_data_value(
+            value, 0, [10000, 1024 * 1024], secret_refuse=True)
+        if type(judged_value) is str and len(judged_value) > 8192:
+            judged_value = None
+    except (ValueError, RecursionError):
+        judged_value = None
+    judged_validator = pipeline_node_id_or_none(validator) or ""
+    return {
+        "severity": severity, "field": judged_field,
+        "message": judged_message,
+        "record_index": judged_index, "value": judged_value,
+        "validator": judged_validator}
+
+
+def pipeline_validation_list(value: Any, severity: str) -> list:
+    """Judged issue dicts capped at 10000; garbage fail-closed.
+
+    A tampered ``errors=""`` read valid and ``errors=None``
+    crashed ``len()`` (pipeline-check-e): a non-list or
+    garbage item becomes one generic issue of this severity.
+    """
+    generic = pipeline_validation_issue_or_none(
+        severity, "field", "validation issue", -1, None, "")
+    if type(value) not in (list, tuple):
+        return [generic]
+    out = []
+    for item in value[:10000]:
+        judged = None
+        if type(item) is dict:
+            view = _exact_key_view(item)
+            if view is not None:
+                judged = pipeline_validation_issue_or_none(
+                    severity, view.get("field"),
+                    view.get("message"), view.get("record_index"),
+                    view.get("value"), view.get("validator"))
+        out.append(judged if judged is not None else generic)
+    return out
+
+
+def pipeline_validation_counts(total: Any, valid: Any,
+                               errors: Any = None) -> tuple:
+    """Consistent (total, valid): valid never exceeds total.
+
+    ``valid_count=999`` of 2 and giant/negative counts rode
+    summaries as fake validity (pipeline-check-e).
+    """
+    judged_total = pipeline_count_or_none(total) or 0
+    judged_valid = pipeline_count_or_none(valid) or 0
+    judged_valid = min(judged_valid, judged_total)
+    if type(errors) is list and judged_total:
+        bad = {
+            item.get("record_index") for item in errors
+            if type(item) is dict
+            and type(item.get("record_index")) is int
+            and 0 <= item["record_index"] < judged_total}
+        judged_valid = min(
+            judged_valid, judged_total - len(bad))
+    return judged_total, judged_valid
+
+
 def pipeline_config_or_none(value: Any):
     """Judged pipeline config: (name, [(type, params), ...]) or None.
 
@@ -367,6 +561,14 @@ def pipeline_config_or_none(value: Any):
             return None
         params = _canonical_keys(params_raw, 64)
         if params is None:
+            return None
+        try:
+            budget = [250000, 16 * 1024 * 1024]
+            params = {
+                key: _judged_data_value(
+                    item, 0, budget, secret_refuse=False)
+                for key, item in params.items()}
+        except (ValueError, RecursionError):
             return None
         judged.append((stage_type, params))
     return name, judged
@@ -883,8 +1085,9 @@ def pipeline_context_map(value: Any) -> dict:
     seen = set()
     for key, item in view.items():
         judged = _label_or_none(key, 256)
-        if judged is not None and judged.casefold() not in seen:
-            seen.add(judged.casefold())
+        if judged is not None and \
+                pipeline_identity_fold(judged) not in seen:
+            seen.add(pipeline_identity_fold(judged))
             out[judged] = item
     return out
 

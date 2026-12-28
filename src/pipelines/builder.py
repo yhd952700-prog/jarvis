@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.pipeline_value import (
     pipeline_config_or_none,
+    pipeline_identity_fold,
     pipeline_items_or_none,
     pipeline_node_id_or_none,
     source_json_loads,
@@ -177,7 +178,8 @@ class _BranchBuilder:
             nodes = self._builder._pipeline._nodes
             canonical = next(
                 (nid for nid in nodes
-                 if nid.casefold() == target.casefold()), None)
+                 if pipeline_identity_fold(nid)
+                 == pipeline_identity_fold(target)), None)
             if canonical is None:
                 raise ValueError("Pipeline merge target not found")
             tail = self._last_node or self._from_node
@@ -414,12 +416,16 @@ class PipelineBuilder:
         stages = _judged_stages(stages)
         node_ids = [_judged_name(f"{name}_{i}_{s.name}")
                     for i, s in enumerate(stages)]
-        if len(set(node_ids)) != len(node_ids) or any(
-                nid in self._pipeline._nodes for nid in node_ids):
+        folds = [pipeline_identity_fold(nid) for nid in node_ids]
+        existing = {pipeline_identity_fold(nid)
+                    for nid in self._pipeline._nodes}
+        if len(set(folds)) != len(folds) or any(
+                fold in existing for fold in folds):
             raise ValueError("Pipeline parallel node already exists")
         collector_id = _judged_name(
             f"{name}_collector_{self._count_stages()}")
-        if collector_id in self._pipeline._nodes:
+        if pipeline_identity_fold(collector_id) in existing \
+                or pipeline_identity_fold(collector_id) in folds:
             raise ValueError("Pipeline parallel node already exists")
 
         # Add each stage as a branch from the current point

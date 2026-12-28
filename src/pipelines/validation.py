@@ -24,6 +24,9 @@ from ..common.schema_value import (
     finite_or_none, flag_or_none, pattern_or_none, range_pair_or_none,
     schema_fields_or_none, type_spec_or_none, unique_key,
     value_matches_type)
+from ..common.pipeline_value import (
+    pipeline_validation_counts, pipeline_validation_issue_or_none,
+    pipeline_validation_list)
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -52,6 +55,20 @@ class ValidationIssue:
     value: Any = None
     validator: str = ""
 
+    def __post_init__(self) -> None:
+        # Raw issues rode secret message/value and giant
+        # indexes into stored reports (pipeline-check-e);
+        # judgement delegates to pipeline_value.
+        judged = pipeline_validation_issue_or_none(
+            self.severity, self.field, self.message,
+            self.record_index, self.value, self.validator)
+        if judged is None:
+            judged = pipeline_validation_issue_or_none(
+                "error", "field", "validation issue", -1,
+                None, "")
+        for key, item in judged.items():
+            setattr(self, key, item)
+
 
 @dataclass
 class ValidationReport:
@@ -69,15 +86,37 @@ class ValidationReport:
     total_records: int = 0
     valid_count: int = 0
 
+    def __post_init__(self) -> None:
+        # Tampered lists read valid / crashed len(), fake and
+        # giant counts rode summaries (pipeline-check-e).
+        self.errors = self._judged(self.errors, "error")
+        self.warnings = self._judged(self.warnings, "warning")
+        self.total_records, self.valid_count = \
+            pipeline_validation_counts(
+                self.total_records, self.valid_count,
+                [vars(issue) for issue in self.errors])
+
+    @staticmethod
+    def _judged(value, severity):
+        raw = []
+        if type(value) in (list, tuple):
+            for item in value[:10000]:
+                raw.append(vars(item) if isinstance(
+                    item, ValidationIssue) else item)
+        else:
+            raw = value
+        return [ValidationIssue(**item) for item in
+                pipeline_validation_list(raw, severity)]
+
     @property
     def error_count(self) -> int:
-        """Total number of errors."""
-        return len(self.errors)
+        """Total errors, re-judged: tampering never reads 0."""
+        return len(self._judged(self.errors, "error"))
 
     @property
     def warning_count(self) -> int:
-        """Total number of warnings."""
-        return len(self.warnings)
+        """Total warnings, re-judged."""
+        return len(self._judged(self.warnings, "warning"))
 
     @property
     def is_valid(self) -> bool:
@@ -94,7 +133,15 @@ class ValidationReport:
         value: Any = None,
         validator: str = "",
     ) -> None:
-        """issue 入列唯一判定（backend-five24）。"""
+        """issue 入列唯一判定（backend-five24）；cap 10000。"""
+        if type(issues) is not list:
+            issues = []
+            if severity == "error":
+                self.errors = issues
+            else:
+                self.warnings = issues
+        if len(issues) >= 10000:
+            return
         issues.append(
             ValidationIssue(
                 severity=severity,
@@ -114,15 +161,7 @@ class ValidationReport:
         value: Any = None,
         validator: str = "",
     ) -> None:
-        """Add an error issue.
-
-        Args:
-            field: Field name.
-            message: Error description.
-            record_index: Record index.
-            value: The invalid value.
-            validator: Validator name.
-        """
+        """Add an error issue."""
         self._add_issue(
             self.errors, "error", field, message,
             record_index=record_index, value=value, validator=validator)
@@ -135,43 +174,53 @@ class ValidationReport:
         value: Any = None,
         validator: str = "",
     ) -> None:
-        """Add a warning issue.
-
-        Args:
-            field: Field name.
-            message: Warning description.
-            record_index: Record index.
-            value: The problematic value.
-            validator: Validator name.
-        """
+        """Add a warning issue."""
         self._add_issue(
             self.warnings, "warning", field, message,
             record_index=record_index, value=value, validator=validator)
 
     def merge(self, other: "ValidationReport") -> None:
-        """Merge another report into this one.
-
-        Args:
-            other: Another validation report to merge.
-        """
+        """Merge another report into this one (judged, copied)."""
         if not isinstance(other, ValidationReport):
             raise ValueError("can only merge a ValidationReport")
-        # Copy issues via the single _add_issue authority: merged
-        # report must not alias the source lists or issue objects.
-        for issue in other.errors:
+        # Judged copies: merged report must not alias source
+        # lists, issue objects or mutable values, and tampered
+        # source lists fail closed instead of crashing vars().
+        for issue in self._judged(other.errors, "error"):
             self._add_issue(self.errors, **vars(issue))
-        for issue in other.warnings:
+        for issue in self._judged(other.warnings, "warning"):
             self._add_issue(self.warnings, **vars(issue))
-        self.total_records = max(self.total_records, other.total_records)
+        self.errors = self._judged(self.errors, "error")
+        self.warnings = self._judged(self.warnings, "warning")
+        other_total, other_valid = pipeline_validation_counts(
+            other.total_records, other.valid_count,
+            [vars(issue) for issue in
+             self._judged(other.errors, "error")])
+        self_total, self_valid = pipeline_validation_counts(
+            self.total_records, self.valid_count,
+            [vars(issue) for issue in self.errors])
+        total = max(self_total, other_total)
+        if self_total and other_total:
+            valid = min(self_valid, other_valid)
+        else:
+            valid = max(self_valid, other_valid)
+        self.total_records, self.valid_count = \
+            pipeline_validation_counts(
+                total, valid,
+                [vars(issue) for issue in self.errors])
 
     def summary(self) -> Dict[str, Any]:
-        """Get a summary dict of the validation results."""
+        """Judged summary dict of the validation results."""
+        errors = self._judged(self.errors, "error")
+        total, valid = pipeline_validation_counts(
+            self.total_records, self.valid_count,
+            [vars(issue) for issue in errors])
         return {
-            "total_records": self.total_records,
-            "valid_count": self.valid_count,
-            "error_count": self.error_count,
+            "total_records": total,
+            "valid_count": valid,
+            "error_count": len(errors),
             "warning_count": self.warning_count,
-            "is_valid": self.is_valid,
+            "is_valid": len(errors) == 0,
         }
 
 
