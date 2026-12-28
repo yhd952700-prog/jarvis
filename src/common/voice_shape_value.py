@@ -286,7 +286,10 @@ def gateway_space_or_none(value: Any) -> str | None:
     if value is None or (
             type(value) is str and value in ("", "global")):
         return ""
-    return failure_space_or_none(value)
+    space = failure_space_or_none(value)
+    # speech-check-d: fullwidth global canonicalised to
+    # "global" but was a second (bound) bucket, not unbound.
+    return "" if space == "global" else space
 
 
 def result_text_or_empty(value: Any) -> str:
@@ -577,3 +580,120 @@ def result_field_or_none(result: Any, field: str) -> Any:
             value = vars(klass)[field]
             return None if hasattr(value, "__get__") else value
     return None
+
+
+# --- speech synthesis residual (speech-check-d 2026-12-28) ---
+# providers local judgement duplicated identity rules:
+# fullwidth space was a second spend bucket (global shadow
+# too), homoglyph/reserved/bidi/huge/evil space rode or
+# crashed, provider kind/value shadow read local, settings
+# shadow keys/values were ignored or rode, ledger shadow
+# top/window/space keys undercounted spend (fullwidth day
+# never matched today, shadow spaces overwrote), cloud
+# base_url/model/key rode unjudged. Judgement here, identity
+# delegates usage_label/gateway_space, spend delegates
+# voice_value; providers keeps no second copy.
+def space_id_or_raise(value: Any) -> str:
+    """Space one identity; empty/global unbound, garbage raises."""
+    space = gateway_space_or_none(value)
+    if space is None or space.casefold() in _RESERVED_PRINCIPALS:
+        raise ValueError("space_id must be a string")
+    return space
+
+
+def provider_settings_or_empty(value: Any) -> dict:
+    """Settings provider choices: canonical keys/values only.
+
+    Shadow duplicate keys conflict-drop (exact + fullwidth
+    disagreeing never picks by order); container values
+    never stringify into a choice."""
+    if type(value) is not dict:
+        return {}
+    out, poisoned = {}, set()
+    for key, item in list(value.items())[:512]:
+        label = _label_or_empty(key, 64)
+        if label not in ("stt_provider", "tts_provider") \
+                or label in poisoned:
+            continue
+        choice = _label_or_empty(item, 64).lower()
+        if choice not in ("local", "openai"):
+            continue
+        if label in out:
+            if out[label] != choice:
+                del out[label]
+                poisoned.add(label)
+            continue
+        out[label] = choice
+    return out
+
+
+def _spend_window_or_empty(value: Any, kind: str) -> dict:
+    if type(value) is not dict:
+        return {}
+    import calendar
+
+    from src.common.voice_value import spend_usd_or_zero
+
+    out = {}
+    for key, item in list(value.items())[:10000]:
+        if type(key) is not str:
+            continue
+        text = unicodedata.normalize("NFKC", key.strip())
+        parts = text.split("-")
+        if kind == "days" and len(parts) == 3 \
+                and len(parts[0]) == 4 and len(parts[1]) == 2 \
+                and len(parts[2]) == 2:
+            year, month, day = parts
+        elif kind == "months" and len(parts) == 2 \
+                and len(parts[0]) == 4 and len(parts[1]) == 2:
+            year, month, day = parts[0], parts[1], "01"
+        else:
+            continue
+        if not all(part.isascii() and part.isdigit()
+                   for part in (year, month, day)):
+            continue
+        year_i, month_i, day_i = int(year), int(month), int(day)
+        if not 1 <= year_i <= 9999 or not 1 <= month_i <= 12 \
+                or not 1 <= day_i <= calendar.monthrange(
+                    year_i, month_i)[1]:
+            continue
+        canonical = text
+        # Shadow duplicates sum: undercounting spend would
+        # widen the cap (speech-check-d).
+        out[canonical] = min(
+            10 ** 15,
+            out.get(canonical, 0.0) + spend_usd_or_zero(item)) + 0.0
+    return out
+
+
+def _merge_spend_window(target: dict, extra: dict) -> None:
+    for key, item in extra.items():
+        target[key] = min(10 ** 15, target.get(key, 0.0) + item) + 0.0
+
+
+def spend_ledger_or_empty(value: Any) -> dict:
+    """TTS spend ledger: canonical keys, shadow rows summed."""
+    empty = {"days": {}, "months": {}, "spaces": {}}
+    if type(value) is not dict:
+        return empty
+    out = {"days": {}, "months": {}, "spaces": {}}
+    for key, item in list(value.items())[:512]:
+        label = _label_or_empty(key, 64)
+        if label in ("days", "months"):
+            _merge_spend_window(
+                out[label], _spend_window_or_empty(item, label))
+        elif label == "spaces" and type(item) is dict:
+            for raw_id, entry in list(item.items())[:10000]:
+                space = gateway_space_or_none(raw_id)
+                if not space or space.casefold() in _RESERVED_PRINCIPALS \
+                        or type(entry) is not dict:
+                    continue
+                bucket = out["spaces"].setdefault(
+                    space, {"days": {}, "months": {}})
+                for sub_key, sub in list(entry.items())[:512]:
+                    sub_label = _label_or_empty(sub_key, 64)
+                    if sub_label in ("days", "months"):
+                        _merge_spend_window(
+                            bucket[sub_label],
+                            _spend_window_or_empty(sub, sub_label))
+    return out

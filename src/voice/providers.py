@@ -79,12 +79,11 @@ def _settings_file_providers() -> Dict[str, str]:
         path = settings_path()
         if path.is_file():
             loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                return {
-                    str(key): str(value)
-                    for key, value in loaded.items()
-                    if key in {"stt_provider", "tts_provider"}
-                }
+            # speech-check-d: shadow keys/values one identity,
+            # conflict-drop; judgement in voice_shape_value.
+            from src.common.voice_shape_value import (
+                provider_settings_or_empty)
+            return provider_settings_or_empty(loaded)
     except Exception:  # noqa: BLE001 - 设置读不到就按默认，不阻断语音
         pass
     return {}
@@ -94,13 +93,18 @@ def configured_provider(kind: str) -> str:
     """kind = 'stt' | 'tts' → 'local' | 'openai'（默认 local）。"""
     # Provider-check C: container kind crashed .upper(); unknown
     # kinds fail closed to local (no cloud spend).
-    if not isinstance(kind, str) or kind not in {"stt", "tts"}:
+    # speech-check-d: kind/value shadow spellings one identity,
+    # evil str hooks never run; label judgement delegated.
+    from src.common.voice_shape_value import label_or_empty
+
+    kind = label_or_empty(kind).lower()
+    if kind not in {"stt", "tts"}:
         return "local"
     env_name = f"JARVIS_VOICE_{kind.upper()}_PROVIDER"
-    raw = (os.environ.get(env_name) or "").strip().lower()
+    raw = label_or_empty(os.environ.get(env_name)).lower()
     if raw in {"local", "openai"}:
         return raw
-    from_file = _settings_file_providers().get(f"{kind}_provider", "").strip().lower()
+    from_file = _settings_file_providers().get(f"{kind}_provider", "")
     if from_file in {"local", "openai"}:
         return from_file
     return "local"
@@ -111,13 +115,21 @@ def _cloud_config() -> Dict[str, str]:
     # judged by the timbre authority here, so status and
     # synthesis show/send the same effective voice; blank
     # or junk env values read as the shipped default.
+    from src.common.provider_value import (
+        api_key_or_empty, base_url_or_none, model_or_none)
     from src.common.timbre_value import cloud_voice_or_default
 
+    # speech-check-d: base_url/key/model judged by provider
+    # authority; credential/newline/shadow shapes never ride.
     return {
-        "base_url": (os.environ.get("JARVIS_VOICE_OPENAI_BASE_URL") or "").strip(),
-        "api_key": (os.environ.get("JARVIS_VOICE_OPENAI_KEY") or "").strip(),
-        "stt_model": (os.environ.get("JARVIS_VOICE_STT_MODEL") or "whisper-1").strip(),
-        "tts_model": (os.environ.get("JARVIS_VOICE_TTS_MODEL") or "tts-1").strip(),
+        "base_url": base_url_or_none(
+            os.environ.get("JARVIS_VOICE_OPENAI_BASE_URL")) or "",
+        "api_key": api_key_or_empty(
+            os.environ.get("JARVIS_VOICE_OPENAI_KEY")),
+        "stt_model": model_or_none(
+            os.environ.get("JARVIS_VOICE_STT_MODEL")) or "whisper-1",
+        "tts_model": model_or_none(
+            os.environ.get("JARVIS_VOICE_TTS_MODEL")) or "tts-1",
         "tts_voice": cloud_voice_or_default(
             os.environ.get("JARVIS_VOICE_TTS_VOICE"), None),
     }
@@ -281,13 +293,11 @@ def _normalize_space_id(space_id: str = "") -> str:
     """Space 归一：空/``global`` 都是未绑（不是 id），其余原样去空白。"""
     # Provider-check C: container space rode as repr bucket; garbage
     # must not merge into the global spend ledger either.
-    if space_id is None or space_id == "":
-        return ""
-    if not isinstance(space_id, str) or any(
-            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in space_id):
-        raise ValueError("space_id must be a string")
-    space = space_id.strip()
-    return "" if space == "global" else space
+    # speech-check-d: shadow/homoglyph/reserved/bidi/huge/evil
+    # space one identity via voice_shape_value authority.
+    from src.common.voice_shape_value import space_id_or_raise
+
+    return space_id_or_raise(space_id)
 
 
 def _load_tts_spend() -> Dict[str, Any]:
@@ -309,38 +319,11 @@ def _load_tts_spend() -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 台账损坏不许拖垮语音
         logger.warning("云端 TTS 台账读失败，按空账处理：%s（%s）", path, exc)
         return empty
-    if not isinstance(loaded, dict):
-        return empty
+    # speech-check-d: shadow top/window/space keys summed,
+    # never undercounted; judgement in voice_shape_value.
+    from src.common.voice_shape_value import spend_ledger_or_empty
 
-    def _window(raw, key_len):
-        if not isinstance(raw, dict):
-            return {}
-        from src.common.voice_value import spend_usd_or_zero
-        out = {}
-        for key, value in list(raw.items())[:10000]:
-            if type(key) is str and len(key) == key_len and \
-                    all(ch.isdigit() or ch == "-" for ch in key):
-                out[key] = spend_usd_or_zero(value)
-        return out
-
-    days = _window(loaded.get("days"), 10)
-    months = _window(loaded.get("months"), 7)
-    spaces: Dict[str, Any] = {}
-    raw_spaces = loaded.get("spaces")
-    if isinstance(raw_spaces, dict):
-        for raw_id, entry in list(raw_spaces.items())[:10000]:
-            try:
-                space = _normalize_space_id(raw_id)
-            except ValueError:
-                continue  # bad stock row skipped, never crashes status
-            if not space or not isinstance(entry, dict):
-                continue
-            spaces[space] = {
-                "days": _window(entry.get("days"), 10),
-                "months": _window(entry.get("months"), 7),
-            }
-    return {"days": days, "months": months, "spaces": spaces}
-
+    return spend_ledger_or_empty(loaded)
 
 def _space_spend(ledger: Dict[str, Any], space: str, day_key: str, month_key: str):
     entry = ledger.get("spaces", {}).get(space) or {}
