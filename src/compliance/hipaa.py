@@ -16,7 +16,15 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, ClassVar, Optional
 
-from src.common.compliance_value import compliance_id, compliance_optional_text
+from src.common.compliance_value import (
+    compliance_danger_flag, compliance_exact_count,
+    compliance_exact_enum, compliance_exact_enum_list,
+    compliance_exact_epoch, compliance_exact_id,
+    compliance_exact_optional, compliance_exact_str_list,
+    compliance_exact_text, compliance_exact_text_dict,
+    compliance_exact_text_or_none, compliance_id,
+    exact_store_get, exact_store_values,
+)
 from src.common.expiry_value import days_window_or_none, epoch_or_none
 from src.common.grant_value import (
     consent_flag_or_none, grant_id_or_none, stored_grant_ids, text_or_none)
@@ -531,6 +539,15 @@ class MinimumNecessityEnforcer:
             PhiType.BILLING, PhiType.MEDICAL_RECORD,
         }
 
+    def _profile(self, store: Any, key: Any) -> set:
+        judged = compliance_exact_text_or_none(key, cap=256)
+        if judged is None or type(store) is not dict:
+            return set()
+        stored = dict.get(store, judged)
+        if type(stored) not in (set, frozenset, list, tuple):
+            return set()
+        return {m for m in list(stored)[:200] if type(m) is PhiType}
+
     def evaluate_request(
         self,
         requestor_id: str,
@@ -540,64 +557,63 @@ class MinimumNecessityEnforcer:
         requested_fields: list[str],
         evaluated_by: Optional[str] = None,
     ) -> MinimumNecessityEvaluation:
-        """Evaluate a PHI access request against minimum necessary standard.
-
-        Args:
-            requestor_id: ID of the person requesting access.
-            role: Role of the requestor.
-            phi_type: Type of PHI being requested.
-            purpose: Purpose of the access (treatment, payment, etc.).
-            requested_fields: List of specific data fields requested.
-            evaluated_by: Person conducting the evaluation.
-
-        Returns:
-            MinimumNecessityEvaluation with the decision.
-        """
-        # Determine allowed phi types based on role and purpose
-        role_allowed = self._role_profiles.get(role, set())
-        purpose_allowed = self._purpose_profiles.get(purpose, set())
-        allowed = role_allowed & purpose_allowed  # Intersection
-
-        is_compliant = phi_type in allowed
-        approved_fields = requested_fields if is_compliant else []
-
-        # If not compliant, provide justification
+        """Evaluate a PHI access request (compliance-check-b judged:
+        garbage role/purpose/type never compliant, never crashes,
+        containers/secrets never ride the evaluation)."""
+        judged_type = compliance_exact_enum(phi_type, PhiType)
+        role_text = compliance_exact_text_or_none(role, cap=256) or ""
+        purpose_text = compliance_exact_text_or_none(
+            purpose, cap=256) or ""
+        fields = compliance_exact_str_list(requested_fields) or []
+        allowed = self._profile(self._role_profiles, role_text) & \
+            self._profile(self._purpose_profiles, purpose_text)
+        is_compliant = judged_type is not None and judged_type in allowed
         justification = ""
         if not is_compliant:
             justification = (
-                f"PHI type '{phi_type.value}' not authorized for role '{role}' "
-                f"and purpose '{purpose}'. "
-                f"Allowed types: {[t.value for t in allowed]}"
+                "PHI type not authorized for this role and purpose. "
+                f"Allowed types: {sorted(t.value for t in allowed)}"
             )
-
         evaluation = MinimumNecessityEvaluation(
             evaluation_id=str(uuid.uuid4()),
-            requestor_id=requestor_id,
-            phi_type=phi_type,
-            purpose=purpose,
-            requested_fields=requested_fields,
-            approved_fields=approved_fields,
+            requestor_id=compliance_exact_id(requestor_id) or "",
+            phi_type=judged_type or PhiType.OTHER,
+            purpose=purpose_text,
+            requested_fields=fields,
+            approved_fields=list(fields) if is_compliant else [],
             is_compliant=is_compliant,
             justification=justification,
-            evaluated_by=evaluated_by,
+            evaluated_by=compliance_exact_id(evaluated_by),
         )
-
+        if type(self._evaluations) is not list:
+            self._evaluations = []
         self._evaluations.append(evaluation)
         return evaluation
 
     def add_role_profile(self, role: str, phi_types: list[PhiType]) -> None:
-        """Add or update a role-based minimum necessary profile."""
-        self._role_profiles[role] = set(phi_types)
+        """Add or update a role profile; garbage never overwrites."""
+        judged = compliance_exact_text_or_none(role, cap=256)
+        members = compliance_exact_enum_list(phi_types, PhiType)
+        if judged is None or members is None:
+            return
+        if type(self._role_profiles) is not dict:
+            self._role_profiles = {}
+        self._role_profiles[judged] = set(members)
 
     def add_purpose_profile(self, purpose: str, phi_types: list[PhiType]) -> None:
-        """Add or update a purpose-based minimum necessary profile."""
-        self._purpose_profiles[purpose] = set(phi_types)
+        """Add or update a purpose profile; garbage never overwrites."""
+        judged = compliance_exact_text_or_none(purpose, cap=256)
+        members = compliance_exact_enum_list(phi_types, PhiType)
+        if judged is None or members is None:
+            return
+        if type(self._purpose_profiles) is not dict:
+            self._purpose_profiles = {}
+        self._purpose_profiles[judged] = set(members)
 
     def get_allowed_phi_types(self, role: str, purpose: str) -> list[PhiType]:
         """Get PHI types allowed for a role + purpose combination."""
-        role_allowed = self._role_profiles.get(role, set())
-        purpose_allowed = self._purpose_profiles.get(purpose, set())
-        return list(role_allowed & purpose_allowed)
+        return list(self._profile(self._role_profiles, role)
+                    & self._profile(self._purpose_profiles, purpose))
 
 
 # ---------------------------------------------------------------------------
@@ -618,29 +634,38 @@ class BaaManager:
         phi_types: list[PhiType],
         services: list[str],
     ) -> BusinessAssociateAgreement:
-        """Create a new BAA record (pending status)."""
+        """Create a new BAA record (pending, shapes judged)."""
+        phi = compliance_exact_enum_list(phi_types, PhiType)
+        svc = compliance_exact_str_list(services)
+        if phi is None or svc is None:
+            raise ValueError("invalid compliance baa lists")
         baa = BusinessAssociateAgreement(
             baa_id=str(uuid.uuid4()),
-            entity_name=entity_name,
-            entity_type=entity_type,
+            entity_name=compliance_exact_text(entity_name, "entity_name"),
+            entity_type=compliance_exact_text(entity_type, "entity_type"),
             status=BaaStatus.PENDING,
-            phi_types_involved=phi_types,
-            services_provided=services,
+            phi_types_involved=phi,
+            services_provided=svc,
         )
+        if type(self._baas) is not dict:
+            self._baas = {}
         self._baas[baa.baa_id] = baa
         return baa
 
     def get_baa(self, baa_id: str) -> Optional[BusinessAssociateAgreement]:
-        """Get a BAA by ID."""
-        return self._baas.get(baa_id)
+        """Get a BAA by ID; garbage id reads None, never crashes."""
+        return exact_store_get(
+            self._baas, compliance_exact_id(baa_id) or "",
+            BusinessAssociateAgreement, "baa_id")
 
     def sign_baa(self, baa_id: str, effective_date: float, expiration_date: float) -> bool:
-        """Mark a BAA as signed."""
-        baa = self._baas.get(baa_id)
-        if baa is None:
+        """Mark a pending BAA signed; terminated/signed never resurrect."""
+        baa = self.get_baa(baa_id)
+        if baa is None or baa.status not in (
+                BaaStatus.PENDING, BaaStatus.UNDER_REVIEW):
             return False
-        effective = epoch_or_none(effective_date)
-        expiration = epoch_or_none(expiration_date)
+        effective = compliance_exact_epoch(effective_date)
+        expiration = compliance_exact_epoch(expiration_date)
         if effective is None or expiration is None \
                 or expiration <= effective:
             return False
@@ -651,27 +676,35 @@ class BaaManager:
         return True
 
     def terminate_baa(self, baa_id: str, reason: str = "") -> bool:
-        """Terminate a BAA."""
-        baa = self._baas.get(baa_id)
-        if baa is None:
+        """Terminate a BAA once; garbage reason changes nothing."""
+        baa = self.get_baa(baa_id)
+        if baa is None or baa.status is BaaStatus.TERMINATED:
+            return False
+        try:
+            text = compliance_exact_optional(reason, "reason")
+        except ValueError:
             return False
         baa.status = BaaStatus.TERMINATED
         baa.termination_date = time.time()
-        if reason:
-            baa.notes += f"\nTermination reason: {reason}"
+        if text:
+            notes = baa.notes if type(baa.notes) is str else ""
+            baa.notes = (notes + "\nTermination reason: " + text)[:10000]
         return True
 
+    def _active(self, baa: BusinessAssociateAgreement, now: float) -> bool:
+        effective = compliance_exact_epoch(baa.effective_date)
+        expiration = compliance_exact_epoch(baa.expiration_date)
+        return (baa.status is BaaStatus.SIGNED
+                and effective is not None and now >= effective
+                and expiration is not None
+                and not epoch_expired(expiration, now=now))
+
     def get_active_baas(self) -> list[BusinessAssociateAgreement]:
-        """Get all currently active BAAs."""
+        """Get all currently active BAAs (tampered rows skipped)."""
         now = time.time()
-        return [
-            b for b in self._baas.values()
-            if b.status == BaaStatus.SIGNED
-            and epoch_or_none(b.effective_date) is not None
-            and now >= epoch_or_none(b.effective_date)
-            and epoch_or_none(b.expiration_date) is not None
-            and not epoch_expired(b.expiration_date, now=now)
-        ]
+        return [b for b in exact_store_values(
+            self._baas, BusinessAssociateAgreement)
+            if self._active(b, now)]
 
     def get_expiring_baas(self, days: int = 30) -> list[BusinessAssociateAgreement]:
         """Get BAAs expiring within the specified number of days."""
@@ -680,35 +713,36 @@ class BaaManager:
             return []
         now = time.time()
         cutoff = now + (window * 24 * 60 * 60)
-        return [
-            b for b in self._baas.values()
-            if b.status == BaaStatus.SIGNED
-            and epoch_or_none(b.expiration_date) is not None
-            and not epoch_expired(b.expiration_date, now=now)
-            and epoch_or_none(b.expiration_date) <= cutoff
-        ]
+        out = []
+        for b in exact_store_values(self._baas, BusinessAssociateAgreement):
+            expiration = compliance_exact_epoch(b.expiration_date)
+            if (b.status is BaaStatus.SIGNED and expiration is not None
+                    and not epoch_expired(expiration, now=now)
+                    and expiration <= cutoff):
+                out.append(b)
+        return out
 
     def has_baa(self, entity_name: str) -> bool:
         """Check if there's an active BAA with an entity."""
+        judged = compliance_exact_text_or_none(entity_name)
+        if judged is None:
+            return False
         now = time.time()
-        for b in self._baas.values():
-            if (
-                b.entity_name == entity_name
-                and b.status == BaaStatus.SIGNED
-                and epoch_or_none(b.effective_date) is not None
-                and now >= epoch_or_none(b.effective_date)
-                and epoch_or_none(b.expiration_date) is not None
-                and not epoch_expired(b.expiration_date, now=now)
-            ):
-                return True
-        return False
+        return any(
+            type(b.entity_name) is str and b.entity_name == judged
+            and self._active(b, now)
+            for b in exact_store_values(
+                self._baas, BusinessAssociateAgreement))
 
     def list_baas(self, status: Optional[BaaStatus] = None) -> list[BusinessAssociateAgreement]:
-        """List BAAs with optional status filter."""
-        baas = list(self._baas.values())
-        if status:
-            baas = [b for b in baas if b.status == status]
-        return baas
+        """List BAAs with optional status filter (garbage reads empty)."""
+        baas = exact_store_values(self._baas, BusinessAssociateAgreement)
+        if status is None:
+            return baas
+        judged = compliance_exact_enum(status, BaaStatus)
+        if judged is None:
+            return []
+        return [b for b in baas if b.status is judged]
 
 
 # ---------------------------------------------------------------------------
@@ -923,44 +957,80 @@ class SecurityRuleChecker:
 
         self._controls = controls
 
+    def _judged_controls(self) -> dict:
+        """Sanitized control rows; tampered rows skipped, only exact
+        True implemented, secrets/containers never ride reports."""
+        if type(self._controls) is not dict:
+            return {}
+        out: dict = {}
+        for cid, control in list(dict.items(self._controls))[:1000]:
+            if type(cid) is not str or type(control) is not dict:
+                continue
+            category = compliance_exact_text_or_none(
+                dict.get(control, "category"), cap=256)
+            standard = compliance_exact_text_or_none(
+                dict.get(control, "standard"), cap=256)
+            if category is None or standard is None:
+                continue
+            raw_evidence = dict.get(control, "evidence")
+            evidence = compliance_exact_str_list(raw_evidence) \
+                if type(raw_evidence) in (list, tuple) else []
+            raw_impl = dict.get(control, "implementations")
+            implementations = compliance_exact_str_list(raw_impl) \
+                if type(raw_impl) in (list, tuple) else []
+            out[cid] = {
+                "standard": standard,
+                "category": category,
+                "required": dict.get(control, "required") is True,
+                "implementations": implementations or [],
+                "implemented": dict.get(control, "implemented") is True,
+                "evidence": evidence or [],
+            }
+        return out
+
     def mark_control_implemented(
         self, control_id: str, evidence: str = "", implementation: Optional[str] = None
     ) -> bool:
         """Mark a control as implemented with evidence."""
         cid = compliance_id(control_id)
-        control = self._controls.get(cid) if cid else None
-        if control is None:
+        if cid is None or type(self._controls) is not dict:
+            return False
+        control = dict.get(self._controls, cid)
+        if type(control) is not dict:
             return False
         try:
-            evidence = compliance_optional_text(evidence, "evidence")
-            compliance_optional_text(implementation, "implementation")
+            evidence = compliance_exact_optional(evidence, "evidence")
+            compliance_exact_optional(implementation, "implementation")
         except ValueError:
             return False
         control["implemented"] = True
         if evidence:
-            control["evidence"].append(evidence)
+            raw = dict.get(control, "evidence")
+            judged = (compliance_exact_str_list(raw) or []) \
+                if type(raw) in (list, tuple) else []
+            judged.append(evidence)
+            control["evidence"] = judged[-200:]
         return True
 
     def get_compliance_status(self) -> dict[str, Any]:
         """Get overall Security Rule compliance status."""
-        total = len(self._controls)
-        implemented = sum(1 for c in self._controls.values() if c["implemented"])
-
+        controls = self._judged_controls()
+        total = len(controls)
+        implemented = sum(1 for c in controls.values() if c["implemented"])
         by_category: dict[str, dict[str, int]] = {}
-        for cid, control in self._controls.items():
+        for control in controls.values():
             cat = control["category"]
             if cat not in by_category:
                 by_category[cat] = {"total": 0, "implemented": 0}
             by_category[cat]["total"] += 1
             if control["implemented"]:
                 by_category[cat]["implemented"] += 1
-
         return {
             "total_controls": total,
             "implemented_controls": implemented,
             "compliance_percentage": (implemented / total * 100) if total else 0,
             "by_category": by_category,
-            "controls": dict(self._controls),
+            "controls": controls,
         }
 
     def list_controls(
@@ -969,11 +1039,16 @@ class SecurityRuleChecker:
         implemented_only: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """List security controls with optional filters."""
-        controls = dict(self._controls)
-        if category:
-            controls = {k: v for k, v in controls.items() if v["category"] == category}
-        if implemented_only:
-            controls = {k: v for k, v in controls.items() if v["implemented"]}
+        controls = self._judged_controls()
+        if category is not None:
+            judged = compliance_exact_text_or_none(category, cap=256)
+            if judged is None:
+                return {}
+            controls = {k: v for k, v in controls.items()
+                        if v["category"] == judged}
+        if implemented_only is True:
+            controls = {k: v for k, v in controls.items()
+                        if v["implemented"]}
         return controls
 
 
@@ -1000,16 +1075,37 @@ class HipaaBreachManager(BreachWindowMixin):
         unsecured_phi: bool = True,
         detected_at: Optional[float] = None,
     ) -> HipaaBreachRecord:
-        """Report a new potential breach."""
+        """Report a new potential breach (shapes judged; only exact
+        False clears the unsecured danger flag)."""
+        phi = compliance_exact_enum_list(phi_types, PhiType)
+        if phi is None:
+            raise ValueError("invalid compliance phi_types")
+        if detected_at is None:
+            detected = time.time()
+        else:
+            detected = compliance_exact_epoch(detected_at)
+            if detected is None or detected > time.time() + 86400:
+                raise ValueError("invalid compliance detected_at")
+        unsecured = compliance_danger_flag(unsecured_phi)
+        count = compliance_exact_count(individuals_affected)
+        classification = (BreachClassification.BREACH if unsecured
+                          else BreachClassification.RCE_EXCEPTION)
         breach = HipaaBreachRecord(
             breach_id=str(uuid.uuid4()),
-            detected_at=detected_at or time.time(),
-            classification=BreachClassification.BREACH if unsecured_phi else BreachClassification.RCE_EXCEPTION,
-            description=description,
-            phi_types_affected=phi_types,
-            individuals_affected=individuals_affected,
-            unsecured_phi=unsecured_phi,
+            detected_at=detected,
+            classification=classification,
+            description=compliance_exact_text(description, "description"),
+            phi_types_affected=phi,
+            individuals_affected=count,
+            unsecured_phi=unsecured,
+            notification_required=(
+                classification is BreachClassification.BREACH),
+            media_notification_required=(
+                classification is BreachClassification.BREACH
+                and count >= 500),
         )
+        if type(self._breaches) is not dict:
+            self._breaches = {}
         self._breaches[breach.breach_id] = breach
         return breach
 
@@ -1019,51 +1115,54 @@ class HipaaBreachManager(BreachWindowMixin):
         classification: BreachClassification,
         risk_assessment: Optional[dict[str, str]] = None,
     ) -> bool:
-        """Classify a breach incident."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
+        """Classify a breach; garbage changes nothing."""
+        breach = self.get_breach(breach_id)
+        judged = compliance_exact_enum(
+            classification, BreachClassification)
+        risk = compliance_exact_text_dict(risk_assessment)
+        if breach is None or judged is None or risk is None:
             return False
-        breach.classification = classification
-        if risk_assessment:
-            breach.risk_assessment = risk_assessment
-
-        # Determine if notification is required
-        breach.notification_required = classification == BreachClassification.BREACH
-
-        # Media notification required if >500 individuals in a state/jurisdiction
+        breach.classification = judged
+        if risk:
+            breach.risk_assessment = risk
+        breach.notification_required = (
+            judged is BreachClassification.BREACH)
         breach.media_notification_required = (
-            classification == BreachClassification.BREACH
-            and individuals_affected >= 500
-            if (individuals_affected := breach.individuals_affected) else False
-        )
+            judged is BreachClassification.BREACH
+            and compliance_exact_count(breach.individuals_affected) >= 500)
         return True
 
     def notify_hhs(self, breach_id: str) -> bool:
-        """Record notification to HHS."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
+        """Record notification to HHS (once; never overwrites)."""
+        breach = self.get_breach(breach_id)
+        if breach is None or breach.hhs_notified is True:
             return False
         breach.hhs_notified = True
         breach.hhs_notified_at = time.time()
         return True
 
     def notify_individuals(self, breach_id: str) -> bool:
-        """Record notification to affected individuals."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
+        """Record notification to affected individuals (once)."""
+        breach = self.get_breach(breach_id)
+        if breach is None or breach.individuals_notified is True:
             return False
         breach.individuals_notified = True
         breach.individuals_notified_at = time.time()
         return True
 
     def get_pending_notifications(self) -> list[HipaaBreachRecord]:
-        """Get breaches requiring notification."""
+        """Breaches requiring notification (tampered rows skipped;
+        only exact False clears the danger flag)."""
         return [
-            b for b in self._breaches.values()
-            if b.notification_required and not b.hhs_notified
+            b for b in exact_store_values(
+                self._breaches, HipaaBreachRecord)
+            if compliance_danger_flag(b.notification_required)
+            and b.hhs_notified is not True
         ]
 
     def get_breach(self, breach_id: str) -> Optional[HipaaBreachRecord]:
-        """Get a breach record by ID."""
-        return self._breaches.get(breach_id)
+        """Get a breach record by ID; garbage id reads None."""
+        return exact_store_get(
+            self._breaches, compliance_exact_id(breach_id) or "",
+            HipaaBreachRecord, "breach_id")
     is_within_60day_window = BreachWindowMixin.is_within_notification_window

@@ -16,7 +16,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from src.common.compliance_value import compliance_id, compliance_optional_text
+from src.common.compliance_value import (
+    compliance_answer, compliance_exact_count, compliance_exact_enum,
+    compliance_exact_enum_list, compliance_exact_epoch,
+    compliance_exact_id, compliance_exact_optional,
+    compliance_exact_str_list, compliance_exact_text,
+    compliance_exact_text_or_none, exact_store_get, exact_store_values,
+)
 from src.common.inventory_value import (
     inventory_filter_flag, inventory_flag, inventory_id, inventory_ip,
     inventory_name, inventory_optional_text, inventory_type,
@@ -259,13 +265,16 @@ class CdeManager:
             network_zone=inventory_zone(network_zone),
             description=inventory_optional_text(description, "description"),
         )
+        if type(self._components) is not dict:
+            self._components = {}
         self._components[component.component_id] = component
         return component
 
     def get_component(self, component_id: str) -> Optional[CdeComponent]:
         """Get a component by ID; garbage id reads None, never crashes."""
         cid = inventory_id(component_id)
-        row = self._components.get(cid) if cid else None
+        row = dict.get(self._components, cid) if cid and type(
+            self._components) is dict else None
         return row if valid_inventory_row(row, CdeComponentType) else None
 
     def list_components(
@@ -276,12 +285,13 @@ class CdeManager:
         network_zone: Optional[str] = None,
     ) -> list[CdeComponent]:
         """List CDE components with optional filters."""
-        components = [c for c in self._components.values()
-                      if valid_inventory_row(c, CdeComponentType)]
+        components = [c for c in exact_store_values(
+            self._components, CdeComponent)
+            if valid_inventory_row(c, CdeComponentType)]
         if inventory_filter_flag(in_cde_only):
-            components = [c for c in components if c.in_cde]
+            components = [c for c in components if c.in_cde is True]
         if inventory_filter_flag(in_scope_only):
-            components = [c for c in components if c.in_scope]
+            components = [c for c in components if c.in_scope is True]
         if component_type is not None:
             try:
                 wanted = inventory_type(component_type, CdeComponentType)
@@ -313,10 +323,11 @@ class CdeManager:
 
     def get_cde_summary(self) -> dict[str, Any]:
         """Get a summary of the CDE."""
-        rows = [c for c in self._components.values()
-                if valid_inventory_row(c, CdeComponentType)]
-        cde_components = [c for c in rows if c.in_cde]
-        in_scope = [c for c in rows if c.in_scope]
+        rows = [c for c in exact_store_values(
+            self._components, CdeComponent)
+            if valid_inventory_row(c, CdeComponentType)]
+        cde_components = [c for c in rows if c.in_cde is True]
+        in_scope = [c for c in rows if c.in_scope is True]
         by_type: dict[str, int] = {}
         by_zone: dict[str, int] = {}
 
@@ -456,46 +467,66 @@ class PciDssControls:
             )
 
     def get_control(self, requirement_id: str) -> Optional[PciDssControl]:
-        """Get a control by requirement ID."""
-        return self._controls.get(requirement_id)
+        """Get a control by requirement ID; garbage id reads None."""
+        return exact_store_get(
+            self._controls, compliance_exact_id(requirement_id) or "",
+            PciDssControl, "requirement_id")
+
+    def _rows(self) -> list:
+        return exact_store_values(self._controls, PciDssControl)
 
     def list_controls(
         self,
         goal: Optional[PciDssGoal] = None,
         implemented_only: bool = False,
     ) -> list[PciDssControl]:
-        """List controls with optional filters."""
-        controls = list(self._controls.values())
-        if goal:
-            controls = [c for c in controls if c.goal == goal]
-        if implemented_only:
-            controls = [c for c in controls if c.implemented]
+        """List controls; garbage goal reads empty, only exact True
+        implemented counts (tampered rows skipped)."""
+        controls = self._rows()
+        if goal is not None:
+            judged = compliance_exact_enum(goal, PciDssGoal)
+            if judged is None:
+                return []
+            controls = [c for c in controls if c.goal is judged]
+        if implemented_only is True:
+            controls = [c for c in controls if c.implemented is True]
         return controls
 
     def mark_implemented(
         self, requirement_id: str, details: str = "", evidence: Optional[str] = None
     ) -> bool:
         """Mark a requirement as implemented."""
-        rid = compliance_id(requirement_id)
-        control = self._controls.get(rid) if rid else None
+        control = self.get_control(requirement_id)
         if control is None:
             return False
         try:
-            details = compliance_optional_text(details, "details")
-            evidence = compliance_optional_text(evidence, "evidence")
+            details = compliance_exact_optional(details, "details")
+            evidence = compliance_exact_optional(evidence, "evidence")
         except ValueError:
             return False
         control.implemented = True
         control.implementation_details = details
         control.last_assessed_at = time.time()
         if evidence:
-            control.evidence.append(evidence)
+            judged = (compliance_exact_str_list(control.evidence)
+                      or []) if type(control.evidence) in (
+                          list, tuple) else []
+            judged.append(evidence)
+            control.evidence = judged[-200:]
         return True
 
     def get_requirements_for_goal(self, goal: PciDssGoal) -> list[PciDssControl]:
         """Get all requirements for a specific goal."""
-        req_ids = self.GOAL_REQUIREMENTS.get(goal, [])
-        return [self._controls[r.value] for r in req_ids if r.value in self._controls]
+        judged = compliance_exact_enum(goal, PciDssGoal)
+        if judged is None:
+            return []
+        req_ids = self.GOAL_REQUIREMENTS.get(judged, [])
+        out = []
+        for req in req_ids:
+            control = self.get_control(req.value)
+            if control is not None and control.goal is judged:
+                out.append(control)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -504,11 +535,7 @@ class PciDssControls:
 
 
 class PciVulnerabilityManager:
-    """Manages PCI DSS vulnerability management.
-
-    Tracks vulnerability scans, penetration tests, and patch management
-    for PCI DSS requirements 5, 6, and 11.
-    """
+    """Manages PCI DSS vulnerability management."""
 
     def __init__(self) -> None:
         self._scans: dict[str, VulnerabilityScan] = {}
@@ -525,18 +552,24 @@ class PciVulnerabilityManager:
         informational: int = 0,
         report_location: str = "",
     ) -> VulnerabilityScan:
-        """Record a vulnerability scan result."""
+        """Record a vulnerability scan result (shapes judged)."""
+        judged_id = compliance_exact_id(component_id)
+        if judged_id is None:
+            raise ValueError("invalid compliance component_id")
         scan = VulnerabilityScan(
             scan_id=str(uuid.uuid4()),
-            component_id=component_id,
-            scanner=scanner,
-            critical_count=critical,
-            high_count=high,
-            medium_count=medium,
-            low_count=low,
-            informational_count=informational,
-            scan_report_location=report_location,
+            component_id=judged_id,
+            scanner=compliance_exact_optional(scanner, "scanner"),
+            critical_count=compliance_exact_count(critical),
+            high_count=compliance_exact_count(high),
+            medium_count=compliance_exact_count(medium),
+            low_count=compliance_exact_count(low),
+            informational_count=compliance_exact_count(informational),
+            scan_report_location=compliance_exact_optional(
+                report_location, "report_location"),
         )
+        if type(self._scans) is not dict:
+            self._scans = {}
         self._scans[scan.scan_id] = scan
         return scan
 
@@ -551,46 +584,68 @@ class PciVulnerabilityManager:
         low: int = 0,
         report_location: str = "",
     ) -> PenetrationTest:
-        """Record a penetration test result."""
-        total = critical + high + medium + low
+        """Record a penetration test result (shapes judged)."""
+        counts = [compliance_exact_count(v)
+                  for v in (critical, high, medium, low)]
         test = PenetrationTest(
             test_id=str(uuid.uuid4()),
-            test_type=test_type,
-            conducted_by=conducted_by,
-            scope=scope,
-            findings_count=total,
-            critical_findings=critical,
-            high_findings=high,
-            medium_findings=medium,
-            low_findings=low,
-            report_location=report_location,
+            test_type=compliance_exact_text(test_type, "test_type"),
+            conducted_by=compliance_exact_optional(
+                conducted_by, "conducted_by"),
+            scope=compliance_exact_optional(scope, "scope"),
+            findings_count=min(10_000_000, sum(counts)),
+            critical_findings=counts[0],
+            high_findings=counts[1],
+            medium_findings=counts[2],
+            low_findings=counts[3],
+            report_location=compliance_exact_optional(
+                report_location, "report_location"),
         )
+        if type(self._pen_tests) is not dict:
+            self._pen_tests = {}
         self._pen_tests[test.test_id] = test
         return test
 
+    def _scan_rows(self) -> list:
+        return exact_store_values(self._scans, VulnerabilityScan)
+
     def get_open_high_critical(self) -> int:
-        """Get count of open high/critical vulnerabilities."""
-        total = 0
-        for scan in self._scans.values():
-            if not scan.remediated:
-                total += scan.critical_count + scan.high_count
-        return total
+        """Open high/critical count; only exact True remediated
+        clears a scan, tampered counts read judged."""
+        return min(10_000_000, sum(
+            compliance_exact_count(s.critical_count)
+            + compliance_exact_count(s.high_count)
+            for s in self._scan_rows() if s.remediated is not True))
 
     def get_last_quarterly_scans(self) -> list[VulnerabilityScan]:
-        """Get scans from the last quarter (PCI DSS requires quarterly)."""
-        three_months_ago = time.time() - (90 * 24 * 60 * 60)
-        return [s for s in self._scans.values() if s.scanned_at >= three_months_ago]
+        """Scans from the last quarter (future/garbage dates skipped)."""
+        now = time.time()
+        floor = now - (90 * 24 * 60 * 60)
+        out = []
+        for s in self._scan_rows():
+            scanned = compliance_exact_epoch(s.scanned_at)
+            if scanned is not None and floor <= scanned <= now + 86400:
+                out.append(s)
+        return out
 
     def get_last_annual_pen_test(self) -> Optional[PenetrationTest]:
-        """Get the most recent penetration test (PCI DSS requires annual)."""
-        if not self._pen_tests:
-            return None
-        return max(self._pen_tests.values(), key=lambda t: t.conducted_at)
+        """Most recent penetration test (garbage/future dates skipped)."""
+        now = time.time()
+        best = None
+        best_at = -1.0
+        for test in exact_store_values(self._pen_tests, PenetrationTest):
+            conducted = compliance_exact_epoch(test.conducted_at)
+            if conducted is not None and conducted <= now + 86400 \
+                    and conducted > best_at:
+                best, best_at = test, conducted
+        return best
 
     def mark_scan_remediated(self, scan_id: str) -> bool:
-        """Mark a scan's vulnerabilities as remediated."""
-        scan = self._scans.get(scan_id)
-        if scan is None:
+        """Mark a scan remediated once; garbage id reads False."""
+        scan = exact_store_get(
+            self._scans, compliance_exact_id(scan_id) or "",
+            VulnerabilityScan, "scan_id")
+        if scan is None or scan.remediated is True:
             return False
         scan.remediated = True
         return True
@@ -616,34 +671,53 @@ class PciAccessControlManager:
         exceptions_found: int = 0,
         scope: str = "",
     ) -> AccessReviewRecord:
-        """Record a periodic access review (Req 7)."""
+        """Record a periodic access review (shapes judged)."""
         review = AccessReviewRecord(
             review_id=str(uuid.uuid4()),
-            review_type=review_type,
-            conducted_by=conducted_by,
-            total_users_reviewed=total_users,
-            access_revoked=access_revoked,
-            exceptions_found=exceptions_found,
-            scope=scope,
+            review_type=compliance_exact_text(review_type, "review_type"),
+            conducted_by=compliance_exact_optional(
+                conducted_by, "conducted_by"),
+            total_users_reviewed=compliance_exact_count(total_users),
+            access_revoked=compliance_exact_count(access_revoked),
+            exceptions_found=compliance_exact_count(exceptions_found),
+            scope=compliance_exact_optional(scope, "scope"),
         )
+        if type(self._access_reviews) is not dict:
+            self._access_reviews = {}
         self._access_reviews[review.review_id] = review
         return review
 
     def get_last_review(self, review_type: Optional[str] = None) -> Optional[AccessReviewRecord]:
-        """Get the most recent access review."""
-        reviews = list(self._access_reviews.values())
-        if review_type:
-            reviews = [r for r in reviews if r.review_type == review_type]
-        if not reviews:
-            return None
-        return max(reviews, key=lambda r: r.conducted_at)
+        """Most recent access review (garbage/future dates skipped)."""
+        judged_type = None
+        if review_type is not None:
+            judged_type = compliance_exact_text_or_none(
+                review_type, cap=256)
+            if judged_type is None:
+                return None
+        now = time.time()
+        best = None
+        best_at = -1.0
+        for review in exact_store_values(
+                self._access_reviews, AccessReviewRecord):
+            if judged_type is not None and not (
+                    type(review.review_type) is str
+                    and review.review_type == judged_type):
+                continue
+            conducted = compliance_exact_epoch(review.conducted_at)
+            if conducted is not None and conducted <= now + 86400 \
+                    and conducted > best_at:
+                best, best_at = review, conducted
+        return best
 
     def is_quarterly_review_current(self) -> bool:
-        """Check if a quarterly access review has been done within 90 days."""
+        """Quarterly review within 90 days (future never current)."""
         last = self.get_last_review()
         if last is None:
             return False
-        return time.time() - last.conducted_at <= (90 * 24 * 60 * 60)
+        conducted = compliance_exact_epoch(last.conducted_at)
+        return conducted is not None and \
+            0 <= time.time() - conducted <= (90 * 24 * 60 * 60)
 
 
 # ---------------------------------------------------------------------------
@@ -652,14 +726,11 @@ class PciAccessControlManager:
 
 
 class SaqManager:
-    """PCI DSS Self-Assessment Questionnaire interface.
-
-    Provides a framework for completing PCI DSS SAQs based on
-    the applicable SAQ type for the merchant environment.
-    """
+    """PCI DSS Self-Assessment Questionnaire interface."""
 
     def __init__(self, saq_type: SaqType = SaqType.SAQ_D) -> None:
-        self._saq_type = saq_type
+        self._saq_type = compliance_exact_enum(
+            saq_type, SaqType) or SaqType.SAQ_D
         self._questions: dict[str, SaqQuestion] = {}
         self._merchant_name: str = ""
         self._dba: str = ""
@@ -672,14 +743,24 @@ class SaqManager:
         requirement: str,
         saq_types: list[SaqType],
     ) -> SaqQuestion:
-        """Add a SAQ question."""
+        """Add a SAQ question; duplicates never overwrite answers."""
+        judged_id = compliance_exact_id(question_id)
+        types = compliance_exact_enum_list(saq_types, SaqType)
+        if judged_id is None or types is None:
+            raise ValueError("invalid compliance saq question")
+        if type(self._questions) is not dict:
+            self._questions = {}
+        if judged_id in self._questions:
+            raise ValueError("duplicate compliance saq question")
         question = SaqQuestion(
-            question_id=question_id,
-            question_text=question_text,
-            requirement=requirement,
-            saq_types=saq_types,
+            question_id=judged_id,
+            question_text=compliance_exact_text(
+                question_text, "question_text"),
+            requirement=compliance_exact_text(
+                requirement, "requirement", cap=256),
+            saq_types=types,
         )
-        self._questions[question_id] = question
+        self._questions[judged_id] = question
         return question
 
     def answer_question(
@@ -690,36 +771,57 @@ class SaqManager:
         notes: str = "",
         evidence: str = "",
     ) -> bool:
-        """Answer a SAQ question."""
-        question = self._questions.get(question_id)
-        if question is None:
+        """Answer a SAQ question; only exact bool answers count."""
+        question = exact_store_get(
+            self._questions, compliance_exact_id(question_id) or "",
+            SaqQuestion, "question_id")
+        judged_answer = compliance_answer(answer)
+        if question is None or judged_answer is None:
             return False
-        question.answer = answer
-        question.compensation_control = compensation_control
-        question.notes = notes
-        question.evidence_reference = evidence
+        try:
+            judged_notes = compliance_exact_optional(notes, "notes")
+            judged_evidence = compliance_exact_optional(
+                evidence, "evidence")
+        except ValueError:
+            return False
+        question.answer = judged_answer
+        question.compensation_control = compensation_control is True
+        question.notes = judged_notes
+        question.evidence_reference = judged_evidence
         return True
 
     def get_questions_for_saq(self, saq_type: Optional[SaqType] = None) -> list[SaqQuestion]:
-        """Get all questions applicable to a SAQ type."""
-        target = saq_type or self._saq_type
-        return [q for q in self._questions.values() if target in q.saq_types]
+        """Questions applicable to a SAQ type (garbage reads empty)."""
+        if saq_type is None:
+            target = compliance_exact_enum(self._saq_type, SaqType)
+        else:
+            target = compliance_exact_enum(saq_type, SaqType)
+        if target is None:
+            return []
+        out = []
+        for q in exact_store_values(self._questions, SaqQuestion):
+            types = compliance_exact_enum_list(q.saq_types, SaqType)
+            if types is not None and target in types:
+                out.append(q)
+        return out
 
     def get_completion_percentage(self) -> float:
-        """Calculate SAQ completion percentage."""
+        """SAQ completion percentage (exact bool answers only)."""
         questions = self.get_questions_for_saq()
         if not questions:
             return 0.0
-        answered = sum(1 for q in questions if q.answer is not None)
+        answered = sum(1 for q in questions
+                       if compliance_answer(q.answer) is not None)
         return (answered / len(questions)) * 100
 
     def get_yes_percentage(self) -> float:
-        """Calculate percentage of 'Yes' answers among answered questions."""
+        """Percentage of exact Yes answers among answered."""
         questions = self.get_questions_for_saq()
-        answered = [q for q in questions if q.answer is not None]
+        answered = [q for q in questions
+                    if compliance_answer(q.answer) is not None]
         if not answered:
             return 0.0
-        yes_count = sum(1 for q in answered if q.answer)
+        yes_count = sum(1 for q in answered if q.answer is True)
         return (yes_count / len(answered)) * 100
 
 
@@ -764,48 +866,64 @@ class PciDssComplianceManager:
         return self._saq
 
     def generate_report(self) -> PciDssComplianceReport:
-        """Generate a PCI DSS compliance status report."""
-        all_controls = self._controls.list_controls()
-        implemented = [c for c in all_controls if c.implemented]
-
+        """Generate a PCI DSS compliance status report (judged rows;
+        tampered managers/rows never crash or inflate)."""
+        controls_mgr = self._controls if type(
+            self._controls) is PciDssControls else PciDssControls()
+        cde_mgr = self._cde if type(self._cde) is CdeManager \
+            else CdeManager()
+        vuln_mgr = self._vulnerability if type(
+            self._vulnerability) is PciVulnerabilityManager \
+            else PciVulnerabilityManager()
+        access_mgr = self._access if type(
+            self._access) is PciAccessControlManager \
+            else PciAccessControlManager()
+        all_controls = controls_mgr.list_controls()
+        implemented = [c for c in all_controls
+                       if c.implemented is True]
         by_goal: dict[str, dict[str, int]] = {}
         for goal in PciDssGoal:
-            goal_controls = self._controls.get_requirements_for_goal(goal)
+            goal_controls = controls_mgr.get_requirements_for_goal(goal)
             by_goal[goal.value] = {
                 "total": len(goal_controls),
-                "implemented": sum(1 for c in goal_controls if c.implemented),
+                "implemented": sum(
+                    1 for c in goal_controls if c.implemented is True),
             }
-
-        cde_summary = self._cde.get_cde_summary()
-        last_pen_test = self._vulnerability.get_last_annual_pen_test()
-        last_access_review = self._access.get_last_review()
-
-        compliance_pct = (len(implemented) / len(all_controls) * 100) if all_controls else 0
-
+        cde_summary = cde_mgr.get_cde_summary()
+        last_pen_test = vuln_mgr.get_last_annual_pen_test()
+        last_access_review = access_mgr.get_last_review()
+        compliance_pct = (len(implemented) / len(all_controls) * 100) \
+            if all_controls else 0
+        open_scans = [s for s in vuln_mgr._scan_rows()
+                      if s.remediated is not True]
+        open_critical = min(10_000_000, sum(
+            compliance_exact_count(s.critical_count)
+            for s in open_scans))
+        open_high = min(10_000_000, sum(
+            compliance_exact_count(s.high_count) for s in open_scans))
         summary = (
             f"PCI DSS compliance report: {len(all_controls)} requirements, "
             f"{len(implemented)} implemented ({compliance_pct:.1f}%). "
             f"CDE has {cde_summary['in_cde']} components. "
-            f"{self._vulnerability.get_open_high_critical()} open high/critical vulnerabilities."
+            f"{vuln_mgr.get_open_high_critical()} open high/critical vulnerabilities."
         )
-
         return PciDssComplianceReport(
             report_id=str(uuid.uuid4()),
             generated_at=time.time(),
             total_requirements=len(all_controls),
             fully_implemented=len(implemented),
-            partially_implemented=0,  # Would track sub-reqs
+            partially_implemented=0,
             not_implemented=len(all_controls) - len(implemented),
             by_goal=by_goal,
-            cde_components=cde_summary["in_cde"],
-            open_vulnerabilities_critical=sum(
-                s.critical_count for s in self._vulnerability._scans.values() if not s.remediated
-            ),
-            open_vulnerabilities_high=sum(
-                s.high_count for s in self._vulnerability._scans.values() if not s.remediated
-            ),
-            last_pen_test_date=last_pen_test.conducted_at if last_pen_test else None,
-            last_access_review_date=last_access_review.conducted_at if last_access_review else None,
+            cde_components=compliance_exact_count(
+                cde_summary.get("in_cde")),
+            open_vulnerabilities_critical=open_critical,
+            open_vulnerabilities_high=open_high,
+            last_pen_test_date=compliance_exact_epoch(
+                last_pen_test.conducted_at) if last_pen_test else None,
+            last_access_review_date=compliance_exact_epoch(
+                last_access_review.conducted_at)
+            if last_access_review else None,
             overall_compliance_percentage=compliance_pct,
             summary=summary,
         )

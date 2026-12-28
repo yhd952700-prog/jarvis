@@ -10,6 +10,7 @@ evidence-check 已判定证据链 source/claim 形状，evidence-check-b
 from __future__ import annotations
 
 from typing import Any, Optional
+import math
 
 from src.common.memory_value import (
     clean_context,
@@ -47,6 +48,18 @@ __all__ = [
     "compliance_priority",
     "compliance_text",
     "valid_enum_member",
+    "compliance_answer",
+    "compliance_danger_flag",
+    "compliance_exact_count",
+    "compliance_exact_enum",
+    "compliance_exact_enum_list",
+    "compliance_exact_epoch",
+    "compliance_exact_id",
+    "compliance_exact_optional",
+    "compliance_exact_str_list",
+    "compliance_exact_text",
+    "compliance_exact_text_dict",
+    "compliance_exact_text_or_none",
 ]
 
 _PRIORITIES = ("critical", "high", "medium", "low")
@@ -207,7 +220,8 @@ def exact_store_get(store: Any, key: Any, row_cls: Any,
     row = dict.get(store, key)
     if type(row) is not row_cls:
         return None
-    return row if getattr(row, id_attr, None) == key else None
+    row_id = getattr(row, id_attr, None)
+    return row if type(row_id) is str and row_id == key else None
 
 
 def exact_store_values(store: Any, row_cls: Any,
@@ -217,3 +231,140 @@ def exact_store_values(store: Any, row_cls: Any,
         return []
     return [row for row in list(dict.values(store))[:cap]
             if type(row) is row_cls]
+
+
+# --- compliance-check-b: exact shapes for HIPAA/PCI residual surfaces ---
+# Evil subclasses never run hooks: type() is checked before any
+# strip/eq/len, containers never ride, secret-shaped text refused.
+
+def _surrogate(text: str) -> bool:
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+
+
+def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]:
+    """Exact bounded text or None; secret-shaped text never rides."""
+    if type(value) is not str or len(value) > cap or _surrogate(value):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    from src.common.redaction import contains_secret
+
+    return None if contains_secret(text) else text
+
+
+def compliance_exact_text(value: Any, what: str, cap: int = 10000) -> str:
+    text = compliance_exact_text_or_none(value, cap=cap)
+    if text is None:
+        raise ValueError(f"invalid compliance {what}")
+    return text
+
+
+def compliance_exact_optional(value: Any, what: str,
+                              cap: int = 10000) -> str:
+    """None/empty reads empty; garbage is refused, never stored."""
+    if value is None or (type(value) is str and not value.strip()):
+        return ""
+    return compliance_exact_text(value, what, cap=cap)
+
+
+def compliance_exact_id(value: Any) -> Optional[str]:
+    """Exact bounded id text (no whitespace/control), else None."""
+    text = compliance_exact_text_or_none(value, cap=256)
+    if text is None or any(ch.isspace() or ord(ch) < 32 for ch in text):
+        return None
+    return text
+
+
+def compliance_exact_count(value: Any) -> int:
+    """Exact int count clamped [0, 10_000_000]; garbage reads 0."""
+    if type(value) is not int:
+        return 0
+    return min(10_000_000, max(0, value))
+
+
+def compliance_exact_epoch(value: Any) -> Optional[float]:
+    """Exact finite non-negative epoch, else None."""
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def compliance_exact_enum(value: Any, enum_cls: Any) -> Any:
+    """Exact enum member or exact value text, else None."""
+    if type(value) is enum_cls:
+        return value
+    if type(value) is str:
+        try:
+            return enum_cls(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def compliance_exact_enum_list(value: Any, enum_cls: Any) -> Optional[list]:
+    """Enum list judged; bare member/value is one, garbage container
+    reads None (caller refuses / does not overwrite), garbage
+    entries dropped, deduped, bounded."""
+    if value is None:
+        return []
+    if type(value) is enum_cls or type(value) is str:
+        items = [value]
+    elif type(value) in (list, tuple, set, frozenset):
+        items = list(value)[:200]
+    else:
+        return None
+    out: list = []
+    for item in items:
+        member = compliance_exact_enum(item, enum_cls)
+        if member is not None and member not in out:
+            out.append(member)
+    return out
+
+
+def compliance_exact_str_list(value: Any) -> Optional[list]:
+    """Text list judged; bare exact text is one, garbage container
+    reads None, garbage/secret entries dropped, bounded."""
+    if value is None:
+        return []
+    if type(value) is str:
+        items = [value]
+    elif type(value) in (list, tuple, set, frozenset):
+        items = list(value)[:200]
+    else:
+        return None
+    out: list = []
+    for item in items:
+        text = compliance_exact_text_or_none(item)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def compliance_exact_text_dict(value: Any) -> Optional[dict]:
+    """Exact text mapping or None; secret keys/values never ride."""
+    if value is None:
+        return {}
+    if type(value) is not dict:
+        return None
+    if len(value) > 200:
+        return None
+    out: dict = {}
+    for key, item in dict.items(value):
+        k = compliance_exact_text_or_none(key, cap=256)
+        v = compliance_exact_text_or_none(item)
+        if k is None or v is None:
+            return None
+        out[k] = v
+    return out
+
+
+def compliance_danger_flag(value: Any) -> bool:
+    """Danger flag: only exact False clears it ("false" never does)."""
+    return value is not False
+
+
+def compliance_answer(value: Any) -> Optional[bool]:
+    """Exact bool answer only; "false"/1 reads unanswered."""
+    return value if type(value) is bool else None
