@@ -102,7 +102,7 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"(?i)\bbasic\s+(?!\*\*\*REDACTED\*\*\*)"
             r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
-            r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+            r"(?=[A-Za-z0-9+/=]*(?-i:[a-z]))(?=[A-Za-z0-9+/=]*(?-i:[A-Z])))"
             r"[A-Za-z0-9+/]{8,}={0,2}"
         ),
     ),
@@ -124,7 +124,10 @@ RULES: tuple[Rule, ...] = (
         "Authorization 头",
         re.compile(
             r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
-            r"(?:basic|bearer|digest|token|api[-_ ]?key)\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
+            r"(?:basic|bearer|digest|token|api[-_ ]?key|ntlm|negotiate|kerberos|spnego)"
+            r"\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
+            r"|\b(?:authorization|proxy-authorization)\s*:\s*"
+            r"(?:aws4-hmac-sha256|hawk|oauth)\s+(?!\*\*\*REDACTED\*\*\*)\S"
         ),
     ),
     # URL query 里的裸 key（审计 F2 的核心漏点）。
@@ -165,12 +168,18 @@ RULES: tuple[Rule, ...] = (
         "凭据字段明文",
         re.compile(
             r"(?i)(?<![A-Za-z0-9])"
-            r"(?:password|passwd|client[_-]?secret|otp[_-]?code|"
-            r"totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
-            r"verification[_-]?code|security[_-]?code|cvv|cvc|"
+            r"(?:passwords?|passwd|client[_-]?secret|otp(?:[_-]?code)?|"
+            r"totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
+            r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
+            r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
+            r"code[_-]?verifier|client[_-]?assertion|"
+            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
+            r"signature|snmp[_-]?community|community[_-]?string|"
+            r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
+            r"api[_-]?keys?|credentials?|"
             r"seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
-            r"[\"']?\s*(?:=>|[=:]|%3[da]|\\u003[da])\s*[\"']?([^\s,;\"'）)}]{3,})"
+            r"[\"']?\s*(?:=>|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
     ),
@@ -179,8 +188,39 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"(?i)(?<![A-Za-z0-9])"
             r"(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|"
-            r"id[_-]?token|session[_-]?token|secret|token)"
-            r"[\"']?\s*(?:=>|[=:])\s*[\"']?([^\s,;\"'）)}]{8,})"
+            r"id[_-]?token|session[_-]?token|secrets?|token)"
+            r"[\"']?\s*(?:=>|[=:])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{8,})"
+        ),
+        value_group=1,
+    ),
+    # 驼峰前缀字段（openaiApiKey/myClientSecret/npmAuthToken）。
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?<![A-Za-z0-9])(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|"
+            r"SecretKey|PrivateKey|ClientSecret|AccessToken|RefreshToken|"
+            r"AuthToken|SessionToken))"
+            r"[\"']?\s*(?:=>|[=:])\s*[\"']?([^\s,;\"'）)}]{4,})"
+        ),
+        value_group=1,
+    ),
+    # URL 查询凭据（appid/预签名签名/session 等，?key= 已有专规）。
+    Rule(
+        "查询凭据明文",
+        re.compile(
+            r"(?i)[?&#;](?:appid|sig|(?:x-(?:amz|goog)-)?signature|auth|code|"
+            r"ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
+            r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
+            r"\s*=\s*([^\s&#\"']{4,})"
+        ),
+        value_group=1,
+    ),
+    # netrc / 空格分隔口令（password <value>，值须像凭据）。
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+            r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
     ),
@@ -216,8 +256,19 @@ RULES: tuple[Rule, ...] = (
             r"sq0(?:atp|csp)-|EAACEdEose0cBA|lin_api_|ntn_|secret_|"
             r"gl(?:rt|dt|soat|cbt|agent)-|do[oprt]_v1_|HRKU-|xprv|"
             r"pplx-|sbp_|tskey-(?:api|auth|client)-|sntrys_eyJ|phx_|"
-            r"lsv2_(?:pt|sk)_|pcsk_|fw_|ops_eyJ)"
+            r"lsv2_(?:pt|sk)_|pcsk_|fw_|ops_eyJ|"
+            r"dckr_pat_|gl(?:sa|c)_|NRAK-|PMAK-|pscale_(?:tkn|pw)_|rnd_|"
+            r"sb_secret_|tvly-(?:dev-)?|jina_|csk-|LTAI|AKID|"
+            r"pat-(?:na1|eu1|ap1)-|sgp_|bkua_|CCIPAT_)"
             r"[A-Za-z0-9._-]{8,}"
+            r"|\b(?:ck|cs)_[0-9a-f]{32,}|\bsq[au]_[0-9a-f]{32,}"
+            r"|\bpk_\d{8}[A-Z0-9]{20,}|\bsdk-[A-Za-z0-9]{32,}"
+            r"|\bsecret-[A-Za-z0-9]{32,}|\bkey-[0-9a-f]{32}\b"
+            r"|\bre_[A-Za-z0-9]{32,}|\bsk_(?:sbox_)?[0-9a-f]{32,}"
+            r"|\b[xyzt]prv[A-Za-z0-9]{50,}"
+            r"|\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"
+            r"|\b1/\d{10,}:[0-9a-f]{32}\b"
+            r"|\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"
             r"|\bAGE-SECRET-KEY-1[A-Z0-9]{20,}"
             r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
             r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{32,}"
@@ -239,7 +290,22 @@ RULES: tuple[Rule, ...] = (
             r"(?i)\b(?:set-)?cookie\s*:\s*(?!\s*\*)[^\r\n=]+=[^;\r\n]+;\s*[^=\r\n]+="
         ),
     ),
-    Rule("私钥块", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
+    # 单段会话 Cookie（theme=dark 这类普通段不算，只认会话形名字）。
+    Rule(
+        "Cookie 会话段",
+        re.compile(
+            r"(?i)\b(?:set-)?cookie\s*:\s*[^=\r\n;]*"
+            r"(?:session|sid|auth|token|jwt|connect\.sid|phpsessid|jsessionid|"
+            r"remember|csrf|xsrf)[^=\r\n;]*=\s*\"?([^\s;\"']{4,})"
+        ),
+        value_group=1,
+    ),
+    Rule("私钥块", re.compile(
+        r"(?i)-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----"
+        r"|PuTTY-User-Key-File-\d+:[\s\S]*?Private-Lines:\s*\d+\s+"
+        r"(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9+/=]{20,}|\$ANSIBLE_VAULT;"
+        r"|\$(?:argon2(?:id|i|d)\$|2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
+        r"|[156y7]\$(?:rounds=\d+\$)?[^$\s\"']+\$[./A-Za-z0-9]{16,})")),
 )
 
 

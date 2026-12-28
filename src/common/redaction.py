@@ -75,7 +75,13 @@ from typing import Any, Dict, List, Tuple
 #: 1Password 厂商令牌、软连字符等隐形格式字符规避此前三面全漏；
 #: 巨 int 崩指纹/PII 对象、结构广度无界、长数字串邮箱正则灾难回溯。
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "16"
+#: v17（2026-12-27 leak-check-c）：Authorization NTLM/Negotiate/AWS4/
+#: Hawk/OAuth 方案与预签名 Signature/appid、复数/驼峰前缀/拼接环境名/
+#: 短标签（pass/auth/seed/psk/otp/pin/session id）凭据字段、netrc 空格
+#: 口令、单段会话 Cookie、PuTTY/Ansible Vault/crypt 口令哈希/NKEY seed
+#: 私钥材料、Docker/Grafana/NewRelic/Postman 等厂商令牌此前三面全漏；
+#: Basic 大小写判定被 (?i) 废掉误伤普通句子。升版触发旧日志重扫一轮。
+REDACTION_VERSION = "17"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -268,9 +274,42 @@ _HIERARCHY_WORD = re.compile(
 # 无 END 的截断私钥块（日志轮转/截断常见）与小写标记同样是私钥：
 # END 缺席时吃到文末，宁可多遮不可让密钥体残留。
 _PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?"
-    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----.*?"
+    r"(?:-----END [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----|\Z)",
     re.I | re.S,
+)
+
+# PuTTY .ppk 私钥文件、Ansible Vault 密文块、口令哈希（crypt/bcrypt/argon2）
+# 都是凭据材料，无标签也会整段落盘。
+_PUTTY_KEY = re.compile(
+    r"(PuTTY-User-Key-File-\d+:[^\r\n]*\r?\n(?:[^\r\n]*\r?\n)*?"
+    r"Private-Lines:\s*\d+\r?\n)(?:[A-Za-z0-9+/=]{20,}\r?\n?)+"
+)
+_ANSIBLE_VAULT = re.compile(
+    r"\$ANSIBLE_VAULT;[^\r\n]+(?:\r?\n[0-9a-fA-F]{16,})*"
+)
+_CRYPT_HASH = re.compile(
+    r"\$(?:argon2(?:id|i|d)\$[^\s\"']+"
+    r"|2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
+    r"|[156y7]\$(?:rounds=\d+\$)?[^$\s\"']+\$[./A-Za-z0-9]{16,})"
+)
+
+# Authorization 非 Bearer/Basic 方案：NTLM/Negotiate 是单令牌，
+# AWS4/Hawk/OAuth 是逗号参数串（Signature/mac/oauth_signature 在尾部，
+# 通用规则只吃第一个词会残留签名）。
+_AUTH_TOKEN_SCHEME = re.compile(
+    r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*"
+    r"(?:ntlm|negotiate|kerberos|spnego)\s+)[A-Za-z0-9._~+/=-]{8,}"
+)
+_AUTH_PARAMS_SCHEME = re.compile(
+    r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*"
+    r"(?:aws4-hmac-sha256|hawk|oauth)\s+)[^\r\n]+"
+)
+# netrc / 空格分隔口令（password <value>）：值须像凭据（含数字或够长），
+# 避免误伤 "password is incorrect" 这类普通句子。
+_SPACE_PASSWORD = re.compile(
+    r"(?i)\b((?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+)"
+    r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)]+)"
 )
 
 # 独立 Basic 凭据（无 Authorization 头时错误体/SDK 异常原文常见）。
@@ -278,7 +317,7 @@ _PRIVATE_KEY_BLOCK = re.compile(
 _BASIC_CRED = re.compile(
     r"(?i)\b(Basic\s+)"
     r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
-    r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+    r"(?=[A-Za-z0-9+/=]*(?-i:[a-z]))(?=[A-Za-z0-9+/=]*(?-i:[A-Z])))"
     r"[A-Za-z0-9+/]{8,}={0,2}"
 )
 
@@ -299,19 +338,29 @@ _KV_SECRET = re.compile(
     # ``key_fp=`` 这类非密字段不被吃掉；带前缀环境赋值
     # （OPENAI_API_KEY=/DATABASE_PASSWORD=/MY_TOKEN=）标签前是分隔符，
     # 同样是凭据赋值，不得因前缀漏遮。
-    r"(?i)((?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
+    r"(?i)((?<![A-Za-z0-9])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
     r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
     r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
     r"signing[_-]?key|private[_-]?key|client[_-]?secret|refresh[_-]?token|"
     r"access[_-]?token|session[_-]?token|id[_-]?token|auth[_-]?token|"
-    r"recovery[_-]?code|verification[_-]?code|security[_-]?code|"
-    r"one[_-]?time[_-]?(?:code|password)|cvv|cvc|"
-    r"passphrase|pass[_-]?phrase|token|password|passwd|pwd|cookie|authorization|"
-    r"otp[_-]?code|totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
+    r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|code[_-]?verifier|"
+    r"client[_-]?assertion|verification[_-]?code|security[_-]?code|"
+    r"one[_-]?time[_-]?(?:code|password)|(?:cvv|cvc)2?|"
+    r"passphrase|pass[_-]?phrase|token|passwords?|passwd|pwd|cookie|authorization|"
+    r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
     r"social[_-]?security(?:[_-]?number)?|"
-    r"credential|secret|key)\s*[\"']?\s*"
+    r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|signature|"
+    r"snmp[_-]?community|community[_-]?string|"
+    r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
+    r"credentials?|secrets?|key|"
+    # 驼峰前缀字段（openaiApiKey/myClientSecret/npmAuthToken）：凭据词以
+    # 大写开头，前缀是小写字母，普通 lookbehind 会把整段放行。
+    r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
+    r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
+    r")\s*[\"']?\s*"
     r"(?:=>|[=:：＝]|%3[da]|\\u003[da])\s*)"
-    r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+    # 复数/对象值是列表或字典，整段吃掉，否则只遮第一项残留其余。
+    r"(\[[\s\S]*?\]|\{[^\}\r\n]*\}|\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
 
 # XML 凭据标签（<password>值</password>）无等号冒号，kv 规则接不住。
@@ -337,7 +386,8 @@ _COOKIE_HEADER = re.compile(
 #: URL 查询参数里的凭据（``?key=`` / ``&sig=`` / ``&code=`` ...）。放在
 #: ``_KV_SECRET`` 之前：先按参数名精确截断，避免 kv 规则把后续参数一起吞掉。
 _QUERY_CRED = re.compile(
-    r"(?i)([?&#;](?:key|api[_-]?key|sig|signature|auth|code|ticket|access|token|"
+    r"(?i)([?&#;](?:key|api[_-]?key|appid|sig|(?:x-(?:amz|goog)-)?signature|"
+    r"auth|code|ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
     r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
     r"\s*=\s*)([^\s&#]+)"
 )
@@ -420,6 +470,33 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(pcsk_[A-Za-z0-9._-]{16,})"), "pcsk_***REDACTED***"),
     (re.compile(r"\b(fw_[A-Za-z0-9]{20,})"), "fw_***REDACTED***"),
     (re.compile(r"\b(ops_eyJ[A-Za-z0-9._-]{16,})"), "ops_***REDACTED***"),
+    (_PUTTY_KEY, rf"\1{REDACTED}"),
+    (_ANSIBLE_VAULT, REDACTED),
+    (_CRYPT_HASH, REDACTED),
+    (_AUTH_PARAMS_SCHEME, rf"\1{REDACTED}"),
+    (_AUTH_TOKEN_SCHEME, rf"\1{REDACTED}"),
+    # Docker/Grafana/NewRelic/Postman/PlanetScale/Render/Fly/Supabase/
+    # Tavily/Jina/Cerebras/WooCommerce/阿里腾讯云/HubSpot/ClickUp/
+    # Sourcegraph/Sonar/Buildkite/CircleCI/LaunchDarkly/Statsig/Mailgun/
+    # Asana/AWS 会话/BIP32 变体/Resend/通用 sk_ hex 厂商令牌。
+    (re.compile(
+        r"\b(?:dckr_pat_[A-Za-z0-9_-]{16,}|gl(?:sa|c)_[A-Za-z0-9_-]{16,}"
+        r"|NRAK-[A-Z0-9]{16,}|PMAK-[A-Za-z0-9-]{16,}"
+        r"|pscale_(?:tkn|pw)_[A-Za-z0-9_-]{16,}|rnd_[A-Za-z0-9]{16,}"
+        r"|sb_secret_[A-Za-z0-9_-]{16,}|tvly-(?:dev-)?[A-Za-z0-9_-]{16,}"
+        r"|jina_[A-Za-z0-9]{20,}|csk-[A-Za-z0-9]{16,}"
+        r"|(?:ck|cs)_[0-9a-f]{32,}|LTAI[A-Za-z0-9]{12,}|AKID[A-Za-z0-9]{16,}"
+        r"|pat-(?:na1|eu1|ap1)-[0-9a-f-]{20,}|pk_\d{8}[A-Z0-9]{20,}"
+        r"|sgp_[A-Za-z0-9_-]{20,}|sq[au]_[0-9a-f]{32,}"
+        r"|bkua_[A-Za-z0-9_-]{20,}|CCIPAT_[A-Za-z0-9_-]{16,}"
+        r"|sdk-[A-Za-z0-9]{32,}|secret-[A-Za-z0-9]{32,}"
+        r"|key-[0-9a-f]{32}\b|re_[A-Za-z0-9]{32,}"
+        r"|sk_(?:sbox_)?[0-9a-f]{32,}|[xyzt]prv[A-Za-z0-9]{50,})"
+    ), REDACTED),
+    (re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"), REDACTED),
+    (re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"), REDACTED),
+    (re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"), REDACTED),
+    (_SPACE_PASSWORD, rf"\1{REDACTED}"),
     (_XML_CRED, rf"\1{REDACTED}\2"),
     (_SEED_PHRASE, rf"\1{REDACTED}"),
     (re.compile(r"\b(AIza[0-9A-Za-z_\-]{20,})"), "AIza***REDACTED***"),
@@ -561,7 +638,40 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?i)\b(parent[_-]?id|root[_-]?id|depth|ancestors?|ancestor[_-]?ids?)\b"),
     ),
     # 密钥与令牌（各家独立模式，避免与脱敏共用同一条正则）
-    ("密钥或令牌", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
+    ("密钥或令牌", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----")),
+    ("密钥或令牌", re.compile(
+        r"PuTTY-User-Key-File-\d+:[\s\S]*?Private-Lines:\s*\d+\s+"
+        r"(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9+/=]{20,}")),
+    ("密钥或令牌", re.compile(r"\$ANSIBLE_VAULT;")),
+    ("密钥或令牌", re.compile(
+        r"\$(?:argon2(?:id|i|d)\$|2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
+        r"|[156y7]\$(?:rounds=\d+\$)?[^$\s\"']+\$[./A-Za-z0-9]{16,})")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
+        r"(?:ntlm|negotiate|kerberos|spnego)\s+" + _BENIGN_VALUE
+        + r"[A-Za-z0-9._~+/=-]{8,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
+        r"(?:aws4-hmac-sha256|hawk|oauth)\s+" + _BENIGN_VALUE + r"\S")),
+    ("密钥或令牌", re.compile(
+        r"\b(?:dckr_pat_[A-Za-z0-9_-]{16,}|gl(?:sa|c)_[A-Za-z0-9_-]{16,}"
+        r"|NRAK-[A-Z0-9]{16,}|PMAK-[A-Za-z0-9-]{16,}"
+        r"|pscale_(?:tkn|pw)_[A-Za-z0-9_-]{16,}|rnd_[A-Za-z0-9]{16,}"
+        r"|sb_secret_[A-Za-z0-9_-]{16,}|tvly-(?:dev-)?[A-Za-z0-9_-]{16,}"
+        r"|jina_[A-Za-z0-9]{20,}|csk-[A-Za-z0-9]{16,}"
+        r"|(?:ck|cs)_[0-9a-f]{32,}|LTAI[A-Za-z0-9]{12,}|AKID[A-Za-z0-9]{16,}"
+        r"|pat-(?:na1|eu1|ap1)-[0-9a-f-]{20,}|pk_\d{8}[A-Z0-9]{20,}"
+        r"|sgp_[A-Za-z0-9_-]{20,}|sq[au]_[0-9a-f]{32,}"
+        r"|bkua_[A-Za-z0-9_-]{20,}|CCIPAT_[A-Za-z0-9_-]{16,}"
+        r"|sdk-[A-Za-z0-9]{32,}|secret-[A-Za-z0-9]{32,}"
+        r"|key-[0-9a-f]{32}\b|re_[A-Za-z0-9]{32,}"
+        r"|sk_(?:sbox_)?[0-9a-f]{32,}|[xyzt]prv[A-Za-z0-9]{50,})")),
+    ("密钥或令牌", re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b")),
+    ("密钥或令牌", re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+        r"(?=(?:[^\s]*\d|[^\s]{12,}\b))" + _BENIGN_VALUE + r"\S")),
     ("密钥或令牌", re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bxai-[A-Za-z0-9]{16,}")),
@@ -636,7 +746,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?i)\bBasic\s+"
             r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
-            r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+            r"(?=[A-Za-z0-9+/=]*(?-i:[a-z]))(?=[A-Za-z0-9+/=]*(?-i:[A-Z])))"
             r"[A-Za-z0-9+/]{8,}={0,2}"
         ),
     ),
@@ -657,15 +767,23 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
+            r"(?i)(?<![A-Za-z0-9])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
             r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
-            r"signing[_-]?key|private[_-]?key|token|password|passwd|pwd|"
-            r"otp[_-]?code|totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
-            r"verification[_-]?code|security[_-]?code|cvv|cvc|"
+            r"signing[_-]?key|private[_-]?key|token|passwords?|passwd|pwd|"
+            r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
+            r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
+            r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
+            r"code[_-]?verifier|client[_-]?assertion|"
+            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
+            r"signature|snmp[_-]?community|community[_-]?string|"
+            r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"client[_-]?secret|access[_-]?token|id[_-]?token|auth[_-]?token|"
-            r"refresh[_-]?token|session[_-]?token|cookie|credential|secret|key)\s*"
+            r"refresh[_-]?token|session[_-]?token|cookie|credentials?|secrets?|key|"
+            r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
+            r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
+            r")\s*"
             r"[\"']?\s*(?:=>|[=:：＝]|%3[da]|\\u003[da])\s*"
             + _BENIGN_VALUE + r"\S{3,}"
         ),
@@ -675,7 +793,8 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)[?&#;](?:key|api[_-]?key|sig|signature|auth|code|ticket|access|token|"
+            r"(?i)[?&#;](?:key|api[_-]?key|appid|sig|(?:x-(?:amz|goog)-)?signature|"
+            r"auth|code|ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
             r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
             r"\s*=\s*" + _BENIGN_VALUE + r"[^\s&#]{3,}"
         ),
