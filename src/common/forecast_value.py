@@ -23,7 +23,11 @@ from types import MappingProxyType
 from typing import Any, Dict, Optional
 
 __all__ = [
+    "forecast_envelope_or_none",
     "forecast_error_parts",
+    "forecast_exception_name",
+    "forecast_outcome_or_none",
+    "forecast_refusal_parts_or_none",
     "forecast_steps_fact",
     "forecast_values_facts_or_none",
     "forecast_verdict_or_none",
@@ -36,16 +40,30 @@ _SAFE_INT = 2**53 - 1
 _MAX_PROJECTED = 1_000_000
 _MAX_STEPS = _MAX_PROJECTED
 _MAX_SAMPLES = 1_000_000
-_MAX_BASIS = 10_000_000
+_MAX_BASIS = _MAX_SAMPLES  # capped sample walk (check-c)
 _TRENDS = frozenset({"increasing", "decreasing", "stable"})
 _VERDICT_KEYS = frozenset({
     "projected", "historical_avg", "trend", "confidence",
     "basis_points", "slope"})
 
 
+def _secret_or_bidi(text: str) -> bool:
+    import unicodedata
+
+    from src.common.redaction import contains_secret
+    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
+           for c in text):
+        return True
+    return contains_secret(text)
+
+
 def judged_forecast_space(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    space = failure_space_or_none(value)
+    # forecast-check-c: secret-shaped space rode the envelope.
+    if space is None or _secret_or_bidi(space):
+        return None
+    return space
 
 
 def judged_forecast_method(value: Any, methods: Any) -> Optional[str]:
@@ -59,15 +77,109 @@ def judged_forecast_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict, MappingProxyType):
         return None
-    return failure_params_or_none(value)
+    cleaned = failure_params_or_none(value)
+    if cleaned is None:
+        return None
+    # forecast-check-c: secret-shaped values under benign keys
+    # rode IPC; legit facts never carry one, fail closed.
+    stack = [cleaned]
+    seen = 0
+    while stack:
+        seen += 1
+        if seen > 10000:
+            return None
+        item = stack.pop()
+        if type(item) is str:
+            if _secret_or_bidi(item):
+                return None
+        elif type(item) is dict:
+            for key, sub in item.items():
+                if type(key) is str and _secret_or_bidi(key):
+                    return None
+                stack.append(sub)
+        elif type(item) is list:
+            stack.extend(item)
+    return cleaned
 
 
 def forecast_error_parts(error: Any) -> dict:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
+    # forecast-check-c: secret/bidi error text rode verbatim
+    # into the raised refusal; neutralise each field.
+    if _secret_or_bidi(parts["name"]):
+        parts["name"] = "Error"
+    if _secret_or_bidi(parts["message"]):
+        parts["message"] = "series forecast core refused"
+    if parts["reason"] and _secret_or_bidi(parts["reason"]):
+        parts["reason"] = None
     if parts["message"] == "model failure core refused":
         parts["message"] = "series forecast core refused"
     return parts
+
+
+def forecast_envelope_or_none(value: Any) -> Optional[dict]:
+    """Exact response envelope (forecast-check-c): evil mapping
+    hooks forged ok/result; only the emitted shape passes."""
+    if type(value) is not dict:
+        return None
+    if dict.get(value, "ok") is True:
+        if set(value) != {"ok", "result"}:
+            return None
+        return {"ok": True, "result": dict.get(value, "result")}
+    if dict.get(value, "ok") is False:
+        if set(value) != {"ok", "error"}:
+            return None
+        return {"ok": False, "error": dict.get(value, "error")}
+    return None
+
+
+def forecast_outcome_or_none(value: Any) -> Optional[dict]:
+    """Exact sidecar outcome envelope; hooks never run."""
+    if type(value) is not dict or set(value) != {"outcome"}:
+        return None
+    return {"outcome": dict.get(value, "outcome")}
+
+
+def forecast_exception_name(exc: Any) -> str:
+    """Bounded identifier type name; secret-shaped names and
+    evil __name__ shapes read neutral (forecast-check-c)."""
+    import re
+    name = getattr(type(exc), "__name__", None)
+    if type(name) is not str or len(name) > 128 \
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name) is None \
+            or _secret_or_bidi(name):
+        return "Error"
+    return name
+
+
+def forecast_refusal_parts_or_none(exc: Any) -> Optional[dict]:
+    """Sidecar refusal text from stored fields only: a message
+    property hook / evil str / unbounded text never crosses
+    (forecast-check-c)."""
+    import re
+    message = None
+    stored = getattr(exc, "__dict__", None)
+    if type(stored) is dict:
+        candidate = dict.get(stored, "message")
+        if type(candidate) is str:
+            message = candidate
+    if message is None:
+        args = getattr(exc, "args", None)
+        if type(args) is tuple and len(args) == 1 \
+                and type(args[0]) is str:
+            message = args[0]
+    if message is None or len(message) > 4096:
+        return None
+    match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                     message, re.S)
+    if not match or match.group(1) != "ForecastCoreError":
+        return None
+    return forecast_error_parts({
+        "name": "ForecastCoreError",
+        "reason": match.group(2),
+        "message": match.group(3),
+    })
 
 
 def forecast_steps_fact(steps: Any) -> Dict[str, Any]:
@@ -182,11 +294,14 @@ def forecast_verdict_or_none(
         return None
     projected_raw = value["projected"]
     if type(projected_raw) is not list \
-            or len(projected_raw) > _MAX_PROJECTED:
+            or not 1 <= len(projected_raw) <= _MAX_PROJECTED:
         return None
-    if type(expected_steps) is int and expected_steps >= 1 \
-            and len(projected_raw) != expected_steps:
-        return None
+    # forecast-check-c: garbage expected_steps was ignored.
+    if expected_steps is not None:
+        if type(expected_steps) is not int \
+                or not 1 <= expected_steps <= _MAX_STEPS \
+                or len(projected_raw) != expected_steps:
+            return None
     projected = []
     for item in projected_raw:
         number = _finite(item)
@@ -203,6 +318,21 @@ def forecast_verdict_or_none(
     if not 0.0 <= confidence <= 1.0 or type(trend) is not str \
             or trend not in _TRENDS:
         return None
+    # TS confidence is pyRound4 output (check-c).
+    if abs(confidence * 10000 - round(confidence * 10000)) > 1e-6:
+        return None
+    # Projected must be the fit line clamped at zero:
+    # avg + slope * ((basis + 1) / 2 + i) (check-c; a tampered
+    # verdict fabricated any projection before).
+    if basis >= 1:
+        for i, item in enumerate(projected):
+            expected = historical + slope * ((basis + 1) / 2 + i)
+            if not math.isfinite(expected):
+                return None
+            expected = max(expected, 0.0)
+            if abs(item - expected) > 1e-9 * max(
+                    1.0, abs(item), abs(expected)):
+                return None
     if type(basis) is not int or not 0 <= basis <= _MAX_BASIS:
         return None
     # TS consistency: empty/single sample fabricates nothing.

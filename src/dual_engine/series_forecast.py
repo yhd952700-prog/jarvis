@@ -44,13 +44,16 @@ transport only.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from src.common.forecast_value import (
+    forecast_envelope_or_none,
     forecast_error_parts,
+    forecast_exception_name,
+    forecast_outcome_or_none,
+    forecast_refusal_parts_or_none,
     judged_forecast_method,
     judged_forecast_params,
     judged_forecast_space,
@@ -126,12 +129,14 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # forecast-check-c: evil mapping hooks forged ok/result.
+    envelope = forecast_envelope_or_none(response)
+    if envelope is None:
         raise SeriesForecastContractError(
             "series forecast core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = forecast_error_parts(response.get("error"))
+    if envelope["ok"] is True:
+        return envelope["result"]
+    parts = forecast_error_parts(envelope["error"])
     if parts["name"] == "ForecastCoreError" and parts["reason"]:
         raise SeriesForecastRefusalError(
             parts["reason"], parts["message"])
@@ -157,7 +162,7 @@ class SeriesForecastClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
                 "series forecast sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
+                f"{forecast_exception_name(exc)}") from exc
         return unwrap_response(response)
 
 
@@ -171,12 +176,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
     def transport(request: dict[str, Any]) -> dict[str, Any]:
         # forecast-check 2026-12-27: garbage envelope rode IPC
         # and touched the sidecar; judge first.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "series forecast op has no IPC envelope without a Space")
-        space_id = judged_forecast_space(request.get("space_id"))
-        method = judged_forecast_method(request.get("method"), METHODS)
-        params = judged_forecast_params(request.get("params"))
+        space_id = judged_forecast_space(dict.get(request, "space_id"))
+        method = judged_forecast_method(
+            dict.get(request, "method"), METHODS)
+        params = judged_forecast_params(dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "series forecast op has no IPC envelope without a Space")
@@ -191,22 +197,23 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
-            if match and match.group(1) == "ForecastCoreError":
+            # forecast-check-c: message property hooks and
+            # secret/unbounded refusal text never cross.
+            parts = forecast_refusal_parts_or_none(exc)
+            if parts is not None:
                 return {"ok": False, "error": {
                     "name": "ForecastCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "series forecast sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+                f"{forecast_exception_name(exc)}") from exc
+        judged = forecast_outcome_or_none(outcome)
+        if judged is None:
             raise SidecarUnavailableError(
                 "series forecast sidecar unavailable: "
                 "malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": judged["outcome"]}
 
     return transport
 
