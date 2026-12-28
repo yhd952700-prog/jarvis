@@ -691,6 +691,10 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     )
 
     raw_origins = os.environ.get(CORS_ORIGINS_ENV)
+    # cors-check-c: explicitly configured origins that all
+    # filter out must not widen back to localhost defaults.
+    cors_origins_explicit = bool(raw_origins) or \
+        "allow_origins" in cors_cfg
     if raw_origins:
         raw_origin_items = [
             item.strip()
@@ -749,6 +753,12 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                 "No server.cors.allow_origins configured in production; "
                 "cross-origin consoles will be refused (same-origin is unaffected)"
             )
+        elif cors_origins_explicit:
+            logger.warning(
+                "Configured server.cors.allow_origins all invalid; "
+                "cross-origin consoles will be refused "
+                "(not widening to localhost defaults)"
+            )
         else:
             logger.warning(
                 "No server.cors.allow_origins configured; falling back to localhost "
@@ -772,6 +782,30 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     # CORS max_age 判定归 cors_value 唯一权威（exact 类型，
     # evil int/str 钩子不绕界、不造数字串）。
     cors_max_age = _cors_max_age(cors_cfg.get("max_age"))
+    # cors-check-c: explicitly configured methods/headers
+    # that all filter out stay empty -- widening back to the
+    # shipped defaults (incl. Authorization/token headers)
+    # would silently undo the operator's restriction.
+    cors_methods = _normalize_cors_methods(
+        cors_cfg.get("allow_methods"))
+    if not cors_methods and "allow_methods" not in cors_cfg:
+        cors_methods = ["GET", "POST", "PUT", "PATCH",
+                        "DELETE", "OPTIONS"]
+    cors_headers = _normalize_cors_headers(
+        cors_cfg.get("allow_headers"))
+    if not cors_headers and "allow_headers" not in cors_cfg:
+        cors_headers = [
+            "Authorization",
+            "Content-Type",
+            "X-Request-Id",
+            "X-Jarvis-Token",
+            "X-Jarvis-View-As",
+            "X-Liuhao-Token",  # 旧头回退：已安装旧控制台仍发
+            "X-Liuhao-View-As",  # 旧头回退
+            # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
+            "X-Jarvis-Local-Proof",
+            "X-Jarvis-Reset-Proof",
+        ]
     return {
         "environment": environment,
         "production": production,
@@ -789,21 +823,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
             "enabled": _cors_flag(cors_cfg, "enabled", True),
             "allow_origins": allow_origins,
             # 容器判定：裸字符串是一个条目，不逐字拆。
-            "allow_methods": _normalize_cors_methods(cors_cfg.get("allow_methods"))
-            or ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": _normalize_cors_headers(cors_cfg.get("allow_headers"))
-            or [
-                "Authorization",
-                "Content-Type",
-                "X-Request-Id",
-                "X-Jarvis-Token",
-                "X-Jarvis-View-As",
-                "X-Liuhao-Token",  # 旧头回退：已安装旧控制台仍发
-                "X-Liuhao-View-As",  # 旧头回退
-                # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
-                "X-Jarvis-Local-Proof",
-                "X-Jarvis-Reset-Proof",
-            ],
+            "allow_methods": cors_methods,
+            "allow_headers": cors_headers,
             "allow_credentials": _cors_flag(cors_cfg, "allow_credentials", True),
             "max_age": cors_max_age,
         },

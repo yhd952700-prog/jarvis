@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, List, Optional, Tuple
 
 from .origin_value import parse_origin_or_none
@@ -39,6 +40,28 @@ MAX_CORS_HEADERS = 64
 
 _TOKEN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+# cors-check-c: wildcard-shaped origins (fullwidth/operator
+# asterisk, bare or subdomain wildcard host) are the same
+# wildcard intent as "*" -- never admitted, and production
+# startup refusal must see them, not silently drop them.
+_WILDCARD_ORIGIN = re.compile(
+    r"^(?:https?://)?\*(?:\.[^/?#\s]+)?/?$", re.IGNORECASE)
+
+
+def _secret_shaped(text: str) -> bool:
+    # cors-check-c: secret / separator-split secret spellings
+    # rode allow_methods/allow_headers into preflight
+    # responses and logs; judgement delegates to the auth
+    # split-secret authority (session secret shape).
+    from .auth_value import _split_secret
+
+    return _split_secret(text)
+
+
+def _wildcard_shaped(item: str) -> bool:
+    folded = unicodedata.normalize("NFKC", item).strip()
+    folded = folded.replace("∗", "*").replace("✱", "*")
+    return bool(_WILDCARD_ORIGIN.match(folded))
 
 
 def cors_origin_or_none(value: Any) -> Optional[str]:
@@ -73,15 +96,18 @@ def normalize_cors_origins(value: Any) -> Tuple[List[str], bool]:
     """
     origins: List[str] = []
     wildcard = False
+    # cors-check-c: scan the whole (already bounded) list for
+    # a wildcard -- breaking at the origins cap hid a "*"
+    # after 100 entries from the production startup refusal.
     for item in string_items(value):
-        if item.strip() == "*":
+        if _wildcard_shaped(item):
             wildcard = True
+            continue
+        if len(origins) >= MAX_CORS_ORIGINS:
             continue
         origin = cors_origin_or_none(item)
         if origin and origin not in origins:
             origins.append(origin)
-            if len(origins) >= MAX_CORS_ORIGINS:
-                break
     return origins, wildcard
 
 
@@ -92,7 +118,7 @@ def normalize_cors_methods(value: Any) -> List[str]:
         text = item.strip()
         if not text or len(text) > 32 or text == "*":
             continue
-        if not _TOKEN.match(text):
+        if not _TOKEN.match(text) or _secret_shaped(text):
             continue
         method = text.upper()
         if method not in methods:
@@ -110,7 +136,7 @@ def normalize_cors_headers(value: Any) -> List[str]:
         text = item.strip()
         if not text or len(text) > 128 or text == "*":
             continue
-        if not _TOKEN.match(text):
+        if not _TOKEN.match(text) or _secret_shaped(text):
             continue
         key = text.casefold()
         if key in seen:
@@ -133,8 +159,26 @@ def cors_flag_or_default(cfg: Any, key: str, default: bool) -> bool:
 
     # cors-check-b: exact dict only -- evil get/__contains__
     # hooks forged an enabled flag.
-    if type(cfg) is not dict or type(key) is not str \
-            or key not in cfg:
+    if type(cfg) is not dict or type(key) is not str:
+        return default
+    # cors-check-c: a shadow duplicate key (Enabled /
+    # fullwidth / allow-credentials / trailing space) beside
+    # the exact one is the same flag written twice; the
+    # shadow false was ignored and the exact true won.
+    # Conflicting spellings fail closed.
+    from .principal_names import shadow_fold_text
+
+    def fold(name: str) -> str:
+        return re.sub(r"[-_ ]+", "_",
+                      shadow_fold_text(name).strip())
+
+    target = fold(key)
+    for existing in list(cfg)[:1000]:
+        if type(existing) is str and existing != key \
+                and len(existing) <= 128 \
+                and fold(existing) == target:
+            return False
+    if key not in cfg:
         return default
     parsed = parse_bool_or_none(cfg.get(key))
     return parsed if parsed is not None else False
