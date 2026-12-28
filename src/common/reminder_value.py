@@ -12,13 +12,15 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 """
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime
+from itertools import islice
 from typing import Any, Dict, List, Optional
 
 from src.common.dispatch_value import judged_dispatch_text
 from src.common.queue_value import (
     judged_queue_flag, judged_queue_identity, judged_queue_job_id,
-    judged_queue_space_ids, judged_queue_version)
+    judged_queue_version)
 
 __all__ = [
     "clean_reminder_record", "judged_ack_status",
@@ -34,20 +36,70 @@ MAX_LEAD_MINUTES = 7 * 24 * 60
 MAX_SNOOZE_MINUTES = 7 * 24 * 60
 _ACK_STATUSES = ("seen", "done", "snoozed", "dismissed")
 _REPEAT_KINDS = ("once", "daily", "weekly")
+_STATUSES = ("active", "completed", "cancelled", "deferred")
+_RECORD_KEYS = (
+    "id", "user_id", "title", "source_text", "time_text", "repeat_kind",
+    "weekday", "hour", "minute", "run_at", "lead_minutes", "space_id",
+    "version", "status", "last_fired_at", "last_error", "created_at",
+    "updated_at")
+
+
+def _invisible(text: str, *, body: bool = False) -> bool:
+    """隐形格式字符判定（reminder-check-f）：bidi/零宽/CGJ 绝不
+    拆影子身份或骑行标题；正文保留换行/制表与 emoji 变体选择符，
+    ZWNJ/ZWJ 保留人名合法用法。"""
+    for ch in text:
+        if ch in "\u200c\u200d":
+            continue
+        if body and ch in "\n\t":
+            continue
+        if body and "\ufe00" <= ch <= "\ufe0f":
+            continue
+        if ch == "\u034f" or unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+        if not body and ("\ufe00" <= ch <= "\ufe0f"
+                         or "\U000e0100" <= ch <= "\U000e01ef"):
+            return True
+    return False
+
+
+def _secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
 
 
 def judged_reminder_id(value: Any) -> str:
-    """身份只认有界真文本；容器/超长读空（绝不 repr/截断撞身份）。"""
-    return judged_queue_identity(value)
+    """身份只认有界真文本；容器/超长读空（绝不 repr/截断撞身份）。
+
+    exact str + 原始长度先判 + secret 形/隐形字符拒绝（f）：
+    凭据形 id 绝不骑行身份面，巨填充绝不整段 strip 扫描。
+    """
+    if type(value) is not str or len(value) > 1024:
+        return ""
+    judged = judged_queue_identity(value)
+    if not judged or _secret(judged) or _invisible(judged):
+        return ""
+    return judged
 
 
 def judged_reminder_text(value: Any, cap: int = 1000) -> str:
-    return judged_dispatch_text(value, cap)
+    """正文 exact + 原始长度先判 + 隐形字符拒绝（f）；主人正文
+    secret 形内容保留（内容口径），审计面另判。"""
+    if type(cap) is not int or not 0 <= cap <= 100000:
+        cap = 1000
+    if type(value) is not str or len(value) > cap + 1024:
+        return ""
+    judged = judged_dispatch_text(value, cap)
+    return "" if _invisible(judged, body=True) else judged
 
 
 def judged_reminder_title(value: Any) -> str:
     """标题只认真文本封顶；容器读空（调用方中性报错，绝不 repr 落盘）。"""
-    return judged_dispatch_text(value, 500)
+    if type(value) is not str or len(value) > 1524:
+        return ""
+    judged = judged_dispatch_text(value, 500)
+    return "" if _invisible(judged) else judged
 
 
 def judged_reminder_flag(value: Any) -> bool:
@@ -62,13 +114,13 @@ def judged_reminder_version(value: Any) -> int:
 
 def _judged_int(value: Any) -> Optional[int]:
     """真整数或十进制数字文本（工具层 LLM 传参）；bool/float/容器读 None。"""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    if type(value) is int:
         return value
-    if isinstance(value, str):
+    if type(value) is str and len(value) <= 64:
         text = value.strip()
-        if text and len(text) <= 19 and text.lstrip("-").isdigit():
+        digits = text[1:] if text.startswith("-") else text
+        if digits and len(digits) <= 19 and digits.isascii() \
+                and digits.isdigit():
             return int(text)
     return None
 
@@ -80,10 +132,10 @@ def judged_delivery_id(value: Any) -> Optional[int]:
 
 def judged_delivery_ids(value: Any) -> List[int]:
     """投递 id 名单只认 list/tuple 真整数；裸串绝不逐字拆。"""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[int] = []
-    for item in value:
+    for item in islice(value, 5000):
         judged = judged_delivery_id(item)
         if judged is not None and judged not in out:
             out.append(judged)
@@ -111,35 +163,53 @@ def judged_snooze_minutes(value: Any) -> Optional[int]:
 
 
 def judged_reminder_limit(value: Any, default: int = 50) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return max(1, min(value, 500))
+    """exact int 才认；垃圾 default 绝不原样回吐（f）。"""
+    if type(value) is int:
+        return max(1, min(value, 500))
+    return max(1, min(default, 500)) if type(default) is int else 50
 
 
 def judged_ack_status(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     text = value.strip().lower()
     return text if text in _ACK_STATUSES else None
 
 
 def judged_reminder_space_id(value: Any) -> Optional[str]:
-    return judged_queue_identity(value) or None
+    return judged_reminder_id(value) or None
 
 
 def judged_reminder_space_ids(value: Any) -> List[str]:
-    """Space 名单：裸串读单个 Space，绝不逐字拆；容器条目不 repr。"""
-    return judged_queue_space_ids(value)
+    """Space 名单：裸串读单个 Space，绝不逐字拆；容器条目不 repr。
+
+    exact 容器 + 有界扫描 + 逐个身份判定（f）：evil list 迭代
+    钩子与 secret 形 Space 绝不骑行，巨名单绝不整表物化。
+    """
+    if type(value) is str:
+        items: Any = [value]
+    elif type(value) in (list, tuple):
+        items = islice(value, 1000)
+    else:
+        return []
+    out: List[str] = []
+    for item in items:
+        space_id = judged_reminder_space_id(item)
+        if space_id and space_id not in out:
+            out.append(space_id)
+        if len(out) >= 64:
+            break
+    return out
 
 
 def _judged_clock(value: Any, high: int) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= high else None
 
 
 def _judged_run_at(value: Any) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 128:
         return ""
     text = value.strip()[:64]
     try:
@@ -154,9 +224,12 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
 
     只清洗不回写不删（Hughes 已批删坏行，须备份+清单+CI 绿轮）。
     """
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return None
-    cleaned = dict(record)
+    # 白名单列（f）：额外键/secret 字段绝不骑行读面，
+    # created/updated/last_fired 同 run_at 时间判定，
+    # status 只认合法集，last_error 审计面 secret 形读空。
+    cleaned: Dict[str, Any] = {key: None for key in _RECORD_KEYS}
     cleaned["id"] = judged_reminder_id(record.get("id"))
     cleaned["user_id"] = judged_reminder_id(record.get("user_id"))
     cleaned["title"] = judged_reminder_title(record.get("title"))
@@ -164,10 +237,12 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
         record.get("source_text"), 2000)
     cleaned["time_text"] = judged_reminder_text(record.get("time_text"), 200)
     repeat = record.get("repeat_kind")
-    cleaned["repeat_kind"] = repeat if repeat in _REPEAT_KINDS else "once"
+    cleaned["repeat_kind"] = (
+        repeat if type(repeat) is str and repeat in _REPEAT_KINDS
+        else "once")
     status = record.get("status")
     cleaned["status"] = (
-        status.strip()[:32] if isinstance(status, str) and status.strip()
+        status if type(status) is str and status in _STATUSES
         else "cancelled")
     cleaned["weekday"] = _judged_clock(record.get("weekday"), 6)
     cleaned["hour"] = _judged_clock(record.get("hour"), 23)
@@ -177,10 +252,13 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     cleaned["lead_minutes"] = lead if lead is not None else 0
     cleaned["space_id"] = judged_reminder_space_id(record.get("space_id"))
     cleaned["version"] = judged_reminder_version(record.get("version"))
-    cleaned["last_fired_at"] = (
-        judged_reminder_text(record.get("last_fired_at"), 64) or None)
+    cleaned["last_fired_at"] = _judged_run_at(
+        record.get("last_fired_at")) or None
+    last_error = judged_reminder_text(record.get("last_error"), 1000)
     cleaned["last_error"] = (
-        judged_reminder_text(record.get("last_error"), 1000) or None)
+        last_error if last_error and not _secret(last_error) else None)
+    cleaned["created_at"] = _judged_run_at(record.get("created_at"))
+    cleaned["updated_at"] = _judged_run_at(record.get("updated_at"))
     return cleaned
 
 
@@ -224,16 +302,16 @@ def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
     bool never poses as epoch/lead, repeat/clock fields only
     canonical values.
     """
-    if not isinstance(outcome, dict):
+    if type(outcome) is not dict:
         return None
     epoch_us = outcome.get("run_at_epoch_us")
-    if isinstance(epoch_us, bool) or not isinstance(epoch_us, int):
+    if type(epoch_us) is not int:
         return None
     if not 0 <= epoch_us <= 253402300799_000000:
         return None
     title = judged_reminder_title(outcome.get("title"))
     repeat = outcome.get("repeat_kind")
-    if not title or repeat not in _REPEAT_KINDS:
+    if not title or type(repeat) is not str or repeat not in _REPEAT_KINDS:
         return None
     weekday = outcome.get("weekday")
     if weekday is not None and _judged_clock(weekday, 6) is None:
@@ -245,7 +323,7 @@ def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
     if minute is not None and _judged_clock(minute, 59) is None:
         return None
     lead_raw = outcome.get("lead_minutes")
-    if isinstance(lead_raw, bool) or not isinstance(lead_raw, int) \
+    if type(lead_raw) is not int \
             or not 0 <= lead_raw <= MAX_LEAD_MINUTES:
         return None
     lead = lead_raw
