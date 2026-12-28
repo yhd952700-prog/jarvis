@@ -37,6 +37,11 @@ _PRICING_KEYS = (
     "per_1k", "cost_per_1k",
 )
 
+#: Public name for the one known-pricing-key table
+#: (catalog-check-h: the catalog write face delegates here
+#: instead of keeping a second copy of the key list).
+PRICING_KEYS = _PRICING_KEYS
+
 
 def _judge(method: str, params: dict):
     from src.dual_engine.price_value_judgement import judge

@@ -49,6 +49,57 @@ def _secret(text: str) -> bool:
     return secret_shaped_text(text)
 
 
+def _label_shape_refused(text: str) -> bool:
+    """Traversal/entity/$-device/wrapped-reserved label shapes.
+
+    One judgement for both label faces (catalog-check-h): the
+    registry face called ``label_or_none(allow_reserved=True)``
+    for dotted registry ids and silently skipped the label-check-f
+    shapes, so ``alice/../bob`` / ``&#118;ision`` / ``conin$`` /
+    ``(null)`` rode as capabilities beside the bare spelling.
+    Ordinary slash labels (a/b, docs/guide: intro) and wrapped
+    ordinary words ([draft] report, (usd) price) keep.
+    """
+    import re
+
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    segments = text.replace("\\", "/").split("/")
+    # Traversal / empty segments, ;params dot segments, drive
+    # and UNC spellings address a different place than spelled.
+    if any(seg in ("", ".", "..")
+           or seg.split(";", 1)[0] in (".", "..")
+           for seg in segments) and len(segments) > 1 \
+            or text.split(";", 1)[0] in (".", "..") \
+            or len(text) > 2 and text[1] == ":" \
+            and text[0].isalpha() and text[2] in "/\\":
+        return True
+    # Entity / escape encoded shadow spelling decodes to the
+    # bare label beside it; a bare & ("rock & roll") keeps.
+    if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
+                 r"|quot|apos|nbsp|copy|reg|trade|hellip"
+                 r"|mdash|ndash|laquo|raquo);", text) \
+            or re.search(r"\\(?:u[0-9a-fA-F]{4}"
+                         r"|x[0-9a-fA-F]{2})", text):
+        return True
+    # Windows $ devices / ADS with extension; console and
+    # read:docs keep.
+    if any(seg.split(":", 1)[0].split(".", 1)[0]
+           .rstrip(" .").casefold()
+           in ("conin$", "conout$", "clock$")
+           for seg in segments) \
+            or ":" in text and text.rsplit(":", 1)[-1] \
+            .casefold().startswith(("ads.", "$data.")):
+        return True
+    # Punctuation-wrapped reserved identity poses beside the
+    # bare placeholder/device the unwrapped spelling refuses.
+    core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
+    return bool(core != text and core and (
+        reserved_principal_identity(core)
+        or _windows_alias_stem(core.split(":", 1)[0])))
+
+
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,
                   allow_reserved: bool = False) -> Optional[str]:
@@ -165,51 +216,10 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
                     c in "0123456789abcdefABCDEF"
                     for c in text[i + 1:i + 3]):
                 return None
-        # Traversal / empty path segments, drive and UNC
-        # spellings (label-check-f): ../alice, alice/../bob,
-        # alice//bob, /alice, c:/alice and \\server\share
-        # address a different place than spelled beside the
-        # bare label; ordinary slash labels (a/b, and/or,
-        # docs/guide: intro) keep.
-        if any(seg in ("", ".", "..") for seg in segments) \
-                and len(segments) > 1 \
-                or len(text) > 2 and text[1] == ":" \
-                and text[0].isalpha() and text[2] in "/\\":
-            return None
-        # Entity / escape encoded shadow spelling
-        # (label-check-f): &#97;lice, alice&amp;bob and
-        # \u0061lice decode to the bare label beside it,
-        # the same encoded second identity as %61lice; a
-        # bare & ("rock & roll") keeps.
-        import re
-        if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
-                     r"|quot|apos|nbsp|copy|reg|trade|hellip"
-                     r"|mdash|ndash|laquo|raquo);", text) \
-                or re.search(r"\\(?:u[0-9a-fA-F]{4}"
-                             r"|x[0-9a-fA-F]{2})", text):
-            return None
-        # Windows $ devices / ADS with extension
-        # (label-check-f): conin$/conout$/clock$ are device
-        # aliases the path stem table does not carry, and
-        # alice:ads.txt is the alice:ads stream with an
-        # extension; console/read:docs keep.
-        if any(seg.split(":", 1)[0].split(".", 1)[0]
-               .rstrip(" .").casefold()
-               in ("conin$", "conout$", "clock$")
-               for seg in segments) \
-                or ":" in text and text.rsplit(":", 1)[-1] \
-                .casefold().startswith(("ads.", "$data.")):
-            return None
-        # Punctuation-wrapped reserved identity
-        # (label-check-f): (null), [agent:alice] and (con)
-        # posed beside the bare placeholder/device while
-        # the unwrapped spelling already refused; wrapped
-        # ordinary words ([draft] report, (usd) price,
-        # __init__) keep.
-        core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
-        if core != text and core and (
-                reserved_principal_identity(core)
-                or _windows_alias_stem(core.split(":", 1)[0])):
+        # Traversal/entity/$-device/wrapped shapes delegate
+        # the one shared shape judgement (catalog-check-h;
+        # the registry face judges the same shapes).
+        if _label_shape_refused(text):
             return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
@@ -289,7 +299,8 @@ def registry_label_or_none(
             if sep == "@" and "." in rest:
                 continue
             return None
-    if _windows_alias_stem(label) \
+    if _label_shape_refused(label) \
+            or _windows_alias_stem(label) \
             or _windows_alias_stem(label.split(":", 1)[0]) \
             or "%" in label and any(
                 all(c in "0123456789abcdefABCDEF"
@@ -390,14 +401,17 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if _secret(text):
         return None
-    # Split-secret in path/query (catalog-check-g): s.k-<token>
-    # rode where the exact spelling was refused; compact the
-    # separator spellings and judge again.
+    # Split-secret in path/query (catalog-check-g/h): s.k- /
+    # s,k- / s;k-<token> rode where the exact spelling was
+    # refused (comma/semicolon were split delimiters, so the
+    # halves judged clean apart); compact every punctuation
+    # separator spelling and judge again.
     for part in "".join(
-            " " if ch in "/?&=#;," else ch
+            " " if ch in "/?&=#" else ch
             for ch in text).split():
         compact = "".join(
-            ch for ch in part if ch not in " |./:\\·•・@#_+=~")
+            ch for ch in part
+            if ch not in " |./:\\·•・@#_+=~,;()[]{}<>\"'`")
         if _secret(part) or _secret(compact):
             return None
     try:
@@ -407,16 +421,33 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
-    if parsed.username or parsed.password:
+    # Empty userinfo (https://@host) is still userinfo
+    # (catalog-check-h); any @ in the netloc refuses.
+    if "@" in parsed.netloc:
         return None
-    # A fragment is never part of an API base (catalog-check-g)
-    # and dot segments (raw or %-encoded) walk requests out of
-    # the judged base path.
-    if parsed.fragment:
+    # A fragment is never part of an API base (catalog-check-g),
+    # not even an empty one (catalog-check-h: /v1# rode, the
+    # empty fragment is falsy). Dot segments (raw, %-encoded,
+    # encoded-separator, ;params or double-encoded) walk
+    # requests out of the judged base path (catalog-check-h:
+    # /%2e%2e%2fadmin, /..%2fadmin, /..;/admin and
+    # /%252e%252e/admin rode past the single-decode check);
+    # an empty path segment (//v1) is a second spelling of
+    # the base. A bare % (/100%25) and ;params on a real
+    # segment (/a;b) keep.
+    if "#" in text or "//" in parsed.path:
         return None
     for segment in parsed.path.split("/"):
-        decoded = urllib.parse.unquote(segment)
-        if decoded in (".", "..") or "\\" in decoded:
+        decoded = segment
+        for _ in range(3):
+            nxt = urllib.parse.unquote(decoded)
+            if nxt == decoded:
+                break
+            decoded = nxt
+        head = decoded.split(";", 1)[0]
+        if head in (".", "..") \
+                or len(head) > 2 and set(head) == {"."} \
+                or "/" in decoded or "\\" in decoded:
             return None
     if port is not None and not 1 <= port <= 65535:
         return None
@@ -427,9 +458,18 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # authority); localhost/IP/single-label LAN/trailing dot
     # stay legitimate, IPv6 literals skip label judgement.
     host = parsed.hostname
-    if "%" in host and ":" not in host:
+    # Zone id (catalog-check-h): [fe80::1%25eth0] names a
+    # local interface, not a portable routing host; any %
+    # in the host refuses (%-encoded DNS host already did).
+    if "%" in host:
         return None
-    if ":" not in host:
+    if ":" in host:
+        import ipaddress
+        try:
+            canonical_host = "[%s]" % ipaddress.ip_address(host)
+        except ValueError:
+            return None
+    else:
         from src.common.discovery_value import numeric_host_ok
         if not numeric_host_ok(host):
             return None
@@ -441,7 +481,25 @@ def base_url_or_none(value: Any) -> Optional[str]:
                 or label.startswith("-")
                 or label.endswith("-") for label in labels):
             return None
-    return text
+        # Canonical host identity (catalog-check-h):
+        # EXAMPLE.COM. / münchen.example are the same host
+        # as example.com / xn--mnchen-3ya.example, not a
+        # second routing profile beside it.
+        try:
+            canonical_host = host.rstrip(".").encode(
+                "idna").decode("ascii").casefold()
+        except (UnicodeError, ValueError):
+            return None
+    # Canonical scheme/port identity (catalog-check-h):
+    # HTTPS://host:443 is https://host, not a second base.
+    scheme = parsed.scheme.casefold()
+    default_port = 443 if scheme == "https" else 80
+    netloc = canonical_host
+    if port is not None and port != default_port:
+        netloc = f"{netloc}:{port}"
+    query = f"?{parsed.query}" if parsed.query else ""
+    params = f";{parsed.params}" if parsed.params else ""
+    return f"{scheme}://{netloc}{parsed.path}{params}{query}"
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -498,6 +556,15 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
     """
     if type(item) is not dict:
         return None
+    # Shadow known keys (catalog-check-h): ID / Base_URL
+    # beside the exact keys posed a second preset row the
+    # judged output silently dropped; refuse the row.
+    for key in dict.keys(item):
+        if type(key) is str and key.casefold() in (
+                "id", "label", "base_url", "model", "hint") \
+                and key not in (
+                    "id", "label", "base_url", "model", "hint"):
+            return None
     pid = label_or_none(dict.get(item, "id"), 64)
     # Namespace identity (catalog-check-g): agent:alice /
     # human/alice / agent.alice posed as a preset id beside
@@ -552,7 +619,12 @@ def capability_map_or_empty(value: Any) -> dict:
         return {}
     out: dict = {}
     seen: set = set()
-    for key, flag in islice(dict.items(value), 64):
+    # Garbage prefix must not hide real rows (catalog-check-h:
+    # 64 namespace keys read {} with vision=True behind them);
+    # scan bounded, collect the judged cap.
+    for key, flag in islice(dict.items(value), 10_000):
+        if len(out) >= 64:
+            break
         label = label_or_none(key, 64)
         if label is not None and label.casefold() not in seen:
             seen.add(label.casefold())
@@ -584,7 +656,35 @@ def pricing_or_none(value: Any) -> Optional[dict]:
         if label is None or label.casefold() in seen:
             return None
         seen.add(label.casefold())
-        if type(item) in (int, float):
+        # Known pricing keys (catalog-check-h): a shadow
+        # spelling (Input_Per_1M / input-per-1m / input per
+        # 1m) or a text value ("free") under a known key
+        # passed the write face yet never prices -- the
+        # price authority reads exact keys and numbers only.
+        # Key table delegates price_value; unknown text
+        # fields (unit) keep.
+        from src.common.price_value import PRICING_KEYS
+        folded = label.casefold().replace("-", "_") \
+            .replace(" ", "_")
+        if folded in PRICING_KEYS and (
+                label != folded or type(item) not in (int, float)):
+            return None
+        if label.casefold() == "currency":
+            # Currency is the locale authority
+            # (currency-check-c 2026-12-28): label/number
+            # judgement rode USDD / "US D" / 123 as a
+            # currency in stored pricing. Canonical code
+            # or the whole pricing map is garbage (None).
+            from src.common.locale_value import (
+                currency_code_or_none)
+            code = currency_code_or_none(item)
+            if code is None:
+                return None
+            # Canonical key spelling too (catalog-check-h:
+            # "Currency" stored beside the exact key readers
+            # look for).
+            out["currency"] = code
+        elif type(item) in (int, float):
             if type(item) is int and item.bit_length() > 63:
                 return None
             amount = float(item)
@@ -632,7 +732,12 @@ def task_rules_or_empty(value: Any) -> list:
         return []
     out: list = []
     seen: set = set()
-    for rule in islice(value, 128):
+    # Garbage prefix must not hide real rules (catalog-check-h:
+    # 128 bad rows read [] with a chat rule behind them);
+    # scan bounded, collect the judged cap.
+    for rule in islice(value, 10_000):
+        if len(out) >= 128:
+            break
         judged = task_rules_or_none([rule])
         if judged and judged[0]["task_type"].casefold() not in seen:
             seen.add(judged[0]["task_type"].casefold())
