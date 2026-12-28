@@ -170,8 +170,15 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     homoglyph = any(ch.isascii() and ch.isalpha()
                     for ch in canonical) \
         and _fold_shadow(canonical) != demarked
-    if homoglyph or squashed in (
-            "null", "none", "undefined", "n/a", "global_legacy"):
+    # Namespace prefixes are second identities beside the bare
+    # name (agent:/bot:/space:/owner:/system:/... and separator
+    # spellings human/alice), and enclosing marks are shadow
+    # suffixes -- approval authority already refused both while
+    # grant faces accepted them (grant-check-i2 20261228).
+    from .approval_value import _invisible, _reserved_identity
+
+    if homoglyph or _reserved_identity(canonical) \
+            or _invisible(canonical):
         return None
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"

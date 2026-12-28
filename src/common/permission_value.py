@@ -46,6 +46,34 @@ _OPERATION_RE = re.compile(r"^[^\s\x00-\x1f\x7f]+$")
 _DECISION_STRICTNESS = {"auto": 0, "ask": 1, "deny": 2}
 
 
+def _reserved_or_invisible(text: str) -> bool:
+    """Reserved/namespace second identity or invisible shadow.
+
+    Delegates to the approval authority (grant-check-i2
+    20261228: agent:/null/enclosing-mark spellings rode every
+    permission face beside the bare identity).
+    """
+    from src.common.approval_value import (
+        _invisible, _reserved_identity)
+
+    return _reserved_identity(text) or _invisible(text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _homoglyph_shadow(text: str) -> bool:
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return any(ch.isascii() and ch.isalpha() for ch in text) \
+        and shadow_fold_text(text) != demarked
+
+
 def flag_or_none(value: Any) -> Optional[bool]:
     """Only a real JSON bool is a flag; "false"/1/None are not."""
     if value is True or value is False:
@@ -61,7 +89,10 @@ def flag_is_true(value: Any) -> bool:
 def name_or_none(value: Any) -> Optional[str]:
     """Profile/policy name: non-empty single line, trimmed."""
     judged = judge_single_line(value, MAX_NAME_CHARS)
-    return judged or None
+    if not judged or _reserved_or_invisible(judged) \
+            or _secret_shaped(judged):
+        return None
+    return judged
 
 
 def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
@@ -80,6 +111,12 @@ def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
             return None
         if unicodedata.category(char) == "Cc":
             return None
+    # Bidi/format controls and secret-shaped text never ride
+    # the approval card/audit detail (grant-check-i2).
+    from src.common.approval_value import _invisible
+
+    if _invisible(text, body=True) or _secret_shaped(text):
+        return None
     return text
 
 
@@ -89,7 +126,13 @@ def description_or_none(value: Any) -> Optional[str]:
 
 def title_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_TITLE_CHARS)
-    return judged or None
+    # Title is free text: a namespace-looking prefix is prose,
+    # only invisible shadow / secret shape refuse (i2).
+    from src.common.approval_value import _invisible
+
+    if not judged or _invisible(judged) or _secret_shaped(judged):
+        return None
+    return judged
 
 
 def detail_or_none(value: Any) -> Optional[str]:
@@ -107,19 +150,23 @@ def id_or_none(value: Any) -> Optional[str]:
     # 20261228: a fullwidth agent filter missed alice, a
     # Cyrillic-а filter carried a lookalike identity).
     folded = unicodedata.normalize("NFKC", judged)
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", folded)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    if any(ch.isascii() and ch.isalpha() for ch in folded) \
-            and shadow_fold_text(folded) != demarked:
+    if _homoglyph_shadow(folded) \
+            or _reserved_or_invisible(folded) \
+            or _secret_shaped(folded):
         return None
     return folded
 
 
 def actor_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_ACTOR_CHARS)
-    return judged or None
+    if not judged:
+        return None
+    folded = unicodedata.normalize("NFKC", judged)
+    if _homoglyph_shadow(folded) \
+            or _reserved_or_invisible(folded) \
+            or _secret_shaped(folded):
+        return None
+    return folded
 
 
 def operation_or_none(value: Any) -> Optional[str]:
@@ -160,6 +207,7 @@ def grants_or_empty(grants: Any,
             judged_act = operation_or_none(act)
             if judged_act in out[judged_cat] \
                     and type(state) is str \
+                    and not _reserved_or_invisible(state.strip()) \
                     and shadow_fold_text(state.strip()) == "granted" \
                     and unicodedata.normalize(
                         "NFKC", state.strip()).islower():
@@ -197,6 +245,11 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
         nop = judged_aliases.get(nop, nop)
         judged = shadow_fold_text(decision.strip())
         if judged not in _DECISION_STRICTNESS:
+            continue
+        # A shadow spelling must not permissively auto; the
+        # protective deny/ask spellings still fold (i2).
+        if judged == "auto" \
+                and _reserved_or_invisible(decision.strip()):
             continue
         if judged == "auto" and (nop in judged_reserved
                                or nop in judged_sensitive):
@@ -271,6 +324,10 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_TOOL_NAME_CHARS)
     if not judged or any(char.isspace() for char in judged):
         return None
+    from src.common.approval_value import _invisible
+
+    if _invisible(judged) or _secret_shaped(judged):
+        return None
     return judged
 
 
@@ -287,16 +344,18 @@ def declared_operation_texts(value: Any) -> List[str]:
     out: List[str] = []
 
     def _add(item: Any) -> None:
-        if isinstance(item, str) and item.strip() \
+        if type(item) is str and item.strip() \
                 and len(item) <= MAX_OPERATION_CHARS * 4:
             out.append(item.strip())
 
-    if isinstance(value, str):
+    # Exact containers only: subclass hooks fabricated a
+    # declared operation (grant-check-i2).
+    if type(value) is str:
         _add(value)
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         for item in list(value)[:16]:
             _add(item)
-    elif isinstance(value, dict):
+    elif type(value) is dict:
         for key, item in list(value.items())[:16]:
             _add(key)
             _add(item)
@@ -318,7 +377,7 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     crashed check_tool outright. Reasons are bounded judged
     text, never repr. Non-dict reads None (gate denies).
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     out: Dict[str, Any] = {
         flag: flag_is_true(value.get(flag))
