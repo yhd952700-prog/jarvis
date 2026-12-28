@@ -43,12 +43,38 @@ PLAINTEXT_KEY_FIELDS = frozenset({
     "pwd", "token", "accesstoken", "refreshtoken", "authtoken",
     "privatekey", "credential", "credentials", "clientsecret",
     "secretkey", "sessionkey", "encryptionkey", "keymaterial",
-    "seedphrase", "mnemonic", "bearer",
+    "seedphrase", "mnemonic", "bearer", "passphrase", "passcode",
+    "pin", "otp", "totp", "cookie", "session", "jwt", "key",
+    "seed", "auth", "passwort", "motdepasse", "contrasena",
+    "senha", "wachtwoord", "haslo", "parola", "sifre", "jelszo",
+    "heslo", "geslo", "lozinka", "salasana", "passord",
+    "adgangskode", "losenord",
 })
 _PLAINTEXT_SUFFIXES = (
     "secret", "password", "passwd", "apikey", "accesstoken",
     "refreshtoken", "authtoken", "privatekey", "clientsecret",
+    "passphrase", "passcode", "passwort", "motdepasse",
+    "contrasena", "wachtwoord",
 )
+# Cyrillic/Greek lookalikes that spell Latin field names visually
+# (p<а>ssword) must judge as the field they impersonate.
+_HOMOGLYPHS = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x",
+    "у": "y", "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d",
+    "к": "k", "м": "m", "н": "h", "т": "t", "в": "b", "α": "a",
+    "ε": "e", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x",
+    "ι": "i", "κ": "k", "ν": "v", "μ": "u", "β": "b", "η": "n",
+    "ω": "w", "ł": "l", "ø": "o", "đ": "d", "æ": "ae", "ß": "ss",
+})
+
+
+def _fold_field(key: str) -> str:
+    folded = unicodedata.normalize("NFKC", key).lower()
+    folded = folded.translate(_HOMOGLYPHS)
+    folded = unicodedata.normalize("NFKD", folded)
+    folded = "".join(ch for ch in folded
+                     if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9\u5bc6\u7801\u53e3\u4ee4]", "", folded)
 
 
 def _is_plaintext_field(key: Any) -> bool:
@@ -56,29 +82,58 @@ def _is_plaintext_field(key: Any) -> bool:
         return False
     if len(key) > 256:
         # Bounded work: only a suffix match is possible at this size.
-        tail = re.sub(r"[^a-z0-9]", "", key[-64:].lower())
-        return tail.endswith(_PLAINTEXT_SUFFIXES)
-    normalized = re.sub(r"[^a-z0-9]", "", key.lower())
-    return normalized in PLAINTEXT_KEY_FIELDS or normalized.endswith(
-        _PLAINTEXT_SUFFIXES)
+        return _fold_field(key[-64:]).endswith(_PLAINTEXT_SUFFIXES)
+    normalized = _fold_field(key)
+    return normalized in PLAINTEXT_KEY_FIELDS \
+        or normalized in ("\u5bc6\u7801", "\u53e3\u4ee4") \
+        or normalized.endswith(_PLAINTEXT_SUFFIXES)
+
+
+def _noncharacter(ch: str) -> bool:
+    code = ord(ch)
+    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+
+
+def _compact_secret(value: str) -> bool:
+    """Secret split by spaces/invisibles still reads as a secret."""
+    compact = "".join(
+        ch for ch in value
+        if unicodedata.category(ch) not in ("Zs", "Cf", "Zl", "Zp")
+        and ch != "\u034f" and not "\ufe00" <= ch <= "\ufe0f"
+        and not "\U000e0100" <= ch <= "\U000e01ef")
+    return contains_secret(value) or contains_secret(compact)
+
+
+def _judged_identity(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
+    judged = single_line_or_none(value, 200)
+    if judged is None:
+        return None
+    # One visual identity, one spelling: NFC, Zs folds to a plain
+    # space, whitespace runs collapse -- NFD/NBSP shadow spellings
+    # must not split a Space/key into two identities.
+    canonical = unicodedata.normalize("NFC", judged)
+    canonical = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in canonical)
+    canonical = re.sub(r" {2,}", " ", canonical).strip()
+    if not canonical or any(_noncharacter(ch) for ch in canonical):
+        return None
+    if not any(unicodedata.category(ch) not in ("Mn", "Me", "Mc")
+               and ch != " " for ch in canonical):
+        return None  # pure combining marks: no visible identity
+    if _compact_secret(canonical):
+        return None
+    return canonical
 
 
 def judged_space_id(value: Any) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    judged = single_line_or_none(value, 200)
-    if judged is None or contains_secret(judged):
-        return None
-    return judged
+    return _judged_identity(value)
 
 
 def judged_key_id(value: Any) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    judged = single_line_or_none(value, 200)
-    if judged is None or contains_secret(judged):
-        return None
-    return judged
+    return _judged_identity(value)
 
 
 def judged_epsilon(value: Any) -> Optional[float]:
@@ -174,6 +229,10 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
     """
     if type(value) is not dict or len(value) > 10000:
         return None
+    judged_total = judged_epsilon(total)
+    if judged_total is None:
+        return None
+    total = judged_total
     spent: dict = {}
     for raw_space, raw_amount in value.items():
         space = judged_space_id(raw_space)
@@ -189,14 +248,15 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
 
 def judged_hmac_key(value: Any) -> Optional[bytes]:
     """HMAC 密钥须真 bytes 且至少 16 字节，弱密钥拒绝。"""
-    if type(value) not in (bytes, bytearray) or len(value) < 16:
+    if type(value) not in (bytes, bytearray) \
+            or not 16 <= len(value) <= 8192:
         return None
     return bytes(value)
 
 
 def _unsafe_text(value: str) -> bool:
     return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-               for ch in value)
+               or ch == "\u034f" or _noncharacter(ch) for ch in value)
 
 
 def _exact_json_shape(value: Any, _depth: int = 0,
@@ -222,18 +282,28 @@ def _exact_json_shape(value: Any, _depth: int = 0,
     if type(value) is str:
         _budget[1] -= len(value)
         return _budget[1] >= 0 and not _unsafe_text(value) \
-            and not contains_secret(value)
+            and not _compact_secret(value)
     if type(value) is list:
         return len(value) <= 10000 and all(
             _exact_json_shape(v, _depth + 1, _budget) for v in value)
     if type(value) is dict:
         if len(value) > 10000:
             return False
+        seen_keys = set()
         for k, v in value.items():
             if type(k) is not str:
                 return False
+            # Canonical-duplicate keys (NFC/NFD, NBSP/space) are one
+            # visual field presented twice: refuse the record.
+            canonical_key = re.sub(
+                r" {2,}", " ", "".join(
+                    " " if unicodedata.category(ch) == "Zs" else ch
+                    for ch in unicodedata.normalize("NFC", k))).strip()
+            if canonical_key in seen_keys:
+                return False
+            seen_keys.add(canonical_key)
             _budget[1] -= len(k)
-            if _budget[1] < 0 or _unsafe_text(k) or contains_secret(k):
+            if _budget[1] < 0 or _unsafe_text(k) or _compact_secret(k):
                 return False
             if not _exact_json_shape(v, _depth + 1, _budget):
                 return False

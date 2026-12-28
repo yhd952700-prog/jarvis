@@ -107,7 +107,7 @@ class PrivacyReport:
         for name in ("phone", "card", "iban", "password_field",
                      "id_card", "passport", "address", "email"):
             value = getattr(self, name)
-            if type(value) is not int or value < 0:
+            if type(value) is not int or not 0 <= value <= 100_000_000:
                 raise ValueError(f"PrivacyReport.{name} 须为非负整数")
         if type(self.phone_available) is not bool:
             raise ValueError("PrivacyReport.phone_available 须为真 bool")
@@ -186,7 +186,10 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
     PII/密钥/邮箱（redaction 唯一权威合流）。先遮长结构，
     避免卡号被电话判定切碎。
     """
-    if type(text) is not str or not text or len(text) > 4_000_000:
+    # Cap is a work bound, not just memory: the PII authority runs
+    # many regex passes, 1M chars took ~24s. Over-cap reads blank
+    # (fail-closed), never unmasked; lines are blocked under it.
+    if type(text) is not str or not text or len(text) > 65_536:
         # 非 exact 文本/超界读空，绝不 str() 化或无界扫描带原文出去。
         return "", PrivacyReport(phone_available=phone_detection_available())
     out = text
@@ -276,8 +279,20 @@ def mask_sensitive_lines(lines) -> Tuple[List[str], PrivacyReport]:
     totals = {"phone": 0, "card": 0, "iban": 0, "password_field": 0,
               "id_card": 0, "passport": 0, "address": 0, "email": 0}
     phone_available = True
-    for base in range(0, len(raw), 500):
-        block = raw[base:base + 500]
+    blocks = []
+    start = 0
+    while start < len(raw):
+        end = start
+        chars = 0
+        while end < len(raw) and end - start < 500 \
+                and chars + len(raw[end]) + 1 <= 60_000:
+            chars += len(raw[end]) + 1
+            end += 1
+        if end == start:  # single over-cap line: blank via mask cap
+            end = start + 1
+        blocks.append((start, raw[start:end]))
+        start = end
+    for base, block in blocks:
         joined = "\n".join(block)
         masked, report = mask_sensitive_text(joined)
         phone_available = phone_available and report.phone_available

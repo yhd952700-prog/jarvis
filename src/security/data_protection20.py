@@ -178,17 +178,47 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
             entry = {"key_id": key_id, "reason": "ttl_expired",
                      "age_days": round((moment - created) / 86400, 1),
                      "steps": list(_ROTATION_STEPS)}
-        if entry is not None and not (
-                key_id is not None and key_id in seen_due):
-            # Duplicate metadata rows: one due entry per key.
-            if key_id is not None:
-                seen_due.add(key_id)
+        if entry is not None:
+            # Duplicate metadata rows: one due entry per key;
+            # identical unidentified rows also collapse to one.
+            marker = (key_id, entry["reason"],
+                      entry.get("age_days"))
+            if marker in seen_due:
+                continue
+            seen_due.add(marker)
             due.append(entry)
     return {"space_id": space, "due": due, "values_read": False}
 
 
 # ---------------------------------------------------------------- 防篡改审计日志
 _GENESIS = "0" * 64
+
+
+def _chain_chars(chain: list, cap: int) -> bool:
+    """Total string chars in the chain within cap (bounded walk).
+
+    Append re-verifies the whole chain, so an unbounded total size
+    makes building a chain quadratic in bytes; segment rotation is
+    the answer past the cap, not an unbounded verify.
+    """
+    total = 0
+    stack = list(chain)
+    nodes = 0
+    while stack:
+        nodes += 1
+        if nodes > 2_000_000:
+            return False
+        item = stack.pop()
+        if type(item) is str:
+            total += len(item)
+            if total > cap:
+                return False
+        elif type(item) is dict:
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif type(item) is list:
+            stack.extend(item)
+    return True
 
 
 def _record_hash(prev_hash: str, record: dict[str, Any]) -> str:
@@ -202,7 +232,8 @@ def audit_chain_append(chain: list[dict[str, Any]],
                        record: dict[str, Any]) -> list[dict[str, Any]]:
     """S16：追加一条哈希链记录（前条哈希入链），返回新链不改原链。"""
     judged = _pv.judged_record(record)
-    if type(chain) is not list or len(chain) > 100000 or judged is None:
+    if type(chain) is not list or len(chain) > 100000 or judged is None \
+            or not _chain_chars(chain, 16_000_000):
         raise ValueError("chain and record with space_id required")
     if chain:
         # 伪造/断链绝不续链，跨 Space 记录绝不混入本链。
@@ -224,7 +255,8 @@ def audit_chain_append(chain: list[dict[str, Any]],
 
 def audit_chain_verify(chain: Any) -> dict[str, Any]:
     """校验整链：篡改/缺条/断链一律fail。"""
-    if type(chain) is not list or len(chain) > 100000:
+    if type(chain) is not list or len(chain) > 100000 \
+            or not _chain_chars(chain, 64_000_000):
         return {"ok": False, "reason": "bad_chain"}
     prev = _GENESIS
     for i, entry in enumerate(chain):
