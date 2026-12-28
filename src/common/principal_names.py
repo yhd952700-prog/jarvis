@@ -13,6 +13,7 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 from __future__ import annotations
 
 import itertools
+import re
 import unicodedata
 from typing import Any, FrozenSet, Optional
 
@@ -63,11 +64,20 @@ def normalize_principal(principal: object) -> str:
     # Exact copy: an evil str subclass's strip/startswith hooks
     # must never run (principal-check-e: crash + secret throw).
     value = str.__str__(principal)
+    # Owner-check-h: NBSP/ideographic/multi-space spellings were
+    # shadow principals ("alice\\u00a0smith" != "alice smith"),
+    # so approvers/subtree listed one owner twice and a shadow
+    # spelling self-approved.  NFC + Zs folding + whitespace
+    # collapse is the one identity (human_value shape).
+    value = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFC", value))
+    value = " ".join(value.split())
     while True:
-        value = value.strip()
-        if not value.startswith(HUMAN_ID_PREFIX):
-            return unicodedata.normalize("NFC", value)
-        value = value[len(HUMAN_ID_PREFIX):]
+        match = re.match(r"human *:", value)
+        if not match:
+            return value
+        value = value[match.end():].strip()
 
 
 def principal_or_none(value: Any) -> Optional[str]:
@@ -81,8 +91,25 @@ def principal_or_none(value: Any) -> Optional[str]:
     """
     if not isinstance(value, str):
         return None
+    # Raw unsafe check before normalize collapses whitespace:
+    # a newline/tab/Zl principal must not launder into a space
+    # spelling (owner-check-h).  Noncharacters likewise.
+    raw = str.__str__(value)
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           and ch not in ("\u200c", "\u200d") for ch in raw):
+        return None
+    if any(0xFDD0 <= ord(ch) <= 0xFDEF
+           or (ord(ch) & 0xFFFE) == 0xFFFE for ch in raw):
+        return None
     canonical = normalize_principal(value)
     if not canonical or len(canonical) > MAX_PRINCIPAL_CHARS:
+        return None
+    # Pure combining marks / punctuation / joiners are no visible
+    # identity (owner-check-h); letters, digits, ideographs and
+    # symbols (star/emoji names) are substance.
+    if not any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So"
+               for ch in canonical):
         return None
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in canonical):
@@ -94,14 +121,28 @@ def principal_or_none(value: Any) -> Optional[str]:
         return None
     if is_reserved_role_principal(canonical):
         return None
-    if canonical == UNASSIGNED_PRINCIPAL or canonical.casefold(
-    ).startswith(RESERVED_PRINCIPAL_PREFIX):
+    # Owner-check-h: fullwidth/space-shadow reserved spellings
+    # (fullwidth role:/principal:/__unassigned__, "role :admin")
+    # and global_legacy posed as owner principals.
+    squashed = unicodedata.normalize(
+        "NFKC", canonical).replace(" ", "").casefold()
+    if squashed in (UNASSIGNED_PRINCIPAL, "global_legacy") or squashed.startswith(
+            (RESERVED_PRINCIPAL_PREFIX, RESERVED_ROLE_PREFIX)):
         return None
     # A secret-shaped principal is a leaked credential riding every
     # identity surface, never an account (principal-check-g; lazy
     # import: session_value delegates back to this module).
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(canonical):
+        return None
+    # Owner-check-h: space/NBSP/combining-mark split secrets
+    # bypassed the exact scan; compact spellings are the secret.
+    tokens = canonical.split()
+    variants = ["".join(tokens[i:i + 4]) for i in range(len(tokens))]
+    variants.append("".join(
+        ch for ch in canonical
+        if not unicodedata.category(ch).startswith("M")))
+    if any(secret_shaped_text(variant) for variant in variants):
         return None
     return canonical
 
@@ -190,4 +231,6 @@ def is_reserved_role_principal(principal: object) -> bool:
     if not isinstance(principal, str):
         return False
     exact = str.__str__(principal)
-    return exact.strip().casefold().startswith(RESERVED_ROLE_PREFIX)
+    squashed = unicodedata.normalize(
+        "NFKC", exact).replace(" ", "").casefold()
+    return squashed.startswith(RESERVED_ROLE_PREFIX)

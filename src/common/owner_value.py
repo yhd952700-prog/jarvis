@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import itertools
 import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .principal_names import (  # noqa: F401
@@ -26,12 +28,43 @@ from .profile_value import judge_single_line
 HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
 _TELEGRAM_SENDER_RE = re.compile(r"[A-Za-z0-9_@.\-]{1,64}")
-_WHATSAPP_DIGITS_RE = re.compile(r"\+?(\d{7,15})")
+_WHATSAPP_DIGITS_RE = re.compile(r"\+?([0-9]{7,15})")
 
 
 #: Scan bound for read-face collections: invalid entries past this
 #: are never walked (owner-check-f unbounded invalid iteration).
 MAX_OWNER_SCAN = 10000
+
+
+def _secret_text(text: str) -> bool:
+    """Exact/split/combining-mark secret judgement (owner-check-h).
+
+    A secret (exact, space/NBSP-split, or mark-split) rode the
+    owner actor/label/warnings face verbatim."""
+    from .session_value import secret_shaped_text
+    if secret_shaped_text(text):
+        return True
+    tokens = text.split()
+    variants = ["".join(tokens[i:i + 4]) for i in range(len(tokens))]
+    variants.append("".join(
+        ch for ch in text
+        if not unicodedata.category(ch).startswith("M")))
+    return any(secret_shaped_text(variant) for variant in variants)
+
+
+def _unsafe_text(text: str) -> bool:
+    """Bidi/format/noncharacter text never rides the owner face;
+    ZWNJ/ZWJ name joiners and emoji variation selectors stay."""
+    for ch in text:
+        if 0xFDD0 <= ord(ch) <= 0xFDEF or (ord(ch) & 0xFFFE) == 0xFFFE:
+            return True
+        if unicodedata.category(ch) in ("Cs", "Zl", "Zp"):
+            return True
+        if unicodedata.category(ch) == "Cf" and ch not in ("\u200c", "\u200d"):
+            return True
+        if unicodedata.category(ch) == "Cc" and ch not in ("\n", "\t", "\r"):
+            return True
+    return False
 
 
 def _exact_items(value, cap):
@@ -153,6 +186,13 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             return str(exact)
         if isinstance(value, str):
             text = str.__str__(value).strip()
+            if text.isascii() and text.isdigit():
+                # Owner-check-h: "0012345" and 12345 were two
+                # whitelist identities for one sender.
+                exact = int(text)
+                if exact == 0 or exact >= 10 ** 19:
+                    return None
+                return str(exact)
             if _TELEGRAM_SENDER_RE.fullmatch(text):
                 return text
         return None
@@ -162,8 +202,18 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
         text = str.__str__(value).strip().lower()
         if text.startswith("whatsapp:"):
             text = text[len("whatsapp:"):].strip()
-        digits = re.sub(r"[\s\-()]", "", text)
+        # Owner-check-h: unicode/fullwidth digits canonicalized
+        # to a shadow "+<arabic digits>" identity that never
+        # matched the ASCII whitelist; fold decimal digits to
+        # ASCII, and a leading zero is no country code.
+        folded = "".join(
+            str(unicodedata.decimal(ch))
+            if unicodedata.category(ch) == "Nd" else ch
+            for ch in text)
+        digits = re.sub(r"[\s\-()]", "", folded)
         match = _WHATSAPP_DIGITS_RE.fullmatch(digits)
+        if match is not None and match.group(1).startswith("0"):
+            return None
         if match is None:
             return None
         return "whatsapp:+" + match.group(1)
@@ -188,7 +238,17 @@ def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
         return ""
     if type(max_len) is not int or not 0 < max_len <= 100000:
         max_len = 200
-    text = " ".join(str.__str__(value).split())
+    # Window first: a megabyte actor was split-scanned whole
+    # before the cap applied (owner-check-h).
+    raw = str.__str__(value)[:max_len * 8 + 4096]
+    if _unsafe_text(raw):
+        return ""
+    text = " ".join(raw.split())
+    if not any(not unicodedata.category(ch).startswith("M")
+               and unicodedata.category(ch) != "Cf" for ch in text):
+        return ""
+    if _secret_text(text):
+        return ""
     return text[:max_len]
 
 
@@ -217,7 +277,9 @@ def owner_label(value: Any, max_len: int = 128) -> str:
     into a lookalike identity/status.
     """
     judged = judge_single_line(value, max_len)
-    return judged or ""
+    if not judged or _secret_text(judged):
+        return ""
+    return judged
 
 
 def owner_subtree(value: Any) -> Tuple[str, ...]:
@@ -255,10 +317,16 @@ def owner_warnings(value: Any) -> List[str]:
     if not isinstance(value, (list, tuple)):
         return []
     out: List[str] = []
+    seen = set()
     for item in _exact_items(value, MAX_OWNER_SCAN):
         judged = judge_single_line(item, MAX_OWNER_WARNING_CHARS)
         if judged:
-            out.append(judged)
+            # Owner-check-h: shadow spellings listed one warning
+            # twice and split secrets rode the migration notes.
+            judged = " ".join(judged.split())
+            if judged and judged not in seen and not _secret_text(judged):
+                seen.add(judged)
+                out.append(judged)
         if len(out) >= MAX_OWNER_WARNINGS:
             break
     return out
@@ -273,3 +341,43 @@ def owner_count(value: Any) -> Optional[int]:
     if type(value) is not int or value < 0 or value > 10 ** 12:
         return None
     return value
+
+
+def owner_source_is_migration(value: Any) -> bool:
+    """Migration source judgement: shadow spellings read true.
+
+    Owner-check-h: ``migration`` + ZWSP / fullwidth spelling read
+    as first_registration, hiding the legacy-migration origin."""
+    if not isinstance(value, str):
+        return False
+    raw = str.__str__(value)
+    if len(raw) > 256:
+        return False
+    folded = unicodedata.normalize("NFKC", raw)
+    folded = "".join(
+        ch for ch in folded
+        if unicodedata.category(ch) != "Cf"
+        and not unicodedata.category(ch).startswith("M"))
+    return folded.strip().casefold() == "migration"
+
+
+def owner_created_at(value: Any) -> Optional[str]:
+    """Owner creation stamp: real past ISO datetime or None.
+
+    Owner-check-h: ``banana`` / year-9999 stamps presented as the
+    owner creation time on the owner face."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    text = value.strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if "T" not in text and " " not in text:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if parsed.year < 2000 or parsed > now + timedelta(seconds=300):
+        return None
+    return parsed.isoformat()

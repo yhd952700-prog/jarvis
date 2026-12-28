@@ -72,9 +72,11 @@ from ..common.goal_value import (
 from ..common.log_value import judged_jsonable
 from ..common.owner_value import (
     owner_count,
+    owner_created_at,
     owner_flag,
     owner_label,
     owner_principal_or_none,
+    owner_source_is_migration,
     owner_subtree,
     owner_warnings,
 )
@@ -167,7 +169,7 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
             "origin": "none",
             "migration_notes": warnings,
         }
-    if owner_label(_safe_attr(root, "source") or "", 64) == "migration":
+    if owner_source_is_migration(_safe_attr(root, "source")):
         origin = "legacy_migration"
     elif nodes_empty:
         origin = "standalone_single_user"
@@ -176,8 +178,8 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
     return {
         "owner_principal": root_principal,
         "origin": origin,
-        "owner_created_at": owner_label(
-            _safe_attr(root, "created_at"), 64) or None,
+        "owner_created_at": owner_created_at(
+            _safe_attr(root, "created_at")),
         "migration_notes": warnings,
     }
 
