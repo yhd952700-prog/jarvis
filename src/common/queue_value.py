@@ -19,6 +19,8 @@ from src.common.memory_value import clean_context
 
 __all__ = [
     "clean_queue_audience", "clean_queue_mapping", "drop_oldest_put",
+    "fifo_is_head", "fifo_issue", "fifo_len", "fifo_queue_or_new",
+    "fifo_remove", "judged_queue_active",
     "judged_queue_cap",
     "judged_queue_count", "judged_queue_identity",
     "judged_queue_job_id", "judged_queue_maxsize",
@@ -198,6 +200,59 @@ def judged_queue_occurrence(value: Any) -> str:
     撑爆键；合法 ISO 时刻逐字不变。
     """
     return judged_queue_text(value, 128)
+
+
+def fifo_queue_or_new(value: Any):
+    """等待队列判定：只认真 deque，垃圾读新空队列。
+
+    queue-check e: 篡改 ``_queue=None`` 让舱壁 acquire/
+    queue_count 崩 TypeError；list 冒充队列让 popleft 语义
+    漂移。垃圾队列里的条目是篡改物，绝不执行/计数。
+    """
+    from collections import deque
+
+    return value if type(value) is deque else deque()
+
+
+def fifo_issue(queue_obj) -> object:
+    """发一张 FIFO 票据并入队尾；票据身份即等待者身份。"""
+    ticket = object()
+    queue_obj.append(ticket)
+    return ticket
+
+
+def fifo_is_head(queue_obj, ticket: object) -> bool:
+    """只有队头票据可入场：notify_all 醒来的非队头绝不偷槽。"""
+    return bool(queue_obj) and queue_obj[0] is ticket
+
+
+def fifo_remove(queue_obj, ticket: object) -> bool:
+    """只摘自己的票据：超时/入场绝不 popleft 摘队头别人的票。"""
+    for index, queued in enumerate(queue_obj):
+        if queued is ticket:
+            del queue_obj[index]
+            return True
+    return False
+
+
+def fifo_len(queue_obj) -> int:
+    """等待深度读面：垃圾队列读 0，绝不崩。"""
+    from collections import deque
+
+    return len(queue_obj) if type(queue_obj) is deque else 0
+
+
+def judged_queue_active(value: Any, maximum: int) -> int:
+    """在场计数判定：真整数钳 [0, maximum]，垃圾读满。
+
+    篡改 ``_active="x"`` 曾崩比较；垃圾读 0 会假装空闲
+    超额放行，读满 fail-closed 等真 release 修正。
+    """
+    if type(maximum) is not int or maximum < 1:
+        maximum = 1
+    if type(value) is not int:
+        return maximum
+    return min(maximum, max(0, value))
 
 
 def judged_queue_identity(value: Any) -> str:

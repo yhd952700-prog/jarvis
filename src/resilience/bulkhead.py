@@ -18,6 +18,11 @@ from src.common.bulk_value import (
     bulkhead_config_or_raise, bulkhead_name_or_none,
     bulkhead_timeout_or_raise,
 )
+from src.common.halt_value import lock_or_new
+from src.common.queue_value import (
+    fifo_is_head, fifo_issue, fifo_len, fifo_queue_or_new,
+    fifo_remove, judged_queue_active,
+)
 from src.resilience.decorator import CallDecoratorMixin
 
 
@@ -154,8 +159,52 @@ class Bulkhead(CallDecoratorMixin):
         self._active = 0
         self._queue = deque()
         self._metrics = BulkheadMetrics()
+        self._generation = 0
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
+
+    def _repair_locked(self) -> None:
+        """Re-judge tampered internals (queue-check e).
+
+        Config is re-judged by the bulk authority (invalid
+        raises ValueError, never over-admits); garbage
+        active reads full, garbage queue/metrics are rebuilt
+        instead of crashing acquire/read faces.
+        """
+        config = getattr(self, "_config", None)
+        (max_concurrent, max_queue_size, queue_timeout,
+         name) = bulkhead_config_or_raise(
+            getattr(config, "max_concurrent", None),
+            getattr(config, "max_queue_size", None),
+            getattr(config, "queue_timeout", None),
+            getattr(config, "name", None))
+        self._config = BulkheadConfig(
+            max_concurrent=max_concurrent,
+            max_queue_size=max_queue_size,
+            queue_timeout=queue_timeout, name=name)
+        self._active = judged_queue_active(
+            getattr(self, "_active", None), max_concurrent)
+        self._queue = fifo_queue_or_new(getattr(self, "_queue", None))
+        if type(getattr(self, "_metrics", None)) is not BulkheadMetrics:
+            self._metrics = BulkheadMetrics()
+        if type(getattr(self, "_generation", None)) is not int:
+            self._generation = 0
+        self._metrics.active_calls = self._active
+        self._metrics.queued_calls = fifo_len(self._queue)
+
+    def _condition_or_new(self):
+        condition = getattr(self, "_condition", None)
+        if type(condition) is type(threading.Condition()):
+            # The condition's own lock is the one waiters hold;
+            # a tampered _lock must never split the mutex.
+            self._lock = lock_or_new(getattr(condition, "_lock", None))
+            if self._lock is not getattr(condition, "_lock", None):
+                condition = threading.Condition(self._lock)
+        else:
+            self._lock = lock_or_new(getattr(self, "_lock", None))
+            condition = threading.Condition(self._lock)
+        self._condition = condition
+        return condition
 
     @property
     def metrics(self) -> BulkheadMetrics:
@@ -164,7 +213,8 @@ class Bulkhead(CallDecoratorMixin):
         Returns:
             BulkheadMetrics with current values.
         """
-        with self._lock:
+        with self._condition_or_new():
+            self._repair_locked()
             return BulkheadMetrics(**self._metrics.to_dict())
 
     @property
@@ -174,7 +224,8 @@ class Bulkhead(CallDecoratorMixin):
         Returns:
             Number of active calls.
         """
-        with self._lock:
+        with self._condition_or_new():
+            self._repair_locked()
             return self._active
 
     @property
@@ -184,112 +235,106 @@ class Bulkhead(CallDecoratorMixin):
         Returns:
             Number of queued calls.
         """
-        with self._lock:
-            return len(self._queue)
+        with self._condition_or_new():
+            self._repair_locked()
+            return fifo_len(self._queue)
 
-    def _try_enter(self) -> bool:
-        """Try to enter the bulkhead (non-blocking check).
+    def _enter_locked(self) -> None:
+        self._active += 1
+        self._metrics.total_calls += 1
+        self._metrics.active_calls = self._active
+        self._metrics.queued_calls = fifo_len(self._queue)
 
-        Must be called with the lock held.
-
-        Returns:
-            True if entered successfully, False otherwise.
-        """
-        if self._active < self._config.max_concurrent:
-            self._active += 1
-            self._metrics.total_calls += 1
-            self._metrics.active_calls = self._active
-            return True
+    def _reject_locked(self) -> bool:
+        self._metrics.rejected_calls += 1
+        self._metrics.total_calls += 1
+        self._metrics.queued_calls = fifo_len(self._queue)
         return False
 
     def acquire(self, timeout: Optional[float] = None) -> bool:
-        """Acquire a slot in the bulkhead.
+        """Acquire a slot in the bulkhead (strict FIFO queue).
 
-        Args:
-            timeout: Maximum time to wait. Overrides config queue_timeout.
-                    None uses the configured timeout.
-
-        Returns:
-            True if slot was acquired, False otherwise.
-
-        Raises:
-            BulkheadFullError: If queue is full or timeout expires.
+        Only the head ticket may enter when a slot frees and
+        a fresh caller never barges past queued waiters
+        (queue-check e: notify_all let any waiter steal the
+        slot and admission/timeout popped the head entry
+        regardless of owner).
         """
-        effective_timeout = (bulkhead_timeout_or_raise(timeout)
-                             if timeout is not None
-                             else self._config.queue_timeout)
-        start_time = time.monotonic()
-        queue_entry_time: Optional[float] = None
-        queued = False
-
-        with self._condition:
-            # Fast path: try to enter immediately
-            if self._try_enter():
+        with self._condition_or_new():
+            self._repair_locked()
+            effective_timeout = (
+                bulkhead_timeout_or_raise(timeout)
+                if timeout is not None
+                else self._config.queue_timeout)
+            # Fast path only with an empty queue: no barging.
+            if not self._queue and \
+                    self._active < self._config.max_concurrent:
+                self._enter_locked()
                 return True
-
-            # Check if we can queue
-            if self._config.max_queue_size == 0:
-                self._metrics.rejected_calls += 1
-                self._metrics.total_calls += 1
-                return False
-
-            if (
-                self._config.max_queue_size > 0
-                and len(self._queue) >= self._config.max_queue_size
-            ):
-                self._metrics.rejected_calls += 1
-                self._metrics.total_calls += 1
-                return False
-
-            # Add to queue (use thread id or sentinel as queue entry)
-            self._queue.append(start_time)
-            queued = True
+            if self._config.max_queue_size == 0 or (
+                    self._config.max_queue_size > 0
+                    and fifo_len(self._queue)
+                    >= self._config.max_queue_size):
+                return self._reject_locked()
+            ticket = fifo_issue(self._queue)
+            generation = self._generation
             queue_entry_time = time.monotonic()
-            self._metrics.queued_calls = len(self._queue)
-
-            # Wait for a slot to open up
-            remaining = effective_timeout
+            deadline = (None if effective_timeout is None
+                        else queue_entry_time + effective_timeout)
+            self._metrics.queued_calls = fifo_len(self._queue)
             while True:
-                if self._active < self._config.max_concurrent:
-                    # Got a slot - remove from queue
-                    if queued and self._queue:
-                        self._queue.popleft()
-                    self._active += 1
+                try:
+                    self._repair_locked()
+                except ValueError:
+                    fifo_remove(self._queue, ticket)
+                    self._condition.notify_all()
+                    raise
+                if generation != self._generation or not any(
+                        queued is ticket for queued in self._queue):
+                    # reset() rejected this generation's waiters:
+                    # never invisible, never admitted past bound.
+                    fifo_remove(self._queue, ticket)
+                    return self._reject_locked()
+                if fifo_is_head(self._queue, ticket) and \
+                        self._active < self._config.max_concurrent:
+                    fifo_remove(self._queue, ticket)
                     wait_time = time.monotonic() - queue_entry_time
                     self._metrics.total_wait_time += wait_time
                     if wait_time > self._metrics.max_wait_time:
                         self._metrics.max_wait_time = wait_time
-                    self._metrics.total_calls += 1
-                    self._metrics.active_calls = self._active
-                    self._metrics.queued_calls = len(self._queue)
+                    self._enter_locked()
+                    # Next head may also fit (multi-slot).
+                    self._condition.notify_all()
                     return True
-
+                remaining = (None if deadline is None
+                             else deadline - time.monotonic())
                 if remaining is not None and remaining <= 0:
-                    # Timeout - remove from queue
-                    if queued and self._queue:
-                        self._queue.popleft()
-                    self._metrics.rejected_calls += 1
-                    self._metrics.total_calls += 1
-                    self._metrics.queued_calls = len(self._queue)
-                    return False
+                    fifo_remove(self._queue, ticket)
+                    self._condition.notify_all()
+                    return self._reject_locked()
+                self._condition.wait(timeout=remaining)
 
-                # Wait for notification
-                if remaining is None:
-                    self._condition.wait()
-                else:
-                    self._condition.wait(timeout=remaining)
-                    elapsed = time.monotonic() - queue_entry_time
-                    remaining = effective_timeout - elapsed
+    def _release_locked(self, *, failed: bool = False) -> None:
+        # Release never re-judges config: a tampered config
+        # must not strand a held slot forever.
+        self._queue = fifo_queue_or_new(getattr(self, "_queue", None))
+        if type(getattr(self, "_metrics", None)) is not BulkheadMetrics:
+            self._metrics = BulkheadMetrics()
+        active = getattr(self, "_active", None)
+        self._active = active if type(active) is int and active > 0 else 0
+        if self._active > 0:
+            self._active -= 1
+            self._metrics.active_calls = self._active
+            if failed:
+                self._metrics.failed_calls += 1
+            else:
+                self._metrics.completed_calls += 1
+            self._condition.notify_all()
 
     def release(self) -> None:
         """Release a slot in the bulkhead."""
-        with self._condition:
-            if self._active > 0:
-                self._active -= 1
-                self._metrics.active_calls = self._active
-                self._metrics.completed_calls += 1
-                # Notify waiting threads
-                self._condition.notify_all()
+        with self._condition_or_new():
+            self._release_locked()
 
     def call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Execute a function under bulkhead protection.
@@ -308,12 +353,14 @@ class Bulkhead(CallDecoratorMixin):
         """
         rv.callable_func(func, "bulkhead target")
         if not self.acquire():
+            name = bulkhead_name_or_none(
+                getattr(getattr(self, "_config", None), "name", None))
             raise BulkheadFullError(
-                name=self._config.name,
+                name=name or "bulkhead",
                 message=(
-                    f"Bulkhead '{self._config.name}' is full. "
-                    f"Active: {self._active}/{self._config.max_concurrent}, "
-                    f"Queue: {len(self._queue)}/{self._config.max_queue_size}"
+                    f"Bulkhead '{name or 'bulkhead'}' is full. "
+                    f"Active: {self.active_count}, "
+                    f"Queue: {self.queue_count}"
                 ),
             )
 
@@ -321,23 +368,37 @@ class Bulkhead(CallDecoratorMixin):
             result = rv.reject_awaitable(
                 func(*args, **kwargs), "bulkhead target")
         except BaseException:
-            with self._condition:
-                if self._active > 0:
-                    self._active -= 1
-                    self._metrics.active_calls = self._active
-                    self._metrics.failed_calls += 1
-                    self._condition.notify_all()
+            with self._condition_or_new():
+                self._release_locked(failed=True)
             raise
         else:
             self.release()
             return result
 
     def reset(self) -> None:
-        """Reset the bulkhead (only safe when no active calls)."""
-        with self._condition:
-            self._active = 0
+        """Reset metrics; queued waiters are rejected, not erased.
+
+        queue-check e: clearing the queue left waiters
+        invisible past max_queue_size and zeroing active
+        while holders still held over-admitted. Holders keep
+        their slots; the generation bump makes every queued
+        waiter return False.
+        """
+        with self._condition_or_new():
+            self._queue = fifo_queue_or_new(
+                getattr(self, "_queue", None))
+            if type(getattr(self, "_metrics", None)) \
+                    is not BulkheadMetrics:
+                self._metrics = BulkheadMetrics()
+            generation = getattr(self, "_generation", None)
+            self._generation = (generation + 1
+                                if type(generation) is int else 1)
             self._queue.clear()
             self._metrics.reset()
+            active = getattr(self, "_active", None)
+            self._active = (active if type(active) is int
+                            and active > 0 else 0)
+            self._metrics.active_calls = self._active
             self._condition.notify_all()
 
     def __enter__(self) -> "Bulkhead":
@@ -350,11 +411,13 @@ class Bulkhead(CallDecoratorMixin):
             BulkheadFullError: If bulkhead capacity is reached.
         """
         if not self.acquire():
+            name = bulkhead_name_or_none(
+                getattr(getattr(self, "_config", None), "name", None))
             raise BulkheadFullError(
-                name=self._config.name,
+                name=name or "bulkhead",
                 message=(
-                    f"Bulkhead '{self._config.name}' is full. "
-                    f"Active: {self._active}/{self._config.max_concurrent}"
+                    f"Bulkhead '{name or 'bulkhead'}' is full. "
+                    f"Active: {self.active_count}"
                 ),
             )
         return self
@@ -380,12 +443,12 @@ class Bulkhead(CallDecoratorMixin):
 
     def __repr__(self) -> str:
         """Return a string representation of the bulkhead."""
-        with self._lock:
-            return (
-                f"Bulkhead(name={self._config.name!r}, "
-                f"active={self._active}/{self._config.max_concurrent}, "
-                f"queue={len(self._queue)}/{self._config.max_queue_size})"
-            )
+        name = bulkhead_name_or_none(
+            getattr(getattr(self, "_config", None), "name", None))
+        return (
+            f"Bulkhead(name={name or 'bulkhead'!r}, "
+            f"active={self.active_count}, queue={self.queue_count})"
+        )
 
 
 class BulkheadRegistry:
