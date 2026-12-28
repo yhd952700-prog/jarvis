@@ -24,6 +24,7 @@ import math
 import re
 from typing import Any, List, Optional
 
+from .redaction import contains_secret
 from .session_value import secret_names_or_none, session_id_or_none
 from .terminal_value import command_text_or_none, true_flag
 
@@ -45,13 +46,13 @@ def shell_flag(value: Any) -> bool:
 
 def optional_flag_or_none(value: Any) -> Optional[bool]:
     """True/False/None pass through; anything else is garbage."""
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
     return None
 
 
 def is_optional_flag(value: Any) -> bool:
-    return value is None or isinstance(value, bool)
+    return value is None or type(value) is bool
 
 
 def command_or_none(value: Any) -> Optional[str]:
@@ -64,13 +65,13 @@ def id_or_none(value: Any) -> Optional[str]:
 
 def optional_id_or_none(value: Any) -> Optional[str]:
     """Optional space/bot id: blank reads ``""``, garbage None."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return session_id_or_none(value)
 
 
 def actor_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     actor = value.strip()
     if not actor or len(actor) > 128 or _TOKEN_BAD.search(actor):
@@ -84,7 +85,7 @@ def is_human_actor(value: Any) -> bool:
 
 
 def token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     token = value.strip()
     if not token or len(token) > max_chars or _TOKEN_BAD.search(token):
@@ -142,19 +143,19 @@ def string_list_or_none(value: Any, *, max_items: int = MAX_LIST_ITEMS,
     """
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         if not allow_bare:
             return None
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple)):
-        items = list(value)
+    elif type(value) in (list, tuple):
+        items = list(value[:max_items + 1])
     else:
         return None
     if len(items) > max_items:
         return None
     out: List[str] = []
     for item in items:
-        if not isinstance(item, str):
+        if type(item) is not str:
             return None
         text = item.strip()
         if not text or len(text) > max_chars \
@@ -169,7 +170,9 @@ def capabilities_or_none(value: Any) -> Optional[List[str]]:
     """Declared capability names: bare string is one, garbage None."""
     if value is None:
         return []
-    if isinstance(value, (set, frozenset)):
+    if type(value) in (set, frozenset):
+        if len(value) > MAX_CAPABILITIES:
+            return None
         value = sorted(value, key=lambda v: str(type(v)))
     caps = string_list_or_none(
         value, max_items=MAX_CAPABILITIES, max_chars=128)
@@ -188,7 +191,7 @@ def max_seconds_or_none(value: Any) -> Optional[float]:
     """Grant/request duration ceiling: finite, (0, 3600]."""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number <= 0 \
@@ -231,7 +234,7 @@ def cwd_roots_or_none(value: Any, *, max_items: int = 32,
 def description_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
-    if not isinstance(value, str) or len(value) > MAX_DESCRIPTION_CHARS \
+    if type(value) is not str or len(value) > MAX_DESCRIPTION_CHARS \
             or "\x00" in value:
         return None
     return value
@@ -249,25 +252,57 @@ def metadata_or_none(value: Any) -> Optional[dict]:
     Broker-owned verdict keys (dangerous/big_action/confirm_state)
     and credential/approval keys are stripped, nested included, so
     a caller cannot forge a confirmed/safe state (shell-check-b).
+    shell-check-g: exact containers only (evil hooks never run),
+    bounded depth/nodes, secret-shaped values stripped.
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > 64:
-        return None
-    cleaned = {}
-    for key, item in value.items():
-        if token_or_none(key) is None:
-            return None
-        if key.casefold() in _RESERVED_METADATA:
-            continue
-        if isinstance(item, dict):
-            nested = metadata_or_none(item)
-            if nested is None:
-                return None
-            item = nested
-        cleaned[key] = item
-    return cleaned
+    budget = [512]
 
+    def clean(node: Any, depth: int) -> Optional[Any]:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 8:
+            return None
+        if node is None or type(node) in (bool, int):
+            return node
+        if type(node) is float:
+            return node if math.isfinite(node) else None
+        if type(node) is str:
+            if len(node) > 4096 or "\x00" in node:
+                return None
+            return node
+        if type(node) in (list, tuple):
+            if len(node) > 128:
+                return None
+            out = []
+            for item in node:
+                cleaned = clean(item, depth + 1)
+                if cleaned is None and item is not None:
+                    return None
+                out.append(cleaned)
+            return out
+        if type(node) is dict:
+            if len(node) > 64:
+                return None
+            out = {}
+            for key, item in node.items():
+                if token_or_none(key) is None or contains_secret(key):
+                    return None
+                if key.casefold() in _RESERVED_METADATA:
+                    continue
+                if type(item) is str and contains_secret(item):
+                    continue
+                cleaned = clean(item, depth + 1)
+                if cleaned is None and item is not None:
+                    return None
+                out[key] = cleaned
+            return out
+        return None
+
+    if type(value) is not dict:
+        return None
+    result = clean(value, 0)
+    return result if type(result) is dict else None
 
 def request_fields_or_none(fields: dict) -> Optional[dict]:
     """Whole host-command request judged (shell-check-b).
@@ -276,6 +311,8 @@ def request_fields_or_none(fields: dict) -> Optional[dict]:
     command/actor/flags/timeout never stores; bare strings are one
     capability/secret name; metadata reserved keys stripped.
     """
+    if type(fields) is not dict:
+        return None
     command = command_or_none(fields.get("command"))
     if command is None or not command.strip():
         return None
@@ -284,7 +321,7 @@ def request_fields_or_none(fields: dict) -> Optional[dict]:
     source = token_or_none(fields.get("source"), 64)
     if actor is None or adapter is None or source is None:
         return None
-    if not isinstance(fields.get("use_shell"), bool):
+    if type(fields.get("use_shell")) is not bool:
         return None
     cwd = fields.get("cwd")
     if cwd is not None and cwd_or_none(cwd) is None:
@@ -303,7 +340,8 @@ def request_fields_or_none(fields: dict) -> Optional[dict]:
         if timeout is None:
             return None
     correlation = fields.get("correlation_id")
-    if correlation not in (None, ""):
+    if correlation is not None and not (type(correlation) is str
+                                         and correlation == ""):
         correlation = optional_token_or_none(correlation)
         if correlation is None:
             return None
@@ -323,7 +361,7 @@ def cwd_or_none(value: Any) -> Optional[str]:
     """Optional cwd: None stays, bounded NUL-free text only."""
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > 4096 or "\x00" in value:
+    if type(value) is not str or len(value) > 4096 or "\x00" in value:
         return None
     return value
 
@@ -331,7 +369,7 @@ def cwd_or_none(value: Any) -> Optional[str]:
 def memory_bytes_or_none(value: Any) -> Optional[int]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value <= 0 or value > (1 << 62):
         return None
     return value
@@ -344,7 +382,7 @@ def sandbox_fields_or_none(cwd: Any, network: Any, max_cpu_seconds: Any,
     garbage, never truthy riders; bare binary is one program."""
     if cwd is not None and cwd_or_none(cwd) is None:
         return None
-    if not isinstance(network, bool) or not isinstance(readonly_fs, bool):
+    if type(network) is not bool or type(readonly_fs) is not bool:
         return None
     if max_cpu_seconds is not None \
             and max_seconds_or_none(max_cpu_seconds) is None:
@@ -372,8 +410,12 @@ def sandbox_dict_clean(value: Any) -> Optional[dict]:
     """Read face: mutated garbage cleans to safe defaults."""
     if value is None:
         return None
-    get = (lambda k: value.get(k)) if isinstance(value, dict) \
-        else (lambda k: getattr(value, k, None))
+    # Instance dict only: property hooks on a tampered object
+    # never run (shell-check-g).
+    stored = value if type(value) is dict else vars(value) \
+        if hasattr(value, "__dict__") and type(vars(value)) is dict \
+        else {}
+    get = lambda k: stored.get(k)  # noqa: E731
     fields = sandbox_fields_or_none(
         get("cwd"), get("network"), get("max_cpu_seconds"),
         get("max_memory_bytes"), get("allowed_binaries"),
@@ -394,14 +436,14 @@ def sandbox_dict_clean(value: Any) -> Optional[dict]:
 
 
 def reason_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > 4000 or "\x00" in value:
+    if type(value) is not str or len(value) > 4000 or "\x00" in value:
         return None
     return value
 
 
 def optional_token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
     """Optional correlation/approval id: None/blank reads None."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
     return token_or_none(value, max_chars)
 
@@ -465,8 +507,9 @@ def forbidden_arg_hit(argv: Any, forbidden: Any) -> bool:
     flag matches any cluster carrying it.  ``--force-with-lease``
     is a different flag and never matches ``--force``.
     """
-    tokens = [t.lower() for t in argv if type(t) is str] \
-        if isinstance(argv, (list, tuple)) else []
+    if type(argv) not in (list, tuple) or len(argv) > 10000:
+        return True  # garbage argv: fail closed
+    tokens = [t.lower() for t in argv if type(t) is str]
     banned = string_list_or_none(forbidden, max_items=128)
     if banned is None:
         return True  # garbage ban list: fail closed
