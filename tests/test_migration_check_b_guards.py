@@ -81,8 +81,10 @@ def test_static_chain_and_database_url_judged(tmp_path, monkeypatch):
     vd = tmp_path / "versions"; vd.mkdir()
     (vd / "a.py").write_text("revision='../evil'\ndown_revision=None\n")
     assert sm._static_head_and_chain(vd) is None
+    # alembic-check: ?mode=ro was silently discarded and the
+    # read-only URL would be written; query URLs are refused.
     monkeypatch.setenv("DATABASE_URL", "sqlite:////tmp/x.db?mode=ro")
-    assert str(sm.resolve_main_db_path(tmp_path)) == "/tmp/x.db"
+    assert sm.resolve_main_db_path(tmp_path) is None
     monkeypatch.setenv("DATABASE_URL", "sqlite:///%2e%2e/evil.db")
     assert sm.resolve_main_db_path(tmp_path) is None or \
         ".." not in str(sm.resolve_main_db_path(tmp_path))

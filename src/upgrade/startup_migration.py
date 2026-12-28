@@ -61,7 +61,7 @@ from dataclasses import dataclass, field
 from src.common.data_paths import repo_root
 from src.common.migration_value import (
     outcome_action, outcome_checks, path_or_none, revision_or_none,
-    sqlite_ro_uri)
+    sqlite_ro_uri, sqlite_url_for_path, sqlite_url_refused)
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
@@ -119,12 +119,13 @@ def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
     # rode into the filename (migration-check-d).
     raw = (os.environ.get("DATABASE_URL") or "").strip(" \t")
     if raw:
-        if not raw.lower().startswith("sqlite:///"):
+        # Judgement delegates to migration_value: a query such as
+        # ?mode=ro was silently discarded and the read-only URL
+        # would be written (alembic-check).
+        if sqlite_url_refused(raw) \
+                or not raw.lower().startswith("sqlite:///"):
             return None
-        p = raw[len("sqlite:///"):].split("?", 1)[0]
-        if p in ("", ":memory:") or "%" in p or "#" in p \
-                or any(ch.isspace() and ch not in " \t" for ch in p):
-            return None
+        p = raw[len("sqlite:///"):]
         path = Path(p)
         return path if path.is_absolute() else (Path.cwd() / path).resolve()
     judged = path_or_none(data_dir)
@@ -155,17 +156,51 @@ def revision_of(db: Path) -> Optional[str]:
         return None
 
 
-def tables_of(db: Path) -> set:
+def _tables_or_none(db: Path) -> Optional[set]:
+    """Table names, or None when the file cannot be read as SQLite.
+
+    A corrupt main DB read as an empty table set and startup
+    proceeded as ``fresh_install`` wounded (alembic-check);
+    unreadable must never read as empty.
+    """
+    if path_or_none(db) is None:
+        return None
     try:
         return {r[0] for r in _sqlite_query(
-            db, "SELECT name FROM sqlite_master WHERE type='table'")}
+            db, "SELECT name FROM sqlite_master WHERE type='table'"
+            ) if type(r[0]) is str}
     except sqlite3.Error:
-        return set()
+        return None
+
+
+def tables_of(db: Path) -> set:
+    return _tables_or_none(db) or set()
+
+
+def _version_object_kind(db: Path) -> Optional[str]:
+    """sqlite_master kind of the alembic_version object, if any.
+
+    Only a real table is a version table: a view posing as one
+    read a revision and alembic would then collide creating the
+    table (alembic-check).
+    """
+    try:
+        rows = _sqlite_query(
+            db, "SELECT type FROM sqlite_master "
+                "WHERE lower(name) = 'alembic_version'")
+    except sqlite3.Error:
+        return "unreadable"
+    if not rows:
+        return None
+    if len(rows) != 1:
+        return "ambiguous"
+    return rows[0][0] if type(rows[0][0]) is str else "ambiguous"
 
 
 def integrity_ok(db: Path) -> bool:
     try:
-        return _sqlite_query(db, "PRAGMA integrity_check")[0][0] == "ok"
+        rows = _sqlite_query(db, "PRAGMA integrity_check")
+        return bool(rows) and rows[0][0] == "ok"
     except sqlite3.Error:
         return False
 
@@ -209,7 +244,12 @@ def _alembic_config(db: Path):
     root = repo_root()
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", "sqlite:///" + str(db))
+    # Quoted write URL: ?/#/% in the data path must name the same
+    # file revision_of checked, never a query/fragment neighbour.
+    url = sqlite_url_for_path(str(db))
+    if url is None:
+        raise RuntimeError("alembic target path is not judgeable")
+    cfg.set_main_option("sqlalchemy.url", url)
     return cfg
 
 
@@ -226,13 +266,23 @@ def _head_and_chain(db: Path):
 
     script = ScriptDirectory.from_config(_alembic_config(db))
     heads = script.get_heads()
-    if len(heads) != 1:
+    if len(heads) != 1 or revision_or_none(heads[0]) is None:
         raise RuntimeError(f"alembic 修订链 head 不唯一：{heads}")
     chain = []
     rev = script.get_revision(heads[0])
     while rev is not None:
+        if revision_or_none(rev.revision) is None \
+                or rev.revision in chain:
+            raise RuntimeError("alembic 修订链形态无法判定")
         chain.append(rev.revision)
-        rev = script.get_revision(rev.down_revision) if rev.down_revision else None
+        down = rev.down_revision
+        if down is None:
+            break
+        # A merge (tuple) or shadow down_revision is not a linear
+        # chain this entry can judge; never crash or guess.
+        if revision_or_none(down) is None:
+            raise RuntimeError("alembic 修订链形态无法判定")
+        rev = script.get_revision(down)
     return heads[0], chain  # chain[0]=head … chain[-1]=链首
 
 
@@ -247,14 +297,17 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
                        if f.name != "__init__.py")
     except OSError:
         return None
-    if not files:
+    if not files or len(files) > 10000:
         return None
     for f in files:
         try:
+            if f.is_symlink() or f.stat().st_size > 1024 * 1024:
+                return None
             tree = ast.parse(f.read_text(encoding="utf-8"))
         except (OSError, SyntaxError, UnicodeDecodeError):
             return None
         rev = down = _sentinel = object()
+        seen_targets = set()
         for node in tree.body:
             target = None
             value = None
@@ -264,13 +317,25 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
             elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
                     and isinstance(node.targets[0], ast.Name):
                 target, value = node.targets[0].id, node.value
-            if target not in ("revision", "down_revision") or value is None:
+            if target not in ("revision", "down_revision",
+                              "branch_labels", "depends_on") \
+                    or value is None:
                 continue
+            # Duplicate assignment last-wins and a non-None
+            # depends_on/branch_labels were silently ignored, so
+            # the static chain guessed a head alembic would not
+            # use (alembic-check). Neither shape is guessed.
+            if target in seen_targets:
+                return None
+            seen_targets.add(target)
             try:
                 literal = ast.literal_eval(value)
             except (ValueError, SyntaxError):
                 return None
-            if target == "revision":
+            if target in ("branch_labels", "depends_on"):
+                if literal is not None:
+                    return None
+            elif target == "revision":
                 rev = literal
             else:
                 down = literal
@@ -301,8 +366,11 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
 def _run_alembic(db: Path, fn, *args) -> None:
     """env.py 以 DATABASE_URL 环境变量为最高优先级，调用期临时钉住。"""
 
+    url = sqlite_url_for_path(str(db))
+    if url is None:
+        raise RuntimeError("alembic target path is not judgeable")
     old = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = "sqlite:///" + str(db)
+    os.environ["DATABASE_URL"] = url
     try:
         fn(_alembic_config(db), *args)
     finally:
@@ -392,15 +460,42 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
     data_dir = Path(judged_dir).expanduser().resolve()
     db = resolve_main_db_path(data_dir)
     if db is None:
+        # A malformed sqlite DATABASE_URL is not "unsupported":
+        # skipping would start wounded on an old schema, and a
+        # discarded ?mode=ro would be written (alembic-check).
+        raw_url = os.environ.get("DATABASE_URL") or ""
+        if raw_url.strip(" \t") and sqlite_url_refused(raw_url):
+            raise StartupMigrationBlocked(
+                "数据升级已中止：DATABASE_URL 不是可判定的本地 "
+                "SQLite 文件地址，本次没有修改任何数据。"
+                f"数据目录：{data_dir}。请修正 DATABASE_URL 后重试，"
+                "不要删除或手动改动数据目录。")
         logger.info("启动迁移跳过：DATABASE_URL 非本地 SQLite，不在本线范围")
         return MigrationOutcome(action="skipped_unsupported")
     if not db.exists():
         return MigrationOutcome(action="fresh_install",
                                 detail="主库不存在，走既有初始化路径")
-    tables = tables_of(db)
+    if not db.is_file():
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库路径不是普通文件，无法确认现有"
+            "数据形态，为避免带伤启动，本次启动已退出。"
+            f"本次没有修改任何数据。数据目录：{data_dir}。")
+    tables = _tables_or_none(db)
+    if tables is None:
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库无法按 SQLite 读取（可能已损坏），"
+            "为避免带伤启动或覆盖现有数据，本次启动已退出。"
+            f"本次没有修改任何数据。数据目录：{data_dir}。"
+            "请从备份恢复或联系支持，不要删除数据目录。")
     if not tables - {"sqlite_sequence"}:
         return MigrationOutcome(action="fresh_install",
                                 detail="主库为空，走既有初始化路径")
+    if not integrity_ok(db):
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库完整性检查未通过（可能已损坏），"
+            "为避免带伤启动，本次启动已退出。"
+            f"本次没有修改任何数据。数据目录：{data_dir}。"
+            "请从备份恢复或联系支持，不要删除数据目录。")
 
     # alembic 是 [migrations] 可选 extra：缺失时不裸抛。先静态定链，
     # 已在 head 降级放行（留痕），真需迁移才诚实报错中止（见模块头）。
@@ -422,7 +517,32 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
                 "不要删除或手动改动数据目录。"
             ) from exc
         head, chain = static
+    except Exception as exc:  # broken chain/config: fail closed
+        raise StartupMigrationBlocked(
+            "数据升级已中止：迁移链无法判定，为避免带伤启动，"
+            "本次启动已退出。本次没有修改任何数据。"
+            f"数据目录：{data_dir}。请重装或修复为完整版本后重试。"
+        ) from exc
     current = revision_of(db)
+    version_kind = _version_object_kind(db)
+    # Only a DB with no alembic_version object at all is
+    # unversioned legacy data. A garbage/multi-row/empty version
+    # table (or a view posing as one) read as unversioned and
+    # would be stamped 006, destroying its version state
+    # (alembic-check).
+    if version_kind is not None and version_kind != "table":
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库的版本记录形态无法判定，"
+            "为避免覆盖现有版本状态，本次启动已退出。"
+            f"本次没有修改任何数据。数据目录：{data_dir}。"
+            "请从备份恢复或联系支持，不要删除数据目录。")
+    if version_kind == "table" and current is None:
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库的版本记录无法识别（可能已"
+            "损坏或由更新版本写入），为避免覆盖现有版本状态，"
+            "本次启动已退出。本次没有修改任何数据。"
+            f"数据目录：{data_dir}。请装回与数据匹配的程序版本，"
+            "或从备份恢复，不要删除数据目录。")
     unversioned = current is None
     if unversioned:
         current = BASELINE_REVISION  # §3.1：stamp 对齐后按基线起算
@@ -460,6 +580,20 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
             "pip install -e \".[migrations]\"；安装版请重装或修复为"
             "含迁移组件的完整版本），不要删除或手动改动数据目录。"
         ) from alembic_missing
+    # Backup/rollback cover the data directory only. An external
+    # DATABASE_URL database crashed backup on relative_to and
+    # could never be rolled back (alembic-check); migrating it
+    # is refused before any write. Already-at-head external
+    # databases returned above and keep working.
+    try:
+        db.resolve().relative_to(data_dir)
+    except ValueError:
+        raise StartupMigrationBlocked(
+            "数据升级已中止：主库不在数据目录内，升级前备份与"
+            "失败回滚无法覆盖它，为避免无法回滚的升级，本次"
+            "启动已退出。本次没有修改任何数据。"
+            f"数据目录：{data_dir}。请把主库放回数据目录，"
+            "或先手动备份后用迁移工具升级。")
 
     # 并发锁：防双进程同启双迁（复用既有单实例锁设施，独立锁名）。
     from ..common.instance_lock import (
@@ -488,8 +622,15 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
         man_before = {k: v for k, v in man_before.items()
                       if not k.startswith("run/") and not k.startswith("run\\")}
         counts_before = core_row_counts(db)
-        backup_dir = _make_backup(data_dir, db, current, man_before,
-                                  counts_before, log)
+        try:
+            backup_dir = _make_backup(data_dir, db, current, man_before,
+                                      counts_before, log)
+        except Exception as exc:  # backup failed: never migrate
+            raise StartupMigrationBlocked(
+                "数据升级已中止：升级前备份或备份校验没有通过，"
+                "为避免无法回滚的升级，本次启动已退出。"
+                f"本次没有修改你的数据。数据目录：{data_dir}。"
+                "请检查磁盘空间后重新启动。") from exc
         log_path = backup_dir / "migration.log"
 
         try:

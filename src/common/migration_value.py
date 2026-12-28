@@ -154,10 +154,21 @@ KNOWN_HASH_ALGS = frozenset({"sha256"})
 
 
 def revision_or_none(value: Any) -> Optional[str]:
-    """Alembic revision: bounded id, never a path fragment."""
-    from src.common.plugin_value import plugin_id_or_none
+    """Alembic revision: exact ASCII id, never a shadow spelling.
 
-    return plugin_id_or_none(value)
+    A padded ``" 008 "`` read as head and a fullwidth ``００８``
+    rode as a second identity beside ``008`` (alembic-check);
+    ``008;rm``/``(008)`` were accepted ids. Revisions are exact
+    ``[A-Za-z0-9][A-Za-z0-9_-]{0,63}`` text only.
+    """
+    if type(value) is not str or not 1 <= len(value) <= 64:
+        return None
+    if not value[0].isascii() or not value[0].isalnum():
+        return None
+    if any(not ch.isascii() or not (ch.isalnum() or ch in "_-")
+           for ch in value):
+        return None
+    return value
 
 
 def path_or_none(value: Any) -> Optional[str]:
@@ -288,3 +299,81 @@ def sqlite_ro_uri(path: str) -> str:
     from urllib.parse import quote
 
     return "file:" + quote(path) + "?mode=ro"
+
+
+def sqlite_url_for_path(value: Any) -> Optional[str]:
+    """SQLAlchemy sqlite URL naming exactly this file.
+
+    The unquoted ``sqlite:///<path>`` write URL parsed ``?`` as
+    query and ``#`` as fragment, so alembic migrated a different
+    file than the one revision-checked when the data path held
+    those characters (alembic-check); ``%`` likewise rode into
+    config interpolation. The path is percent-quoted as a path.
+    """
+    from urllib.parse import quote
+
+    path = path_or_none(value)
+    if path is None:
+        return None
+    return "sqlite:///" + quote(path, safe="/:")
+
+
+def sqlite_url_refused(value: Any) -> bool:
+    """True when a DATABASE_URL claims sqlite but is not a plain
+    local file URL this migration can judge.
+
+    ``?mode=ro`` was silently discarded and the read-only URL
+    would be written; ``sqlite://host/...``/``sqlite:/...`` read
+    as unsupported and startup skipped migration wounded
+    (alembic-check). A well-formed non-sqlite URL is out of
+    scope (False); garbage text is refused (True).
+    """
+    if type(value) is not str:
+        return True
+    raw = value.strip(" \t")
+    if not raw or raw != value.strip() and any(
+            ch.isspace() and ch not in " \t" for ch in value):
+        return True
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace()
+           for ch in raw):
+        return True
+    scheme, sep, rest = raw.partition("://")
+    if not sep or not scheme or not scheme[0].isalpha() or any(
+            not (ch.isalnum() or ch in "+.-") for ch in scheme):
+        return True
+    if scheme.lower() != "sqlite":
+        return False
+    # Plain local file only: sqlite:///<path>, no host/query/
+    # fragment/percent-encoding/memory database.
+    if not rest.startswith("/"):
+        return True
+    path = rest[1:]
+    if not path or path == "/" or path == ":memory:" or any(
+            ch in path for ch in "?#%") or any(
+            ch.isspace() and ch not in " \t" for ch in path):
+        return True
+    return False
+
+
+def database_url_or_none(value: Any) -> Optional[str]:
+    """Judged DATABASE_URL text for alembic/env.py.
+
+    Shadow-blank padding, control/bidi dressing and malformed
+    sqlite spellings read None (caller fails loudly, never
+    silently migrates a different database); a well-formed
+    non-sqlite URL passes for the CLI path. The value is never
+    echoed by callers.
+    """
+    if type(value) is not str:
+        return None
+    raw = value.strip(" \t")
+    if not raw or len(raw) > 4096 or any(
+            ord(ch) < 32 or ord(ch) == 127
+            or ch in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                     "\u2066\u2067\u2068\u2069\ufeff"
+            or ch.isspace() and ch not in " \t"
+            for ch in raw):
+        return None
+    if sqlite_url_refused(raw):
+        return None
+    return raw

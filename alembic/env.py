@@ -41,17 +41,36 @@ _LEGACY_DB_URL = 'sqlite:///./liuhao_ai_os.db'
 
 
 def get_database_url():
-    """Get database URL from config manager with environment variable override."""
+    """Get database URL from config manager with environment variable override.
+
+    Judgement delegates to migration_value: a shadow-blank or
+    malformed DATABASE_URL was returned raw and alembic would
+    migrate a different database than the one named, or crash
+    obscurely (alembic-check). Refused values fail loudly here
+    and are never echoed.
+    """
+    from src.common.migration_value import database_url_or_none
+
     config_manager = get_config()
     # Priority: env var > config file > default
     db_url = os.environ.get('DATABASE_URL')
     if db_url:
-        return db_url
-    url = config_manager.get('database_url', _DEFAULT_DB_URL)
+        judged = database_url_or_none(db_url)
+        if judged is None:
+            raise RuntimeError(
+                'DATABASE_URL is not a judgeable database URL; '
+                'refusing to migrate an unnamed database')
+        return judged
+    url = database_url_or_none(
+        config_manager.get('database_url', _DEFAULT_DB_URL))
+    if url is None:
+        raise RuntimeError(
+            'configured database_url is not a judgeable database '
+            'URL; refusing to migrate an unnamed database')
     if (
         url == _DEFAULT_DB_URL
         and not os.path.exists('./jarvis_ai_os.db')
-        and os.path.exists('./liuhao_ai_os.db')
+        and os.path.isfile('./liuhao_ai_os.db')
     ):
         return _LEGACY_DB_URL
     return url
