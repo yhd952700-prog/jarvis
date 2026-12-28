@@ -765,6 +765,12 @@ def discover_oidc_config(
     if type(issuer_url) is not str:
         raise OAuthError("invalid_config", "issuer_url 必须是完整的 https URL。")
     issuer = issuer_url.strip().rstrip("/")
+    # oauth-check-h: an issuer carrying a query string built a
+    # well-known URL inside the query; OIDC issuers have no
+    # query/fragment, refuse before any request.
+    if "?" in issuer:
+        raise OAuthError(
+            "invalid_config", "issuer_url 必须是完整的 https URL。")
     _validate_endpoint(issuer, "issuer_url", allow_http_loopback=True)
     well_known = issuer + "/.well-known/openid-configuration"
     validator = validate_target or _default_validate_target
@@ -817,6 +823,15 @@ def discover_oidc_config(
     authorization_url = _validate_endpoint(
         authorization_url, "authorization_endpoint",
         allow_http_loopback=True)
+    # oauth-check-h: a discovery authorization_endpoint
+    # pre-loaded with evil state/code_challenge duplicated the
+    # real pair appended later (custom config already refused
+    # this; discovery returned it clean).
+    if authorize_url_has_reserved_query(authorization_url):
+        raise OAuthError(
+            "oidc_unsupported",
+            "discovery 文档的 authorization_endpoint 预置了"
+            " state/PKCE 等保留参数，已拒绝。")
     token_url = _validate_endpoint(
         token_url, "token_endpoint", allow_http_loopback=True)
     if "response_types_supported" in doc:
@@ -1208,6 +1223,11 @@ def bundle_expired(
         return False
     if type(expires_at) not in (int, float):
         return True  # tampered expiry fail-closed, never eternal
+    # oauth-check-h: giant-int expires_at/now/skew crashed
+    # isfinite/clock conversion (OverflowError) instead of
+    # failing closed; bound ints before any float conversion.
+    if type(expires_at) is int and not 0 <= expires_at <= 253402300799:
+        return True
     if not math.isfinite(expires_at):
         return True  # NaN/inf 过期值按已过期，绝不永不过期
     judged_now = time.time() if now is None else clock_or_none(now)

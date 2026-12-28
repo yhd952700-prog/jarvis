@@ -148,6 +148,23 @@ def _secret_shaped(text: str) -> bool:
     # secret; adjacent-token windows rejoin before judging.
     if contains_secret(text):
         return True
+    # oauth-check-h: a secret split by any punctuation
+    # (s,k- / ghp,) or percent/entity encoded (%73k- /
+    # &#115;k-) is the same secret; split judgement delegates
+    # to the grant authority, decoded copies judge too.
+    from src.common.grant_value import _split_secret
+    if _split_secret(text):
+        return True
+    import html as _html
+    from urllib.parse import unquote as _unquote
+    decoded = text
+    for _ in range(3):
+        nxt = _html.unescape(_unquote(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+        if contains_secret(decoded) or _split_secret(decoded):
+            return True
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", text)
         if not unicodedata.category(ch).startswith("M"))
@@ -215,6 +232,16 @@ def _identity_or_none(text: str) -> Optional[str]:
         return None
     if any(part in (".", "..")
            for part in re.split(r"[/:]", canonical)):
+        return None
+    # oauth-check-h: percent/entity encoded spellings, ADS
+    # (alice:ads.txt), $-devices, empty segments and edge
+    # punctuation (.alice/-alice/(alice)/a..b) rode beside the
+    # bare identity; shape judgement delegates to the catalog
+    # label authority, edge/double-dot judged here.
+    from src.common.catalog_value import _label_shape_refused
+    if _label_shape_refused(canonical) \
+            or re.search(r"%[0-9A-Fa-f]{2}", canonical) \
+            or not canonical[0].isalnum() or ".." in canonical:
         return None
     return canonical
 
@@ -334,7 +361,11 @@ def scopes_judged(value: Any) -> Optional[list]:
                 or not _SCOPE_RE.match(scope) or _secret_shaped(scope):
             return None
         canonical = _canonical_identity(scope)
-        if canonical is None or canonical in out:
+        # oauth-check-h: a//b / a..b empty-segment scopes are a
+        # second spelling; URI scopes (https://...) keep.
+        if canonical is None or canonical in out \
+                or ".." in canonical \
+                or re.search(r"(?<!:)//", canonical):
             return None
         out.append(canonical)
     return out
@@ -543,6 +574,24 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     decoded = unquote(text)
     if decoded != text and _secret_shaped(decoded):
         return None
+    # oauth-check-h: encoded dot segments (%2e%2e, ..%2f,
+    # double-encoded) address a different path than spelled;
+    # refuse, never rewrite (catalog-check-h base_url parity).
+    path = text.partition("?")[0].partition("#")[0]
+    path = path.split("://", 1)[-1]
+    path = path[path.find("/"):] if "/" in path else ""
+    for segment in path.split("/"):
+        judged = segment
+        for _ in range(3):
+            nxt = unquote(judged)
+            if nxt == judged:
+                break
+            judged = nxt
+        if judged in (".", "..") and segment not in (".", "..") \
+                or "/" in judged and "/" not in segment \
+                and any(part in (".", "..")
+                        for part in judged.split("/")):
+            return None
     return text
 
 

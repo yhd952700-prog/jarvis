@@ -72,11 +72,20 @@ def test_bundle_expired_garbage_clock():
 def test_oauth_config_shapes():
     with pytest.raises(OAuthError):
         custom_config_from_dict({"name": ["x"]})
+    # oauth-check-b/h: garbage extra params refuse, never
+    # silently dropped (config altered); this guard still
+    # expected the pre-b drop behaviour.
+    with pytest.raises(OAuthError):
+        custom_config_from_dict({
+            "name": "n", "authorization_url": "https://a.example/auth",
+            "token_url": "https://a.example/token", "client_id": "cid",
+            "scopes": "openid",
+            "extra_authorize_params": {"a": "b", "bad": ["x"]}})
     cfg = custom_config_from_dict({
         "name": "n", "authorization_url": "https://a.example/auth",
         "token_url": "https://a.example/token", "client_id": "cid",
         "scopes": "openid",
-        "extra_authorize_params": {"a": "b", "bad": ["x"]}})
+        "extra_authorize_params": {"a": "b"}})
     assert cfg.scopes == ["openid"]
     assert cfg.extra_authorize_params == {"a": "b"}
     with pytest.raises(OAuthError):

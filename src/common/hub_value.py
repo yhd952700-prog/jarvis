@@ -83,7 +83,12 @@ def bundle_or_none(bundle: Any) -> Optional[dict]:
 
 
 def clock_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # oauth-check-h: giant ints crashed isfinite/float
+    # conversion (OverflowError) in bundle_expired instead of
+    # failing closed; exact types only, ints bounded first.
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not -(10 ** 15) <= value <= 10 ** 15:
         return None
     return float(value) if math.isfinite(value) else None
 
