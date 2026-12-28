@@ -50,55 +50,14 @@ def _secret(text: str) -> bool:
 
 
 def _label_shape_refused(text: str) -> bool:
-    """Traversal/entity/$-device/wrapped-reserved label shapes.
+    """Delegate to the one identity-shape authority.
 
-    One judgement for both label faces (catalog-check-h): the
-    registry face called ``label_or_none(allow_reserved=True)``
-    for dotted registry ids and silently skipped the label-check-f
-    shapes, so ``alice/../bob`` / ``&#118;ision`` / ``conin$`` /
-    ``(null)`` rode as capabilities beside the bare spelling.
-    Ordinary slash labels (a/b, docs/guide: intro) and wrapped
-    ordinary words ([draft] report, (usd) price) keep.
+    principal-check-m moved the traversal/entity/$-device/
+    wrapped-reserved judgement into principal_names (the base
+    identity authority lacked it); this face keeps no copy.
     """
-    import re
-
-    from src.common.path_value import _windows_alias_stem
-    from src.common.principal_names import (
-        reserved_principal_identity)
-    segments = text.replace("\\", "/").split("/")
-    # Traversal / empty segments, ;params dot segments, drive
-    # and UNC spellings address a different place than spelled.
-    if any(seg in ("", ".", "..")
-           or seg.split(";", 1)[0] in (".", "..")
-           for seg in segments) and len(segments) > 1 \
-            or text.split(";", 1)[0] in (".", "..") \
-            or len(text) > 2 and text[1] == ":" \
-            and text[0].isalpha() and text[2] in "/\\":
-        return True
-    # Entity / escape encoded shadow spelling decodes to the
-    # bare label beside it; a bare & ("rock & roll") keeps.
-    if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
-                 r"|quot|apos|nbsp|copy|reg|trade|hellip"
-                 r"|mdash|ndash|laquo|raquo);", text) \
-            or re.search(r"\\(?:u[0-9a-fA-F]{4}"
-                         r"|x[0-9a-fA-F]{2})", text):
-        return True
-    # Windows $ devices / ADS with extension; console and
-    # read:docs keep.
-    if any(seg.split(":", 1)[0].split(".", 1)[0]
-           .rstrip(" .").casefold()
-           in ("conin$", "conout$", "clock$")
-           for seg in segments) \
-            or ":" in text and text.rsplit(":", 1)[-1] \
-            .casefold().startswith(("ads.", "$data.")):
-        return True
-    # Punctuation-wrapped reserved identity poses beside the
-    # bare placeholder/device the unwrapped spelling refuses.
-    core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
-    return bool(core != text and core and (
-        reserved_principal_identity(core)
-        or _windows_alias_stem(core.split(":", 1)[0])))
-
+    from src.common.principal_names import identity_shape_refused
+    return identity_shape_refused(text)
 
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,

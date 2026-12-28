@@ -197,6 +197,55 @@ def reserved_principal_identity(text: str) -> bool:
     return False
 
 
+def identity_shape_refused(text: str) -> bool:
+    """Traversal/entity/encoded/$-device/wrapped-reserved shapes.
+
+    The one identity-shape authority (principal-check-m; moved
+    from catalog_value._label_shape_refused, which now delegates
+    here instead of carrying its own copy): ``alice/../bob`` /
+    ``&#97;lice`` / ``%61lice`` / ``conin$`` / ``alice:ads.txt``
+    / ``(null)`` decode or address beside the bare identity.
+    Ordinary slash labels (a/b, docs/guide: intro), wrapped
+    ordinary words ([draft] report, (usd) price) and a bare
+    percent (100% coverage) keep.
+    """
+    from src.common.path_value import _windows_alias_stem
+    segments = text.replace("\\", "/").split("/")
+    # Traversal / empty segments, ;params dot segments, drive
+    # and UNC spellings address a different place than spelled.
+    if any(seg in ("", ".", "..")
+           or seg.split(";", 1)[0] in (".", "..")
+           for seg in segments) and len(segments) > 1 \
+            or text.split(";", 1)[0] in (".", "..") \
+            or len(text) > 2 and text[1] == ":" \
+            and text[0].isalpha() and text[2] in "/\\":
+        return True
+    # Entity / escape / percent encoded shadow spelling decodes
+    # to the bare identity beside it; a bare & or % keeps.
+    if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
+                 r"|quot|apos|nbsp|copy|reg|trade|hellip"
+                 r"|mdash|ndash|laquo|raquo);", text) \
+            or re.search(r"\\(?:u[0-9a-fA-F]{4}"
+                         r"|x[0-9a-fA-F]{2})", text) \
+            or re.search(r"%[0-9a-fA-F]{2}", text):
+        return True
+    # Windows $ devices / ADS with extension; console and
+    # read:docs keep.
+    if any(seg.split(":", 1)[0].split(".", 1)[0]
+           .rstrip(" .").casefold()
+           in ("conin$", "conout$", "clock$")
+           for seg in segments) \
+            or ":" in text and text.rsplit(":", 1)[-1] \
+            .casefold().startswith(("ads.", "$data.")):
+        return True
+    # Punctuation-wrapped reserved identity poses beside the
+    # bare placeholder/device the unwrapped spelling refuses.
+    core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
+    return bool(core != text and core and (
+        reserved_principal_identity(core)
+        or _windows_alias_stem(core.split(":", 1)[0])))
+
+
 def normalize_principal(principal: object) -> str:
     """Principal 唯一归一权威：空白与 ``human:`` 前缀的任意拼写同一主体。
 
@@ -340,6 +389,24 @@ def principal_or_none(value: Any) -> Optional[str]:
             or "/" in canonical or "\\" in canonical \
             or canonical.endswith("."):
         return None
+    # Encoded/traversal/ADS/$-device/wrapped-reserved shapes
+    # pose beside the bare identity (principal-check-m; label/
+    # model/binding/report already refused them, the base
+    # authority accepted ``&#97;lice`` / ``%61lice`` /
+    # ``alice:ads.txt`` / ``(null)`` as second principals).
+    if identity_shape_refused(canonical):
+        return None
+    # Edge punctuation / empty segments split one identity
+    # (principal-check-m): ``.alice`` / ``-alice`` / ``(alice)``
+    # / ``_alice`` / ``alice-`` / ``a..b`` / ``alice::bob``
+    # beside ``alice``.  Symbol names (★, café ★) and internal
+    # punctuation (o'brien, alice-bob, llama3:8b) keep.
+    if ".." in canonical or "::" in canonical:
+        return None
+    for edge in (canonical[0], canonical[-1]):
+        category = unicodedata.category(edge)
+        if category[0] in "PS" and category != "So":
+            return None
     # Mixed-script homoglyph shadow (principal-check-j):
     # Cyrillic/Greek lookalikes inside an ASCII name are a
     # second ``alice``; a pure-script name is a real name.
