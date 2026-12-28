@@ -52,6 +52,7 @@ from src.common.budget_value import (
     limit_int_or_none,
     period_or_none,
     release_grant,
+    shadow_fields_or_none,
     stored_release_extra,
     task_id_or_none,
     warn_ratio_or_none,
@@ -81,6 +82,31 @@ PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
 
 #: 单个员工名字的合理长度上限（与员工名一致）。
 _NAME_LIMIT = 128
+
+# Shadow-spelled fields are the same fields (budget-check-k):
+# exact-key reads erased shadow usage to zero, reset shadow
+# policies to defaults and read a shadow top level as empty.
+_POLICY_FIELDS = ("enabled", "calls_limit", "tokens_limit",
+                  "cost_limit", "period", "warn_ratio",
+                  "task_calls_limit", "task_tokens_limit",
+                  "task_cost_limit")
+_USAGE_FIELDS = ("calls", "tokens", "cost", "cost_complete",
+                 "cost_unknown_calls", "last_source", "updated_at")
+_ENTRY_FIELDS = ("policy", "window", "usage", "releases",
+                 "space_id", "updated_at", "agent_id",
+                 "employee_name")
+_TASK_ENTRY_FIELDS = ("task_id", "employee", "agent_id",
+                      "space_id", "policy", "usage", "releases",
+                      "updated_at")
+_SNAPSHOT_FIELDS = ("calls", "total_tokens", "by_label", "model",
+                    "tokens_in", "tokens_out")
+
+
+def _fields(record: Any, known) -> Optional[Dict[str, Any]]:
+    """Shadow-judged known fields; {} non-dict, None conflict."""
+    if type(record) is not dict:
+        return {}
+    return shadow_fields_or_none(record, known)
 
 
 class BudgetError(ValueError):
@@ -240,13 +266,14 @@ def _safe_policy(raw: Any, *, task: bool = False) -> Optional[Dict[str, Any]]:
     上限永不超限（fail-open，ratelimit-sweep 2026-12-26）。
     显式 null 是用户已定的不限，归一后仍为 null，不被默认覆盖。
     """
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         return None
-    known = ("enabled", "calls_limit", "tokens_limit", "cost_limit",
-             "period", "warn_ratio", "task_calls_limit",
-             "task_tokens_limit", "task_cost_limit")
+    fields = shadow_fields_or_none(raw, _POLICY_FIELDS)
+    if fields is None:
+        logger.warning("employee budget: conflicting stored policy ignored")
+        return _empty_policy(task=task)
     try:
-        return _normalise_policy({k: raw[k] for k in known if k in raw}, task=task)
+        return _normalise_policy(fields, task=task)
     except (BudgetError, TypeError, ValueError, OverflowError):
         logger.warning("employee budget: invalid stored policy ignored")
         return _empty_policy(task=task)
@@ -256,8 +283,14 @@ def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None
                       *, task: bool = False) -> Dict[str, Any]:
     # 缺项补默认（Hughes 批准的 5/1 美元）；base 里显式 null 是
     # 用户已定的不限，dict 展开后仍为 null，不被默认覆盖。
-    policy = {**_empty_policy(task=task),
-              **(base if isinstance(base, dict) else {})}
+    judged_raw = shadow_fields_or_none(raw, _POLICY_FIELDS) \
+        if type(raw) is dict else None
+    if judged_raw is None:
+        raise BudgetError("预算参数字段冲突。")
+    raw = judged_raw
+    judged_base = shadow_fields_or_none(base, _POLICY_FIELDS) \
+        if type(base) is dict else {}
+    policy = {**_empty_policy(task=task), **(judged_base or {})}
     if "enabled" in raw and raw["enabled"] is not None:
         enabled = raw["enabled"] if isinstance(raw["enabled"], bool) \
             else parse_bool_or_none(raw["enabled"])
@@ -274,9 +307,12 @@ def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None
         )
     if "cost_limit" in raw:
         policy["cost_limit"] = _optional_cost(raw["cost_limit"])
-    if "period" in raw and raw["period"] not in (None, ""):
+    if "period" in raw and raw["period"] is not None and \
+            not (type(raw["period"]) is str and raw["period"] == ""):
         policy["period"] = _clean_period(raw["period"])
-    if "warn_ratio" in raw and raw["warn_ratio"] not in (None, ""):
+    if "warn_ratio" in raw and raw["warn_ratio"] is not None and \
+            not (type(raw["warn_ratio"]) is str
+                 and raw["warn_ratio"] == ""):
         try:
             policy["warn_ratio"] = warn_ratio_or_none(raw["warn_ratio"])
         except ValueError as exc:
@@ -319,27 +355,45 @@ def _stored_count(value: Any) -> int:
     return _POISONED_COUNT if judged is None else judged
 
 
+def _poisoned_usage() -> Dict[str, Any]:
+    usage = _empty_usage()
+    usage.update({"calls": _POISONED_COUNT,
+                  "tokens": _POISONED_COUNT,
+                  "cost": _POISONED_COST,
+                  "cost_complete": False,
+                  "cost_unknown_calls": _POISONED_COUNT})
+    return usage
+
+
 def _normalise_usage(raw: Any) -> Dict[str, Any]:
     usage = _empty_usage()
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         return usage
-    usage["calls"] = _stored_count(raw.get("calls"))
-    usage["tokens"] = _stored_count(raw.get("tokens"))
+    fields = shadow_fields_or_none(raw, _USAGE_FIELDS)
+    if fields is None:
+        # Exact+shadow conflict is ambiguous spend evidence:
+        # poisoned, never the smaller reading (budget-check-k).
+        return _poisoned_usage()
+    usage["calls"] = _stored_count(fields.get("calls"))
+    usage["tokens"] = _stored_count(fields.get("tokens"))
     from src.common.money_amount import finite_nonnegative
-    raw_cost = raw.get("cost")
-    if raw_cost is None or raw_cost == "":
+    raw_cost = fields.get("cost")
+    if raw_cost is None or (type(raw_cost) is str and raw_cost == ""):
         usage["cost"] = 0.0
         poisoned = False
     else:
         cost = finite_nonnegative(raw_cost)
         poisoned = cost is None
         usage["cost"] = _POISONED_COST if poisoned else round(cost, 6)
-    usage["cost_complete"] = (
-        parse_bool(raw.get("cost_complete", True), True) and not poisoned)
+    # Absent reads complete; a present garbage flag is not
+    # evidence of completeness (budget-check-k).
+    complete = parse_bool_or_none(fields.get("cost_complete")) \
+        if "cost_complete" in fields else True
+    usage["cost_complete"] = complete is True and not poisoned
     usage["cost_unknown_calls"] = _stored_count(
-        raw.get("cost_unknown_calls"))
-    usage["last_source"] = text_or_empty(raw.get("last_source"), 64)
-    usage["updated_at"] = text_or_empty(raw.get("updated_at"), 64)
+        fields.get("cost_unknown_calls"))
+    usage["last_source"] = text_or_empty(fields.get("last_source"), 64)
+    usage["updated_at"] = text_or_empty(fields.get("updated_at"), 64)
     return usage
 
 
@@ -349,36 +403,47 @@ def _clean_entry(record: Dict[str, Any]) -> Dict[str, Any]:
     Stored extra keys (api_key included) used to ride
     through grant/record writes verbatim (budget-check-f);
     policy/usage/releases are re-judged, never raw."""
+    fields = _fields(record, _ENTRY_FIELDS)
+    if fields is None:
+        return {"policy": _empty_policy(), "window": "",
+                "usage": _poisoned_usage(), "releases": [],
+                "space_id": "", "updated_at": ""}
     entry: Dict[str, Any] = {}
-    if isinstance(record.get("policy"), dict):
-        entry["policy"] = _safe_policy(record.get("policy"))
-    entry["window"] = text_or_empty(record.get("window"), 32)
-    if "usage" in record:
-        entry["usage"] = _normalise_usage(record.get("usage"))
-    entry["releases"] = _clean_releases(record.get("releases"))
-    entry["space_id"] = id_or_none(record.get("space_id")) or ""
-    entry["updated_at"] = text_or_empty(record.get("updated_at"), 64)
-    agent_id = id_or_none(record.get("agent_id"))
+    if type(fields.get("policy")) is dict:
+        entry["policy"] = _safe_policy(fields.get("policy"))
+    entry["window"] = text_or_empty(fields.get("window"), 32)
+    if "usage" in fields:
+        entry["usage"] = _normalise_usage(fields.get("usage"))
+    entry["releases"] = _clean_releases(fields.get("releases"))
+    entry["space_id"] = id_or_none(fields.get("space_id")) or ""
+    entry["updated_at"] = text_or_empty(fields.get("updated_at"), 64)
+    agent_id = id_or_none(fields.get("agent_id"))
     if agent_id:
         entry["agent_id"] = agent_id
-    name = text_or_empty(record.get("employee_name"), _NAME_LIMIT)
+    name = text_or_empty(fields.get("employee_name"), _NAME_LIMIT)
     if name:
         entry["employee_name"] = name
     return entry
 
 
 def _clean_task_entry(record: Dict[str, Any]) -> Dict[str, Any]:
+    fields = _fields(record, _TASK_ENTRY_FIELDS)
+    if fields is None:
+        return {"task_id": "", "employee": "", "agent_id": "",
+                "space_id": "", "policy": _empty_policy(task=True),
+                "usage": _poisoned_usage(), "releases": [],
+                "updated_at": ""}
     entry: Dict[str, Any] = {
-        "task_id": task_id_or_none(record.get("task_id")) or "",
-        "employee": text_or_empty(record.get("employee"), _NAME_LIMIT),
-        "agent_id": id_or_none(record.get("agent_id")) or "",
-        "space_id": id_or_none(record.get("space_id")) or "",
-        "usage": _normalise_usage(record.get("usage")),
-        "releases": _clean_releases(record.get("releases")),
-        "updated_at": text_or_empty(record.get("updated_at"), 64),
+        "task_id": task_id_or_none(fields.get("task_id")) or "",
+        "employee": text_or_empty(fields.get("employee"), _NAME_LIMIT),
+        "agent_id": id_or_none(fields.get("agent_id")) or "",
+        "space_id": id_or_none(fields.get("space_id")) or "",
+        "usage": _normalise_usage(fields.get("usage")),
+        "releases": _clean_releases(fields.get("releases")),
+        "updated_at": text_or_empty(fields.get("updated_at"), 64),
     }
-    if isinstance(record.get("policy"), dict):
-        entry["policy"] = _safe_policy(record.get("policy"), task=True)
+    if type(fields.get("policy")) is dict:
+        entry["policy"] = _safe_policy(fields.get("policy"), task=True)
     return entry
 
 
@@ -408,6 +473,8 @@ class _Store:
     """预算表的读写（实例很轻，每次操作 new 一个即可）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
+        if path is not None and type(path) is not str:
+            raise BudgetStoreError("预算表路径不合法。")
         self.path = path or default_path()
         # 改名前旧名回退：自动解析路径时，若新文件不存在、旧文件存在，
         # 读旧文件、写新文件（见 _load）；显式传 path 时不回退。
@@ -449,13 +516,17 @@ class _Store:
             ) from exc
         if type(raw) is not dict:
             raise BudgetStoreError("员工预算表格式不可识别。")
-        employees = raw.get("employees")
+        top = shadow_fields_or_none(raw, ("employees", "tasks"))
+        if top is None:
+            raise BudgetStoreError(
+                "员工预算表格式不可识别（顶层字段冲突）。")
+        employees = top.get("employees")
         if employees is None:
             employees = {}
         elif type(employees) is not dict:
             raise BudgetStoreError(
                 "员工预算表格式不可识别（employees 不是对象）。")
-        tasks = raw.get("tasks")
+        tasks = top.get("tasks")
         if tasks is not None and type(tasks) is not dict:
             raise BudgetStoreError(
                 "员工预算表格式不可识别（tasks 不是对象）。")
@@ -483,16 +554,19 @@ class _Store:
         except (TypeError, ValueError, RecursionError) as exc:
             raise BudgetStoreError(
                 "员工预算表写入失败，本次修改没有落盘。") from exc
+        # Non-dict rows are not budget evidence: cleaned to an
+        # empty entry, never carried verbatim (secret included)
+        # through every write (budget-check-k).
         clean = {"version": _VERSION,
                  "employees": {
-                     key: _clean_entry(row) if isinstance(row, dict)
-                     else row
+                     key: _clean_entry(row) if type(row) is dict
+                     else _clean_entry({})
                      for key, row in document["employees"].items()},
                  "updated_at": _iso(datetime.now())}
         if document.get("tasks") is not None:
             clean["tasks"] = {
-                key: _clean_task_entry(row) if isinstance(row, dict)
-                else row
+                key: _clean_task_entry(row) if type(row) is dict
+                else _clean_task_entry({})
                 for key, row in document["tasks"].items()}
         try:
             payload = json.dumps(clean, ensure_ascii=False,
@@ -539,12 +613,20 @@ class _Store:
         多条同 id/同名是歧义，抛错 fail-closed，绝不挑一条。"""
         agent_id = id_or_none(agent_id) or ""
         name = text_or_empty(name, _NAME_LIMIT)
+
+        def _record_fields(record: Any) -> Dict[str, Any]:
+            fields = _fields(record, _ENTRY_FIELDS)
+            if fields is None:
+                raise BudgetStoreError(
+                    "预算表里有字段冲突的记录，无法确认额度。")
+            return fields
+
         if agent_id:
             matches = [
                 key for key, record in employees.items()
                 if key == agent_id
-                or (isinstance(record, dict)
-                    and id_or_none(record.get("agent_id")) == agent_id)
+                or id_or_none(
+                    _record_fields(record).get("agent_id")) == agent_id
             ]
             if len(matches) > 1:
                 raise BudgetStoreError(
@@ -557,9 +639,9 @@ class _Store:
                 return name
             matches = [
                 key for key, record in employees.items()
-                if isinstance(record, dict)
-                and text_or_empty(record.get("employee_name"),
-                                  _NAME_LIMIT) == name
+                if text_or_empty(
+                    _record_fields(record).get("employee_name"),
+                    _NAME_LIMIT) == name
             ]
             if len(matches) > 1:
                 raise BudgetStoreError(
@@ -585,8 +667,8 @@ class _Store:
                 matches = [
                     key for key, record in employees.items()
                     if _shadow(key) == wanted
-                    or (isinstance(record, dict)
-                        and _shadow(record.get("employee_name")) == wanted)
+                    or _shadow(_record_fields(record).get(
+                        "employee_name")) == wanted
                 ]
                 if len(matches) > 1:
                     raise BudgetStoreError(
@@ -608,8 +690,11 @@ class _Store:
                     agent_id: str = "") -> None:
         if type(record) is not dict:
             raise BudgetStoreError("预算条目格式不可识别。")
+        record_fields = _fields(record, _ENTRY_FIELDS)
+        if record_fields is None:
+            raise BudgetStoreError("预算条目字段冲突。")
         agent_id = id_or_none(agent_id) or id_or_none(
-            record.get("agent_id")) or ""
+            record_fields.get("agent_id")) or ""
         name = text_or_empty(name, _NAME_LIMIT)
         with _PROCESS_WRITE_LOCK:
             with self._lock:
@@ -617,10 +702,10 @@ class _Store:
                 employees = document["employees"]
                 existing = self._find_key(employees, name, agent_id)
                 if not agent_id and existing is not None:
-                    old = employees.get(existing)
-                    if isinstance(old, dict):
-                        agent_id = id_or_none(
-                            old.get("agent_id")) or ""
+                    old_fields = _fields(
+                        employees.get(existing), _ENTRY_FIELDS) or {}
+                    agent_id = id_or_none(
+                        old_fields.get("agent_id")) or ""
                 entry = dict(record)
                 if agent_id:
                     entry["agent_id"] = agent_id
@@ -658,9 +743,9 @@ def _snapshot_count(value: Any) -> int:
 
 def _price_table(models: Iterable[str]) -> Dict[str, float]:
     """按模型注册表取每 1K token 价格；没有价格的不进表（→ 成本未知）。"""
-    if isinstance(models, str):
+    if type(models) is str:
         models = [models]
-    if not isinstance(models, (list, tuple)):
+    if type(models) not in (list, tuple):
         return {}
     wanted = [text_or_empty(model, 256)
               for model in list(models)[:MAX_USAGE_BUCKETS]]
@@ -698,35 +783,45 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
 
     if type(usage) is not dict:
         return 0.0, True, 0
-    buckets = usage.get("by_label")
+    snap = shadow_fields_or_none(usage, _SNAPSHOT_FIELDS)
+    if snap is None:
+        return 0.0, False, 1
+    buckets = snap.get("by_label")
     rows: List[Tuple[str, int, int, int]] = []
+    conflict_calls = 0
     if type(buckets) is dict and buckets:
         for bucket in list(buckets.values())[:MAX_USAGE_BUCKETS]:
             if type(bucket) is not dict:
                 continue
+            fields = shadow_fields_or_none(
+                bucket, ("model", "tokens_in", "tokens_out", "calls"))
+            if fields is None:
+                conflict_calls += 1
+                continue
             rows.append(
                 (
-                    text_or_empty(bucket.get("model"), 256)
-                    or text_or_empty(usage.get("model"), 256),
-                    _snapshot_count(bucket.get("tokens_in")),
-                    _snapshot_count(bucket.get("tokens_out")),
-                    max(1, _snapshot_count(bucket.get("calls"))),
+                    text_or_empty(fields.get("model"), 256)
+                    or text_or_empty(snap.get("model"), 256),
+                    _snapshot_count(fields.get("tokens_in")),
+                    _snapshot_count(fields.get("tokens_out")),
+                    max(1, _snapshot_count(fields.get("calls"))),
                 )
             )
-    elif _snapshot_count(usage.get("calls")) > 0:
+    elif _snapshot_count(snap.get("calls")) > 0:
         rows.append(
             (
-                text_or_empty(usage.get("model"), 256),
-                _snapshot_count(usage.get("tokens_in")),
-                _snapshot_count(usage.get("tokens_out")),
-                _snapshot_count(usage.get("calls")),
+                text_or_empty(snap.get("model"), 256),
+                _snapshot_count(snap.get("tokens_in")),
+                _snapshot_count(snap.get("tokens_out")),
+                _snapshot_count(snap.get("calls")),
             )
         )
     if not rows:
-        return 0.0, True, 0
+        return (0.0, False, conflict_calls) if conflict_calls \
+            else (0.0, True, 0)
     billing = BillingEngine(
         _price_table([model for model, _, _, _ in rows]))
-    unknown_calls = 0
+    unknown_calls = conflict_calls
     try:
         for model, tokens_in, tokens_out, calls in rows:
             billing.record_usage(model, tokens_in, tokens_out)
@@ -741,7 +836,10 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
     total = finite_nonnegative(report.get("total_cost"))
     if total is None:
         return 0.0, False, max(1, unknown_calls)
-    return total, report.get("total_cost_complete") is True, unknown_calls
+    return (total,
+            report.get("total_cost_complete") is True
+            and not conflict_calls,
+            unknown_calls)
 
 
 # ─── 判定 ──────────────────────────────────────────────────────
@@ -769,6 +867,14 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
         evaluation_view,
     )
 
+    # Direct garbage shapes judge fail-closed, never crash
+    # int()/float() raw or read unlimited (budget-check-k).
+    policy_fields = _fields(policy, _POLICY_FIELDS)
+    policy = _safe_policy(policy_fields) if policy_fields \
+        else _empty_policy()
+    usage_fields = _fields(usage, _USAGE_FIELDS)
+    usage = _normalise_usage(usage_fields) \
+        if usage_fields is not None else _poisoned_usage()
     violations: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     active_releases = _active_releases(releases)
@@ -829,7 +935,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     cost_limit = policy.get("cost_limit")
     if cost_limit is not None:
         cost_limit = round(float(cost_limit) + extra["extra_cost"], 6)
-    cost_complete = parse_bool(usage.get("cost_complete", True), True)
+    cost_complete = usage.get("cost_complete") is True
     if cost_limit is not None:
         used_cost = float(usage.get("cost") or 0.0)
         result = evaluate_usd_budget(
@@ -852,7 +958,10 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
                 "费用上限无法完全核算：本期有用量的模型暂无价格，"
                 "这部分没有计入费用（调用次数与 token 上限不受影响）。")
 
-    warn_ratio = float(policy.get("warn_ratio") or 0.8)
+    try:
+        warn_ratio = warn_ratio_or_none(policy.get("warn_ratio")) or 0.8
+    except ValueError:
+        warn_ratio = 0.8
     for kind, used, limit in (
         ("calls", int(usage.get("calls") or 0), calls_limit),
         ("tokens", int(usage.get("tokens") or 0), tokens_limit),
@@ -918,13 +1027,21 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
     store = store or _Store()
     if record is None:
         record = store.read_entry(name, agent_id)
+    fields = _fields(record, _ENTRY_FIELDS)
+    if fields is None:
+        view = _evaluate(name, _empty_policy(), _poisoned_usage(),
+                         agent_id=agent_id, space_id=space_id)
+        view["configured"] = True
+        view["window"] = _window_key("day")
+        return view
+    record = fields
     policy = _safe_policy(record.get("policy"))
     if policy is None:
         # 未配置即默认生效（Hughes 批准）：按每天 5 美元判定，
         # 已有用量记录（无 policy 的存量条目）照常累计判定。
         policy = _empty_policy()
         usage = _normalise_usage(record.get("usage"))
-        if str(record.get("window") or "") != _window_key("day"):
+        if text_or_empty(record.get("window"), 32) != _window_key("day"):
             usage = _empty_usage()
         view = _evaluate(name, policy, usage, agent_id=agent_id,
                          space_id=_resolve_space(
@@ -940,7 +1057,7 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
     usage = _normalise_usage(record.get("usage"))
     period = str(policy["period"])
     current = _window_key(period)
-    if str(record.get("window") or "") != current:
+    if text_or_empty(record.get("window"), 32) != current:
         # 跨周期：读取时按 0 展示，下一次写入时把新周期落盘。
         usage = _empty_usage()
     view = _evaluate(name, policy, usage, agent_id=agent_id,
@@ -971,10 +1088,18 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
     space_id = _clean_id(space_id, "space_id")
     if type(patch) is not dict:
         raise BudgetError("预算参数必须是一个对象。")
+    patch_fields = shadow_fields_or_none(
+        patch, _POLICY_FIELDS + ("reset_usage", "space_id"))
+    if patch_fields is None:
+        raise BudgetError("预算参数字段冲突。")
+    patch = patch_fields
     if "space_id" in patch:
         _clean_id(patch.get("space_id"), "space_id")
     store = _Store()
-    record = store.read_entry(employee, agent_id)
+    record = _fields(store.read_entry(employee, agent_id),
+                     _ENTRY_FIELDS)
+    if record is None:
+        raise BudgetError("预算记录字段冲突，无法确认额度。")
     base = _safe_policy(record.get("policy"))
     previous_period = str((base or {}).get("period") or "day")
     policy = _normalise_policy(patch, base=base)
@@ -982,7 +1107,7 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
     current = _window_key(policy["period"])
     if (
         parse_bool(patch.get("reset_usage"))
-        or str(record.get("window") or "") != current
+        or text_or_empty(record.get("window"), 32) != current
         or previous_period != policy["period"]
     ):
         usage = _empty_usage()
@@ -1111,20 +1236,25 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         return None
     store = _Store()
     try:
-        record = store.read_entry(employee, agent_id)
+        record = _fields(store.read_entry(employee, agent_id),
+                         _ENTRY_FIELDS)
     except BudgetStoreError as exc:
         logger.error("evt=employee_budget_settle_failed employee=%s error=%s", employee, exc)
+        return None
+    if record is None:
+        logger.error("evt=employee_budget_settle_failed employee=%s error=field_conflict", employee)
         return None
     policy = _safe_policy(record.get("policy")) or _empty_policy()
     period = str(policy.get("period") or "day")
     current = _window_key(period)
     usage_state = _normalise_usage(record.get("usage"))
-    if str(record.get("window") or "") != current:
+    if text_or_empty(record.get("window"), 32) != current:
         usage_state = _empty_usage()
 
     snapshot = usage if type(usage) is dict else {}
-    raw_calls = _snapshot_count(snapshot.get("calls"))
-    tokens = _snapshot_count(snapshot.get("total_tokens"))
+    snap = shadow_fields_or_none(snapshot, _SNAPSHOT_FIELDS) or {}
+    raw_calls = _snapshot_count(snap.get("calls"))
+    tokens = _snapshot_count(snap.get("total_tokens"))
     cost, complete, unknown_calls = _cost_for_usage(snapshot)
     source = "provider"
     calls = raw_calls
@@ -1135,7 +1265,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         calls = 1
         source = "dispatch"
 
-    merged_complete = parse_bool(usage_state.get("cost_complete", True), True) and complete
+    merged_complete = usage_state.get("cost_complete") is True and complete
     scored = _empty_usage()
     scored["calls"] = int(usage_state.get("calls") or 0) + max(0, calls)
     scored["tokens"] = int(usage_state.get("tokens") or 0) + max(0, tokens)
@@ -1177,12 +1307,12 @@ def backfill_budget_agent_ids(*, bots=(), employees=(),
     """
     from src.workbench.agent_identity import backup_file, canonical_agent_id
 
-    if not isinstance(bots, (list, tuple)) or \
-            not isinstance(employees, (list, tuple)):
+    if type(bots) not in (list, tuple) or \
+            type(employees) not in (list, tuple):
         raise BudgetError("bots/employees 必须是列表。")
     store = _Store(path)
-    bots = list(bots)
-    employees = list(employees)
+    bots = list(bots)[:100_000]
+    employees = list(employees)[:100_000]
     with _PROCESS_WRITE_LOCK:
         with store._lock:
             document = store._load()
@@ -1197,7 +1327,11 @@ def backfill_budget_agent_ids(*, bots=(), employees=(),
             plan = []
             planned_targets = set()
             for key, record in list(entries.items()):
-                if not isinstance(record, dict):
+                if type(record) is not dict:
+                    continue
+                record = _fields(record, _ENTRY_FIELDS)
+                if record is None:
+                    result["skipped_unknown"] += 1
                     continue
                 existing_id = id_or_none(record.get("agent_id"))
                 if existing_id is None:
@@ -1268,7 +1402,7 @@ def rollback_budget_agent_backfill(backup_path: str,
 
 def _clean_releases(releases: Any) -> List[Dict[str, Any]]:
     """Stored release rows cleaned before re-persisting."""
-    if not isinstance(releases, (list, tuple)):
+    if type(releases) not in (list, tuple):
         return []
     out = []
     # Garbage prefix rows must not mask real releases past
@@ -1286,7 +1420,7 @@ def _clean_releases(releases: Any) -> List[Dict[str, Any]]:
 def _active_releases(releases: Any) -> List[Dict[str, Any]]:
     now = datetime.now()
     out = []
-    if not isinstance(releases, (list, tuple)):
+    if type(releases) not in (list, tuple):
         return out
     for raw in list(releases)[:100_000]:
         if len(out) >= MAX_RELEASE_ROWS:
@@ -1321,7 +1455,10 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
     except ValueError as exc:
         raise BudgetError(f"放行额度不合法：{exc}") from exc
     store = _Store()
-    record = store.read_entry(employee, agent_id)
+    record = _fields(store.read_entry(employee, agent_id),
+                     _ENTRY_FIELDS)
+    if record is None:
+        raise BudgetError("预算记录字段冲突，无法确认额度。")
     if _safe_policy(record.get("policy")) is None:
         # 默认上限同样会暂停：放行时把默认策略一并落盘。
         record = {**record, "policy": _empty_policy(),
@@ -1350,16 +1487,27 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
 
 def _task_record(store: _Store, task_id: str) -> Dict[str, Any]:
     doc = store._load()
-    tasks = doc.get("tasks") if isinstance(doc.get("tasks"), dict) else {}
-    rec = tasks.get(task_id)
-    return rec if isinstance(rec, dict) else {}
+    tasks = doc.get("tasks") if type(doc.get("tasks")) is dict else {}
+    # A shadow-spelled task key is this task's usage, never a
+    # fresh bucket beside it; two shadow rows are ambiguity
+    # (budget-check-k, mirroring employee _find_key).
+    matches = [rec for key, rec in tasks.items()
+               if task_id_or_none(key) == task_id]
+    if len(matches) > 1:
+        raise BudgetStoreError(
+            "预算表里同一任务有多条记录，无法确认额度。")
+    rec = matches[0] if matches else {}
+    return rec if type(rec) is dict else {}
 
 
 def _write_task(store: _Store, task_id: str, record: Dict[str, Any]) -> None:
     with _PROCESS_WRITE_LOCK:
         with store._lock:
             doc = store._load()
-            tasks = doc.get("tasks") if isinstance(doc.get("tasks"), dict) else {}
+            tasks = doc.get("tasks") if type(doc.get("tasks")) is dict else {}
+            for key in list(tasks):
+                if key != task_id and task_id_or_none(key) == task_id:
+                    del tasks[key]
             tasks[task_id] = record
             doc["tasks"] = tasks
             store._write(doc)
@@ -1387,7 +1535,9 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     store = _Store()
     base: Dict[str, Any] = {}
     if employee:
-        pol = _safe_policy(store.read_entry(employee, agent_id).get("policy"))
+        emp_fields = _fields(store.read_entry(employee, agent_id),
+                             _ENTRY_FIELDS) or {}
+        pol = _safe_policy(emp_fields.get("policy"))
         if pol is not None:
             for src, dst in (("task_calls_limit", "calls_limit"),
                              ("task_tokens_limit", "tokens_limit"),
@@ -1399,7 +1549,9 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
                 base["warn_ratio"] = pol["warn_ratio"]
             if "enabled" in pol:
                 base["enabled"] = pol["enabled"]
-    rec = _task_record(store, tid)
+    rec = _fields(_task_record(store, tid), _TASK_ENTRY_FIELDS)
+    if rec is None:
+        raise BudgetError("任务预算记录字段冲突，无法确认额度。")
     # 顺序：默认 1 美元 < 任务存量 < 员工现行 task_*（调高员工
     # 单任务上限后重试即按新上限）< 本次显式 patch。
     policy = _normalise_policy(
@@ -1417,6 +1569,14 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
 
 
 def _task_view(tid: str, rec: Dict[str, Any]) -> Dict[str, Any]:
+    fields = _fields(rec, _TASK_ENTRY_FIELDS)
+    if fields is None:
+        view = _evaluate(tid, _empty_policy(task=True),
+                         _poisoned_usage())
+        view.update({"task_id": tid, "configured": True,
+                     "employee": ""})
+        return view
+    rec = fields
     if not rec:
         # 未配置即默认单任务 1 美元生效（Hughes 批准）。
         view = _evaluate(tid, _empty_policy(task=True), _empty_usage())
@@ -1441,7 +1601,16 @@ def get_task_budget(task_id: str) -> Dict[str, Any]:
 
 def require_task_budget(task_id: str) -> Dict[str, Any]:
     """单任务硬闸：到线抛 BudgetExceeded（暂停），放行后继续。"""
-    view = get_task_budget(task_id)
+    try:
+        view = get_task_budget(task_id)
+    except BudgetStoreError as exc:
+        tid = _clean_task_id(task_id)
+        view = _evaluate(tid, _empty_policy(task=True),
+                         _poisoned_usage())
+        view.update({"task_id": tid, "configured": True,
+                     "employee": "", "store_error": str(exc)})
+        raise BudgetExceeded(tid, list(view["violations"]),
+                             view) from exc
     if view.get("exceeded"):
         raise BudgetExceeded(str(task_id), list(view["violations"]), view)
     return view
@@ -1451,19 +1620,22 @@ def require_task_budget(task_id: str) -> Dict[str, Any]:
 def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     tid = _clean_task_id(task_id)
     store = _Store()
-    rec = _task_record(store, tid)
+    rec = _fields(_task_record(store, tid), _TASK_ENTRY_FIELDS)
+    if rec is None:
+        return None
     if not rec:
         rec = {"task_id": tid, "employee": "", "agent_id": "",
                "space_id": "", "policy": _empty_policy(task=True),
                "usage": _empty_usage(), "releases": []}
     snapshot = usage if type(usage) is dict else {}
+    snap = shadow_fields_or_none(snapshot, _SNAPSHOT_FIELDS) or {}
     cost, complete, unknown = _cost_for_usage(snapshot)
     state = _normalise_usage(rec.get("usage"))
-    calls = _snapshot_count(snapshot.get("calls")) or 1
+    calls = _snapshot_count(snap.get("calls")) or 1
     state["calls"] += max(0, calls)
-    state["tokens"] += _snapshot_count(snapshot.get("total_tokens"))
+    state["tokens"] += _snapshot_count(snap.get("total_tokens"))
     state["cost"] = round(float(state["cost"]) + (cost if math.isfinite(cost) and cost > 0 else 0.0), 6)
-    state["cost_complete"] = bool(state["cost_complete"]) and complete
+    state["cost_complete"] = state["cost_complete"] is True and complete
     state["cost_unknown_calls"] += unknown
     state["updated_at"] = _iso(datetime.now())
     rec["usage"] = state
@@ -1478,7 +1650,9 @@ def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
                               hours: float = 24.0, reason: str = "") -> Dict[str, Any]:
     tid = _clean_task_id(task_id)
     store = _Store()
-    rec = _task_record(store, tid)
+    rec = _fields(_task_record(store, tid), _TASK_ENTRY_FIELDS)
+    if rec is None:
+        raise BudgetError("任务预算记录字段冲突，无法确认额度。")
     if not rec:
         rec = {"task_id": tid, "employee": "", "agent_id": "",
                "space_id": "", "policy": _empty_policy(task=True),
@@ -1515,17 +1689,25 @@ def spend_gate_summary() -> Dict[str, Any]:
     employees, tasks = [], []
     employee_rows = list((doc.get("employees") or {}).items())
     truncated = len(employee_rows) > MAX_SUMMARY_ROWS
+    seen_employees = set()
     for key, rec in employee_rows[:MAX_SUMMARY_ROWS]:
-        if not isinstance(rec, dict) or _safe_policy(rec.get("policy")) is None:
+        if type(rec) is not dict:
             continue
-        name = (text_or_empty(rec.get("employee_name"), _NAME_LIMIT)
+        fields = _fields(rec, _ENTRY_FIELDS)
+        name = (text_or_empty((fields or {}).get("employee_name"),
+                              _NAME_LIMIT)
                 or text_or_empty(key, _NAME_LIMIT))
-        if not name:
+        if not name or name in seen_employees:
             continue
+        seen_employees.add(name)
+        # Unconfigured rows judge on the default limit too:
+        # a paused default employee belongs in the summary
+        # (budget-check-k).
         try:
             view = _view_for(
                 name, store,
-                agent_id=id_or_none(rec.get("agent_id")) or "",
+                agent_id=id_or_none((fields or {}).get("agent_id"))
+                or "",
                 record=rec)
         except BudgetStoreError:
             continue
@@ -1533,13 +1715,16 @@ def spend_gate_summary() -> Dict[str, Any]:
             employees.append({"employee": name, "state": view["state"],
                               "warnings": view["warnings"],
                               "violations": view["violations"]})
-    tasks_doc = doc.get("tasks") if isinstance(doc.get("tasks"), dict) else {}
+    tasks_doc = doc.get("tasks") if type(doc.get("tasks")) is dict else {}
     task_rows = list(tasks_doc.items())
     truncated = truncated or len(task_rows) > MAX_SUMMARY_ROWS
+    seen_tasks = set()
     for tid, rec in task_rows[:MAX_SUMMARY_ROWS]:
         judged_tid = task_id_or_none(tid)
-        if judged_tid is None or not isinstance(rec, dict):
+        if judged_tid is None or type(rec) is not dict \
+                or judged_tid in seen_tasks:
             continue
+        seen_tasks.add(judged_tid)
         view = _task_view(judged_tid, rec)
         if view.get("warnings") or view.get("paused"):
             tasks.append({"task_id": judged_tid, "state": view["state"],

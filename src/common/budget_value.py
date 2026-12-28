@@ -124,6 +124,23 @@ def _reserved_identity(text: str) -> bool:
     return judge(text)
 
 
+def shadow_fields_or_none(value: Any, known) -> Optional[dict]:
+    """Known fields by exact or shadow spelling; conflict None.
+
+    A fullwidth ``cost_limit``/``calls``/``employees`` is that
+    field, never an absent one beside it: exact-key reads
+    erased shadow-spelled usage to zero, reset a shadow
+    policy to defaults and read a shadow top level as an
+    empty store (budget-check-k).  Judgement delegates to
+    the audit shadow-field authority; unknown keys drop.
+    """
+    from src.common.audit_value import _shadow_fields
+
+    if type(value) is not dict:
+        return None
+    return _shadow_fields(value, known)
+
+
 def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
     if type(value) is not int or not 1 <= value <= ceiling:
         return None
@@ -427,13 +444,11 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
     # garbage prefix must not mask real releases past the
     # row cap: bounded scan, judged-row cap unchanged,
     # exact+shadow conflict fails closed (budget-check-h).
-    from src.common.audit_value import _shadow_fields
-
     rows = []
     for row in releases[:100_000]:
         if type(row) is not dict:
             continue
-        fields = _shadow_fields(row, totals)
+        fields = shadow_fields_or_none(row, totals)
         if fields is None:
             return totals
         if not fields:
@@ -536,9 +551,7 @@ def verdict_accepted(verdict: Any) -> bool:
     """
     if type(verdict) is not dict:
         return False
-    from src.common.audit_value import _shadow_fields
-
-    fields = _shadow_fields(verdict, {"accepted"})
+    fields = shadow_fields_or_none(verdict, {"accepted"})
     return fields is not None and fields.get("accepted") is True
 
 
@@ -685,9 +698,7 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
     # exact+shadow conflict refuses the row, and fake
     # timestamps never present as a release
     # (budget-check-h).
-    from src.common.audit_value import _shadow_fields
-
-    fields = _shadow_fields(row, {
+    fields = shadow_fields_or_none(row, {
         "extra_cost", "extra_calls", "extra_tokens", "reason",
         "granted_at", "expires_at", "id"})
     if fields is None:
