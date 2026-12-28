@@ -1,4 +1,4 @@
-"""Validation shape judgement sole authority (validation-check 20261226).
+"""Validation shape judgement sole authority (validation-check 20261226; b 20261228 residual shadow/evil).
 
 Text-sanitize and host-command validation previously trusted caller
 shapes: ``enabled="false"`` read truthy and bypassed the disable
@@ -42,13 +42,15 @@ _DANGEROUS_LONG = frozenset({
 
 def judged_text(value: Any) -> str:
     """Only real text; garbage raises TypeError, never rides through."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise TypeError(f"text must be str, got {type(value).__name__}")
     return value
 
 
 def judged_enabled(value: Any, default: bool) -> bool:
     """Only True/False/None; ``"false"`` must not read truthy."""
+    if type(default) is not bool:
+        raise TypeError(f"default must be bool, got {type(default).__name__}")
     if value is None:
         return default
     if value is True or value is False:
@@ -93,8 +95,11 @@ def program_basename(token: Any) -> str:
     """Bare program name: strip quotes/path/suffix, lowercased."""
     if type(token) is not str:
         return ""
-    text = token.strip().strip("\"'")
-    text = re.split(r"[\\/]", text)[-1].lower()
+    from .principal_names import shadow_fold_text
+
+    text = shadow_fold_text(token.strip().strip("\"'"))
+    text = re.split(r"[\\/]", text)[-1]
+    text = _canonical(text).split(":", 1)[0].rstrip(". ")
     for suffix in _PROGRAM_SUFFIXES:
         if text.endswith(suffix) and suffix != ".msi":
             return text[: -len(suffix)]
@@ -116,7 +121,15 @@ def protected_basename_hit(basename: str, protected: Iterable[str]) -> bool:
     if names is None:
         return True
     name = _canonical(basename.strip().strip("\"'"))
-    name = name.split(":", 1)[0].rstrip(". ")
+    name = re.split(r"[\\/]", name)[-1].split(":", 1)[0].rstrip(". ")
+    names = {re.split(r"[\\/]", n)[-1] for n in names}
+    if "~" in name:
+        stem, _, ext = name.partition(".")
+        base = stem.split("~", 1)[0]
+        if base and any(
+                p.partition(".")[0].startswith(base)
+                and p.partition(".")[2] == ext for p in names):
+            return True
     if name in names:
         return True
     if any(ch in name for ch in "*?["):
@@ -127,12 +140,13 @@ def protected_basename_hit(basename: str, protected: Iterable[str]) -> bool:
 
 def dangerous_flag(token: Any, dangerous: Iterable[str]) -> bool:
     """Dangerous switch judgement incl. ``--force=true`` long forms."""
-    if type(token) is not str:
+    if type(token) is not str or _shadow(token):
         return True
     names = _judged_names(dangerous)
     if names is None:
         return True
     head = _canonical(token.strip().strip("\"'")).split("=", 1)[0]
+    head = head.replace("\u2013", "-").replace("\u2014", "-")
     if head in names or head in _DANGEROUS_LONG:
         return True
     return bool(_COMBINED_RF.match(head))
