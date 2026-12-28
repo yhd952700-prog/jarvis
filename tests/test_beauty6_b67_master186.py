@@ -35,7 +35,7 @@ def test_master186_sections_and_no_fake_done():
                re.findall(r"^- \[x\] (\d{3}) ", text, re.M)]
     assert checked == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16,
                        18, 19, 20, 22, 23, 24, 25, 26, 27, 28, 31, 33, 34, 35, 36,
-                       38, 39, 40, 43, 47, 52], checked
+                       38, 39, 40, 43, 44, 47, 52], checked
     assert "- [~]" not in text
     assert "b71" in text
 
