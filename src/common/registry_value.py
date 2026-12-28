@@ -31,12 +31,28 @@ def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
         return True
-    # Split-secret spellings (``sk- <token>``, NBSP/VS inserted)
-    # compact back to the plain secret; scan that too.
-    compact = "".join(ch for ch in text
-                      if not ch.isspace()
-                      and not ("\ufe00" <= ch <= "\ufe0f")
-                      and not ("\U000e0100" <= ch <= "\U000e01ef"))
+    # Split-secret spellings (``sk- <token>``, NBSP/VS/combining
+    # mark or separator ``sk-|<token>`` inserted) compact back to
+    # the plain secret; scan that too (registry-check-j).
+    def compact_of(part: str) -> str:
+        return "".join(
+            ch for ch in part
+            if not ch.isspace() and ch not in "/|:;,"
+            and not ("\ufe00" <= ch <= "\ufe0f")
+            and not ("\U000e0100" <= ch <= "\U000e01ef")
+            and _unicodedata.category(ch) != "Mn")
+
+    # Adjacent-token windows: compacting the whole body glues the
+    # preceding word onto the secret and loses the boundary.
+    tokens = text.split()
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += token
+            compact = compact_of(joined)
+            if compact != joined and secret_shaped_text(compact):
+                return True
+    compact = compact_of(text)
     return compact != text and secret_shaped_text(compact)
 
 
@@ -57,8 +73,45 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
         (ord(ch) & 0xFFFE) == 0xFFFE
 
 
+# Invisible filler padding (braille blank, Hangul fillers, object
+# replacement): a filler suffix is a shadow identity
+# (registry-check-j; same set principal_names refuses).
+_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
 def _visible(text: str) -> bool:
-    return any(_unicodedata.category(ch)[0] in "LNPS" for ch in text)
+    # Pure punctuation (``!!!``) has no substance; a symbol
+    # (``★``), letter or digit is required.
+    return any(_unicodedata.category(ch)[0] in "LNS" for ch in text)
+
+
+def _shadow_identity_refused(text: str) -> bool:
+    """Reserved/mixed-homoglyph identity spellings (check-j).
+
+    ``role:``/``principal:``/``human:`` prefixes and the
+    ``global_legacy``/``__unassigned__`` markers pose as a
+    principal in any shadow spelling; a token mixing ASCII
+    letters with Cyrillic/Greek lookalikes (``аdmin``) is a
+    second identity beside ``admin``. Pure non-Latin names and
+    accented Latin (``café``) are legitimate and kept.
+    """
+    from src.common.principal_names import shadow_fold_text
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed.startswith(("role:", "principal:", "human:")) \
+            or squashed in ("global_legacy", "__unassigned__"):
+        return True
+    for token in text.split():
+        if not any(ch.isascii() and ch.isalpha() for ch in token):
+            continue
+        for ch in token:
+            if ch.isascii() or not ch.isalpha():
+                continue
+            folded = shadow_fold_text(ch)
+            if len(folded) == 1 and folded.isascii() \
+                    and folded.isalpha() \
+                    and _unicodedata.normalize("NFKD", ch) == ch:
+                return True
+    return False
 
 
 def _identity_text(value: Any, cap: int) -> Optional[str]:
@@ -71,16 +124,19 @@ def _identity_text(value: Any, cap: int) -> Optional[str]:
     spaces collapsed, invisible/secret/pure-mark refused; ZWNJ/ZWJ
     legitimate names kept.
     """
-    if type(value) is not str or len(value) > cap + 1024:
+    if type(value) is not str or len(value) > max(cap + 1024, 8192):
         return None
-    text = _unicodedata.normalize("NFC", value)
-    if any(_invisible(ch) for ch in text):
+    # NFKC: a fullwidth spelling is the same identity, never a
+    # second one beside it (registry-check-j).
+    text = _unicodedata.normalize("NFKC", value)
+    if any(_invisible(ch) or ch in _FILLERS for ch in text):
         return None
     text = " ".join(
         "".join(" " if _unicodedata.category(ch) == "Zs" else ch
                 for ch in text).split())
     if not text or len(text) > cap or not _visible(text) \
-            or _secret_shaped(text):
+            or _secret_shaped(text) \
+            or _shadow_identity_refused(text):
         return None
     return text
 
@@ -96,11 +152,12 @@ def registry_text_or_none(value: Any) -> Optional[str]:
     legitimate body shapes and kept; identity-only shadow
     spellings are refused by registry_name_or_none instead.
     """
-    if type(value) is not str or len(value) > _TEXT_CAP + 1024:
+    if type(value) is not str or len(value) > _TEXT_CAP + 8192:
         return None
     text = _unicodedata.normalize("NFC", value)
     if not text.strip() or len(text) > _TEXT_CAP \
-            or any(_invisible(ch, body=True) for ch in text) \
+            or any(_invisible(ch, body=True) or ch in _FILLERS
+                   for ch in text) \
             or not _visible(text) or _secret_shaped(text):
         return None
     return text
@@ -246,8 +303,22 @@ def egress_host_or_none(value: Any) -> Optional[str]:
     text = value.strip(" \t").lower()
     if not text or len(text) > 259:
         return None
-    if text.startswith("[") and text.endswith("]"):
-        text = text[1:-1]
+    if text.startswith("["):
+        # Bracketed IPv6 with optional :port (``[::1]:8080`` was
+        # falsely refused, registry-check-j).
+        close = text.find("]")
+        if close < 0:
+            return None
+        rest = text[close + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port = rest[1:]
+            if not port.isascii() or not port.isdigit() \
+                    or len(port) > 5 \
+                    or not (0 < int(port) <= 65535):
+                return None
+        text = text[1:close]
     elif text.count(":") == 1:
         host, _, port = text.partition(":")
         if not port.isascii() or not port.isdigit() \
@@ -323,9 +394,11 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
         if any(alias_component_or_none(seg) is None
                for seg in segments):
             return None
-        if text in seen:
+        # Case variants are one disclosure on case-insensitive
+        # filesystems; dedupe canonical, keep first spelling.
+        if text.casefold() in seen:
             continue
-        seen.add(text)
+        seen.add(text.casefold())
         out.append(text)
     return tuple(out)
 
@@ -413,16 +486,18 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
     merged_raw = verdict["merged"]
     if type(merged_raw) is not list or len(merged_raw) > len(id_tokens):
         return None
-    merged, seen = [], set()
+    merged, seen, seen_index = [], set(), set()
     for entry in merged_raw:
         if not _exact_keys(entry, {"id_token", "item_index"}):
             return None
         token, index = entry["id_token"], entry["item_index"]
         if type(token) is not int or token not in id_tokens \
                 or token in seen or type(index) is not int \
-                or not 0 <= index < item_count:
+                or not 0 <= index < item_count \
+                or index in seen_index:
             return None
         seen.add(token)
+        seen_index.add(index)
         merged.append({"id_token": token, "item_index": index})
     groups = {}
     for key in ("by_provider", "by_status"):
@@ -483,7 +558,7 @@ def _num_fact_or_none(value: Any) -> Optional[dict]:
         if type(number) is int and number.bit_length() <= 1024:
             return {"kind": "finite", "value": number}
         if type(number) is float and math.isfinite(number):
-            return {"kind": "finite", "value": number}
+            return {"kind": "finite", "value": number + 0.0}
         return None
     if kind in ("nan", "other") and set(value) == {"kind"}:
         return {"kind": kind}
@@ -584,7 +659,8 @@ def judged_model_registry_params(method: Any,
                 or len(deleted_raw) > 100000:
             return None
         deleted = [_token_or_none(v) for v in deleted_raw]
-        if any(v is None for v in deleted):
+        if any(v is None for v in deleted) \
+                or len(set(deleted)) != len(deleted):
             return None
         raw_items = params["items"]
         if type(raw_items) is not list or len(raw_items) > 100000:
