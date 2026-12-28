@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -94,7 +95,20 @@ def load_workspace_settings() -> dict[str, Any]:
     raw: Any = None
     error_kind = 0
     try:
-        raw = json.loads(read_text_with_retry(_workspace_settings_path()))
+        # settings-check-e: bounded judged document + judged
+        # name slots only -- duplicate keys flipped the name,
+        # a container name rode its repr as the brand, a 100k
+        # name rode whole, and unknown secret keys were
+        # rewritten forever on each rename.
+        path = _workspace_settings_path()
+        if os.path.getsize(path) > 1_048_576:
+            raw = {}
+        else:
+            from src.common.settings_value import (
+                judged_settings_document, judged_workspace_settings)
+
+            raw = judged_workspace_settings(
+                judged_settings_document(read_text_with_retry(path)))
     except BaseException as exc:  # noqa: BLE001 - TS selects source
         errors["load_probe"] = exc
         if isinstance(exc, OSError):

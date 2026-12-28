@@ -87,7 +87,11 @@ def stored_enabled() -> bool:
         path = _settings_path()
         if path.stat().st_size > MAX_SETTINGS_BYTES:
             return _DEFAULT_CONFIRM_ENABLED
-        payload = json.loads(read_text_with_retry(path))
+        # settings-check-e: judged document -- duplicate keys
+        # last-wins flipped confirmation on->off.
+        from ...common.settings_value import judged_settings_document
+
+        payload = judged_settings_document(read_text_with_retry(path))
     except (FileNotFoundError, OSError, ValueError):
         payload = None  # 降级到 fail-closed 缺省，不在 except 里直接返回成功
     judged = stored_switch_or_none(payload)

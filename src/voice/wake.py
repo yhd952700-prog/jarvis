@@ -817,21 +817,36 @@ def _wake_settings_path() -> Path:
 
 
 def _load_wake_settings() -> Dict[str, Any]:
+    # settings-check-e: bounded judged document + switch only
+    # -- duplicate keys last-wins flipped listening off->on,
+    # an unbounded file was read whole, and unknown secret
+    # keys rode every toggle rewrite.
     try:
         path = _wake_settings_path()
-        if path.is_file():
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                return loaded
+        if path.is_file() and path.stat().st_size <= 1_048_576:
+            from src.common.settings_value import (
+                judged_settings_document, judged_wake_settings)
+
+            with open(path, "r", encoding="utf-8") as handle:
+                return judged_wake_settings(
+                    judged_settings_document(handle.read(1_048_577)))
     except (OSError, ValueError):
         pass
     return {}
 
 
 def _save_wake_settings(data: Dict[str, Any]) -> None:
+    # Judged rewrite via the atomic sole authority: a planted
+    # symlink at wake.json must not be followed over its
+    # target, and unknown/secret keys never ride a rewrite.
+    from src.common.atomic_write import atomic_write_text
+    from src.common.settings_value import judged_wake_settings
+
     path = _wake_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(
+        path,
+        json.dumps(judged_wake_settings(data), ensure_ascii=False))
 
 
 def get_listening_enabled() -> bool:

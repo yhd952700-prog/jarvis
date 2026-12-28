@@ -89,13 +89,23 @@ def _settings_path() -> Path:
 
 
 def stored_mode() -> str:
-    """设置页保存的模式。缺失/损坏一律当作标准模式。"""
+    """设置页保存的模式。缺失/损坏一律当作标准模式。
+
+    settings-check-e: bounded judged document only -- a
+    duplicated ``mode`` key last-wins flipped standard->full
+    and an unbounded file was read whole. Duplicate/oversized
+    documents read standard (fail-safe direction)."""
     try:
-        payload = json.loads(read_text_with_retry(_settings_path()))
+        path = _settings_path()
+        if path.stat().st_size > 1_048_576:
+            return MODE_STANDARD
+        text = read_text_with_retry(path)
     except (FileNotFoundError, OSError, ValueError):
         return MODE_STANDARD
-    if not isinstance(payload, dict):
-        return MODE_STANDARD
+    from ..common.settings_value import (
+        judged_authority_settings, judged_settings_document)
+
+    payload = judged_authority_settings(judged_settings_document(text))
     return parse_mode(payload.get("mode"))
 
 

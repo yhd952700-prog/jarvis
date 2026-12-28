@@ -165,12 +165,23 @@ def _settings_path() -> Path:
 
 
 def _read_settings() -> Dict[str, Any]:
-    """读取本地偏好文件。缺失/损坏按默认（开启）处理，见 enabled()。"""
+    """读取本地偏好文件。缺失/损坏按默认（开启）处理，见 enabled()。
+
+    settings-check-e: bounded judged document + known keys
+    only -- duplicate keys last-wins flipped the stored off
+    back on, an unbounded file was read whole, and unknown
+    secret keys rode every toggle rewrite."""
     try:
-        payload = json.loads(read_text_with_retry(_settings_path()))
+        path = _settings_path()
+        if path.stat().st_size > 1_048_576:
+            return {}
+        text = read_text_with_retry(path)
     except (FileNotFoundError, OSError, ValueError):
         return {}
-    return payload if isinstance(payload, dict) else {}
+    from src.common.settings_value import (
+        judged_privacy_settings, judged_settings_document)
+
+    return judged_privacy_settings(judged_settings_document(text))
 
 
 def stored_research_enabled() -> bool:

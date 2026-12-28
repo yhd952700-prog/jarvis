@@ -127,3 +127,32 @@ ruff F,E9 净。
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 e（2026-12-27）
+
+范围：小 JSON 设置文件残留面——authority_mode、privacy
+（web_research）、workspace 名字（brand）、wake 监听、
+host-command confirm。首批/b/c/d 开关/聚合/voice/reminder/
+account/log/retention 已判定面未重做。判定扩唯一权威
+settings_value（judged_workspace/privacy/wake/authority
+settings，文档判定委托 judged_settings_document）。
+
+真缺陷与修复：五文件无界整读、重复键 last-wins 翻开关——
+authority standard→full、联网检索关→开、常驻监听关→开、
+危险命令确认开→关、工作台名字被后键影，现 stat 有界
+1MiB+判定文档重复键拒绝，失败方向各自 fail-safe；未知/
+secret 键每次保存原样重写，现只留已知判定键；brand 容器
+名字以 repr（含 secret）冒充品牌、十万字名字照显，现名字
+槽 exact 有界（zh40/en80 与改名写上限一致）垃圾回默认；
+wake 保存直写跟随符号链接覆写目标文件，现 atomic 唯一
+权威判定重写。
+
+验证：守卫先红 5 后绿 5 passed；窄回归 settings b/c/d+
+authority+voice-b+confirm 36 passed/5 红为 --noconftest 缺
+AUDIT_DB_PATH 既有环境（设临时路径 authority 10 passed），
+web_research+dual brand 37 passed（--noconftest 高载标注，
+终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单，本线未删数据）。未验：CI 终态、全量 conftest、常驻
+旧树、真 sidecar、Windows 真机、真账号/真麦克风。

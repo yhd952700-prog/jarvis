@@ -24,6 +24,10 @@ from .restart_value import judged_flag
 
 __all__ = [
     "judged_account_settings",
+    "judged_authority_settings",
+    "judged_privacy_settings",
+    "judged_wake_settings",
+    "judged_workspace_settings",
     "judged_key_status",
     "judged_retention_report",
     "judged_retention_settings",
@@ -431,3 +435,77 @@ def judged_key_status(raw: Any) -> dict:
         "spend_30d": _judged_spend(dict.get(raw, "spend_30d")),
         "last_used_at": _exact_text(dict.get(raw, "last_used_at"), 64),
     }
+
+
+def judged_workspace_settings(raw: Any) -> dict:
+    """Stored workspace name: judged name slots only.
+
+    A container name rode its repr (secret included) as the
+    brand and a 100k name rode whole; unknown/secret keys were
+    rewritten forever on each rename. Caps match the rename
+    write caps (zh 40 / en 80); garbage slots drop to defaults.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for key, cap in (("name_zh", 40), ("name_en", 80)):
+        text = _exact_text(dict.get(raw, key), cap)
+        if text:
+            out[key] = text
+    return out
+
+
+def judged_privacy_settings(raw: Any) -> dict:
+    """Stored web-research preference: known judged keys only.
+
+    Unknown/secret keys are dropped instead of being rewritten
+    forever on each toggle (source file untouched by reads).
+    The toggle keeps its explicit shapes via research_value.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    from .research_value import enabled_value_or_none
+
+    enabled = enabled_value_or_none(
+        dict.get(raw, "web_research_enabled"))
+    if enabled is not None:
+        out["web_research_enabled"] = enabled
+    updated = _exact_text(dict.get(raw, "updated_at"), 64)
+    if updated:
+        out["updated_at"] = updated
+    return out
+
+
+def judged_wake_settings(raw: Any) -> dict:
+    """Stored wake-listening preference: the switch only.
+
+    Unknown/secret keys never ride a rewrite; only a real
+    bool is a listening position (garbage reads default-off
+    at the consumer, never a stored ``"false"`` string).
+    """
+    if not isinstance(raw, dict):
+        return {}
+    value = judged_enabled(dict.get(raw, "listening_enabled"))
+    return {} if value is None else {"listening_enabled": value}
+
+
+def judged_authority_settings(raw: Any) -> dict:
+    """Stored authority mode: mode + bounded stamps only.
+
+    The mode text itself is judged by the consumer's whitelist
+    (``parse_mode``); here only exact bounded text survives so
+    a container/secret mode never rides and unknown keys are
+    not rewritten forever.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    mode = _exact_text(dict.get(raw, "mode"), 64)
+    if mode:
+        out["mode"] = mode
+    for key in ("updated_at", "updated_by"):
+        text = _exact_text(dict.get(raw, key), 256)
+        if text:
+            out[key] = text
+    return out
