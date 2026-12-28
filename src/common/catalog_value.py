@@ -33,8 +33,12 @@ def _unsafe(ch: str) -> bool:
     # split one visual label into a shadow identity.
     if ch in ("\u200c", "\u200d"):
         return False
+    # Private-use / unassigned / enclosing-mark codepoints render
+    # as nothing portable and split one visual label into a
+    # shadow identity (label-check-d).
     return unicodedata.category(ch) in (
-        "Cc", "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
+        "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn", "Me") or (
+        "\u20d0" <= ch <= "\u20f0") or ch == "\u034f" or (
         "\ufe00" <= ch <= "\ufe0f") or (
         "\U000e0100" <= ch <= "\U000e01ef") or (
         0xFDD0 <= ord(ch) <= 0xFDEF) or ord(ch) & 0xFFFE == 0xFFFE
@@ -94,12 +98,52 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         and ch not in ("\u200c", "\u200d")).casefold()
     if shadow_fold_text(text) != demarked:
         return None
+    # Joiner shadow (label-check-d): ZWNJ/ZWJ keep legitimate
+    # script/emoji and established internal use (catalog-check
+    # e/f: "a\u200db", "name\u200cpart"), but a joiner at an
+    # edge or beside space/punctuation is invisible filler
+    # splitting one label into a shadow identity.
+    for i, ch in enumerate(text):
+        if ch in ("\u200c", "\u200d"):
+            neighbours = (text[i - 1] if i else "",
+                          text[i + 1] if i + 1 < len(text) else "")
+            if any(not nb or unicodedata.category(nb)[0] in "PZ"
+                   for nb in neighbours):
+                return None
+    # Reserved placeholders (label-check-d): null/none/undefined
+    # and role:/principal: spellings posed as catalog labels
+    # (model/provider/owner) beside real ones; whole-label
+    # judgement only, "null corp" / "team: alpha" keep.
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in ("null", "none", "undefined", "n/a",
+                    "global_legacy", "__unassigned__") or (
+            squashed.startswith(("role:", "principal:"))):
+        return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
     # reported by name, only matched canonically.
+    # Separator-split secret (label-check-d): a secret split by
+    # . / : · or a typographic dash read clean when only space
+    # and | were compacted; compact every separator spelling.
+    separators = (" |./:\\·•・\u2010\u2011\u2012\u2013\u2014"
+                  "\u2015\u2212")
+    compact = "".join(ch for ch in text if ch not in separators)
+    # A separator may also stand in for the secret's own - or _
+    # (ghp/.AAA for ghp_AAA), so judge those spellings too.
+    def _folded(mark: str) -> str:
+        out = []
+        for ch in text:
+            if ch in separators:
+                if not out or out[-1] != mark:
+                    out.append(mark)
+            else:
+                out.append(ch)
+        return "".join(out)
+
+    dashed, underscored = _folded("-"), _folded("_")
     if not allow_secret and (
-            _secret(text) or _secret(
-            text.replace(" ", "").replace("|", ""))):
+            _secret(text) or _secret(compact)
+            or _secret(dashed) or _secret(underscored)):
         return None
     return text
 
