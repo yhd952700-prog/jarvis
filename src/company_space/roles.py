@@ -4,9 +4,10 @@
 此前同一组角色元组散在 store / member_policy / spaces adapter /
 gateway / integrations 各自手写（member_policy 注释自认「独立定义
 避免循环依赖，测试锁定一致」），改一处漏一处即口径漂移。本模块
-零依赖（不 import 任何 src 模块），任何层都可直接引用，不存在
-循环依赖理由；负断言测试扫描全树，禁止在别处再手写由 Space
-角色组成的元组/集合字面量。
+只依赖影子折叠唯一权威 ``common.principal_names``（其本身零
+src 依赖），任何层都可直接引用，不存在循环依赖理由；负断言
+测试扫描全树，禁止在别处再手写由 Space 角色组成的元组/集合
+字面量。
 
 口径不变（与收敛前逐值相同）：
 - ``SPACE_ROLES``：全部合法成员角色，顺序即权限高→低。
@@ -23,7 +24,7 @@ gateway / integrations 各自手写（member_policy 注释自认「独立定义
 """
 from __future__ import annotations
 
-import unicodedata
+from ..common.principal_names import shadow_fold_text
 
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
@@ -41,6 +42,10 @@ SPACE_WRITE_ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER)
 LEGACY_SPACE_ASSIGNABLE_ROLES = (ROLE_MEMBER, ROLE_ADMIN)
 
 
+#: Raw role text past this is garbage, not padding.
+MAX_SPACE_ROLE_RAW_CHARS = 4096
+
+
 def parse_space_role(value):
     """Normalized Space role, or None when invalid.
 
@@ -48,22 +53,24 @@ def parse_space_role(value):
     invalid, never str()-ified into a role (role-sweep
     2026-12-26: writes rejected " Owner " instead of
     normalizing, unlike every other role surface).
-    Shadow spellings (fullwidth / zero-width / combining marks,
-    member-check-f) read the true role, never a second word.
+
+    Shadow spellings (ZWSP/fullwidth/homoglyph/combining)
+    are the same role, never a second identity beside it
+    (role-check-b 2026-12-27: a shadow owner in
+    required_roles denied the owner, and a shadow existing
+    owner reached the member-policy core as a non-owner).
+    Exact ``str`` only -- evil subclass hooks never run --
+    and raw text is bounded before any fold/scan.
     """
-    if type(value) is not str or len(value) > 256:
+    if type(value) is not str or len(value) > MAX_SPACE_ROLE_RAW_CHARS:
         return None
-    folded = unicodedata.normalize("NFKD", value)
-    word = "".join(
-        ch for ch in folded
-        if not unicodedata.category(ch).startswith("M")
-        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
-    ).strip().casefold()
+    word = shadow_fold_text(value).strip()
     return word if word in SPACE_ROLES else None
 
 
 __all__ = [
     "parse_space_role",
+    "MAX_SPACE_ROLE_RAW_CHARS",
     "ROLE_OWNER",
     "ROLE_ADMIN",
     "ROLE_MEMBER",

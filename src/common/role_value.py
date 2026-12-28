@@ -21,13 +21,40 @@ Rules:
   ``is_chief`` flag.  Only a legacy config with no role at
   all may declare chief via a real boolean ``is_chief: true``
   (string/number flags never grant chief).
+
+Residual shapes (role-check-b 2026-12-27):
+- Shadow spellings (ZWSP/fullwidth/homoglyph/combining) are
+  the same role, never a second identity beside it: a shadow
+  chief was invisible to demotion, so two chiefs coexisted.
+  Judgement folds via the one shadow-fold authority
+  (``principal_names.shadow_fold_text``); stored text is
+  never rewritten by the fold.
+- Shadow keys are the same key: a shadow ``collaboration_
+  role`` member key still wins over the legacy flag, and
+  canonical duplicate keys conflict fail-closed.
+- Exact ``str``/``dict`` only: evil subclass strip/get/eq
+  hooks never fabricate a chief, and never crash judgement.
+- Raw text is bounded before any fold/scan; a garbage
+  ``default`` is never echoed back as a role.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
+from .principal_names import shadow_fold_text
+
 COLLABORATION_ROLES = ("chief", "lead", "member")
 _RETIRED_ROLES = {"observer": "member"}
+
+#: Raw role text past this is garbage, not padding.
+MAX_ROLE_RAW_CHARS = 4096
+
+
+def _folded_word(value: Any) -> Optional[str]:
+    """Shadow-folded role word, ``""`` blank, None invalid shape."""
+    if type(value) is not str or len(value) > MAX_ROLE_RAW_CHARS:
+        return None
+    return shadow_fold_text(value).strip()
 
 
 def parse_collaboration_role(
@@ -37,30 +64,91 @@ def parse_collaboration_role(
 
     ``None``/blank string reads ``default``; pass
     ``default=None`` to keep unspecified distinguishable
-    from an explicit member.
+    from an explicit member.  A garbage default reads
+    ``None``, never echoed as a role.
     """
+    judged_default = None
+    if default is not None:
+        word = _folded_word(default)
+        if word:
+            word = _RETIRED_ROLES.get(word, word)
+            judged_default = word if word in COLLABORATION_ROLES else None
     if value is None:
-        return default
-    if not isinstance(value, str):
+        return judged_default
+    word = _folded_word(value)
+    if word is None:
         return None
-    word = value.strip().casefold()
     if not word:
-        return default
+        # Whitespace-only is unspecified; pure-invisible text
+        # (ZWSP and friends) is specified-but-invalid.
+        return judged_default if not value.strip() else None
     word = _RETIRED_ROLES.get(word, word)
     return word if word in COLLABORATION_ROLES else None
 
 
-def _identity(config: Any) -> dict:
-    if not isinstance(config, dict):
+def collaboration_role_specified(value: Any) -> bool:
+    """Whether a raw role value counts as explicitly specified.
+
+    ``None`` and whitespace-only text are unspecified; anything
+    else (containers, numbers, pure-invisible text, garbage
+    words) is specified, so an invalid explicit role is never
+    silently washed into a default chief.  Exact-type checks
+    only -- evil ``__eq__`` hooks never run.
+    """
+    if value is None:
+        return False
+    return not (type(value) is str and not value.strip())
+
+
+def _canonical_fields(mapping: Any) -> Optional[dict]:
+    """Exact-dict view keyed by shadow-folded exact-str keys.
+
+    Returns None on canonical duplicate keys (conflicting
+    spellings of one key fail closed) or non-exact shapes.
+    """
+    if type(mapping) is not dict:
+        return None
+    out = {}
+    for key, item in dict.items(mapping):
+        if type(key) is not str or len(key) > MAX_ROLE_RAW_CHARS:
+            continue
+        folded = shadow_fold_text(key).strip()
+        if not folded:
+            continue
+        if folded in out:
+            return None
+        out[folded] = item
+    return out
+
+
+def _identity_fields(config: Any) -> Optional[dict]:
+    """Canonical identity fields, ``{}`` none, None conflict."""
+    fields = _canonical_fields(config)
+    if fields is None:
+        return None
+    if "identity" not in fields:
         return {}
-    identity = config.get("identity")
-    return identity if isinstance(identity, dict) else {}
+    return _canonical_fields(fields["identity"])
+
+
+def config_role_specified(config: Any) -> bool:
+    """Whether a config explicitly specifies a collaboration
+    role (shadow keys count; conflict counts as specified so
+    it is never washed into a default chief)."""
+    identity = _identity_fields(config)
+    if identity is None:
+        return True
+    return "collaboration_role" in identity and \
+        collaboration_role_specified(identity["collaboration_role"])
 
 
 def config_collaboration_role(config: Any) -> str:
     """Role declared by an advanced_config, ``""`` if none/invalid."""
+    identity = _identity_fields(config)
+    if not identity:
+        return ""
     role = parse_collaboration_role(
-        _identity(config).get("collaboration_role"), default=None)
+        identity.get("collaboration_role"), default=None)
     return role or ""
 
 
@@ -71,18 +159,21 @@ def is_chief_config(config: Any) -> bool:
     counts for legacy configs carrying no role, and only as
     a real boolean True.
     """
-    identity = _identity(config)
+    identity = _identity_fields(config)
+    if identity is None:
+        return False
     role = parse_collaboration_role(
         identity.get("collaboration_role"), default=None)
     if role is not None:
         return role == "chief"
-    if identity.get("collaboration_role") not in (None, ""):
+    if "collaboration_role" in identity:
         return False  # explicit but invalid role: fail closed
     return identity.get("is_chief") is True
 
 
 def bot_collaboration_role(bot: Any) -> str:
     """Role of a Bot row dict, ``""`` if none/invalid."""
-    if not isinstance(bot, dict):
+    fields = _canonical_fields(bot)
+    if not fields:
         return ""
-    return config_collaboration_role(bot.get("advanced_config"))
+    return config_collaboration_role(fields.get("advanced_config"))

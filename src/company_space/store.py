@@ -57,10 +57,19 @@ class SpaceContext:
     company_id: str = ""
 
     def has_role(self, *roles: str) -> bool:
-        return not roles or self.role in roles
+        # Shadow spellings are the same role on both sides
+        # (role-check-b); a garbage self role never reads as
+        # "any member", and a garbage required role never
+        # matches.
+        own = parse_space_role(self.role)
+        if own is None:
+            return False
+        if not roles:
+            return True
+        return own in {parse_space_role(role) for role in roles}
 
     def require_role(self, *roles: str) -> "SpaceContext":
-        if roles and self.role not in roles:
+        if not self.has_role(*roles):
             raise IsolationError("insufficient space role")
         return self
 

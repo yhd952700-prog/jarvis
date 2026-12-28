@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from .roles import SPACE_ADMIN_ROLES
+from .roles import SPACE_ADMIN_ROLES, parse_space_role
 
 #: 可管理成员的 actor 角色 = SPACE_ADMIN_ROLES（唯一真相 .roles，
 #: B-04；TS 核 MEMBER_MANAGER_ROLES 与之由双侧测试钉等）。
@@ -90,9 +90,11 @@ def _existing_role(existing_role: Optional[str]) -> Optional[str]:
     existing-owner guard."""
     if existing_role is None:
         return None
-    from src.common.member_value import member_text_or_none
-
-    judged = member_text_or_none(existing_role, 64)
+    # Shadow spellings reach the TS core as the true role, so
+    # a shadow existing owner still hits the existing-owner
+    # guard; an unknown existing role refuses fail-closed
+    # instead of passing as a non-owner (role-check-b).
+    judged = parse_space_role(existing_role)
     if judged is None:
         raise MemberPolicyError(
             503, "member_policy_unavailable",
@@ -113,9 +115,9 @@ def validate_member_grant(actor_role: str, target_principal: str,
     from src.common.policy_value import text_or_empty, true_bool
 
     _judge("validate_member_grant", space_id, {
-        "actor_role": text_or_empty(actor_role),
+        "actor_role": parse_space_role(actor_role) or "",
         "target_principal": text_or_empty(target_principal),
-        "target_role": text_or_empty(target_role),
+        "target_role": parse_space_role(target_role) or "",
         # Only a real True claims the target exists; "false" is not
         # existence (policy-check 20261226).
         "target_exists": true_bool(target_exists),
@@ -131,7 +133,7 @@ def validate_member_removal(actor_role: str, target_principal: str,
     from src.common.policy_value import text_or_empty
 
     _judge("validate_member_removal", space_id, {
-        "actor_role": text_or_empty(actor_role),
+        "actor_role": parse_space_role(actor_role) or "",
         "target_principal": text_or_empty(target_principal),
         "existing_role": _existing_role(existing_role),
     })
@@ -139,8 +141,6 @@ def validate_member_removal(actor_role: str, target_principal: str,
 
 def validate_company_delete(actor_role: str, *, space_id: str) -> None:
     """删公司仅 owner（admin 删公司拒绝，两面同口径）。"""
-    from src.common.policy_value import text_or_empty
-
     _judge("validate_company_delete", space_id, {
-        "actor_role": text_or_empty(actor_role),
+        "actor_role": parse_space_role(actor_role) or "",
     })

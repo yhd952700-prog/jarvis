@@ -206,33 +206,45 @@ def member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+#: Required-role entries past this deny (member-check-f).
+MAX_REQUIRED_ROLES = 64
+
+
 def required_roles_or_none(value: Any) -> Optional[Tuple[str, ...]]:
     """Required-role judgement: None = unspecified (any member);
     a bare string is one role; specified-but-all-invalid = ()
-    (deny), never silently unspecified."""
+    (deny), never silently unspecified.
+
+    Exact list/tuple/set/frozenset only: evil/generator/dict
+    iterables are specified-but-invalid (deny), never iterated
+    (their hooks could fabricate a match or scan unbounded);
+    over-cap lists deny rather than truncate (member-check-f).
+    Output deduplicates in input order (canonical order for
+    set input, so it stays deterministic).
+    """
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         if not value.strip():
             return None
         role = parse_space_role(value)
         return (role,) if role else ()
-    try:
-        # Bounded scan (member-check-f): an endless/huge iterable
-        # hung the gate; over-cap specified roles deny, never
-        # silently truncate into an allow.
-        items = list(islice(iter(value), 65))
-    except TypeError:
+    if type(value) not in (list, tuple, set, frozenset):
         return ()
-    if len(items) > 64:
+    # Over-cap specified roles deny, never silently truncate
+    # into an allow (member-check-f); exact containers only,
+    # so evil/generator hooks never run (role-check-b).
+    if len(value) > MAX_REQUIRED_ROLES:
         return ()
-    if not items:
+    if not value:
         return None
     roles = []
-    for item in items:
+    for item in value:
         role = parse_space_role(item)
         if role and role not in roles:
             roles.append(role)
+    if type(value) in (set, frozenset):
+        roles.sort(key=SPACE_ROLES.index)
     return tuple(roles)
 
 

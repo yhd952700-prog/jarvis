@@ -42,7 +42,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..common.profile_value import AVATAR_SHAPES
 from ..common.role_value import (
-    bot_collaboration_role, parse_collaboration_role)
+    bot_collaboration_role, collaboration_role_specified,
+    config_collaboration_role, config_role_specified,
+    parse_collaboration_role)
 from ..workbench.store import (
     JARVIS_ID,
     MAX_AVATAR_BYTES,
@@ -529,9 +531,11 @@ def _default_first_lead(context, fields) -> None:
     调用方未指定角色时才默认，显式选择不覆盖。"""
     cfg = fields.get("advanced_config")
     ident = (cfg or {}).get("identity") if isinstance(cfg, dict) else None
-    if isinstance(ident, dict) and str(ident.get("collaboration_role") or "").strip():
-        if parse_collaboration_role(
-                ident.get("collaboration_role"), default=None) == "chief":
+    # Shadow/invalid explicit roles count as specified (never
+    # washed into a default chief); judgement is role_value.
+    if config_role_specified(cfg):
+        if config_collaboration_role(cfg) == "chief" \
+                and isinstance(ident, dict):
             cfg = copy.deepcopy(cfg)
             if str(cfg.setdefault("identity", {}).get("position") or "") in (
                     "", "JARVIS"):
@@ -1539,7 +1543,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
             advanced_config["skills_tools"] = _stk
         _raw_role = payload.get("collaboration_role")
         _role = parse_collaboration_role(_raw_role, default=None) or ""
-        if _raw_role not in (None, "") and not _role:
+        if collaboration_role_specified(_raw_role) and not _role:
             # 显式给了非法角色绝不静默忽略（否则首位默认 chief
             # 会把垃圾角色洗成总负责人）。
             raise HTTPException(status_code=422, detail={
