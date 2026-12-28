@@ -52,6 +52,15 @@ company-check-c residuals: reserved placeholder company
 names/departments (null/undefined/n/a) rode as real labels,
 and reserved/homoglyph owners minted shadow companies.
 
+company-check-d residuals: separator/encoded namespace
+owners (``agent.alice``/``agent%3Aalice``) minted shadow
+companies beside the bare owner, namespace labels
+(``agent:alice``/``space:acme``) rode as company names and
+departments, private-use/unassigned glyphs rode layout text
+and file paths as shadow twins, and company-synonym
+ownership keys (``firm_id``/``enterprise_id``) read as
+no-Space global.
+
 redteam-check-d residuals: enclosing-mark (Me) suffixes
 minted shadow Space/bot identities, joiner-spelled
 principals rode legacy-member/file-map rows as a second
@@ -172,6 +181,46 @@ def _reserved_or_homoglyph(text: str) -> bool:
     return judge(text)
 
 
+def _namespace_shadow(text: str, *, colon: bool = False) -> bool:
+    """Namespace-separator second identity (company-check-d).
+
+    ``agent.alice``/``agent;alice``/``agent@alice`` beside
+    ``alice`` minted shadow companies while permission already
+    refused the same spellings; namespace stems delegate to
+    principal_names, judgement spelling to its shadow fold.
+    Dashed/underscored/spaced names (``agent-alice``,
+    ``Team Alpha``) and emails keep.  Labels also refuse the
+    colon spelling (``agent:alice`` company name), while a
+    display colon with a space (``Team: Alpha``) keeps.
+    """
+    from .principal_names import (
+        RESERVED_PRINCIPAL_NAMESPACES, shadow_fold_text)
+    folded = shadow_fold_text(text).strip()
+    for prefix in RESERVED_PRINCIPAL_NAMESPACES:
+        stem = prefix[:-1]
+        for sep in (".", ";"):
+            if folded.startswith(stem + sep) \
+                    and len(folded) > len(stem) + 1:
+                return True
+        if folded.startswith(stem + "@"):
+            rest = folded[len(stem) + 1:]
+            if rest and "." not in rest:
+                return True
+        if colon and folded.startswith(stem + ":"):
+            rest = folded[len(stem) + 1:]
+            if rest and not rest[0].isspace():
+                return True
+    return False
+
+
+def _shadow_glyph(text: str) -> bool:
+    # Private-use/unassigned glyphs are invisible shadow
+    # padding (company-check-d layout/path twins; principal
+    # identity faces already refuse Co/Cn outright).
+    return any(unicodedata.category(ch) in ("Co", "Cn")
+               for ch in text)
+
+
 def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
@@ -179,6 +228,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
     from .grant_value import _encoded_shadow, _leading_mark
     if text is None or _leading_mark(text) \
             or _encoded_shadow(text) \
+            or _namespace_shadow(text, colon=True) \
             or not _has_substance(text) \
             or _has_invisible(text) \
             or _secret_variant(text) \
@@ -207,6 +257,13 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     # folded into it redteam-check-j; no second list here).
     from .approval_value import _reserved_identity
     if _reserved_identity(owner):
+        return None
+    # company-check-d: separator/encoded namespace owners
+    # (agent.alice/agent%3Aalice/human.alice) minted shadow
+    # companies beside the bare owner; encoded judgement
+    # delegates to the grant authority.
+    from .grant_value import _encoded_shadow
+    if _encoded_shadow(owner) or _namespace_shadow(owner):
         return None
     # redteam-check-n: Windows-alias/path owners (CON, alice.,
     # a/b) minted shadow companies beside the approval/budget
@@ -294,7 +351,13 @@ _OWNERSHIP_SYNONYMS = frozenset({
     "isolation", "dataspace",
     "tenantkey", "spacekey", "companykey", "workspacekey",
     "xpartitionid", "xtenant", "xspace", "xcompany",
-    "xworkspace", "xorg", "xaccount"})
+    "xworkspace", "xorg", "xaccount",
+    # company-check-d: firm/enterprise/business/corp and
+    # sub-unit ids are the same company ownership declaration.
+    "firmid", "enterpriseid", "businessid", "corpid",
+    "corporationid", "holdingid", "subsidiaryid",
+    "divisionid", "branchid", "departmentid", "unitid",
+    "xfirmid", "xenterpriseid", "xbusinessid", "xcorpid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -345,6 +408,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
     from .grant_value import _encoded_shadow, _leading_mark
     if ident is None or _leading_mark(ident) \
             or _encoded_shadow(ident) \
+            or _namespace_shadow(ident) \
             or _has_invisible(ident) \
             or not _has_substance(ident) \
             or _secret_variant(ident):
@@ -685,6 +749,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
     if type(value) is str:
         budget[1] -= len(value)
         if budget[1] < 0 or _has_invisible(value) \
+                or _shadow_glyph(value) \
                 or _secret_variant(value):
             return None
         return value
@@ -702,6 +767,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         for key, item in value.items():
             if type(key) is not str or len(key) > 256 \
                     or _has_invisible(key) \
+                    or _shadow_glyph(key) \
                     or _secret_variant(key):
                 return None
             canonical = _canonical_key(key)
@@ -801,7 +867,7 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     if not text:
         return "" if allow_empty else None
     if len(text) > 1024 or "\\" in text or text.startswith("/") \
-            or _has_invisible(text) \
+            or _has_invisible(text) or _shadow_glyph(text) \
             or any(ch in text for ch in "∕⁄⧵⧸╱╲／＼"):
         # Unicode slash spellings are shadow separators beside
         # the ASCII path (redteam-check-n).
