@@ -3,6 +3,9 @@
 First batch: container/huge space, unhashable/unknown method,
 bare/secret params, non-mapping response/error, raw exception
 echo, garbage envelope touching sidecar, non-mapping outcome.
+Continuation c: evil method containers ran hooks, non-bool
+ok rode the envelope, bidi/invisible refusal text rode, and
+reserved placeholder spaces (null/none/undefined/n/a) rode.
 Continuation b (shadow/invisible/consistency): a fullwidth
 space/method was a second identity beside the canonical one,
 homoglyph/filler/noncharacter/pure-punctuation/reserved spaces
@@ -29,7 +32,7 @@ __all__ = [
     "verdict_error_parts",
 ]
 
-_RESERVED = ("__unassigned__",)
+_RESERVED = ("__unassigned__", "null", "none", "undefined", "n/a")
 _RESERVED_PREFIXES = ("role:", "principal:", "human:")
 
 
@@ -46,7 +49,7 @@ def judged_verdict_space(value: Any) -> Optional[str]:
     text = token_or_none(value, 128)
     if text is None:
         return None
-    squashed = "".join(shadow_fold_text(text).split())
+    squashed = "".join(shadow_fold_text(text).split()).casefold()
     if squashed in _RESERVED or squashed.startswith(_RESERVED_PREFIXES):
         return None
     return text
@@ -56,10 +59,9 @@ def judged_verdict_method(value: Any, methods: Any) -> Optional[str]:
     """Exact or shadow spelling reads the true method."""
     if type(value) is not str or len(value) > 128:
         return None
-    try:
-        known = [m for m in methods if type(m) is str]
-    except TypeError:
+    if type(methods) not in (list, tuple, set, frozenset):
         return None
+    known = [m for m in methods if type(m) is str]
     if value in known:
         return value
     from src.common.principal_names import shadow_fold_text
@@ -133,6 +135,8 @@ def judged_verdict_envelope(response: Any) -> Optional[dict]:
     fields = _shadow_fields(response, ("ok", "result", "error"))
     if fields is None:
         return None
+    if "ok" in fields and type(fields["ok"]) is not bool:
+        return None
     if fields.get("ok") is True and fields.get("error") is not None:
         return None
     return fields
@@ -155,10 +159,12 @@ def judged_verdict_refusal(message: Any) -> Optional[tuple]:
     reason/message never ride."""
     import re
 
-    from src.common.audit_value import _split_secret
+    from src.common.audit_value import _split_secret, _unsafe
     from src.common.principal_names import shadow_fold_text
 
     if type(message) is not str or len(message) > 4096:
+        return None
+    if any(_unsafe(c) for c in message if c != "\n"):
         return None
     match = re.match(r"^(\S+?)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
     if not match:

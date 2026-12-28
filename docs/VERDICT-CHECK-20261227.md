@@ -54,3 +54,23 @@ CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 premerge 脚本不在树未跑如实；tests 零删除。
 残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar、Windows 真机。
+
+## 续批 c（2026-12-28）
+
+探针只临时目录先实证。判定仍归唯一权威
+`src/common/verdict_value.py`，不另立副本。
+
+1. evil method 容器/生成器钩子运行。现 exact
+   list/tuple/set/frozenset 才过，钩子不跑。
+2. 非 bool ok（1/"true"）照骑信封。现 ok 须 exact bool。
+3. typed refusal bidi/隐形字符照骑。现拒绝（正常换行保留，
+   café/★ 保留）。
+4. 保留占位 Space（null/none/undefined/n/a，含全角/大小写）
+   照骑。现拒绝；`global_legacy` 本桶、café Space 保留。
+
+验证：守卫 `tests/test_verdict_check_c_20261228.py` 先红 4
+后绿 4 passed；窄回归 verdict 三批+dual **15 passed**
+（`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净；
+premerge 脚本不在树未跑如实；tests 零删除。
+残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
+常驻旧树、真 sidecar、Windows 真机。
