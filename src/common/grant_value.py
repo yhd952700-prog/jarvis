@@ -166,6 +166,78 @@ def _split_secret(text: str) -> bool:
     return any(contains_secret(candidate) for candidate in candidates)
 
 
+def _leading_mark(text: str) -> bool:
+    """A leading combining mark has no base letter to attach to.
+
+    It renders on a dotted circle / space, so mark+alice is a
+    second visual identity beside alice -- approval authority
+    already refused it while grant identity/reason/evidence
+    accepted it (consent-check-i 20261228).  Composed accents
+    (café) keep.
+    """
+    return bool(text) and unicodedata.category(text[0]).startswith("M")
+
+
+def _colon_shadow(text: str) -> bool:
+    """ADS / device / edge / double colon is a shadow identity.
+
+    ``CON:ads`` addresses the CON device stream, ``alice::$DATA``
+    the default data stream, and edge/double/space-adjacent
+    colons are label shadows beside the bare name -- approval
+    component identity refused every colon while grant faces
+    accepted these (consent-check-i 20261228).  A single inner
+    colon between name parts (``llama3:8b`` model scope) keeps.
+    """
+    from .path_value import _windows_alias_stem
+
+    if "::" in text or text.startswith(":") or text.endswith(":") \
+            or ": " in text or " :" in text:
+        return True
+    head = text.split(":", 1)[0]
+    return ":" in text and _windows_alias_stem(head)
+
+
+def _encoded_shadow(text: str) -> bool:
+    """Percent-encoded separator/control/namespace is a shadow.
+
+    ``alice%3aads`` / ``%2e%2e%2falice`` / ``human%3aalice`` /
+    ``alice%00bob`` (and double-encoded spellings) rode grant
+    identity beside the bare name, so a withdrawal for alice
+    never reached them (consent-check-i 20261228; space
+    authority already refused encoded traversal).  A bare
+    percent in prose (``100% coverage``) keeps.
+    """
+    import re
+    from urllib.parse import unquote
+
+    encoded = [chr(int(pair, 16)) for pair in
+               re.findall(r"%([0-9A-Fa-f]{2})", text)]
+    if not encoded:
+        return False
+    # An encoded colon/slash/backslash/control is itself the
+    # shadow separator, whatever the decoded shape reads as.
+    if any(ch in ":/\\" or ord(ch) < 0x20 or ord(ch) == 0x7f
+           for ch in encoded):
+        return True
+    decoded = text
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if decoded == text:
+        return False
+    from .approval_value import _reserved_identity
+    from .path_value import _windows_alias_stem
+
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in decoded) \
+        or "/" in decoded or "\\" in decoded \
+        or _reserved_identity(decoded) \
+        or _colon_shadow(decoded) \
+        or _windows_alias_stem(decoded.split(":", 1)[0]) \
+        and ":" in decoded
+
+
 def grant_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line grant identity, canonical, or None.
 
@@ -240,6 +312,8 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # colons (``llama3:8b``) and spaced purposes keep.
     if homoglyph or _reserved_identity(canonical) \
             or _invisible(canonical) or _shadow_glyph(canonical) \
+            or _leading_mark(canonical) or _colon_shadow(canonical) \
+            or _encoded_shadow(canonical) \
             or _windows_alias_stem(canonical) \
             or canonical.endswith(".") \
             or "/" in canonical or "\\" in canonical \
@@ -452,6 +526,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     # or a noncharacter still rode it (consent-check-f).
     judged = audit_text_or_none(value, 2000)
     if judged is None or any(_noncharacter(ch) for ch in judged) \
+            or _leading_mark(judged) \
             or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
@@ -485,6 +560,7 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     # A space-split secret / noncharacter is garbage evidence too
     # (consent-check-f 20261227).
     if any(_noncharacter(ch) for ch in judged) \
+            or _leading_mark(judged) \
             or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
