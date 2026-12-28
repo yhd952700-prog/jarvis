@@ -57,6 +57,10 @@ def lan_ipv4_addresses() -> List[str]:
                 continue
             if ip_obj.is_loopback or ip_obj.is_link_local:
                 continue
+            from src.common.signing_value import judged_san
+
+            if judged_san(ip) is None:
+                continue  # 公网地址不进本地证书 SAN
             if ip not in addrs:
                 addrs.append(ip)
     except OSError:
@@ -68,7 +72,9 @@ def lan_ipv4_addresses() -> List[str]:
             s.connect(("8.8.8.8", 80))
             ip = s.getsockname()[0]
             s.close()
-            if ip and ip not in addrs:
+            from src.common.signing_value import judged_san
+
+            if ip and judged_san(ip) is not None and ip not in addrs:
                 addrs.append(ip)
         except OSError:
             pass
@@ -98,6 +104,29 @@ def generate_certificate(cert_path: Path, key_path: Path,
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import NameOID
 
+    from src.common.atomic_write import atomic_write_bytes
+    from src.common.signing_value import (
+        judged_cert_days,
+        judged_extra_sans,
+        same_resolved_path,
+    )
+
+    judged_days = judged_cert_days(days)
+    if judged_days is None:
+        raise ValueError("证书有效期必须是 1..3650 天的整数")
+    days = judged_days
+    extra = judged_extra_sans(extra_sans)
+    if extra is None:
+        raise ValueError(
+            "额外 SAN 只认本机/局域网名字或私有地址"
+            "（不接受通配符与公网名字/IP）")
+    cert_path = Path(cert_path)
+    key_path = Path(key_path)
+    if same_resolved_path(cert_path, key_path):
+        raise ValueError("证书与私钥不能写到同一个文件")
+    if cert_path.is_symlink() or key_path.is_symlink():
+        raise ValueError("证书/私钥路径是符号链接，拒绝跟随覆写目标")
+
     sans = ["localhost", "127.0.0.1", "::1"]
     sans.extend(lan_ipv4_addresses())
     # 7-2：Tailscale 虚拟 IP 也进 SAN，手机在外面走 https 才能认这张证书；
@@ -105,10 +134,9 @@ def generate_certificate(cert_path: Path, key_path: Path,
     for ip in tailscale_ipv4_addresses():
         if ip not in sans:
             sans.append(ip)
-    if extra_sans:
-        for name in extra_sans:
-            if name and name not in sans:
-                sans.append(name)
+    for name in extra:
+        if name not in sans:
+            sans.append(name)
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
@@ -131,21 +159,38 @@ def generate_certificate(cert_path: Path, key_path: Path,
         .issuer_name(issuer)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now)
+        .not_valid_before(now - timedelta(days=1))
         .not_valid_after(now + timedelta(days=days))
         .add_extension(x509.SubjectAlternativeName(san_list), critical=False)
+        .add_extension(
+            x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True, content_commitment=False,
+                key_encipherment=True, data_encipherment=False,
+                key_agreement=False, key_cert_sign=False, crl_sign=False,
+                encipher_only=False, decipher_only=False),
+            critical=True)
+        .add_extension(
+            x509.ExtendedKeyUsage([x509.OID_SERVER_AUTH]), critical=False)
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
+            critical=False)
         .sign(key, hashes.SHA256())
     )
 
     cert_path.parent.mkdir(parents=True, exist_ok=True)
-    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    # 私钥：类 Unix 收紧权限。
-    key_path.write_bytes(
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(
+        cert_path, cert.public_bytes(serialization.Encoding.PEM))
+    # 私钥：原子落盘（不跟随链接）+ 类 Unix 收紧权限。
+    atomic_write_bytes(
+        key_path,
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.TraditionalOpenSSL,
             encryption_algorithm=serialization.NoEncryption(),
-        )
+        ),
     )
     try:
         os.chmod(key_path, 0o600)
@@ -164,7 +209,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--days", type=int, default=3650, help="有效期天数（默认 3650 ≈ 10 年）")
     args = parser.parse_args(argv)
 
-    result = generate_certificate(Path(args.cert), Path(args.key), args.san, args.days)
+    try:
+        result = generate_certificate(
+            Path(args.cert), Path(args.key), args.san, args.days)
+    except ValueError as exc:
+        print(f"失败：{exc}")
+        return 2
     print("=" * 62)
     print("本地 HTTPS 自签证书已生成")
     print("=" * 62)

@@ -47,6 +47,17 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.signing_value import (
+    exact_flag,
+    judged_artifact_path,
+    judged_export_format,
+    judged_generated_at,
+    judged_sequence,
+    judged_versions,
+    manifest_secret_free,
+    parse_signing_manifest,
+    same_resolved_path,
+)
 from src.security.encryption import (
     MachineBoundKeyError,
     is_machine_bound_payload,
@@ -99,6 +110,8 @@ def _load_private_key(key_path: Path) -> ed25519.Ed25519PrivateKey:
         raise SigningError(
             f"找不到私钥文件：{key_path}。先运行 keygen，或确认 --key-file 指向正确位置。"
         )
+    if key_path.is_symlink() or key_path.stat().st_size > 65536:
+        raise SigningError("私钥文件形状不合法（符号链接或过大），拒绝使用。")
     payload = key_path.read_bytes()
     if not is_machine_bound_payload(payload):
         raise SigningError(
@@ -154,7 +167,13 @@ def public_key_fingerprint(key: ed25519.Ed25519PrivateKey) -> str:
 
 def generate_keypair(key_dir: Path, *, force: bool = False) -> dict:
     """生成密钥对；返回路径与指纹（绝不包含私钥内容）。"""
+    judged_force = exact_flag(force)
+    if judged_force is None:
+        raise SigningError("force 必须是真假值。")
+    force = judged_force
     key_dir = Path(key_dir)
+    if key_dir.exists() and not key_dir.is_dir():
+        raise SigningError(f"私钥目录不是目录：{key_dir}")
     _ensure_outside_repo(key_dir)
     private_path = key_dir / PRIVATE_FILE_NAME
     if private_path.exists() and not force:
@@ -162,7 +181,10 @@ def generate_keypair(key_dir: Path, *, force: bool = False) -> dict:
             f"私钥已存在：{private_path}。覆盖会使旧发布包无法再用旧钥匙签名；"
             "确需重新生成请加 --force。"
         )
-    key_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        key_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SigningError(f"无法创建私钥目录：{key_dir}") from exc
     private = ed25519.Ed25519PrivateKey.generate()
     pem = private.private_bytes(
         serialization.Encoding.PEM,
@@ -170,6 +192,10 @@ def generate_keypair(key_dir: Path, *, force: bool = False) -> dict:
         serialization.NoEncryption(),
     )
     atomic_write_bytes(private_path, wrap_machine_bound(pem, purpose=_KEY_PURPOSE))
+    try:
+        os.chmod(private_path, 0o600)
+    except OSError:
+        pass  # Windows ACL 决定；类 Unix 必须收紧（含 force 覆盖旧文件）
     atomic_write_text(key_dir / PUBLIC_PEM_NAME, _public_pem(private) + "\n")
     atomic_write_text(key_dir / PUBLIC_B64_NAME, _public_b64(private) + "\n")
     return {
@@ -181,22 +207,26 @@ def generate_keypair(key_dir: Path, *, force: bool = False) -> dict:
 
 
 def export_public_key(key_path: Path, *, fmt: str = "pem") -> str:
+    judged_fmt = judged_export_format(fmt)
+    if judged_fmt is None:
+        raise SigningError("导出格式只认 pem 或 base64。")
     key = _load_private_key(Path(key_path))
-    value = _public_pem(key) if fmt == "pem" else _public_b64(key)
+    value = _public_pem(key) if judged_fmt == "pem" else _public_b64(key)
     return value if value.endswith("\n") else value + "\n"
 
 
 def _artifact_path(
     entry: dict, manifest_path: Path, artifact_dir: Optional[Path]
 ) -> Path:
-    raw = str(entry.get("artifact") or "").strip()
-    if not raw:
-        raise SigningError(f"发布项 {entry.get('version')!r} 缺少 artifact 字段。")
-    candidate = Path(raw)
-    if candidate.is_absolute():
-        return candidate
     base = Path(artifact_dir) if artifact_dir else manifest_path.parent
-    return base / candidate
+    judged = judged_artifact_path(entry.get("artifact"), base)
+    if judged is None:
+        raise SigningError(
+            "发布项 artifact 必须是发布目录内的相对路径"
+            f"（不接受绝对路径或 ../ 穿越）：{entry.get('version')!r}")
+    if (base / str(entry.get("artifact")).strip()).is_symlink():
+        raise SigningError("发布包是符号链接，拒绝签名链接指向的文件。")
+    return judged
 
 
 def _sha256_file(path: Path) -> str:
@@ -224,17 +254,32 @@ def sign_manifest(
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         raise SigningError(f"找不到发布清单：{manifest_path}")
-    text = manifest_path.read_text(encoding="utf-8")
+    if manifest_path.is_symlink():
+        raise SigningError("发布清单是符号链接，拒绝签名。")
+    try:
+        text = manifest_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SigningError("发布清单无法读取。") from exc
+    data = parse_signing_manifest(text)
+    if data is None:
+        raise SigningError(
+            "发布清单不合法：必须是严格 JSON（重复键/NaN/过大一律拒绝）。")
     try:
         parse_manifest(text)  # 只做结构/字段校验（sha256 必须 64 位 hex 等）
-        data = json.loads(text)
     except Exception as exc:  # noqa: BLE001 - 统一转成可读错误
         raise SigningError(f"发布清单不合法：{exc}") from exc
+    if not manifest_secret_free(data):
+        raise SigningError(
+            "发布清单含有疑似密钥字段/值，拒绝把它们签进清单并分发。")
+    if "generated_at" in data and judged_generated_at(data["generated_at"]) is None:
+        raise SigningError("发布清单 generated_at 形状不合法。")
 
     releases = data.get("releases")
     if not isinstance(releases, list) or not releases:
         raise SigningError("发布清单里没有 releases。")
-    wanted = {str(v) for v in versions} if versions else None
+    wanted = judged_versions(versions)
+    if versions is not None and wanted is None:
+        raise SigningError("--version 必须是版本字符串列表。")
 
     key = _load_private_key(Path(key_path))
     signed: list[dict] = []
@@ -284,15 +329,12 @@ def sign_manifest(
 
     # 清单级签名：sequence 只能递增，攻击者没有私钥无法伪造更大的序号，
     # 客户端据此拒绝“旧清单重放”。
-    existing = data.get(MANIFEST_SEQUENCE_FIELD)
-    if sequence is None:
-        sequence = (
-            existing + 1
-            if isinstance(existing, int) and not isinstance(existing, bool) and existing >= 1
-            else 1
-        )
-    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
-        raise SigningError("sequence 必须是 >= 1 的整数（用于防重放，只能递增）")
+    judged_seq = judged_sequence(data.get(MANIFEST_SEQUENCE_FIELD), sequence)
+    if judged_seq is None:
+        raise SigningError(
+            "sequence 必须是 >= 1 的整数且严格大于清单已有序号"
+            "（防重放水位线只能递增，垃圾已有序号不重置）")
+    sequence = judged_seq
     data[MANIFEST_SEQUENCE_FIELD] = sequence
     data.setdefault(
         "generated_at", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -400,6 +442,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             key_path = _resolve_key_file(args.key_file)
             text = export_public_key(key_path, fmt=args.format)
             if args.out:
+                if same_resolved_path(Path(args.out), key_path):
+                    raise SigningError(
+                        "拒绝把公钥写到私钥文件上（会毁掉私钥）。")
                 atomic_write_text(Path(args.out), text)
                 print(f"公钥已写入：{args.out}")
             else:
