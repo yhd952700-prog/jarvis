@@ -26,6 +26,11 @@ from src.common.memory_value import (
 
 __all__ = [
     "compliance_approved",
+    "compliance_category_key",
+    "compliance_erased_count",
+    "compliance_risk_level",
+    "exact_store_get",
+    "exact_store_values",
     "compliance_count",
     "compliance_details",
     "compliance_enum_list",
@@ -164,3 +169,51 @@ def compliance_details(value: Any) -> dict:
     if not isinstance(value, dict):
         raise ValueError("invalid compliance details")
     return clean_context(value)
+
+
+_RISK_LEVELS = ("low", "medium", "high")
+
+
+def compliance_risk_level(value: Any) -> Optional[str]:
+    """Exact risk text only; an evil-eq str never reads medium/high."""
+    return value if type(value) is str and value in _RISK_LEVELS else None
+
+
+def compliance_category_key(value: Any) -> Optional[str]:
+    """Erasure-report category: judged id, secret-shaped never rides."""
+    key = judged_id(value)
+    if key is None:
+        return None
+    from src.common.redaction import contains_secret
+
+    return None if contains_secret(key) else key
+
+
+def compliance_erased_count(value: Any) -> int:
+    """Erased item count without running evil __len__ hooks."""
+    if type(value) is dict:
+        return min(len(value), 10_000_000)
+    if type(value) in (list, tuple, set, frozenset, str, bytes):
+        return min(len(value), 10_000_000)
+    return 1
+
+
+def exact_store_get(store: Any, key: Any, row_cls: Any,
+                    id_attr: str) -> Any:
+    """Stored row only from an exact dict holding an exact row whose
+    identity matches the key; evil stores/rows fabricate nothing."""
+    if type(store) is not dict or type(key) is not str:
+        return None
+    row = dict.get(store, key)
+    if type(row) is not row_cls:
+        return None
+    return row if getattr(row, id_attr, None) == key else None
+
+
+def exact_store_values(store: Any, row_cls: Any,
+                       cap: int = 10000) -> list:
+    """Exact rows from an exact store, bounded; garbage rows skipped."""
+    if type(store) is not dict:
+        return []
+    return [row for row in list(dict.values(store))[:cap]
+            if type(row) is row_cls]
