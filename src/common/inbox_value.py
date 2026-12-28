@@ -192,9 +192,21 @@ def clean_triage(value: Any) -> Optional[dict]:
             return []
         return [inbox_label_or_empty(v, 1000) for v in raw[:50]
                 if inbox_label_or_empty(v, 1000)]
-    category = inbox_label_or_empty(value.get("category"), 64)
-    priority = inbox_label_or_empty(value.get("priority"), 64)
-    status = inbox_label_or_empty(value.get("status"), 64)
+    # Shadow spellings are the same enum word (triage-check-b):
+    # fullwidth/upper "sent" read "new" and reopened a closed
+    # triage, fullwidth "spam" read "other". NFKC-fold, then the
+    # enum authority returns the canonical table word.
+    from .enum_value import canonical_enum_folded_or_none
+
+    def _enum(key, allowed, default):
+        raw = inbox_label_or_empty(value.get(key), 64)
+        folded = unicodedata.normalize("NFKC", raw)
+        return canonical_enum_folded_or_none(
+            folded, allowed) or default
+
+    category = _enum("category", TRIAGE_CATEGORIES, "other")
+    priority = _enum("priority", TRIAGE_PRIORITIES, "normal")
+    status = _enum("status", TRIAGE_STATUSES, "new")
     receipt = value.get("send_receipt")
     if type(receipt) is dict:
         try:
@@ -218,17 +230,22 @@ def clean_triage(value: Any) -> Optional[dict]:
                 receipt = json.loads(encoded)
     elif receipt is not None:
         receipt = inbox_label_or_empty(receipt, 1000) or None
+    draft = inbox_text_or_empty(value.get("draft_reply"), _DRAFT_MAX)
+    if _shadow_or_secret(draft):
+        draft = ""
+    send_error = inbox_text_or_empty(value.get("send_error"), 1000)
+    if _shadow_or_secret(send_error):
+        send_error = ""
     return {
-        "category": category if category in TRIAGE_CATEGORIES else "other",
-        "priority": priority if priority in TRIAGE_PRIORITIES else "normal",
+        "category": category,
+        "priority": priority,
         "reasons": _list("reasons"), "points": _list("points"),
-        "draft_reply": inbox_text_or_empty(value.get("draft_reply"),
-                                           _DRAFT_MAX),
+        "draft_reply": draft,
         "todo": inbox_label_or_empty(value.get("todo"), 1000),
         "method": inbox_label_or_empty(value.get("method"), 64) or "rule",
         "needs_owner_attention": inbox_flag(
             value.get("needs_owner_attention")),
-        "status": status if status in TRIAGE_STATUSES else "new",
+        "status": status,
         "approval_id": inbox_id_or_none(value.get("approval_id")) or "",
         "send_receipt": receipt,
         "triaged_at": inbox_created_or_none(value.get("triaged_at")),
@@ -238,8 +255,7 @@ def clean_triage(value: Any) -> Optional[dict]:
                      "archived_by", "sent_at", "sent_by", "send_to",
                      "send_subject", "draft_sha256")
            if inbox_label_or_empty(value.get(k), 1000)},
-        **({"send_error": inbox_text_or_empty(value.get("send_error"), 1000)}
-           if inbox_text_or_empty(value.get("send_error"), 1000) else {}),
+        **({"send_error": send_error} if send_error else {}),
     }
 
 

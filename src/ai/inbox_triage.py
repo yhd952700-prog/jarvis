@@ -147,23 +147,26 @@ def classify_message(*, sender: str = "", title: str = "", text: str = "",
     from src.dual_engine import inbox_triage as contract
 
     from src.common.triage_value import (judged_classify_input,
-                                         judged_triage_verdict)
+                                         judged_triage_verdict,
+                                         triage_haystack_or_empty)
 
     judged = judged_classify_input(sender, title, text, channel)
     sender, title, text, channel = (judged["sender"], judged["title"],
                                     judged["text"], judged["channel"])
     inspection = inspect_external_content(
         f"{title}\n{text}", source=f"inbox:{channel or 'external'}")
-    hay_title = f"{sender}\n{title}".lower()
-    hay_text = text.lower()
+    hay_title = triage_haystack_or_empty(f"{sender}\n{title}")
+    hay_text = triage_haystack_or_empty(text)
     needle_hits = [
-        [2 if needle in hay_title else 1 if needle in hay_text else 0
+        [2 if triage_haystack_or_empty(needle) in hay_title
+         else 1 if triage_haystack_or_empty(needle) in hay_text else 0
          for needle in needles]
         for _category, needles in _RULES
     ]
-    hay = f"{title}\n{text}".lower()
+    hay = triage_haystack_or_empty(f"{title}\n{text}")
     sentences = _sentences(text)
-    high_hits = [hint in hay for hint in _HIGH_HINTS]
+    high_hits = [triage_haystack_or_empty(hint) in hay
+                 for hint in _HIGH_HINTS]
     verdict = judged_triage_verdict(
         contract.judge("classify", contract.GLOBAL_SPACE, {
             "needle_hits": needle_hits,
