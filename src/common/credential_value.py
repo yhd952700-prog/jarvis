@@ -68,15 +68,33 @@ def _identity_line(value: Any, cap: int) -> str:
     invisible/combining-only names refused."""
     if type(value) is not str or len(value) > cap + 1024:
         return ""
+    # NFKC (check-e): fullwidth spelling was a second identity
+    # beside the canonical one (principal/vault/permissions).
     folded = "".join(
         " " if _unicodedata.category(ch) == "Zs" else ch
-        for ch in _unicodedata.normalize("NFC", value))
+        for ch in _unicodedata.normalize("NFKC", value))
     text = _single_line(folded, cap)
     if not text:
         return ""
-    if not any(_unicodedata.category(ch) not in ("Mn", "Me")
-               and ch not in ("\u200c", "\u200d", " ")
+    # Pure punctuation is not an identity (check-e).
+    if not any(_unicodedata.category(ch)[0] in ("L", "N")
                for ch in text):
+        return ""
+    # Reserved placeholders / role-principal prefixes and mixed
+    # homoglyph spellings posed as credential identities beside
+    # the real ones (check-e); judgement delegates to the
+    # principal shadow-fold authority, no second table.
+    from src.common.principal_names import shadow_fold_text
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in ("null", "none", "undefined", "n/a",
+                    "global_legacy", "__unassigned__") or \
+            squashed.startswith(("role:", "principal:")):
+        return ""
+    plain = "".join(
+        ch for ch in _unicodedata.normalize("NFKD", text).casefold()
+        if not _unicodedata.category(ch).startswith("M")
+        and not ch.isspace())
+    if squashed != plain:
         return ""
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
@@ -124,13 +142,47 @@ def salt_or_none(value: Any) -> Optional[bytes]:
     return None
 
 
+def _shadow_key(key: str) -> str:
+    from src.common.principal_names import shadow_fold_text
+    return "".join(shadow_fold_text(key).split())
+
+
+def _canonical_keys(value: Any, depth: int, budget: list) -> Any:
+    """NFKC keys one identity; shadow duplicate keys raise.
+
+    A fullwidth ``password`` key slipped past clean_context's
+    sensitive-key stripping and rode into the imported record
+    (check-e); canonicalising keys first makes the sole
+    stripping authority see it.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 32:
+        raise ValueError("unbounded record")
+    if type(value) is dict:
+        out = {}
+        seen = set()
+        for key, val in value.items():
+            if type(key) is not str:
+                raise ValueError("non-string key")
+            folded = _shadow_key(key)
+            if folded in seen:
+                raise ValueError("shadow duplicate key")
+            seen.add(folded)
+            out[_unicodedata.normalize("NFKC", key)] = \
+                _canonical_keys(val, depth + 1, budget)
+        return out
+    if type(value) is list:
+        return [_canonical_keys(v, depth + 1, budget) for v in value]
+    return value
+
+
 def clean_credential_record(record: Any) -> Optional[dict]:
     """导入记录清洗：只认 dict，敏感键（password/token 等）递归剥离，
     非 JSON 形状丢弃；algo/ownership 等恢复字段原样保留（迁移不锁死）。"""
     if type(record) is not dict:
         return None
     try:
-        return clean_context(record)
+        return clean_context(_canonical_keys(record, 0, [10_000]))
     except ValueError:
         return None
 
@@ -188,13 +240,27 @@ def plain_body_or_empty(value: Any) -> dict:
         if budget[0] < 0 or depth > 8:
             return None
         if type(item) is dict:
-            return {k: _copy(v, depth + 1) for k, v in item.items()
-                    if type(k) is str and len(k) <= 1024}
+            out = {}
+            seen = set()
+            for k, v in item.items():
+                if type(k) is not str or len(k) > 1024:
+                    continue
+                # Shadow duplicate keys rode beside the real key
+                # (check-e); whole body reads empty fail-closed.
+                folded = _shadow_key(k)
+                if folded in seen:
+                    budget[0] = -1
+                    return None
+                seen.add(folded)
+                out[k] = _copy(v, depth + 1)
+            return out
         if type(item) is list:
             return [_copy(v, depth + 1) for v in item[:1000]]
         if type(item) in (str, int, float, bool) or item is None:
             if type(item) is float and not _math.isfinite(item):
                 return None
+            if type(item) is float and item == 0:
+                return 0.0  # -0.0 second zero (check-e)
             if type(item) is str and len(item) > 65_536:
                 return None
             return item
@@ -211,9 +277,14 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
 
     def _no_dup(pairs):
         obj = {}
+        seen = set()
         for key, val in pairs:
-            if key in obj:
+            # Shadow duplicate keys (fullwidth twin) rode beside
+            # the real key (check-e).
+            folded = _shadow_key(key)
+            if key in obj or folded in seen:
                 raise ValueError("duplicate key")
+            seen.add(folded)
             obj[key] = val
         return obj
 
@@ -224,7 +295,7 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
         number = float(raw)
         if not _math.isfinite(number):
             raise ValueError("non-finite number")
-        return number
+        return 0.0 if number == 0 else number
 
     try:
         parsed = _json.loads(text, object_pairs_hook=_no_dup,
@@ -255,6 +326,13 @@ def auto_login_payload_or_none(payload: Any, version: int) -> Optional[dict]:
     只回已知字段（extra 敏感字段不骑行）。"""
     if type(payload) is not dict:
         return None
+    # Shadow duplicate field keys were silently ignored beside
+    # the real field (check-e); whole payload refuses.
+    seen_keys = set()
+    for key in payload:
+        if type(key) is not str or _shadow_key(key) in seen_keys:
+            return None
+        seen_keys.add(_shadow_key(key))
     if type(payload.get("version")) is not int or payload["version"] != version:
         return None
     principal = principal_or_empty(payload.get("principal"))
@@ -349,6 +427,15 @@ def data_dir_or_none(value: Any) -> Optional[str]:
     if not text or len(text) > 4096 or any(
             _invisible(ch) for ch in text):
         return None
+    # Windows device-alias components (CON/con.txt) name a
+    # device, not a data directory (check-e); component
+    # judgement delegates to the path authority.
+    from src.common.path_value import component_or_none
+    for part in _re.split(r"[/\\]", text):
+        if part in ("", ".", "..") or _re.fullmatch(r"[A-Za-z]:", part):
+            continue
+        if component_or_none(part) is None:
+            return None
     return text
 
 
