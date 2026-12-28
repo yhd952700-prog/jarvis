@@ -134,7 +134,7 @@ class Scope:
     can_administer: bool = field(default=_UNSET_ADMIN, kw_only=True)
 
     def __post_init__(self) -> None:
-        space = scope_id_or_none(self.space)
+        space = scope_id_or_none(self.space, allow_global_legacy=True)
         if space is None:
             raise ValueError("Scope.space is not a valid space id")
         object.__setattr__(self, "space", space)
@@ -242,7 +242,7 @@ def _scope_shape_ok(scope: object) -> bool:
 
 
 def _scope_shape_judged(scope: Scope) -> bool:
-    if scope_id_or_none(scope.space) != scope.space:
+    if scope_id_or_none(scope.space, allow_global_legacy=True) != scope.space:
         return False
     if scope_id_or_none(scope.agent) != scope.agent:
         return False
@@ -486,7 +486,7 @@ def bind_space_scope(
                             and not space_id.strip()):
         space = GLOBAL_SPACE
     else:
-        judged_space = scope_id_or_none(space_id)
+        judged_space = scope_id_or_none(space_id, allow_global_legacy=True)
         if judged_space is None:
             raise ValueError("space_id is not a valid space id")
         space = judged_space
@@ -555,7 +555,7 @@ def resolve_space_id(explicit: object = None) -> Optional[str]:
         # never explicit attribution to another Space.
         scope = current_scope()
         return scope.space if scope is not None else None
-    return scope_id_or_none(explicit)
+    return scope_id_or_none(explicit, allow_global_legacy=True)
 
 
 @contextmanager
@@ -578,7 +578,7 @@ def ensure_space_scope(
                             and not space_id.strip()):
         space = GLOBAL_SPACE
     else:
-        judged_space = scope_id_or_none(space_id)
+        judged_space = scope_id_or_none(space_id, allow_global_legacy=True)
         if judged_space is None:
             raise ValueError("space_id is not a valid space id")
         space = judged_space

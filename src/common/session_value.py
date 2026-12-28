@@ -772,9 +772,23 @@ FENCE_MAX = 2 ** 63 - 1
 
 
 def scope_id_or_none(value: Any,
-                     max_chars: int = SESSION_ID_MAX_CHARS
+                     max_chars: int = SESSION_ID_MAX_CHARS,
+                     *,
+                     allow_global_legacy: bool = False
                      ) -> Optional[str]:
-    """Bounded single-token space/agent/session/turn id, or None."""
+    """Bounded single-token space/agent/session/turn id, or None.
+
+    ``global_legacy`` is a reserved placeholder for session/bot/
+    agent identities (session-check-j), but it is also the real
+    internal Space bucket for unscoped legacy work
+    (``runtime_scope.GLOBAL_SPACE``): refusing it as a Space made
+    every unscoped goal run fail. Space positions therefore pass
+    ``allow_global_legacy=True`` and only the exact canonical
+    spelling passes -- shadow/fullwidth spellings stay refused.
+    """
+    if allow_global_legacy and type(value) is str \
+            and value == "global_legacy":
+        return value
     return session_id_or_none(value, max_chars)
 
 

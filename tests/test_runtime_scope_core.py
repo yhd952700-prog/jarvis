@@ -39,6 +39,18 @@ def test_cross_space_rebind_refused():
 
 
 def test_global_legacy_empty_space():
+    # Exact canonical global_legacy is the real unscoped Space
+    # bucket (empty space_id binds it too); refusing it as a Space
+    # broke every unscoped goal run (CI 52300609114). Shadow
+    # spellings and the agent position stay refused, as does the
+    # session/bot identity position (session-check-j).
+    with bind_space_scope(GLOBAL_SPACE, agent_id="emp-1"):
+        assert current_scope().space == GLOBAL_SPACE
+    assert Scope(GLOBAL_SPACE, "emp-1", System("boot")).is_global
+    with pytest.raises(ValueError):
+        Scope("ｇｌｏｂａｌ＿ｌｅｇａｃｙ", "emp-1", System("boot"))
+    with pytest.raises(ValueError):
+        Scope(GLOBAL_SPACE, GLOBAL_SPACE, System("boot"))
     with bind_space_scope("", agent_id="emp-1"):
         assert current_scope().space == GLOBAL_SPACE
     with bind_space_scope("space-a", agent_id="emp-1"):
