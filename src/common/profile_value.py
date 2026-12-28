@@ -429,18 +429,34 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
         return ""
     segment = match.group(1)
     from .path_value import alias_component_or_none
+    from .principal_names import shadow_fold_text
+    # Shadow/reserved/filler segment (e): homoglyph, pure
+    # punctuation, invisible filler and reserved-namespace
+    # spellings are never this Bot's stable path.
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", segment)
+        if not unicodedata.category(ch).startswith("M")).casefold()
+    squashed = "".join(shadow_fold_text(segment).split())
     if len(segment) > 128 or segment in (".", "..") \
             or alias_component_or_none(segment) is None \
             or _secret_shaped(segment) \
             or not _has_visible(segment) \
+            or not any(unicodedata.category(ch)[0] in "LN"
+                       or unicodedata.category(ch) == "So"
+                       for ch in segment) \
+            or any(ch in "\u2800\u3164\uffa0\u115f\u1160\ufffc"
+                   "\u17b4\u17b5" for ch in segment) \
+            or shadow_fold_text(segment) != demarked \
+            or squashed in ("global_legacy", "__unassigned__") \
+            or squashed.startswith(("role:", "principal:", "human:")) \
             or any(_unsafe_char(segment, i)
                    for i in range(len(segment))):
         return ""
     if bot_id is not None:
         # Exact bot id only: subclass eq forged a match, and a
         # slash/secret id is never this Bot's stable path (c).
-        # NFC-equivalent spellings are the same Bot (d); the
-        # stored spelling is returned unchanged for fetching.
+        # NFC/NFKC-equivalent spellings are the same Bot (d/e);
+        # the stored spelling is returned unchanged for fetching.
         if type(bot_id) is not str or len(bot_id) > 1024 \
                 or unicodedata.normalize("NFKC", _canonical(segment)) \
                 != unicodedata.normalize("NFKC", _canonical(bot_id)):

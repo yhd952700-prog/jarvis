@@ -93,6 +93,33 @@ def _has_visible(text: str) -> bool:
         for ch in text)
 
 
+# Invisible fillers with visible categories (braille blank,
+# Hangul fillers, object replacement): pure-filler or
+# filler-suffixed spellings are shadow identities/text
+# (avatar-check-e, principal-check-h shape).
+_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
+def _has_substance(text: str) -> bool:
+    """Letters/digits/ideographs/symbols are substance; pure
+    punctuation/marks/fillers are no identity or detail."""
+    return any(
+        unicodedata.category(ch)[0] in "LN"
+        or unicodedata.category(ch) == "So"
+        for ch in text)
+
+
+def _homoglyph_shadow(text: str) -> bool:
+    """Cyrillic/Greek lookalike spelling of a Latin identity:
+    judgement folds via the one shadow authority
+    (principal_names.shadow_fold_text, oauth-check-d shape)."""
+    from src.common.principal_names import shadow_fold_text
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")).casefold()
+    return shadow_fold_text(text) != demarked
+
+
 def _has_control(text: str) -> bool:
     # ZWJ/ZWNJ stay legal (emoji sequences); other format/control
     # characters (incl. bidi overrides, soft hyphen, CGJ, ALM,
@@ -123,9 +150,24 @@ def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
         return None
     if len(value) > judged_cap + 1024:
         return None
-    text = _canonical(value.strip())
+    # NFKC identity (e): fullwidth/NFD spellings are the same
+    # agent/avatar beside the canonical one (session parity);
+    # Zs variants and space runs fold to one spelling.
+    text = " ".join(_canonical(
+        unicodedata.normalize("NFKC", value.strip())).split())
     if (not text or len(text) > judged_cap or _has_control(text)
-            or not _has_visible(text) or _secret_shaped(text)):
+            or not _has_substance(text)
+            or any(ch in _FILLERS for ch in text)
+            or _homoglyph_shadow(text)
+            or _secret_shaped(text)):
+        return None
+    # Reserved namespace spellings (incl. shadow/fullwidth and
+    # space-split forms) never pose as an agent/avatar id.
+    from src.common.principal_names import shadow_fold_text
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in ("global_legacy", "__unassigned__") \
+            or squashed.startswith(
+                ("role:", "principal:", "human:")):
         return None
     return text
 
@@ -141,7 +183,7 @@ def epoch_or_none(value: Any) -> float | None:
         return None
     if not math.isfinite(number) or number < 0 or number > _MAX_EPOCH:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0 (e)
 
 
 def past_epoch_or_none(value: Any, now: Any,
@@ -196,7 +238,8 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
         or (not _is_invisible(ch)
             and unicodedata.category(ch)
             not in ("Cc", "Cf", "Cs", "Zl", "Zp"))))
-    if text.strip() and not _has_visible(text):
+    if text.strip() and (not _has_substance(text)
+                         or any(ch in _FILLERS for ch in text)):
         return ""
     return text[:judged_cap]
 
@@ -209,7 +252,10 @@ def collaborators_or_empty(value: Any) -> list[str]:
     if type(value) not in (list, tuple):
         return []
     result: list[str] = []
-    for item in value[:1000]:
+    # Prefix masking (e): 1000 garbage rows hid real
+    # collaborators behind them; scan past cheap rows, the
+    # output cap still bounds the result.
+    for item in value[:10000]:
         judged = mascot_id_or_none(item)
         if judged is not None and judged not in result:
             result.append(judged)
@@ -230,7 +276,11 @@ def _json_value_or_none(value: Any, depth: int,
     if type(value) is int:
         return value if abs(value) <= _MAX_SEQ else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        # Bounded canonical float (e): 1e308 rode the journal,
+        # -0.0 was a second spelling of 0.0.
+        if not math.isfinite(value) or abs(value) > 1e15:
+            return None
+        return value + 0.0
     if type(value) is str:
         budget[1] -= len(value)
         if (budget[1] < 0 or len(value) > _MAX_PAYLOAD_STR
@@ -318,8 +368,12 @@ def detail_or_empty(value: Any) -> dict:
     seen_keys: set[str] = set()
     from itertools import islice
     # islice: list(...) materialized a 500k-key stored detail
-    # whole before the 1000 cap ever applied (d).
-    for key, item in islice(value.items(), 1000):
+    # whole before the 1000 cap ever applied (d).  Scan past
+    # skipped garbage rows (e): 1000 bad keys hid the real
+    # prompt behind them; output stays capped at 1000.
+    for key, item in islice(value.items(), 10000):
+        if len(result) >= 1000:
+            break
         judged_key = mascot_id_or_none(key, cap=100)
         if (judged_key is None or judged_key in seen_keys
                 or _secret_key(judged_key, item)):
@@ -343,18 +397,34 @@ def detail_or_empty(value: Any) -> dict:
     return result
 
 
-def activity_or_none(value: Any) -> dict | None:
-    """Stored collaborating activity: judged shape or None."""
+def _exact_key_view(value: Any) -> dict | None:
+    """Exact-str-key view: evil subclass keys never run eq
+    hooks on lookup or forge a field (e)."""
     if not _plain_mapping(value):
         return None
-    if type(value.get("type")) is not str \
-            or value.get("type") != "collaborating":
+    view: dict[str, Any] = {}
+    for key, item in value.items():
+        if type(key) is not str:
+            return None
+        view[key] = item
+    return view
+
+
+def activity_or_none(value: Any) -> dict | None:
+    """Stored collaborating activity: judged shape or None."""
+    view = _exact_key_view(value)
+    if view is None or type(view.get("type")) is not str:
+        return None
+    # Shadow type spelling reads the true activity (e): a
+    # ZWSP/fullwidth "collaborating" hid real collaboration.
+    from src.common.principal_names import shadow_fold_text
+    if shadow_fold_text(view["type"]).strip() != "collaborating":
         return None
     return {
         "type": "collaborating",
-        "collaborators": collaborators_or_empty(value.get("collaborators")),
-        "task_id": mascot_id_or_none(value.get("task_id")),
-        "step": detail_text(value.get("step"), cap=500),
+        "collaborators": collaborators_or_empty(view.get("collaborators")),
+        "task_id": mascot_id_or_none(view.get("task_id")),
+        "step": detail_text(view.get("step"), cap=500),
     }
 
 
@@ -390,6 +460,14 @@ def persist_path_or_none(value: Any) -> str | None:
         if any(ch != " " and unicodedata.category(ch) == "Zs"
                for ch in segment):
             return None
+        # Shadow segment spellings (e): fullwidth/NFD/homoglyph
+        # and filler/pure-punctuation segments name one db
+        # under a second visual spelling.
+        if (unicodedata.normalize("NFKC", segment) != segment
+                or any(ch in _FILLERS for ch in segment)
+                or not _has_substance(segment)
+                or _homoglyph_shadow(segment)):
+            return None
         if alias_component_or_none(segment) is None:
             return None
     return text
@@ -408,7 +486,9 @@ def seen_ids_or_empty(value: Any) -> list[str]:
         return []
     result: list[str] = []
     seen: set[str] = set()
-    for item in value[:100000]:
+    # Prefix masking (e): garbage rows past the old scan cap
+    # hid real seen ids; materialised rows are already paid.
+    for item in value[:200000]:
         judged = mascot_id_or_none(item)
         if judged is not None and judged not in seen:
             seen.add(judged)
@@ -453,7 +533,10 @@ def presentation_verdict_or_none(
     really emits; tampered badge/class/detail_keys read None so
     the caller fails closed instead of riding containers or
     crashing on unknown detail keys."""
+    # Exact-str keys only (e): evil subclass keys ran eq hooks
+    # in set membership / lookup and could forge fields.
     if (type(value) is not dict
+            or any(type(key) is not str for key in value)
             or mascot_id_or_none(state, cap=64) is None
             or type(collaborating) is not bool
             or not set(value) <= _VERDICT_KEYS
@@ -461,7 +544,9 @@ def presentation_verdict_or_none(
             or value.get("state", state) != state):
         return None
     badge = value.get("badge")
-    if type(badge) is not dict or set(badge) != {"icon", "tone"}:
+    if type(badge) is not dict \
+            or any(type(key) is not str for key in badge) \
+            or set(badge) != {"icon", "tone"}:
         return None
     icon = mascot_id_or_none(badge.get("icon"), cap=64)
     tone = mascot_id_or_none(badge.get("tone"), cap=64)
@@ -474,7 +559,8 @@ def presentation_verdict_or_none(
             or len(static) > 64
             or not animation.startswith("mascot-anim-")
             or reduced != "mascot-static"
-            or _has_control(static) or not _has_visible(static)
+            or _has_control(static) or not _has_substance(static)
+            or any(ch in _FILLERS for ch in static)
             or static != _canonical(static)
             or _secret_shaped(static)):
         return None
@@ -489,14 +575,17 @@ def presentation_verdict_or_none(
     if collaborating != (activity is not None):
         return None
     if activity is not None:
-        if type(activity) is not dict or set(activity) != set(
-                _ACTIVITY_BADGE_KEYS):
+        if type(activity) is not dict \
+                or any(type(key) is not str for key in activity) \
+                or set(activity) != set(_ACTIVITY_BADGE_KEYS):
             return None
         cleaned = {}
         for key in _ACTIVITY_BADGE_KEYS:
             text = activity.get(key)
             if (type(text) is not str or not text.strip()
                     or len(text) > 128 or _has_control(text)
+                    or not _has_substance(text)
+                    or any(ch in _FILLERS for ch in text)
                     or _secret_shaped(text)):
                 return None
             cleaned[key] = text
