@@ -12,9 +12,44 @@ canonical True/1.
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from typing import Any, Optional
 
+from .path_value import _windows_alias_stem, mixed_homoglyph
+from .principal_names import reserved_principal_identity, shadow_fold_text
 from .profile_value import judge_single_line, profile_flag, single_line_for_prompt
+from .session_value import secret_shaped_text
+
+_ENCODED_SHADOW = re.compile(r"%(?:2e|2f|3a|5c|00)", re.IGNORECASE)
+_DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+
+
+def _shadow_text(text: str) -> bool:
+    """PUA/unassigned/enclosing/leading-mark/edge-joiner shadow."""
+    if not text:
+        return True
+    if unicodedata.category(text[0]).startswith("M"):
+        return True
+    if text[0] in ("\u200c", "\u200d") or text[-1] in ("\u200c", "\u200d"):
+        return True
+    return any(
+        unicodedata.category(ch) in ("Co", "Cn", "Me")
+        or 0x20D0 <= ord(ch) <= 0x20F0
+        or 0xFE20 <= ord(ch) <= 0xFE2F
+        for ch in text)
+
+
+def _split_secret(text: str) -> bool:
+    """Separator-split secret is the same secret (org-check-b)."""
+    if secret_shaped_text(text):
+        return True
+    compact = "".join(
+        ch for ch in text
+        if ch not in "./|:_@#+=~% \t"
+        and not unicodedata.category(ch).startswith("M"))
+    return compact != text and secret_shaped_text(compact)
+
 
 ORG_KINDS = (
     "company", "business_unit", "branch", "department", "team", "position",
@@ -32,40 +67,65 @@ def org_flag(value: Any) -> bool:
 
 
 def org_sort_order(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(-1_000_000, min(1_000_000, value))
 
 
 def org_seq(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return min(value, 10**12)
 
 
 def org_epoch(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     result = float(value)
     if not math.isfinite(result) or result < 0 or result > 4102444800:
         return 0.0
-    return result
+    return result + 0.0
+
+
+def _enum_value(value: Any, allowed: tuple, fallback: str) -> str:
+    # Shadow spelling reads the true enum (org-check-b):
+    # fullwidth team read department, fullwidth human read
+    # employee; evil str hooks never run.
+    if type(value) is not str or len(value) > 128:
+        return fallback
+    kind = "".join(shadow_fold_text(value).split())
+    return kind if kind in allowed else fallback
 
 
 def org_kind(value: Any) -> str:
-    kind = value.strip().lower() if isinstance(value, str) else ""
-    return kind if kind in ORG_KINDS else "department"
+    return _enum_value(value, ORG_KINDS, "department")
 
 
 def org_subject_type(value: Any) -> str:
-    kind = value.strip().lower() if isinstance(value, str) else ""
-    return kind if kind in SUBJECT_TYPES else "employee"
+    return _enum_value(value, SUBJECT_TYPES, "employee")
 
 
 def org_id(value: Any) -> str:
-    """Legacy id cell: bounded single-token string or ""."""
-    judged = judge_single_line(value, 200) if isinstance(value, str) else None
+    """Legacy id cell: bounded single-token string or "".
+
+    Namespace/reserved/Windows-alias/encoded/shadow spellings
+    posed as a second org identity beside the bare one
+    (org-check-b); judgement delegates to the principal/path/
+    session authorities.  Fullwidth canonicalises to the one
+    identity; cafe/Chinese/model-colon ids keep.
+    """
+    if type(value) is not str or len(value) > 264:
+        return ""
+    judged = judge_single_line(
+        unicodedata.normalize("NFKC", value), 200)
     if not judged or any(ch.isspace() for ch in judged):
+        return ""
+    if "/" in judged or "\\" in judged or judged.endswith(".") \
+            or _ENCODED_SHADOW.search(judged) \
+            or reserved_principal_identity(judged) \
+            or _windows_alias_stem(judged) \
+            or _shadow_text(judged) or mixed_homoglyph(judged) \
+            or _split_secret(judged):
         return ""
     return judged
 
@@ -75,40 +135,77 @@ def org_text(value: Any, cap: int) -> str:
     return single_line_for_prompt(value, cap)
 
 
-def org_title_or_none(value: Any) -> Optional[str]:
-    return judge_single_line(value, MAX_TITLE)
-
-
-def org_label_or_none(value: Any) -> Optional[str]:
-    return judge_single_line(value, MAX_LABEL)
-
-
-def org_capacity(value: Any) -> float:
-    """Member capacity pct: finite true number in [0, 1000]."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("capacity_pct must be a finite number")
-    result = float(value)
-    if not math.isfinite(result) or result < 0 or result > 1000:
-        raise ValueError("capacity_pct out of range")
-    return result
-
-
-def _org_token(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str):
+def _org_write_text(value: Any, cap: int) -> Optional[str]:
+    if type(value) is not str:
         return None
-    judged = judge_single_line(value.strip(), cap)
-    if not judged or any(ch.isspace() for ch in judged):
+    judged = judge_single_line(value, cap)
+    if judged is None or _shadow_text(judged) \
+            or _split_secret(judged):
         return None
     return judged
 
 
+def org_title_or_none(value: Any) -> Optional[str]:
+    return _org_write_text(value, MAX_TITLE)
+
+
+def org_label_or_none(value: Any) -> Optional[str]:
+    return _org_write_text(value, MAX_LABEL)
+
+
+def org_capacity(value: Any) -> float:
+    """Member capacity pct: finite true number in [0, 1000]."""
+    if type(value) not in (int, float):
+        raise ValueError("capacity_pct must be a finite number")
+    result = float(value)
+    if not math.isfinite(result) or result < 0 or result > 1000:
+        raise ValueError("capacity_pct out of range")
+    return result + 0.0
+
+
 def org_domain_input(value: Any) -> Optional[str]:
-    """Domain text crossing to the core: bounded single token."""
-    return _org_token(value, 253)
+    """Domain text crossing to the core: canonical domain.
+
+    Namespace/port/path/secret/shadow spellings rode to the
+    core beside the real domain (org-check-b); case/fullwidth/
+    trailing-dot spellings canonicalise to the one domain.
+    """
+    if type(value) is not str or len(value) > 317:
+        return None
+    judged = judge_single_line(
+        unicodedata.normalize("NFKC", value.strip()), 253)
+    if not judged or _shadow_text(judged) \
+            or mixed_homoglyph(judged) or _split_secret(judged):
+        return None
+    domain = judged.rstrip(".").casefold()
+    if not domain or len(domain) > 253 or ".." in domain:
+        return None
+    labels = domain.split(".")
+    if any(not _DOMAIN_LABEL.match(label) for label in labels):
+        return None
+    if _windows_alias_stem(domain):
+        return None
+    return domain
 
 
 def org_email_input(value: Any) -> Optional[str]:
-    return _org_token(value, 320)
+    if type(value) is not str or len(value) > 384:
+        return None
+    judged = judge_single_line(
+        unicodedata.normalize("NFKC", value.strip()), 320)
+    if not judged or judged.count("@") != 1 \
+            or any(ch.isspace() for ch in judged) \
+            or _shadow_text(judged) or _split_secret(judged):
+        return None
+    local, _, domain = judged.partition("@")
+    if not local or len(local) > 64 or ":" in local \
+            or local.startswith(".") or local.endswith(".") \
+            or ".." in local or reserved_principal_identity(local):
+        return None
+    judged_domain = org_domain_input(domain)
+    if judged_domain is None:
+        return None
+    return local + "@" + judged_domain
 
 
 def org_space_input(value: Any) -> str:
@@ -117,18 +214,22 @@ def org_space_input(value: Any) -> str:
 
 
 def org_domain_list(value: Any) -> Optional[list]:
-    """Allowlist: bare string is one domain; garbage reads None."""
-    if isinstance(value, str):
+    """Allowlist: bare string is one domain; garbage reads None.
+
+    Shadow duplicates are one entry; evil containers refuse.
+    """
+    if type(value) is str:
         judged = org_domain_input(value)
         return [judged] if judged else None
-    if not isinstance(value, (list, tuple)) or len(value) > 100:
+    if type(value) not in (list, tuple) or len(value) > 100:
         return None
     result = []
     for item in value:
         judged = org_domain_input(item)
         if judged is None:
             return None
-        result.append(judged)
+        if judged not in result:
+            result.append(judged)
     return result
 
 
