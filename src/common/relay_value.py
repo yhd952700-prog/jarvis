@@ -467,7 +467,8 @@ def _one_header(values: Any) -> Optional[str]:
     if len(items) != 1 or type(items[0]) is not str \
             or len(items[0]) > MAX_HEADER_VALUE:
         return None
-    return items[0].strip()
+    # referer-check: 只剥 OWS，NBSP 等影子空不读缺席。
+    return items[0].strip(" \t")
 
 
 def origin_is_own(origin_values: Any, host_values: Any,
@@ -486,7 +487,10 @@ def origin_is_own(origin_values: Any, host_values: Any,
         if sec_fetch_site_values else ""
     if fetch_site is None:
         return False
-    if fetch_site and fetch_site.lower() not in ("same-origin", "none"):
+    # referer-check: Sec-Fetch 判定归 csrf_value 唯一权威
+    # （影子拼写/影子空同判），不再手写 lower 等值。
+    from src.common.csrf_value import sec_fetch_cross_site
+    if fetch_site and sec_fetch_cross_site(fetch_site):
         return False
     host = _one_header(host_values)
     if not host:

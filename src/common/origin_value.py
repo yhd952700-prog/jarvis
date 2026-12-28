@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 from typing import Any, Optional
 
 from .loopback import is_loopback_host
@@ -134,6 +135,47 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
             and parsed.port == parsed_host.port)
 
 
+def referer_same_origin_as_host(value: Any, host_header: Any, *,
+                                allow_https: Any = False) -> bool:
+    """Referer 与 Host 是否同源（Referer 解析唯一权威）。
+
+    路径/查询可带；userinfo/fragment 拒绝（浏览器 Referer
+    永不带，出现即伪造）。影子空（NBSP/表意空格等非 OWS
+    空白）、Cf/Cs/Co/Cn/Zl/Zp 与非 ASCII 空格、secret 或
+    分隔拆分 secret 形路径/查询一律不读同源——此前只判
+    主机 secret，同源 Referer 路径里骑 secret/Cf 照放行，
+    csrf 面还另写一份解析与本权威分裂。café/中文路径保留。
+    """
+    if type(value) is not str or len(value) > 8192:
+        return False
+    raw = value.strip(" \t")
+    if not raw:
+        return False
+    if any(unicodedata.category(ch) in
+           ("Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+           or (unicodedata.category(ch) == "Zs" and ch != " ")
+           for ch in raw):
+        return False
+    if contains_secret(raw):
+        return False
+    from src.common.auth_value import _split_secret
+    if _split_secret(raw):
+        return False
+    schemes = ("http", "https") if allow_https is True else ("http",)
+    try:
+        parsed = parse_absolute_url(raw, allowed_schemes=schemes)
+    except UrlParseError:
+        return False
+    if (parsed.has_userinfo or parsed.has_fragment
+            or not parsed.host_ascii):
+        return False
+    host = parsed.host_ascii
+    if ":" in host:
+        host = f"[{host}]"
+    return same_origin_as_host(
+        f"{parsed.scheme}://{host}:{parsed.port}", host_header)
+
+
 def http_same_origin_as_host(value: Any, host_header: Any, *,
                              allow_path: bool = False) -> bool:
     """http Origin/Referer 与 Host 是否同源（中继面口径）。
@@ -146,22 +188,7 @@ def http_same_origin_as_host(value: Any, host_header: Any, *,
     端口省略/尾点/IPv6 规范形真自家曾误拒）。
     """
     if allow_path is True:
-        if type(value) is not str or len(value) > 8192:
-            return False
-        try:
-            parsed = parse_absolute_url(
-                value.strip(), allowed_schemes=("http",))
-        except UrlParseError:
-            return False
-        if (parsed.has_userinfo or parsed.has_fragment
-                or not parsed.host_ascii
-                or contains_secret(parsed.host_ascii)):
-            return False
-        origin = f"http://{parsed.host_ascii}" \
-            if ":" not in parsed.host_ascii else \
-            f"http://[{parsed.host_ascii}]"
-        origin = f"{origin}:{parsed.port}"
-        return same_origin_as_host(origin, host_header)
+        return referer_same_origin_as_host(value, host_header)
     parsed_origin = parse_origin_or_none(value)
     if parsed_origin is None or parsed_origin.scheme != "http":
         return False
@@ -261,6 +288,7 @@ __all__ = [
     "loopback_origin_or_none",
     "origin_host_or_empty",
     "parse_origin_or_none",
+    "referer_same_origin_as_host",
     "same_origin_as_host",
     "same_origin_loopback_allowed",
     "urls_same_origin",

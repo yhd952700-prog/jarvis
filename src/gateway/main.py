@@ -1487,7 +1487,8 @@ class HostGuardMiddleware:
              "authorization", "x-jarvis-token", "x-liuhao-token",
              # csrf-check: 重复 Referer 冲突同查，无 Origin
              # 写闸读 Referer 判跨站，歧义头不直达。
-             "referer",
+             # referer-check: referrer 拼写同查同判。
+             "referer", "referrer",
              "x-jarvis-metrics-token")
             + FORWARDED_IDENTITY_HEADERS
             + _WS_CONFLICT_HEADERS,
@@ -1553,6 +1554,8 @@ class HostGuardMiddleware:
                 ws_origin, raw_host,
                 headers.get("sec-fetch-site"),
                 allowlisted=allowlisted,
+                referer=headers.get("referer"),
+                referrer=headers.get("referrer"),
             ):
                 logger.warning(
                     "SECURITY_REJECTED reason=cross_site_websocket "
@@ -1591,6 +1594,7 @@ class HostGuardMiddleware:
             raw_method, origin, headers.get("referer"),
             headers.get("sec-fetch-site"), raw_host,
             origin_allowlisted=origin_allowlisted,
+            referrer=headers.get("referrer"),
         ):
             logger.warning(
                 "SECURITY_REJECTED reason=cross_site_write method=%s path=%s "

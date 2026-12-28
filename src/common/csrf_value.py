@@ -1,4 +1,4 @@
-"""CSRF 写请求判定唯一权威（csrf-check 2026-12-28）。
+"""CSRF 写请求判定唯一权威（csrf-check 2026-12-28；referer-check 2026-12-28 续批）。
 
 此前 HostGuard 写闸只看 Origin 与 Sec-Fetch-Site 精确
 ``cross-site``：无 Origin 时哪怕 Referer 明示外站、
@@ -19,9 +19,7 @@ from __future__ import annotations
 import unicodedata
 from typing import Any
 
-from .origin_value import same_origin_as_host
-from .redaction import contains_secret
-from .url_parse import UrlParseError, parse_absolute_url
+from .origin_value import referer_same_origin_as_host
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _FETCH_OK = frozenset({"same-origin", "none"})
@@ -45,29 +43,14 @@ def sec_fetch_cross_site(value: Any) -> bool:
         return False
     if type(value) is not str or len(value) > 64:
         return True
+    if not value.strip(" \t"):
+        return False  # 纯 OWS = 缺席
     folded = _fold(value)
     if not folded:
-        return False
+        # referer-check: NBSP/表意空格/BOM 影子空不是缺席，
+        # 此前读 False 与 ZWSP 拒绝口径分裂。
+        return True
     return folded not in _FETCH_OK
-
-
-def _referer_same_origin(referer: Any, raw_host: Any) -> bool:
-    if type(referer) is not str or len(referer) > 8192:
-        return False
-    try:
-        parsed = parse_absolute_url(
-            referer.strip(), allowed_schemes=("http", "https"))
-    except UrlParseError:
-        return False
-    if (parsed.has_userinfo or parsed.has_fragment
-            or not parsed.host_ascii
-            or contains_secret(parsed.host_ascii)):
-        return False
-    host = parsed.host_ascii
-    if ":" in host:
-        host = f"[{host}]"
-    return same_origin_as_host(
-        f"{parsed.scheme}://{host}:{parsed.port}", raw_host)
 
 
 def csrf_write_rejected(
@@ -78,6 +61,7 @@ def csrf_write_rejected(
     raw_host: Any,
     *,
     origin_allowlisted: Any = False,
+    referrer: Any = None,
 ) -> bool:
     """写请求是否跨站拒绝。安全方法不参与拦截。
 
@@ -92,14 +76,21 @@ def csrf_write_rejected(
         return False
     if origin is not None and type(origin) is not str:
         return True
-    if type(origin) is str and origin.strip():
+    # referer-check: 影子空 Origin（NBSP 等非 OWS 空白）是
+    # 在场信号不是缺席；纯 OWS 才读无 Origin。
+    if type(origin) is str and origin.strip(" \t"):
         return origin_allowlisted is not True
     if sec_fetch_cross_site(sec_fetch_site):
         return True
-    if referer is not None:
-        if type(referer) is not str:
+    # referer/referrer 两拼写同判（redirect_guard 早已同剥），
+    # 任一在场但非同源即拒；解析归 origin_value 唯一权威。
+    for signal in (referer, referrer):
+        if signal is None:
+            continue
+        if type(signal) is not str:
             return True
-        if referer.strip() and not _referer_same_origin(referer, raw_host):
+        if signal.strip(" \t") and not referer_same_origin_as_host(
+                signal, raw_host, allow_https=True):
             return True
     return False
 

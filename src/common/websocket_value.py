@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from .csrf_value import sec_fetch_cross_site
-from .origin_value import same_origin_as_host
+from .origin_value import referer_same_origin_as_host, same_origin_as_host
 
 #: 重复多值冲突 fail-closed 的握手头（同值重复不算冲突，
 #: 冲突判定归 http_headers.scope_header_conflicts）。
@@ -40,6 +40,8 @@ def websocket_handshake_allowed(
     sec_fetch_site: Any = None,
     *,
     allowlisted: Any = False,
+    referer: Any = None,
+    referrer: Any = None,
 ) -> bool:
     """WS 握手 Origin 判定。
 
@@ -51,7 +53,8 @@ def websocket_handshake_allowed(
     """
     if origin is not None and type(origin) is not str:
         return False
-    value = origin.strip() if type(origin) is str else ""
+    # referer-check: 影子空 Origin 不是缺席（纯 OWS 才缺席）。
+    value = origin.strip(" \t") if type(origin) is str else ""
     if len(value) > 512:
         return False
     if value:
@@ -62,4 +65,15 @@ def websocket_handshake_allowed(
     # 写同口径 fail-closed，判定归 csrf_value 唯一权威。
     if sec_fetch_cross_site(sec_fetch_site):
         return False
+    # referer-check: WS 此前不读 Referer，无 Origin + 外站
+    # Referer 照握手，与 HTTP 写口径分裂；两拼写同判，
+    # 解析归 origin_value 唯一权威。
+    for signal in (referer, referrer):
+        if signal is None:
+            continue
+        if type(signal) is not str:
+            return False
+        if signal.strip(" \t") and not referer_same_origin_as_host(
+                signal, raw_host, allow_https=True):
+            return False
     return True
