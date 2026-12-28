@@ -29,7 +29,14 @@ from src.common.executor_value import (
     MAX_DESCRIPTION as _MAX_DESCRIPTION,
     MAX_NAME as _MAX_NAME,
     MAX_TEXT as _MAX_TEXT,
+    action_id_key as _action_id_key,
     action_shape_or_none as _action_shape_or_none,
+    capability_in_list as _capability_in_list,
+    capability_label_or_empty as _capability_label_or_empty,
+    criteria_or_empty as _criteria_or_empty,
+    mismatch_detail as _mismatch_detail,
+    plan_mode_or_default as _plan_mode_or_default,
+    values_match as _values_match,
     attempt_or_zero as _attempt_or_zero,
     bounded_count_or_default as _bounded_count_or_default,
     artifact_path_or_none as _artifact_path_or_none,
@@ -294,15 +301,18 @@ NON_REENTRANT_CAPABILITIES = HARD_SIDE_EFFECT_CAPABILITIES
 
 
 def capability_is_reentrant(capability_id: str) -> bool:
-    """能力是否「天然幂等」——只有显式列入白名单的才算。"""
-    label = _executor_label_or_none(capability_id)
-    return label is not None and label in REENTRANT_CAPABILITIES
+    """能力是否「天然幂等」——只有显式列入白名单的才算。
+
+    execution-check-b: case-shadow spellings judge as the listed
+    capability, same as fullwidth already did.
+    """
+    return _capability_in_list(capability_id, REENTRANT_CAPABILITIES)
 
 
 def capability_has_hard_side_effects(capability_id: str) -> bool:
     """能力是否在**显式**硬副作用清单里（不在清单内 → 按可安全重入处理）。"""
-    label = _executor_label_or_none(capability_id)
-    return label is not None and label in HARD_SIDE_EFFECT_CAPABILITIES
+    return _capability_in_list(
+        capability_id, HARD_SIDE_EFFECT_CAPABILITIES)
 
 
 def make_action_id(goal_id: str, task_name: str, attempt: int = 0) -> str:
@@ -312,10 +322,12 @@ def make_action_id(goal_id: str, task_name: str, attempt: int = 0) -> str:
     由拆解器/重试快照稳定保留。同一次执行的所有重试复用同一个 action id，
     这正是幂等账本能识别「重复投递」的前提。
     """
-    goal_label = _executor_label_or_empty(goal_id)
-    task_label = _executor_label_or_empty(task_name)
+    # execution-check-b: length-prefixed judged parts -- separator
+    # ambiguity and garbage-empty collapse shared one ledger key
+    # across different tasks.
     digest = hashlib.sha1(
-        f"{goal_label}:{task_label}".encode("utf-8"), usedforsecurity=False
+        _action_id_key(goal_id, task_name).encode("utf-8"),
+        usedforsecurity=False,
     ).hexdigest()[:12]
     return f"act-{digest}-{_attempt_or_zero(attempt)}"
 
@@ -405,7 +417,7 @@ def _record_dedupe_advisory(code: str, capability_id: str = "") -> Dict[str, Any
              if isinstance(code, str) else None)
     if texts is None:
         return {}
-    capability_id = _executor_label_or_empty(capability_id)
+    capability_id = _capability_label_or_empty(capability_id)
     now = utc_now().isoformat()
     with _DEDUPE_ADVISORY_LOCK:
         item = _DEDUPE_ADVISORIES.get(code)
@@ -478,7 +490,7 @@ def _hard_side_effect_refusal_error(capability_id: str) -> str:
     """账本缺席时拒绝硬副作用的中文原因（含解决办法，用户可直接照做）。"""
     return (
         "执行引擎没有接入幂等账本（journal），已拒绝执行硬副作用能力"
-        f"「{_executor_label_or_empty(capability_id)}」"
+        f"「{_capability_label_or_empty(capability_id)}」"
         "（外发/外部写/写持久记忆/启动外部可见服务/"
         "消耗额度），避免重复产生不可撤销后果；解决方式：为执行引擎注入 "
         "ExecutionJournal（构造参数 journal= 或 set_journal()），"
@@ -503,7 +515,7 @@ def evaluate_ledger_gate(
     # wired; "false"/1/containers must never allow a hard side effect.
     if _flag_or_false(journal_available):
         return LedgerGateDecision(allowed=True)
-    capability_id = _executor_label_or_empty(capability_id)
+    capability_id = _capability_label_or_empty(capability_id)
     if capability_has_hard_side_effects(capability_id):
         _record_dedupe_advisory("hard_side_effect_without_ledger", capability_id)
         return LedgerGateDecision(
@@ -531,7 +543,7 @@ def ledger_unavailable_error(capability_id: str) -> str:
     """账本存在但写不进去时的中文原因（与「没有账本」区分成因）。"""
     return (
         "幂等账本不可写（磁盘只读或权限不足），已拒绝执行不可重入动作"
-        f"「{_executor_label_or_empty(capability_id)}」，"
+        f"「{_capability_label_or_empty(capability_id)}」，"
         "避免重复副作用；请修复 journal 写入权限后重试"
     )
 
@@ -1456,18 +1468,33 @@ class PlanBuilder:
         pass
 
     def build(self, goal: Goal, tasks: List[Task], mode: str = "parallel") -> ExecutionPlan:
-        """Build execution plan from tasks."""
+        """Build execution plan from tasks.
+
+        execution-check-b: shadow/garbage mode spellings judged by
+        the sole authority (garbage chains sequentially, never
+        silently parallel); rebuilds never duplicate dependencies.
+        """
+        mode = _plan_mode_or_default(mode)
+        tasks = ([task for task in list(tasks)[:10000]
+                  if isinstance(task, Task)]
+                 if isinstance(tasks, (list, tuple)) else [])
         plan = ExecutionPlan(
             id=str(uuid.uuid4())[:8],
             goal_id=goal.id,
             tasks=tasks,
         )
 
+        def _depend(task: Task, dep_id: str) -> None:
+            deps = _label_list_or_empty(task.dependencies)
+            if dep_id and dep_id != task.id and dep_id not in deps:
+                deps.append(dep_id)
+            task.dependencies = deps
+
         # Set up dependencies based on mode
         if mode == "sequential":
             # Chain tasks sequentially
             for i in range(1, len(tasks)):
-                tasks[i].dependencies.append(tasks[i - 1].id)
+                _depend(tasks[i], tasks[i - 1].id)
         elif mode == "parallel":
             # No dependencies - all can run in parallel
             pass
@@ -1476,7 +1503,7 @@ class PlanBuilder:
             for i, task in enumerate(tasks):
                 for j, other in enumerate(tasks):
                     if i != j and self._output_feeds_input(other, task):
-                        task.dependencies.append(other.id)
+                        _depend(task, other.id)
 
         # Emit event
         publish_event(
@@ -1495,9 +1522,19 @@ class PlanBuilder:
     def _output_feeds_input(self, producer: Task, consumer: Task) -> bool:
         """Check if producer's output feeds consumer's input."""
         # Simplified: check if any expected output key matches input key
-        producer_outputs = set(producer.expected_outputs.keys())
-        consumer_inputs = set(consumer.inputs.keys())
-        return bool(producer_outputs & consumer_inputs)
+        # Shadow-folded keys: "Path" output feeds "path" input;
+        # evil dict hooks never run (exact dicts only).
+        def _keys(mapping: Any) -> set:
+            if type(mapping) is not dict:
+                return set()
+            return {
+                _executor_label_or_empty(key).casefold()
+                for key in dict.keys(mapping)
+                if type(key) is str and key
+            }
+
+        return bool(_keys(producer.expected_outputs)
+                    & _keys(consumer.inputs))
 
 
 class ActionExecutor:
@@ -2144,10 +2181,16 @@ class Verifier:
         # Goal-level criteria act as base criteria; the task's own
         # expected_outputs refine/override them where both define the
         # same key.
-        expected: Dict[str, Any] = dict(criteria) if criteria else {}
-        if task.expected_outputs:
-            expected.update(task.expected_outputs)
+        # execution-check-b: garbage criteria crashed verify() and
+        # an evil dict subclass forged a full-match SUCCESS through
+        # __contains__/__getitem__.  Criteria judge to exact shapes;
+        # output reads through unbound base-class access, and a
+        # dict subclass is judged to a clean copy first.
+        expected: Dict[str, Any] = _criteria_or_empty(criteria)
+        expected.update(_criteria_or_empty(task.expected_outputs))
         actual = action_result.output
+        if isinstance(actual, dict) and type(actual) is not dict:
+            actual = _judged_output_or_empty(actual)
 
         # Root-cause guard (Phase 3): a capability may return None or a
         # non-dict output (e.g. a real tool failure). The previous code did
@@ -2214,13 +2257,14 @@ class Verifier:
         details = {}
 
         for key, expected_value in match_expected.items():
-            if key in actual:
-                actual_value = actual[key]
+            if dict.__contains__(actual, key):
+                actual_value = dict.__getitem__(actual, key)
                 if self._values_match(expected_value, actual_value):
                     matches += 1
                     details[key] = "match"
                 else:
-                    details[key] = f"mismatch: expected {expected_value}, got {actual_value}"
+                    details[key] = _mismatch_detail(
+                        expected_value, actual_value)
             else:
                 details[key] = "missing"
 
@@ -2249,18 +2293,13 @@ class Verifier:
         )
 
     def _values_match(self, expected: Any, actual: Any) -> bool:
-        """Check if values match (with type coercion)."""
-        if expected == actual:
-            return True
-        # Type coercion for common cases
-        try:
-            if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-                return abs(expected - actual) < 0.001
-            if isinstance(expected, str) and isinstance(actual, str):
-                return expected.lower() == actual.lower()
-        except (TypeError, ValueError):
-            pass
-        return False
+        """Check if values match (with type coercion).
+
+        execution-check-b: judgement delegates to the sole
+        authority -- evil __eq__ and bool==int forged matches and
+        a huge int crashed the tolerance check.
+        """
+        return _values_match(expected, actual)
 
     # Keys whose string value is treated as a filesystem path for a file write.
     _FILE_WRITE_KEYS = ("written", "path", "file")
@@ -2287,37 +2326,55 @@ class Verifier:
         """
         output = action_result.output
 
-        # 1) Detect a claimed path: prefer a write-key in the action output.
-        claimed_path: Optional[str] = None
+        # 1) Detect a claimed path: prefer a write-key in the action
+        #    output.  execution-check-b: the path judges through the
+        #    same artifact authority as artifact_path_from_output --
+        #    a directory "existed" and verified as a written file,
+        #    and secret-shaped paths rode feedback verbatim.
+        claimed_raw: Any = None
         if isinstance(output, dict):
             for key in self._FILE_WRITE_KEYS:
-                value = output.get(key)
+                value = dict.get(output, key)
                 if isinstance(value, str) and value:
-                    claimed_path = value
+                    claimed_raw = value
                     break
 
         # 2) Fall back to a path under a write-key in the expected criteria
         #    (e.g. task.expected_outputs carrying the intended artifact path).
-        if claimed_path is None:
+        if claimed_raw is None:
             for key in self._FILE_WRITE_KEYS:
                 value = expected.get(key)
                 if isinstance(value, str) and value:
-                    claimed_path = value
+                    claimed_raw = value
                     break
 
-        if claimed_path is None:
+        if claimed_raw is None:
             return None
-
-        # 3) Independent disk check. The capability claimed to write a file;
-        #    prove it. A missing artifact means success was self-proclaimed.
-        if not os.path.exists(claimed_path):
+        claimed_path = _artifact_path_or_none(claimed_raw)
+        if claimed_path is None:
             return VerificationResult(
                 task_id=task.id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 feedback=(
-                    f"file not present on disk: action claimed success "
-                    f"but no artifact at {claimed_path}"
+                    "claimed artifact path is not a judged file path; "
+                    "success cannot be proven"
+                ),
+                replan_required=True,
+            )
+
+        # 3) Independent disk check. The capability claimed to write a file;
+        #    prove it. A missing artifact means success was self-proclaimed.
+        #    Only a regular file proves it -- a directory is not a
+        #    written artifact.
+        if not os.path.isfile(claimed_path):
+            return VerificationResult(
+                task_id=task.id,
+                result=VerifyResult.FAILED,
+                score=0.0,
+                feedback=(
+                    "file not present on disk: action claimed success "
+                    "but no artifact file at the claimed path"
                 ),
                 replan_required=True,
             )
@@ -2326,17 +2383,25 @@ class Verifier:
         #    contents (not an output-dict key), provided via criteria.
         expected_content = expected.get("content")
         if expected_content is not None:
-            try:
-                with open(claimed_path, "r", encoding="utf-8") as f:
-                    actual_content = f.read()
-            except (OSError, UnicodeDecodeError) as exc:
+            if type(expected_content) is not str:
                 return VerificationResult(
                     task_id=task.id,
                     result=VerifyResult.FAILED,
                     score=0.0,
-                    feedback=(
-                        f"could not read back written file {claimed_path}: {exc}"
-                    ),
+                    feedback="expected content is not judged text",
+                    replan_required=True,
+                )
+            try:
+                # Bounded read: one char past the expected length
+                # proves mismatch without loading a huge file.
+                with open(claimed_path, "r", encoding="utf-8") as f:
+                    actual_content = f.read(len(expected_content) + 1)
+            except (OSError, UnicodeDecodeError):
+                return VerificationResult(
+                    task_id=task.id,
+                    result=VerifyResult.FAILED,
+                    score=0.0,
+                    feedback="could not read back the written file",
                     replan_required=True,
                 )
             if actual_content != expected_content:
@@ -2345,9 +2410,8 @@ class Verifier:
                     result=VerifyResult.FAILED,
                     score=0.0,
                     feedback=(
-                        f"content mismatch for {claimed_path}: "
-                        f"expected {len(str(expected_content))} chars, "
-                        f"got {len(actual_content)} chars"
+                        "content mismatch for the written file: "
+                        f"expected {len(expected_content)} chars"
                     ),
                     replan_required=True,
                 )

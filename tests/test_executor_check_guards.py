@@ -117,7 +117,9 @@ def test_make_action_id_and_capability_lists_judged():
     assert make_action_id("g", "t", attempt=2).endswith("-2")
     for bad in ("2", True, -5, 1.5, None):
         assert make_action_id("g", "t", attempt=bad).endswith("-0"), bad
-    assert make_action_id(["g"], {"x": 1}) == make_action_id("", "")
+    # execution-check-b: garbage pairs no longer collapse onto the
+    # empty pair's ledger key.
+    assert make_action_id(["g"], {"x": 1}) != make_action_id("", "")
     assert capability_is_reentrant(["file_write"]) is False
     assert capability_has_hard_side_effects({"x": 1}) is False
     assert capability_is_reentrant(None) is False

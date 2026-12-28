@@ -155,9 +155,15 @@ def action_shape_or_none(action: Any) -> Optional[Dict[str, Any]]:
 
 def _action_shape_judged(action: Any) -> Optional[Dict[str, Any]]:
     fields: Dict[str, Any] = {}
-    for name in ("id", "task_id", "capability_id",
-                 "capability_namespace", "correlation_id"):
+    for name in ("id", "task_id", "correlation_id"):
         label = executor_label_or_none(getattr(action, name, None))
+        if label is None:
+            return None
+        fields[name] = label
+    # Capability names are registry ids, not principals: dotted
+    # names (system.status, jarvis.file.read) must execute.
+    for name in ("capability_id", "capability_namespace"):
+        label = capability_label_or_none(getattr(action, name, None))
         if label is None:
             return None
         fields[name] = label
@@ -530,3 +536,205 @@ def artifact_path_or_none(value: Any) -> Optional[str]:
         if component and _windows_alias_stem(component):
             return None
     return text
+
+
+# --- execution-check-b residual faces (2026-12-28) -------------------
+# Verifier verdict / plan mode / action-id key / capability lists.
+# A verdict is only as honest as its comparison: evil __eq__ and
+# bool==int forged matches, a huge int crashed verify(), garbage
+# plan mode silently parallelised dependent tasks, separator-
+# ambiguous action ids collided in the idempotency ledger, and a
+# case-shadow capability spelling read as no hard side effect.
+
+PLAN_MODES = ("sequential", "parallel", "auto")
+
+
+def plan_mode_or_default(value: Any) -> str:
+    """Plan mode token; shadow spellings fold, garbage fails closed.
+
+    ``"SEQUENTIAL"``/fullwidth/trailing-space read as no mode at
+    all, so dependent tasks silently ran in parallel.  Unknown
+    modes chain sequentially -- slower, never racy.
+    """
+    if type(value) is str:
+        text = _unicodedata.normalize(
+            "NFKC", str.__getitem__(value, slice(64))).strip().lower()
+        if text in PLAN_MODES:
+            return text
+    return "sequential"
+
+
+def capability_in_list(value: Any, names: Any) -> bool:
+    """Capability-list membership, case-shadow spellings included.
+
+    Fullwidth ``network_bus`` already folded to the listed id but
+    ``NETWORK_BUS`` read as an unknown (safe) capability, so the
+    ledger gate let a hard side effect run unjournalled.
+    """
+    label = capability_label_or_none(value)
+    if label is None:
+        return False
+    fold = shadow_fold_text(label).casefold()
+    return any(
+        type(name) is str
+        and shadow_fold_text(name).casefold() == fold
+        for name in names)
+
+
+def _action_id_part(value: Any) -> str:
+    label = executor_label_or_none(value)
+    if label is not None:
+        part = "label:" + label
+    elif type(value) is str:
+        # Distinct garbage strings stay distinct keys; the raw text
+        # only ever enters the digest, never a stored surface.
+        part = "str:" + str.__getitem__(value, slice(MAX_NAME))
+    else:
+        part = "type:" + type(value).__name__
+    return f"{len(part)}:{part}"
+
+
+def action_id_key(goal_id: Any, task_name: Any) -> str:
+    """Length-prefixed digest input for make_action_id.
+
+    ``goal="a:b", task="c"`` and ``goal="a", task="b:c"`` hashed
+    identically, so one task replayed another's ledger result;
+    every garbage goal/task pair collapsed to one shared key.
+    """
+    return "v2|" + _action_id_part(goal_id) + "|" + _action_id_part(
+        task_name)
+
+
+def criteria_or_empty(value: Any) -> Dict[str, Any]:
+    """Verification criteria: exact dict, exact bounded str keys.
+
+    Garbage criteria crashed verify() (``dict("garbage")``) and a
+    list of pairs rode in as criteria nobody declared.  Values are
+    kept raw for matching; shadow-duplicate keys keep the first.
+    """
+    if type(value) is not dict or len(value) > MAX_ENTRIES:
+        return {}
+    out: Dict[str, Any] = {}
+    seen = set()
+    for key in dict.keys(value):
+        if type(key) is not str or not key or len(key) > MAX_LABEL:
+            continue
+        fold = shadow_fold_text(
+            _unicodedata.normalize("NFKC", key)).casefold()
+        if fold in seen:
+            continue
+        seen.add(fold)
+        out[key] = dict.__getitem__(value, key)
+    return out
+
+
+def _values_match_judged(expected: Any, actual: Any, depth: int) -> bool:
+    if depth > 8:
+        return False
+    if type(expected) is bool or type(actual) is bool:
+        return type(expected) is bool and type(actual) is bool \
+            and expected is actual
+    if type(expected) in (int, float) and type(actual) in (int, float):
+        left = finite_float_or_none(expected)
+        right = finite_float_or_none(actual)
+        if left is None or right is None:
+            # Huge ints range-judge instead of crashing float();
+            # exact huge equality still matches.
+            return type(expected) is int and type(actual) is int \
+                and expected == actual
+        return abs(left - right) < 0.001
+    if type(expected) is str and type(actual) is str:
+        fold = lambda text: shadow_fold_text(  # noqa: E731
+            _unicodedata.normalize("NFKC", text)).casefold()
+        return fold(expected) == fold(actual)
+    if expected is None or actual is None:
+        return expected is None and actual is None
+    if type(expected) is bytes and type(actual) is bytes:
+        return expected == actual
+    if type(expected) in (list, tuple) and type(actual) in (list, tuple):
+        return len(expected) == len(actual) \
+            and len(expected) <= MAX_ENTRIES and all(
+                _values_match_judged(item_e, item_a, depth + 1)
+                for item_e, item_a in zip(expected, actual))
+    if type(expected) is dict and type(actual) is dict:
+        if len(expected) != len(actual) or len(expected) > MAX_ENTRIES:
+            return False
+        return all(
+            type(key) is str and dict.__contains__(actual, key)
+            and _values_match_judged(
+                dict.__getitem__(expected, key),
+                dict.__getitem__(actual, key), depth + 1)
+            for key in dict.keys(expected))
+    return False
+
+
+def values_match(expected: Any, actual: Any) -> bool:
+    """Verification value match; only exact shapes can match.
+
+    Evil ``__eq__`` forged a match from either side, ``True``
+    matched ``1``, and a huge int crashed the tolerance check
+    with OverflowError.  Case/fullwidth string spellings and the
+    numeric tolerance keep their historical contract.
+    """
+    try:
+        return _values_match_judged(expected, actual, 0)
+    except Exception:
+        return False
+
+
+def mismatch_detail(expected: Any, actual: Any) -> str:
+    """Mismatch detail without raw container/secret ride-along."""
+    def shown(value: Any) -> str:
+        if type(value) in (bool, int, float) or value is None:
+            return repr(value)[:64]
+        if type(value) is str:
+            return repr(redacted_text_or_empty(value, 120))
+        return type(value).__name__
+
+    return f"mismatch: expected {shown(expected)}, got {shown(actual)}"
+
+
+def capability_label_or_none(value: Any) -> Optional[str]:
+    """Capability id/namespace shape or None.
+
+    Dotted registry names (``system.status``, ``jarvis.file.read``,
+    ``admin.full``) are capabilities, not principals: the principal
+    namespace judgement refused them, so listed reentrant
+    capabilities could never execute.  Colon/slash namespace
+    spellings (``agent:file_write``), reserved placeholders,
+    Windows/encoded/shadow/split-secret shapes still refuse.
+    """
+    # allow_reserved: capability names are a non-principal face;
+    # reserved/namespace judgement below is capability-shaped.
+    label = label_or_none(value, MAX_LABEL, allow_reserved=True)
+    if label is None:
+        return None
+    squashed = shadow_fold_text(label).replace(" ", "").casefold()
+    if squashed in ("null", "none", "undefined", "n/a",
+                    "global_legacy", "__unassigned__"):
+        return None
+    for sep in (":", "/", ";", "@"):
+        stem, found, rest = squashed.partition(sep)
+        if found and rest and stem in (
+                "role", "principal", "human", "agent", "bot", "user",
+                "owner", "space", "company", "system", "admin",
+                "root", "service", "team", "group", "member",
+                "employee", "ceo", "jarvis", "session", "device"):
+            if sep == "@" and "." in rest:
+                continue
+            return None
+    if _windows_alias_stem(label) \
+            or _windows_alias_stem(label.split(":", 1)[0]) \
+            or _ENCODED_SHADOW.search(label) \
+            or "\\" in label or label.startswith("../") \
+            or label in (".", "..") or label.endswith(".") \
+            or ":$" in label or label.casefold().endswith(":ads") \
+            or _shadow_text(label) or mixed_homoglyph(label) \
+            or _split_secret(label):
+        return None
+    return label
+
+
+def capability_label_or_empty(value: Any) -> str:
+    """Read-surface capability label: garbage reads empty."""
+    return capability_label_or_none(value) or ""
