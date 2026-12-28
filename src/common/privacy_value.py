@@ -91,17 +91,28 @@ def _is_plaintext_field(key: Any) -> bool:
         return _fold_field(key[-64:]).endswith(_PLAINTEXT_SUFFIXES)
     normalized = _fold_field(key)
     # Versioned/numbered spellings (secret2, api_key_v2,
-    # token_value) are the same plaintext field (privacy-g).
-    core = re.sub(r"(?:value|v?\d+)$", "", normalized)
+    # token_value) are the same plaintext field (privacy-g);
+    # stacked spellings (secret_value2, token2value) strip
+    # repeatedly, and bearer_token ends in the token field
+    # itself (privacy-h).  token_count keeps: it ends in
+    # count, not token.
+    core = normalized
+    while True:
+        stripped = re.sub(r"(?:value|v?\d+)$", "", core)
+        if stripped == core or not stripped:
+            break
+        core = stripped
     return normalized in PLAINTEXT_KEY_FIELDS \
         or core in PLAINTEXT_KEY_FIELDS \
         or normalized in (
             "\u5bc6\u7801", "\u53e3\u4ee4", "\u5bc6\u94a5",
             "\u79c1\u94a5", "\u4ee4\u724c", "\u51ed\u8bc1",
+            "\u5bc6\u78bc", "\u5bc6\u9470", "\u79c1\u9470",
+            "\u6191\u8b49",
             "\u30d1\u30b9\u30ef\u30fc\u30c9",
             "\ube44\ubc00\ubc88\ud638", "\uc554\ud638") \
-        or normalized.endswith(_PLAINTEXT_SUFFIXES) \
-        or core.endswith(_PLAINTEXT_SUFFIXES)
+        or normalized.endswith(_PLAINTEXT_SUFFIXES + ("token",)) \
+        or core.endswith(_PLAINTEXT_SUFFIXES + ("token",))
 
 
 def _noncharacter(ch: str) -> bool:
@@ -116,18 +127,37 @@ def _compact_secret(value: str) -> bool:
         if unicodedata.category(ch) not in ("Zs", "Cf", "Zl", "Zp")
         and ch != "\u034f" and not "\ufe00" <= ch <= "\ufe0f"
         and not "\U000e0100" <= ch <= "\U000e01ef")
-    return contains_secret(value) or contains_secret(compact)
+    if contains_secret(value) or contains_secret(compact):
+        return True
+    # Separator-split secret (s.k-..., sk/-...) is the same
+    # secret with punctuation wedged into the prefix
+    # (privacy-h; label-check-d same shape).
+    for folded in (re.sub(r"[./\u00b7\u2022|]", "", compact),
+                   re.sub(r"[./\u00b7\u2022|]", "-", compact),
+                   re.sub(r"[./\u00b7\u2022|]", "_", compact)):
+        if contains_secret(folded):
+            return True
+    return False
 
 
 def _judged_identity(value: Any) -> Optional[str]:
     # Identity judgement delegates to usage_value (one authority):
     # fullwidth/homoglyph/reserved spellings were second Space/key
     # identities beside the real one (privacy-check-g).
+    from src.common.approval_value import (_component_identity,
+                                           _invisible,
+                                           _reserved_identity)
     from src.common.usage_value import usage_label_or_none
     label = usage_label_or_none(value, 200)
     if not label:
         return None
-    if label.casefold() in ("null", "none", "undefined", "n/a"):
+    # Namespace prefixes (agent:/space:/human/...), Windows
+    # alias/path spellings (CON, alice., a/b) and enclosing
+    # marks rode as second Space/key identities beside the
+    # bare one (privacy-h); judgement delegates to the
+    # approval/path authorities, café/Chinese/spaces keep.
+    if _reserved_identity(label) or _invisible(label) \
+            or not _component_identity(label):
         return None
     return label
 
@@ -302,10 +332,14 @@ def _exact_json_shape(value: Any, _depth: int = 0,
                 return False
             # Canonical-duplicate keys (NFC/NFD, NBSP/space) are one
             # visual field presented twice: refuse the record.
-            canonical_key = re.sub(
+            # Homoglyph/case/enclosing-mark spellings are the
+            # same shadow duplicate (privacy-h); folding
+            # delegates to principal_names, one authority.
+            from src.common.principal_names import shadow_fold_text
+            canonical_key = shadow_fold_text(re.sub(
                 r" {2,}", " ", "".join(
                     " " if unicodedata.category(ch) == "Zs" else ch
-                    for ch in unicodedata.normalize("NFKC", k))).strip()
+                    for ch in unicodedata.normalize("NFKC", k))).strip())
             if canonical_key in seen_keys:
                 return False
             seen_keys.add(canonical_key)
