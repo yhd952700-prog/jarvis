@@ -215,7 +215,11 @@ class GmailClient:
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"}
+        token = gw_token_value(self.__dict__.get("_token"))
+        if not token:
+            raise GoogleWorkspaceNotConfiguredError(
+                "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权。")
+        return {"Authorization": f"Bearer {token}"}
 
     def list_messages(
         self, query: str = "", max_results: int = 10
@@ -223,7 +227,7 @@ class GmailClient:
         """按 Gmail 搜索语法列邮件（默认只看未读：调用方传 ``q=is:unread``）。"""
         clean_query = gw_query_or_raise(query)
         clean_max = gw_max_results_or_raise(max_results)
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.get(
                 f"{GMAIL_BASE}/users/me/messages",
                 headers=self._headers(),
@@ -241,7 +245,7 @@ class GmailClient:
         mid = gw_id_or_raise(message_id, "message_id")
         from urllib.parse import quote
 
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.get(
                 f"{GMAIL_BASE}/users/me/messages/{quote(mid, safe='')}",
                 headers=self._headers(),
@@ -279,7 +283,7 @@ class GmailClient:
         msg["Subject"] = mail_exact_text(subject, 998)
         msg.set_content(mail_exact_text(body, 200000, multiline=True))
         encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.post(
                 f"{GMAIL_BASE}/users/me/messages/send",
                 headers=self._headers(),
@@ -381,12 +385,18 @@ class GoogleCalendarClient:
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"}
+        token = gw_token_value(self.__dict__.get("_token"))
+        if not token:
+            raise GoogleWorkspaceNotConfiguredError(
+                "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权。")
+        return {"Authorization": f"Bearer {token}"}
 
     def _base(self) -> str:
         from urllib.parse import quote
 
-        return f"{CALENDAR_BASE}/calendars/{quote(self._calendar_id, safe='')}"
+        calendar_id = gw_calendar_id_or_raise(
+            self.__dict__.get("_calendar_id"))
+        return f"{CALENDAR_BASE}/calendars/{quote(calendar_id, safe='')}"
 
     @staticmethod
     def _event_out(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -410,18 +420,18 @@ class GoogleCalendarClient:
             params["timeMin"] = clean_min
         if clean_max:
             params["timeMax"] = clean_max
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.get(f"{self._base()}/events", headers=self._headers(), params=params)
         resp.raise_for_status()
         try:
             data = resp.json()
         except Exception:
             data = {}
-        items = data.get("items") if isinstance(data, dict) else None
-        if not isinstance(items, list):
+        items = dict.get(data, "items") if type(data) is dict else None
+        if type(items) is not list:
             return []
-        return [self._event_out(item) for item in items
-                if isinstance(item, dict)]
+        return [self._event_out(item) for item in items[:50]
+                if type(item) is dict]
 
     def create_event(
         self,
@@ -440,7 +450,7 @@ class GoogleCalendarClient:
         clean_end = gw_time_or_raise(end, "end")
         if clean_end:
             body["end"] = {"dateTime": clean_end}
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.post(f"{self._base()}/events", headers=self._headers(), json=body)
         resp.raise_for_status()
         try:
@@ -469,7 +479,7 @@ class GoogleCalendarClient:
                 raise ValueError(f"invalid google event field: {key}")
         if not body:
             raise ValueError("invalid google event update: no fields")
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.patch(
                 f"{self._base()}/events/{quote_segment(clean_id)}", headers=self._headers(), json=body
             )
@@ -482,7 +492,7 @@ class GoogleCalendarClient:
 
     def delete_event(self, event_id: str) -> bool:
         clean_id = gw_id_or_raise(event_id, "event_id")
-        with _client(self._transport) as client:
+        with _client(self.__dict__.get('_transport')) as client:
             resp = client.delete(
                 f"{self._base()}/events/{quote_segment(clean_id)}", headers=self._headers()
             )
@@ -539,6 +549,6 @@ def _find_meet_url(text: str) -> str:
     """从地点/备注里抠 Meet 链接（``meet.google.com/xxx-yyyy-zzz``）。"""
     import re
 
-    match = re.search(r"https?://meet\.google\.com/[a-z0-9\-]+",
-                      text if isinstance(text, str) else "")
+    match = re.search(r"https://meet\.google\.com/[a-z0-9\-]+",
+                      text[:20000] if type(text) is str else "")
     return match.group(0) if match else ""
