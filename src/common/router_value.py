@@ -80,9 +80,14 @@ def capability_names(value: Any,
     if type(value) not in (list, tuple) or len(value) > MAX_CAPABILITIES:
         raise ValueError(f"{field} must be a bounded list of names")
     out: List[str] = []
+    seen = set()
     for item in value:
         cleaned = _rv.name(item, field)
-        if cleaned not in out:
+        # Case-shadow duplicates (route-check): Vision/VISION is
+        # one capability, never two routing identities.
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
             out.append(cleaned)
     return out
 
@@ -188,7 +193,12 @@ def attachment_refs(value: Any) -> tuple:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > MAX_ATTACHMENTS:
         raise ValueError("attachment_refs must be a bounded list of refs")
-    return tuple(route_id(item, "attachment_ref") for item in value)
+    out = []
+    for item in value:
+        cleaned = route_id(item, "attachment_ref")
+        if cleaned not in out:
+            out.append(cleaned)
+    return tuple(out)
 
 
 def message_text(value: Any, field: str = "text") -> str:
@@ -206,11 +216,11 @@ def message_text(value: Any, field: str = "text") -> str:
 def ttl_or_none(value: Any, field: str = "ttl_seconds") -> Optional[float]:
     if value is None:
         return None
-    return _rv.number(value, field, lo=0.0, hi=MAX_TTL_SECONDS)
+    return _rv.number(value, field, lo=0.0, hi=MAX_TTL_SECONDS) + 0.0
 
 
 def epoch(value: Any, field: str) -> float:
-    return _rv.number(value, field, lo=0.0, hi=MAX_EPOCH)
+    return _rv.number(value, field, lo=0.0, hi=MAX_EPOCH) + 0.0
 
 
 def epoch_or_none(value: Any, field: str = "now") -> Optional[float]:
@@ -291,12 +301,18 @@ def saved_model_record(value: Any) -> Optional[dict]:
     record_id = label_or_none(value.get("id"), MAX_ROUTE_ID)
     if record_id is None:
         return None
+    # Provider/base_url judged (route-check): a container or
+    # secret-shaped provider and a javascript:/credentialed
+    # base_url rode raw into vendor routing; judgement delegates
+    # to the provider authority, garbage reads empty.
+    from src.common.provider_value import base_url_or_none
     return {
         "id": record_id,
         "name": label_or_none(value.get("name"), MAX_ROUTE_ID) or "",
         "model": label_or_none(value.get("model"), MAX_ROUTE_ID) or "",
-        "provider": value.get("provider"),
-        "base_url": value.get("base_url"),
+        "provider": label_or_none(
+            value.get("provider"), MAX_ROUTE_ID) or "",
+        "base_url": base_url_or_none(value.get("base_url")) or "",
     }
 
 
@@ -325,8 +341,13 @@ def headers(value: Any, field: str = "headers") -> dict:
             raise ValueError(f"{field} entries must be bounded labels")
         # HTTP header names are case-insensitive: X-Route/x-route
         # with different values is a second routing identity.
+        # Separator spellings (X_Route/X.Route, route-check) are
+        # the same header under proxy normalisation, not a second.
+        folded = cleaned_key.casefold().replace("_", "-") \
+            .replace(".", "-")
         for existing in out:
-            if existing.casefold() == cleaned_key.casefold():
+            if existing.casefold().replace("_", "-") \
+                    .replace(".", "-") == folded:
                 if out[existing] != cleaned:
                     raise ValueError(
                         f"{field} shadow duplicate key")
@@ -409,6 +430,9 @@ SENSITIVE_MARKS = frozenset({
     # sensitivity-check-c: JP/KR classification + no-forward CJK
     "極秘", "기밀", "不得转发", "请勿外传", "禁止转发",
     "严禁外传", "不得外传",
+    # route-check: IT/ES/PT + JP/KR non-public markings
+    "riservato", "reservado", "取扱注意", "関係者外秘",
+    "비공개", "非公開",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -476,6 +500,8 @@ _SENSITIVE_TOKENS = frozenset({
     # sensitivity-check-c: foreign classification tokens in
     # compounds (strictement_confidentiel etc.)
     "confidentiel", "vertraulich", "confidencial", "geheim",
+    # route-check: unpublished/compartmented/foreign tokens
+    "unpublished", "compartmented", "riservato", "reservado",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -491,6 +517,11 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     # same declaration (policy=local_only, location=local)
     "governance", "policy", "location", "jurisdiction",
     "retention",
+    # route-check: tag/flag containers carry the declaration
+    # (tags=["confidential"], instructions="do_not_share")
+    "tag", "tags", "labels", "flag", "flags", "marker",
+    "markers", "annotation", "annotations", "badge",
+    "badges", "instruction", "instructions",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -512,6 +543,9 @@ _PERMISSION_DENIED = frozenset({
     # router-check-f: denial synonyms
     "notpermitted", "refused", "rejected", "offlimits",
     "nopermission", "notauthorized",
+    # route-check: denial synonyms
+    "declined", "vetoed", "revoked", "suspended",
+    "withdrawn", "negative",
 })
 
 
@@ -530,7 +564,9 @@ def _permission_denied(value: Any) -> bool:
     tokens = _shadow_tokens(value)
     return bool(set(tokens) & {
         "denied", "prohibited", "forbidden", "never", "blocked",
-        "disallowed", "banned", "refused", "rejected"}) or \
+        "disallowed", "banned", "refused", "rejected",
+        "declined", "vetoed", "revoked", "suspended",
+        "withdrawn"}) or \
         tokens[:2] in (["not", "allowed"], ["not", "permitted"],
                        ["not", "authorized"])
 
@@ -576,7 +612,19 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
             "never" in token_set
             or tokens[:2] == ["do", "not"]):
         return True
-    return False
+    # route-check: the compound mark as a bool key is the same
+    # declaration (no_external_processing / external_forbidden /
+    # remain_local / device_bound / process_locally = true).
+    if token_set & {"external", "cloud", "remote", "offsite"} \
+            and token_set & {"no", "never", "not", "forbidden",
+                             "prohibited", "denied", "blocked"}:
+        return True
+    if token_set & {"leave", "leaves"} and not token_set & {
+            "never", "not", "no"}:
+        # data_leaves_device=true affirms leaving, never a
+        # local-retention declaration.
+        return False
+    return _compound_mark_sensitive(key)
 
 
 def _permission_key(key: Any) -> bool:
@@ -587,11 +635,23 @@ def _permission_key(key: Any) -> bool:
         return True
     # router-check-f: can_share/may_share=false stays local; a
     # bare count key (share_count=0) is not a permission denial.
-    if set(tokens) & {"share", "send", "forward"} and (
+    if set(tokens) & {"share", "shared", "send", "forward"} and (
             len(tokens) == 1 or set(tokens) & {
                 "can", "may", "allowed", "able", "permitted",
                 "permission", "allow"}):
         return True
+    # route-check: exportable/transferable and qualified
+    # remote/offsite/vendor/third-party permission keys;
+    # bare counts (remote_count=0, vendor_id=false) never match.
+    token_set = set(tokens)
+    if token_set & {"exportable", "transferable"}:
+        return True
+    if token_set & {"remote", "offsite", "vendor"} or \
+            {"third", "party"} <= token_set:
+        return len(tokens) == 1 or bool(token_set & {
+            "can", "may", "allowed", "able", "permitted",
+            "permission", "allow", "eligible", "processing",
+            "access"})
     if "leaves" in tokens or "leave" in tokens:
         return True
     return "off" in tokens and bool(
@@ -692,6 +752,35 @@ def _compound_mark_sensitive(value: Any) -> bool:
         return True
     if tokens[:3] == ["need", "to", "know"] or \
             "needtoknow" in token_set:
+        return True
+    # route-check residual compounds: non-public / in-house /
+    # regulated-data / limited-audience declarations.
+    if token_set & {"non", "not", "no", "never"} and \
+            token_set & {"public", "publication", "publish"}:
+        return True
+    if {"in", "house"} <= token_set:
+        return True
+    if "hipaa" in token_set and token_set & {
+            "protected", "data", "record", "records", "phi"}:
+        return True
+    if {"pci", "dss"} <= token_set or "cardholder" in token_set:
+        return True
+    if {"special", "access"} <= token_set or \
+            {"controlled", "access"} <= token_set:
+        return True
+    if "limited" in token_set and token_set & {
+            "audience", "circulation"}:
+        return True
+    if token_set & {"no", "never"} and token_set & {
+            "copy", "copies"}:
+        return True
+    # route-check local-retention spellings: remain/bound/
+    # locally/confined/on-this-machine stay on this machine;
+    # bare local_news/device_info/local_history never match.
+    if token_set & {"local", "device", "machine", "premises",
+                    "prem", "offline", "locally"} and token_set & {
+            "remain", "remains", "bound", "confined",
+            "locally", "only", "this"}:
         return True
     return False
 
@@ -853,13 +942,18 @@ def model_names(value: Any, *, strict: bool = False) -> tuple:
             raise ValueError("models must be a bounded list of names")
         return ()
     out = []
+    seen = set()
     for item in value:
         cleaned = label_or_none(item, MAX_ROUTE_ID)
         if cleaned is None:
             if strict:
                 raise ValueError("models entries must be bounded labels")
             continue
-        if cleaned not in out:
+        # Case-shadow duplicates (route-check): Qwen/QWEN is one
+        # local model, never two availability identities.
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
             out.append(cleaned)
     return tuple(out)
 
@@ -869,6 +963,7 @@ def audit_event(value: Any) -> dict:
     if type(value) is not dict or len(value) > MAX_AUDIT_KEYS:
         raise ValueError("audit event must be a bounded mapping")
     out = {}
+    seen_keys = set()
     for key, item in value.items():
         cleaned_key = label_or_none(key, MAX_ROUTE_ID)
         if cleaned_key is None:
@@ -887,8 +982,11 @@ def audit_event(value: Any) -> dict:
                         "accesskey", "bearer", "credential",
                         "authorization", "cookie")):
             continue
-        if cleaned_key in out:
+        # Shadow-duplicate keys (route-check): Route/route and
+        # x-route/x_route are one audit identity, first wins.
+        if low in seen_keys:
             continue
+        seen_keys.add(low)
         if type(item) in (str, int, float, bool) or item is None:
             if type(item) is str:
                 # redteam-check-i: a secret-shaped value under an
@@ -896,7 +994,9 @@ def audit_event(value: Any) -> dict:
                 # redaction delegates to the audit authority.
                 from src.common.audit_value import (
                     export_redact_or_none)
-                cleaned = export_redact_or_none(item[:512])
+                from src.common.org_value import _split_secret
+                cleaned = None if _split_secret(item[:512]) \
+                    else export_redact_or_none(item[:512])
                 out[cleaned_key] = cleaned if cleaned is not None \
                     else "[redacted]"
             elif type(item) is float:
