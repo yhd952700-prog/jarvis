@@ -21,7 +21,7 @@ def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-GOOD_KEYS = {"p256dh": _b64(b"\x04" + b"\x01" * 64), "auth": _b64(b"\x02" * 16)}
+GOOD_KEYS = {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": _b64(b"\x02" * 16)}  # real P-256 point
 ROW = {"account": "alice", "endpoint": "https://fcm.googleapis.com/x",
        "keys": dict(GOOD_KEYS)}
 

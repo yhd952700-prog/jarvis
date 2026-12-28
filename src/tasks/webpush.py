@@ -598,6 +598,19 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     # 防 SSRF（P1 N2）：不合规 endpoint 拒绝保存（白名单域名 + 443 +
     # DNS 解析公网校验），不进订阅库、更不会被发送路径打到。
     endpoint = validate_push_endpoint(endpoint)
+    # Browser expirationTime judged end to end (subscription-
+    # check): expired/garbage expiry never registers a
+    # subscription that can no longer deliver.
+    from src.common.notify_value import (
+        judged_push_expiration,
+        push_expiration_live,
+    )
+
+    raw_expiry = subscription.get(
+        "expirationTime", subscription.get("expiration_time"))
+    expiry_ok, expires = judged_push_expiration(raw_expiry)
+    if not expiry_ok or not push_expiration_live(raw_expiry):
+        raise ValueError("订阅已过期或过期时间不合法，请重新订阅。")
     with _store_write_txn():
         store = _load_store()
         if not push_enabled_value(store.get("enabled")):
@@ -608,24 +621,29 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
         rows = [
             row
             for row in store["subscriptions"]
-            if not (row.get("account") == clean_account
+            if not (_row_is_account(row, clean_account)
                     and _canon(row.get("endpoint")) == endpoint)
         ]
         mine = sum(1 for row in judged_push_rows(rows)
                    if row["account"] == clean_account)
         if mine >= PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX:
             raise ValueError("本账号订阅设备已达上限，先注销旧设备。")
-        rows.append(
-            {
-                "account": clean_account,
-                "endpoint": endpoint,
-                "keys": {"p256dh": p256dh, "auth": auth},
-                "created_at": int(time.time()),
-            }
-        )
+        new_row = {
+            "account": clean_account,
+            "endpoint": endpoint,
+            "keys": {"p256dh": p256dh, "auth": auth},
+            "created_at": int(time.time()),
+        }
+        if expires is not None:
+            new_row["expiration_time"] = expires
+        rows.append(new_row)
         store["subscriptions"] = rows
         _save_store(store)
-        return {"subscriptions": len(judged_push_rows(rows))}
+        # Scoped count: one account's registration response
+        # never reveals other accounts' devices.
+        return {"subscriptions": sum(
+            1 for row in judged_push_rows(rows)
+            if row["account"] == clean_account)}
 
 
 def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
@@ -645,7 +663,7 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
         store["subscriptions"] = [
             row
             for row in store["subscriptions"]
-            if not (row.get("account") == clean_account
+            if not (_row_is_account(row, clean_account)
                     and canonical_push_endpoint_or_none(
                         row.get("endpoint")) == clean_endpoint)
         ]
@@ -660,7 +678,21 @@ def _rows_for_account(account: str) -> List[Dict[str, Any]]:
     counting (stock rows are never silently deleted here)."""
     with _LOCK:
         rows = list(_load_store()["subscriptions"])
-    return [row for row in rows if row.get("account") == account]
+    return [row for row in rows if _row_is_account(row, account)]
+
+
+def _row_is_account(row: Any, clean_account: str) -> bool:
+    """Stock-row account identity, judged (subscription-check).
+
+    A stored " alice " row counted/listed as alice but raw
+    equality made remove/send/re-register miss it, duplicating
+    the subscription in the store. Every store operation now
+    reconciles through the same judged account identity.
+    """
+    from src.common.notify_value import push_account_or_none
+
+    return type(row) is dict \
+        and push_account_or_none(row.get("account")) == clean_account
 
 
 def list_subscriptions(account: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -706,7 +738,9 @@ def push_status(account: Optional[str] = None) -> Dict[str, Any]:
         "enabled": enabled,
         "backend": push_backend(),
         "subscriptions_here": mine,
-        "subscriptions_total": len(judged),
+        # Account-scoped status never reveals other accounts'
+        # device count; unscoped internal status sees all.
+        "subscriptions_total": len(judged) if account is None else mine,
         "vapid_public_key": public_key,
         "vapid_error": vapid_error,
         "note": "推送默认关；开启后简报与提醒只推通用文案，不带正文。",
@@ -794,7 +828,12 @@ def send_push(
         endpoint = endpoint or ""
         keys = push_subscription_keys_or_none(
             row.get("keys")) if type(row) is dict else None
-        if not endpoint or endpoint in seen_endpoints or keys is None:
+        from src.common.notify_value import push_expiration_live
+
+        live = type(row) is dict and push_expiration_live(
+            row.get("expiration_time", row.get("expirationTime")))
+        if not endpoint or endpoint in seen_endpoints or keys is None \
+                or not live:
             if endpoint and endpoint in seen_endpoints:
                 continue
             failed += 1
@@ -839,7 +878,7 @@ def send_push(
 
             store["subscriptions"] = [
                 row for row in store["subscriptions"]
-                if not (row.get("account") == clean_account
+                if not (_row_is_account(row, clean_account)
                         and _canon_dead(row.get("endpoint")) in dead)
             ]
             _save_store(store)

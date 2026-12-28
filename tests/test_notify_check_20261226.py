@@ -83,7 +83,7 @@ def webpush(tmp_path, monkeypatch):
 
 def _sub(endpoint="https://fcm.googleapis.com/fcm/send/abc"):
     return {"endpoint": endpoint,
-            "keys": {"p256dh": "B" + "a" * 86, "auth": "c" * 22}}
+            "keys": {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "c" * 22}}
 
 
 def test_push_enabled_only_canonical_true(webpush, tmp_path):

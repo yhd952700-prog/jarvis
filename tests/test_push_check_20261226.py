@@ -20,7 +20,7 @@ def _store(tmp_path, store):
 
 
 ROW = {"account": "alice", "endpoint": "https://fcm.googleapis.com/x",
-       "keys": {"p256dh": "A" * 87, "auth": "B" * 22}}
+       "keys": {"p256dh": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU", "auth": "B" * 22}}
 
 
 def test_vapid_subject_garbage_reads_default(push, monkeypatch):

@@ -430,33 +430,103 @@ def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
     return canonical
 
 
-def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
-    """Decoded-shape subscription keys, else None.
+# P-256 domain parameters (FIPS 186-4): a subscription public
+# key is an uncompressed point on this curve, nothing else.
+_P256_P = int(
+    "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+_P256_B = int(
+    "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16)
 
-    p256dh decodes to 65 bytes and auth to exactly 16 bytes;
-    base64url length bands alone let
-    fake subscriptions register and fail every send forever.
+
+def _p256_point_or_none(raw: bytes) -> Optional[bytes]:
+    """Uncompressed P-256 point bytes, else None.
+
+    Subscription-check 2026-12-27: length alone accepted 65
+    zero bytes / 0x04+0xff.. / off-curve points as p256dh --
+    fake subscriptions that register, count, and fail every
+    encryption forever. The point must carry the 0x04 prefix,
+    coordinates inside the field, and satisfy the curve
+    equation y^2 = x^3 - 3x + b (mod p).
     """
+    if len(raw) != 65 or raw[0] != 0x04:
+        return None
+    x = int.from_bytes(raw[1:33], "big")
+    y = int.from_bytes(raw[33:], "big")
+    if x >= _P256_P or y >= _P256_P:
+        return None
+    if (y * y - (x * x * x - 3 * x + _P256_B)) % _P256_P != 0:
+        return None
+    return raw
+
+
+def _decoded_key_or_none(value: Any, *, min_len: int,
+                         max_len: int) -> Optional[bytes]:
     import base64
 
-    if type(keys) is not dict:
-        return None
-    p256dh = subscription_key_or_none(keys.get("p256dh"),
-                                      min_len=80, max_len=128)
-    auth = subscription_key_or_none(keys.get("auth"),
-                                    min_len=16, max_len=64)
-    if not p256dh or not auth:
+    text = subscription_key_or_none(value, min_len=min_len,
+                                    max_len=max_len)
+    if not text:
         return None
     try:
-        raw_point = base64.urlsafe_b64decode(
-            p256dh + "=" * (-len(p256dh) % 4))
-        raw_auth = base64.urlsafe_b64decode(
-            auth + "=" * (-len(auth) % 4))
+        return base64.urlsafe_b64decode(
+            text + "=" * (-len(text) % 4))
     except Exception:  # noqa: BLE001 - undecodable key is garbage
         return None
-    if len(raw_point) != 65 or len(raw_auth) != 16:
+
+
+def _canonical_b64url(raw: bytes) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
+    """Judged subscription keys in canonical form, else None.
+
+    p256dh is a real uncompressed P-256 point and auth decodes
+    to exactly 16 bytes; padding/whitespace variants of the
+    same key read back as one canonical identity.
+    """
+    if type(keys) is not dict:
         return None
-    return {"p256dh": p256dh, "auth": auth}
+    raw_point = _decoded_key_or_none(keys.get("p256dh"),
+                                     min_len=80, max_len=128)
+    raw_auth = _decoded_key_or_none(keys.get("auth"),
+                                    min_len=16, max_len=64)
+    if raw_point is None or raw_auth is None \
+            or _p256_point_or_none(raw_point) is None \
+            or len(raw_auth) != 16:
+        return None
+    return {"p256dh": _canonical_b64url(raw_point),
+            "auth": _canonical_b64url(raw_auth)}
+
+
+#: Browser expirationTime is epoch milliseconds; 2100 cap.
+PUSH_EXPIRATION_MAX_MS = 4102444800000
+
+
+def judged_push_expiration(value: Any) -> tuple:
+    """(ok, expiration_ms_or_None) for a subscription expiry.
+
+    Absent/None means no expiry (the common browser shape).
+    Anything present must be an exact int epoch-ms inside the
+    cap -- bool/float/str garbage never reads as no-expiry.
+    Expiry itself is judged against now by the caller/row read.
+    """
+    if value is None:
+        return True, None
+    if type(value) is not int \
+            or not 0 < value <= PUSH_EXPIRATION_MAX_MS:
+        return False, None
+    return True, value
+
+
+def push_expiration_live(value: Any) -> bool:
+    """Stored expiry still live: absent, or exact future ms."""
+    import time
+
+    ok, expires = judged_push_expiration(value)
+    return ok and (expires is None or expires > int(time.time() * 1000))
 
 
 def judged_push_row(row: Any) -> Optional[dict]:
@@ -474,8 +544,16 @@ def judged_push_row(row: Any) -> Optional[dict]:
     clean_keys = push_subscription_keys_or_none(row.get("keys"))
     if account is None or endpoint is None or clean_keys is None:
         return None
+    # Expired or garbage-expiry stock rows never count or list
+    # (subscription-check); the stored row itself is not deleted.
+    raw_expiry = row.get("expiration_time", row.get("expirationTime"))
+    if not push_expiration_live(raw_expiry):
+        return None
     clean = {"account": account, "endpoint": endpoint,
              "keys": clean_keys}
+    _ok, expires = judged_push_expiration(raw_expiry)
+    if expires is not None:
+        clean["expiration_time"] = expires
     created = row.get("created_at")
     if type(created) is int and 0 <= created <= 4102444800:
         clean["created_at"] = created
@@ -563,9 +641,10 @@ def push_ciphertext_or_none(value: Any) -> Optional[bytes]:
 
 def push_auth_key_or_none(value: Any) -> Optional[str]:
     """Auth secret decoding to exactly 16 bytes, else None."""
-    keys = push_subscription_keys_or_none(
-        {"p256dh": "A" * 87, "auth": value})
-    return keys["auth"] if keys else None
+    raw = _decoded_key_or_none(value, min_len=16, max_len=64)
+    if raw is None or len(raw) != 16:
+        return None
+    return _canonical_b64url(raw)
 
 
 def judged_push_headers_or_none(headers: Any) -> Optional[dict]:

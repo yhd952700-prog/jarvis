@@ -14,11 +14,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 
 from src.tasks import webpush
 
@@ -96,6 +96,10 @@ class EnabledRequest(BaseModel):
 class SubscriptionRequest(BaseModel):
     endpoint: str = Field(..., min_length=10, max_length=2048)
     keys: Dict[str, str]
+    # Browser PushSubscription.expirationTime (epoch ms or
+    # null): carried through and judged, never silently
+    # dropped into an immortal subscription (subscription-check).
+    expirationTime: Optional[StrictInt] = None
 
     @field_validator("keys")
     @classmethod
@@ -148,7 +152,8 @@ def push_subscribe(
     account = _require_self(context)
     try:
         return webpush.add_subscription(
-            account, {"endpoint": body.endpoint, "keys": body.keys}
+            account, {"endpoint": body.endpoint, "keys": body.keys,
+                      "expirationTime": body.expirationTime}
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
