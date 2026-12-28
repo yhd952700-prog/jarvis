@@ -75,6 +75,13 @@ def _exact_text(value: Any, cap: int) -> Optional[str]:
 # separators, CGJ and variation-selector/tag suffixes split one
 # visual identity into shadow spellings on every approval face.
 _FORMAT_KEEP = frozenset("\u200c\u200d")
+# approval-check-k: private-use (Co) / unassigned (Cn) codepoints
+# and invisible fillers (braille blank, Hangul/Khmer fillers,
+# object replacement) rode every approval face as shadow
+# spellings beside the visible one; sibling authorities
+# (grant/cost/audio) already refused them, approval did not.
+_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 
 
 def _invisible(text: str, *, body: bool = False) -> bool:
@@ -82,6 +89,8 @@ def _invisible(text: str, *, body: bool = False) -> bool:
         code = ord(char)
         if body and char in "\n\t":
             continue
+        if char in _FILLERS:
+            return True
         if code == 0x034F or 0xE0000 <= code <= 0xE01EF:
             return True
         if not body and 0xFE00 <= code <= 0xFE0F:
@@ -89,7 +98,7 @@ def _invisible(text: str, *, body: bool = False) -> bool:
         category = unicodedata.category(char)
         # Me enclosing marks (U+20D0-U+20F0) are shadow
         # suffixes on every approval face (redteam-check-e).
-        if category in ("Cc", "Cs", "Zl", "Zp", "Me") \
+        if category in ("Cc", "Cs", "Zl", "Zp", "Me", "Co", "Cn") \
                 or 0x20D0 <= code <= 0x20F0:
             return True
         if category == "Cf" and char not in _FORMAT_KEEP:
@@ -717,7 +726,12 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         if depth > 8 or budget[0] < 0:
             return True
         if type(node) is str:
-            return _secret(node)
+            # A nested private-use/unassigned/filler key was
+            # silently dropped by judged_jsonable, executing a
+            # smaller payload than built, and the same shapes
+            # rode values as shadow text (approval-check-k).
+            return _secret(node) or _invisible(node, body=True) \
+                or _noncharacter(node)
         if type(node) is dict:
             # A nested secret-named key was silently dropped
             # by judged_jsonable, executing a smaller payload
@@ -759,8 +773,19 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         budget[0] = 10000
         if _has_secret(judged):
             return None
-        out[key] = judged
+        out[key] = _one_zero(judged)
     return out
+
+
+def _one_zero(node: Any) -> Any:
+    """-0.0 in an executed payload is a second zero; one zero."""
+    if type(node) is float:
+        return node + 0.0
+    if type(node) is dict:
+        return {k: _one_zero(v) for k, v in node.items()}
+    if type(node) is list:
+        return [_one_zero(v) for v in node]
+    return node
 
 
 def host_summary_clean(value: Any) -> dict:
