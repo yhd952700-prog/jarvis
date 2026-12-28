@@ -19,6 +19,7 @@ the financial record.
 """
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from datetime import date
@@ -46,8 +47,36 @@ _SPOOF_FORMAT = frozenset(
 _DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+#: ZWNJ/ZWJ stay allowed (meaningful in names); every
+#: other format/surrogate/line-separator char spoofs or
+#: crashes identity faces (ledger check E).
+_ALLOWED_FORMAT = frozenset("\u200c\u200d")
+
+
+def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
+    for ch in text:
+        if ch in _ALLOWED_FORMAT:
+            continue
+        category = unicodedata.category(ch)
+        if category in ("Cf", "Cs", "Zl", "Zp"):
+            return True
+        if category == "Cc" and not (
+                multiline and ch in "\n\r\t"):
+            return True
+    return False
+
+
+def _secret_shaped(text: str) -> bool:
+    from .session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
 def _clean_text(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str):
+    # Exact str only, raw length first: subclass strip()
+    # hooks forged "admin", secret-shaped identities rode
+    # the record, and giant padding was scanned whole
+    # (ledger check E).
+    if type(value) is not str or len(value) > cap + 1024:
         return None
     # NFC canonical identity (account-check 2026-12-26):
     # the same visual name in NFD was a second account,
@@ -55,8 +84,7 @@ def _clean_text(value: Any, cap: int) -> Optional[str]:
     trimmed = unicodedata.normalize("NFC", value.strip())
     if not trimmed or len(trimmed) > cap:
         return None
-    if any(unicodedata.category(ch) == "Cc"
-           or ch in _SPOOF_FORMAT for ch in trimmed):
+    if _unsafe_text(trimmed) or _secret_shaped(trimmed):
         return None
     return trimmed
 
@@ -69,7 +97,7 @@ def account_type_or_none(value: Any) -> Optional[str]:
     legacy ``" Income "`` row was silently dropped from
     the tax worksheet (kind check on the raw string).
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     kind = value.strip().lower()
     return kind if kind in ACCOUNT_TYPES else None
@@ -93,7 +121,7 @@ def ledger_date_or_none(value: Any) -> Optional[str]:
     (``2026-02-31``) is refused rather than compared as a
     string bound that silently matches nothing/everything.
     """
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     text = value.strip()
     if not _DATE_SHAPE.match(text):
@@ -111,11 +139,14 @@ def name_for_export(value: Any) -> str:
     this authority; export must neither crash nor let a
     name inject extra Beancount lines.
     """
-    text = value if isinstance(value, str) else ""
+    if type(value) is not str:
+        return ""
+    text = value[:1024]
+    if _secret_shaped(text):
+        return ""
     cleaned = "".join(
-        " " if unicodedata.category(ch) == "Cc" else ch
-        for ch in text)
-    return " ".join(cleaned.split())
+        " " if _unsafe_text(ch) else ch for ch in text)
+    return " ".join(cleaned.split())[:1024]
 
 
 # -- Ledger check B (2026-12-26): expense / upgrade / selfmod
@@ -155,7 +186,7 @@ def expense_amount_or_none(value: Any) -> Optional[int]:
     column, a string crashed the comparison, and a huge int
     crashed SQLite binding (gateway amount had no ceiling).
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 < value <= MAX_EXPENSE_CENTS else None
 
@@ -171,7 +202,8 @@ def expense_category_or_none(value: Any) -> Optional[str]:
 
 def _clean_optional_text(value: Any, cap: int) -> Optional[str]:
     """Optional single-line text: empty stays empty."""
-    if isinstance(value, str) and not value.strip():
+    if type(value) is str and len(value) <= cap + 1024 \
+            and not value.strip():
         return ""
     return _clean_text(value, cap)
 
@@ -191,10 +223,10 @@ def expense_account_or_none(value: Any) -> Optional[str]:
 
 def expense_ocr_or_none(value: Any) -> Optional[str]:
     """OCR text: multi-line, bounded, string only."""
-    if not isinstance(value, str) or len(value) > MAX_EXPENSE_OCR_CHARS:
+    if type(value) is not str or len(value) > MAX_EXPENSE_OCR_CHARS:
         return None
-    if any(unicodedata.category(ch) == "Cc" and ch not in "\n\r\t"
-           for ch in value):
+    if _unsafe_text(value, multiline=True) \
+            or _secret_shaped(value):
         return None
     return value
 
@@ -211,11 +243,25 @@ def ledger_account_ids_or_none(value: Any) -> Optional[list]:
     """
     if value is None:
         return None
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, (list, tuple, set, frozenset)):
-        ids = [item for item in value if isinstance(item, str)]
-        return ids[:MAX_LEDGER_ACCOUNT_IDS]
+    if type(value) is str:
+        judged = ledger_id_or_none(value)
+        return [judged] if judged is not None else []
+    if type(value) in (list, tuple, set, frozenset):
+        ids = []
+        seen = set()
+        for item in itertools.islice(
+                value, MAX_LEDGER_ACCOUNT_IDS + 1):
+            if item == "":
+                judged = ""
+            else:
+                judged = ledger_id_or_none(item)
+            if judged is None or judged in seen:
+                continue
+            seen.add(judged)
+            ids.append(judged)
+            if len(ids) >= MAX_LEDGER_ACCOUNT_IDS:
+                break
+        return ids
     return []
 
 
@@ -228,7 +274,7 @@ def ledger_period_or_none(year: Any, month: Any):
     def _part(v, low, high):
         if v is None:
             return None, True
-        if isinstance(v, bool) or not isinstance(v, int):
+        if type(v) is not int:
             return None, False
         return (v, True) if low <= v <= high else (None, False)
 
@@ -260,35 +306,116 @@ def ledger_reason_text(value: Any) -> Optional[str]:
     """Diagnostic reason: string only, truncated with marker."""
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str:
+        return None
+    text = value[:MAX_LEDGER_REASON_CHARS]
+    if _unsafe_text(text, multiline=True) \
+            or _secret_shaped(text):
         return None
     if len(value) > MAX_LEDGER_REASON_CHARS:
-        return value[:MAX_LEDGER_REASON_CHARS] + "…[truncated]"
+        return text + "…[truncated]"
     return value
 
 
-def ledger_detail_or_none(value: Any) -> Optional[dict]:
-    """Detail payload: a dict (or None for empty), else None.
+_DETAIL_SENSITIVE_KEYS = frozenset({
+    "apikey", "api_key", "password", "passwd", "secret",
+    "token", "access_token", "refresh_token", "credential",
+    "credentials", "private_key", "authorization"})
 
-    A list detail landed whole and read back as a list where
-    every consumer expects a dict.
+
+def _judged_detail(value: Any) -> Optional[dict]:
+    """Bounded plain copy of a detail dict, else None.
+
+    Before (ledger check E): the caller's dict was aliased
+    whole -- secret keys/values, sensitive key names,
+    giant ints and unbounded breadth/depth rode the
+    ledger and its presentation.
     """
+    if type(value) is not dict:
+        return None
+    budget = [10000, MAX_LEDGER_DETAIL_CHARS]
+
+    def walk(node: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 8:
+            raise ValueError
+        kind = type(node)
+        if node is None or kind is bool:
+            return node
+        if kind is int:
+            if abs(node) >= 10 ** 64:
+                raise ValueError
+            return node
+        if kind is float:
+            if node != node or node in (
+                    float("inf"), float("-inf")):
+                raise ValueError
+            return node
+        if kind is str:
+            budget[1] -= len(node)
+            if budget[1] < 0 or _unsafe_text(
+                    node, multiline=True) \
+                    or _secret_shaped(node):
+                raise ValueError
+            return node
+        if kind in (list, tuple):
+            if len(node) > 10000:
+                raise ValueError
+            return [walk(item, depth + 1) for item in node]
+        if kind is dict:
+            if len(node) > 10000:
+                raise ValueError
+            out = {}
+            for key, item in node.items():
+                if type(key) is not str or len(key) > 256 \
+                        or _unsafe_text(key) \
+                        or _secret_shaped(key) \
+                        or key.strip().lower().replace(
+                            "-", "_") in _DETAIL_SENSITIVE_KEYS:
+                    raise ValueError
+                budget[1] -= len(key)
+                if budget[1] < 0:
+                    raise ValueError
+                out[key] = walk(item, depth + 1)
+            return out
+        raise ValueError
+
+    try:
+        return walk(value, 0)
+    except (ValueError, RecursionError):
+        return None
+
+
+def ledger_detail_or_none(value: Any) -> Optional[dict]:
+    """Detail payload: a judged dict (or None), else None."""
     if value is None:
         return {}
-    return value if isinstance(value, dict) else None
+    return _judged_detail(value)
 
 
 def stored_detail_or_empty(value: Any) -> dict:
-    """Read face: stored detail shape cleaned to a dict."""
-    return value if isinstance(value, dict) else {}
+    """Read face: stored detail judged, tampered reads {}."""
+    judged = _judged_detail(value)
+    return judged if judged is not None else {}
+
+
+#: Stored text presentation bound (selfmod diff ceiling).
+MAX_STORED_TEXT_CHARS = 5000000
 
 
 def stored_text_or_empty(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+    if type(value) is not str \
+            or len(value) > MAX_STORED_TEXT_CHARS:
+        return ""
+    if _unsafe_text(value, multiline=True) \
+            or _secret_shaped(value):
+        return ""
+    return value
 
 
 def stored_text_or_none(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and value else None
+    text = stored_text_or_empty(value)
+    return text if text else None
 
 
 # -- Ledger check C (2026-12-27): economy batch ledger faces
@@ -321,17 +448,18 @@ def ledger_batch_rows_or_none(value: Any) -> Optional[list]:
     Token values keep their typed-fact judgement in the
     core adapter; only row/model shape judges here.
     """
-    if value is None or isinstance(value, (str, bytes, dict)):
+    if type(value) not in (list, tuple) and type(
+            value).__name__ not in (
+            "generator", "list_iterator", "tuple_iterator"):
         return None
-    try:
-        rows = list(value)
-    except TypeError:
-        return None
+    rows = list(itertools.islice(
+        value, MAX_LEDGER_BATCH_ROWS + 1))
     if len(rows) > MAX_LEDGER_BATCH_ROWS:
         return None
     normalized = []
     for row in rows:
-        if not isinstance(row, (list, tuple)) or not 3 <= len(row) <= 5:
+        if type(row) not in (list, tuple) \
+                or not 3 <= len(row) <= 5:
             return None
         model = ledger_model_or_none(row[0])
         if model is None:
@@ -346,20 +474,20 @@ def ledger_batch_rows_or_none(value: Any) -> Optional[list]:
 
 def ledger_index_or_none(value: Any, count: int) -> Optional[int]:
     """Verdict identity index: true int inside range."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or type(count) is not int:
         return None
     return value if 0 <= value < count else None
 
 
 def ledger_count_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_LEDGER_BATCH_ROWS else None
 
 
 def ledger_flag_or_none(value: Any) -> Optional[bool]:
     """Verdict flag: only a true bool (\"false\" is not False)."""
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 _ROUND6_TEXT = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?\Z")
@@ -373,11 +501,14 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
     exact form is accepted, other strings (``nan``/``inf``/
     exponent/underscore/space forms) still refuse.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         if len(value) > 64 or not _ROUND6_TEXT.match(value):
             return None
         value = float(value)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) is int:
+        if abs(value) >= 10 ** 64:
+            return None
+    elif type(value) is not float:
         return None
     amount = float(value)
     if amount != amount or amount in (float("inf"), float("-inf")):
@@ -386,6 +517,8 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
 
 
 def ledger_pricing_status_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
     return value if value in LEDGER_PRICING_STATUSES else None
 
 
@@ -440,7 +573,9 @@ def drill_text_or_none(value: Any) -> Optional[str]:
     Subclasses are refused: their hooks never run and a
     container identity can never match its repr filter.
     """
-    if type(value) is str and len(value) <= MAX_DRILL_TEXT_CHARS:
+    if type(value) is str and len(value) <= MAX_DRILL_TEXT_CHARS \
+            and not _unsafe_text(value) \
+            and not _secret_shaped(value):
         return value
     return None
 
@@ -510,7 +645,9 @@ def drill_field_or_none(field: str, value: Any) -> Any:
     if kind is float and value == value \
             and value not in (float("inf"), float("-inf")):
         return value
-    if kind is str and len(value) <= 64:
+    if kind is str and len(value) <= 64 \
+            and not _unsafe_text(value) \
+            and not _secret_shaped(value):
         return value
     return None
 
