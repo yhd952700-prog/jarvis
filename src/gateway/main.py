@@ -71,7 +71,9 @@ from ..common.host_value import (  # noqa: E402
     normalize_allowed_host as _normalize_allowed_host,
 )
 from ..common.cors_value import (  # noqa: E402
+    cors_config_entry as _cors_entry,
     cors_flag_or_default as _cors_flag,
+    cors_shadow_key_present as _cors_shadow_key,
     cors_max_age_or_default as _cors_max_age,
     normalize_cors_headers as _normalize_cors_headers,
     normalize_cors_methods as _normalize_cors_methods,
@@ -681,6 +683,17 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     server_cfg = document.get("server") if isinstance(document.get("server"), dict) else {}
     # cors-check-b: exact dict only -- evil dict get hooks.
     cors_cfg = server_cfg.get("cors") if type(server_cfg.get("cors")) is dict else {}
+    # cors-check-d: a shadow Server/CORS section was ignored
+    # and the explicit restriction widened back to shipped
+    # defaults (localhost origins, token headers, credentials
+    # on); shadow section reads explicit-empty, fail closed.
+    if _cors_shadow_key(document, "server") or \
+            _cors_shadow_key(server_cfg, "cors"):
+        cors_cfg = {
+            "enabled": False, "allow_origins": [],
+            "allow_methods": [], "allow_headers": [],
+            "allow_credentials": False, "max_age": 0,
+        }
     rate_cfg = (
         server_cfg.get("rate_limit")
         if isinstance(server_cfg.get("rate_limit"), dict)
@@ -691,22 +704,22 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     )
 
     raw_origins = os.environ.get(CORS_ORIGINS_ENV)
-    # cors-check-c: explicitly configured origins that all
-    # filter out must not widen back to localhost defaults.
-    cors_origins_explicit = bool(raw_origins) or \
-        "allow_origins" in cors_cfg
+    # cors-check-c/d: explicitly configured origins that all
+    # filter out must not widen back to localhost defaults;
+    # a shadow allow-origins key is explicit too (value
+    # withheld by cors_value, fail closed empty).  OWS
+    # padding only -- shadow-whitespace padding must reach
+    # the origin authority unswallowed (origin-check-c).
+    origins_explicit, origins_value = _cors_entry(
+        cors_cfg, "allow_origins")
+    cors_origins_explicit = bool(raw_origins) or origins_explicit
     if raw_origins:
         raw_origin_items = [
-            item.strip()
-            for item in raw_origins.split(",")[:1000] if item.strip()]
+            item.strip(" \t")
+            for item in raw_origins.split(",")[:10000]
+            if item.strip(" \t")]
     else:
-        # 配置形状判定：只收字符串项（非字符串不 str() 化
-        # repr 入名单），裸字符串是一个 origin。
-        raw_origin_items = [
-            item.strip()
-            for item in _string_items(cors_cfg.get("allow_origins"))
-            if item.strip()
-        ]
+        raw_origin_items = origins_value
     production = environment == "production"
     # CORS 条目判定归 cors_value：归一浏览器序列化形
     # （大写 host/默认端口/尾随斜杠配置了却永不命中），
@@ -781,19 +794,28 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     ).strip().lower()
     # CORS max_age 判定归 cors_value 唯一权威（exact 类型，
     # evil int/str 钩子不绕界、不造数字串）。
-    cors_max_age = _cors_max_age(cors_cfg.get("max_age"))
-    # cors-check-c: explicitly configured methods/headers
+    # cors-check-d: shadow max-age is explicit zero, never
+    # the shipped 600 widening the preflight cache.
+    max_age_explicit, max_age_value = _cors_entry(
+        cors_cfg, "max_age")
+    cors_max_age = _cors_max_age(max_age_value) \
+        if max_age_value is not None else (
+            0 if max_age_explicit else _cors_max_age(None))
+    # cors-check-c/d: explicitly configured methods/headers
     # that all filter out stay empty -- widening back to the
     # shipped defaults (incl. Authorization/token headers)
-    # would silently undo the operator's restriction.
-    cors_methods = _normalize_cors_methods(
-        cors_cfg.get("allow_methods"))
-    if not cors_methods and "allow_methods" not in cors_cfg:
+    # would silently undo the operator's restriction; a
+    # shadow allow-methods/allow-headers key is explicit too.
+    methods_explicit, methods_value = _cors_entry(
+        cors_cfg, "allow_methods")
+    cors_methods = _normalize_cors_methods(methods_value)
+    if not cors_methods and not methods_explicit:
         cors_methods = ["GET", "POST", "PUT", "PATCH",
                         "DELETE", "OPTIONS"]
-    cors_headers = _normalize_cors_headers(
-        cors_cfg.get("allow_headers"))
-    if not cors_headers and "allow_headers" not in cors_cfg:
+    headers_explicit, headers_value = _cors_entry(
+        cors_cfg, "allow_headers")
+    cors_headers = _normalize_cors_headers(headers_value)
+    if not cors_headers and not headers_explicit:
         cors_headers = [
             "Authorization",
             "Content-Type",
