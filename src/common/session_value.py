@@ -225,6 +225,17 @@ def _reserved_or_homoglyph(token: str) -> bool:
     return folded != plain
 
 
+def _windows_alias_id(token: str) -> bool:
+    # Windows-alias ids (CON/con.txt/COM1/trailing dot) posed as
+    # session/bot/device ids beside the real ones (k); reserved
+    # stems delegate to the path authority, colon ids stay
+    # legitimate (term_abc-1.2:3), only a reserved stem or a
+    # trailing dot refuses.
+    from .path_value import _RESERVED_STEMS
+    stem = re.split(r"[.:]", token, maxsplit=1)[0].upper()
+    return token.endswith(".") or stem in _RESERVED_STEMS
+
+
 def session_id_or_none(value: Any,
                        max_chars: int = SESSION_ID_MAX_CHARS
                        ) -> Optional[str]:
@@ -242,6 +253,7 @@ def session_id_or_none(value: Any,
     token = unicodedata.normalize("NFKC", value.strip())
     if not token or len(token) > max_chars or _secret_shaped(token) \
             or _reserved_or_homoglyph(token) \
+            or _windows_alias_id(token) \
             or any(_noncharacter(ch) for ch in token):
         return None
     return token if _TOKEN_RE.match(token) else None
@@ -319,7 +331,9 @@ def session_preview_or_none(value: Any) -> Optional[str]:
         return None
     body = draft_body_or_none(value)
     if not body or _secret_shaped(body) \
-            or any(_noncharacter(ch) for ch in body):
+            or any(_noncharacter(ch)
+                   or unicodedata.category(ch) in ("Zl", "Zp")
+                   for ch in body):
         return None
     return body
 
@@ -398,6 +412,7 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         if len(value) > PARAMS_MAX_KEYS:
             return _INVALID
         out = {}
+        shadow_keys = set()
         for key, item in value.items():
             if type(key) is not str \
                     or len(key) > PARAM_KEY_MAX_CHARS + 64:
@@ -415,6 +430,13 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
                 # Canonical duplicate: first row wins, shadow row
                 # never double-stores (auth metadata contract).
                 continue
+            # Homoglyph/case shadow duplicate (k): аlice beside
+            # alice double-stored two param identities; judgement
+            # delegates to the principal shadow-fold authority.
+            folded_key = shadow_fold_text(judged_key)
+            if folded_key in shadow_keys:
+                return _INVALID
+            shadow_keys.add(folded_key)
             if _shadow_secret_key(judged_key) \
                     and not _secret_named_key(judged_key):
                 return _INVALID
@@ -641,6 +663,11 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
                 or any(_noncharacter(ch) for ch in item):
             return None
         argv.append(item)
+    # Secret-shaped argv (k) rode the driver descriptor/process
+    # list verbatim; secrets travel by env/secret name, never
+    # argv.  Joined scan catches split Bearer shapes.
+    if _secret_shaped(" ".join(argv)):
+        return None
     return tuple(argv)
 
 
@@ -687,6 +714,7 @@ def session_lookup_key_or_none(value: Any,
     value = unicodedata.normalize("NFKC", value)
     if len(value) > cap or _secret_shaped(value) \
             or _reserved_or_homoglyph(value) \
+            or _windows_alias_id(value) \
             or not _LOOKUP_RE.match(value):
         return None
     return value
@@ -796,6 +824,7 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
             source = unicodedata.normalize("NFKC", source)
         if type(source) is str and source and len(source) <= 64 \
                 and not _secret_shaped(source) \
+                and not _reserved_or_homoglyph(source) \
                 and all(c.isalnum() or c == "_" for c in source):
             return {"action": "raise", "source": source}
         return None
