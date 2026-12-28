@@ -24,11 +24,14 @@ PowerShell/json）留 Python。核心不可用抛错 fail-closed，
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from typing import Any
 
+from ..common.atomic_value import strict_json_loads
+from ..common.desktop_value import (
+    clean_ps_rows, firewall_verdict_or_none, judged_desktop_text,
+    judged_port)
 from ._platform import no_window_flags as _no_window_flags
 
 #: 明确写死的策略：本工具永不自动修改防火墙。
@@ -40,11 +43,19 @@ _DISCLAIMER = "本工具只读检测，绝不修改防火墙或安全软件设�
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.desktop_firewall_judgement import judge
 
-    return judge(method, "global_legacy", params)
+    verdict = judge(method, "global_legacy", params)
+    checked = firewall_verdict_or_none(verdict, method, params)
+    if checked is None:
+        raise RuntimeError("防火墙判定结果无效，已拒绝采用")
+    return checked
 
 
 def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str | None]:
     """执行一段只读 PowerShell，返回 ``(stdout, error)``。"""
+    if judged_desktop_text(script, 4096) is None:
+        raise RuntimeError("防火墙查询脚本无效，已拒绝执行")
+    if type(timeout) not in (int, float) or not 0 < timeout <= 120:
+        timeout = 20.0
     is_nt = os.name == "nt"
     if not is_nt:
         _judge("run_result", {
@@ -71,7 +82,7 @@ def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str
         _judge("run_result", {
             "is_nt": True, "run_outcome": "error",
         })
-        return None, f"{type(exc).__name__}: {exc}"
+        return None, f"PowerShell 查询失败（{type(exc).__name__}）"
     nonzero = bool(completed.returncode != 0)
     stderr_text: str | None = None
     if nonzero:
@@ -83,33 +94,34 @@ def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str
         "stderr_truthy": bool(stderr_text) if nonzero else None,
     })
     if verdict["pick"] == "stderr":
-        return None, stderr_text
+        return None, f"powershell 退出码 {completed.returncode}"
     if verdict["pick"] == "exit_code":
         return None, f"powershell 退出码 {completed.returncode}"
-    return completed.stdout.strip(), None
+    return (completed.stdout or "")[:1_048_576].strip(), None
 
 
 def _parse_list(text: str | None) -> tuple[list[dict[str, Any]], str | None]:
+    if type(text) is not str or len(text) > 1_048_576:
+        text = None
     text_truthy = bool(text)
     if not text_truthy:
         _judge("parse_list", {
             "text_truthy": False, "parse_outcome": "not_parsed",
         })
         return [], None
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
+    ok, data = strict_json_loads(text)
+    if not ok:
         _judge("parse_list", {
             "text_truthy": True, "parse_outcome": "decode_error",
         })
-        return [], f"JSON 解析失败: {exc}"
+        return [], "JSON 解析失败"
     is_dict = isinstance(data, dict)
     is_list = isinstance(data, list)
     items: list[Any] | None = None
     if is_dict:
         items = [data]
     elif is_list:
-        items = data
+        items = data[:1000]
     verdict = _judge("parse_list", {
         "text_truthy": True,
         "parse_outcome": "value",
@@ -123,7 +135,8 @@ def _parse_list(text: str | None) -> tuple[list[dict[str, Any]], str | None]:
     if verdict["pick"] == "not_list":
         return [], "PowerShell 返回结构不是列表"
     assert items is not None
-    return [items[index] for index in verdict["keep_indices"]], None
+    return clean_ps_rows(
+        [items[index] for index in verdict["keep_indices"]]), None
 
 
 def _query_list(script: str) -> tuple[list[dict[str, Any]], str | None]:
@@ -148,6 +161,8 @@ def _query_networks() -> tuple[list[dict[str, Any]], str | None]:
 
 
 def _query_listeners(port: int) -> tuple[list[dict[str, Any]], str | None]:
+    if judged_port(port) is None:
+        raise RuntimeError("防火墙检测端口无效，已拒绝查询")
     return _query_list(
         "@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
         f"Where-Object {{ $_.LocalPort -eq {int(port)} }} | "
@@ -156,6 +171,8 @@ def _query_listeners(port: int) -> tuple[list[dict[str, Any]], str | None]:
 
 
 def _query_allow_rule(port: int) -> tuple[bool | None, str | None]:
+    if judged_port(port) is None:
+        raise RuntimeError("防火墙检测端口无效，已拒绝查询")
     script = (
         "$found = 'false';"
         "foreach ($r in (Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True "
@@ -198,42 +215,40 @@ def _guidance(port: int | None, pick: str) -> list[str]:
 
 
 def _truthy(value: Any) -> bool:
-    """PowerShell 的 ConvertTo-Json 会把布尔值输出为 true/false，也可能给 0/1。"""
+    """PowerShell 的 ConvertTo-Json 会把布尔值输出为 true/false，也可能给 0/1。
+
+    只认 exact bool / exact int 1 / exact 文本 true|1；容器、浮点、
+    evil 钩子一律读假，绝不调用其 __eq__/__str__。"""
     is_true = value is True
     eq_one: bool | None = None
-    eq_result: Any = None
     str_in_set: bool | None = None
     if not is_true:
-        eq_result = value == 1
-        eq_one = bool(eq_result)
+        eq_one = type(value) is int and value == 1
         if not eq_one:
-            str_in_set = str(value).strip().lower() in {"true", "1"}
+            str_in_set = type(value) is str and \
+                value.strip().lower() in {"true", "1"}
     verdict = _judge("truthy", {
         "is_true": is_true,
         "eq_one_truthy": eq_one,
         "str_in_set": str_in_set,
     })
-    if verdict["pick"] == "eq_one":
-        # 旧 or 链返回 == 1 的结果本身，本地原样回填。
-        return eq_result
     return verdict["truthy"]
 
 
 def _network_category(value: Any) -> str:
-    """``NetworkCategory`` 在 JSON 里可能是字符串，也可能是 NLM 枚举整数。"""
-    is_str = isinstance(value, str)
-    str_truthy = bool(value) if is_str else None
+    """``NetworkCategory`` 在 JSON 里可能是字符串，也可能是 NLM 枚举整数。
+
+    只认 exact 文本 / exact int 0|1|2；bool、浮点、容器、evil
+    一律读 Unknown，绝不 hash/str 垃圾形状。"""
+    clean = judged_desktop_text(value)
+    is_str = type(value) is str
+    str_truthy = bool(clean) if is_str else None
     if is_str and str_truthy:
         _judge("network_category", {
             "value_is_str": True, "str_truthy": True,
         })
-        return value
-    # 旧式 dict.get 的默认参数 str(value) 先于查表求值，探针保序。
-    str_value = str(value)
-    hashed = hash(value)
-    eq: list[bool] = [False, False, False]
-    if hashed in (0, 1, 2):
-        eq[hashed] = bool(hashed == value)
+        return clean  # type: ignore[return-value]
+    eq = [type(value) is int and value == i for i in range(3)]
     verdict = _judge("network_category", {
         "value_is_str": is_str,
         "str_truthy": str_truthy,
@@ -248,26 +263,29 @@ def _network_category(value: Any) -> str:
         return "Private"
     if pick == "domain":
         return "DomainAuthenticated"
-    return str_value
+    return "Unknown"
 
 
 def inspect_firewall(port: int | None = None) -> dict[str, Any]:
     """只读检测防火墙与局域网可达性，返回诊断结论 + 用户自助指引。"""
+    if port is not None and judged_port(port) is None:
+        raise RuntimeError("防火墙检测端口无效，已拒绝检测")
     profiles, profiles_err = _query_profiles()
     networks, networks_err = _query_networks()
 
     enabled_profiles: list[str] = []
     for profile in profiles:
         if _truthy(profile.get("Enabled")):
-            enabled_profiles.append(str(profile.get("Name")))
+            enabled_profiles.append(
+                judged_desktop_text(profile.get("Name")) or "?")
     public_networks: list[str] = []
     for network in networks:
         category = _network_category(network.get("NetworkCategory"))
         if category.lower() == "public":
-            public_networks.append(str(
-                network.get("Name")
-                or network.get("InterfaceAlias") or "?"
-            ))
+            public_networks.append(
+                judged_desktop_text(network.get("Name"))
+                or judged_desktop_text(network.get("InterfaceAlias"))
+                or "?")
 
     listeners: list[dict[str, Any]] = []
     allow_rule: bool | None = None
@@ -286,7 +304,8 @@ def inspect_firewall(port: int | None = None) -> dict[str, Any]:
         listeners_any = bool(listeners)
         if listeners_any:
             addresses = {
-                str(item.get("LocalAddress")) for item in listeners
+                judged_desktop_text(item.get("LocalAddress")) or "?"
+                for item in listeners
             }
             subset_loopback = bool(
                 addresses <= {"127.0.0.1", "::1"})

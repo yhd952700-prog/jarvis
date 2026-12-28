@@ -1,5 +1,5 @@
 """Desktop verdict/input shape judgement sole authority
-(desktop-check-b 2026-12-27).
+(desktop-check-b/c 2026-12-27).
 
 Residual desktop surfaces took tampered shapes straight
 through: the window-icon / stop-log / no-window-flags
@@ -224,3 +224,417 @@ def judged_env_dir(value: Any) -> Optional[Path]:
     if not path.is_absolute():
         return None
     return path
+
+
+# --- desktop-check-c: firewall/about verdicts + shapes ---
+
+def _deep_exact(got: Any, want: Any) -> bool:
+    if type(got) is not type(want):
+        return False
+    if type(want) is list:
+        return len(got) == len(want) and all(
+            _deep_exact(g, w) for g, w in zip(got, want))
+    if type(want) is dict:
+        return set(got) == set(want) and all(
+            _deep_exact(got[k], want[k]) for k in want)
+    return got == want
+
+
+def _exact2(verdict: Any, expected: Optional[dict]) -> Optional[dict]:
+    if expected is None or type(verdict) is not dict:
+        return None
+    return dict(expected) if _deep_exact(verdict, expected) else None
+
+
+def _sb(facts: dict, name: str) -> Any:
+    value = facts.get(name)
+    return value if value is None or type(value) is bool else "bad"
+
+
+def _rb(facts: dict, name: str) -> Any:
+    value = _sb(facts, name)
+    return value if type(value) is bool else "bad"
+
+
+def _firewall_expected(method: str, f: dict) -> Optional[dict]:
+    if method == "run_result":
+        is_nt, outcome = _rb(f, "is_nt"), f.get("run_outcome")
+        rz, st = _sb(f, "returncode_zero"), _sb(f, "stderr_truthy")
+        if "bad" in (is_nt, rz, st) or outcome not in (
+                "not_run", "error", "ok"):
+            return None
+        if not is_nt:
+            return {"pick": "non_windows"} if outcome == "not_run" \
+                and rz is None and st is None else None
+        if outcome == "error":
+            return {"pick": "exception"} if rz is None \
+                and st is None else None
+        if outcome != "ok" or rz is None:
+            return None
+        if rz:
+            return {"pick": "stdout"} if st is None else None
+        return {"pick": "stderr" if st else "exit_code"} \
+            if st is not None else None
+    if method == "parse_list":
+        tt, outcome = _rb(f, "text_truthy"), f.get("parse_outcome")
+        isd, isl = _sb(f, "value_is_dict"), _sb(f, "value_is_list")
+        items = f.get("item_is_dict")
+        if "bad" in (tt, isd, isl) or outcome not in (
+                "not_parsed", "decode_error", "value"):
+            return None
+        if not tt:
+            return {"pick": "empty", "keep_indices": []} \
+                if outcome == "not_parsed" and isd is None \
+                and isl is None and items is None else None
+        if outcome == "decode_error":
+            return {"pick": "decode_error", "keep_indices": []} \
+                if isd is None and isl is None and items is None \
+                else None
+        if outcome != "value" or isd is None or isl is None \
+                or (isd and isl):
+            return None
+        if not isd and not isl:
+            return {"pick": "not_list", "keep_indices": []} \
+                if items is None else None
+        if type(items) is not list or any(
+                type(v) is not bool for v in items):
+            return None
+        if isd and items != [True]:
+            return None
+        return {"pick": "items", "keep_indices": [
+            i for i, v in enumerate(items) if v]}
+    if method == "allow_rule":
+        out, eq = _rb(f, "out_is_none"), _sb(f, "normalized_eq_true")
+        if "bad" in (out, eq):
+            return None
+        if out:
+            return {"found": None} if eq is None else None
+        return {"found": eq} if eq is not None else None
+    if method == "truthy":
+        is_t = _rb(f, "is_true")
+        eq, ss = _sb(f, "eq_one_truthy"), _sb(f, "str_in_set")
+        if "bad" in (is_t, eq, ss):
+            return None
+        if is_t:
+            return {"truthy": True, "pick": "is_true"} \
+                if eq is None and ss is None else None
+        if eq is None:
+            return None
+        if eq:
+            return {"truthy": True, "pick": "eq_one"} \
+                if ss is None else None
+        return {"truthy": ss, "pick": "str_set"} \
+            if ss is not None else None
+    if method == "network_category":
+        is_s, st = _rb(f, "value_is_str"), _sb(f, "str_truthy")
+        eq = [_sb(f, f"eq_{i}") for i in range(3)]
+        if "bad" in [is_s, st, *eq]:
+            return None
+        if is_s and st:
+            return {"pick": "value"} \
+                if all(v is None for v in eq) else None
+        if is_s and st is None or not is_s and st is not None:
+            return None
+        if any(v is None for v in eq) or sum(eq) > 1:
+            return None
+        for name, hit in zip(("public", "private", "domain"), eq):
+            if hit:
+                return {"pick": name}
+        return {"pick": "str_value"}
+    if method == "inspect":
+        keys = ("is_nt", "profiles_error", "networks_error",
+                "enabled_any", "public_any", "port_truthy")
+        vals = {k: _rb(f, k) for k in keys}
+        le = _sb(f, "listeners_error")
+        la = _sb(f, "listeners_any")
+        sub = _sb(f, "addresses_subset_loopback")
+        ae = _sb(f, "allow_error")
+        state = f.get("allow_state")
+        if "bad" in [*vals.values(), le, la, sub, ae]:
+            return None
+        port = vals["port_truthy"]
+        if not port:
+            if any(v is not None for v in (le, la, sub, ae)) \
+                    or state is not None:
+                return None
+        else:
+            if le is None or la is None or ae is None or state \
+                    not in ("none", "false", "true"):
+                return None
+            if not la and sub is not None:
+                return None
+            if la and sub is None:
+                return None
+        errors = []
+        if vals["profiles_error"]:
+            errors.append("profiles")
+        if vals["networks_error"]:
+            errors.append("networks")
+        if port and le:
+            errors.append("listeners")
+        if port and ae:
+            errors.append("allow_rule")
+        reasons, risk = [], "low"
+        if port and not la:
+            risk = "high"
+            reasons.append("no_listener")
+        elif port and la:
+            if sub:
+                risk = "high"
+                reasons.append("loopback_only")
+            else:
+                reasons.append("listening")
+        if vals["public_any"]:
+            risk = "high"
+            reasons.append("public_network")
+        if vals["enabled_any"] and port and state == "false" \
+                and risk != "high":
+            risk = "medium"
+            reasons.append("no_allow_rule")
+        if vals["enabled_any"] and port and state == "true":
+            reasons.append("allow_rule_found")
+        return {"supported": vals["is_nt"], "risk": risk,
+                "reason_codes": reasons, "error_codes": errors,
+                "guidance_pick": "port" if port else "fallback",
+                "auto_modify": False}
+    return None
+
+
+def firewall_verdict_or_none(
+        verdict: Any, method: str, facts: Any) -> Optional[dict]:
+    """Exact TS firewall verdict for the staged facts."""
+    if type(facts) is not dict or type(method) is not str:
+        return None
+    return _exact2(verdict, _firewall_expected(method, facts))
+
+
+def _about_expected(method: str, f: dict) -> Optional[dict]:
+    if method == "package_version":
+        found = _rb(f, "metadata_found")
+        isf, match = _sb(f, "pyproject_is_file"), _sb(f, "match_found")
+        if "bad" in (found, isf, match):
+            return None
+        if found:
+            return {"source": "metadata"} \
+                if isf is None and match is None else None
+        if isf is None:
+            return None
+        if not isf:
+            return {"source": "none"} if match is None else None
+        return {"source": "pyproject" if match else "none"} \
+            if match is not None else None
+    if method == "git_cache":
+        cached, age = _rb(f, "cached"), _sb(f, "age_lt_ttl")
+        if "bad" in (cached, age):
+            return None
+        if not cached:
+            return {"action": "probe"} if age is None else None
+        return {"action": "hit" if age else "probe"} \
+            if age is not None else None
+    if method == "git_parse":
+        exists, outcome = _rb(f, "git_exists"), f.get("run_outcome")
+        vt = _sb(f, "value_truthy")
+        p0 = _sb(f, "part0_truthy")
+        p1p, p1t = _sb(f, "part1_present"), _sb(f, "part1_truthy")
+        none = {"commit_pick": "none", "commit_time_pick": "none"}
+        if "bad" in (exists, vt, p0, p1p, p1t) or outcome not in (
+                "not_run", "error", "ok"):
+            return None
+        if not exists:
+            return none if outcome == "not_run" and all(
+                v is None for v in (vt, p0, p1p, p1t)) else None
+        if outcome == "error":
+            return none if all(
+                v is None for v in (vt, p0, p1p, p1t)) else None
+        if outcome != "ok" or vt is None:
+            return None
+        if not vt:
+            return none if all(
+                v is None for v in (p0, p1p, p1t)) else None
+        if p0 is None or p1p is None:
+            return None
+        if not p1p and p1t is not None:
+            return None
+        if p1p and p1t is None:
+            return None
+        return {"commit_pick": "part0" if p0 else "none",
+                "commit_time_pick": "part1"
+                if p1p and p1t else "none"}
+    if method == "build_time":
+        names = ("build_info_is_dict", "build_info_value_is_str",
+                 "build_info_value_truthy", "ui2_is_file",
+                 "ui2_mtime_truthy", "console_is_file",
+                 "console_mtime_truthy", "git_commit_time_truthy",
+                 "pyproject_mtime_truthy")
+        v = {n: _sb(f, n) for n in names}
+        if "bad" in v.values() or v["build_info_is_dict"] is None:
+            return None
+        chain = names[3:]
+        if not v["build_info_is_dict"]:
+            if v["build_info_value_is_str"] is not False \
+                    or v["build_info_value_truthy"] is not None:
+                return None
+        else:
+            if v["build_info_value_is_str"] is None:
+                return None
+            if not v["build_info_value_is_str"]:
+                if v["build_info_value_truthy"] is not None:
+                    return None
+            else:
+                if v["build_info_value_truthy"] is None:
+                    return None
+                if v["build_info_value_truthy"]:
+                    return {"source": "build_info"} if all(
+                        v[n] is None for n in chain) else None
+        for source, isf, mt, later in (
+                ("ui2_workbench", "ui2_is_file", "ui2_mtime_truthy",
+                 chain[2:]),
+                ("console_dist", "console_is_file",
+                 "console_mtime_truthy", chain[4:])):
+            if v[isf] is None:
+                return None
+            if not v[isf]:
+                if v[mt] is not None:
+                    return None
+                continue
+            if v[mt] is None:
+                return None
+            if v[mt]:
+                return {"source": source} if all(
+                    v[n] is None for n in later) else None
+        if v["git_commit_time_truthy"] is None:
+            return None
+        if v["git_commit_time_truthy"]:
+            return {"source": "git_commit"} if \
+                v["pyproject_mtime_truthy"] is None else None
+        if v["pyproject_mtime_truthy"] is None:
+            return None
+        return {"source": "pyproject_mtime"
+                if v["pyproject_mtime_truthy"] else "unknown"}
+    if method in ("collect_stamped", "collect_identity"):
+        ident = [_sb(f, n) for n in (
+            "commit_truthy", "build_time_truthy",
+            "build_time_utc_truthy")]
+        if "bad" in ident:
+            return None
+        if method == "collect_identity":
+            if type(f.get("commit_truthy")) is not bool:
+                return None
+            seen = False
+            for value in ident:
+                if seen:
+                    if value is not None:
+                        return None
+                elif value is None:
+                    return None
+                elif value:
+                    seen = True
+            return {"identity": seen}
+        root_none = _rb(f, "root_is_none")
+        outcome, isd = f.get("payload_outcome"), _sb(
+            f, "payload_is_dict")
+        if "bad" in (root_none, isd) or outcome not in (
+                "not_read", "error", "value"):
+            return None
+        if root_none:
+            return {"stamped_source": "runtime"} \
+                if outcome == "not_read" and isd is None \
+                and all(v is None for v in ident) else None
+        if outcome == "error":
+            return {"stamped_source": "empty"} if isd is None \
+                and all(v is None for v in ident) else None
+        if outcome != "value" or isd is None:
+            return None
+        if not isd:
+            return {"stamped_source": "empty"} \
+                if all(v is None for v in ident) else None
+        seen = False
+        for value in ident:
+            if seen:
+                if value is not None:
+                    return None
+            elif value is None:
+                return None
+            elif value:
+                seen = True
+        return {"stamped_source": "payload" if seen else "empty"}
+    if method == "collect_final":
+        ident = _rb(f, "identity")
+        sbt = _sb(f, "stamped_build_time_truthy")
+        backend, root_none = _rb(f, "backend_version_truthy"), \
+            _rb(f, "root_is_none")
+        if "bad" in (ident, sbt, backend, root_none):
+            return None
+        if not ident and sbt is not None:
+            return None
+        if ident and sbt is None:
+            return None
+        return {
+            "build_time_pick": "chain" if not ident else
+            "stamped_build_time" if sbt else "stamped_build_time_utc",
+            "build_source_pick": "build_info_file" if ident else "chain",
+            "commit_pick": "stamped" if ident else "git",
+            "backend_pick": "stamped" if backend else "version",
+            "dirs_pick": "global" if root_none else "base"}
+    return None
+
+
+def about_verdict_or_none(
+        verdict: Any, method: str, facts: Any) -> Optional[dict]:
+    """Exact TS about verdict for the staged facts."""
+    if type(facts) is not dict or type(method) is not str:
+        return None
+    return _exact2(verdict, _about_expected(method, facts))
+
+
+_TEXT_MAX = 256
+
+
+def judged_desktop_text(value: Any, limit: int = _TEXT_MAX) \
+        -> Optional[str]:
+    """Exact bounded single-line text; garbage reads None."""
+    if type(value) is not str or not value or len(value) > limit:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value
+
+
+def judged_port(value: Any) -> Optional[int]:
+    """Exact TCP port; garbage/bool/out-of-range reads None."""
+    if type(value) is int and 1 <= value <= 65535:
+        return value
+    return None
+
+
+def judged_desktop_root(value: Any) -> Optional[Path]:
+    """Exact bounded root path; delegates boot root authority."""
+    from src.common.boot_value import judged_root
+
+    return judged_root(value)
+
+
+def clean_ps_rows(rows: Any, limit: int = 1000) -> list:
+    """Bounded PowerShell rows: exact keys/values, secret keys
+    dropped (redaction authority), containers never ride out."""
+    from src.common.redaction import _is_secret_key
+
+    if type(rows) is not list:
+        return []
+    out = []
+    for row in rows[:limit]:
+        if type(row) is not dict:
+            continue
+        clean = {}
+        for key, value in row.items():
+            if type(key) is not str or len(key) > 64 \
+                    or _is_secret_key(key):
+                continue
+            if value is None or type(value) is bool:
+                clean[key] = value
+            elif type(value) is int and abs(value) <= 10 ** 12:
+                clean[key] = value
+            elif judged_desktop_text(value) is not None:
+                clean[key] = value
+        out.append(clean)
+    return out

@@ -32,6 +32,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..common.atomic_value import strict_json_loads
+from ..common.desktop_value import (
+    about_verdict_or_none, judged_desktop_root,
+    judged_desktop_text)
 from ._platform import no_window_flags as _no_window_flags
 from . import DATA_DIR, LOG_DIR, REPO_ROOT, diagnostics_dir
 from ..brand import BRAND_LOCKUP
@@ -43,14 +47,52 @@ _PACKAGE_NAME = "jarvis-ai-os"
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.desktop_about_judgement import judge
 
-    return judge(method, "global_legacy", params)
+    verdict = judge(method, "global_legacy", params)
+    checked = about_verdict_or_none(verdict, method, params)
+    if checked is None:
+        raise RuntimeError("关于页判定结果无效，已拒绝采用")
+    return checked
+
+
+def _read_build_info(root: Path) -> Any:
+    """Bounded strict build-info JSON; garbage reads {} sentinel
+    via (False, None) handled by callers' facts."""
+    try:
+        raw = (root / "build-info.json").read_bytes()[:262_144]
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False, None
+    if len(raw) >= 262_144:
+        return False, None
+    return strict_json_loads(text)
+
+
+_STAMPED_TEXT = ("commit", "build_time", "build_time_utc",
+                 "branch", "backend_version", "frontend",
+                 "migration_revision", "runtime")
+
+
+def _clean_stamped(payload: Any) -> dict[str, Any]:
+    """Exact bounded stamped fields; containers/secret shapes
+    and false-string dirty never ride to the about page."""
+    if type(payload) is not dict:
+        return {}
+    clean: dict[str, Any] = {}
+    for key in _STAMPED_TEXT:
+        value = judged_desktop_text(payload.get(key))
+        if value is not None:
+            clean[key] = value
+    if type(payload.get("dirty")) is bool:
+        clean["dirty"] = payload["dirty"]
+    return clean
 
 
 def _package_version(root: Path) -> str | None:
     metadata_value: Any = None
     metadata_found = True
     try:
-        metadata_value = metadata.version(_PACKAGE_NAME)
+        metadata_value = judged_desktop_text(
+            metadata.version(_PACKAGE_NAME))
     except metadata.PackageNotFoundError:
         metadata_found = False
     is_file: bool | None = None
@@ -60,10 +102,13 @@ def _package_version(root: Path) -> str | None:
         pyproject = root / "pyproject.toml"
         is_file = bool(pyproject.is_file())
         if is_file:
-            match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+            match = re.search(
+                r'^version\s*=\s*"([^"]+)"',
+                pyproject.read_bytes()[:262_144].decode(
+                    "utf-8", "replace"), re.MULTILINE)
             match_found = bool(match)
             if match:
-                pyproject_value = match.group(1)
+                pyproject_value = judged_desktop_text(match.group(1))
     verdict = _judge("package_version", {
         "metadata_found": metadata_found,
         "pyproject_is_file": is_file,
@@ -96,6 +141,14 @@ def _git_fields(root: Path) -> tuple[str | None, str | None]:
     now = time.monotonic()
     with _GIT_CACHE_LOCK:
         cached = _GIT_CACHE.get(key)
+    if cached is not None and not (
+            type(cached) is tuple and len(cached) == 3
+            and type(cached[0]) in (int, float)
+            and (cached[1] is None
+                 or judged_desktop_text(cached[1]) is not None)
+            and (cached[2] is None
+                 or judged_desktop_text(cached[2]) is not None)):
+        cached = None
     age_lt_ttl: bool | None = None
     if cached is not None:
         age_lt_ttl = bool(now - cached[0] < _GIT_CACHE_TTL)
@@ -126,15 +179,15 @@ def _git_fields(root: Path) -> tuple[str | None, str | None]:
             outcome = "error"
         else:
             outcome = "ok"
-            value = completed.stdout.strip()
+            value = (completed.stdout or "")[:4096].strip()
             value_truthy = bool(value)
             if value:
                 parts = value.split(_GIT_SEP)
-                part0 = parts[0].strip()
+                part0 = judged_desktop_text(parts[0].strip())
                 part0_truthy = bool(part0)
                 part1_present = len(parts) > 1
                 if part1_present:
-                    part1 = parts[1].strip()
+                    part1 = judged_desktop_text(parts[1].strip())
                     part1_truthy = bool(part1)
     verdict = _judge("git_parse", {
         "git_exists": git_exists,
@@ -166,8 +219,6 @@ def _build_time(root: Path) -> tuple[str | None, str]:
     console 只作回滚面保留期间的回落，退役删除批同批移除该回落。
     回落链选取归 TS 核心；本函数只按旧序探针、短路处停探。
     """
-    import json
-
     facts: dict[str, Any] = {
         "build_info_is_dict": None,
         "build_info_value_is_str": None,
@@ -180,14 +231,13 @@ def _build_time(root: Path) -> tuple[str | None, str]:
         "pyproject_mtime_truthy": None,
     }
     values: dict[str, Any] = {}
-    try:
-        data = json.loads((root / "build-info.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    ok, data = _read_build_info(root)
+    if not ok:
         data = {}
     facts["build_info_is_dict"] = isinstance(data, dict)
     if facts["build_info_is_dict"]:
-        value = data.get("build_time_utc")
-        facts["build_info_value_is_str"] = isinstance(value, str)
+        value = judged_desktop_text(data.get("build_time_utc"))
+        facts["build_info_value_is_str"] = value is not None
         if facts["build_info_value_is_str"]:
             facts["build_info_value_truthy"] = bool(value)
             values["build_info"] = value
@@ -229,7 +279,13 @@ def collect_about(root: Path | None = None) -> dict[str, Any]:
     也能核 commit/build_time）；没有才回退 git 现查与 mtime 推测，
     并在 ``*_source`` 如实标注。选取判定归 TS 核心。
     """
-    base = Path(root or REPO_ROOT)
+    if root is None:
+        base = Path(REPO_ROOT)
+    else:
+        judged = judged_desktop_root(root)
+        if judged is None:
+            raise RuntimeError("关于页根目录无效，已拒绝读取")
+        base = judged
     from ..build_info import build_info as _runtime_build_info
 
     root_is_none = root is None
@@ -243,20 +299,17 @@ def collect_about(root: Path | None = None) -> dict[str, Any]:
         "build_time_utc_truthy": None,
     }
     if root_is_none:
-        runtime_stamped = _runtime_build_info()
+        runtime_stamped = _clean_stamped(_runtime_build_info())
     else:
-        import json as _json
-
-        try:
-            payload = _json.loads(
-                (base / "build-info.json").read_text(encoding="utf-8")
-            )
-        except (OSError, ValueError):
+        ok, payload = _read_build_info(base)
+        if not ok:
             payload_outcome = "error"
+            payload = None
         else:
             payload_outcome = "value"
             payload_is_dict = isinstance(payload, dict)
             if payload_is_dict:
+                payload = _clean_stamped(payload)
                 for fact, key in (
                         ("commit_truthy", "commit"),
                         ("build_time_truthy", "build_time"),
