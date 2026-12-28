@@ -6,79 +6,119 @@ money_amount.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from itertools import islice
 from typing import Any, Optional
 
-from src.common.catalog_value import label_or_empty, label_or_none
+from src.common.catalog_value import label_or_none
 from src.common.money_amount import finite_nonnegative
+from src.common.session_value import secret_shaped_text
 
 REGISTRY_STATUSES = ("active", "deprecated", "disabled")
 
 
+def _label(v: Any, cap: int) -> Optional[str]:
+    """Exact bounded label (model-check-e): an evil str subclass
+    strip() fabricated an identity, secret-shaped and Zl/Zp text
+    rode into the registry, and megabyte padding was scanned
+    whole before the length check. Raw length first, secret and
+    unsafe categories refused; catalog_value stays the shape
+    delegate for the cleaned text."""
+    if type(v) is not str or len(v) > cap + 1024:
+        return None
+    x = label_or_none(v, cap)
+    if x is None or secret_shaped_text(x) or any(
+            unicodedata.category(ch) in ("Zl", "Zp") for ch in x):
+        return None
+    return x
+
+
 def model_id_or_none(v: Any) -> Optional[str]:
-    return label_or_none(v, 500)
+    return _label(v, 500)
 
 
 def model_label_or_none(v: Any) -> Optional[str]:
-    return label_or_none(v, 500)
+    return _label(v, 500)
 
 
 def model_status_or_active(v: Any) -> str:
-    x = label_or_none(v, 50)
+    x = _label(v, 50)
     return x if x in REGISTRY_STATUSES else "active"
 
 
 def model_status_or_none(v: Any) -> Optional[str]:
-    x = label_or_none(v, 50)
+    x = _label(v, 50)
     return x if x in REGISTRY_STATUSES else None
 
 
 def model_owner_or_none(v: Any) -> Optional[str]:
-    return label_or_none(v, 500)
+    return _label(v, 500)
 
 
 def model_version_or_default(v: Any) -> str:
-    return label_or_none(v, 100) or "1.0.0"
+    return _label(v, 100) or "1.0.0"
 
 
 def model_datetime_or_none(v: Any) -> Optional[datetime]:
-    if not isinstance(v, str) or len(v) > 100:
+    """Exact bounded timestamp; aware values convert to UTC
+    (never relabelled), future created/last-seen reads None."""
+    if type(v) is not str or len(v) > 100:
         return None
     try:
-        return datetime.fromisoformat(v.strip()).replace(
-            tzinfo=timezone.utc)
+        parsed = datetime.fromisoformat(v.strip())
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
+        return None
+    return parsed
 
 
 def model_cost_or_default(v: Any, default: float) -> float:
     x = finite_nonnegative(v)
-    return default if x is None else x
+    if x is not None:
+        return x
+    # A garbage default (nan/negative/secret) must not ride back
+    # as the cost when the stored value is unusable.
+    judged = finite_nonnegative(default)
+    return 0.0 if judged is None else judged
 
 
 def model_tags_or_empty(v: Any) -> list:
-    if isinstance(v, str):
-        x = label_or_none(v, 200)
+    if type(v) is str:
+        x = _label(v, 200)
         return [x] if x else []
-    if not isinstance(v, (list, tuple, set)):
+    if type(v) not in (list, tuple, set):
         return []
-    return [x for x in (label_or_none(i, 200) for i in list(v)[:100]) if x]
+    out = []
+    for item in islice(iter(v), 100):
+        x = _label(item, 200)
+        if x and x not in out:
+            out.append(x)
+    return out
 
 
 def model_benchmarks_or_empty(v: Any) -> dict:
-    if not isinstance(v, dict):
+    if type(v) is not dict:
         return {}
     out = {}
-    for k, i in list(v.items())[:100]:
-        x = label_or_none(k, 200)
-        if x and not isinstance(i, bool) \
-                and isinstance(i, (int, float)) and math.isfinite(i):
+    for k, i in islice(iter(v.items()), 100):
+        x = _label(k, 200)
+        if not x or type(i) not in (int, float):
+            continue
+        if type(i) is int and i.bit_length() > 1024:
+            continue
+        if math.isfinite(i):
             out[x] = float(i)
     return out
 
 
 def model_text_or_empty(v: Any) -> str:
-    return label_or_empty(v, 2000)
+    return _label(v, 2000) or ""
 
 
 def judged_model_space(value: Any) -> Optional[str]:
@@ -95,10 +135,30 @@ def judged_model_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def judged_model_params(value: Any) -> Optional[dict]:
-    """真映射 params，secret 键丢弃；裸串/容器读 None。"""
+    """真映射 params，secret 键丢弃；裸串/容器读 None。
+
+    Secret-shaped values under innocent keys (nested too) fail
+    the whole params closed instead of riding into IPC."""
     from src.common.failure_value import failure_params_or_none
 
-    return failure_params_or_none(value)
+    cleaned = failure_params_or_none(value)
+    if cleaned is None:
+        return None
+    stack = [cleaned]
+    while stack:
+        node = stack.pop()
+        if type(node) is str:
+            if secret_shaped_text(node) or any(
+                    unicodedata.category(ch).startswith("C")
+                    or unicodedata.category(ch) in ("Zl", "Zp")
+                    for ch in node):
+                return None
+        elif type(node) is dict:
+            stack.extend(node.keys())
+            stack.extend(node.values())
+        elif type(node) is list:
+            stack.extend(node)
+    return cleaned
 
 
 def model_error_parts(error: Any, label: str) -> dict:
@@ -107,7 +167,7 @@ def model_error_parts(error: Any, label: str) -> dict:
 
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = label
+        parts["message"] = _label(label, 200) or "model failure"
     return parts
 
 
@@ -132,14 +192,17 @@ def _price_fact_or_none(fact: Any) -> Optional[dict]:
             or type(fact["get_error"]) is not bool:
         return None
     error = fact["error"]
-    if error is not None and (type(error) is not str or len(error) > 100):
+    if error is not None and _label(error, 100) != error:
         return None
     kind = fact["kind"]
-    if kind not in ("finite", "nan", "inf", "-inf"):
+    if type(kind) is not str or kind not in (
+            "finite", "nan", "inf", "-inf"):
         return None
     value = fact["value"]
     if kind == "finite" and fact["present"] and not error:
-        if type(value) not in (int, float) or not math.isfinite(value):
+        if type(value) not in (int, float) or (
+                type(value) is int and value.bit_length() > 1024) \
+                or not math.isfinite(value):
             return None
     elif value is not None:
         return None
@@ -272,8 +335,7 @@ def pick_verdict_or_none(verdict: Any, *, difficulty: Any,
                          reference: Any) -> Optional[dict]:
     """pick verdict 精确对账；垃圾读 None。"""
     facts = _facts_or_none(candidates)
-    if facts is None or type(difficulty) is not str \
-            or len(difficulty) > 100:
+    if facts is None or _label(difficulty, 100) != difficulty:
         return None
     if type(estimated_tokens) is not int \
             or not 0 <= estimated_tokens <= 10 ** 12:
@@ -375,20 +437,23 @@ def discovery_plan_or_none(verdict: Any, *, provider: Any,
         "default" if default_present else "none")
     if verdict["base_source"] != want_source:
         return None
-    return verdict
+    return dict(verdict)
 
 
 def discovery_timeout_or_none(fact: Any, staged: Any) -> Optional[float]:
     """timeout_clamped 只认 min(staged, 20) 精确值。"""
-    if type(staged) not in (int, float) or not math.isfinite(staged):
+    if type(staged) not in (int, float) or (
+            type(staged) is int and staged.bit_length() > 1024) \
+            or not math.isfinite(staged):
         return None
     want = min(float(staged), 20.0)
     if type(fact) is not dict or set(fact) != {"kind", "value"} \
             or fact["kind"] != "number":
         return None
     value = fact["value"]
-    if type(value) not in (int, float) or not math.isfinite(value) \
-            or float(value) != want:
+    if type(value) not in (int, float) or (
+            type(value) is int and value.bit_length() > 1024) \
+            or not math.isfinite(value) or float(value) != want:
         return None
     return want
 
@@ -403,7 +468,7 @@ def discovery_event_or_none(verdict: Any) -> Optional[dict]:
             or verdict["detail_code"] not in _DISCOVERY_DETAIL_CODES \
             or verdict["detail_code"] == "explicit":
         return None
-    return verdict
+    return dict(verdict)
 
 
 def discovery_failure_or_none(verdict: Any) -> Optional[dict]:
@@ -411,7 +476,7 @@ def discovery_failure_or_none(verdict: Any) -> Optional[dict]:
             or type(verdict["detail_code"]) is not str \
             or verdict["detail_code"] not in _DISCOVERY_DETAIL_CODES:
         return None
-    return verdict
+    return dict(verdict)
 
 
 def discovery_status_or_none(verdict: Any, status: Any) -> Optional[dict]:
@@ -430,8 +495,11 @@ def discovery_status_or_none(verdict: Any, status: Any) -> Optional[dict]:
         want = ("failure", "upstream_error", "message")
     else:
         want = ("parse", None, None)
+    if any(v is not None and type(v) is not str
+           for v in verdict.values()):
+        return None
     got = (verdict["action"], verdict["reason"], verdict["detail_code"])
-    return verdict if got == want else None
+    return dict(verdict) if got == want else None
 
 
 def discovery_shape_or_none(verdict: Any, *, provider: Any,
@@ -450,8 +518,11 @@ def discovery_shape_or_none(verdict: Any, *, provider: Any,
         want = (provider, "models") if models_is_list else ("none", None)
     else:
         want = ("generic", "data") if data_is_list else ("none", None)
+    if any(v is not None and type(v) is not str
+           for v in verdict.values()):
+        return None
     got = (verdict["shape"], verdict["raw_key"])
-    return verdict if got == want else None
+    return dict(verdict) if got == want else None
 
 
 def discovery_items_or_none(verdict: Any, *, shape: Any,
@@ -491,6 +562,9 @@ def discovery_items_or_none(verdict: Any, *, shape: Any,
     want = "ok" if unique else (
         "local_model_missing" if shape == "ollama"
         else "unsupported_empty")
-    if verdict["verdict"] != want:
+    if type(verdict["verdict"]) is not str \
+            or verdict["verdict"] != want:
         return None
-    return verdict
+    return {"kept": [dict(entry) for entry in kept],
+            "unique_indices": list(unique),
+            "verdict": verdict["verdict"]}
