@@ -25354,7 +25354,7 @@ function xA({ snap: e, bridge: t }) {
   const [n, r] = m.useState(e.q), [o, s] = m.useState({}), l = (a) => n || e.cat !== "全部" || e.filter !== "all" ? !0 : o[a.key] ?? a.key === "__rec";
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端：连接状态以连接后为准，不显示假连接。" }),
+    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端，不显示假连接。" }),
     /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb jc-apps-tools", children: [
       /* @__PURE__ */ i.jsx(
         "input",
@@ -28223,7 +28223,7 @@ function KA({ snap: e, bridge: t }) {
               {
                 type: "button",
                 className: "chip",
-                "aria-label": "关闭详情",
+                "aria-label": "收起",
                 onClick: () => {
                   var c;
                   return (c = t.onCloseDetail) == null ? void 0 : c.call(t);

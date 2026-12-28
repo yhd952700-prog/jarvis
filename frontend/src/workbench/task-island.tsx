@@ -1175,7 +1175,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           <div className="jc-card-head">
             <div className="k jc-grow">任务详情</div>
             {bridge.onCloseDetail && (
-              <button type="button" className="chip" aria-label="关闭详情"
+              <button type="button" className="chip" aria-label="收起"
                 onClick={() => bridge.onCloseDetail?.()}>收起</button>
             )}
           </div>

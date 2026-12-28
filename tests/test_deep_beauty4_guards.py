@@ -74,7 +74,7 @@ def test_apps_skills_tools_partitions():
     assert "还没有已连接的应用" in APPS
     assert "没有需要处理的应用" in APPS
     assert "这个分类暂无应用" in APPS
-    assert "还没连接后端：连接状态以连接后为准" in APPS
+    assert "还没连接后端，不显示假连接。" in APPS
     assert 'className="chip chip-danger"' in APPS
     assert '<h3 className="jc-sec-h">异常中心</h3>' in APPS
     # 分区池真按筛选过滤（已连接/需要处理），不只换选中态

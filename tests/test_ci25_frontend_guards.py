@@ -22,7 +22,7 @@ def test_ci25_restored_copy_markers():
     assert "不放假画面" in INDEX
     assert "不冒充已渲染" in INDEX
     assert 'wkBtn("file-detail-close","关闭详情")' in INDEX
-    assert "还没连接后端：连接状态以连接后为准" in (
+    assert "还没连接后端，不显示假连接。" in (
         WB / "apps-island.tsx").read_text(encoding="utf-8")
-    assert 'aria-label="关闭详情"' in (
+    assert 'aria-label="收起"' in (
         WB / "task-island.tsx").read_text(encoding="utf-8")

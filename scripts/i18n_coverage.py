@@ -38,7 +38,16 @@ CJK = re.compile(r"[\u4e00-\u9fff]")
 EN_JSON = "frontend/src/workbench/locales/en.json"
 HOST_SETTINGS_JS = "ui2-clean/assets/host-settings.js"
 _CODEISH = ("function", "=>", "const ", "return ", ".jsx(", "children:",
-            "querySelector", "addEventListener")
+            "querySelector", "addEventListener",
+            # ci26: CSS selector fragments (img[alt*=..] /
+            # [aria-label='..']), not UI text; the labelled text
+            # itself is scanned and gated separately.
+            "img[", "[aria-label=")
+# ci26: generated bilingual catalog data (name/category/en-desc/
+# zh-name/zh-one-liner columns). EN mode renders the en columns
+# (skills-island skillLangEn branch), so the zh columns are data,
+# not untranslated UI literals; parity is gated by b13/b14.
+_GENERATED_CATALOGS = ("skill-catalog.ts",)
 
 
 def _scan_strings(src: str) -> set:
@@ -131,6 +140,8 @@ def check_ui2_english(base: Path) -> dict:
     for path in sorted(fe_root.rglob("*")):
         if path.suffix not in (".ts", ".tsx") or "locales" in path.parts:
             continue
+        if path.name in _GENERATED_CATALOGS:
+            continue
         literals |= _scan_strings(path.read_text(encoding="utf-8"))
         if path.suffix == ".tsx":
             src = path.read_text(encoding="utf-8")
@@ -153,7 +164,10 @@ def check_ui2_english(base: Path) -> dict:
         if literal in en:
             continue
         if any(x in literal for x in _CODEISH) or (
-                "<" in literal and (";" in literal or "}" in literal)):
+                # ci26: HTML markup fragments; inner text nodes are
+                # scanned and gated separately.
+                "<" in literal and (">" in literal or ";" in literal
+                                    or "}" in literal)):
             codeish += 1
             continue
         if "${" in literal:
