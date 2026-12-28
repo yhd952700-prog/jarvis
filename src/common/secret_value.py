@@ -14,6 +14,20 @@ _MAX_VALUE = 1_000_000
 _MAX_SPACE = 200
 
 
+def _exact_text(value) -> Optional[str]:
+    """Exact str without surrogates, or None.
+
+    Subclasses are refused whole: overridden strip/encode/endswith
+    hooks must never decide a name, identity or value, and surrogate
+    text crashes utf-8 encoding downstream (filenames, AAD, JSON).
+    """
+    if type(value) is not str:
+        return None
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return None
+    return value
+
+
 def secret_name(value) -> Optional[str]:
     """A usable secret name, or None for garbage.
 
@@ -22,7 +36,8 @@ def secret_name(value) -> Optional[str]:
     in the ownership-record suffix (key collision with the binding
     record in the same namespace).
     """
-    if not isinstance(value, str):
+    value = _exact_text(value)
+    if value is None:
         return None
     if not value.strip() or len(value) > _MAX_NAME:
         return None
@@ -41,7 +56,7 @@ def reject_ownership_suffix_name(value) -> None:
     attempt against the binding record and must be refused loudly
     (vault-sweep2), never read as the binding or deleted as a value.
     """
-    if isinstance(value, str) and value.endswith(_OWNERSHIP_SUFFIX):
+    if type(value) is str and value.endswith(_OWNERSHIP_SUFFIX):
         raise ValueError("invalid secret name")
 
 
@@ -54,7 +69,8 @@ def secret_name_or_raise(value) -> str:
 
 def secret_value(value, *, allow_empty: bool = False) -> Optional[str]:
     """A storable secret value (text only, bounded), or None."""
-    if not isinstance(value, str) or len(value) > _MAX_VALUE:
+    value = _exact_text(value)
+    if value is None or len(value) > _MAX_VALUE:
         return None
     if not value and not allow_empty:
         return None
@@ -74,7 +90,8 @@ def secret_space_key(value) -> Optional[str]:
     Containers/bools/numbers are not identities -- ``str()`` of them
     must never match a stored binding.
     """
-    if not isinstance(value, str) or len(value) > _MAX_SPACE:
+    value = _exact_text(value)
+    if value is None or len(value) > _MAX_SPACE:
         return None
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
            for ch in value):
@@ -89,14 +106,13 @@ _MIN_NEW_PASSPHRASE = 8
 
 def secret_path(value) -> Optional[str]:
     """A usable filesystem path text, or None for garbage shapes."""
-    import os
-    if isinstance(value, os.PathLike):
-        try:
-            value = os.fspath(value)
-        except Exception:
-            return None
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > _MAX_PATH:
+    # Only exact text or a real pathlib path: an evil __fspath__
+    # must never redirect where secret material is read/written.
+    from pathlib import Path, PosixPath, WindowsPath
+    if type(value) in (Path, PosixPath, WindowsPath):
+        value = str(value)
+    value = _exact_text(value)
+    if value is None or not value.strip() or len(value) > _MAX_PATH:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
         return None
@@ -112,8 +128,8 @@ def secret_passphrase(value, *, new: bool = False) -> Optional[str]:
     """
     if value is None:
         return None
-    if not isinstance(value, str) or not value \
-            or len(value) > _MAX_PASSPHRASE:
+    value = _exact_text(value)
+    if value is None or not value or len(value) > _MAX_PASSPHRASE:
         return None
     if new and len(value) < _MIN_NEW_PASSPHRASE:
         return None
@@ -121,4 +137,20 @@ def secret_passphrase(value, *, new: bool = False) -> Optional[str]:
 
 
 def secret_kdf(value) -> Optional[str]:
-    return value if value in ("argon2", "pbkdf2") else None
+    # Exact text only: an evil __eq__ must never read as a known KDF.
+    return value if type(value) is str and value in (
+        "argon2", "pbkdf2") else None
+
+
+_TRUE_FLAGS = frozenset({"1", "true", "yes", "on"})
+
+
+def secret_env_flag(value) -> bool:
+    """An explicit opt-in env flag; only true spellings enable.
+
+    ``"false"``/``"0"``/``"off"``/garbage are truthy strings -- for
+    the dev-ephemeral plaintext backend that misreading silently
+    downgrades secret storage to memory, so anything but an exact
+    true spelling reads disabled.
+    """
+    return type(value) is str and value.strip().lower() in _TRUE_FLAGS

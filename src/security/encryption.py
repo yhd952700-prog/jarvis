@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from src.common.secret_value import secret_env_flag
 from src.common.atomic_write import exclusive_file_lock
 from src.common.env_compat import get_env
 from src.common.path_value import literal_glob_pattern_or_none
@@ -1139,7 +1140,7 @@ class EncryptionManager:
                 # Real persistence: load the previously generated master key so
                 # it is NOT regenerated on every boot.
                 self._master_key = self._load_key_file(str(default_key_file))
-            elif os.environ.get("JARVIS_SECRET_DEV_EPHEMERAL"):
+            elif secret_env_flag(os.environ.get("JARVIS_SECRET_DEV_EPHEMERAL")):
                 # Explicit dev-only ephemeral mode: the key is kept in memory
                 # ONLY and is intentionally never persisted. Production must
                 # never reach this branch.

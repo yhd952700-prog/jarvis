@@ -53,9 +53,10 @@ from src.common.env_compat import (
 )
 from src.common.fs_permissions import ensure_restricted_to_current_user
 from src.common.base64_codec import b64_decode, b64_decode_urlsafe
+from src.common.atomic_value import strict_json_loads
 from src.common.secret_value import (
-    reject_ownership_suffix_name, secret_kdf, secret_name,
-    secret_name_or_raise, secret_passphrase, secret_path,
+    reject_ownership_suffix_name, secret_env_flag, secret_kdf,
+    secret_name, secret_name_or_raise, secret_passphrase, secret_path,
     secret_space_key, secret_value, secret_value_or_raise,
 )
 
@@ -225,14 +226,37 @@ def _cleanup_orphan_store_staging(target: Path) -> None:
             )
 
 
+_MAX_TREE_FILES = 10000
+_MAX_TREE_FILE_BYTES = 16 * 1024 * 1024
+
+
 def _tree_digest(root: Path) -> Dict[str, str]:
-    """目录内所有普通文件的相对路径 → SHA256。"""
+    """Directory file digests; symlinks refused, bounded streaming.
+
+    Migration must never follow a link and copy a file from outside
+    the store into the new secret store; entry count and file size
+    are capped and hashing streams.
+    """
     digests: Dict[str, str] = {}
     for path in sorted(root.rglob("*")):
-        if path.is_file():
-            digests[path.relative_to(root).as_posix()] = hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
+        if path.is_symlink():
+            raise OSError("secret store tree contains a symlink")
+        if not path.is_file():
+            continue
+        if len(digests) >= _MAX_TREE_FILES:
+            raise OSError("secret store tree has too many files")
+        digest = hashlib.sha256()
+        total = 0
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_TREE_FILE_BYTES:
+                    raise OSError("secret store file too large")
+                digest.update(chunk)
+        digests[path.relative_to(root).as_posix()] = digest.hexdigest()
     return digests
 
 
@@ -257,6 +281,8 @@ def _copy_store_dir_and_verify(source: Path, target: Path) -> None:
             src = source / rel
             dst = staging / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_symlink() or src.stat().st_size > _MAX_TREE_FILE_BYTES:
+                raise OSError("密钥库迁移源文件形状异常")
             payload = src.read_bytes()
             with open(dst, "wb") as handle:
                 handle.write(payload)
@@ -329,6 +355,22 @@ def _derive_kek(
         raise SecretBackendUnavailable(
             "cryptography library required for secret storage"
         )
+    # 垃圾形状绝不静默降级 KDF / 无界参数挂死：全判定后才派生。
+    judged_pass = secret_passphrase(passphrase)
+    judged_kdf = secret_kdf(kdf)
+    params_ok = (
+        type(salt) is bytes and 8 <= len(salt) <= 64
+        and type(argon2_time_cost) is int
+        and 1 <= argon2_time_cost <= 10
+        and type(argon2_memory_cost) is int
+        and 8192 <= argon2_memory_cost <= 1048576
+        and type(argon2_parallelism) is int
+        and 1 <= argon2_parallelism <= 16
+        and type(pbkdf2_iterations) is int
+        and 1 <= pbkdf2_iterations <= 5000000)
+    if judged_pass is None or judged_kdf is None or not params_ok:
+        raise SecretBackendUnavailable("invalid key derivation parameters")
+    passphrase, kdf = judged_pass, judged_kdf
     password = passphrase.encode("utf-8") if isinstance(passphrase, str) else passphrase
     if kdf == "argon2" and _HAS_ARGON2:
         try:
@@ -393,17 +435,20 @@ def normalize_ownership(ownership: Any) -> Optional[Dict[str, str]]:
     """
     if ownership is None:
         return None
-    if not isinstance(ownership, dict):
+    if type(ownership) is not dict:
         raise ValueError("ownership must be a dict or None")
+    if any(type(k) is not str for k in ownership):
+        raise ValueError("unknown ownership fields")
     out: Dict[str, str] = {}
     for field in _OWNERSHIP_FIELDS:
         raw = ownership.get(field)
-        if raw is None or (isinstance(raw, str) and not raw.strip()):
+        if raw is None or (type(raw) is str and not raw.strip()):
             continue
-        if not isinstance(raw, str) or len(raw.strip()) > 200 or any(
-                ch.isspace() for ch in raw.strip()):
+        # exact text only: an evil strip() must not mint the binding
+        token = secret_space_key(raw.strip()) if type(raw) is str else None
+        if not token:
             raise ValueError(f"ownership {field} must be a single id token")
-        out[field] = raw.strip()
+        out[field] = token
     unknown = set(ownership) - set(_OWNERSHIP_FIELDS)
     if unknown:
         raise ValueError("unknown ownership fields")
@@ -418,6 +463,8 @@ def ownership_view(ownership: Optional[Dict[str, str]]) -> Dict[str, Any]:
     """Public, value-free ownership label. Legacy is never dressed up
     as isolated."""
     try:
+        if ownership is not None and type(ownership) is not dict:
+            raise ValueError("ownership shape")
         meta = normalize_ownership(ownership) if ownership else None
     except Exception:
         return {"scope": "corrupt", "space_id": None,
@@ -438,6 +485,8 @@ def ownership_visible_to(ownership: Optional[Dict[str, str]],
     if key is None:
         return False
     try:
+        if ownership is not None and type(ownership) is not dict:
+            raise ValueError("ownership shape")
         meta = normalize_ownership(ownership) if ownership else None
     except Exception:
         return False
@@ -542,7 +591,11 @@ class InMemorySecretStore(SecretStore):
 
     def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
         meta = self._ownership.get(name)
-        return dict(meta) if meta else None
+        if not meta:
+            return None
+        if type(meta) is not dict:
+            return {"space_id": "\x00corrupt-ownership"}
+        return dict(meta)
 
     def _write_ownership(self, name: str,
                          ownership: Optional[Dict[str, str]]) -> None:
@@ -609,11 +662,12 @@ def _read_generated_kek(path: str) -> bytes:
     32 字节原始 KEK，其余明确拒绝，绝不静默派生出一次性密钥。
     """
     _secure_chmod(path)  # 老文件读取路径自愈（Windows DACL / POSIX 0600）
-    kek = Path(path).read_bytes()
+    with open(path, "rb") as handle:
+        kek = handle.read(33)
     if len(kek) != 32:
         raise SecretBackendUnavailable(
-            f"master key file {path} must contain exactly 32 bytes "
-            f"(got {len(kek)}); refusing to derive a one-off KEK"
+            "master key file must contain exactly 32 bytes; "
+            "refusing to derive a one-off KEK"
         )
     return kek
 
@@ -657,7 +711,8 @@ class LocalEncryptedSecretStore(SecretStore):
         if judged_kdf is None:
             raise SecretBackendUnavailable("invalid secret store configuration")
         self._storage_dir = judged_dir
-        self._passphrase = passphrase
+        self._passphrase = (secret_passphrase(passphrase)
+                            if passphrase is not None else None)
         self._key_file = secret_path(key_file) if key_file is not None else None
         self._kdf = judged_kdf if (judged_kdf != "argon2" or _HAS_ARGON2) else "pbkdf2"
         self._dek: Optional[bytes] = None
@@ -669,7 +724,7 @@ class LocalEncryptedSecretStore(SecretStore):
         #: 本实例下一次操作先刷新（同口令换 DEK）或 fail-closed
         #: （口令已换），绝不拿旧 DEK 继续写。
         self._master_digest: Optional[str] = None
-        Path(storage_dir).mkdir(parents=True, exist_ok=True)
+        Path(judged_dir).mkdir(parents=True, exist_ok=True)
         self._load_or_create_master(create=create)
 
     # --- master key material ------------------------------------------------
@@ -778,7 +833,8 @@ class LocalEncryptedSecretStore(SecretStore):
                          raw: Optional[bytes] = None) -> bytes:
         _secure_chmod(master_path)  # 老装机文件读取时自愈 DACL/0600
         if raw is None:
-            raw = Path(master_path).read_bytes()
+            with open(master_path, "rb") as handle:
+                raw = handle.read(1_048_577)
         if not isinstance(raw, (bytes, bytearray)) or len(raw) > 1_048_576:
             raise SecretBackendUnavailable("master key material is corrupt")
         try:
@@ -791,7 +847,9 @@ class LocalEncryptedSecretStore(SecretStore):
                 return out
             payload = json.loads(raw.decode("utf-8"),
                                  object_pairs_hook=_no_dup)
-            if not isinstance(payload, dict) or payload.get("version") != 1 \
+            if not isinstance(payload, dict) \
+                    or type(payload.get("version")) is not int \
+                    or payload.get("version") != 1 \
                     or payload.get("kek_kind") not in (
                         "passphrase", "os-keyring", "generated") \
                     or secret_kdf(payload.get("kdf")) is None:
@@ -846,10 +904,9 @@ class LocalEncryptedSecretStore(SecretStore):
                 kek = _read_generated_kek(gen_path)
         try:
             dek = AESGCM(kek).decrypt(nonce, wrapped, b"dek")
-        except Exception as exc:  # invalid tag => wrong passphrase / corrupt KEK
+        except Exception:  # invalid tag => wrong passphrase / corrupt KEK
             raise SecretBackendUnavailable(
-                f"unable to decrypt master key material: {exc}"
-            )
+                "unable to decrypt master key material") from None
         prev_blobs_b64 = payload.get("prev_wrapped_deks") or (
             [payload["prev_wrapped_dek"]]
             if payload.get("prev_wrapped_dek") else [])
@@ -867,10 +924,10 @@ class LocalEncryptedSecretStore(SecretStore):
                 prevs.append(AESGCM(kek).decrypt(
                     prev_blob[:_NONCE_LEN], prev_blob[_NONCE_LEN:],
                     b"dek-prev"))
-            except Exception as exc:
+            except Exception:
                 raise SecretBackendUnavailable(
-                    f"unable to decrypt previous master key material: {exc}"
-                )
+                    "unable to decrypt previous master key material"
+                ) from None
         if len(dek) != 32 or any(len(p) != 32 for p in prevs):
             raise SecretBackendUnavailable(
                 "master key material is corrupt: DEK length")
@@ -887,10 +944,11 @@ class LocalEncryptedSecretStore(SecretStore):
             return
         master_path = self._master_path()
         try:
-            raw = Path(master_path).read_bytes()
-        except OSError as exc:
+            with open(master_path, "rb") as handle:
+                raw = handle.read(1_048_577)
+        except OSError:
             raise SecretBackendUnavailable(
-                f"master key material unreadable: {exc}") from exc
+                "master key material unreadable") from None
         if hashlib.sha256(raw).hexdigest() == self._master_digest:
             return
         self._dek = self._unwrap_existing(master_path, raw=raw)
@@ -910,7 +968,13 @@ class LocalEncryptedSecretStore(SecretStore):
         if not os.path.exists(path):
             return None
         try:
-            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+            with open(path, "rb") as handle:
+                raw = handle.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("ownership file too large")
+            ok, payload = strict_json_loads(raw.decode("utf-8"))
+            if not ok or type(payload) is not dict:
+                raise ValueError("ownership shape")
             return normalize_ownership(payload.get("ownership"))
         except Exception:
             # Corrupt metadata must not silently widen access to a
@@ -990,13 +1054,19 @@ class LocalEncryptedSecretStore(SecretStore):
             if not os.path.exists(path):
                 return None
             try:
-                blob = json.loads(Path(path).read_text(encoding="utf-8"))
-                if not isinstance(blob, dict) or not isinstance(
-                        blob.get("nonce"), str) or not isinstance(
-                        blob.get("ct"), str):
+                with open(path, "rb") as handle:
+                    raw = handle.read(2_500_001)
+                if len(raw) > 2_500_000:
+                    raise ValueError("corrupt secret blob")
+                ok, blob = strict_json_loads(raw.decode("utf-8"))
+                if not ok or type(blob) is not dict or type(
+                        blob.get("nonce")) is not str or type(
+                        blob.get("ct")) is not str:
                     raise ValueError("corrupt secret blob")
                 nonce = b64_decode(blob["nonce"])
                 ct = b64_decode(blob["ct"])
+                if len(nonce) != _NONCE_LEN or len(ct) > 1_100_000:
+                    raise ValueError("corrupt secret blob")
                 try:
                     plain = AESGCM(self._dek).decrypt(
                         nonce, ct, name.encode("utf-8"))
@@ -1015,7 +1085,12 @@ class LocalEncryptedSecretStore(SecretStore):
             except Exception:
                 raise SecretBackendUnavailable(
                     "secret failed integrity check") from None
-            return plain.decode("utf-8")
+            judged = secret_value(
+                plain.decode("utf-8"), allow_empty=True)
+            if judged is None:
+                raise SecretBackendUnavailable(
+                    "secret failed integrity check")
+            return judged
 
     def delete(self, name: str) -> bool:
         if secret_name(name) is None:
@@ -1035,14 +1110,18 @@ class LocalEncryptedSecretStore(SecretStore):
         with _master_write_lock(self._master_path()):
             self._refresh_master_if_changed()
             out: List[str] = []
-            for fname in os.listdir(self._storage_dir):
+            seen = set()
+            for fname in os.listdir(self._storage_dir)[:20000]:
+                if len(out) >= 10000:
+                    break
                 if fname.endswith(".bin"):
                     try:
                         name = _filename_to_name(fname[: -len(".bin")])
                     except Exception:
                         continue
-                    if secret_name(name) is not None and \
-                            self._check_visible(name, space_id):
+                    if name not in seen and secret_name(name) is not None \
+                            and self._check_visible(name, space_id):
+                        seen.add(name)
                         out.append(name)
             return out
 
@@ -1098,7 +1177,8 @@ class LocalEncryptedSecretStore(SecretStore):
                 if value is None:
                     continue
                 snapshot[name] = value
-            self._passphrase = new_passphrase
+            self._passphrase = (secret_passphrase(new_passphrase)
+                                if new_passphrase is not None else None)
             self._key_file = new_key_file
             try:
                 # 先解析新 KEK（非 32 字节 key 文件在此拒绝）再换 DEK：
@@ -1136,10 +1216,16 @@ class VaultSecretStore(SecretStore):
 
     def __init__(self, client) -> None:
         self._client = client
-        if getattr(client, "connected", False) is not True:
+        if not self._connected():
             raise SecretBackendUnavailable(
                 "Vault secret backend requested but Vault is not connected"
             )
+
+    def _connected(self) -> bool:
+        try:
+            return getattr(self._client, "connected", False) is True
+        except Exception:
+            return False
 
     _OWNERSHIP_SUFFIX = ".__ownership__"
 
@@ -1172,18 +1258,39 @@ class VaultSecretStore(SecretStore):
         if not data:
             return None
         try:
-            return normalize_ownership(json.loads(data.get("value") or "null"))
+            if type(data) is not dict:
+                raise ValueError("ownership shape")
+            raw = data.get("value")
+            if raw is None:
+                return None
+            if type(raw) is not str or len(raw) > 65536:
+                raise ValueError("ownership shape")
+            ok, parsed = strict_json_loads(raw)
+            if not ok:
+                raise ValueError("ownership shape")
+            return normalize_ownership(parsed)
         except Exception:
             return {"space_id": "\x00corrupt-ownership"}
 
     def _write_ownership(self, name: str,
                          ownership: Optional[Dict[str, str]]) -> None:
         key = self._p(name + self._OWNERSHIP_SUFFIX)
-        if ownership is None:
-            self._client.delete_secret(key)
-            return
-        if self._client.write_secret(key, {"value": json.dumps(ownership)}) is not True:
-            raise SecretBackendUnavailable("failed to write secret ownership to Vault")
+        try:
+            if ownership is None:
+                # Clear failure leaves the narrower binding in place
+                # (fail-closed); only exceptions are neutralised.
+                self._client.delete_secret(key)
+                return
+            written = self._client.write_secret(
+                key, {"value": json.dumps(ownership)})
+        except SecretBackendUnavailable:
+            raise
+        except Exception:
+            raise SecretBackendUnavailable(
+                "failed to write secret ownership to Vault") from None
+        if written is not True:
+            raise SecretBackendUnavailable(
+                "failed to write secret ownership to Vault")
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
         reject_ownership_suffix_name(name)
@@ -1191,8 +1298,11 @@ class VaultSecretStore(SecretStore):
             return None
         if not self._check_visible(name, space_id):
             return None
-        data = self._client.read_secret(self._p(name))
-        if not isinstance(data, dict):
+        try:
+            data = self._client.read_secret(self._p(name))
+        except Exception:
+            return None
+        if type(data) is not dict:
             return None
         return secret_value(data.get("value"), allow_empty=True)
 
@@ -1201,14 +1311,24 @@ class VaultSecretStore(SecretStore):
         name = secret_name_or_raise(name)
         value = secret_value_or_raise(value)
         meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
-        existed = bool(self._client.read_secret(self._p(name)))
+        try:
+            existed = bool(self._client.read_secret(self._p(name)))
+        except Exception:
+            raise SecretBackendUnavailable(
+                "failed to read secret from Vault") from None
         # 写序同本地库：显式绑定先收窄、PRESERVE 新建先清孤儿、
         # 显式清除最后 widen，崩溃窗不暴露新值于旧归属。
         if ownership is not PRESERVE_OWNERSHIP and meta is not None:
             self._write_ownership(name, meta)
         elif ownership is PRESERVE_OWNERSHIP and not existed:
             self._write_ownership(name, None)
-        if self._client.write_secret(self._p(name), {"value": value}) is not True:
+        try:
+            written = self._client.write_secret(
+                self._p(name), {"value": value})
+        except Exception:
+            raise SecretBackendUnavailable(
+                "failed to write secret to Vault") from None
+        if written is not True:
             raise SecretBackendUnavailable("failed to write secret to Vault")
         if ownership is not PRESERVE_OWNERSHIP and meta is None:
             self._write_ownership(name, None)
@@ -1220,22 +1340,36 @@ class VaultSecretStore(SecretStore):
         # 先删值、后删 ownership：值删失败/崩溃时绑定仍在，绝不把
         # Space 密钥 widen 成 global_legacy；孤儿 ownership 由下次
         # set（值不存在）清掉。
-        deleted = self._client.delete_secret(self._p(name)) is True
+        try:
+            deleted = self._client.delete_secret(self._p(name)) is True
+        except Exception:
+            return False
         if deleted:
-            self._client.delete_secret(self._p(name + self._OWNERSHIP_SUFFIX))
+            try:
+                self._client.delete_secret(
+                    self._p(name + self._OWNERSHIP_SUFFIX))
+            except Exception:
+                pass  # orphan binding cleared on next set
         return deleted
 
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
         names: List[str] = []
+        visited = [0]
 
         def walk(prefix: str, rel_base: str, depth: int) -> None:
-            if depth > 16:
+            if depth > 16 or visited[0] >= 10000:
                 return
-            keys = self._client.list_secrets(prefix)
-            if not isinstance(keys, (list, tuple)):
+            try:
+                keys = self._client.list_secrets(prefix)
+            except Exception:
+                return
+            if type(keys) not in (list, tuple):
                 return
             for key in keys:
-                if not isinstance(key, str) or not key:
+                visited[0] += 1
+                if visited[0] > 10000:
+                    return
+                if type(key) is not str or not key or len(key) > 1024:
                     continue
                 # 真 Vault KV LIST 返回相对 prefix 的键；离线缓存/
                 # 旧假客户端返回全路径。两种都归一。
@@ -1256,7 +1390,7 @@ class VaultSecretStore(SecretStore):
         return out
 
     def health(self) -> bool:
-        return getattr(self._client, "connected", False) is True
+        return self._connected()
 
 
 # --------------------------------------------------------------------------- #
@@ -1309,9 +1443,10 @@ def require_secret_backend() -> SecretStore:
             from src.integrations.vault.client import VaultClient
             return VaultSecretStore(VaultClient.get_instance())
         except Exception as exc:
-            logger.warning("Vault backend unavailable: %s", exc)
+            logger.warning(
+                "Vault backend unavailable: %s", type(exc).__name__)
 
-    if get_env("JARVIS_SECRET_DEV_EPHEMERAL"):
+    if secret_env_flag(get_env("JARVIS_SECRET_DEV_EPHEMERAL")):
         if is_production():
             raise SecretBackendUnavailable(
                 "dev ephemeral backend is not permitted in production"
