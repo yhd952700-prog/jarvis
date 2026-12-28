@@ -1380,3 +1380,32 @@ def judged_push_classify_verdict(verdict: Any) -> Optional[dict]:
         else push_reason_or_empty(raw_reason)
     return {"status": status, "sent": sent, "failed": failed,
             "reason": reason}
+
+
+def judged_push_store_or_none(loaded: Any) -> Optional[dict]:
+    """Judged subscription-store shape, else None (corrupt).
+
+    Only the exact ``enabled``/``subscriptions`` fields may
+    ride: a shadow-spelled or unknown top-level field read
+    as a healthy store and the next save silently wiped it
+    -- including every row under a shadow ``subscriptions``
+    key (subscription-check b). Refusing the shape makes
+    every write face fail closed over the stock file
+    instead of deleting what it never judged. Non-dict
+    stock rows are preserved verbatim through saves (the
+    judged row faces skip them); filtering them at load
+    deleted them on the next toggle/add/remove.
+    """
+    if type(loaded) is not dict:
+        return None
+    if any(type(key) is not str
+           or key not in ("enabled", "subscriptions")
+           for key in dict.keys(loaded)):
+        return None
+    rows = loaded.get("subscriptions")
+    if rows is not None and type(rows) is not list:
+        return None
+    return {
+        "enabled": loaded.get("enabled", False),
+        "subscriptions": list(rows) if type(rows) is list else [],
+    }

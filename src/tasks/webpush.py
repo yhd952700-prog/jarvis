@@ -574,34 +574,48 @@ def _load_store_state() -> tuple:
 
     try:
         _judged_push_dir()
-        fd = os.open(str(_store_path()),
-                     os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        # Regular file only, never blocking: a FIFO squatting
+        # on subscriptions.json hung every push read on a
+        # blocking open, and a symlink/device is not the
+        # store (subscription-check b). The store holds auth
+        # secrets, so a stock loose mode tightens on read,
+        # the same口径 as the VAPID key file.
+        import stat as _stat
+
+        path = _store_path()
+        mode = os.lstat(path).st_mode
+        if not _stat.S_ISREG(mode):
+            return {"enabled": False, "subscriptions": []}, False
+        if _stat.S_IMODE(mode) & 0o077:
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        fd = os.open(str(path),
+                     os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
         try:
+            if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                return {"enabled": False, "subscriptions": []}, False
             raw = os.read(fd, PUSH_STORE_MAX_BYTES + 1)
         finally:
             os.close(fd)
         if len(raw) > PUSH_STORE_MAX_BYTES:
             return {"enabled": False, "subscriptions": []}, False
         ok, loaded = strict_json_loads(raw.decode("utf-8"))
-        if ok and type(loaded) is dict:
-            rows = loaded.get("subscriptions")
-            if rows is not None and type(rows) is not list:
-                return {"enabled": False, "subscriptions": []}, False
-            return {
-                "enabled": loaded.get("enabled", False),
-                # 非 dict 行读空不崩计数/发送（notify-check）；
-                # dict 坏行保留，发送逐条计失败、存量不擅删。
-                # The 1MiB store cap is the real bound; slicing
-                # the first rows let a garbage dict prefix hide
-                # real subscriptions behind it (push-check c).
-                # Judged-row caps still apply on every read face.
-                # No row slice: the 1MiB cap bounds the file,
-                # and slicing evicted real rows behind a
-                # garbage-dict prefix (push-check d).
-                "subscriptions": (
-                    [row for row in rows if type(row) is dict]
-                    if type(rows) is list else []),
-            }, True
+        if ok:
+            # Exact top-level shape, non-dict stock rows
+            # preserved: shadow/unknown fields and filtered
+            # rows were silently wiped by the next save
+            # (subscription-check b). Judgement stays in
+            # notify_value; a refused shape reads corrupt so
+            # no write face overwrites the stock file.
+            from src.common.notify_value import (
+                judged_push_store_or_none)
+
+            judged = judged_push_store_or_none(loaded)
+            if judged is not None:
+                return judged, True
     except FileNotFoundError:
         return {"enabled": False, "subscriptions": []}, True
     except Exception:  # noqa: BLE001 - 损坏按空库读，不炸推送
@@ -751,7 +765,14 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
         # 覆盖，push-check）。
         return {"removed": 0}
     with _store_write_txn():
-        store = _load_store()
+        store, store_ok = _load_store_state()
+        if not store_ok:
+            # Corrupt store read as empty and remove reported
+            # removed=0 while toggle/add honestly refused
+            # (subscription-check b): never lie about a
+            # subscription that may still be on disk.
+            raise ValueError(
+                "推送订阅库损坏，拒绝覆盖；请先备份修复订阅库。")
         before = len(store["subscriptions"])
         matches = _account_matcher(clean_account)
         store["subscriptions"] = [

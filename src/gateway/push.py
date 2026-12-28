@@ -18,7 +18,14 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+)
 
 from src.tasks import webpush
 
@@ -96,11 +103,23 @@ def _require_owner(context: AccountContext) -> str:
 
 
 class EnabledRequest(BaseModel):
+    # Extra fields refuse, never drop: expiration_time
+    # (snake) was silently ignored into an immortal
+    # subscription, shadow fields beside exact ones
+    # rode unjudged (subscription-check b).
+    model_config = ConfigDict(extra="forbid")
+
     # 严格布尔：字符串 "false"/1 不许被强制转换开关推送。
     enabled: StrictBool
 
 
 class SubscriptionRequest(BaseModel):
+    # Extra fields refuse, never drop: expiration_time
+    # (snake) was silently ignored into an immortal
+    # subscription, shadow fields beside exact ones
+    # rode unjudged (subscription-check b).
+    model_config = ConfigDict(extra="forbid")
+
     endpoint: str = Field(..., min_length=10, max_length=2048)
     keys: Dict[str, str]
     # Browser PushSubscription.expirationTime (epoch ms or
@@ -120,6 +139,12 @@ class SubscriptionRequest(BaseModel):
 
 
 class UnsubscribeRequest(BaseModel):
+    # Extra fields refuse, never drop: expiration_time
+    # (snake) was silently ignored into an immortal
+    # subscription, shadow fields beside exact ones
+    # rode unjudged (subscription-check b).
+    model_config = ConfigDict(extra="forbid")
+
     endpoint: str = Field(..., min_length=10, max_length=2048)
 
 
