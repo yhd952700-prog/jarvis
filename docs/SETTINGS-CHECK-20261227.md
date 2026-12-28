@@ -184,3 +184,33 @@ ruff F,E9 净。
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
 conftest、常驻旧树、真 sidecar、Windows 真机、真账号。
+
+## 续批 g（影子/隐形/一致性形状）
+
+范围：settings a–f 已判定面未重做，探针只临时目录先实证。
+判定仍归唯一权威 `src/common/settings_value.py`（影子折叠
+委托 `principal_names.shadow_fold_text`，路径段委托
+`path_value.alias_component_or_none`）。
+
+真缺陷与修复：存量影子键被忽略——ZWSP 拼写的显式
+`false`（自助注册/联网检索）落回默认开、authority mode
+影子读默认、wake 开关影子丢失，现已知键 exact/影子拼写
+同判、冲突重复更安全的 false 胜、evil str 子类键不跑
+eq 钩子；tool id NFD/全角是第二身份、存量影子禁用
+override 匹配不上登记表（工具照开），现 identity NFKC
+规范化、影子存量行匹配、冲突禁用胜，grade permissions /
+allowed_models 影子重复双行现规范去重；非字符与纯标点/
+纯组合标记文本照骑工作台名等读面，现拒绝，合法名
+NFC+Zs 折叠一身份；假/未来/0001 时间戳照呈现，现真实
+过去 ISO 才呈现并规范化；负 spend/age 照骑、-0.0 非
+规范，现拒绝/归一；清理报告 after>before 编造，现钳制；
+ADS/保留名/尾点路径照收，现段判定拒绝；voice verdict
+影子 field/source 读垃圾，现规范词读真值。
+
+验证：守卫先红 6 后绿 6 passed；窄回归 settings a–g
+36 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净；tests 零删除。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
+conftest、常驻旧树、真 sidecar、Windows 真机、真账号。
