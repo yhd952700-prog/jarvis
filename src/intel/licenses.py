@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from src.common.store_value import exact_text, judged_bool, long_text
 from src.intel.models import LicenseCategory, LicenseVerdict
 
 
@@ -63,22 +64,26 @@ def _space(space_id: Any) -> str:
 
 
 def _assessment(payload: dict[str, Any]) -> LicenseAssessment:
+    if type(payload) is not dict:
+        raise ValueError("license verdict shape is invalid")
     return LicenseAssessment(
-        license_id=str(payload["license_id"]),
-        verdict=LicenseVerdict(payload["verdict"]),
-        raw_sha256=str(payload["raw_sha256"]),
-        matched_evidence=str(payload["matched_evidence"]),
+        license_id=exact_text(payload.get("license_id")),
+        verdict=LicenseVerdict(exact_text(payload.get("verdict"))),
+        raw_sha256=exact_text(payload.get("raw_sha256"), allow_empty=True),
+        matched_evidence=long_text(payload.get("matched_evidence")),
     )
 
 
 def _decision(payload: dict[str, Any]) -> LicenseDecision:
+    if type(payload) is not dict:
+        raise ValueError("license verdict shape is invalid")
     return LicenseDecision(
-        allowed=bool(payload["allowed"]),
-        category=LicenseCategory(payload["category"]),
-        reason=str(payload["reason"]),
-        requires_note=bool(payload["requires_note"]),
-        license_id=str(payload["license_id"]),
-        verdict=LicenseVerdict(payload["verdict"]),
+        allowed=judged_bool(payload.get("allowed")),
+        category=LicenseCategory(exact_text(payload.get("category"))),
+        reason=long_text(payload.get("reason")),
+        requires_note=judged_bool(payload.get("requires_note")),
+        license_id=exact_text(payload.get("license_id")),
+        verdict=LicenseVerdict(exact_text(payload.get("verdict"))),
     )
 
 

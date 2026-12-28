@@ -10,7 +10,6 @@ SQLite + WAL + 线程锁 + 环境变量可配路径。
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
@@ -29,6 +28,21 @@ from src.intel.models import (
 
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.store_value import (
+    clean_row,
+    db_path_or_raise,
+    details_json,
+    dict_json,
+    exact_text,
+    flag_int,
+    judged_limit,
+    long_text,
+    opt_long_text,
+    opt_text,
+    repo_url_or_none,
+    stars_or_none,
+    text_list_json,
+)
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "data", "intel", "osi_intel.db")
@@ -176,10 +190,10 @@ class IntelStore(SqliteCloseMixin):
                 DEFAULT_DB_PATH,
                 env_var="OSI_DB_PATH",
             )
-        self._db_path = db_path
+        self._db_path = db_path_or_raise(db_path)
         self._lock = threading.RLock()
-        if db_path != ":memory:":
-            parent = os.path.dirname(os.path.abspath(db_path))
+        if self._db_path != ":memory:":
+            parent = os.path.dirname(os.path.abspath(self._db_path))
             os.makedirs(parent, exist_ok=True)
         self._conn: sqlite3.Connection | None = None
         self._init_db()
@@ -204,17 +218,18 @@ class IntelStore(SqliteCloseMixin):
     def _fetch_rows(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
         with self._lock:
             cursor = self._conn.execute(sql, params)
-            return [dict(row) for row in cursor.fetchall()]
+            return [clean_row(dict(row)) for row in cursor.fetchall()]
 
     def _list_by_repo(self, table: str,
                       repo_url: str | None = None) -> list[dict[str, Any]]:
         """osi_* 六表 list_* 唯一判定（backend-five22）：表名只来自
         本类内部常量绑定，repo_url 给定则过滤、否则全表按 id。"""
-        if repo_url is None:
+        judged = repo_url_or_none(repo_url)
+        if judged is None:
             return self._fetch_rows(f"SELECT * FROM {table} ORDER BY id")
         return self._fetch_rows(
             f"SELECT * FROM {table} WHERE repo_url = ? ORDER BY id",
-            (repo_url,),
+            (judged,),
         )
 
     def _latest_by_repo(self, table: str, repo_url: str,
@@ -224,7 +239,7 @@ class IntelStore(SqliteCloseMixin):
         rows = self._fetch_rows(
             f"SELECT * FROM {table} WHERE repo_url = ?{extra_where} "
             "ORDER BY id DESC LIMIT 1",
-            (repo_url,),
+            (exact_text(repo_url, max_len=2048),),
         )
         return rows[0] if rows else None
 
@@ -252,24 +267,25 @@ class IntelStore(SqliteCloseMixin):
                     last_error = excluded.last_error
                 """,
                 (
-                    candidate.repo_url,
-                    candidate.name,
-                    candidate.language,
-                    candidate.stars,
-                    candidate.last_commit_at,
-                    candidate.first_seen_at,
-                    candidate.last_assessed_at,
-                    candidate.description,
-                    json.dumps(candidate.topics, ensure_ascii=False),
-                    candidate.last_status,
-                    candidate.last_error,
+                    exact_text(candidate.repo_url, max_len=2048),
+                    exact_text(candidate.name),
+                    opt_text(candidate.language),
+                    stars_or_none(candidate.stars),
+                    opt_text(candidate.last_commit_at),
+                    exact_text(candidate.first_seen_at),
+                    exact_text(candidate.last_assessed_at),
+                    opt_long_text(candidate.description),
+                    text_list_json(candidate.topics),
+                    exact_text(candidate.last_status),
+                    opt_long_text(candidate.last_error),
                 ),
             )
             self._conn.commit()
 
     def get_candidate(self, repo_url: str) -> dict[str, Any] | None:
         rows = self._fetch_rows(
-            "SELECT * FROM osi_candidates WHERE repo_url = ?", (repo_url,)
+            "SELECT * FROM osi_candidates WHERE repo_url = ?",
+            (exact_text(repo_url, max_len=2048),),
         )
         return rows[0] if rows else None
 
@@ -290,17 +306,17 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    snapshot.repo_url,
-                    snapshot.version,
-                    snapshot.tag,
-                    snapshot.commit_sha,
-                    snapshot.fetched_at,
-                    snapshot.source_url,
-                    snapshot.license_raw_sha256,
-                    snapshot.dependency_manifest_sha256,
-                    snapshot.fetch_status,
-                    json.dumps(snapshot.details, ensure_ascii=False),
-                    snapshot.error_reason,
+                    exact_text(snapshot.repo_url, max_len=2048),
+                    opt_text(snapshot.version),
+                    opt_text(snapshot.tag),
+                    opt_text(snapshot.commit_sha),
+                    exact_text(snapshot.fetched_at),
+                    exact_text(snapshot.source_url, max_len=2048),
+                    opt_text(snapshot.license_raw_sha256),
+                    opt_text(snapshot.dependency_manifest_sha256),
+                    exact_text(snapshot.fetch_status),
+                    details_json(snapshot.details),
+                    opt_long_text(snapshot.error_reason),
                 ),
             )
             self._conn.commit()
@@ -309,12 +325,14 @@ class IntelStore(SqliteCloseMixin):
     def list_snapshots(
         self, repo_url: str | None = None, limit: int | None = None
     ) -> list[dict[str, Any]]:
-        if repo_url is None:
+        judged_url = repo_url_or_none(repo_url)
+        judged_limit_value = judged_limit(limit)
+        if judged_url is None:
             sql = "SELECT * FROM osi_snapshots ORDER BY id"
         else:
             sql = "SELECT * FROM osi_snapshots WHERE repo_url = ? ORDER BY id"
-        rows = self._fetch_rows(sql, (repo_url,) if repo_url else ())
-        return rows[-limit:] if limit else rows
+        rows = self._fetch_rows(sql, (judged_url,) if judged_url else ())
+        return rows[-judged_limit_value:] if judged_limit_value else rows
 
     def latest_snapshot(self, repo_url: str) -> dict[str, Any] | None:
         return self._latest_by_repo("osi_snapshots", repo_url)
@@ -343,16 +361,16 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.license_id,
-                    record.source_url,
-                    record.raw_sha256,
-                    record.verdict,
-                    record.category,
-                    1 if record.allowed else 0,
-                    record.reason,
-                    1 if record.requires_note else 0,
-                    record.captured_at,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.license_id),
+                    exact_text(record.source_url, max_len=2048),
+                    opt_text(record.raw_sha256),
+                    exact_text(record.verdict),
+                    exact_text(record.category),
+                    flag_int(record.allowed),
+                    long_text(record.reason),
+                    flag_int(record.requires_note),
+                    exact_text(record.captured_at),
                 ),
             )
             self._conn.commit()
@@ -375,18 +393,18 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.source,
-                    record.advisory_id,
-                    record.affected_range,
-                    record.severity,
-                    record.ecosystem,
-                    record.package,
-                    record.note,
-                    record.source_url,
-                    record.fetch_status,
-                    record.fetched_at,
-                    record.error_reason,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.source),
+                    opt_text(record.advisory_id),
+                    opt_text(record.affected_range),
+                    opt_text(record.severity),
+                    opt_text(record.ecosystem),
+                    opt_text(record.package),
+                    opt_long_text(record.note),
+                    exact_text(record.source_url, max_len=2048),
+                    exact_text(record.fetch_status),
+                    exact_text(record.fetched_at),
+                    opt_long_text(record.error_reason),
                 ),
             )
             self._conn.commit()
@@ -407,12 +425,12 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.capability,
-                    record.status,
-                    json.dumps(record.file_paths, ensure_ascii=False),
-                    record.note,
-                    record.assessed_at,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.capability),
+                    exact_text(record.status),
+                    text_list_json(record.file_paths),
+                    long_text(record.note),
+                    exact_text(record.assessed_at),
                 ),
             )
             self._conn.commit()
@@ -434,15 +452,15 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.strategy,
-                    record.effort,
-                    record.risk,
-                    record.license_conclusion,
-                    1 if record.adoptable else 0,
-                    record.summary,
-                    record.disclaimer,
-                    record.created_at,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.strategy),
+                    exact_text(record.effort),
+                    exact_text(record.risk),
+                    exact_text(record.license_conclusion),
+                    flag_int(record.adoptable),
+                    long_text(record.summary),
+                    long_text(record.disclaimer),
+                    exact_text(record.created_at),
                 ),
             )
             self._conn.commit()
@@ -464,13 +482,13 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.source,
-                    record.source_url,
-                    record.license_id,
-                    record.version,
-                    json.dumps(record.change_history, ensure_ascii=False),
-                    record.captured_at,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.source),
+                    exact_text(record.source_url, max_len=2048),
+                    opt_text(record.license_id),
+                    opt_text(record.version),
+                    dict_json(record.change_history),
+                    exact_text(record.captured_at),
                 ),
             )
             self._conn.commit()
@@ -492,15 +510,15 @@ class IntelStore(SqliteCloseMixin):
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    record.repo_url,
-                    record.source,
-                    record.source_url,
-                    record.previous_version,
-                    record.current_version,
-                    record.previous_commit,
-                    record.current_commit,
-                    record.note,
-                    record.detected_at,
+                    exact_text(record.repo_url, max_len=2048),
+                    exact_text(record.source),
+                    exact_text(record.source_url, max_len=2048),
+                    opt_text(record.previous_version),
+                    opt_text(record.current_version),
+                    opt_text(record.previous_commit),
+                    opt_text(record.current_commit),
+                    long_text(record.note),
+                    exact_text(record.detected_at),
                 ),
             )
             self._conn.commit()

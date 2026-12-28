@@ -20,6 +20,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from src.common.store_value import (
+    exact_text,
+    judged_bool,
+    judged_indices,
+    long_text,
+)
 from src.intel.licenses import LicenseDecision
 from src.intel.models import Candidate, ProposalRecord
 
@@ -80,17 +86,19 @@ def build_proposal(
             "created_at": created_at,
         },
     )
-    payload = result["proposal"]
+    payload = result.get("proposal") if type(result) is dict else None
+    if type(payload) is not dict:
+        raise ValueError("proposal verdict shape is invalid")
     return ProposalRecord(
-        repo_url=payload["repo_url"],
-        strategy=str(payload["strategy"]),
-        effort=str(payload["effort"]),
-        risk=str(payload["risk"]),
-        license_conclusion=payload["license_conclusion"],
-        adoptable=bool(payload["adoptable"]),
-        summary=str(payload["summary"]),
-        created_at=payload["created_at"],
-        disclaimer=str(payload["disclaimer"]),
+        repo_url=exact_text(payload.get("repo_url"), max_len=2048),
+        strategy=exact_text(payload.get("strategy")),
+        effort=exact_text(payload.get("effort")),
+        risk=exact_text(payload.get("risk")),
+        license_conclusion=exact_text(payload.get("license_conclusion")),
+        adoptable=judged_bool(payload.get("adoptable")),
+        summary=long_text(payload.get("summary")),
+        created_at=exact_text(payload.get("created_at")),
+        disclaimer=long_text(payload.get("disclaimer")),
     )
 
 
@@ -105,4 +113,6 @@ def list_adoptable(
         _space(space_id),
         {"adoptable": [proposal.adoptable for proposal in proposals]},
     )
-    return [proposals[index] for index in result["indices"]]
+    indices = result.get("indices") if type(result) is dict else None
+    return [proposals[index]
+            for index in judged_indices(indices, len(proposals))]
