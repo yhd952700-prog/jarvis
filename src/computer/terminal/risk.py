@@ -32,16 +32,24 @@ from src.computer.terminal.detection.remote_vcs import detect_remote_writes
 RISKS = ("safe", "dangerous", "sensitive", "hardline")
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 
-_SUDO_RE = re.compile(r"(?:^|[\n;&|]\s*)(?:\S+/)?sudo(?:\s|$)", re.IGNORECASE)
+# Privilege escalation, incl. wrapper chains (env/command/xargs/timeout/
+# nice/nohup/eval ...) and doas/pkexec: previously env sudo / pkexec read
+# safe (risk-check-b). Wrapper args are flags, durations or assignments.
+_SUDO_RE = re.compile(
+    r"(?:^|[\n;&|]\s*)"
+    r"(?:(?:\S+/)?(?:env|command|exec|xargs|timeout|nice|nohup|eval|"
+    r"stdbuf|setsid)(?:\s+(?:-\S+|\d+(?:\.\d+)?[smhd]?|"
+    r"[A-Za-z_]\w*=\S*))*\s+)*"
+    r"(?:\S+/)?(?:sudo|doas|pkexec)(?:\s|$)", re.IGNORECASE)
 _SUDO_STDIN_RE = re.compile(r"\bsudo\b[^;&|\n]*\s-\w*S\b|--stdin\b", re.IGNORECASE)
 # 对外发送/发布与凭证面：命令形态的敏感第六类 + 保留边界。
 _SENSITIVE_RES = (
     (re.compile(r"\bgit\b[^;&|\n]*\bpush\b", re.IGNORECASE),
      "git push (external publish)"),
-    (re.compile(r"\b(?:curl|wget)\b[^;&|\n]*(?:\s-[a-zA-Z]*[dFT]\b|--data|--form|--upload-file|--json)",
+    (re.compile(r"\b(?:curl|wget)\b[^;&|\n]*(?:\s-[a-zA-Z]*[dFT]\b|--data|--form|--upload-file|--json|--post-data|--post-file|--body-data|--body-file)",
                 re.IGNORECASE),
      "upload via curl/wget (external send)"),
-    (re.compile(r"\b(?:scp|rsync|sftp)\b[^;&|\n]*\S+@\S+:", re.IGNORECASE),
+    (re.compile(r"\b(?:scp|rsync|sftp)\b[^;&|\n]*\s(?:\S+@)?[\w][\w.-]*:", re.IGNORECASE),
      "remote file transfer (external send)"),
     (re.compile(r"\b(?:gh|glab)\b[^;&|\n]*\b(?:release|pr\s+merge|api\b[^;&|\n]*-X\s*(?:POST|PUT|PATCH|DELETE))",
                 re.IGNORECASE),
@@ -68,12 +76,23 @@ class CommandAssessment:
     scan_incomplete: bool = False
 
     def requires_approval(self, tier: str = "ask_first") -> bool:
+        # A tampered safe+scan_incomplete row still asks (risk-check-b).
+        if self.scan_incomplete is True:
+            return True
         return tier_requires_approval(self.risk, tier)
 
     def as_dict(self) -> dict:
-        return {"risk": self.risk, "description": self.description,
-                "pattern_key": self.pattern_key,
-                "scan_incomplete": self.scan_incomplete}
+        # Judged presentation: container/secret-shaped fields never ride,
+        # garbage risk reads unknown, false-string incomplete reads False.
+        from src.common.terminal_value import risk_or_unknown
+
+        def text(v: object) -> str:
+            return v[:500] if type(v) is str else ""
+
+        return {"risk": risk_or_unknown(self.risk),
+                "description": text(self.description),
+                "pattern_key": text(self.pattern_key),
+                "scan_incomplete": self.scan_incomplete is True}
 
 
 def tier_requires_approval(risk: str, tier: str = "ask_first") -> bool:

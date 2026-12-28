@@ -165,20 +165,22 @@ def grace_seconds(value: Any, default: float = 2.0) -> float:
 
 
 def risk_or_unknown(value: Any) -> str:
-    if not isinstance(value, str):
+    # exact str only: an evil subclass strip()/lower() hook must never
+    # downgrade hardline/sensitive to safe (risk-check-b).
+    if type(value) is not str:
         return "unknown"
     risk = value.strip().lower()
     return risk if risk in RISKS else "unknown"
 
 
 def tier_or_default(value: Any) -> str:
-    if isinstance(value, str) and value.strip().lower() in APPROVAL_TIERS:
+    if type(value) is str and value.strip().lower() in APPROVAL_TIERS:
         return value.strip().lower()
     return "ask_first"
 
 
 def command_text_or_none(value: Any, max_chars: int = 100_000) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > max_chars \
+    if type(value) is not str or len(value) > max_chars \
             or "\x00" in value:
         return None
     try:
