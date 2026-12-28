@@ -5,7 +5,8 @@ read and how Space-surface arguments are judged.  Principal
 judgement delegates to ``principal_names``, space-id shape to
 ``member_value``/``record_value``, label text to
 ``catalog_value``, wall intro/task shapes to ``wall_value``,
-role vocabulary to ``company_space.roles``.
+role vocabulary to ``company_space.roles``, path components to
+``path_value``.
 
 Before this, the Space body judged almost nothing beyond the
 owner/member faces: a 100k or newline company name landed, an
@@ -20,10 +21,23 @@ character by character (``"alice"`` saw account ``"a"``'s
 Space), ``dry_run="false"`` read as a dry run, and one
 garbage legacy row killed the whole migration batch.
 
+space-check-b residuals: fullwidth/NFD spellings were shadow
+Space/company/bot identities, reserved ``role:``/``principal:``
+/``global_legacy``/``__unassigned__`` and secret-shaped or
+invisible/noncharacter ids posed as Spaces, combining-mark
+split secrets rode names/departments, evil dict/role/status
+hooks crashed row reads, shadow duplicate keys presented two
+identities in one row, future epochs pinned rows fresh,
+astronomical counts/versions rode raw, the office layout dict
+face bypassed the strict JSON judgement (secret/NaN/unbounded/
+alias), secret template/scene text rode office rows, and
+file-map paths accepted ADS/reserved/trailing-dot aliases and
+shadow-duplicate manifest entries.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
-rewritten, never promoted into visibility); garbage epochs
-read 0.0.  Legacy wall rows written with swapped
+rewritten, never promoted into visibility); garbage/future
+epochs read 0.0.  Legacy wall rows written with swapped
 status/assignee read back un-swapped only when the swap is
 unambiguous (status outside the vocabulary, assignee inside
 it); the stored row itself is never rewritten.
@@ -31,11 +45,15 @@ it); the stored row itself is never rewritten.
 
 from __future__ import annotations
 
+import math
+import time
+import unicodedata
 from typing import Any, Dict, Optional
 
 from ..company_space.roles import SPACE_ROLES
 from .catalog_value import label_or_none
 from .member_value import member_epoch, member_space_id_or_none
+from .path_value import component_or_none
 from .principal_names import principal_or_none
 from .wall_value import WALL_STATUSES, wall_intro_out, wall_task_out
 
@@ -43,34 +61,138 @@ from .wall_value import WALL_STATUSES, wall_intro_out, wall_task_out
 #: the store bound only refuses unbounded/multiline names and
 #: leaves room for the migration rename suffix.
 SPACE_NAME_MAX = 256
+_RAW_ID_MAX = 4096
+_COUNT_MAX = 10_000_000
+_VERSION_MAX = 1_000_000
+_RESERVED_IDS = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED_PREFIXES = ("role:", "principal:")
+
+
+def _invisible_char(ch: str) -> bool:
+    if ch in ("\u200c", "\u200d"):
+        return False
+    code = ord(ch)
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        or ch == "\u034f" or 0xFE00 <= code <= 0xFE0F \
+        or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F \
+        or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+
+
+def _has_invisible(text: str) -> bool:
+    return any(_invisible_char(ch) for ch in text)
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So" for ch in text)
+
+
+def _secret_variant(text: str) -> bool:
+    """Exact, space-split and combining-mark-split secret shapes."""
+    from .session_value import secret_shaped_text
+    variants = {
+        text,
+        text.replace(" ", ""),
+        "".join(ch for ch in text
+                if not unicodedata.category(ch).startswith("M")),
+        "".join(ch for ch in text if ch != " "
+                and not unicodedata.category(ch).startswith("M")),
+    }
+    return any(secret_shaped_text(variant) for variant in variants)
+
+
+def _label_judged(value: Any, high: int) -> Optional[str]:
+    if isinstance(value, str):
+        value = str.__str__(value)
+    text = label_or_none(value, high)
+    if text is None or not _has_substance(text) \
+            or _secret_variant(text):
+        return None
+    return text
 
 
 def space_name_or_none(value: Any) -> Optional[str]:
     """Bounded single-line Space/company name, else None."""
-    if isinstance(value, str):
-        value = str.__str__(value)
-    return label_or_none(value, SPACE_NAME_MAX)
+    return _label_judged(value, SPACE_NAME_MAX)
 
 
 def space_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-token Space/company/legacy id, else None."""
-    return member_space_id_or_none(value)
+    """Canonical bounded single-token Space/company/legacy id.
+
+    Fullwidth/NFD spellings fold to the one identity (a shadow
+    spelling must not address a second Space); reserved,
+    secret-shaped, invisible/noncharacter and substanceless
+    ids are refused.  Raw length is judged before any strip
+    scan of megabyte padding.
+    """
+    if not isinstance(value, str) \
+            or str.__len__(value) > _RAW_ID_MAX:
+        return None
+    text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
+    ident = member_space_id_or_none(text)
+    if ident is None or _has_invisible(ident) \
+            or not _has_substance(ident) \
+            or _secret_variant(ident):
+        return None
+    squashed = ident.replace(" ", "").casefold()
+    if squashed in _RESERVED_IDS \
+            or squashed.startswith(_RESERVED_PREFIXES):
+        return None
+    return ident
 
 
 def space_epoch(value: Any) -> float:
-    return member_epoch(value)
+    result = member_epoch(value)
+    if result > time.time() + 300:
+        return 0.0
+    return result + 0.0
+
+
+def _exact_copy(value: Any) -> Optional[str]:
+    return str.__str__(value) if isinstance(value, str) else None
+
+
+def _canonical_key(key: str) -> str:
+    folded = unicodedata.normalize("NFKC", key)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in folded if not _invisible_char(ch))
+    return " ".join(folded.split()).casefold()
+
+
+def _row_view(row: Any) -> Optional[Dict[str, Any]]:
+    """Exact-str-key view of a stored row, or None.
+
+    Evil dict/str-subclass hooks never run (unbound items
+    iteration); shadow duplicate keys (NBSP/invisible/fullwidth
+    spellings of one column) refuse the whole row instead of
+    presenting two identities.
+    """
+    if not isinstance(row, dict):
+        return None
+    out: Dict[str, Any] = {}
+    seen = set()
+    for key, value in dict.items(row):
+        if type(key) is not str or len(out) >= 1000:
+            return None
+        canonical = _canonical_key(key)
+        if canonical in seen:
+            return None
+        seen.add(canonical)
+        out[key] = value
+    return out
 
 
 def _canonical_id(row: Dict[str, Any], key: str) -> Optional[str]:
     ident = space_id_or_none(row.get(key))
-    if ident is None or ident != row.get(key):
+    if ident is None or ident != _exact_copy(row.get(key)):
         return None
     return ident
 
 
 def _canonical_owner(row: Dict[str, Any]) -> Optional[str]:
     owner = principal_or_none(row.get("owner"))
-    if owner is None or owner != row.get("owner"):
+    if owner is None or owner != _exact_copy(row.get("owner")):
         return None
     return owner
 
@@ -78,7 +200,8 @@ def _canonical_owner(row: Dict[str, Any]) -> Optional[str]:
 def auth_space_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one authoritative Space row, or None when it is
     not a canonical Space (garbage rows skipped fail-closed)."""
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     space_id = _canonical_id(row, "space_id")
     company_id = _canonical_id(row, "company_id")
@@ -104,7 +227,8 @@ def auth_space_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 def company_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one company row, or None when not canonical."""
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     company_id = _canonical_id(row, "company_id")
     name = space_name_or_none(row.get("name"))
@@ -131,7 +255,8 @@ def company_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def legacy_map_row_out(row: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     legacy_id = _canonical_id(row, "legacy_space_id")
     space_id = _canonical_id(row, "space_id")
@@ -147,25 +272,28 @@ def legacy_map_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def _count_or_zero(value: Any) -> int:
-    return value if type(value) is int and value >= 0 else 0
+    return value if type(value) is int \
+        and 0 <= value <= _COUNT_MAX else 0
 
 
 def legacy_space_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one legacy collaboration-Space row, or None."""
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     space_id = _canonical_id(row, "space_id")
     name = space_name_or_none(row.get("name"))
     owner = _canonical_owner(row)
     if space_id is None or name is None or owner is None:
         return None
+    created = space_epoch(row.get("created_at"))
     out: Dict[str, Any] = {
         "space_id": space_id,
         "name": name,
         "intro": wall_intro_out(row.get("intro")),
         "owner": owner,
-        "created_at": space_epoch(row.get("created_at")),
-        "updated_at": space_epoch(row.get("updated_at")),
+        "created_at": created,
+        "updated_at": max(created, space_epoch(row.get("updated_at"))),
     }
     for key in ("member_count", "task_count"):
         if key in row:
@@ -174,14 +302,15 @@ def legacy_space_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def legacy_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     space_id = _canonical_id(row, "space_id")
     principal = principal_or_none(row.get("principal"))
     role = row.get("role")
     if space_id is None or principal is None \
-            or principal != row.get("principal") \
-            or role not in SPACE_ROLES:
+            or principal != _exact_copy(row.get("principal")) \
+            or type(role) is not str or role not in SPACE_ROLES:
         return None
     return {
         "space_id": space_id,
@@ -198,16 +327,18 @@ def legacy_task_row_out(row: Any) -> Optional[Dict[str, Any]]:
     holds the assignee, assignee holds ``todo``) read back
     un-swapped when unambiguous; stored rows never rewritten.
     """
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     space_id = _canonical_id(row, "space_id")
     if space_id is None:
         return None
     item = dict(row)
-    if item.get("status") not in WALL_STATUSES \
-            and item.get("assignee") in WALL_STATUSES:
-        item["status"], item["assignee"] = \
-            item["assignee"], item.get("status") or ""
+    status = item.get("status")
+    assignee = item.get("assignee")
+    if not (type(status) is str and status in WALL_STATUSES) \
+            and type(assignee) is str and assignee in WALL_STATUSES:
+        item["status"], item["assignee"] = assignee, status or ""
     cleaned = wall_task_out(item, space_id=space_id, record_id="")
     if cleaned is None or not cleaned["item_id"]:
         return None
@@ -230,14 +361,8 @@ def _exact_text(value: Any) -> Optional[str]:
 
 
 def bot_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-token bot id; reserved role: refused."""
-    text = _exact_text(value)
-    if text is None:
-        return None
-    ident = space_id_or_none(text)
-    if ident is None or ident.casefold().startswith("role:"):
-        return None
-    return ident
+    """Canonical bounded single-token bot id; reserved refused."""
+    return space_id_or_none(value)
 
 
 def department_or_none(value: Any) -> Optional[str]:
@@ -249,18 +374,19 @@ def department_or_none(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    return label_or_none(text, 128)
+    return _label_judged(text, 128)
 
 
 def binding_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Canonical bot-binding row or None (garbage skipped)."""
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     bot_id = bot_id_or_none(row.get("bot_id"))
     company_id = _canonical_id(row, "company_id")
     space_id = _canonical_id(row, "space_id")
     dept = department_or_none(row.get("department"))
-    if bot_id is None or bot_id != row.get("bot_id") \
+    if bot_id is None or bot_id != _exact_copy(row.get("bot_id")) \
             or company_id is None or space_id is None or dept is None:
         return None
     return {"bot_id": bot_id, "company_id": company_id,
@@ -271,7 +397,6 @@ def binding_row_out(row: Any) -> Optional[Dict[str, Any]]:
 def _strict_json_object(text: Any) -> Dict[str, Any]:
     """Strict JSON object: duplicate keys / NaN / garbage -> {}."""
     import json
-    import math
 
     if not isinstance(text, str) or len(text) > 65536:
         return {}
@@ -293,34 +418,92 @@ def _strict_json_object(text: Any) -> Dict[str, Any]:
                             parse_constant=no_const)
     except Exception:
         return {}
-    if not isinstance(parsed, dict):
-        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
-    def finite(v, depth=0):
-        if depth > 16:
-            return False
-        if isinstance(v, float):
-            return math.isfinite(v)
-        if isinstance(v, dict):
-            return all(finite(x, depth + 1) for x in v.values())
-        if isinstance(v, list):
-            return all(finite(x, depth + 1) for x in v)
-        return True
 
-    return parsed if finite(parsed) else {}
+def _clean_layout_value(value: Any, budget: list, depth: int = 0):
+    """Deep-copy one layout value, or None when garbage.
+
+    Exact types only (evil subclass hooks never run), bounded
+    nodes/chars/depth, finite numbers (-0.0 normalised), and
+    secret/invisible text refuses the whole layout.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 8:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 15 else None
+    if type(value) is float:
+        return value + 0.0 if math.isfinite(value) else None
+    if type(value) is str:
+        budget[1] -= len(value)
+        if budget[1] < 0 or _has_invisible(value) \
+                or _secret_variant(value):
+            return None
+        return value
+    if type(value) is list:
+        out = []
+        for item in value:
+            cleaned = _clean_layout_value(item, budget, depth + 1)
+            if cleaned is None and item is not None:
+                return None
+            out.append(cleaned)
+        return out
+    if type(value) is dict:
+        out = {}
+        seen = set()
+        for key, item in value.items():
+            if type(key) is not str or _has_invisible(key) \
+                    or _secret_variant(key):
+                return None
+            canonical = _canonical_key(key)
+            if canonical in seen:
+                return None
+            seen.add(canonical)
+            cleaned = _clean_layout_value(item, budget, depth + 1)
+            if cleaned is None and item is not None:
+                return None
+            out[key] = cleaned
+        return out
+    return None
 
 
 def office_layout_out(value: Any) -> Dict[str, Any]:
-    """Stored layout read surface: only design keys survive."""
+    """Stored layout read surface: only design keys survive.
+
+    The dict face is judged exactly like the strict JSON face
+    (space-check-b: secret/NaN/unbounded/evil-key layouts rode
+    raw and the returned dict aliased the caller's).
+    """
     parsed = _strict_json_object(value) if isinstance(value, str) \
         else (value if isinstance(value, dict) else {})
-    return {k: v for k, v in parsed.items()
-            if k in OFFICE_LAYOUT_KEYS}
+    if not isinstance(parsed, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    seen = set()
+    budget = [1000, 65536]
+    for key, item in dict.items(parsed):
+        if type(key) is not str:
+            return {}
+        canonical = _canonical_key(key)
+        if canonical in seen:
+            return {}
+        seen.add(canonical)
+        if key not in OFFICE_LAYOUT_KEYS:
+            continue
+        cleaned = _clean_layout_value(item, budget)
+        if cleaned is None and item is not None:
+            return {}
+        out[key] = cleaned
+    return out
 
 
 def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Canonical office row; garbage fields read neutral."""
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     office_id = _canonical_id(row, "office_id")
     company_id = _canonical_id(row, "company_id")
@@ -329,81 +512,127 @@ def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
         return None
     version = row.get("version")
     attempts = row.get("init_attempts")
-    template = _exact_text(row.get("template"))
-    status = _exact_text(row.get("status"))
-    scene = _exact_text(row.get("scene_id"))
+    template = _label_judged(row.get("template"), 64)
+    scene = _label_judged(row.get("scene_id"), 256)
+    status_raw = _exact_text(row.get("status"))
+    status = ""
+    if status_raw is not None:
+        status = "".join(
+            ch for ch in unicodedata.normalize("NFKC", status_raw)
+            if not _invisible_char(ch)).strip().casefold()
+    created = space_epoch(row.get("created_at"))
     return {
         "office_id": office_id, "company_id": company_id,
         "space_id": space_id,
-        "scene_id": scene if scene and len(scene) <= 256 else "",
-        "template": template if template and len(template) <= 64
-        else "default",
+        "scene_id": scene or "",
+        "template": template or "default",
         "layout": office_layout_out(row.get("layout")),
         "status": status if status in OFFICE_STATUSES else "failed",
-        "version": version if type(version) is int and version >= 1
-        else 0,
+        "version": version if type(version) is int
+        and 1 <= version <= _VERSION_MAX else 0,
         "init_attempts": attempts if type(attempts) is int
-        and attempts >= 0 else 0,
-        "created_at": space_epoch(row.get("created_at")),
-        "updated_at": space_epoch(row.get("updated_at")),
+        and 0 <= attempts <= _VERSION_MAX else 0,
+        "created_at": created,
+        "updated_at": max(created, space_epoch(row.get("updated_at"))),
     }
 
 
 def rel_path_or_none(value: Any, *, allow_empty: bool = False
                      ) -> Optional[str]:
-    """Bounded relative path; traversal/absolute/drive refused."""
-    text = _exact_text(value)
-    if text is None:
+    """Canonical bounded relative path, else None.
+
+    Every segment is judged by the path authority (ADS colon,
+    Windows reserved stems, trailing dot/space, invisible and
+    secret names refused); NFC/Zs spellings are one path.
+    """
+    if not isinstance(value, str) \
+            or str.__len__(value) > _RAW_ID_MAX:
         return None
-    text = text.strip()
+    text = unicodedata.normalize("NFC", str.__str__(value)).strip()
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
     if not text:
         return "" if allow_empty else None
-    if len(text) > 1024 or "\\" in text or text.startswith("/") \
-            or ":" in text.split("/")[0]:
+    if len(text) > 1024 or "\\" in text or text.startswith("/"):
         return None
     parts = text.split("/")
-    if any(p in ("", ".", "..") for p in parts):
-        return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    for part in parts:
+        if component_or_none(part) is None \
+                or not _has_substance(part.lstrip(".")):
+            return None
+    if _secret_variant(text.replace("/", "")):
         return None
     return text
 
 
 def manifest_or_none(value: Any) -> Optional[list]:
-    """Manifest = bounded list of relative paths, never bare str."""
-    if not isinstance(value, (list, tuple)) or len(value) > 10000:
+    """Manifest = bounded list of relative paths, never bare str.
+
+    Exact list/tuple only (evil iter hooks never run); shadow
+    spellings (NFC/fullwidth/case) are one file, first wins.
+    """
+    if type(value) not in (list, tuple) or len(value) > 10000:
         return None
     out = []
+    seen = set()
+    total = 0
     for item in value:
         rel = rel_path_or_none(item)
         if rel is None:
             return None
-        out.append(rel)
-    return sorted(set(out))
+        total += len(rel)
+        if total > 1_000_000:
+            return None
+        canonical = unicodedata.normalize("NFKC", rel).casefold()
+        if canonical not in seen:
+            seen.add(canonical)
+            out.append(rel)
+    return sorted(out)
+
+
+def area_or_none(value: Any) -> Optional[str]:
+    """File-map area vocabulary; shadow spellings read true."""
+    text = _exact_text(value)
+    if text is None:
+        return None
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFKC", text)
+        if not _invisible_char(ch)).strip().casefold()
+    return folded if folded in FILE_MAP_AREAS else None
 
 
 def file_map_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Canonical file-space-map row or None (garbage skipped)."""
     import json
 
-    if not isinstance(row, dict):
+    row = _row_view(row)
+    if row is None:
         return None
     owner_raw = row.get("owner")
-    owner = "" if owner_raw == "" else principal_or_none(owner_raw)
+    if type(owner_raw) is str and owner_raw == "":
+        owner: Optional[str] = ""
+    else:
+        owner = principal_or_none(owner_raw)
+        if owner is not None and owner != _exact_copy(owner_raw):
+            owner = None
     space_id = _canonical_id(row, "space_id")
-    area = _exact_text(row.get("area"))
+    area = area_or_none(row.get("area"))
     legacy = rel_path_or_none(row.get("legacy_rel"), allow_empty=True)
     new = rel_path_or_none(row.get("new_rel"), allow_empty=True)
     manifest_raw = row.get("manifest")
     if isinstance(manifest_raw, str):
-        try:
-            manifest = manifest_or_none(
-                json.loads(str.__str__(manifest_raw)))
-        except Exception:
+        if str.__len__(manifest_raw) > 2_000_000:
             manifest = None
+        else:
+            try:
+                manifest = manifest_or_none(
+                    json.loads(str.__str__(manifest_raw)))
+            except Exception:
+                manifest = None
     else:
         manifest = manifest_or_none(manifest_raw)
-    if owner is None or space_id is None or area not in FILE_MAP_AREAS \
+    if owner is None or space_id is None or area is None \
             or legacy is None or new is None or manifest is None:
         return None
     return {"owner": owner, "space_id": space_id, "area": area,

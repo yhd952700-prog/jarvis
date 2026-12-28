@@ -27,7 +27,7 @@ from ..common.member_value import (
 from ..common.principal_names import (
     principal_or_none, principals_or_empty)
 from ..common.space_value import (
-    auth_space_row_out, binding_row_out, bot_id_or_none,
+    area_or_none, auth_space_row_out, binding_row_out, bot_id_or_none,
     company_row_out, department_or_none, file_map_row_out,
     legacy_map_row_out, manifest_or_none, office_row_out,
     rel_path_or_none, space_id_or_none, space_name_or_none)
@@ -76,9 +76,14 @@ class DuplicateCompanyName(ValueError):
 def _norm_company_name(name: str) -> str:
     # space-check: stored blob/garbage names must not crash the
     # duplicate scan; evil subclass hooks never run.
-    if not isinstance(name, str):
+    # space-check-b: NBSP/NFD/fullwidth stored spellings are the
+    # same company name -- judged label + NFKC casefold, so a
+    # shadow row cannot bypass the duplicate gate.
+    judged = space_name_or_none(name)
+    if judged is None:
         return ""
-    return str.__str__(name).strip().casefold()
+    import unicodedata
+    return unicodedata.normalize("NFKC", judged).casefold()
 
 
 #: 办公室布局模板（只含设计，绝不含员工/任务/业务数据）。
@@ -1210,10 +1215,10 @@ class CompanySpaceStore:
     # manifest 记录历次复制的相对路径, 回滚据此回拷/核对, 不删旧数据。
 
     def get_file_space_map(self, owner, space_id, area="private"):
-        owner = "" if owner == "" else principal_or_none(owner)
+        owner = "" if type(owner) is str and owner == "" else principal_or_none(owner)
         space_id = space_id_or_none(space_id)
-        if owner is None or not space_id \
-                or area not in ("private", "shared"):
+        area = area_or_none(area)
+        if owner is None or not space_id or area is None:
             return None
         r = self._conn.execute(
             "SELECT * FROM file_space_map WHERE owner=? AND space_id=? "
@@ -1226,13 +1231,13 @@ class CompanySpaceStore:
         # bare-string manifest split per character, traversal
         # paths landed as the migration authority.
         import json as _json
-        owner = "" if owner == "" else principal_or_none(owner)
+        owner = "" if type(owner) is str and owner == "" else principal_or_none(owner)
         space_id = space_id_or_none(space_id)
         legacy_rel = rel_path_or_none(legacy_rel, allow_empty=True)
         new_rel = rel_path_or_none(new_rel, allow_empty=True)
         manifest = manifest_or_none(manifest)
-        if owner is None or not space_id \
-                or area not in ("private", "shared") \
+        area = area_or_none(area)
+        if owner is None or not space_id or area is None \
                 or legacy_rel is None or new_rel is None \
                 or manifest is None:
             raise ValueError("invalid file space map")
@@ -1267,10 +1272,10 @@ class CompanySpaceStore:
                 if row is not None]
 
     def delete_file_space_map(self, owner, space_id, area="private"):
-        owner = "" if owner == "" else principal_or_none(owner)
+        owner = "" if type(owner) is str and owner == "" else principal_or_none(owner)
         space_id = space_id_or_none(space_id)
-        if owner is None or not space_id \
-                or area not in ("private", "shared"):
+        area = area_or_none(area)
+        if owner is None or not space_id or area is None:
             return False
         with self._lock:
             cur = self._conn.execute(
