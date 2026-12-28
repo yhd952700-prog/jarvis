@@ -80,20 +80,31 @@ def export_recovery_key(data_dir: Path | str, passphrase: str) -> str:
 
 
 def _parse_recovery_key(text: str) -> dict:
-    if not isinstance(text, str):
+    # Exact bounded text only: an evil str subclass crashed the
+    # parse on its splitlines hook, duplicate JSON keys let the
+    # later format win, and unbounded text/blob rode whole into
+    # decode (recovery-check-b).  A real key block is ~1KB.
+    if type(text) is not str or len(text) > 16384:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。")
     cleaned = "".join(
         line.strip()
         for line in text.splitlines()
         if line.strip() and not line.strip().startswith("-----")
     )
+    from src.common.atomic_value import strict_json_loads
+
     try:
-        payload = json.loads(b64_decode(cleaned).decode("utf-8"))
+        ok, payload = strict_json_loads(
+            b64_decode(cleaned).decode("utf-8"))
+        if not ok:
+            raise ValueError("strict json")
     except Exception as exc:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。") from exc
     if not isinstance(payload, dict) or payload.get("format") != RECOVERY_KEY_FORMAT:
         raise ValueError("这不是 JARVIS 恢复钥匙文本（格式标记不对）。")
-    if judged_recovery_payload(payload) is None:
+    if judged_recovery_payload(payload) is None \
+            or len(payload["salt"]) > 512 \
+            or len(payload["blob"]) > 8192:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。")
     return payload
 
