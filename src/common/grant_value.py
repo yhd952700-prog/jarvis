@@ -136,6 +136,11 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     judged = single_line_or_none(value.strip(), MAX_GRANT_ID_CHARS)
     if judged is None:
         return None
+    # Fullwidth spelling is the same identity, never a second
+    # one beside it (consent-check-g 20261228: a withdrawal for
+    # alice/marketing never reached the fullwidth grant, and
+    # stored lists/maps carried both spellings as two grants).
+    judged = unicodedata.normalize("NFKC", judged)
     canonical = normalize_principal(judged)
     canonical = " ".join(
         "".join(" " if unicodedata.category(ch) == "Zs" else ch
@@ -154,6 +159,20 @@ def grant_id_or_none(value: Any) -> Optional[str]:
         if not canonical:
             return None
     squashed = _squashed_shadow(canonical)
+    # Mixed-script homoglyph spelling (Cyrillic а in alice) is
+    # a shadow identity; pure non-Latin names keep.  Reserved
+    # placeholder spellings never become a grant identity
+    # (consent-check-g 20261228).
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", canonical)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    homoglyph = any(ch.isascii() and ch.isalpha()
+                    for ch in canonical) \
+        and _fold_shadow(canonical) != demarked
+    if homoglyph or squashed in (
+            "null", "none", "undefined", "n/a", "global_legacy"):
+        return None
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"
                     or any(ch.isalnum() for ch in canonical)) \
