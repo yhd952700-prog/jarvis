@@ -1447,8 +1447,9 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
     invite = invite_row_clean(invites.get(digest))
     if invite is not None:
         return invite
-    if digest in invites:
-        return None
+    # Invite-check-e: a garbage digest-key row must not shadow
+    # a valid legacy plaintext-key row for the same presented
+    # token; migration below overwrites the garbage row.
     legacy = invites.pop(judged, None)
     cleaned = invite_row_clean(legacy)
     if cleaned is None:

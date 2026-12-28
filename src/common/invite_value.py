@@ -64,11 +64,18 @@ def code_prefix_or_default(value: Any, default: str = "LH") -> str:
 
     Internal callers pass ``AC``/``RC``; anything else (container,
     huge, lowercase, punctuated) reads the default instead of
-    riding a repr into the code shown to the invitee.
+    riding a repr into the code shown to the invitee.  The
+    default itself is judged too (invite-check-e: a garbage
+    default rode verbatim into the generated code).
     """
     if type(value) is str and _PREFIX_RE.fullmatch(value):
         return value
-    return default
+    if type(default) is str and _PREFIX_RE.fullmatch(default):
+        return default
+    return "LH"
+
+
+_CODE_RE = re.compile(r"[A-Z0-9]+(?:-[A-Z0-9]+)*")
 
 
 def one_time_code_or_none(value: Any) -> Optional[str]:
@@ -77,11 +84,25 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
     Normalised the way hashing always has (trim + upper), so
     legitimate spellings keep matching; containers, blank and
     unbounded text never hash a repr or the empty string.
+
+    Invite-check-e: shadow spellings (fullwidth/homoglyph) of
+    the issued code folded via the principal authority, so a
+    copied fullwidth code matches instead of never matching;
+    and only the issued charset (uppercase alnum groups joined
+    by hyphens) is a code -- free text with spaces/punctuation
+    or ß-expansion no longer hashes as one.
     """
     judged = judge_single_line(value, MAX_ONE_TIME_CODE_CHARS)
     if not judged:
         return None
-    return judged.upper()
+    from src.common.principal_names import (
+        shadow_fold_text, strip_shadow_glyphs)
+    folded = strip_shadow_glyphs(shadow_fold_text(judged)).upper()
+    # Casefold expansion (ß -> SS) must not mint a code spelling
+    # that was never issued; shadow folds never grow the text.
+    if len(folded) > len(judged) or not _CODE_RE.fullmatch(folded):
+        return None
+    return folded
 
 
 def code_hash_key_or_none(value: Any) -> Optional[str]:
@@ -121,7 +142,9 @@ def activation_expires_or_none(value: Any) -> Optional[str]:
     from src.common.expiry_value import iso_expiry_or_none
     if iso_expiry_or_none(value, 30 * 86400.0, require_tz=False) is None:
         return None
-    return value
+    # Padded spelling is the same stamp; store it unpadded
+    # (invite-check-e: padding rode into the record verbatim).
+    return value.strip()
 
 
 def activation_attempts_or_none(value: Any, cap: int) -> Optional[int]:

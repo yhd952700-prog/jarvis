@@ -20,7 +20,7 @@ import math
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-from src.company_space.roles import SPACE_ROLES as INVITE_ROLES
+from src.company_space.roles import parse_space_role
 
 MAX_TOKEN_CHARS = 16384
 MAX_SUBJECT_CHARS = 256
@@ -659,10 +659,15 @@ _INVITE_ROW_FIELDS = ("principal", "role", "created_by", "created_at",
 
 
 def invite_role_or_raise(value: Any) -> str:
-    # Exact str only: an evil-eq subclass must not impersonate a role.
-    if type(value) is not str or value not in INVITE_ROLES:
+    # Invite-check-e: delegate to the Space-role authority.
+    # Exact-text judgement refused " Owner "/OWNER/fullwidth
+    # spellings every other role surface folds, so the same
+    # role was a second, rejected identity only here.
+    # parse_space_role keeps exact-str (evil-eq hooks never run).
+    role = parse_space_role(value)
+    if role is None:
         raise ValueError("invite role must be a known role")
-    return value
+    return role
 
 
 def invite_ttl_days_or_raise(value: Any) -> int:
@@ -684,9 +689,10 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
         return None
     principal = subject_or_none(value.get("principal"))
     created_by = subject_or_none(value.get("created_by"))
-    role = value.get("role")
-    if principal is None or created_by is None \
-            or type(role) is not str or role not in INVITE_ROLES:
+    # Shadow/padded role spellings are the same role, stored
+    # canonical (invite-check-e; parse_space_role authority).
+    role = parse_space_role(value.get("role"))
+    if principal is None or created_by is None or role is None:
         return None
     if type(value.get("used")) is not bool:
         return None
@@ -700,9 +706,17 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
         value.get("expires_at"), 90 * 86400.0)
     if created is None or expires is None or expires <= created:
         return None
+    # Invite-check-e: create caps ttl_days at 90, so a longer
+    # created->expires window was never minted (a forged
+    # 160-day row rode valid); 300s skew mirrors the stamps.
+    if (expires - created).total_seconds() > 90 * 86400.0 + 300.0:
+        return None
     used_at = value.get("used_at")
     if value.get("used") is True:
-        if iso_expiry_or_none(used_at, 300.0) is None:
+        used_moment = iso_expiry_or_none(used_at, 300.0)
+        # Redemption cannot predate creation or postdate expiry.
+        if used_moment is None or used_moment < created \
+                or used_moment > expires:
             return None
     elif used_at is not None:
         return None
@@ -711,6 +725,7 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
         row[field] = value.get(field)
     row["principal"] = principal
     row["created_by"] = created_by
+    row["role"] = role
     return row
 
 
