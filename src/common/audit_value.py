@@ -808,16 +808,35 @@ def stats_breakdown(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out = {}
-    for key, count in list(value.items())[:MAX_BREAKDOWN_ENTRIES]:
-        if type(key) is not str:
+    # Scan past cheap garbage rows (bounded): 1000 invalid entries
+    # previously shadowed every real row behind them.  Output
+    # stays capped at MAX_BREAKDOWN_ENTRIES distinct rows.
+    scanned = 0
+    for key, count in value.items():
+        scanned += 1
+        if scanned > 100_000:
+            break
+        if type(key) is not str or len(key) > 8192:
             continue
         judged_key = text_or_none(
-            unicodedata.normalize("NFKC", key), MAX_TOKEN)
-        if not judged_key or contains_secret(judged_key) \
-                or _shadow_spelling(judged_key):
+            unicodedata.normalize("NFKC", key), 8192)
+        if judged_key is not None:
+            # One whitespace identity: multi-space/NBSP spellings
+            # are the same row, never a second one beside it.
+            judged_key = " ".join(judged_key.split())
+        if not judged_key or len(judged_key) > MAX_TOKEN \
+                or contains_secret(judged_key) \
+                or _split_secret(judged_key) \
+                or _shadow_spelling(judged_key) \
+                or not any(char.isalnum()
+                           or unicodedata.category(char).startswith("S")
+                           for char in judged_key):
             continue
         num = strict_int(count)
         if num is None or not 0 <= num <= MAX_STATS_COUNT:
+            continue
+        if judged_key not in out \
+                and len(out) >= MAX_BREAKDOWN_ENTRIES:
             continue
         # Shadow spellings are one breakdown row; counts add.
         out[judged_key] = min(
@@ -838,7 +857,10 @@ def stats_principals(value: Any):
     from src.common.principal_names import principal_or_none
     out = []
     seen = set()
-    for item in list(value)[:MAX_SCOPE_PRINCIPALS]:
+    # Scan past garbage entries (bounded); output stays capped.
+    for item in list(value)[:100_000]:
+        if len(out) >= MAX_SCOPE_PRINCIPALS:
+            break
         # Principal authority first (principal-check-g: human:
         # spellings stayed split from the owner, role: reserved
         # names rode the scope), token shape second.
@@ -852,13 +874,33 @@ def stats_principals(value: Any):
     return out
 
 
+def _evidence_status_or_unavailable(value: Any) -> str:
+    judged = vocab_or_none(value, _EVIDENCE_STATUSES)
+    if judged is not None:
+        return judged
+    # Shadow spelling of a status word reads the true status,
+    # never "unavailable" hiding available evidence.
+    if type(value) is str and len(value) <= 4096:
+        from src.common.principal_names import shadow_fold_text
+        folded = shadow_fold_text(value.strip())
+        if folded in _EVIDENCE_STATUSES:
+            return folded
+    return "unavailable"
+
+
 def stats_presentation(value: Any) -> dict:
     """Allowlisted audit-stats dict safe for HTTP presentation.
 
     Only judged scalars survive; paths, segment/quarantine/anchor/
     backup shapes and identity/reason text never ride along.
     """
-    raw = value if type(value) is dict else {}
+    # Shadow spellings of known fields are those fields (a
+    # fullwidth total_events previously read 0 beside the real
+    # count); exact+shadow conflicts and evil keys fail closed.
+    raw = _shadow_fields(value, (
+        "total_events", "breakdown", "failures", "writer_epoch",
+        "writer_fence_total", "evidence_status",
+        "lease_identity_mode")) or {}
     breakdown = stats_breakdown(raw.get("breakdown"))
     total = stats_count(raw.get("total_events"))
     noise = min(total, sum(
@@ -872,8 +914,8 @@ def stats_presentation(value: Any) -> dict:
         "failures": stats_count(raw.get("failures")),
         "writer_epoch": stats_count(raw.get("writer_epoch")),
         "writer_fence_total": stats_count(raw.get("writer_fence_total")),
-        "evidence_status": vocab_or_none(
-            raw.get("evidence_status"), _EVIDENCE_STATUSES) or "unavailable",
+        "evidence_status": _evidence_status_or_unavailable(
+            raw.get("evidence_status")),
     }
     mode = token_or_none(raw.get("lease_identity_mode"), 64)
     if mode is not None:
