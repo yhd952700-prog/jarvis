@@ -107,7 +107,11 @@ def _caller_scope(payload) -> tuple[Any, Optional[List[str]], str]:
     judged = _dv.principals_or_none(principals)
     if judged is None and mode != "all":
         judged = []
-    return context, judged, mode if type(mode) is str else "self"
+    # dashboard-check-b: mode is a judged vocabulary word.
+    if type(mode) is not str or mode not in ("all", "self",
+                                              "subtree"):
+        mode = "self"
+    return context, judged, mode
 
 
 def _read_scope(context, principals, mode) -> Dict[str, Any]:
@@ -227,6 +231,9 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
         _principal = context.principal if context is not None else None
     except Exception:
         _is_root, _principal = False, None
+    # dashboard-check-b: a garbage/secret principal never
+    # compares or rides as identity.
+    _principal = _dv.token_or_none(_principal)
     if context is not None and _is_root is not True:
         # 十六批实体成员门：space-bound 会话非 root 调用者须本人是
         # 成员——owner 本人被移出不绕门（与 chat 读面同口径，
@@ -360,10 +367,16 @@ def dashboard_summary(payload=Depends(require_bearer_payload)) -> Dict[str, Any]
         summary["audit"] = _scoped_audit_stats(principals)
     except Exception as exc:
         logger.warning("dashboard_summary audit_stats failed: %s", type(exc).__name__)
+        # dashboard-check-b: failures is a judged count and
+        # its own failure never crashes the summary.
+        try:
+            failures = _dv.count_or_none(audit_failure_count())
+        except Exception:
+            failures = None
         summary["audit"] = {
             "available": False,
             "error": "审计记录暂时读不到，请稍后重试。",
-            "failures": audit_failure_count(),
+            "failures": failures if failures is not None else 0,
         }
 
     return summary
@@ -382,6 +395,7 @@ def dashboard_activity(
             _principal = context.principal
         except Exception:
             _principal = None
+        _principal = _dv.token_or_none(_principal)
         for item in items:
             item["is_self"] = item.get("principal") is not None \
                 and item.get("principal") == _principal
@@ -482,10 +496,14 @@ def event_timeseries(
         elif not principals:
             actual = 0
         else:
-            actual = sum(
-                audit_count(principal_id=principal, start_time=start)
-                for principal in principals
-            )
+            # dashboard-check-b: each count is judged before
+            # summing; garbage reads unknown (sampled fallback),
+            # never an evil-int hook or astronomical total.
+            parts = [_dv.count_or_none(audit_count(
+                principal_id=principal, start_time=start))
+                for principal in principals]
+            actual = sum(parts) if all(
+                part is not None for part in parts) else None
     except Exception as exc:
         logger.warning("event_timeseries count failed: %s",
                        type(exc).__name__)

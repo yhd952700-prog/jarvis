@@ -54,12 +54,21 @@ _SCOPE_MODES = frozenset({"all", "self", "subtree"})
 
 
 def _unsafe(text: str) -> bool:
+    # dashboard-check-b: surrogates (Cs) and line/paragraph
+    # separators ride no further than control/format chars --
+    # a surrogate token crashes strict JSON encoding downstream.
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf") for ch in text)
+        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        for ch in text)
 
 
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
-    """One exact bounded single token, else None."""
+    """One exact bounded single token, else None.
+
+    dashboard-check-b: a secret-shaped token (provider type,
+    principal, session id, envelope Space, error name/reason)
+    never rides verbatim.
+    """
     if type(value) is not str:
         return None
     text = value.strip()
@@ -67,7 +76,30 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
         return None
     if any(ch.isspace() for ch in text):
         return None
+    if contains_secret(text):
+        return None
     return text
+
+
+def secret_shaped(value: Any) -> bool:
+    """Exact string carrying a secret shape (redaction
+    authority); fact strings keep their other quirks."""
+    return type(value) is str and contains_secret(value)
+
+
+def name_or_none(value: Any) -> Optional[str]:
+    """Bounded dotted-identifier name (exception class names in
+    transport errors), else None; secret shapes never echo."""
+    if type(value) is not str or not value or len(value) > 128:
+        return None
+    if contains_secret(value):
+        return None
+    # Segment cap: an underscore-mangled secret is one long
+    # identifier segment and evades the secret-shape scan.
+    if all(part.isidentifier() and len(part) <= 32
+           for part in value.split(".")):
+        return value
+    return None
 
 
 def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
@@ -146,11 +178,17 @@ def activity_rows(events: Any, limit: int) -> list:
     rows skipped, garbage fields read None."""
     if type(events) not in (list, tuple):
         return []
+    # dashboard-check-b: the limit itself is judged (garbage
+    # crashed the comparison, astronomical read unbounded) and
+    # noise matching is exact-str only (an evil subclass
+    # __eq__ hid real rows as state_change).
+    limit = activity_limit(limit)
     out = []
     for row in list(events)[:MAX_ACTIVITY_ROWS]:
         if type(row) is not dict:
             continue
-        if row.get("event_type") == "state_change":
+        if type(row.get("event_type")) is str \
+                and row.get("event_type") == "state_change":
             continue
         out.append({
             "type": token_or_none(row.get("event_type")),
@@ -207,6 +245,10 @@ def event_facts(events: Any, bucket_index: dict,
     read bucket -1 (outside axis), never crash, never echo."""
     if type(events) not in (list, tuple):
         return []
+    # dashboard-check-b: only an exact dict index is read (an
+    # evil get() fabricated buckets) and only in-axis buckets
+    # ride (9999 fabricated a day outside the axis).
+    index = bucket_index if type(bucket_index) is dict else {}
     facts = []
     for row in list(events)[:MAX_FACT_EVENTS]:
         if type(row) is not dict:
@@ -217,17 +259,104 @@ def event_facts(events: Any, bucket_index: dict,
         bucket = -1
         if epoch is not None:
             try:
-                bucket = bucket_index.get(day_key(epoch), -1)
+                key = day_key(epoch)
             except Exception:
-                bucket = -1
-            if type(bucket) is not int:
-                bucket = -1
+                key = None
+            if type(key) is str:
+                candidate = index.get(key, -1)
+                if type(candidate) is int \
+                        and 0 <= candidate < len(index):
+                    bucket = candidate
         facts.append({
             "bucket": bucket,
             "event_type": token_or_none(row.get("event_type")),
             "outcome": token_or_none(row.get("outcome")) or "",
         })
     return facts
+
+
+def fact_events_or_none(events: Any, bucket_count: Any):
+    """Judged typed-fact rows for the TS core, else None.
+
+    dashboard-check-b: judge inputs rode unjudged to IPC --
+    out-of-axis buckets, secret event types and container
+    outcomes crossed verbatim.  Garbage fields read the same
+    neutral shapes event_facts emits.
+    """
+    if type(bucket_count) is not int \
+            or not 1 <= bucket_count <= 90 \
+            or type(events) not in (list, tuple) \
+            or len(events) > MAX_FACT_EVENTS:
+        return None
+    out = []
+    for row in events:
+        if type(row) is not dict:
+            return None
+        bucket = row.get("bucket")
+        if type(bucket) is not int \
+                or not -1 <= bucket < bucket_count:
+            bucket = -1
+        out.append({
+            "bucket": bucket,
+            "event_type": token_or_none(row.get("event_type")),
+            "outcome": token_or_none(row.get("outcome")) or "",
+        })
+    return out
+
+
+_MAX_PARAMS_NODES = 600_000
+_MAX_PARAMS_DEPTH = 8
+
+
+def params_or_none(params: Any):
+    """Bounded judged copy of contract params, else None.
+
+    dashboard-check-b: build_request shallow-copied params, so
+    nested secret/unbounded/evil shapes rode raw to transport.
+    Exact containers/scalars only, secret/unsafe strings and
+    overlong text refuse, node/depth budgets bound the walk.
+    """
+    if type(params) is not dict:
+        return None
+    budget = [_MAX_PARAMS_NODES]
+
+    def clean(value, depth):
+        budget[0] -= 1
+        if budget[0] < 0 or depth > _MAX_PARAMS_DEPTH:
+            raise ValueError
+        if value is None or type(value) is bool:
+            return value
+        if type(value) is int:
+            if abs(value) > MAX_COUNT:
+                raise ValueError
+            return value
+        if type(value) is float:
+            if not math.isfinite(value):
+                raise ValueError
+            return value
+        if type(value) is str:
+            if len(value) > MAX_TEXT or _unsafe(value) \
+                    or contains_secret(value):
+                raise ValueError
+            return value
+        if type(value) in (list, tuple):
+            if len(value) > MAX_FACT_EVENTS:
+                raise ValueError
+            return [clean(item, depth + 1) for item in value]
+        if type(value) is dict:
+            out = {}
+            for key, item in value.items():
+                judged = token_or_none(key, 64)
+                if judged is None or judged in out:
+                    raise ValueError
+                out[judged] = clean(item, depth + 1)
+            return out
+        raise ValueError
+
+    try:
+        return clean(params, 0)
+    except (ValueError, RecursionError):
+        return None
 
 
 def uptime_or_zero(start: Any, now: Any) -> float:
@@ -281,6 +410,10 @@ def timeseries_verdict(verdict: Any, bucket_count: Any,
         judged.append(row)
     if sum(b["total"] + b["noise"] for b in judged) > sampled:
         _refuse()
+    # dashboard-check-b: actual below sampled is fabricated --
+    # the sampled rows are a subset of the actual window.
+    if actual < sampled:
+        _refuse()
     if verdict.get("sampled_events") != sampled \
             or verdict.get("actual_events") != actual \
             or verdict.get("sampled_lt_actual") is not (sampled < actual):
@@ -304,11 +437,14 @@ def breakdown_verdict(verdict: Any, row_count: Any) -> dict:
         type_text = item.get("type")
         outcome_text = item.get("outcome")
         # Empty type/outcome is the TS core's no-colon quirk.
+        # dashboard-check-b: secret-shaped type/outcome refuses
+        # like every other presentation text.
         if type(type_text) is not str or len(type_text) > MAX_TOKEN \
-                or _unsafe(type_text) \
+                or _unsafe(type_text) or contains_secret(type_text) \
                 or type(outcome_text) is not str \
                 or len(outcome_text) > MAX_TOKEN \
-                or _unsafe(outcome_text):
+                or _unsafe(outcome_text) \
+                or contains_secret(outcome_text):
             _refuse()
         count = count_or_none(item.get("count"))
         if count is None or (previous is not None
@@ -320,6 +456,10 @@ def breakdown_verdict(verdict: Any, row_count: Any) -> dict:
     excluded = count_or_none(verdict.get("excluded_noise_events"))
     total = count_or_none(verdict.get("total_events"))
     if excluded is None or total is None:
+        _refuse()
+    # dashboard-check-b: items + excluded noise are part of
+    # the total; a smaller total is a fabricated verdict.
+    if total < excluded + sum(item["count"] for item in judged):
         _refuse()
     return {"items": judged, "excluded_noise_events": excluded,
             "total_events": total}

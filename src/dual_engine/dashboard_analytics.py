@@ -105,10 +105,17 @@ def build_request(
     if type(method) is not str or method not in METHODS:
         raise DashboardAnalyticsContractError(
             "unknown dashboard analytics method")
+    # dashboard-check-b: params are a bounded judged copy --
+    # nested secret/unbounded/evil shapes never ride raw.
+    judged = _dv.params_or_none(params if params is not None
+                                 else {})
+    if judged is None:
+        raise DashboardAnalyticsContractError(
+            "dashboard analytics params refused")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
-        "params": dict(params) if type(params) is dict else {},
+        "params": judged,
     }
 
 
@@ -149,7 +156,8 @@ class DashboardAnalyticsClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
                 "dashboard analytics sidecar unavailable: "
-                + type(exc).__name__) from exc
+                + (_dv.name_or_none(type(exc).__name__)
+                   or "Error")) from exc
         return unwrap_response(response)
 
 
@@ -170,21 +178,36 @@ def sidecar_transport(sidecar: Any) -> Transport:
             raise SidecarUnavailableError(
                 "dashboard analytics op has no IPC envelope without a Space"
             )
+        # dashboard-check-b: only a known exact method and a
+        # bounded judged params copy cross; a missing/evil
+        # method never KeyError-crashes or rides raw.
+        method = request.get("method")
+        params = _dv.params_or_none(request.get("params")
+                                     if request.get("params")
+                                     is not None else {})
+        if type(method) is not str or method not in METHODS \
+                or params is None:
+            raise SidecarUnavailableError(
+                "dashboard analytics sidecar unavailable: "
+                "malformed envelope")
         try:
             outcome = sidecar.call(
                 "dashboard.analytics",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request["params"])
-                    if type(request.get("params")) is dict else {},
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            raw = getattr(exc, "message", None)
+            # Stored field only: an exc.message property hook
+            # never runs (dashboard-check-b).
+            stored = vars(exc) if type(vars(exc)) is dict else {}
+            raw = stored.get("message")
             message = raw if type(raw) is str and len(raw) <= 4096 \
-                else type(exc).__name__
+                else (_dv.name_or_none(type(exc).__name__)
+                      or "Error")
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "DashboardAnalyticsCoreError":
                 return {"ok": False, "error": {
@@ -193,7 +216,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "dashboard analytics sidecar unavailable: "
-                + type(exc).__name__) from exc
+                + (_dv.name_or_none(type(exc).__name__)
+                   or "Error")) from exc
         if type(outcome) is not dict or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "dashboard analytics sidecar unavailable: "
@@ -286,14 +310,21 @@ def _fact(value: Any) -> dict[str, Any]:
         return {"kind": "float", "value": payload,
                 "truthy": value != 0.0}
     if type(value) is str:
-        if len(value) > 256:
-            return {"kind": "other", "value": None, "truthy": True}
+        # dashboard-check-b: a secret-shaped string fact reads
+        # "other" -- credentials never cross IPC as facts.
+        if len(value) > 256 or _dv.secret_shaped(value):
+            return {"kind": "other", "value": None,
+                    "truthy": bool(value)}
         return {"kind": "string", "value": value, "truthy": bool(value)}
     if type(value) in (bytes, bytearray):
         if len(value) > 256:
             return {"kind": "other", "value": None, "truthy": True}
+        decoded = bytes(value).decode("latin-1")
+        if _dv.secret_shaped(decoded):
+            return {"kind": "other", "value": None,
+                    "truthy": bool(value)}
         return {"kind": "bytes",
-                "value": bytes(value).decode("latin-1"),
+                "value": decoded,
                 "truthy": bool(value)}
     if type(value) in (list, tuple, dict, set, frozenset):
         return {"kind": "other", "value": None,
@@ -342,12 +373,18 @@ def judge_timeseries(
     ``events`` are typed facts: bucket index (-1 outside the
     axis), system event_type string or None, outcome string.
     """
-    if type(events) not in (list, tuple) \
-            or len(events) > _dv.MAX_FACT_EVENTS:
+    # dashboard-check-b: inputs are judged before IPC --
+    # garbage counts/rows never cross, sampled is the row
+    # count, actual never below sampled.
+    judged_events = _dv.fact_events_or_none(events, bucket_count)
+    if judged_events is None \
+            or _dv.count_or_none(sampled) is None \
+            or _dv.count_or_none(actual) is None \
+            or sampled != len(judged_events) or actual < sampled:
         raise ValueError("dashboard analytics verdict refused")
     verdict = _judge("timeseries", {
         "bucket_count": bucket_count,
-        "events": list(events),
+        "events": judged_events,
         "sampled": sampled,
         "actual": actual,
     })
@@ -367,8 +404,9 @@ def judge_breakdown(
         raise ValueError("dashboard analytics verdict refused")
     judged_rows = []
     for row in rows:
+        # dashboard-check-b: secret/unsafe keys never cross IPC.
         if type(row) not in (list, tuple) or len(row) != 2 \
-                or type(row[0]) is not str or len(row[0]) > 512:
+                or _dv.text_or_none(row[0], 512) is None:
             raise ValueError("dashboard analytics verdict refused")
         judged_rows.append({"key": row[0],
                             "count": _fact(row[1])})
