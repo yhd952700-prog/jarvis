@@ -29,10 +29,55 @@ import json
 import os
 import secrets
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 from src.common.base64_codec import b64_decode
 from src.common.expiry_value import license_expiry, today_or_none
+from src.common.license_value import (
+    judged_licence_issue,
+    judged_licence_payload,
+    judged_revoked_set,
+    judged_revocations,
+)
+
+_MAX_LICENCE_BYTES = 65_536
+_MAX_REVOCATIONS_BYTES = 1_048_576
+
+
+def _strict_json(raw: bytes) -> Any:
+    """Strict JSON: duplicate keys / NaN never last-wins through."""
+
+    def no_dupes(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate key")
+            obj[key] = value
+        return obj
+
+    def no_constant(_value):
+        raise ValueError("non-finite constant")
+
+    return json.loads(raw.decode("utf-8"),
+                      object_pairs_hook=no_dupes,
+                      parse_constant=no_constant)
+
+
+def _read_bounded(path: Any, limit: int) -> bytes | None:
+    if type(path) is str:
+        if not path or len(path) > 4096 or "\x00" in path:
+            return None
+        file_path = Path(path)
+    elif type(path) in (Path, PosixPath, WindowsPath):
+        file_path = path
+    else:
+        return None
+    try:
+        with file_path.open("rb") as handle:
+            raw = handle.read(limit + 1)
+    except OSError:
+        return None
+    return raw if len(raw) <= limit else None
 
 #: 演示公钥（Ed25519, base64）。商业发布前替换为正式公钥。
 DEMO_PUBLIC_KEY_B64 = "5cHYks0CxSR7+BF+S/85AFVMuUx7sB3AQX8veCBuY4g="
@@ -57,17 +102,16 @@ def issue_license(
     """用私钥签发一份许可证（离线签发工具函数；私钥由签发方保管）。"""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+    if type(private_key_b64) is not str \
+            or not 1 <= len(private_key_b64) <= 256:
+        raise ValueError("licence issue shape is invalid")
+    judged = judged_licence_issue(
+        licensee, edition, expires_at, features,
+        issued_at or date.today().isoformat())
+    if judged is None:
+        raise ValueError("licence issue shape is invalid")
     key = Ed25519PrivateKey.from_private_bytes(b64_decode(private_key_b64))
-    payload: Dict[str, Any] = {
-        "licensee": str(licensee),
-        "edition": str(edition),
-        "issued_at": issued_at or date.today().isoformat(),
-        "expires_at": expires_at,
-        # Bare string is one feature, never per-character split.
-        "features": [features] if isinstance(features, str)
-        else list(features or []),
-        "nonce": secrets.token_hex(8),
-    }
+    payload: Dict[str, Any] = {**judged, "nonce": secrets.token_hex(8)}
     payload["signature"] = base64.b64encode(key.sign(_canonical(payload))).decode("ascii")
     return payload
 
@@ -79,14 +123,19 @@ def verify_license(
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """校验许可证文件。返回 {status: valid/expired/invalid/missing, ...}。"""
-    file_path = Path(path)
-    if not file_path.exists():
+    if type(path) is str and path and len(path) <= 4096 \
+            and not Path(path).exists():
         return {"status": "missing", "reason": "没有找到许可证文件"}
-    try:
-        payload = json.loads(file_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    if type(path) in (Path, PosixPath, WindowsPath) and not path.exists():
+        return {"status": "missing", "reason": "没有找到许可证文件"}
+    raw = _read_bounded(path, _MAX_LICENCE_BYTES)
+    if raw is None:
         return {"status": "invalid", "reason": "许可证文件读不了或不是合法 JSON"}
-    if not isinstance(payload, dict) or not payload.get("signature"):
+    try:
+        payload = _strict_json(raw)
+    except ValueError:
+        return {"status": "invalid", "reason": "许可证文件读不了或不是合法 JSON"}
+    if type(payload) is not dict or not payload.get("signature"):
         return {"status": "invalid", "reason": "许可证缺少签名字段"}
 
     return verify_license_payload(
@@ -161,15 +210,16 @@ def load_revocations(path: str | Path | None = None) -> set[str]:
     也接受 licensee 名（整户吊销）。损坏名单不误杀：返回空集并由
     调用方在状态里如实呈现（见 license_status 的 revocations_loaded）。
     """
-    file_path = Path(path) if path is not None else default_revocations_path()
+    raw = _read_bounded(
+        path if path is not None else default_revocations_path(),
+        _MAX_REVOCATIONS_BYTES)
+    if raw is None:
+        return set()
     try:
-        data = json.loads(file_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = _strict_json(raw)
+    except ValueError:
         return set()
-    items = data.get("revoked") if isinstance(data, dict) else data
-    if not isinstance(items, list):
-        return set()
-    return {str(item) for item in items if str(item).strip()}
+    return judged_revocations(data)
 
 
 def verify_license_payload(
@@ -184,8 +234,13 @@ def verify_license_payload(
     顺序：结构 → 签名 → 吊销 → 过期。吊销在过期之前判：被吊销的证
     即使同时过期也报 revoked，运维能分清是主动吊销还是自然到期。
     """
-    if not isinstance(payload, dict) or not payload.get("signature"):
+    judged = judged_licence_payload(payload)
+    if judged is None:
         return {"status": "invalid", "reason": "许可证缺少签名字段"}
+    if public_key_b64 is not None and (
+            type(public_key_b64) is not str
+            or not 1 <= len(public_key_b64) <= 256):
+        return {"status": "invalid", "reason": "签名验不过（文件被改过或不是本方签发的）"}
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -193,21 +248,25 @@ def verify_license_payload(
         public_key = Ed25519PublicKey.from_public_bytes(
             b64_decode(public_key_b64 or configured_public_key_b64())
         )
-        public_key.verify(b64_decode(str(payload["signature"])), _canonical(payload))
+        public_key.verify(b64_decode(judged["signature"]),
+                          _canonical(judged))
     except (InvalidSignature, ValueError, TypeError):
         return {"status": "invalid", "reason": "签名验不过（文件被改过或不是本方签发的）"}
-    revoked_ids = load_revocations() if revoked is None else revoked
-    nonce = str(payload.get("nonce") or "")
-    licensee = str(payload.get("licensee") or "")
-    if (nonce and nonce in revoked_ids) or (licensee and licensee in revoked_ids):
+    revoked_ids = load_revocations() if revoked is None \
+        else judged_revoked_set(revoked)
+    if revoked_ids is None:
+        return {"status": "invalid", "reason": "许可证缺少签名字段"}
+    nonce = judged["nonce"]
+    licensee = judged["licensee"]
+    if nonce in revoked_ids or licensee in revoked_ids:
         return {
             "status": "revoked",
             "reason": "许可证已被吊销",
-            "licensee": payload.get("licensee"),
-            "edition": payload.get("edition"),
-            "nonce": payload.get("nonce"),
+            "licensee": licensee,
+            "edition": judged["edition"],
+            "nonce": nonce,
         }
-    expires = payload.get("expires_at")
+    expires = judged["expires_at"]
     kind, expiry_date = license_expiry(expires)
     if kind == "invalid":
         return {"status": "invalid", "reason": "到期日格式不对"}
@@ -220,15 +279,15 @@ def verify_license_payload(
             return {
                 "status": "expired",
                 "reason": f"许可证已于 {expires} 到期",
-                "licensee": payload.get("licensee"),
-                "edition": payload.get("edition"),
-                "nonce": payload.get("nonce"),
+                "licensee": licensee,
+                "edition": judged["edition"],
+                "nonce": nonce,
             }
     return {
         "status": "valid",
-        "licensee": payload.get("licensee"),
-        "edition": payload.get("edition"),
+        "licensee": licensee,
+        "edition": judged["edition"],
         "expires_at": expires,
-        "features": payload.get("features") or [],
-        "nonce": payload.get("nonce"),
+        "features": list(judged["features"]),
+        "nonce": nonce,
     }
