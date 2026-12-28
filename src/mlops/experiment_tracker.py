@@ -183,13 +183,14 @@ class ExperimentRun:
 
     @property
     def is_running(self) -> bool:
-        """Whether the run is currently running."""
-        return self.status == RunStatus.RUNNING
+        """Whether the run is currently running (exact identity)."""
+        return mv.enum_or(self.status, RunStatus, None) \
+            is RunStatus.RUNNING
 
     @property
     def is_finished(self) -> bool:
-        """Whether the run has finished (completed/failed/killed)."""
-        return self.status in (
+        """Whether the run finished (exact terminal identity)."""
+        return mv.enum_or(self.status, RunStatus, None) in (
             RunStatus.COMPLETED,
             RunStatus.FAILED,
             RunStatus.KILLED,
@@ -433,10 +434,17 @@ class ExperimentTracker:
         if type(experiment) is not Experiment:
             return False
 
-        # Delete all runs
+        # Delete all runs (listed and any orphan rows pointing here)
         if type(self._runs) is dict:
-            for run_id in mv.text_list(experiment.run_ids):
+            doomed = set(mv.text_list(experiment.run_ids))
+            for run_id, run in list(self._runs.items())[:10000]:
+                if type(run) is ExperimentRun \
+                        and mv.identity(run.experiment_id) == key:
+                    doomed.add(run_id)
+            for run_id in doomed:
                 self._runs.pop(run_id, None)
+            if self._active_run_id in doomed:
+                self._active_run_id = None
 
         # Remove from tag index
         if type(self._tag_index) is dict:
@@ -474,6 +482,14 @@ class ExperimentTracker:
         """
         experiment_name = mv.identity_or_raise(
             experiment_name, "experiment name")
+        judged_parent = mv.lookup_key(parent_run_id)
+        if judged_parent:
+            store = self._runs if type(self._runs) is dict else {}
+            parent = store.get(judged_parent)
+            if type(parent) is not ExperimentRun \
+                    or mv.enum_or(parent.status, RunStatus, None) \
+                    is not RunStatus.RUNNING:
+                raise ValueError("parent run is not running")
         # Get or create experiment
         experiment = self.get_experiment_by_name(experiment_name)
         if not experiment:
@@ -485,7 +501,7 @@ class ExperimentTracker:
             name=mv.identity(run_name) or f"run-{int(time.time())}",
             status=RunStatus.RUNNING,
             tags=mv.text_list(tags),
-            parent_run_id=mv.lookup_key(parent_run_id),
+            parent_run_id=judged_parent,
             start_time=datetime.now(timezone.utc).isoformat(),
         )
 
@@ -527,7 +543,11 @@ class ExperimentTracker:
             The ended run, or None if not found
         """
         status = mv.enum_or_raise(status, RunStatus, "run status")
-        run_id = mv.lookup_key(run_id) or self._active_run_id
+        if status not in (RunStatus.COMPLETED, RunStatus.FAILED,
+                          RunStatus.KILLED, RunStatus.CRASHED):
+            raise ValueError("end status must be terminal")
+        run_id = mv.lookup_key(run_id) or mv.lookup_key(
+            self._active_run_id)
         if not run_id:
             return None
 
@@ -535,6 +555,8 @@ class ExperimentTracker:
         run = store.get(run_id)
         if type(run) is not ExperimentRun:
             return None
+        if run.is_finished:
+            return run
 
         run.status = status
         run.end_time = datetime.now(timezone.utc).isoformat()
@@ -818,6 +840,9 @@ class ExperimentTracker:
         parent_run = runs_store.get(parent_id)
         if type(parent_run) is not ExperimentRun:
             raise ValueError("Parent run not found")
+        if mv.enum_or(parent_run.status, RunStatus, None) \
+                is not RunStatus.RUNNING:
+            raise ValueError("Parent run is not running")
 
         exp_store = self._experiments \
             if type(self._experiments) is dict else {}
@@ -863,8 +888,9 @@ class ExperimentTracker:
             Hierarchy information
         """
         key = mv.lookup_key(run_id)
-        run = self._runs.get(key) if key else None
-        if not run:
+        store0 = self._runs if type(self._runs) is dict else {}
+        run = store0.get(key) if key else None
+        if type(run) is not ExperimentRun:
             return {}
 
         parent_chain: List[str] = []
@@ -1025,8 +1051,9 @@ class ExperimentTracker:
             Reproduction configuration
         """
         key = mv.lookup_key(run_id)
-        run = self._runs.get(key) if key else None
-        if not run:
+        store = self._runs if type(self._runs) is dict else {}
+        run = store.get(key) if key else None
+        if type(run) is not ExperimentRun:
             return {}
 
         return {
@@ -1050,13 +1077,21 @@ class ExperimentTracker:
     # ------------------------------------------------------------------
 
     def _get_active_run(self, run_id: Optional[str] = None) -> Optional[ExperimentRun]:
-        """Get the active run (specified or current)."""
+        """Running run for logging; finished runs never accept logs."""
         rid = mv.lookup_key(run_id) or mv.lookup_key(
             self._active_run_id)
         if not rid or type(self._runs) is not dict:
             return None
         run = self._runs.get(rid)
-        return run if type(run) is ExperimentRun else None
+        if type(run) is not ExperimentRun:
+            return None
+        # Only an exact terminal status refuses logging; a tampered
+        # string status row keeps the pre-existing logging contract.
+        if type(run.status) is RunStatus and run.status in (
+                RunStatus.COMPLETED, RunStatus.FAILED,
+                RunStatus.KILLED, RunStatus.CRASHED):
+            return None
+        return run
 
     # ------------------------------------------------------------------
     # Statistics
@@ -1080,11 +1115,15 @@ class ExperimentTracker:
             status_counts[key] = status_counts.get(key, 0) + 1
 
         return {
-            "experiments": len(experiments),
-            "total_runs": len(runs),
+            "experiments": sum(
+                1 for e in list(experiments.values())[:10000]
+                if type(e) is Experiment),
+            "total_runs": sum(
+                1 for r in list(runs.values())[:10000]
+                if type(r) is ExperimentRun),
             "runs_by_status": status_counts,
             "active_run": mv.lookup_key(self._active_run_id),
-            "tags": len(index),
+            "tags": len(mv.text_list(list(index.keys()))),
         }
 
     def __repr__(self) -> str:

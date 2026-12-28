@@ -106,13 +106,15 @@ class ModelVersionMLOps:
 
     @property
     def is_approved(self) -> bool:
-        """Whether this version is approved."""
-        return self.approval_status == MlopsApprovalStatus.APPROVED
+        """Whether this version is approved (exact enum identity)."""
+        return mv.enum_or(self.approval_status, MlopsApprovalStatus,
+                          None) is MlopsApprovalStatus.APPROVED
 
     @property
     def is_production(self) -> bool:
-        """Whether this version is in production."""
-        return self.stage == ModelStage.PRODUCTION
+        """Whether this version is in production (exact identity)."""
+        return mv.enum_or(self.stage, ModelStage, None) \
+            is ModelStage.PRODUCTION
 
 
 @dataclass
@@ -179,7 +181,8 @@ class MlopsApprovalRequest:
         self.approver = mv.text(self.approver)
         self.status = mv.enum_or(
             self.status, MlopsApprovalStatus, MlopsApprovalStatus.PENDING)
-        self.comments = [mv.params_map(c) for c in self.comments
+        self.comments = [mv.params_map(c)
+                         for c in self.comments[-1000:]
                          if type(c) is dict] \
             if type(self.comments) is list else []
         self.created_at = mv.text(
@@ -332,7 +335,8 @@ class MLOpsModelRegistry:
             Model version if found, None otherwise
         """
         key = mv.lookup_key(version_id)
-        return self._versions.get(key) if key else None
+        version = self._versions.get(key) if key else None
+        return version if type(version) is ModelVersionMLOps else None
 
     def get_latest_version(
         self, model_name: str
@@ -347,7 +351,8 @@ class MLOpsModelRegistry:
         """
         name = mv.identity(model_name)
         version_ids = [vid for vid in mv.text_list(
-            self._models.get(name, [])) if vid in self._versions] \
+            self._models.get(name, []))
+            if type(self._versions.get(vid)) is ModelVersionMLOps] \
             if name else []
         if not version_ids:
             return None
@@ -371,7 +376,12 @@ class MLOpsModelRegistry:
         name = mv.identity(model_name)
         version_id = mv.lookup_key(
             self._production_versions.get(name)) if name else None
-        return self._versions.get(version_id) if version_id else None
+        version = self._versions.get(version_id) if version_id else None
+        if type(version) is not ModelVersionMLOps \
+                or mv.enum_or(version.stage, ModelStage, None) \
+                is not ModelStage.PRODUCTION:
+            return None
+        return version
 
     def list_models(self) -> List[str]:
         """List all registered model names.
@@ -399,7 +409,8 @@ class MLOpsModelRegistry:
         name = mv.identity(model_name)
         version_ids = mv.text_list(self._models.get(name, [])) if name else []
         versions = [self._versions[vid] for vid in version_ids
-                    if vid in self._versions]
+                    if type(self._versions.get(vid))
+                    is ModelVersionMLOps]
 
         if stage is not None:
             judged_stage = mv.enum_or(stage, ModelStage, None)
@@ -414,6 +425,17 @@ class MLOpsModelRegistry:
     # Stage management
     # ------------------------------------------------------------------
 
+    def _record_transition(self, version_id, from_stage, to_stage,
+                             performed_by, reason):
+        if type(self._transitions) is not list:
+            self._transitions = []
+        self._transitions.append(StageTransition(
+            version_id=version_id, from_stage=from_stage,
+            to_stage=to_stage, performed_by=mv.text(performed_by),
+            reason=mv.text(reason)))
+        if len(self._transitions) > 10000:
+            del self._transitions[:-10000]
+
     def transition_stage(
         self,
         version_id: str,
@@ -424,51 +446,58 @@ class MLOpsModelRegistry:
     ) -> Optional[ModelVersionMLOps]:
         """Transition a model version to a new stage.
 
-        Args:
-            version_id: Version identifier
-            target_stage: Target stage
-            performed_by: Person performing the transition
-            reason: Reason for transition
-
-        Returns:
-            Updated model version, or None if not found
+        Archived is terminal (ValueError); production/staging are
+        unique per model (the superseded holder demotes, recorded);
+        a same-stage transition is an idempotent no-op.
         """
         target_stage = mv.enum_or_raise(
             target_stage, ModelStage, "target stage")
         key = mv.lookup_key(version_id)
         version = self._versions.get(key) if key else None
-        if not version:
+        if type(version) is not ModelVersionMLOps:
             return None
-        version_id = key
-
         from_stage = mv.enum_or(version.stage, ModelStage, ModelStage.NONE)
-
-        # Record transition
-        transition = StageTransition(
-            version_id=version_id,
-            from_stage=from_stage,
-            to_stage=target_stage,
-            performed_by=mv.text(performed_by),
-            reason=mv.text(reason),
-        )
-        self._transitions.append(transition)
-
-        # Update stage
-        version.stage = target_stage
-
-        # Update production/staging trackers
+        if from_stage is ModelStage.ARCHIVED \
+                and target_stage is not ModelStage.ARCHIVED:
+            raise ValueError("archived model version is terminal")
+        if from_stage is target_stage:
+            version.stage = target_stage
+            return version
         model_name = mv.identity(version.model_name)
-        if target_stage == ModelStage.PRODUCTION and model_name:
-            self._production_versions[model_name] = version_id
-        elif target_stage == ModelStage.STAGING and model_name:
-            self._staging_versions[model_name] = version_id
-        elif from_stage == ModelStage.PRODUCTION:
-            if self._production_versions.get(model_name) == version_id:
+        # Demote the current holder so production/staging stay unique.
+        demote = {ModelStage.PRODUCTION: (
+                      self._production_versions, ModelStage.STAGING),
+                  ModelStage.STAGING: (
+                      self._staging_versions, ModelStage.DEVELOPMENT)}
+        if target_stage in demote and model_name:
+            tracker, demoted_to = demote[target_stage]
+            holder_id = mv.lookup_key(tracker.get(model_name)) \
+                if type(tracker) is dict else None
+            holder = self._versions.get(holder_id) if holder_id else None
+            if holder_id and holder_id != key \
+                    and type(holder) is ModelVersionMLOps \
+                    and mv.enum_or(holder.stage, ModelStage, None) \
+                    is target_stage:
+                holder.stage = demoted_to
+                self._record_transition(
+                    holder_id, target_stage, demoted_to, performed_by,
+                    f"Superseded by {key}")
+                if demoted_to is ModelStage.STAGING:
+                    self._staging_versions[model_name] = holder_id
+        self._record_transition(key, from_stage, target_stage,
+                                performed_by, reason)
+        version.stage = target_stage
+        if model_name:
+            if self._production_versions.get(model_name) == key \
+                    and target_stage is not ModelStage.PRODUCTION:
                 del self._production_versions[model_name]
-        elif from_stage == ModelStage.STAGING:
-            if self._staging_versions.get(model_name) == version_id:
+            if self._staging_versions.get(model_name) == key \
+                    and target_stage is not ModelStage.STAGING:
                 del self._staging_versions[model_name]
-
+            if target_stage is ModelStage.PRODUCTION:
+                self._production_versions[model_name] = key
+            elif target_stage is ModelStage.STAGING:
+                self._staging_versions[model_name] = key
         return version
 
     def promote_to_staging(
@@ -546,20 +575,48 @@ class MLOpsModelRegistry:
         if not current_prod_id:
             return None
 
-        # Get all versions except current production and archived
+        # Prefer the most recent previous production version (by
+        # transition history); otherwise the newest version
+        # registered before the current production one. A newer
+        # never-promoted version is never a rollback target.
         all_versions = self.list_versions(model_name)
+        by_id = {mv.identity(v.version_id): v for v in all_versions}
         candidates = [
             v for v in all_versions
-            if v.version_id != current_prod_id
+            if mv.identity(v.version_id) != current_prod_id
             and mv.enum_or(v.stage, ModelStage, None)
             is not ModelStage.ARCHIVED
+            and mv.enum_or(v.approval_status, MlopsApprovalStatus,
+                           None) is not MlopsApprovalStatus.REJECTED
         ]
-
         if not candidates:
             return None
-
-        # Pick the newest candidate (first in the sorted list)
-        rollback_version = candidates[0]
+        candidate_ids = {mv.identity(v.version_id) for v in candidates}
+        rollback_version = None
+        transitions = self._transitions \
+            if type(self._transitions) is list else []
+        for transition in reversed(transitions[-10000:]):
+            if type(transition) is not StageTransition:
+                continue
+            tid = mv.identity(transition.version_id)
+            if tid in candidate_ids and mv.enum_or(
+                    transition.to_stage, ModelStage, None) \
+                    is ModelStage.PRODUCTION:
+                rollback_version = by_id[tid]
+                break
+        if rollback_version is None:
+            order = mv.text_list(self._models.get(model_name, []))
+            current_index = order.index(current_prod_id) \
+                if current_prod_id in order else len(order)
+            earlier = [v for v in candidates
+                       if mv.identity(v.version_id) in order
+                       and order.index(mv.identity(v.version_id))
+                       < current_index]
+            if not earlier:
+                return None
+            rollback_version = max(
+                earlier,
+                key=lambda v: order.index(mv.identity(v.version_id)))
 
         # Archive current production
         self.transition_stage(
@@ -571,7 +628,7 @@ class MLOpsModelRegistry:
 
         # Promote rollback version to production
         self.transition_stage(
-            rollback_version.version_id,
+            mv.identity(rollback_version.version_id),
             ModelStage.PRODUCTION,
             performed_by=performed_by,
             reason=reason,
@@ -591,12 +648,48 @@ class MLOpsModelRegistry:
             List of transitions, oldest first
         """
         key = mv.lookup_key(version_id)
-        return [t for t in self._transitions
-                if key and getattr(t, "version_id", None) == key]
+        transitions = self._transitions \
+            if type(self._transitions) is list else []
+        return [t for t in transitions[-10000:]
+                if key and type(t) is StageTransition
+                and mv.identity(t.version_id) == key]
 
     # ------------------------------------------------------------------
     # Approval workflow
     # ------------------------------------------------------------------
+
+    _TERMINAL_APPROVAL = (
+        MlopsApprovalStatus.APPROVED, MlopsApprovalStatus.REJECTED,
+        MlopsApprovalStatus.REVOKED)
+
+    def _decidable_request(self, request_id, actor):
+        """Pending/reviewing request the actor may decide, else None.
+
+        Terminal requests never revive; when an approver is
+        assigned, only that approver may review/decide.
+        """
+        key = mv.lookup_key(request_id)
+        request = self._approvals.get(key) if key else None
+        if type(request) is not MlopsApprovalRequest:
+            return None
+        status = mv.enum_or(request.status, MlopsApprovalStatus, None)
+        if status not in (MlopsApprovalStatus.PENDING,
+                          MlopsApprovalStatus.REVIEWING):
+            return None
+        assigned = mv.text(request.approver)
+        if assigned and mv.text(actor) != assigned:
+            return None
+        return request
+
+    @staticmethod
+    def _append_comment(request, author, text, kind, timestamp):
+        if type(request.comments) is not list:
+            request.comments = []
+        request.comments.append({
+            "author": mv.text(author), "text": mv.text(text),
+            "timestamp": timestamp, "type": kind})
+        if len(request.comments) > 1000:
+            del request.comments[:-1000]
 
     def request_approval(
         self,
@@ -617,7 +710,22 @@ class MLOpsModelRegistry:
         """
         key = mv.lookup_key(version_id)
         version = self._versions.get(key) if key else None
-        if not version:
+        if type(version) is not ModelVersionMLOps:
+            return None
+        if mv.enum_or(version.approval_status, MlopsApprovalStatus,
+                      None) in self._TERMINAL_APPROVAL:
+            return None
+        approvals = self._approvals \
+            if type(self._approvals) is dict else {}
+        for existing in list(approvals.values())[:10000]:
+            if type(existing) is MlopsApprovalRequest \
+                    and mv.identity(existing.version_id) == key \
+                    and mv.enum_or(existing.status,
+                                   MlopsApprovalStatus, None) in (
+                        MlopsApprovalStatus.PENDING,
+                        MlopsApprovalStatus.REVIEWING):
+                return existing
+        if len(approvals) >= 10000:
             return None
 
         request = MlopsApprovalRequest(
@@ -649,27 +757,19 @@ class MLOpsModelRegistry:
         Returns:
             Updated approval request
         """
-        key = mv.lookup_key(request_id)
-        request = self._approvals.get(key) if key else None
-        if not request:
-            return None
-
+        request = self._decidable_request(request_id, reviewer)
+        if request is None:
+            key = mv.lookup_key(request_id)
+            existing = self._approvals.get(key) if key else None
+            return existing if type(existing) \
+                is MlopsApprovalRequest else None
         request.status = MlopsApprovalStatus.REVIEWING
-        if not isinstance(request.comments, list):
-            request.comments = []
-        request.comments.append(
-            {
-                "author": mv.text(reviewer),
-                "text": mv.text(comments),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "type": "review_start",
-            }
-        )
-
-        version = self._versions.get(request.version_id)
-        if version:
+        self._append_comment(
+            request, reviewer, comments, "review_start",
+            datetime.now(timezone.utc).isoformat())
+        version = self._versions.get(mv.lookup_key(request.version_id))
+        if type(version) is ModelVersionMLOps:
             version.approval_status = MlopsApprovalStatus.REVIEWING
-
         return request
 
     def approve_version(
@@ -689,27 +789,19 @@ class MLOpsModelRegistry:
         Returns:
             Updated approval request
         """
-        key = mv.lookup_key(request_id)
-        request = self._approvals.get(key) if key else None
-        if not request:
-            return None
-
+        request = self._decidable_request(request_id, approver)
+        if request is None:
+            key = mv.lookup_key(request_id)
+            existing = self._approvals.get(key) if key else None
+            return existing if type(existing) \
+                is MlopsApprovalRequest else None
         request.status = MlopsApprovalStatus.APPROVED
         request.decision = "approved"
         request.resolved_at = datetime.now(timezone.utc).isoformat()
-        if not isinstance(request.comments, list):
-            request.comments = []
-        request.comments.append(
-            {
-                "author": mv.text(approver),
-                "text": mv.text(comments),
-                "timestamp": request.resolved_at,
-                "type": "approval",
-            }
-        )
-
-        version = self._versions.get(request.version_id)
-        if version:
+        self._append_comment(request, approver, comments, "approval",
+                             request.resolved_at)
+        version = self._versions.get(mv.lookup_key(request.version_id))
+        if type(version) is ModelVersionMLOps:
             version.approval_status = MlopsApprovalStatus.APPROVED
             version.approved_by = mv.text(approver)
             version.approved_at = request.resolved_at
@@ -733,29 +825,22 @@ class MLOpsModelRegistry:
         Returns:
             Updated approval request
         """
-        key = mv.lookup_key(request_id)
-        request = self._approvals.get(key) if key else None
-        if not request:
-            return None
-
+        request = self._decidable_request(request_id, approver)
+        if request is None:
+            key = mv.lookup_key(request_id)
+            existing = self._approvals.get(key) if key else None
+            return existing if type(existing) \
+                is MlopsApprovalRequest else None
         request.status = MlopsApprovalStatus.REJECTED
         request.decision = "rejected"
         request.resolved_at = datetime.now(timezone.utc).isoformat()
-        if not isinstance(request.comments, list):
-            request.comments = []
-        request.comments.append(
-            {
-                "author": mv.text(approver),
-                "text": mv.text(reason),
-                "timestamp": request.resolved_at,
-                "type": "rejection",
-            }
-        )
-
-        version = self._versions.get(request.version_id)
-        if version:
+        self._append_comment(request, approver, reason, "rejection",
+                             request.resolved_at)
+        version = self._versions.get(mv.lookup_key(request.version_id))
+        if type(version) is ModelVersionMLOps:
             version.approval_status = MlopsApprovalStatus.REJECTED
-
+            version.approved_by = None
+            version.approved_at = None
         return request
 
     # ------------------------------------------------------------------
@@ -772,47 +857,54 @@ class MLOpsModelRegistry:
             Lineage information, or None if not found
         """
         key = mv.lookup_key(version_id)
-        return self._lineage.get(key) if key else None
+        lineage = self._lineage.get(key) if key else None
+        return lineage if type(lineage) is ModelLineage else None
 
     def get_full_lineage_tree(self, version_id: str) -> Dict[str, Any]:
-        """Get the full lineage tree for a version.
+        """Nested lineage tree, iterative and node-capped.
 
-        Args:
-            version_id: Version identifier
-
-        Returns:
-            Nested lineage tree
+        A deep or cyclic child chain never RecursionErrors or
+        expands without bound; tampered rows read not_found.
         """
         version_id = mv.lookup_key(version_id)
         version = self._versions.get(version_id) if version_id else None
-        if not version:
+        if type(version) is not ModelVersionMLOps:
             return {}
 
-        def build_tree(vid: str, visited: Set[str]) -> Dict[str, Any]:
-            if vid in visited:
-                return {"version_id": vid, "error": "circular_reference"}
-            visited.add(vid)
-
+        def node_for(vid):
             v = self._versions.get(vid)
-            lineage = self._lineage.get(vid)
-
-            if not v:
-                return {"version_id": vid, "not_found": True}
-
-            children = []
-            if lineage:
-                for child_id in mv.text_list(lineage.children):
-                    children.append(build_tree(child_id, visited.copy()))
-
+            if type(v) is not ModelVersionMLOps:
+                return {"version_id": vid, "not_found": True,
+                        "children": []}
             return {
                 "version_id": vid,
                 "model_name": mv.identity(v.model_name),
                 "version": mv.identity(v.version),
                 "stage": mv.enum_text(v.stage, ModelStage),
-                "children": children,
+                "children": [],
             }
 
-        return build_tree(version_id, set())
+        root = node_for(version_id)
+        budget = [1000]
+        stack = [(version_id, root, frozenset({version_id}))]
+        while stack and budget[0] > 0:
+            vid, node, path = stack.pop()
+            lineage = self._lineage.get(vid)
+            if type(lineage) is not ModelLineage:
+                continue
+            for child_id in mv.text_list(lineage.children):
+                if budget[0] <= 0:
+                    break
+                budget[0] -= 1
+                if child_id in path:
+                    node["children"].append({
+                        "version_id": child_id,
+                        "error": "circular_reference", "children": []})
+                    continue
+                child_node = node_for(child_id)
+                node["children"].append(child_node)
+                stack.append((child_id, child_node, path | {child_id}))
+        return root
 
     # ------------------------------------------------------------------
     # Performance monitoring
@@ -835,7 +927,7 @@ class MLOpsModelRegistry:
         judged = mv.metric_map(metrics)
         key = mv.lookup_key(version_id)
         version = self._versions.get(key) if key else None
-        if not version:
+        if type(version) is not ModelVersionMLOps:
             return None
 
         current = mv.metric_map(version.metrics) \
@@ -874,7 +966,9 @@ class MLOpsModelRegistry:
                 "metrics": mv.metric_map(version.metrics)
                 if type(version.metrics) is dict else {},
             }
-            comparison["versions"][version.version_id] = version_data
+            judged_id = mv.identity(version.version_id)
+            if judged_id:
+                comparison["versions"][judged_id] = version_data
 
         # Find best version for each metric
         all_metrics: Set[str] = set()
@@ -895,7 +989,7 @@ class MLOpsModelRegistry:
                 continue
             best_value, best = max(candidates, key=lambda pair: pair[0])
             comparison["best_by_metric"][metric_name] = {
-                "version_id": best.version_id,
+                "version_id": mv.identity(best.version_id),
                 "version": mv.identity(best.version),
                 "value": best_value,
             }
@@ -907,30 +1001,39 @@ class MLOpsModelRegistry:
     # ------------------------------------------------------------------
 
     def get_stats(self) -> Dict[str, Any]:
-        """Get registry statistics.
-
-        Returns:
-            Dictionary of statistics
-        """
+        """Registry statistics over exact rows only."""
+        versions = [v for v in list(self._versions.values())[:10000]
+                    if type(v) is ModelVersionMLOps] \
+            if type(self._versions) is dict else []
         stage_counts: Dict[str, int] = {}
-        for v in self._versions.values():
+        for v in versions:
             key = mv.enum_text(v.stage, ModelStage)
             stage_counts[key] = stage_counts.get(key, 0) + 1
-
+        approvals = list(self._approvals.values())[:10000] \
+            if type(self._approvals) is dict else []
+        transitions = self._transitions \
+            if type(self._transitions) is list else []
         return {
-            "models": len(self._models),
-            "total_versions": len(self._versions),
+            "models": len(mv.text_list(list(self._models.keys())))
+            if type(self._models) is dict else 0,
+            "total_versions": len(versions),
             "versions_by_stage": stage_counts,
-            "production_models": len(self._production_versions),
-            "staging_models": len(self._staging_versions),
+            "production_models": sum(
+                1 for v in versions
+                if mv.enum_or(v.stage, ModelStage, None)
+                is ModelStage.PRODUCTION),
+            "staging_models": sum(
+                1 for v in versions
+                if mv.enum_or(v.stage, ModelStage, None)
+                is ModelStage.STAGING),
             "approvals_pending": sum(
-                1
-                for a in self._approvals.values()
-                if mv.enum_or(getattr(a, "status", None),
-                              MlopsApprovalStatus, None)
-                is MlopsApprovalStatus.PENDING
-            ),
-            "total_transitions": len(self._transitions),
+                1 for a in approvals
+                if type(a) is MlopsApprovalRequest
+                and mv.enum_or(a.status, MlopsApprovalStatus, None)
+                is MlopsApprovalStatus.PENDING),
+            "total_transitions": sum(
+                1 for t in transitions[-10000:]
+                if type(t) is StageTransition),
         }
 
     def __repr__(self) -> str:

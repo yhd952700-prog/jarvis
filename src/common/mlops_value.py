@@ -19,6 +19,11 @@ identity/text/params (embedded secret in a path counts), camelCase
 credential keys (privateKey/apiKey/authToken) are sensitive, huge
 ints read non-finite instead of OverflowError, and cleaning carries
 a node budget so a shared-DAG params blob cannot hang traversal.
+
+Mlops-check-b residual: feature type shapes (text/embedding/list/
+map) judge exact and secret-free here too; terminal-state and
+stage-uniqueness rules live with their registries, reading enum
+state only through ``enum_or`` identity, never ``==`` hooks.
 """
 from __future__ import annotations
 
@@ -280,3 +285,35 @@ def shape_list(value: Any) -> Optional[list]:
             return None
         out.append(item)
     return out
+
+
+def text_ok(value: Any) -> bool:
+    """Exact bounded secret/bidi-free text (empty allowed)."""
+    return type(value) is str and len(value) <= MAX_TEXT \
+        and not _bad_text(value)
+
+
+def embedding_ok(value: Any) -> bool:
+    """Exact bounded list/tuple of finite numbers, non-empty."""
+    if type(value) not in (list, tuple) \
+            or not 1 <= len(value) <= MAX_SCAN:
+        return False
+    return all(finite_or_none(item) is not None for item in value)
+
+
+def clean_equal(value: Any) -> bool:
+    """Value survives bounded cleaning unchanged (no secret ride).
+
+    Sensitive keys, secret/bidi text, non-finite/huge numbers and
+    over-deep/shared-DAG containers clean to something else (or
+    drop), so equality is the fail-closed shape judgement for
+    list/map feature values.
+    """
+    if type(value) not in (list, tuple, dict):
+        return False
+    cleaned = clean_value(value)
+    if cleaned is _DROP:
+        return False
+    if type(value) is tuple:
+        return cleaned == list(value)
+    return cleaned == value
