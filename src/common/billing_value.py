@@ -24,47 +24,92 @@ from __future__ import annotations
 # space/identity/params/error text rode, an evil method
 # container admitted unknown methods. Exact shapes only;
 # secret shape delegates to session_value (bounded scan).
+# billing-check-d 2026-12-27: shadow/invisible/consistency
+# residuals -- a fullwidth Space was a second identity, a
+# shadow gate ``failure`` field hid "disabled" behind
+# ok=True, separator-split secrets and filler/noncharacter
+# text rode refusal/params, shadow vocab hid true values,
+# -0.0/1e308 params rode, garbage model prefixes hid real
+# unknown models. Shadow folding delegates to
+# principal_names, split-secret to audit_value, Space/label
+# identity to usage_value; no second tables here.
 
 
 def _unsafe_text(value) -> bool:
     # metering-check-b: surrogate/bidi/control text rode
     # identity, space, refusal, error and params faces.
+    # billing-check-d: filler/noncharacter bytes likewise.
     if type(value) is not str:
         return False
     import unicodedata
+    from src.common.principal_names import _INVISIBLE_FILLERS
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-        and ch not in "\n\r\t" for ch in value)
+        ch in _INVISIBLE_FILLERS
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+        or (unicodedata.category(ch)
+            in ("Cc", "Cf", "Cs", "Zl", "Zp")
+            and ch not in "\n\r\t") for ch in value)
 
 
 def _secret_shaped(value) -> bool:
-    from src.common.session_value import secret_shaped_text
-    return type(value) is str and secret_shaped_text(value)
+    # Separator-split spellings judge the same as exact
+    # (audit_value is the split-secret authority).
+    if type(value) is not str:
+        return False
+    from src.common.audit_value import _split_secret
+    return _split_secret(value)
+
+
+def _shadow_word(value, vocab):
+    """Vocabulary word by exact or shadow spelling, else None."""
+    if type(value) is not str or len(value) > 128:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(value).strip()
+    for word in vocab:
+        if type(word) is str and shadow_fold_text(word) == folded:
+            return word
+    return None
 
 
 def _drop_secret_values(value):
-    """Copy with secret-shaped strings/keys dropped."""
+    """Copy with secret-shaped strings/keys dropped.
+
+    Floats are consistency-judged: -0.0 normalises to 0.0
+    and magnitudes past 1e15 drop (typed-fact bound used
+    across check batches), never ride raw.
+    """
+    if type(value) is float:
+        return 0.0 if value == 0 else value
     if type(value) is dict:
         return {key: _drop_secret_values(item)
                 for key, item in value.items()
                 if not _secret_shaped(key)
                 and not _unsafe_text(key)
                 and not _secret_shaped(item)
-                and not _unsafe_text(item)}
+                and not _unsafe_text(item)
+                and not (type(item) is float
+                         and not abs(item) <= 1e15)}
     if type(value) is list:
         return [_drop_secret_values(item) for item in value
                 if not _secret_shaped(item)
-                and not _unsafe_text(item)]
+                and not _unsafe_text(item)
+                and not (type(item) is float
+                         and not abs(item) <= 1e15)]
     return value
 
 
 def billing_exception_name(exc) -> str:
     """Judged exception class name; secret/garbage neutral."""
+    import unicodedata
     name = type(exc).__name__
-    if type(name) is str and 1 <= len(name) <= 128 \
-            and name.isidentifier() \
-            and not _secret_shaped(name):
-        return name
+    if type(name) is str and 1 <= len(name) <= 128:
+        name = unicodedata.normalize("NFKC", name)
+        from src.common.audit_value import _shadow_spelling
+        if name.isidentifier() and not _secret_shaped(name) \
+                and not _shadow_spelling(name):
+            return name
     return "Error"
 
 
@@ -78,23 +123,35 @@ def billing_refusal_text(value, limit=2000):
 
 
 def judged_billing_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    space = failure_space_or_none(value)
-    return None if space is None or _secret_shaped(space) \
-        or _unsafe_text(space) else space
+    """Bounded single-token envelope Space; garbage reads None.
+
+    Identity delegates to usage_value: fullwidth is the same
+    Space, never a second bucket; reserved, punctuation-only
+    and filler read None. The global_legacy envelope bucket
+    itself is one canonical identity (shadow spellings fold
+    to it, never a second invisible bucket).
+    """
+    if type(value) is str and len(value) <= 512:
+        import unicodedata
+        if unicodedata.normalize("NFKC", value).strip() \
+                == "global_legacy":
+            return "global_legacy"
+    from src.common.usage_value import usage_label_or_none
+    space = usage_label_or_none(value, 128)
+    if not space or " " in space or _secret_shaped(space) \
+            or _unsafe_text(space):
+        return None
+    return space
 
 
 def judged_billing_method(value, methods):
-    """Exact method from an exact method table only."""
+    """Method from an exact method table; shadow reads true."""
     if type(value) is not str or len(value) > 128 \
             or type(methods) not in (tuple, frozenset, set) \
             or len(methods) > 1000:
         return None
-    for method in methods:
-        if type(method) is str and method == value:
-            return method
-    return None
+    return _shadow_word(
+        value, [m for m in methods if type(m) is str])
 
 
 def judged_billing_params(value):
@@ -169,7 +226,9 @@ def judged_metering_verdict_tokens(value):
     """TS verdict token count (canonical decimal string/int)."""
     if type(value) is str:
         import re
+        import unicodedata
 
+        value = unicodedata.normalize("NFKC", value)
         if not re.fullmatch(r"\d{1,19}", value):
             return None
         value = int(value)
@@ -185,12 +244,18 @@ def metering_gate_failure(outcome):
     """
     if type(outcome) is not dict:
         raise RuntimeError("cost metering verdict malformed")
-    failure = dict.get(outcome, "failure")
-    if failure is not None and not (
-            type(failure) is str
-            and failure in ("disabled", "negative")):
+    # Shadow fields are the field: a fullwidth ``failure``
+    # hid "disabled" behind ok=True; evil keys never run.
+    from src.common.audit_value import _shadow_fields
+    fields = _shadow_fields(outcome, ("failure", "ok"))
+    if fields is None:
         raise RuntimeError("cost metering verdict malformed")
-    if failure is None and dict.get(outcome, "ok") is not True:
+    failure = fields.get("failure")
+    if failure is not None:
+        failure = _shadow_word(failure, ("disabled", "negative"))
+        if failure is None:
+            raise RuntimeError("cost metering verdict malformed")
+    if failure is None and fields.get("ok") is not True:
         raise RuntimeError("cost metering verdict malformed")
     return failure
 
@@ -200,8 +265,11 @@ def judged_metering_amount(value):
     if type(value) not in (int, float, str) \
             or (type(value) is str and len(value) > 64):
         return None
+    if type(value) is float and value == 0:
+        return 0.0
     from src.common.money_amount import finite_nonnegative
-    return finite_nonnegative(value)
+    amount = finite_nonnegative(value)
+    return 0.0 if amount == 0 else amount
 
 
 def judged_metering_ratio(value):
@@ -216,7 +284,11 @@ def judged_metering_models(value):
     if type(value) not in (list, tuple):
         return []
     out = []
-    for item in value[:100]:
+    # Garbage prefixes must not hide real models: bounded
+    # scan past cheap garbage, output cap unchanged.
+    for item in value[:10000]:
+        if len(out) >= 100:
+            break
         judged = judged_billing_identity(item)
         if judged is not None and judged not in out:
             out.append(judged)
@@ -225,11 +297,14 @@ def judged_metering_models(value):
 
 def judged_pricing_status(value):
     """Only the core's two statuses; tampered reads unknown."""
-    return value if type(value) is str and value in (
-        "priced", "unknown_price") else "unknown_price"
+    return _shadow_word(value, ("priced", "unknown_price")) \
+        or "unknown_price"
 
 
 def judged_metering_flag(value):
     """Status flag via bool_value: 1/True on, "false"/2 off."""
+    if type(value) is str and len(value) <= 128:
+        from src.common.principal_names import shadow_fold_text
+        value = shadow_fold_text(value).strip()
     from src.common.bool_value import parse_bool
     return parse_bool(value, False)
