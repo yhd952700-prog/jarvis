@@ -37,6 +37,18 @@ crashed the read, and megabyte padding / stored intros were
 scanned whole.  Shadow folding delegates to
 ``principal_names.shadow_fold_text`` and secret judgement to
 ``session_value.secret_shaped_text``; no second copies.
+
+Wall residual c (wall-check-c 2026-12-28): reserved
+placeholders (``null``/``none``/``undefined``/``n/a``) and
+namespace prefixes (``human:``/``agent:``/...) rode in as
+person/item beside the bare identity, mixed-script homoglyph
+spellings were a second ``alice``, joiner edge/token padding,
+enclosing marks and invisible fillers split the identity, and
+the read face shadow-folded every unknown key whole (20k keys
+/ a 100k-char key scanned to present nine fields).  Reserved
+judgement delegates to ``approval_value._reserved_identity``,
+homoglyph to ``path_value.mixed_homoglyph``, fillers to
+``principal_names._INVISIBLE_FILLERS``; no second copies.
 """
 from __future__ import annotations
 
@@ -53,8 +65,6 @@ WALL_STATUSES = ("todo", "doing", "done")
 
 _FORMAT_KEEP = frozenset("\u200c\u200d")
 _RAW_PAD = 4096
-_RESERVED = frozenset({"global_legacy", "__unassigned__"})
-_RESERVED_PREFIXES = ("role:", "principal:")
 _FIELDS = frozenset({
     "item_id", "space_id", "title", "status", "assignee",
     "created_by", "created_at", "updated_at", "_record_id"})
@@ -96,10 +106,33 @@ def _has_substance(text: str) -> bool:
 
 
 def _reserved(text: str) -> bool:
-    from .principal_names import shadow_fold_text
-    squashed = "".join(shadow_fold_text(text).split())
-    return squashed in _RESERVED or squashed.startswith(
-        _RESERVED_PREFIXES)
+    # One reserved-identity authority (wall-check-c): the
+    # approval face already judges placeholders + namespace
+    # prefixes; wall person/item must not accept beside it.
+    from .approval_value import _reserved_identity
+    return _reserved_identity(text)
+
+
+def _identity_shadow(text: str, *, token: bool) -> bool:
+    """Homoglyph / filler / enclosing / joiner shadow identity.
+
+    Pure-script names keep; a lookalike inside an ASCII name,
+    invisible filler or enclosing-mark padding is a second
+    identity (wall-check-c, principal-check-j shape).  Item
+    tokens refuse any joiner; person names keep inner ZWNJ/ZWJ
+    (real names) but not edge padding.
+    """
+    from .path_value import mixed_homoglyph
+    from .principal_names import _INVISIBLE_FILLERS
+    if mixed_homoglyph(text):
+        return True
+    if any(ch in _INVISIBLE_FILLERS
+           or unicodedata.category(ch) == "Me"
+           or "\u20d0" <= ch <= "\u20f0" for ch in text):
+        return True
+    if token:
+        return any(ch in _FORMAT_KEEP for ch in text)
+    return text[:1] in _FORMAT_KEEP or text[-1:] in _FORMAT_KEEP
 
 
 def _canonical(value: Any, max_chars: int, *,
@@ -140,6 +173,7 @@ def wall_person_or_none(value: Any) -> Optional[str]:
     if not person:
         return ""
     if not _has_substance(person) or _reserved(person) \
+            or _identity_shadow(person, token=False) \
             or _secret(person):
         return None
     return person
@@ -201,7 +235,9 @@ def _item_id_or_none(value: Any) -> Optional[str]:
     item_id = _canonical(value, WALL_ITEM_ID_MAX_CHARS, nfkc=True)
     if not item_id or " " in item_id \
             or not _has_substance(item_id) \
-            or _reserved(item_id) or _secret(item_id):
+            or _reserved(item_id) \
+            or _identity_shadow(item_id, token=True) \
+            or _secret(item_id):
         return None
     return item_id
 
@@ -216,13 +252,20 @@ def wall_task_out(item: Any, *, space_id: str,
     # refuses the row instead of presenting two identities.
     from .principal_names import shadow_fold_text
     row: Dict[str, Any] = {}
+    shadow_checks = 0
     for key, value in dict.items(item):
         if type(key) is not str:
             return None
-        if key not in _FIELDS and \
+        if key in _FIELDS:
+            row[key] = value
+        elif len(key) <= 64 and shadow_checks < 128 and \
                 shadow_fold_text(key).strip() in _FIELDS:
+            # Bounded shadow check (wall-check-c): unknown keys
+            # are never presented, so a giant key / key flood is
+            # not shadow-folded whole to present nine fields.
             return None
-        row[key] = value
+        if key not in _FIELDS:
+            shadow_checks += 1
     item_id = _item_id_or_none(row.get("item_id"))
     if not item_id:
         return None
