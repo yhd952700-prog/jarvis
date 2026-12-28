@@ -23,10 +23,12 @@ fail-closed。CORS 配置面判定仍归 cors_value（浏览器序列化
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Any, Optional
 
 from .loopback import is_loopback_host
+from .redaction import contains_secret
 from .url_parse import ParsedUrl, UrlParseError, parse_absolute_url
 
 _AUTHORITY_TAIL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/?#]*([/?#].*)?$")
@@ -35,10 +37,11 @@ _AUTHORITY_TAIL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/?#]*([/?#].*)?$")
 def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     """严格解析 Origin；非法/``null``/垃圾读 None。"""
     # returnurl-check: exact str -- evil strip() forged origins.
-    if type(value) is not str:
+    # origin-check-b: length gate before strip (no huge copy).
+    if type(value) is not str or len(value) > 512:
         return None
     raw = value.strip()
-    if not raw or len(raw) > 512:
+    if not raw:
         return None
     # yarl 会把 /./ 归一成 /，原始尾巴先判：只许空或单个 /。
     match = _AUTHORITY_TAIL.match(raw)
@@ -52,6 +55,10 @@ def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     if (parsed.has_userinfo or parsed.has_fragment
             or parsed.query_string
             or parsed.path not in ("", "/")):
+        return None
+    # origin-check-b: secret-shaped host never enters the
+    # allowed-origins set or logs as a canonical origin.
+    if not parsed.host_ascii or contains_secret(parsed.host_ascii):
         return None
     return parsed
 
@@ -99,7 +106,8 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
     任一解析失败 fail-closed。
     """
     parsed = parse_origin_or_none(origin)
-    if parsed is None or type(host_header) is not str:
+    if (parsed is None or type(host_header) is not str
+            or len(host_header) > 512):
         return False
     host = host_header.strip()
     if not host:
@@ -110,10 +118,101 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
         return False
     if (parsed_host.has_userinfo or parsed_host.has_fragment
             or parsed_host.query_string
-            or parsed_host.path not in ("", "/")):
+            or parsed_host.path not in ("", "/")
+            or not parsed_host.host_ascii
+            or contains_secret(parsed_host.host_ascii)):
         return False
     return (parsed.host_ascii == parsed_host.host_ascii
             and parsed.port == parsed_host.port)
+
+
+def http_same_origin_as_host(value: Any, host_header: Any, *,
+                             allow_path: bool = False) -> bool:
+    """http Origin/Referer 与 Host 是否同源（中继面口径）。
+
+    中继只服务 http：https 来源不读自家（既有契约）。
+    ``allow_path`` 时按 Referer 判定（路径/查询可带，
+    userinfo/fragment/secret 形主机拒绝）；否则按 Origin
+    序列化形判定。判定全归本权威，relay 不再手写字符串
+    等值比 authority（无效端口/垃圾同串曾读自家，默认
+    端口省略/尾点/IPv6 规范形真自家曾误拒）。
+    """
+    if allow_path is True:
+        if type(value) is not str or len(value) > 8192:
+            return False
+        try:
+            parsed = parse_absolute_url(
+                value.strip(), allowed_schemes=("http",))
+        except UrlParseError:
+            return False
+        if (parsed.has_userinfo or parsed.has_fragment
+                or not parsed.host_ascii
+                or contains_secret(parsed.host_ascii)):
+            return False
+        origin = f"http://{parsed.host_ascii}" \
+            if ":" not in parsed.host_ascii else \
+            f"http://[{parsed.host_ascii}]"
+        origin = f"{origin}:{parsed.port}"
+        return same_origin_as_host(origin, host_header)
+    parsed_origin = parse_origin_or_none(value)
+    if parsed_origin is None or parsed_origin.scheme != "http":
+        return False
+    return same_origin_as_host(value, host_header)
+
+
+def loopback_origin_allowed(origin: Any, listen_port: Any,
+                            client_host: Any) -> bool:
+    """回环写放行：来源/端口/对端三者同时成立。
+
+    端口只认 exact int（bool/float/evil int/字符串不猜）；
+    此前 gateway.main 手写等值，``True`` 对 1 端口、
+    ``8080.0`` 对 8080 照放行。
+    """
+    if type(listen_port) is not int \
+            or not 1 <= listen_port <= 65535:
+        return False
+    if not is_loopback_host(client_host):
+        return False
+    parsed = loopback_origin_or_none(origin)
+    return parsed is not None and parsed.port == listen_port
+
+
+def same_origin_loopback_allowed(
+        origin: Any, raw_host: Any, client_host: Any, *,
+        forwarded: Any = False,
+        docker_gateway_enabled: Any = False) -> bool:
+    """桌面壳同源回环写放行（判定归本权威）。
+
+    Origin 与 Host 同为回环且同端口；对端须回环，Docker
+    网关例外须显式开启（exact True）+ 无转发（exact
+    False）+ RFC1918 私有对端。evil strip 钩子/容器
+    raw_host 不造回环 Host、不崩面。
+    """
+    if type(raw_host) is not str or len(raw_host) > 512:
+        return False
+    if not is_loopback_host(client_host):
+        if forwarded is not False \
+                or docker_gateway_enabled is not True \
+                or type(client_host) is not str \
+                or len(client_host) > 512:
+            return False
+        try:
+            addr = ipaddress.ip_address(client_host.strip())
+        except ValueError:
+            return False
+        if not any(
+            addr in ipaddress.ip_network(net)
+            for net in ("10.0.0.0/8", "172.16.0.0/12",
+                        "192.168.0.0/16")
+        ):
+            return False
+    parsed = loopback_origin_or_none(origin)
+    if parsed is None:
+        return False
+    host = loopback_origin_or_none(f"http://{raw_host.strip()}")
+    if host is None:
+        return False
+    return parsed.port == host.port
 
 
 def urls_same_origin(old: Any, new: Any, *,
@@ -137,7 +236,8 @@ def urls_same_origin(old: Any, new: Any, *,
         return False
     if old_parsed.scheme == new_parsed.scheme:
         return old_parsed.port == new_parsed.port
-    if not allow_upgrade:
+    # origin-check-b: exact True only -- "false" is truthy.
+    if allow_upgrade is not True:
         return False
     if old_parsed.scheme != "http" or new_parsed.scheme != "https":
         return False
@@ -147,10 +247,13 @@ def urls_same_origin(old: Any, new: Any, *,
 
 __all__ = [
     "canonical_origin_or_empty",
+    "http_same_origin_as_host",
     "loopback_client_value",
+    "loopback_origin_allowed",
     "loopback_origin_or_none",
     "origin_host_or_empty",
     "parse_origin_or_none",
     "same_origin_as_host",
+    "same_origin_loopback_allowed",
     "urls_same_origin",
 ]

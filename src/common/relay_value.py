@@ -465,7 +465,8 @@ def _one_header(values: Any) -> Optional[str]:
     if type(values) not in (list, tuple) or len(values) > 16:
         return None
     items = list(values)
-    if len(items) != 1 or type(items[0]) is not str:
+    if len(items) != 1 or type(items[0]) is not str \
+            or len(items[0]) > MAX_HEADER_VALUE:
         return None
     return items[0].strip()
 
@@ -489,12 +490,15 @@ def origin_is_own(origin_values: Any, host_values: Any,
     if fetch_site and fetch_site.lower() not in ("same-origin", "none"):
         return False
     host = _one_header(host_values)
-    if host is None:
+    if not host:
         return False
-    host = host.lower()
-    if not host or any(ch in host for ch in " \t\r\n/@"):
-        return False
-    for values in (origin_values, referer_values):
+    # origin-check-b: Origin/Referer 同源判定归 origin_value
+    # 唯一权威，不再手写字符串等值比 authority（无效端口/
+    # 垃圾同串曾读自家，默认端口/尾点/IPv6 规范形曾误拒）。
+    from src.common.origin_value import http_same_origin_as_host
+
+    for values, allow_path in ((origin_values, False),
+                               (referer_values, True)):
         if not values:
             continue
         text = _one_header(values)
@@ -502,15 +506,7 @@ def origin_is_own(origin_values: Any, host_values: Any,
             return False
         if not text:
             continue
-        # Origin 形如 scheme://host；Referer 带路径，只核 scheme+host。
-        scheme, sep, rest = text.partition("://")
-        if not sep or scheme.lower() != "http":
+        if not http_same_origin_as_host(
+                text, host, allow_path=allow_path):
             return False
-        authority = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-        if "@" in authority or authority.lower() != host:
-            return False
-        if values is origin_values:
-            tail = rest[len(authority):]
-            if tail not in ("", "/"):
-                return False
     return True

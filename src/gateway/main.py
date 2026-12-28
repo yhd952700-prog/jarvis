@@ -60,9 +60,10 @@ from ..common.remote_value import (  # noqa: E402
 )
 from ..common.origin_value import (  # noqa: E402
     canonical_origin_or_empty as _canonical_origin,
-    loopback_origin_or_none as _loopback_origin,
+    loopback_origin_allowed as _loopback_origin_allowed_value,
     origin_host_or_empty as _origin_host,
     parse_origin_or_none as _parse_origin_value,
+    same_origin_loopback_allowed as _same_origin_loopback_value,
 )
 from ..common.host_value import (  # noqa: E402
     allowed_host_set as _allowed_host_set,
@@ -311,12 +312,10 @@ def loopback_origin_allowed(
     * Origin 端口必须等于本次实际监听端口 —— 不能因为主机是 127.0.0.1
       就对所有端口永久开口。
     """
-    if not listen_port or not _is_loopback_address(client_host):
-        return False
-    # 回环形归 loopback 权威（mapped/127.0.0.2/localhost.
-    # 同口径），不再只认三字面量与 auth 本机会话分裂。
-    parsed = _loopback_origin(origin)
-    return parsed is not None and parsed.port == listen_port
+    # 判定归 origin_value 唯一权威（exact int 端口，
+    # bool/float/evil int 不猜；回环形归 loopback 权威）。
+    return _loopback_origin_allowed_value(
+        origin, listen_port, client_host)
 
 
 def development_loopback_origins() -> list:
@@ -1387,31 +1386,15 @@ class HostGuardMiddleware:
         Deployed run 50828387688 的 console 403 即缺这一条：本机会话
         已放行、写请求 Origin 守卫仍误杀，工作台加载不出来。
         """
-        if not _is_loopback_address(client_host):
-            if forwarded or os.environ.get(
+        # 判定归 origin_value 唯一权威（evil strip 钩子/容器
+        # raw_host 不造回环 Host、不崩面；forwarded/docker
+        # 开关 exact 判定）；env 读取留在本层。
+        return _same_origin_loopback_value(
+            origin, raw_host, client_host,
+            forwarded=forwarded,
+            docker_gateway_enabled=os.environ.get(
                 "JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", ""
-            ).strip() != "1":
-                return False
-            try:
-                import ipaddress
-
-                addr = ipaddress.ip_address((client_host or "").strip())
-            except ValueError:
-                return False
-            if not any(
-                addr in ipaddress.ip_network(net)
-                for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-            ):
-                return False
-        parsed = _loopback_origin(origin)
-        if parsed is None:
-            return False
-        # Host 头按同一 yarl 权威解析（带 userinfo/path 的伪 Host、
-        # 坏端口一律 fail-closed）；缺省端口即 http 默认 80。
-        host = _loopback_origin(f"http://{(raw_host or '').strip()}")
-        if host is None:
-            return False
-        return parsed.port == host.port
+            ).strip() == "1")
 
     def _lan_origin_allowed(self, origin: str, raw_host: str) -> bool:
         """对外绑定时，放行「本机 LAN IP + 实际端口」的同源写请求。
