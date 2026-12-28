@@ -128,6 +128,10 @@ RULES: tuple[Rule, ...] = (
             r"\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
             r"|\b(?:authorization|proxy-authorization)\s*:\s*"
             r"(?:aws4-hmac-sha256|hawk|oauth)\s+(?!\*\*\*REDACTED\*\*\*)\S"
+            r"|\b(?:authorization|proxy-authorization)\s*:\s*"
+            r"(?!basic\b|bearer\b|digest\b|token\b|api[-_ ]?key\b)"
+            r"[A-Za-z][A-Za-z0-9_-]*\s+(?!\*\*\*REDACTED\*\*\*)"
+            r"(?=[^\s]*(?:\d|[._~+/=-])[^\s]{7,}|[^\r\n]*=)\S"
         ),
     ),
     # URL query 里的裸 key（审计 F2 的核心漏点）。
@@ -157,8 +161,10 @@ RULES: tuple[Rule, ...] = (
         "带前缀 key 明文",
         re.compile(
             r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
-            r"azure[_-]?key|subscription[_-]?key|"
-            r"(?:[A-Za-z0-9]+[_-])+key)\b[\"']?\s*(?:=>|[=:])\s*[\"']?"
+            r"azure[_-]?key|subscription[_-]?key|accountkey|sharedaccesskey|"
+            r"presharedkey|privatekeyid|clientkeydata|userpassword|"
+            r"x-session|x-honeycomb-team|"
+            r"(?:[A-Za-z0-9]+[_-])+key)\b[\"']?\s*(?:=>|::|[=:])\s*[\"']?"
             r"([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
@@ -168,7 +174,10 @@ RULES: tuple[Rule, ...] = (
         "凭据字段明文",
         re.compile(
             r"(?i)(?<![A-Za-z0-9])"
-            r"(?:passwords?|passwd|client[_-]?secret|otp(?:[_-]?code)?|"
+            r"(?:passwords?|passwd|passphrase|pass[_-]?phrase|pwd|"
+            r"private[_-]?key(?:[_-]?id)?|preshared[_-]?key|"
+            r"shared[_-]?access[_-]?key|client[_-]?key[_-]?data|userpassword|"
+            r"x-session|x-honeycomb-team|client[_-]?secret|otp(?:[_-]?code)?|"
             r"totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
@@ -179,7 +188,7 @@ RULES: tuple[Rule, ...] = (
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"api[_-]?keys?|credentials?|"
             r"seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
-            r"[\"']?\s*(?:=>|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
+            r"[\"']?\s*(?:=>|::|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
     ),
@@ -210,7 +219,7 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"(?i)[?&#;](?:appid|sig|(?:x-(?:amz|goog)-)?signature|auth|code|"
             r"ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
-            r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
+            r"access[_-]?token|id[_-]?token|refresh[_-]?token|dkey)"
             r"\s*=\s*([^\s&#\"']{4,})"
         ),
         value_group=1,
@@ -264,7 +273,13 @@ RULES: tuple[Rule, ...] = (
             r"|\b(?:ck|cs)_[0-9a-f]{32,}|\bsq[au]_[0-9a-f]{32,}"
             r"|\bpk_\d{8}[A-Z0-9]{20,}|\bsdk-[A-Za-z0-9]{32,}"
             r"|\bsecret-[A-Za-z0-9]{32,}|\bkey-[0-9a-f]{32}\b"
-            r"|\bre_[A-Za-z0-9]{32,}|\bsk_(?:sbox_)?[0-9a-f]{32,}"
+            r"|\bre_[A-Za-z0-9]{32,}|\bsk_(?:sbox_)?[A-Za-z0-9]{24,}"
+            r"|\bSWMTKN-1-[A-Za-z0-9-]{20,}|\bK10[0-9a-f]{64}::(?:server|agent):\S+"
+            r"|\btoken-[a-z0-9]{5}:[A-Za-z0-9]{16,}|\bsha256~[A-Za-z0-9._-]{16,}"
+            r"|\boy2[A-Za-z0-9]{20,}|\bcio[A-Za-z0-9]{20,}|\brubygems[A-Za-z0-9]{20,}"
+            r"|\batlasv1\.[A-Za-z0-9._-]{16,}|\bpul-[A-Za-z0-9]{16,}"
+            r"|\b00[A-Za-z0-9_-]{38,}|\bsecret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
+            r"|\bdyn_[A-Za-z0-9]{20,}"
             r"|\b[xyzt]prv[A-Za-z0-9]{50,}"
             r"|\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"
             r"|\b1/\d{10,}:[0-9a-f]{32}\b"
@@ -306,6 +321,53 @@ RULES: tuple[Rule, ...] = (
         r"(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9+/=]{20,}|\$ANSIBLE_VAULT;"
         r"|\$(?:argon2(?:id|i|d)\$|2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
         r"|[156y7]\$(?:rounds=\d+\$)?[^$\s\"']+\$[./A-Za-z0-9]{16,})")),
+    # URL 路径键（RPC/Loggly/Sentry DSN）、哈希材料、特殊空格标签。
+    Rule(
+        "URL 路径键明文",
+        re.compile(
+            r"(?i)https://[^\s/]*(?:alchemy\.com/v2|infura\.io/v3|"
+            r"quiknode\.pro|blastapi\.io|p2pify\.com|getblock\.io|"
+            r"nodereal\.io/v1|blockpi\.network/v1/rpc|tenderly\.co|"
+            r"conduit\.xyz|thirdweb\.com)/"
+            r"(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9_-]{16,}"
+            r"|https://(?:rpc\.ankr\.com|[^\s/]*moralis-nodes\.com)"
+            r"/[A-Za-z0-9_-]+/(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9_-]{16,}"
+            r"|https://logs-01\.loggly\.com/inputs/[0-9a-f-]{36}"
+            r"|https://(?!\*\*\*REDACTED)[A-Za-z0-9_-]{16,}"
+            r"(?::[^@/\s]+)?@[^\s/]*ingest\.sentry\.io"
+        ),
+    ),
+    Rule(
+        "口令哈希明文",
+        re.compile(
+            r":\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::|\*[0-9A-F]{40}\b"
+            r"|\bmd5[0-9a-f]{32}\b|\$apr1\$[^$\s]+\$[./A-Za-z0-9]{22}"
+            r"|\{(?:SHA|SSHA|MD5|CRYPT)\}[A-Za-z0-9+/=]{16,}"
+            r"|\$9\$[A-Za-z0-9./+-]{10,}"
+            r"|(?i:\bpassword\s+(?:ENC\s+(?!\*\*\*REDACTED)\S+"
+            r"|7\s+[0-9A-Fa-f]{4,}))"
+            r"|(?i:untrusted comment: (?:minisign|signify) secret key\s*\r?\n?"
+            r"RWR[A-Za-z0-9+/=]{40,})"
+            r"|(?i:-{4,5} ?BEGIN [A-Z0-9 ]*PRIVATE KEY)"
+        ),
+    ),
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?i)\b(?:requirepass\s+|unseal[\s_-]?key(?:\s+\d+)?\s*[:=]\s*)"
+            r"([^\s,;\"'）)}]{3,})"
+        ),
+        value_group=1,
+    ),
+    Rule(
+        "凭据字段明文",
+        re.compile(r"\bldapsearch\b[^\r\n]*?\s-w\s+([^\s,;\"'）)}]{3,})"),
+        value_group=1,
+    ),
+    Rule(
+        "凭据字段明文",
+        re.compile(r"(?i:--token\s+[a-z0-9]{6}\.[a-z0-9]{16}\b)"),
+    ),
 )
 
 

@@ -93,7 +93,7 @@ from typing import Any, Dict, List, Tuple
 #: 插入标签、百分号/HTML 实体/JSON 转义编码标签与分隔符、YAML 块
 #: 标量多行凭据值、pass word 分写此前三面全漏且自检假干净；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "19"
+REDACTION_VERSION = "20"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -412,8 +412,8 @@ _HIERARCHY_WORD = re.compile(
 # 无 END 的截断私钥块（日志轮转/截断常见）与小写标记同样是私钥：
 # END 缺席时吃到文末，宁可多遮不可让密钥体残留。
 _PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----.*?"
-    r"(?:-----END [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----|\Z)",
+    r"-{4,5} ?BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED) ?-{4,5}.*?"
+    r"(?:-{4,5} ?END [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED) ?-{4,5}|\Z)",
     re.I | re.S,
 )
 
@@ -442,6 +442,50 @@ _AUTH_TOKEN_SCHEME = re.compile(
 _AUTH_PARAMS_SCHEME = re.compile(
     r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*"
     r"(?:aws4-hmac-sha256|hawk|oauth)\s+)[^\r\n]+"
+)
+# 未知 Authorization 方案（SSWS/JWT/HOBA/Mutual/自定义/vapid/Signature）：
+# 通用规则只吃方案词，令牌/签名参数整段残留。首词须像凭据（含数字/符号
+# 或 key=value 参数串）才整行遮，普通句子（required for access）不误伤。
+_AUTH_UNKNOWN_SCHEME = re.compile(
+    r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*"
+    r"(?!basic\b|bearer\b|digest\b|token\b|api[-_ ]?key\b)"
+    r"[A-Za-z][A-Za-z0-9_-]*\s+)"
+    r"(?=[^\s]*(?:\d|[._~+/=-])[^\s]{7,}|[^\r\n]*=)[^\r\n]+"
+)
+# RPC/日志服务 URL 路径里的键（Alchemy/Infura/QuickNode/Ankr/Blast/
+# Chainstack/GetBlock/NodeReal/BlockPI/Tenderly/Thirdweb/Moralis/Loggly）
+# 与 Sentry DSN 公钥（userinfo 无口令，邮箱规则会误吃且导出闸漏判）。
+_URL_PATH_KEY = re.compile(
+    r"(?i)(https://[^\s/]*(?:alchemy\.com/v2|infura\.io/v3|"
+    r"quiknode\.pro|blastapi\.io|p2pify\.com|getblock\.io|"
+    r"nodereal\.io/v1|blockpi\.network/v1/rpc|tenderly\.co|"
+    r"conduit\.xyz|thirdweb\.com)/)"
+    r"[A-Za-z0-9_-]{16,}"
+    r"|(https://(?:rpc\.ankr\.com|[^\s/]*moralis-nodes\.com)"
+    r"/[A-Za-z0-9_-]+/)[A-Za-z0-9_-]{16,}"
+    r"|(https://logs-01\.loggly\.com/inputs/)"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|(https://)[A-Za-z0-9_-]{16,}(?::[^@/\s]+)?"
+    r"(?=@[^\s/]*ingest\.sentry\.io)"
+)
+# 口令哈希/材料：pwdump LM:NT、MySQL *40hex、Postgres md5、htpasswd
+# apr1/{SHA}、Juniper $9$、Fortinet ENC、Cisco type7、minisign/signify。
+_HASH_MATERIAL = re.compile(
+    r":\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"
+    r"|\*[0-9A-F]{40}\b|\bmd5[0-9a-f]{32}\b"
+    r"|\$apr1\$[^$\s]+\$[./A-Za-z0-9]{22}"
+    r"|\{(?:SHA|SSHA|MD5|CRYPT)\}[A-Za-z0-9+/=]{16,}"
+    r"|\$9\$[A-Za-z0-9./+-]{10,}"
+    r"|(?i:\b(password\s+ENC\s+))\S+"
+    r"|(?i:\b(password\s+7\s+))[0-9A-Fa-f]{4,}"
+    r"|(?i:(untrusted comment: (?:minisign|signify) secret key\s*\r?\n?))"
+    r"RWR[A-Za-z0-9+/=]{40,}"
+)
+# 空格/冒号分隔的特殊标签：requirepass、ldap -w、Unseal Key N。
+_SPACE_LABEL_CRED = re.compile(
+    r"(?i)\b(requirepass\s+)[^\s,;\"']+"
+    r"|\b(ldapsearch\b[^\r\n]*?\s-w\s+)[^\s,;\"']+"
+    r"|\b(unseal[\s_-]?key(?:\s+\d+)?\s*[:=]\s*)[^\s,;\"']+"
 )
 # netrc / 空格分隔口令（password <value>）：值须像凭据（含数字或够长），
 # 避免误伤 "password is incorrect" 这类普通句子。
@@ -479,7 +523,7 @@ _KV_SECRET = re.compile(
     r"(?i)((?<![A-Za-z0-9])(?<!without[_-])(?<!has[_-])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
     r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
     r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
-    r"signing[_-]?key|private[_-]?key|client[_-]?secret|refresh[_-]?token|"
+    r"signing[_-]?key|private[_-]?key(?:[_-]?id)?|client[_-]?secret|refresh[_-]?token|"
     r"access[_-]?token|session[_-]?token|id[_-]?token|auth[_-]?token|"
     r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|code[_-]?verifier|"
     r"client[_-]?assertion|verification[_-]?code|security[_-]?code|"
@@ -488,15 +532,17 @@ _KV_SECRET = re.compile(
     r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
     r"social[_-]?security(?:[_-]?number)?|"
     r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|signature|"
-    r"snmp[_-]?community|community[_-]?string|"
+    r"snmp[_-]?community|community[_-]?string|shared[_-]?access[_-]?key|"
     r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
+    r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
+    r"x-session|x-honeycomb-team|"
     r"credentials?|secrets?|key|"
     # 驼峰前缀字段（openaiApiKey/myClientSecret/npmAuthToken）：凭据词以
     # 大写开头，前缀是小写字母，普通 lookbehind 会把整段放行。
     r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
     r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
     r")\s*[\"']?\s*"
-    r"(?:=>|[=:：＝]|%3[da]|\\u003[da])\s*)"
+    r"(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*)"
     # 复数/对象值是列表或字典，整段吃掉，否则只遮第一项残留其余。
     r"(\[[\s\S]*?\]|\{[^\}\r\n]*\}|\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
@@ -535,7 +581,7 @@ _COOKIE_HEADER = re.compile(
 _QUERY_CRED = re.compile(
     r"(?i)([?&#;](?:key|api[_-]?key|appid|sig|(?:x-(?:amz|goog)-)?signature|"
     r"auth|code|ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
-    r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
+    r"access[_-]?token|id[_-]?token|refresh[_-]?token|dkey)"
     r"\s*=\s*)([^\s&#]+)"
 )
 
@@ -638,11 +684,26 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"|bkua_[A-Za-z0-9_-]{20,}|CCIPAT_[A-Za-z0-9_-]{16,}"
         r"|sdk-[A-Za-z0-9]{32,}|secret-[A-Za-z0-9]{32,}"
         r"|key-[0-9a-f]{32}\b|re_[A-Za-z0-9]{32,}"
-        r"|sk_(?:sbox_)?[0-9a-f]{32,}|[xyzt]prv[A-Za-z0-9]{50,})"
+        r"|sk_(?:sbox_)?[A-Za-z0-9]{24,}|[xyzt]prv[A-Za-z0-9]{50,}"
+        r"|SWMTKN-1-[A-Za-z0-9-]{20,}|K10[0-9a-f]{64}::(?:server|agent):\S+"
+        r"|token-[a-z0-9]{5}:[A-Za-z0-9]{16,}|sha256~[A-Za-z0-9._-]{16,}"
+        r"|oy2[A-Za-z0-9]{20,}|cio[A-Za-z0-9]{20,}|rubygems[A-Za-z0-9]{20,}"
+        r"|atlasv1\.[A-Za-z0-9._-]{16,}|pul-[A-Za-z0-9]{16,}"
+        r"|00[A-Za-z0-9_-]{38,}|secret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
+        r"|dyn_[A-Za-z0-9]{20,})"
     ), REDACTED),
     (re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"), REDACTED),
     (re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"), REDACTED),
     (re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"), REDACTED),
+    (re.compile(r"(?i)(--token\s+)[a-z0-9]{6}\.[a-z0-9]{16}\b"),
+     rf"\1{REDACTED}"),
+    (_AUTH_UNKNOWN_SCHEME, rf"\1{REDACTED}"),
+    (_URL_PATH_KEY, lambda m: (m.group(1) or m.group(2) or m.group(3)
+                               or m.group(4)) + REDACTED),
+    (_HASH_MATERIAL, lambda m: (m.group(1) or m.group(2) or m.group(3)
+                                or "") + REDACTED),
+    (_SPACE_LABEL_CRED, lambda m: (m.group(1) or m.group(2)
+                                   or m.group(3)) + REDACTED),
     (_SPACE_PASSWORD, rf"\1{REDACTED}"),
     (_YAML_BLOCK_CRED, lambda m: m.group(1) + " " + REDACTED
      + ("\n" if m.group(2).endswith("\n") else "")),
@@ -821,7 +882,13 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|bkua_[A-Za-z0-9_-]{20,}|CCIPAT_[A-Za-z0-9_-]{16,}"
         r"|sdk-[A-Za-z0-9]{32,}|secret-[A-Za-z0-9]{32,}"
         r"|key-[0-9a-f]{32}\b|re_[A-Za-z0-9]{32,}"
-        r"|sk_(?:sbox_)?[0-9a-f]{32,}|[xyzt]prv[A-Za-z0-9]{50,})")),
+        r"|sk_(?:sbox_)?[A-Za-z0-9]{24,}|[xyzt]prv[A-Za-z0-9]{50,}"
+        r"|SWMTKN-1-[A-Za-z0-9-]{20,}|K10[0-9a-f]{64}::(?:server|agent):\S+"
+        r"|token-[a-z0-9]{5}:[A-Za-z0-9]{16,}|sha256~[A-Za-z0-9._-]{16,}"
+        r"|oy2[A-Za-z0-9]{20,}|cio[A-Za-z0-9]{20,}|rubygems[A-Za-z0-9]{20,}"
+        r"|atlasv1\.[A-Za-z0-9._-]{16,}|pul-[A-Za-z0-9]{16,}"
+        r"|00[A-Za-z0-9_-]{38,}|secret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
+        r"|dyn_[A-Za-z0-9]{20,})")),
     ("密钥或令牌", re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}")),
     ("密钥或令牌", re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b")),
     ("密钥或令牌", re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}")),
@@ -925,8 +992,11 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)\b(?:recovery[_-]?code|passphrase|pass[_-]?phrase)\s*"
+            r"(?i)(?<![A-Za-z])(?:recovery[_-]?code|passphrase|pass[_-]?phrase)\s*"
             r"[\"']?\s*[=:：＝]\s*" + _BENIGN_VALUE
+            + r"(?!(?:configured|unconfigured|none|unset|missing|present|"
+            r"required|optional|redacted|masked|hidden|true|false|null|"
+            r"mock|test|demo|default|unknown|disabled|enabled)\b)\S{3,}"
         ),
     ),
     (
@@ -935,21 +1005,23 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"(?i)(?<![A-Za-z0-9])(?<!without[_-])(?<!has[_-])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
             r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
-            r"signing[_-]?key|private[_-]?key|token|pass(?:word|[_ ]word)s?|passwd|pwd|"
+            r"signing[_-]?key|private[_-]?key(?:[_-]?id)?|token|pass(?:word|[_ ]word)s?|passwd|pwd|"
             r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
             r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
             r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
-            r"signature|snmp[_-]?community|community[_-]?string|"
+            r"signature|snmp[_-]?community|community[_-]?string|shared[_-]?access[_-]?key|"
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
+            r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
+            r"x-session|x-honeycomb-team|"
             r"client[_-]?secret|access[_-]?token|id[_-]?token|auth[_-]?token|"
             r"refresh[_-]?token|session[_-]?token|cookie|credentials?|secrets?|key|"
             r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
             r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
             r")\s*"
-            r"[\"']?\s*(?:=>|[=:：＝]|%3[da]|\\u003[da])\s*"
+            r"[\"']?\s*(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*"
             + _BENIGN_VALUE + r"\S{3,}"
         ),
     ),
@@ -960,7 +1032,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?i)[?&#;](?:key|api[_-]?key|appid|sig|(?:x-(?:amz|goog)-)?signature|"
             r"auth|code|ticket|access|token|session[_-]?id|sid|auth[_-]?code|"
-            r"access[_-]?token|id[_-]?token|refresh[_-]?token)"
+            r"access[_-]?token|id[_-]?token|refresh[_-]?token|dkey)"
             r"\s*=\s*" + _BENIGN_VALUE + r"[^\s&#]{3,}"
         ),
     ),
@@ -991,6 +1063,34 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("密钥或令牌", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
+        r"(?!basic\b|bearer\b|digest\b|token\b|api[-_ ]?key\b)"
+        r"[A-Za-z][A-Za-z0-9_-]*\s+" + _BENIGN_VALUE
+        + r"(?=[^\s]*(?:\d|[._~+/=-])[^\s]{7,}|[^\r\n]*=)\S")),
+    ("密钥或令牌", re.compile(
+        r"(?i)https://[^\s/]*(?:alchemy\.com/v2|infura\.io/v3|"
+        r"quiknode\.pro|blastapi\.io|p2pify\.com|getblock\.io|"
+        r"nodereal\.io/v1|blockpi\.network/v1/rpc|tenderly\.co|"
+        r"conduit\.xyz|thirdweb\.com)/" + _BENIGN_VALUE + r"[A-Za-z0-9_-]{16,}"
+        r"|https://(?:rpc\.ankr\.com|[^\s/]*moralis-nodes\.com)"
+        r"/[A-Za-z0-9_-]+/" + _BENIGN_VALUE + r"[A-Za-z0-9_-]{16,}"
+        r"|https://logs-01\.loggly\.com/inputs/[0-9a-f-]{36}"
+        r"|https://[A-Za-z0-9_-]{16,}(?::[^@/\s]+)?@[^\s/]*ingest\.sentry\.io")),
+    ("密钥或令牌", re.compile(
+        r":\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::|\*[0-9A-F]{40}\b"
+        r"|\bmd5[0-9a-f]{32}\b|\$apr1\$[^$\s]+\$[./A-Za-z0-9]{22}"
+        r"|\{(?:SHA|SSHA|MD5|CRYPT)\}[A-Za-z0-9+/=]{16,}"
+        r"|\$9\$[A-Za-z0-9./+-]{10,}"
+        r"|(?i:\bpassword\s+(?:ENC\s+\S+|7\s+[0-9A-Fa-f]{4,}))"
+        r"|(?i:untrusted comment: (?:minisign|signify) secret key\s*\r?\n?"
+        r"RWR[A-Za-z0-9+/=]{40,})"
+        r"|(?i:-{4,5} ?BEGIN [A-Z0-9 ]*PRIVATE KEY)")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:requirepass\s+|unseal[\s_-]?key(?:\s+\d+)?\s*[:=]\s*)"
+        + _BENIGN_VALUE + r"\S{3,}"
+        r"|\bldapsearch\b[^\r\n]*?\s-w\s+" + _BENIGN_VALUE + r"\S{3,}"
+        r"|(?i:--token\s+[a-z0-9]{6}\.[a-z0-9]{16}\b)")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
     # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
     # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）
