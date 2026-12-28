@@ -47,6 +47,8 @@ def default_system_cost_quota() -> float:
         return DEFAULT_SYSTEM_COST_QUOTA
     from src.common.money_amount import finite_nonnegative
     value = finite_nonnegative(raw.strip())
+    from src.common.limit_value import judged_quota_cost
+    value = judged_quota_cost(value) if value is not None else None
     if value is None:
         _log.warning(
             "%s=%r is not a finite non-negative number; "
@@ -323,14 +325,20 @@ class ResourceQuotaManager(Kernel):
             mark_action_denied("allocate rejected: owner is invalid")
             return None
         owner = judged_owner
-        from src.common.limit_value import judged_quota_purpose
+        from src.common.limit_value import (
+            judged_quota_expiry, judged_quota_purpose)
         purpose = judged_quota_purpose(purpose)
+        expiry = judged_quota_expiry(expires_at, utc_now())
+        if expiry is False:
+            mark_action_denied("allocate rejected: expiry is invalid or past")
+            return None
+        expires_at = expiry
         clean_metadata = _judged_metadata(metadata)
 
         quota = self.get_quota(scope, owner, resource_type)
         if not quota:
             # Try to find parent scope quota (L3 -> L2 -> L1 -> L0)
-            quota = self._find_parent_quota(scope, owner, resource_type)
+            quota = self._find_parent_quota(scope, owner, resource_type, amount)
             if not quota:
                 mark_action_denied("allocate rejected: no quota in scope or any parent scope")
                 return None
@@ -374,7 +382,8 @@ class ResourceQuotaManager(Kernel):
         self,
         scope: ResourceScope,
         owner: str,
-        resource_type: ResourceType
+        resource_type: ResourceType,
+        amount: float = 0.001
     ) -> Optional[Quota]:
         """Find quota in parent scope (higher number = more autonomy)."""
         scope_order = [ResourceScope.L0, ResourceScope.L1, ResourceScope.L2,
@@ -386,7 +395,7 @@ class ResourceQuotaManager(Kernel):
             for i in range(idx + 1, len(scope_order)):
                 parent_scope = scope_order[i]
                 quota = self.get_quota(parent_scope, owner, resource_type)
-                if quota and quota.can_allocate(0.001):  # Has some available
+                if quota and quota.can_allocate(amount):  # quota-check-b: skip insufficient parents
                     return quota
         except ValueError:
             pass
@@ -395,7 +404,9 @@ class ResourceQuotaManager(Kernel):
     @kernel_action("resource.commit")
     def commit(self, allocation_id: str) -> bool:
         """Commit a reserved allocation (move from reserved to used)."""
-        if not isinstance(allocation_id, str) or not allocation_id or len(allocation_id) > 256:
+        from src.common.limit_value import judged_allocation_id
+        allocation_id = judged_allocation_id(allocation_id)
+        if allocation_id is None:
             mark_action_denied("commit rejected: allocation id is invalid")
             return False
         with self._lock:
@@ -417,6 +428,11 @@ class ResourceQuotaManager(Kernel):
                 mark_action_denied(f"commit rejected: allocation {allocation_id!r} already committed")
                 return False
 
+            from src.common.limit_value import judged_quota_expiry
+            if allocation.expires_at is not None and judged_quota_expiry(
+                    allocation.expires_at, utc_now()) is False:
+                mark_action_denied("commit rejected: allocation expired")
+                return False
             amount = _quota_number(allocation.amount)
             if amount is None or amount <= 0:
                 mark_action_denied(
@@ -428,15 +444,19 @@ class ResourceQuotaManager(Kernel):
                 return False
             allocation.amount = amount
 
-            # Move from reserved to used
-            if quota.reserved < allocation.amount:
+            # Move from reserved to used.  Judged bucket numbers
+            # only: a mutated string bucket crashed the raw
+            # comparison (quota-check-b).
+            reserved = _quota_number(quota.reserved)
+            used = _quota_number(quota.used)
+            if reserved < amount:
                 mark_action_denied(
-                    f"commit rejected: reserved {quota.reserved} < amount {allocation.amount}"
+                    f"commit rejected: reserved {reserved} < amount {amount}"
                 )
                 return False
 
-            quota.reserved -= allocation.amount
-            quota.used += allocation.amount
+            quota.reserved = reserved - amount
+            quota.used = used + amount
             quota.updated_at = utc_now()
             allocation.committed = True
 
@@ -519,11 +539,12 @@ class ResourceQuotaManager(Kernel):
             mark_action_denied("release rejected: amount must be finite and > 0")
             return False
         amount = normalized
-        if allocation_id is not None and (
-                not isinstance(allocation_id, str)
-                or not allocation_id or len(allocation_id) > 256):
-            mark_action_denied("release rejected: allocation id is invalid")
-            return False
+        if allocation_id is not None:
+            from src.common.limit_value import judged_allocation_id
+            allocation_id = judged_allocation_id(allocation_id)
+            if allocation_id is None:
+                mark_action_denied("release rejected: allocation id is invalid")
+                return False
         if _scope_or_none(scope) is None or _type_or_none(resource_type) is None:
             mark_action_denied("release rejected: scope or resource type is invalid")
             return False
@@ -545,6 +566,24 @@ class ResourceQuotaManager(Kernel):
                         f"release rejected: quota {allocation.quota_id!r} no longer exists"
                     )
                     return False
+                # quota-check-b: a release naming another owner /
+                # scope / type freed this allocation anyway, and
+                # an amount above the allocation freed other
+                # allocations' reserve.  Match and cap.
+                _order = list(ResourceScope)
+                if (allocation.owner != owner
+                        or _order.index(quota.scope) < _order.index(scope)
+                        or quota.resource_type != resource_type):
+                    mark_action_denied(
+                        "release rejected: allocation does not match "
+                        "owner/scope/resource type")
+                    return False
+                alloc_cap = _quota_number(allocation.amount)
+                if alloc_cap is None or alloc_cap <= 0:
+                    mark_action_denied(
+                        "release rejected: allocation amount is invalid")
+                    return False
+                amount = min(amount, alloc_cap)
 
                 # Release from the bucket that actually holds the capacity.
                 bucket = _quota_number(
@@ -665,7 +704,9 @@ class ResourceQuotaManager(Kernel):
 
     def get_allocation(self, allocation_id: str) -> Optional[Allocation]:
         """Get allocation by ID."""
-        if not isinstance(allocation_id, str) or len(allocation_id) > 256:
+        from src.common.limit_value import judged_allocation_id
+        allocation_id = judged_allocation_id(allocation_id)
+        if allocation_id is None:
             return None
         with self._lock:
             return self._allocations.get(allocation_id)
@@ -693,7 +734,7 @@ class ResourceQuotaManager(Kernel):
             return False
         quota = self.get_quota(scope, owner, resource_type)
         if not quota:
-            quota = self._find_parent_quota(scope, owner, resource_type)
+            quota = self._find_parent_quota(scope, owner, resource_type, amount if _quota_number(amount) else 0.001)
         return quota is not None and quota.can_allocate(amount)
 
     def enforce_limits(self) -> List[str]:
@@ -702,8 +743,10 @@ class ResourceQuotaManager(Kernel):
             violations = []
             for key, quota in self._quotas.items():
                 used = _quota_number(quota.used)
+                reserved = _quota_number(quota.reserved)
                 limit = _quota_number(quota.limit)
-                if used is None or limit is None or used > limit:
+                if (used is None or reserved is None or limit is None
+                        or used + reserved > limit):
                     violations.append(key)
             return violations
 

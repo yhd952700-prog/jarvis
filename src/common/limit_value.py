@@ -163,3 +163,57 @@ def judged_header_int(value: Any) -> int:
     if not math.isfinite(number) or number < 0:
         return 0
     return min(int(number), MAX_RATE_LIMIT * 1000)
+
+
+#: Cost quota ceiling (budget authority MAX_BUDGET_COST
+#: precedent): an env/config cost quota of 1e308 is an
+#: unlimited quota wearing a number (quota-check-b).
+MAX_QUOTA_COST = 1e9
+
+
+def judged_quota_cost(value: Any) -> Optional[float]:
+    """Cost quota: finite within [0, MAX_QUOTA_COST], else None."""
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not 0 <= number <= MAX_QUOTA_COST:
+        return None
+    return number + 0.0  # -0.0 -> 0.0
+
+
+def judged_allocation_id(value: Any) -> Optional[str]:
+    """Allocation id: exact bounded id text, else None.
+
+    An evil str subclass ran __hash__/__eq__ hooks inside
+    the allocation dict lookup (quota-check-b); padded /
+    invisible spellings were second ids.  Exact str of id
+    characters only, one spelling.
+    """
+    if type(value) is not str or not 1 <= len(value) <= 256:
+        return None
+    if not all(ch.isascii() and (ch.isalnum() or ch in "._-")
+               for ch in value):
+        return None
+    return value
+
+
+def judged_quota_expiry(value: Any, now: Any) -> Optional[Any]:
+    """Allocation expiry: future exact datetime or None.
+
+    Returns the normalized naive-UTC expiry, ``False`` for
+    an invalid/past/absurd expiry, ``None`` for no expiry.
+    An already-expired allocation used to reserve and then
+    commit as if live (quota-check-b).
+    """
+    if value is None:
+        return None
+    from datetime import datetime, timedelta, timezone
+
+    if type(value) is not datetime or type(now) is not datetime:
+        return False
+    expiry = value
+    if expiry.tzinfo is not None:
+        expiry = expiry.astimezone(timezone.utc).replace(tzinfo=None)
+    if not now < expiry <= now + timedelta(days=3660):
+        return False
+    return expiry
