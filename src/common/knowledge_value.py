@@ -280,9 +280,10 @@ def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
     if type(value) not in (list, tuple) \
             or not judged_cap or not judged_chars:
         return []
+    from src.common.tag_value import tag_or_none
     out = []
     for item in value[:1000]:
-        text = _clean_label_text(item, 4096)
+        text = tag_or_none(item, 4096)
         if text:
             tag = text[:judged_chars]
             if tag and tag not in out:

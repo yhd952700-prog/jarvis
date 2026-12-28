@@ -208,19 +208,10 @@ def search_tags_clean(value: Any) -> List[str]:
     repr rode into search results.  Only real bounded text items
     survive, capped.
     """
-    if type(value) is str:
-        judged = _clean_text(value, MAX_SEARCH_IDENTITY, identity=True)
-        return [judged] if judged else []
-    if type(value) not in (list, tuple):
-        return []
-    out: List[str] = []
-    for item in value[:MAX_SEARCH_SCAN]:
-        judged = _clean_text(item, MAX_SEARCH_IDENTITY, identity=True)
-        if judged:
-            out.append(judged)
-            if len(out) >= MAX_SEARCH_TAGS:
-                break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=MAX_SEARCH_TAGS,
+                   chars=MAX_SEARCH_IDENTITY, bare_string=True,
+                   scan=MAX_SEARCH_SCAN)
 
 
 def search_count(value: Any) -> int:

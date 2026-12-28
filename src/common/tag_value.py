@@ -1,0 +1,48 @@
+"""Tag judgement sole authority (tag-check-b 20261227).
+
+Tag lists were judged by a dozen local copies: a fullwidth tag was
+a second identity beside the ASCII one, a Cyrillic homoglyph
+``admin`` rode in, bidi/pure-punctuation/split-secret tags survived
+on most surfaces, and evil str subclass hooks crashed event /
+verification / zendesk tag reading.  One tag is one label: the
+single-tag judgement delegates to ``catalog_value.label_or_none``
+(NFKC + Zs folding, homoglyph/filler shadow refusal via the
+principal shadow fold, secret refusal, exact str only), and list
+judgement here bounds the scan, dedupes canonically and keeps
+order.  Domain caps/container shapes stay with each caller.
+"""
+from __future__ import annotations
+
+from itertools import islice
+from typing import Any, List, Optional
+
+from src.common.catalog_value import label_or_none
+
+MAX_TAG_SCAN = 1000
+
+
+def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
+    return label_or_none(value, high)
+
+
+def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
+                  containers=(list, tuple), bare_string: bool = False,
+                  scan: int = MAX_TAG_SCAN) -> List[str]:
+    if type(cap) is not int or not 1 <= cap <= 1000:
+        return []
+    if type(scan) is not int or not 1 <= scan <= 100_000:
+        return []
+    if bare_string and type(value) is str:
+        items = [value]
+    elif type(value) in containers:
+        items = islice(iter(value), scan)
+    else:
+        return []
+    out: List[str] = []
+    for item in items:
+        tag = tag_or_none(item, chars)
+        if tag and tag not in out:
+            out.append(tag)
+            if len(out) >= cap:
+                break
+    return out

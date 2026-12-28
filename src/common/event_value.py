@@ -95,16 +95,9 @@ def metadata_or_empty(raw: Any) -> dict:
 
 def tags_or_empty(raw: Any) -> set:
     """tags 只收真标签集合/序列，裸串绝不逐字拆。"""
-    if not isinstance(raw, (set, list, tuple)):
-        return set()
-    out = set()
-    for item in raw:
-        label = event_label(item, MAX_ID)
-        if label is not None:
-            out.add(label)
-        if len(out) >= MAX_TAGS:
-            break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return set(_judged(raw, cap=MAX_TAGS, chars=MAX_ID,
+                       containers=(set, list, tuple, frozenset)))
 
 
 def timestamp_or_none(raw: Any) -> Optional[datetime]:

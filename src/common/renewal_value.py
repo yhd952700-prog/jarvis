@@ -63,16 +63,9 @@ def env_renewal_days(name: str, default: int) -> int:
 
 def clean_renewal_tags(value: Any) -> List[str]:
     """Tags surviving a renewal: bounded text only, order kept."""
-    if not isinstance(value, list):
-        return []
-    out: List[str] = []
-    for item in value:
-        if isinstance(item, str) and item and len(item) <= _MAX_TAG_LEN:
-            if item not in out:
-                out.append(item)
-        if len(out) >= _MAX_TAGS:
-            break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=_MAX_TAGS, chars=_MAX_TAG_LEN,
+                   containers=(list,))
 
 
 def checkpoint_identity_or_none(

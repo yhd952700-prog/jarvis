@@ -71,16 +71,9 @@ def pub_url(value: Any) -> str:
 def pub_tags(value: Any) -> List[str]:
     """tags 只认 list 的有界真文本，去重封顶；
     裸串绝不逐字拆、容器绝不骑行。"""
-    if type(value) is not list:
-        return []
-    out: List[str] = []
-    for item in value[:100]:
-        tag = soc_text_value(item, 100)
-        if tag and "\n" not in tag and tag not in out:
-            out.append(tag)
-        if len(out) >= 25:
-            break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=25, chars=100, containers=(list,),
+                   scan=100)
 
 
 def pub_tags_or_raise(value: Any) -> List[str]:

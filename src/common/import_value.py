@@ -16,7 +16,6 @@ from datetime import datetime
 from typing import Any, List, Optional
 
 from src.common.capability_value import single_line_or_none
-from src.common.memory_value import judged_str_list
 from src.common.upgrade_value import judged_flag
 
 __all__ = [
@@ -71,7 +70,9 @@ def judged_created_at(value: Any) -> str:
 
 def judged_tags(value: Any) -> List[str]:
     """标签只认文本条目（容器/数字/bool 丢弃），至多 50 个、每个 256 字。"""
-    return [tag[:256] for tag in judged_str_list(value, cap=50)]
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=50, chars=256,
+                   containers=(list, tuple, set, frozenset))
 
 
 def judged_service_enabled(status: Any) -> bool:

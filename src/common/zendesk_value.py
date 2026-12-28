@@ -136,7 +136,21 @@ def _string_list(value: Any, what: str,
 
 
 def zendesk_tags_or_none(value: Any) -> Optional[list]:
-    return _string_list(value, "tags", _TAG)
+    if value is None:
+        return None
+    if type(value) is str:
+        value = [value]
+    if type(value) not in (list, tuple) or len(value) > _MAX_ITEMS:
+        raise ValueError("invalid zendesk tags")
+    from src.common.tag_value import tag_or_none
+    out = []
+    for item in value:
+        text = tag_or_none(item, 255)
+        if text is None or not _TAG.match(text):
+            raise ValueError("invalid zendesk tags")
+        if text not in out:
+            out.append(text)
+    return out
 
 
 def zendesk_uploads_or_none(value: Any) -> Optional[list]:

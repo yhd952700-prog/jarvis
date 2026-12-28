@@ -121,9 +121,15 @@ def cache_tags_or_none(value: Any) -> Optional[List[str]]:
     """List of text tags or None (a bare string is not a tag list)."""
     if type(value) not in (list, tuple) or len(value) > MAX_CACHE_TAGS:
         return None
-    if not all(_text_ok(tag, MAX_CACHE_TAG_LEN) for tag in value):
-        return None
-    return list(value)
+    from src.common.tag_value import tag_or_none
+    out: List[str] = []
+    for tag in value:
+        judged = tag_or_none(tag, MAX_CACHE_TAG_LEN)
+        if judged is None:
+            return None
+        if judged not in out:
+            out.append(judged)
+    return out
 
 
 def cache_dir_or_raise(value: Any) -> str:

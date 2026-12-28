@@ -52,16 +52,9 @@ def judged_label(value: Any, high: int = 200) -> Optional[str]:
 
 def judged_tags(value: Any) -> list:
     """List/tuple/set of bounded labels; strings never split."""
-    if not isinstance(value, (list, tuple, set, frozenset)):
-        return []
-    out = []
-    for item in value:
-        label = judged_label(item, 100)
-        if label is not None and label not in out:
-            out.append(label)
-        if len(out) >= 100:
-            break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=100, chars=100,
+                   containers=(list, tuple, set, frozenset))
 
 
 def judged_context(value: Any) -> dict:

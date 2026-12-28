@@ -95,7 +95,12 @@ def entries_or_empty(value: Any) -> List[str]:
 
 
 def tags_or_empty(value: Any) -> Set[str]:
-    return set(entries_or_empty(value))
+    # tag-check-b: tags judged by the one tag authority, not the
+    # generic entry copy (shadow/invisible tags rode in).
+    from src.common.tag_value import tags_or_empty as _judged
+    return set(_judged(value, cap=100, chars=MAX_ENTRY_CHARS,
+                       containers=(list, tuple, set, frozenset),
+                       bare_string=True))
 
 
 def scope_or_none(value: Any) -> Optional[str]:
