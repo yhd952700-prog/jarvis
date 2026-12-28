@@ -5,33 +5,64 @@ Sole authority for method/template/status/ops/row shapes recorded by
 garbage shapes must never be stored (a container repr or a query string
 would leak ids/tokens into evidence), and unreadable stored rows must
 fail closed rather than read as zero calls.
+
+api-check-b (2026-12-28): a secret/shadow/encoded template segment
+rode into the evidence ledger under a registered prefix; a far-future
+stored epoch read fresh; evil str/int subclasses crashed the pure
+judgement; ops/routes materialised unbounded iterables before the
+cap; case-shadow ops registered twice. Shadow/split-secret judgement
+delegates to ``org_value``, the Windows stem to ``path_value`` -- no
+second copy here.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import re
-from pathlib import Path
+import time
+import unicodedata
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, List, Optional, Tuple
 
+from .org_value import _shadow_text, _split_secret
+from .path_value import _windows_alias_stem
+
 _METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,31}$")
+_EPOCH_TEXT_RE = re.compile(r"^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?$")
+_ENCODED_RE = re.compile(r"%[0-9A-Fa-f]{2}")
 _MAX_TEMPLATE = 512
+_MAX_OPS_SCAN = 100000
+_MAX_COUNT = 10**12
+_EPOCH_SKEW_SECONDS = 7 * 86400
 STATUS_CLASSES = ("2xx", "3xx", "4xx", "5xx", "other")
 CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
 DEFAULT_QUEUE_MAXSIZE = 1024
 MAX_QUEUE_MAXSIZE = 100000
 
 
+def _shadow_glyphs(text: str) -> bool:
+    return any(
+        unicodedata.category(ch) in ("Co", "Cn", "Me", "Cf", "Zl", "Zp")
+        or 0xFDD0 <= ord(ch) <= 0xFDEF
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+        for ch in text)
+
+
 def _clean_text(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not value:
+    if type(value) is not str or not value:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F or 0xD800 <= ord(ch) <= 0xDFFF
            for ch in value):
+        return None
+    if _shadow_glyphs(value):
         return None
     return value
 
 
 def method_or_none(value: Any) -> Optional[str]:
-    text = _clean_text(value.strip() if isinstance(value, str) else value)
+    if type(value) is not str:
+        return None
+    text = _clean_text(value.strip())
     if text is None:
         return None
     upper = text.upper()
@@ -48,27 +79,53 @@ def template_or_none(value: Any) -> Optional[str]:
     # that does is a raw path (ids/tokens) and must not enter evidence.
     if any(ch in text for ch in "?#\\") or any(ch.isspace() for ch in text):
         return None
+    # Fullwidth/compat spellings are a second template beside the bare
+    # one; percent-encoded segments hide traversal/separators.
+    if unicodedata.normalize("NFKC", text) != text:
+        return None
+    if _ENCODED_RE.search(text):
+        return None
+    if _split_secret(text):
+        return None
+    segments = text.split("/")[1:]
+    if segments and segments[-1] == "":
+        segments = segments[:-1]  # one trailing slash is a real route
+    for segment in segments:
+        if not segment or segment in (".", ".."):
+            return None
+        if ":" in segment or segment.endswith("."):
+            return None  # ADS / Windows-trimmed alias segment
+        if _windows_alias_stem(segment):
+            return None
+        if _shadow_text(segment) or _split_secret(segment):
+            return None
     return text
 
 
 def status_class(value: Any) -> str:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return "other"
     cls = f"{value // 100}xx"
     return cls if cls in STATUS_CLASSES else "other"
 
 
 def db_path_or_raise(value: Any) -> str:
-    if isinstance(value, Path):
+    if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
-    text = _clean_text(value.strip() if isinstance(value, str) else value)
-    if text is None or "\x00" in text:
+    if type(value) is not str:
         raise ValueError("api usage db_path invalid")
+    text = _clean_text(value.strip())
+    if text is None or "\x00" in text or _split_secret(text):
+        raise ValueError("api usage db_path invalid")
+    for segment in re.split(r"[/\\]", text):
+        if segment and (_windows_alias_stem(segment)
+                        or _split_secret(segment)):
+            raise ValueError("api usage db_path invalid")
     return text
 
 
 def queue_maxsize_or_default(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return DEFAULT_QUEUE_MAXSIZE
     return max(1, min(value, MAX_QUEUE_MAXSIZE))
 
@@ -76,71 +133,84 @@ def queue_maxsize_or_default(value: Any) -> int:
 def timeout_or_zero(value: Any) -> float:
     if value is None:
         return -1.0  # sentinel: wait indefinitely (existing contract)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     if not math.isfinite(number) or number < 0:
         return 0.0
-    return min(number, 3600.0)
+    return min(number, 3600.0) + 0.0  # -0.0 reads canonical 0.0
+
+
+def _bounded_entries(value: Any, cap: int) -> List[Any]:
+    if value is None or type(value) in (str, bytes, dict):
+        return []
+    try:
+        return list(itertools.islice(iter(value), cap))
+    except Exception:  # noqa: BLE001 - garbage iterable reads empty
+        return []
 
 
 def ops_or_empty(value: Any) -> List[Tuple[str, str]]:
     """Registered (method, template) pairs; garbage entries skipped."""
-    if value is None or isinstance(value, (str, bytes, dict)):
-        return []
-    try:
-        entries = list(value)
-    except Exception:  # noqa: BLE001 - garbage iterable reads empty
-        return []
     ops: List[Tuple[str, str]] = []
     seen = set()
-    for entry in entries[:100000]:
-        if not isinstance(entry, (tuple, list)) or len(entry) != 2:
+    for entry in _bounded_entries(value, _MAX_OPS_SCAN):
+        if type(entry) not in (tuple, list) or len(entry) != 2:
             continue
         method = method_or_none(entry[0])
         template = template_or_none(entry[1])
         if method is None or template is None:
             continue
-        key = (method, template)
+        # Case/composed shadow spellings are one op, never two
+        # zero-call rows beside each other.
+        key = (method, unicodedata.normalize("NFC", template).casefold())
         if key not in seen:
             seen.add(key)
-            ops.append(key)
+            ops.append((method, template))
     return sorted(ops)
 
 
 def finite_epoch(value: Any) -> Optional[float]:
-    if isinstance(value, bool):
-        return None
-    try:
+    """Stored epoch: exact number or canonical meta text, never future.
+
+    The meta row stores ``repr(time.time())`` text, so canonical
+    decimal text stays legal; shadow digits / scientific / far-future
+    values are garbage evidence and read invalid (fail-closed).
+    """
+    if type(value) is str:
+        if not _EPOCH_TEXT_RE.match(value):
+            return None
         number = float(value)
-    except (TypeError, ValueError, OverflowError):
+    elif type(value) is int:
+        if value > 2**63:
+            return None
+        number = float(value)
+    elif type(value) is float:
+        number = value
+    else:
         return None
     if not math.isfinite(number) or number <= 0:
+        return None
+    if number > time.time() + _EPOCH_SKEW_SECONDS:
         return None
     return number
 
 
 def count_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
-    return value if value >= 0 else None
+    return value if 0 <= value <= _MAX_COUNT else None
 
 
 def methods_or_empty(value: Any) -> List[str]:
     """Route methods; a bare string is one method, never split per letter."""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         method = method_or_none(value)
         return [method] if method else []
-    if isinstance(value, (bytes, dict)):
-        return []
-    try:
-        entries = list(value)
-    except Exception:  # noqa: BLE001
-        return []
     methods: List[str] = []
-    for entry in entries[:256]:
+    for entry in _bounded_entries(value, 256):
         method = method_or_none(entry)
         if method and method not in methods:
             methods.append(method)
@@ -148,9 +218,4 @@ def methods_or_empty(value: Any) -> List[str]:
 
 
 def routes_or_empty(value: Any) -> List[Any]:
-    if value is None or isinstance(value, (str, bytes, dict)):
-        return []
-    try:
-        return list(value)[:100000]
-    except Exception:  # noqa: BLE001
-        return []
+    return _bounded_entries(value, _MAX_OPS_SCAN)
