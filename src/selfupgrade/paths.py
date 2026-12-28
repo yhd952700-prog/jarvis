@@ -63,20 +63,29 @@ class UnsafeTargetError(RuntimeError):
 
 
 def _norm(path: str | Path) -> Path:
+    # upgrade-check-f: resolve symlinks (a link under the test root
+    # must not land on the live install) and refuse shadow spellings
+    # (ADS colon, trailing dot/space, cmd-breaking quote/%/control).
+    from ..common.upgrade_value import judged_cmd_path
     judged = uninstall_path_text(path)
-    if judged is None:
-        # Bounded refusal: garbage/container paths are never str()-ed
-        # into a filesystem path or echoed back (uninstall-check).
+    if judged is None or judged_cmd_path(judged) is None:
         raise UnsafeTargetError("目标目录不合法，已拒绝。")
-    return Path(os.path.abspath(judged))
+    for segment in judged.replace("\\", "/").split("/"):
+        if segment.endswith((".", " ")) and segment not in (".", ".."):
+            raise UnsafeTargetError("目标目录不合法，已拒绝。")
+        if ":" in segment and not (
+                len(segment) == 2 and segment[1] == ":"
+                and segment[0].isalpha()):
+            raise UnsafeTargetError("目标目录不合法，已拒绝。")
+    return Path(os.path.realpath(judged))
 
 
 def is_under(child: Path, parent: Path) -> bool:
-    try:
-        child.relative_to(parent)
-        return True
-    except ValueError:
-        return False
+    # Windows target semantics: casefolded parts (D:\\JARVIS is live).
+    child_parts = [part.casefold() for part in child.parts]
+    parent_parts = [part.casefold() for part in parent.parts]
+    return len(child_parts) >= len(parent_parts) \
+        and child_parts[:len(parent_parts)] == parent_parts
 
 
 def assert_safe_test_target(install_dir: str | Path, data_dir: str | Path) -> tuple[Path, Path]:
@@ -92,7 +101,7 @@ def assert_safe_test_target(install_dir: str | Path, data_dir: str | Path) -> tu
     ):
         live = _norm(live)
         for target, kind in ((install, "安装目录"), (data, "数据目录")):
-            if target == live or is_under(target, live) or is_under(live, target):
+            if is_under(target, live) or is_under(live, target):
                 raise UnsafeTargetError(
                     f"{kind} {target} 与线上 {live} 重叠；自装只允许测试目录，已拒绝。"
                 )

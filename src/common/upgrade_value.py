@@ -128,6 +128,8 @@ __all__ = [
     "judged_bounded_text", "judged_optional_bounded_text",
     "clean_api_check", "clean_operation_record", "clean_member_backup",
     "judged_marker_field", "parse_marker_json", "read_marker_json_file",
+    "judged_exact_int", "judged_lock_files", "clean_package_refusal",
+    "judged_cmd_path", "parse_bounded_json", "read_bounded_json_file",
 ]
 
 
@@ -591,4 +593,197 @@ def read_marker_json_file(path: Any) -> tuple:
     except OSError:
         return ("unreadable", None)
     parsed = parse_marker_json(raw)
+    return ("ok", parsed) if parsed is not None else ("unreadable", None)
+
+
+# --- upgrade-check-f 20261228: selfupgrade policy/paths/rescue residual ---
+# Direct Policy garbage read as config (auto="false" truthy, bool/float
+# ints, traversal/secret lock_files), policy.json dup keys last-won
+# (approval true->false), unbounded/symlink policy read, refusal
+# secrets rode to_dict, a symlink under the test root resolved onto
+# the live install, rescue wrote its .cmd before/without hash
+# verification and quoted paths could break out of the command line.
+
+_POLICY_FILE_CAP = 256 * 1024
+_LOCK_FILES_CAP = 200
+_CMD_PATH_CAP = 1024
+_CMD_FORBIDDEN = frozenset('"%^&|<>`\r\n')
+
+
+def judged_exact_int(value: Any, low: int, high: int) -> Optional[int]:
+    """Exact int in range; bool/float/str/subclass garbage reads None."""
+    if type(value) is not int:
+        return None
+    return value if low <= value <= high else None
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def judged_lock_files(value: Any) -> Optional[list]:
+    """Package-refusal lock list: bounded relative paths, no shadows.
+
+    Absolute/traversal/ADS/Windows-device/trailing-dot segments,
+    control/bidi/secret shapes and casefold duplicates refuse the
+    whole list (a second spelling must not hide a locked file).
+    """
+    from src.common.sanitize_value import windows_reserved
+    if type(value) is not list or not 1 <= len(value) <= _LOCK_FILES_CAP:
+        return None
+    out: list = []
+    seen: set = set()
+    for item in value:
+        if judged_marker_field(item) is None or not item.strip():
+            return None
+        text = item.strip()
+        if len(text) > 256 or _secret_shaped(text):
+            return None
+        if text.startswith(("/", "\\")) or ":" in text:
+            return None
+        segments = text.replace("\\", "/").split("/")
+        if any(not seg or seg in (".", "..") or seg.endswith((".", " "))
+               or windows_reserved(seg) for seg in segments):
+            return None
+        key = text.replace("\\", "/").casefold()
+        if key in seen:
+            return None
+        seen.add(key)
+        out.append(text)
+    return out
+
+
+def _clean_refusal_value(value: Any, depth: int) -> Any:
+    if depth > 3:
+        return None
+    if type(value) is bool or value is None:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= _COUNT_CAP else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is str:
+        if len(value) > 512 or judged_marker_field(value) is None \
+                or _secret_shaped(value):
+            return None
+        return value
+    if type(value) is list:
+        if len(value) > 200:
+            return None
+        out = [_clean_refusal_value(item, depth + 1) for item in value]
+        return out if all(item is not None or raw is None
+                          for item, raw in zip(out, value)) else None
+    if type(value) is dict:
+        return _clean_refusal_map(value, depth + 1)
+    return None
+
+
+def _clean_refusal_map(value: Any, depth: int) -> Optional[dict]:
+    if type(value) is not dict or len(value) > 100 or depth > 3:
+        return None
+    out: dict = {}
+    for key, item in value.items():
+        if type(key) is not str or not key or len(key) > 128 \
+                or judged_marker_field(key) is None \
+                or any(s in key.casefold() for s in _SENSITIVE) \
+                or _secret_shaped(key):
+            continue
+        cleaned = _clean_refusal_value(item, depth)
+        if cleaned is None and item is not None:
+            continue
+        out[key] = cleaned
+    return out
+
+
+def clean_package_refusal(value: Any) -> Optional[dict]:
+    """Refusal map with judged lock_files; sensitive keys never ride."""
+    if type(value) is not dict:
+        return None
+    lock_files = judged_lock_files(value.get("lock_files"))
+    if lock_files is None:
+        return None
+    cleaned = _clean_refusal_map(
+        {k: v for k, v in value.items() if k != "lock_files"}, 0)
+    if cleaned is None:
+        return None
+    cleaned["lock_files"] = lock_files
+    return cleaned
+
+
+def judged_cmd_path(value: Any) -> Optional[str]:
+    """Path safe inside a quoted .cmd line; quote/%/control refuse."""
+    text = judged_path_text(value)
+    if text is None or len(text) > _CMD_PATH_CAP:
+        return None
+    if any(ch in _CMD_FORBIDDEN or ord(ch) < 0x20 or ord(ch) == 0x7F
+           for ch in text):
+        return None
+    if any(ord(ch) in (0x2028, 0x2029, 0x202A, 0x202B, 0x202C, 0x202D,
+                       0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF)
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text) \
+            or _secret_shaped(text):
+        return None
+    if text != text.strip() or text.endswith(("\\", "/")):
+        return None
+    return text
+
+
+def parse_bounded_json(raw: Any, cap: int) -> Optional[dict]:
+    """Bounded dict JSON: dup keys / non-finite constants refuse."""
+    import json as _json
+    if type(raw) is bytes:
+        if len(raw) > cap:
+            return None
+        try:
+            raw = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return None
+    if type(raw) is not str or len(raw) > cap:
+        return None
+
+    def _pairs(pairs):
+        out = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def _constant(_value):
+        raise ValueError("non-finite constant")
+
+    try:
+        parsed = _json.loads(raw, object_pairs_hook=_pairs,
+                             parse_constant=_constant)
+    except (ValueError, RecursionError):
+        return None
+    return parsed if type(parsed) is dict else None
+
+
+def read_bounded_json_file(path: Any, cap: int = _POLICY_FILE_CAP) -> tuple:
+    """(missing|unreadable|ok, dict|None); symlink/oversize refuse."""
+    import os as _os
+    import stat as _stat
+    text = judged_path_text(path)
+    if text is None:
+        return ("unreadable", None)
+    try:
+        info = _os.lstat(text)
+    except FileNotFoundError:
+        return ("missing", None)
+    except OSError:
+        return ("unreadable", None)
+    if _stat.S_ISLNK(info.st_mode) or not _stat.S_ISREG(info.st_mode) \
+            or info.st_size > cap:
+        return ("unreadable", None)
+    try:
+        fd = _os.open(text, _os.O_RDONLY | getattr(_os, "O_NOFOLLOW", 0))
+        try:
+            raw = _os.read(fd, cap + 1)
+        finally:
+            _os.close(fd)
+    except OSError:
+        return ("unreadable", None)
+    parsed = parse_bounded_json(raw, cap)
     return ("ok", parsed) if parsed is not None else ("unreadable", None)

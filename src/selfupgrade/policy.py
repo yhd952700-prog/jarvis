@@ -6,10 +6,17 @@ Boss 要求这份清单能一眼看到，所以它放在 ``release-lock/policy.j
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from src.common.upgrade_value import (
+    clean_package_refusal,
+    judged_cmd_path,
+    judged_exact_int,
+    judged_flag,
+    read_bounded_json_file,
+)
 
 from . import paths
 
@@ -29,47 +36,59 @@ class Policy:
     stop_timeout_seconds: int = 60
     package_refusal: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # upgrade-check-f: flags fail closed even when validate() is
+        # never called -- auto only on real True, Boss approval is
+        # required unless explicitly real False ("false" is neither).
+        self.auto_upgrade_enabled = judged_flag(self.auto_upgrade_enabled)
+        self.require_boss_approval = self.require_boss_approval is not False
+
     def validate(self) -> None:
-        if not 1 <= self.max_consecutive_failures <= 10:
+        if judged_exact_int(self.max_consecutive_failures, 1, 10) is None:
             raise PolicyError("max_consecutive_failures 必须在 1..10")
-        if not 1 <= self.smoke_port <= 65535:
+        if judged_exact_int(self.smoke_port, 1, 65535) is None:
             raise PolicyError("smoke_port 必须在 1..65535")
-        if not 10 <= self.stop_timeout_seconds <= 600:
+        if judged_exact_int(self.stop_timeout_seconds, 10, 600) is None:
             raise PolicyError("stop_timeout_seconds 必须在 10..600")
+        if judged_cmd_path(self.target_install_dir) is None \
+                or judged_cmd_path(self.target_data_dir) is None:
+            raise PolicyError("目标目录不合法，已拒绝。")
+        if clean_package_refusal(self.package_refusal) is None:
+            raise PolicyError("policy.json 缺少 package_refusal.lock_files（拒绝出包清单）")
         # 目标目录必须是测试目录；这里会抛 UnsafeTargetError。
         paths.assert_safe_test_target(self.target_install_dir, self.target_data_dir)
-        refusal = self.package_refusal
-        lock_files = refusal.get("lock_files") if isinstance(
-            refusal, dict) else None
-        if (not isinstance(lock_files, list) or not lock_files
-                or not all(isinstance(item, str) and item.strip()
-                           for item in lock_files)):
-            raise PolicyError("policy.json 缺少 package_refusal.lock_files（拒绝出包清单）")
 
     def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
         return {
             "auto_upgrade_enabled": self.auto_upgrade_enabled,
             "require_boss_approval": self.require_boss_approval,
-            "max_consecutive_failures": self.max_consecutive_failures,
-            "target_install_dir": self.target_install_dir,
-            "target_data_dir": self.target_data_dir,
-            "smoke_port": self.smoke_port,
-            "stop_timeout_seconds": self.stop_timeout_seconds,
-            "package_refusal": self.package_refusal,
+            "max_consecutive_failures": judged_exact_int(
+                self.max_consecutive_failures, 1, 10),
+            "target_install_dir": judged_cmd_path(
+                self.target_install_dir) or "",
+            "target_data_dir": judged_cmd_path(self.target_data_dir) or "",
+            "smoke_port": judged_exact_int(self.smoke_port, 1, 65535),
+            "stop_timeout_seconds": judged_exact_int(
+                self.stop_timeout_seconds, 10, 600),
+            "package_refusal": clean_package_refusal(
+                self.package_refusal) or {},
         }
 
 
 def load_policy(lock_dir: Path | None = None) -> Policy:
-    lock_dir = Path(lock_dir or paths.LOCK_DIR)
-    path = lock_dir / "policy.json"
-    if not path.is_file():
-        raise PolicyError(f"缺少 {path}")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        raise PolicyError(f"policy.json 无法读取：{exc}") from exc
-    if not isinstance(data, dict):
-        raise PolicyError("policy.json 必须是对象")
+    # upgrade-check-f: bounded no-symlink read, duplicate keys refuse
+    # (approval true->false last-wins is a bypass), neutral errors.
+    from src.common.upgrade_value import judged_path_text
+    lock_text = judged_path_text(lock_dir) if lock_dir is not None else None
+    if lock_dir is not None and lock_text is None:
+        raise PolicyError("policy.json 无法读取")
+    base = Path(lock_text) if lock_text else paths.LOCK_DIR
+    status, data = read_bounded_json_file(base / "policy.json")
+    if status == "missing":
+        raise PolicyError("缺少 policy.json")
+    if status != "ok" or data is None:
+        raise PolicyError("policy.json 无法读取")
     from src.common.policy_value import strict_bool, strict_int
 
     def _bool(name, default):
@@ -87,18 +106,13 @@ def load_policy(lock_dir: Path | None = None) -> Policy:
         return value
 
     def _dir(name, default):
-        value = data.get(name, default)
-        if not isinstance(value, str) or not value.strip():
+        value = judged_cmd_path(data.get(name, default))
+        if value is None:
             raise PolicyError(f"{name} 必须是非空路径字符串")
         return value
 
-    refusal = data.get("package_refusal", {})
-    if not isinstance(refusal, dict):
-        raise PolicyError("package_refusal 必须是对象")
-    lock_files = refusal.get("lock_files")
-    if (not isinstance(lock_files, list) or not lock_files
-            or not all(isinstance(item, str) and item.strip()
-                       for item in lock_files)):
+    refusal = clean_package_refusal(data.get("package_refusal", {}))
+    if refusal is None:
         raise PolicyError(
             "policy.json 缺少 package_refusal.lock_files（拒绝出包清单）")
     policy = Policy(
@@ -111,7 +125,7 @@ def load_policy(lock_dir: Path | None = None) -> Policy:
             "target_data_dir", str(paths.DEFAULT_TEST_DATA)),
         smoke_port=_int("smoke_port", paths.DEFAULT_TEST_PORT),
         stop_timeout_seconds=_int("stop_timeout_seconds", 60),
-        package_refusal=dict(refusal),
+        package_refusal=refusal,
     )
     policy.validate()
     return policy
