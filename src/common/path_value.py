@@ -17,6 +17,11 @@ path_guard/redirect_guard (guard-check) surfaces not redone.
 path-check-b: Windows alias/reserved store names, empty quote
 segments (protocol-relative ``//host``), glob alias bypass and
 dot-path hook/unbounded-copy shapes judged here too.
+
+glob-check-b: invisible/control/secret glob shapes refuse (the
+caller reads them protected), and a literal cleanup name must be
+one component -- a slash/traversal name built a pattern that left
+its directory.
 """
 from __future__ import annotations
 
@@ -156,14 +161,23 @@ def env_name_or_none(value: Any) -> Optional[str]:
     return text
 
 
+def _glob_text_or_none(value: Any, limit: int) -> Optional[str]:
+    from .session_value import secret_shaped_text
+
+    text = _exact_text(value, limit)
+    if text is None or _invisible(text) or secret_shaped_text(text):
+        return None
+    return text
+
+
 def glob_relpath_or_none(value: Any) -> Optional[str]:
     """Exact bounded relative path for glob judgement."""
-    return _exact_text(value, _MAX_PATH_CHARS)
+    return _glob_text_or_none(value, _MAX_PATH_CHARS)
 
 
 def glob_pattern_or_none(value: Any) -> Optional[str]:
     """Exact bounded glob pattern; garbage None (reads protected)."""
-    return _exact_text(value, _MAX_PATTERN_CHARS)
+    return _glob_text_or_none(value, _MAX_PATTERN_CHARS)
 
 
 def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
@@ -178,14 +192,16 @@ def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
     """
     from .session_value import secret_shaped_text
 
-    literal = _exact_text(name, _MAX_FILENAME_CHARS)
-    if literal is not None and (not literal or literal in (".", "..")
-                                or secret_shaped_text(literal)
+    # One component only: a slash/traversal/ADS/reserved name is a
+    # Windows alias or leaves the directory the caller globs in.
+    literal = alias_component_or_none(name)
+    if literal is not None and (secret_shaped_text(literal)
                                 or _invisible(literal)):
         literal = None
     suffix = _exact_text(tail, _MAX_PATTERN_CHARS)
     if literal is None or suffix is None or "/" in suffix \
-            or "\\" in suffix or _invisible(suffix):
+            or "\\" in suffix or _invisible(suffix) \
+            or secret_shaped_text(suffix):
         return None
     return _glob.escape(literal) + suffix
 

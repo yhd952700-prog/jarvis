@@ -28,9 +28,15 @@ wcmatch（MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册�
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Iterable
 
 from .path_value import glob_pattern_or_none, glob_relpath_or_none
+
+_MAX_SEGMENTS = 128
+_MAX_PATTERNS = 1024
+_DRIVE = re.compile(r"[A-Za-z]:")
 
 
 class PathGlobUnavailable(RuntimeError):
@@ -54,10 +60,20 @@ def _load_wcmatch_glob():
 
 
 def _normalise(text: str) -> str:
-    text = text.strip().replace("\\", "/")
+    # NFC both sides: NFD/NFC spellings name one visual file.
+    text = unicodedata.normalize("NFC", text.strip()).replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
     return text.strip("/")
+
+
+def _alias_parts(parts):
+    """Windows alias spellings name the same file on both sides."""
+    return [
+        part.split(":", 1)[0].rstrip(". ")
+        if part not in (".", "..") else part
+        for part in parts
+    ]
 
 
 def _resolve_dotdot(parts):
@@ -78,18 +94,15 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
     judged_rel = glob_relpath_or_none(relpath)
     if judged_rel is None:
         return True  # garbage judgement reads protected
+    stripped = judged_rel.strip()
+    if stripped.startswith(("/", "\\", "~")) or _DRIVE.match(stripped):
+        return True  # absolute/drive/UNC/tilde escapes the root
     rel = _normalise(judged_rel)
     if not rel or rel == ".":
         return False
-    # Windows alias spellings name the same file: trailing
-    # dot/space and ADS colon must not bypass protection.
-    rel = "/".join(
-        part.split(":", 1)[0].rstrip(". ") if part not in (".", "..")
-        else part
-        for part in rel.split("/"))
-    parts = _resolve_dotdot(rel.split("/"))
-    if parts is None:
-        return True  # escapes the root: protected
+    parts = _resolve_dotdot(_alias_parts(rel.split("/")))
+    if parts is None or len(parts) > _MAX_SEGMENTS:
+        return True  # escapes the root / unbounded: protected
     if not parts:
         return False
     if type(patterns) is str:
@@ -98,7 +111,7 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
         patterns = list(patterns)
     else:
         return True
-    if len(patterns) > 10000:
+    if len(patterns) > _MAX_PATTERNS:
         return True
     ancestors = ["/".join(parts[: i + 1]) for i in range(len(parts))]
     wcmatch_glob = None
@@ -107,11 +120,13 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
         judged_pat = glob_pattern_or_none(pattern)
         if judged_pat is None:
             return True  # garbage pattern reads protected
+        if _DRIVE.match(judged_pat.strip()):
+            return True
         pat = _normalise(judged_pat)
         if not pat:
             continue
-        pat_parts = _resolve_dotdot(pat.split("/"))
-        if pat_parts is None:
+        pat_parts = _resolve_dotdot(_alias_parts(pat.split("/")))
+        if pat_parts is None or len(pat_parts) > _MAX_SEGMENTS:
             return True
         pat = "/".join(pat_parts)
         if not pat:

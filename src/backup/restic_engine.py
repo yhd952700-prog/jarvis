@@ -153,10 +153,16 @@ def restic_restore_verify(repo: Path, seed: bytes, snapshot_id: str,
         candidate = target / rel
         if not candidate.exists():
             # restic 恢复保留源绝对路径层级，退到 basename 查找；
-            # 多个同名命中无法证明是哪一份，不猜第一份
-            hits = [hit for hit in target.rglob(Path(rel).name)
+            # 多个同名命中无法证明是哪一份，不猜第一份。
+            # basename 是字面文件名不是 glob 模式（a[1].txt 不得
+            # 命中兄弟 a1.txt 冒充对账），经唯一权威转义。
+            from src.common.path_value import literal_glob_pattern_or_none
+
+            pattern = literal_glob_pattern_or_none(Path(rel).name, "")
+            hits = [hit for hit in target.rglob(pattern)
                     if hit.is_file()
-                    and hit.resolve().is_relative_to(target_root)]
+                    and hit.resolve().is_relative_to(target_root)] \
+                if pattern is not None else []
             if len(hits) > 1:
                 mismatched.append(rel)
                 continue

@@ -27,3 +27,46 @@ Residual: stock bad rows not rewritten/deleted (Hughes approved
 deletion needs backup+list+CI-green round; no data deleted here).
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine, real accounts.
+
+## glob-check-b residual shapes
+
+Scope: glob residual exact/secret/unbounded shapes; first batch
+literal cleanup/KeyRing and path-check relpath alias judgement not
+redone. Probe only temp dirs proved every defect; guard
+tests/test_glob_check_b_20261227.py red 7 -> green 7.
+
+True defects fixed (sole authorities path_value glob judgement +
+path_glob protected match, garbage reads protected):
+1. Pattern-side Windows alias spellings (`data/state.db.`,
+   `data /state.db`, `data/state.db:ads`, `*.pem.`) did not protect
+   the same file the relpath side already normalised. Pattern
+   segments now alias-normalise identically.
+2. NFC/NFD spellings split one visual name both ways; both sides
+   NFC-normalise.
+3. Invisible/control/secret-shaped relpath/pattern read
+   unprotected; glob judgement now refuses them (protected).
+4. Drive/UNC/tilde/absolute relpaths (`C:/data/...`, `//host/...`,
+   `~/data/...`, `/etc/passwd`) bypassed protection; they read
+   protected, as does a drive-form pattern.
+5. Unbounded segment/pattern counts (500 segments x 200 patterns
+   ~1.6s of ancestor globmatch); caps 128 segments / 1024 patterns
+   read protected beyond.
+6. literal_glob_pattern_or_none accepted slash/traversal/ADS/
+   trailing-dot/reserved names, building cleanup patterns that
+   leave their directory; the literal name must be one judged
+   component (literal `a[1].db`/`key*` cleanup contract kept).
+7. Restic restore reconciliation used the manifest basename as a
+   glob pattern (`a[1].txt` matched sibling `a1.txt`, missing its
+   own file or proving restore from the sibling); it now delegates
+   to the literal authority, garbage reads missing fail-closed.
+
+Validation: guard 7 passed; narrow regression guard+first batch+
+path a/b+wcmatch equivalence+archive+atomic-c 78 passed / 1 red
+separation-audit, stash baseline same red in sparse tree
+(--noconftest, high load, terminal CI authoritative); ruff F,E9
+clean; tests zero deletion.
+Residual: stock bad rows read-side refusal only, not rewritten or
+deleted (Hughes approved deletion needs backup+list+CI-green
+round; no data deleted here).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine alias behaviour, real restic binary/account.
