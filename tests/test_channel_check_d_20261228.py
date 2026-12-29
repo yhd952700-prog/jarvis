@@ -75,13 +75,18 @@ def test_inbound_edge_encoded_identity():
         assert judged["external_sender_id"] == "", bad
         assert judged["session_id"] == "", bad
         assert judged["conversation_id"] == "", bad
+    # whatsapp-check配套: real phone JID canonicalizes to
+    # whatsapp:+<digits>; conversation is a group JID, not a
+    # Telegram negative chat id.
     ok = cv.judge_inbound_fields({
         "channel": "whatsapp", "text": "hi", "space_id": "team-1",
-        "employee_id": "alice", "external_sender_id": "1555@c.us",
-        "session_id": "telegram:123", "conversation_id": "-100123"})
+        "employee_id": "alice",
+        "external_sender_id": "15551234567@c.us",
+        "session_id": "telegram:123",
+        "conversation_id": "120363012345678901@g.us"})
     assert ok["space_id"] == "team-1"
-    assert ok["external_sender_id"] == "1555@c.us"
-    assert ok["conversation_id"] == "-100123"
+    assert ok["external_sender_id"] == "whatsapp:+15551234567"
+    assert ok["conversation_id"] == "120363012345678901@g.us"
 
 
 def test_id_shadow_blank_leading_zero():

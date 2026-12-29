@@ -70,6 +70,11 @@ from src.common.channel_value import (
     telegram_keyword_action_or_none,
     telegram_outbound_text_or_none,
     telegram_target_or_none,
+    whatsapp_conversation_or_empty,
+    whatsapp_error_description_or_none,
+    whatsapp_id_or_empty,
+    whatsapp_message_id_or_empty,
+    whatsapp_outbound_text_or_none,
     whatsapp_target_or_none,
 )
 from src.common.callback_value import (
@@ -696,20 +701,27 @@ def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage
 
 
 def normalize_twilio_whatsapp(form: Dict[str, Any]) -> Optional[InboundMessage]:
-    """Twilio WhatsApp webhook 的表单 -> 归一化消息；看不懂的返回 None。"""
-    if not isinstance(form, dict):
+    """Twilio WhatsApp webhook 的表单 -> 归一化消息；看不懂的返回 None。
+
+    字段判定归 channel_value 唯一权威：whatsapp-check 前真
+    Twilio From（whatsapp:+...）被通用 callback id 判定拒绝、
+    入站全死，群 JID/变体拼写却照骑 sender；现 sender 归一
+    canonical 手机号、会话认群 JID、标签认 ProfileName。
+    """
+    if type(form) is not dict:
         return None
-    from_number = callback_id_or_empty(form.get("From"))
+    from_number = whatsapp_id_or_empty(form.get("From"))
     body = callback_text_or_none(form.get("Body"))
     if not from_number or body is None:
         return None
     return InboundMessage(
         channel="whatsapp",
         external_sender_id=from_number,
-        conversation_id=callback_id_or_empty(form.get("GroupId")) or from_number,
-        sender_label=from_number,
+        conversation_id=whatsapp_conversation_or_empty(
+            form.get("GroupId")) or from_number,
+        sender_label=channel_label_or_empty(form.get("ProfileName")),
         text=body,
-        message_id=callback_id_or_empty(form.get("MessageSid")),
+        message_id=whatsapp_message_id_or_empty(form.get("MessageSid")),
         is_owner=_is_whatsapp_owner(from_number),
         approval_action=_parse_approval_keyword(body),
     )
@@ -752,23 +764,29 @@ def verify_twilio_signature(
     官方文档：https://www.twilio.com/docs/usage/security#validating-requests。
     没配 Auth Token 时拒绝一切推送，不猜。
     """
-    token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
-    if not isinstance(token, str) or not token.strip():
+    raw = auth_token if auth_token is not None else _env(
+        "JARVIS_TWILIO_AUTH_TOKEN")
+    token = credential_or_none(raw)
+    if token is None or type(signature) is not str \
+            or not signature or len(signature) > 512:
         return False
-    if not isinstance(signature, str) or not signature:
+    if type(url) is not str or not url or len(url) > 4096 \
+            or type(params) is not dict or len(params) > 1000:
         return False
-    if not isinstance(url, str) or not url or not isinstance(params, dict):
-        return False
-    # 参数键值只认字符串：None/list 被 str() 化拼进签名串会让
-    # 判定面与 Twilio 实际签名内容脱节，一律拒绝不猜。
-    if any(not isinstance(k, str) or not isinstance(v, str)
+    # 参数键值只认 exact 字符串：evil 子类钩子曾崩验签、
+    # None/list 被 str() 化拼进签名串会让判定面与 Twilio
+    # 实际签名内容脱节，一律拒绝不猜（whatsapp-check）。
+    if any(type(k) is not str or type(v) is not str
            for k, v in params.items()):
+        return False
+    if len(url) + sum(len(k) + len(v) for k, v in params.items()) \
+            > 1000000:
         return False
     data = url
     for key in sorted(params.keys()):
         data += key + params[key]
     digest = hmac.new(
-        token.strip().encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
+        token.encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
     expected = base64.b64encode(digest).decode("utf-8")
     return hmac.compare_digest(
         signature.encode("utf-8"), expected.encode("utf-8"))
@@ -1186,11 +1204,28 @@ class TwilioWhatsAppSender:
             resp = client.post(url, data=data)
         resp.raise_for_status()
         data = resp.json()
-        return data if isinstance(data, dict) else {}
+        # whatsapp-check: Twilio error payloads (code/message,
+        # failed/undelivered status, error_code) returned as a
+        # success result with the labelled message riding to
+        # the caller; evil dict subclasses rode too.  Exact
+        # dict only, explicit errors raise with the judged
+        # description (Telegram parity).
+        if type(data) is not dict:
+            raise RuntimeError("WhatsApp \u56de\u9519\uff1aunknown")
+        status = data.get("status")
+        if data.get("error_code") is not None \
+                or data.get("code") is not None \
+                or status in ("failed", "undelivered") \
+                or (type(status) is int and status >= 400):
+            description = whatsapp_error_description_or_none(
+                data.get("error_message") or data.get("message"))
+            raise RuntimeError(
+                f"WhatsApp \u56de\u9519\uff1a{description or 'unknown'}")
+        return data
 
     def send_message(self, to: str, text: str) -> Dict[str, Any]:
         target = whatsapp_target_or_none(to)
-        judged = channel_text_or_none(text)
+        judged = whatsapp_outbound_text_or_none(text)
         if target is None or judged is None:
             raise ValueError("WhatsApp 外发目标或正文形状不对。")
         body = _truncate_for_channel(judged, _WHATSAPP_TEXT_LIMIT)
@@ -1213,7 +1248,7 @@ class TwilioWhatsAppSender:
             raise ChannelNotConfiguredError(
                 "WhatsApp 模板 Content SID 还没配，窗口外无法发模板消息。")
         target = whatsapp_target_or_none(to)
-        judged = channel_text_or_none(text)
+        judged = whatsapp_outbound_text_or_none(text)
         if target is None or judged is None:
             raise ValueError("WhatsApp 模板目标或正文形状不对。")
         body = _truncate_for_channel(judged, _WHATSAPP_TEXT_LIMIT)

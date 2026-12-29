@@ -368,6 +368,55 @@ def whatsapp_target_or_none(value: Any) -> Optional[str]:
     return channel_sender_or_none("whatsapp", value)
 
 
+def whatsapp_id_or_empty(value: Any) -> str:
+    """Inbound WhatsApp sender: one canonical phone identity.
+
+    whatsapp-check: the generic callback id judgement refuses
+    phone shapes, so every real Twilio ``whatsapp:+...`` From
+    read no sender (inbound dead) while group JIDs and variant
+    spellings rode as sender beside the canonical identity.
+    Sender judgement delegates to the owner sender authority.
+    """
+    return whatsapp_target_or_none(value) or ""
+
+
+def whatsapp_conversation_or_empty(value: Any) -> str:
+    """WhatsApp conversation: canonical phone or group JID."""
+    target = whatsapp_target_or_none(value)
+    if target:
+        return target
+    if type(value) is str:
+        text = value.strip(" \t").lower()
+        if re.fullmatch(r"[1-9][0-9]{4,24}@g\.us", text):
+            return text
+    return ""
+
+
+def whatsapp_message_id_or_empty(value: Any) -> str:
+    text = callback_id_or_empty(value)
+    return text if text and not _second_identity(text) \
+        and not _secret(text) else ""
+
+
+def whatsapp_outbound_text_or_none(value: Any) -> Optional[str]:
+    """Outbound WhatsApp text: channel text, never labelled.
+
+    whatsapp-check: labelled bank/pin text rode WhatsApp
+    messages and template variables while Telegram already
+    refused it; judgement delegates to the mascot labelled
+    authority.  Prose and a bare email keep.
+    """
+    text = channel_text_or_none(value)
+    if text is None or _secret(text) or _labelled(text):
+        return None
+    return text
+
+
+def whatsapp_error_description_or_none(value: Any) -> Optional[str]:
+    """Twilio error description: same judgement, caller falls back."""
+    return whatsapp_outbound_text_or_none(value)
+
+
 def approval_action_or_none(value: Any) -> Optional[tuple]:
     if type(value) not in (tuple, list) or len(value) != 2:
         return None
@@ -476,8 +525,30 @@ def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     if type(fields) is not dict:
         fields = {}
     text = channel_text_or_none(fields.get("text")) or ""
+    channel = channel_key(fields.get("channel"))
+    if channel == "whatsapp":
+        sender = whatsapp_id_or_empty(fields.get("external_sender_id"))
+        return {
+            "channel": channel,
+            "external_sender_id": sender,
+            "sender_label": _label_or_empty(fields.get("sender_label")),
+            "text": text,
+            "message_id": whatsapp_message_id_or_empty(
+                fields.get("message_id")),
+            "is_owner": fields.get("is_owner") is True,
+            "approval_action": approval_action_or_none(
+                fields.get("approval_action")),
+            "session_id": _id_or_empty(fields.get("session_id")),
+            "conversation_id": whatsapp_conversation_or_empty(
+                fields.get("conversation_id")) or sender,
+            "space_id": _identity_or_empty(fields.get("space_id")),
+            "employee_id": _identity_or_empty(
+                fields.get("employee_id"), employee=True) or "jarvis",
+            "received_at": epoch_or_zero(fields.get("received_at")),
+            "persisted_id": _label_or_empty(fields.get("persisted_id")),
+        }
     return {
-        "channel": channel_key(fields.get("channel")),
+        "channel": channel,
         "external_sender_id": _id_or_empty(
             fields.get("external_sender_id")),
         "sender_label": _label_or_empty(fields.get("sender_label")),
