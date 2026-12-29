@@ -542,3 +542,35 @@ Hughes 一次批：仍仅 R7 backup/import 1 op（批前不删）；
 export/recovery 等。运行时计数未积累（常驻旧树）如实标注。
 盲抽：R7 backup/import 亦同函数双挂 owner/accounts，批删
 只摘旧装饰器、owner 面行为不变。
+
+### 批 R17 界面可迁 5 面真迁（2026-12-29 线5第十四批）
+
+认账：真迁层非真删，迁完不算还账。
+workbench-ui 单例空档 claim 取得，ui2-workbench 与
+ui2-clean 双 index 同步真迁（md5 一致）：backup/export、
+delete-my-data（每界面 2 处）、recovery/local、export/all
+由 /v1/accounts 改 /v1/owner 同 handler 零行为差；
+knowledge/query 改 /v1/knowledge/search，消费端改读
+hits[].text（原 sources[].content）。守卫
+tests/observability/test_oldapi_delete_proof14.py 先红 3
+后绿，界面旧路径零残留。安全批直接删：无。须 Hughes
+一次批：R7 backup/import 1 op 加本批迁完 5 面，待 FILES
+裁定修复 + Boss 重盖章后一并报批，批前不删旧面。
+运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R18 迁完 5 面 + R7 删除批准备（2026-12-29 线5第十五批）
+
+认账：删除批准备/证明层，非真删，证明不算完成不算还账。
+删除批共 6 面：backup/export、backup/import（R7）、
+delete-my-data、recovery/local、export/all、knowledge/query。
+实证（守卫 tests/observability/test_oldapi_delete_proof15.py，
+git grep HEAD 全树防 sparse 假绿）：ui2 双 index 界面调用方
+6 面零残留；release-lock 旧调用仅 backup/export 1 处 +
+recovery/local 3 处（acceptance 锁定副本），其余 4 面为零，
+export/recovery 两面批删前须 FILES 裁定修复 + Boss 重盖章
+同步锁定副本，不代盖章、不手改锁定副本。其余残留均为
+批删同步清理项：openapi.yaml 与生成客户端各 6 处再生、
+load_shed 旧行 export/import、api_usage knowledge/query
+观察行、main.py 文档串 2 处；FRONTEND-CANON 为历史记录
+非调用方。安全批直接删：无。须 Hughes 一次批本 6 面，
+批前不删。运行时计数未积累（常驻旧树）如实标注。
