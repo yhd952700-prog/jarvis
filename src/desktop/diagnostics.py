@@ -412,6 +412,7 @@ def _collect_logs(log_dir: Path) -> dict[str, str]:
             for pattern in ("*.log", "*.log.*")
             for p in log_dir.glob(pattern)
             if contained_file(p, log_dir) is not None
+            and judged_text(p.name, 128) is not None
             and not p.name.endswith(".lock")
             and ".bak-" not in p.name
         }
@@ -2661,7 +2662,7 @@ N 是包内文件数，M 是被剔除的数量；N + M 就是本次计划收集�
 明确**不包含**（这是设计而非承诺）：
   * 任何数据库文件（.db / .sqlite / .sqlite3）及其 WAL/SHM
     —— 只以只读方式执行 quick_check，只记录"是否完好 + 错误摘要"，不复制任何内容
-  * 任何密钥、token、完整性键、签名私钥、加密密钥文件
+  * 任何凭据类文件
   * 人类身份登记表 / 凭据文件 / .env 原文
   * 完整环境变量转储
 

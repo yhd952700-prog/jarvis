@@ -1,5 +1,8 @@
 """Diagnostics bundle shape judgement sole authority
-(diagnostics-check 20261227).
+(diagnostics-check 20261227, diagnostics-check-b 20261228:
+labelled/space-token/bidi text, namespace/labelled member and
+URL path segments, shadow duplicate keys, garbage-prefix scan
+budgets, hardlink containment escape).
 
 Residual diagnostics surfaces took tampered shapes straight
 through: a symlinked ``*.log`` pointing outside the log dir
@@ -21,16 +24,35 @@ from __future__ import annotations
 import math
 import os
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 _TEXT_MAX = 512
 _NAME_MAX = 128
 _COUNT_MAX = 1_000_000
 _STAMP_RE = re.compile(r"\d{8}-\d{6}")
 _MEMBER_RE = re.compile(r"[A-Za-z0-9._\-/]{1,128}")
+
+
+def _labelled_or_second_identity(value: str) -> bool:
+    """Labelled PII / space-token identity (diagnostics-b).
+
+    ``my pin is 1234`` / ``teacher account:alice`` / ``team
+    nu11`` / glued magic-link rode model/env/about text while
+    other faces already refused them; judgement delegates to
+    the mascot authority, prose (``bank account explained`` /
+    ``token count 5`` / ``password manager notes``) keeps.
+    Bidi/format characters pose as a second spelling."""
+    if any(unicodedata.category(ch) == "Cf" for ch in value):
+        return True
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+
+    return _labelled_bad_text(value) \
+        or _space_token_identity_refused(value)
 
 
 def judged_text(value: Any, limit: int = _TEXT_MAX) -> Optional[str]:
@@ -42,7 +64,8 @@ def judged_text(value: Any, limit: int = _TEXT_MAX) -> Optional[str]:
         return None
     from src.common.redaction import contains_secret
 
-    if value and contains_secret(value):
+    if value and (contains_secret(value)
+                  or _labelled_or_second_identity(value)):
         return None
     return value
 
@@ -61,7 +84,7 @@ def clean_scalar(value: Any) -> Any:
     if type(value) is int:
         return value if abs(value) <= 10 ** 15 else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        return value + 0.0 if math.isfinite(value) else None
     return judged_text(value)
 
 
@@ -73,7 +96,7 @@ def safe_mapping(payload: Any, allowed: Any, *,
     Bare-string ``allowed`` never splits per character, bool
     fields only read exact True, int fields exact counts, and
     container/secret values never ride out."""
-    if type(payload) is not dict:
+    if type(payload) is not dict or len(payload) > 4096:
         return {}
     if type(allowed) not in (list, tuple):
         return {}
@@ -81,12 +104,31 @@ def safe_mapping(payload: Any, allowed: Any, *,
         else set()
     ints = set(int_fields) if type(int_fields) in (list, tuple) \
         else set()
+    # Shadow duplicate keys (diagnostics-b): ``ok`` beside
+    # ``0k``/``【ok】`` with a different value is a second
+    # dataset posing beside the exact field; conflict reads
+    # neutral, an agreeing duplicate keeps the exact value.
+    from src.common.retention_value import shadow_word
+
+    shadow: dict = {}
+    for payload_key in payload:
+        if type(payload_key) is str:
+            shadow.setdefault(shadow_word(payload_key),
+                              []).append(payload_key)
     out: dict = {}
     for key in allowed:
         if type(key) is not str or key not in payload:
             continue
         value = payload[key]
-        if key in bools:
+        conflict = any(
+            other != key
+            and (type(payload[other]) is not type(value)
+                 or payload[other] != value)
+            for other in shadow.get(shadow_word(key), ()))
+        if conflict:
+            out[key] = False if key in bools else \
+                0 if key in ints else None
+        elif key in bools:
             out[key] = value is True
         elif key in ints:
             out[key] = judged_count(value)
@@ -104,7 +146,9 @@ def judged_ports(value: Any, cap: int = 64) -> list:
     if type(value) not in (list, tuple):
         return []
     out: list = []
-    for item in value[:cap * 4]:
+    # Cheap garbage does not eat the scan budget (diagnostics-b):
+    # 256 junk entries hid the true port behind the old slice.
+    for item in value[:4096]:
         port = judged_port(item)
         if port is not None and port not in out:
             out.append(port)
@@ -113,13 +157,43 @@ def judged_ports(value: Any, cap: int = 64) -> list:
     return out
 
 
+def _namespace_segment(segment: str) -> bool:
+    """Namespace stem segment/head (diagnostics-b).
+
+    ``tenant/alice`` and ``account:alice`` path/member segments
+    pose beside the bare identity; stems delegate to the
+    mascot synonym-namespace authority."""
+    from src.common.mascot_value import _SYNONYM_NAMESPACE_STEMS
+    from src.common.retention_value import _LEET_WORD
+
+    head = segment.split(":", 1)[0].strip("[]()«»").casefold()
+    folded = head.translate(_LEET_WORD)
+    return head in _SYNONYM_NAMESPACE_STEMS \
+        or folded in _SYNONYM_NAMESPACE_STEMS \
+        or folded.replace("l", "i", 1) in _SYNONYM_NAMESPACE_STEMS
+
+
+def _segment_refused(segment: str, *, first: bool = False,
+                     more: bool = False) -> bool:
+    if not segment:
+        return False
+    if ":" in segment and _namespace_segment(segment):
+        return True
+    if first and more and _namespace_segment(segment):
+        return True
+    stem = segment.rsplit(".", 1)[0]
+    return judged_text(segment, _NAME_MAX) is None \
+        or judged_text(stem, _NAME_MAX) is None
+
+
 def sanitize_url(value: Any) -> Optional[str]:
     """http(s) URL without userinfo/query/fragment; else None."""
     if value is None:
         return None
     if type(value) is not str or not value or len(value) > 2048:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F or ch == "\\"
+           or unicodedata.category(ch) == "Cf" for ch in value):
         return None
     try:
         parts = urlsplit(value)
@@ -129,10 +203,32 @@ def sanitize_url(value: Any) -> Optional[str]:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
     host = parts.hostname
+    # Empty DNS labels (``example.com..``) are a second spelling
+    # of the bare host; one trailing dot keeps.
+    labels = host.split(".")
+    if any(not label for label in labels[:-1]) \
+            or (len(labels) > 1 and not labels[-1]
+                and not labels[-2]):
+        return None
+    path = parts.path if len(parts.path) <= 512 else ""
+    if path:
+        # Labelled/namespace path segments (diagnostics-b),
+        # percent-decoded spellings judged the same.
+        decoded = path
+        for _ in range(3):
+            nxt = unquote(decoded)
+            if nxt == decoded:
+                break
+            decoded = nxt
+        segments = [seg for seg in decoded.split("/") if seg]
+        for index, segment in enumerate(segments):
+            if _segment_refused(
+                    segment, first=index == 0,
+                    more=len(segments) > 1):
+                return None
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
     netloc = f"{host}:{port}" if port else host
-    path = parts.path if len(parts.path) <= 512 else ""
     return urlunsplit((parts.scheme, netloc, path, "", ""))
 
 
@@ -148,6 +244,11 @@ def contained_file(path: Any, base: Any) -> Optional[Path]:
         resolved = path.resolve()
         root = base.resolve()
         if not resolved.is_file():
+            return None
+        # A hardlink inside the base to a file outside it
+        # (diagnostics-b) escapes containment by inode, not
+        # by path; multi-link files fail closed.
+        if getattr(resolved.stat(), "st_nlink", 1) != 1:
             return None
         if resolved != root and root not in resolved.parents:
             return None
@@ -182,11 +283,21 @@ def judged_stamp(value: Any) -> str:
 
 
 def judged_member_name(value: Any) -> Optional[str]:
-    """Bounded bundle member name, no traversal/secret shape."""
+    """Bounded bundle member name, no traversal/secret shape.
+
+    Namespace/labelled segments (``tenant/alice.txt`` /
+    ``nu11.txt`` / glued magic-link) and empty/dot segments
+    (``a//b`` / ``docs/./a`` / trailing slash) are second
+    spellings beside the bare member (diagnostics-b)."""
     if type(value) is not str or not _MEMBER_RE.fullmatch(value):
         return None
-    if ".." in value.split("/") or value.startswith("/"):
+    segments = value.split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
         return None
+    for index, segment in enumerate(segments):
+        if _segment_refused(segment, first=index == 0,
+                            more=len(segments) > 1):
+            return None
     from src.common.redaction import contains_secret
 
     if contains_secret(value):
@@ -195,29 +306,54 @@ def judged_member_name(value: Any) -> Optional[str]:
 
 
 def clean_hits(value: Any) -> dict:
-    """Exact ``{label: count}`` hits; garbage entries drop."""
+    """Exact ``{label: count}`` hits; garbage entries drop.
+
+    Shadow duplicate labels keep the first spelling only and
+    cheap garbage does not eat the scan budget
+    (diagnostics-b)."""
     if type(value) is not dict:
         return {}
+    from src.common.retention_value import shadow_word
+
     out: dict = {}
-    for label, count in list(value.items())[:64]:
+    seen: set = set()
+    for label, count in list(value.items())[:4096]:
+        if len(out) >= 64:
+            break
         name = judged_text(label, _NAME_MAX)
         judged = judged_count(count)
-        if name and judged:
+        if name and judged and shadow_word(name) not in seen:
+            seen.add(shadow_word(name))
             out[name] = judged
     return out
 
 
 def clean_omitted(value: Any, cap: int = 128) -> tuple:
-    """Exact omitted-member rows with recomputed totals."""
+    """Exact omitted-member rows with recomputed totals.
+
+    Shadow row keys are a second dataset and refuse the row,
+    duplicate names keep the first row, and cheap garbage
+    does not eat the scan budget (diagnostics-b)."""
     if type(value) not in (list, tuple):
         return ()
+    from src.common.retention_value import shadow_word
+
     out: list = []
-    for item in value[:cap]:
+    seen: set = set()
+    for item in value[:10000]:
+        if len(out) >= cap:
+            break
         if type(item) is not dict:
             continue
-        name = judged_member_name(item.get("name"))
-        if name is None:
+        if any(type(key) is str and key not in ("name", "hits",
+                                                "total")
+               and shadow_word(key) in ("name", "hits", "total")
+               for key in item):
             continue
+        name = judged_member_name(item.get("name"))
+        if name is None or name in seen:
+            continue
+        seen.add(name)
         hits = clean_hits(item.get("hits"))
         out.append({"name": name, "hits": hits,
                     "total": sum(hits.values())})

@@ -266,10 +266,20 @@ def _readiness_payload() -> Dict[str, Any]:
     checks: Dict[str, Any] = {}
     raw_checks = body.get("checks")
     if type(raw_checks) is dict:
-        for name, check in list(raw_checks.items())[:64]:
+        # Cheap garbage does not eat the scan budget and a
+        # shadow duplicate check name never overwrites the
+        # first row (diagnostics-b).
+        from src.common.retention_value import shadow_word
+
+        seen_checks: set = set()
+        for name, check in list(raw_checks.items())[:4096]:
+            if len(checks) >= 64:
+                break
             judged_name = judged_text(name, 64)
-            if judged_name is None or type(check) is not dict:
+            if judged_name is None or type(check) is not dict \
+                    or shadow_word(judged_name) in seen_checks:
                 continue
+            seen_checks.add(shadow_word(judged_name))
             # 只保留人话字段；原始 error / technical_detail 不进包。
             checks[judged_name] = _safe_mapping(
                 check, _READINESS_CHECK_FIELDS)
@@ -297,7 +307,11 @@ def _selfcheck_payload() -> Dict[str, Any]:
     findings = []
     raw_findings = body.get("findings")
     if type(raw_findings) in (list, tuple):
-        for item in raw_findings[:100]:
+        # Cheap garbage does not eat the findings budget
+        # (diagnostics-b): junk rows hid the true finding.
+        for item in raw_findings[:10000]:
+            if len(findings) >= 100:
+                break
             if type(item) is not dict:
                 continue
             try:
@@ -334,6 +348,10 @@ def _log_name(path: Path) -> str | None:
     if not name.lower().endswith(".log"):
         return None
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+        return None
+    # Labelled/reserved log stems (nu11.log, glued magic-link)
+    # refuse like bundle members (diagnostics-b).
+    if judged_member_name(name) is None:
         return None
     return name
 
