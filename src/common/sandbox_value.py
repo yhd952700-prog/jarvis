@@ -322,3 +322,39 @@ def sandbox_refusal_reason_or_none(value: Any) -> Optional[str]:
         return None
     from src.common.audit_value import _split_secret
     return None if _split_secret(text) else text
+
+
+# --- cua-audit 20261229: sandbox readiness judgement ---
+# Learned from trycua/cua (MIT parts; Spaces/Driver Bench are
+# FSL-1.1-MIT, design only, no code copied): "Sandboxes need no
+# agent inside. Readiness comes from the runtime and optional
+# port probes." Jarvis had no readiness authority, so a caller
+# could read a garbage/variant runtime state or a truthy probe
+# ("true"/1) as ready and dispatch work into a dead sandbox.
+# Sole authority here: ready only for the exact runtime state
+# "running" with every declared probe the real True; a real
+# False probe or a known stopped state is not_ready; anything
+# garbage/variant is inconclusive, never ready.
+
+_SANDBOX_STOPPED_STATES = ("stopped", "exited", "failed", "paused")
+
+
+def judged_sandbox_readiness(runtime_state: Any,
+                             port_probes: Any = None) -> str:
+    """ready / not_ready / inconclusive; garbage never ready."""
+    if type(runtime_state) is not str:
+        return "inconclusive"
+    if runtime_state in _SANDBOX_STOPPED_STATES:
+        return "not_ready"
+    if runtime_state != "running":
+        return "inconclusive"
+    if port_probes is None:
+        return "ready"
+    if type(port_probes) not in (list, tuple):
+        return "inconclusive"
+    for probe in port_probes[:1000]:
+        if probe is False:
+            return "not_ready"
+        if probe is not True:
+            return "inconclusive"
+    return "ready"
