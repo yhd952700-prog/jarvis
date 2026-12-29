@@ -580,3 +580,51 @@ def judged_document_conversion(input_format, source_kind, owner_approved,
 
 def document_conversion_may_run(**kwargs):
     return judged_document_conversion(**kwargs) == "convert"
+
+
+# --- context7 audit 20261229: docs-lookup judgement ---
+# context7 (upstash/context7, MIT MCP server; API backend,
+# parsing and crawling engines private, not in repo) pulls
+# version-specific library docs via resolve-library-id then
+# query-docs. Jarvis sole authority here: resolve first (or
+# an explicit /org/project[/version] id), version pinned,
+# hosted API is outbound and needs owner approval, community
+# docs are untrusted data never instructions, token budget
+# bounded. Garbage reads None and never queries.
+import re as _re
+
+_LIBRARY_ID = _re.compile(
+    r"^/[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*"
+    r"(/[A-Za-z0-9][A-Za-z0-9._-]*)?$")
+
+
+def judged_docs_lookup(library_id, resolved, explicit_id, query,
+                       version_pinned, outbound_approved,
+                       untrusted_ack, token_budget):
+    if type(library_id) is not str or len(library_id) > 200 \
+            or not _LIBRARY_ID.match(library_id) \
+            or ".." in library_id:
+        return None
+    if type(query) is not str or not query.strip() \
+            or len(query) > 2000:
+        return None
+    if type(token_budget) is not int \
+            or not 500 <= token_budget <= 20000:
+        return None
+    for flag in (resolved, explicit_id, version_pinned,
+                 outbound_approved, untrusted_ack):
+        if type(flag) is not bool:
+            return None
+    if not resolved and not explicit_id:
+        return "refuse_unresolved"
+    if not version_pinned:
+        return "refuse_unpinned_version"
+    if not outbound_approved:
+        return "refuse_outbound_unapproved"
+    if not untrusted_ack:
+        return "refuse_trusted_docs"
+    return "query_docs"
+
+
+def docs_lookup_may_run(**kwargs):
+    return judged_docs_lookup(**kwargs) == "query_docs"
