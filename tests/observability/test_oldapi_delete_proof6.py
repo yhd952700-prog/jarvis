@@ -2,8 +2,8 @@
 
 认账：迁移准备/证明层非真删非真迁，证明不算完成。
 workbench-ui 单例被美化线占用，本线不硬撞界面文件；
-16 面界面调用方逐面分类钉死：5 面有 owner/正式替代面
-可由界面单负责人直接迁（knowledge/query 须改读 hits[].text），
+16 面界面调用方逐面分类钉死：5 面已由界面单负责人真迁
+owner/search（R17，调用点归零，2026-12-29 线5第二十批配套更新），
 11 面无替代面属 retain（a2a/a3m/auth idle-lock，删了砍能力）。
 调用点计数钉死防回潮/防 sparse 假绿（目录先断言非空）。
 """
@@ -22,13 +22,13 @@ UI16 = {
     "/v1/a2a/settings": (2, None),
     "/v1/a3m/me/export": (1, None),
     "/v1/a3m/me/usage-policy": (1, None),
-    "/v1/accounts/backup/export": (1, "/v1/owner/backup/export"),
-    "/v1/accounts/delete-my-data": (2, "/v1/owner/delete-my-data"),
-    "/v1/accounts/export/all": (1, "/v1/owner/export/all"),
-    "/v1/accounts/recovery/local": (1, "/v1/owner/recovery/local"),
+    "/v1/accounts/backup/export": (0, "/v1/owner/backup/export"),
+    "/v1/accounts/delete-my-data": (0, "/v1/owner/delete-my-data"),
+    "/v1/accounts/export/all": (0, "/v1/owner/export/all"),
+    "/v1/accounts/recovery/local": (0, "/v1/owner/recovery/local"),
     "/v1/auth/idle-lock": (2, None),
     "/v1/auth/idle-lock/settings": (1, None),
-    "/v1/knowledge/query": (1, "/v1/knowledge/search"),
+    "/v1/knowledge/query": (0, "/v1/knowledge/search"),
 }
 
 

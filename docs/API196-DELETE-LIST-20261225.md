@@ -639,3 +639,26 @@ frontend 生成客户端 6 行（批删再生）、load_shed 旧行 2
 recovery 3，待 FILES 裁定 + Boss 重盖章同步，不手改不代
 盖章）。安全批直接删：无。须 Hughes 一次批 6 面，批前不删。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R23 回潮真清 + 6 面删除彩排（2026-12-29 线5第二十批）
+
+认账：真清层 + 彩排证明层，非真删，证明不算完成不算还账。
+真发现：proof17 基线已红——ci50 在 tests/test_fe30_adapter_dedupe.py
+注释回潮旧 delete-my-data 路径字面量，本批真清（改述旧面，
+计数断言不动）；proof6 界面计数仍钉迁移前数值（R17 真迁后
+过期），本批配套更新迁完 5 面调用点归零、retain 11 面不变，
+不删测试不降断言。删除彩排（隔离树真删后还原，批前不删）：
+摘 5 处旧装饰器（owner_data backup/export、backup/import、
+recovery/local，account_erasure delete-my-data，
+data_portability export/all）+ 删 knowledge/query handler
+50 行 + load_shed 旧行 2 + api_usage query 前缀 5 行，
+共 6 文件 62 行删除，owner/search 正式面全在位（盲抽
+account_erasure owner 面 1、旧面 0）。彩排守卫 proof15/16/18/19
++ load_shed + api_usage 共 65 passed 1 failed
+（--noconftest 标注）：唯一红为 openapi.yaml 未重生时
+deprecated query 与已撤观察前缀不一致，实证批删必须同批
+重生 openapi.yaml + 生成客户端，否则契约守卫红。彩排后
+git checkout 还原，旧 6 面仍在位。安全批直接删：无。须
+Hughes 一次批 6 面，export/recovery 待 FILES 裁定 + Boss
+重盖章，批前不删、不代盖章。运行时计数未积累（常驻旧树）
+如实标注。

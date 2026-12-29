@@ -545,7 +545,7 @@ def test_duplicate_path_literal_census_registered():
     # ci-dc 登记 189 -> 188 条: requestVaultUse 删除后
     # /use-requests 只剩 owner-action 一处脱册,
     # /v1/vault/entries/ 5 -> 4, 其余不变。
-    # ci50 登记: R17 界面迁 owner/search, accounts/delete-my-data
+    # ci50 登记: R17 界面迁 owner/search, 旧 delete-my-data 面
     # 改名 owner/delete-my-data, knowledge/search 双通道入册。
     # ci16 登记 188 -> 192 条: connect-slack/wordpress
     # (账号直达 vs 服务解析), model-hub catalog/models,
