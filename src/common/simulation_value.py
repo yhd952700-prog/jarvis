@@ -46,7 +46,14 @@ def _identity_refused(value: str) -> bool:
     # beside the bare identity on name/Space faces; variant
     # delegates catalog, homoglyph path, overlay/namespace
     # principal_names.
-    return (identity_shape_refused(value)
+    # simulation-check-h: synonym/non-ASCII namespace and
+    # leet-reserved message names (account:/worker:/human密
+    # alice, nu11/gl0bal_legacy) rode beside the bare identity
+    # while Space/evidence already refused them; shape
+    # delegates grant (read:docs/llama3:8b/key1/café keep).
+    from .grant_value import _identity_shape_refused
+    return (_identity_shape_refused(value)
+            or identity_shape_refused(value)
             or identity_edge_refused(value)
             or _encoded_variant_refused(value)
             or mixed_homoglyph(value)
@@ -225,6 +232,12 @@ def judged_simulation_space(value: Any) -> Optional[str]:
         return None
     if not value.strip():
         return "global_legacy"
+    # simulation-check-h: the exact global_legacy sentinel
+    # itself read refused after the upstream failure-space
+    # judgement tightened; the sentinel is the unbound bucket,
+    # never a namespace pose (simulation-check-f contract).
+    if value.strip() == "global_legacy":
+        return "global_legacy"
     from .failure_value import failure_space_or_none
     judged = failure_space_or_none(value)
     # simulation-check-e: entity/injection/variant/QP Space
@@ -264,12 +277,30 @@ def _scrub_qp_secret(value: Any) -> Any:
         return type(item) is str and (
             secret_shaped(item) or _contains_secret_joined(item))
     if type(value) is dict:
-        return {key: _scrub_qp_secret(item)
-                for key, item in value.items()
-                if not (type(key) is str and (
+        # simulation-check-h: a shadow key (4uthor/【author】/
+        # author# beside author, nested included) rode params
+        # and error params as a second identity while member/
+        # report params already dropped it; first spelling
+        # wins, shadow judgement delegates retention.
+        from .retention_value import shadow_word
+        out = {}
+        seen = set()
+        for key, item in value.items():
+            if type(key) is str and (
                     secret_shaped(key)
-                    or _is_plaintext_field(key)))
-                and not _drop(item)}
+                    or _is_plaintext_field(key)):
+                continue
+            if _drop(item):
+                continue
+            if type(key) is str:
+                folded = shadow_word(key)
+                folded_i = shadow_word(key.replace("1", "i"))
+                if folded in seen or folded_i in seen:
+                    continue
+                seen.add(folded)
+                seen.add(folded_i)
+            out[key] = _scrub_qp_secret(item)
+        return out
     if type(value) is list:
         return [_scrub_qp_secret(item) for item in value
                 if not _drop(item)]
@@ -720,7 +751,6 @@ def _chaos_text(value: Any, limit: int,
 def _chaos_evidence(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 16:
         return None
-    from .payload_value import secret_key
     out = {}
     seen = set()
     for key, item in value.items():
@@ -805,10 +835,14 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
                 or any(ch in clean_key for ch in
                        ";|<>?#,。｡․‥…‐‑‒–—―−·・∶꞉／＼．－")):
             return None
+        # simulation-check-h: count keys (token_count/
+        # pin_count) read refused evidence whole while params
+        # and member/report faces kept them; secret-key
+        # judgement delegates mascot (api key/bank_account/
+        # pin_code/magic_link still refuse, count keys keep).
+        from .mascot_value import _secret_key as _mascot_secret
         if clean_key is None or clean_key in out or canon in seen \
-                or secret_key(clean_key) or secret_key(
-                    _compact_text(clean_key).replace(
-                        "_", "").replace("-", "").replace(".", "")) \
+                or _mascot_secret(clean_key, item) \
                 or _sensitive_key(clean_key) \
                 or _is_plaintext_field(clean_key):
             return None
@@ -846,11 +880,17 @@ def _is_error_key(key: str) -> bool:
     from .principal_names import shadow_fold_text
     # simulation-check-f: leet error keys (3rror / err0r) read
     # as passed evidence beside the bare key.
+    # simulation-check-h: separator error keys (e.rror /
+    # e/rror / err-or) read passed the same way; shadow-word
+    # judgement delegates retention (error_count keeps).
+    from .retention_value import shadow_word
+    leet = str.maketrans({"3": "e", "0": "o", "1": "i",
+                          "4": "a", "5": "s", "7": "t",
+                          "@": "a", "$": "s"})
     return _compact_text(
         shadow_fold_text(key)).casefold().translate(
-            str.maketrans({"3": "e", "0": "o", "1": "i",
-                           "4": "a", "5": "s", "7": "t",
-                           "@": "a", "$": "s"})) == "error"
+            leet) == "error" or shadow_word(key).translate(
+                leet) == "error"
 
 
 def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
@@ -897,8 +937,15 @@ def chaos_error_text(value: Any) -> str:
                  or ord(ch) & 0xFFFE == 0xFFFE) else " "
         for ch in value[:4096]).strip()
     from .redaction import pii_violations
+    # simulation-check-h: a bare email identity read redacted
+    # error text while chaos text kept it (drill-check-h);
+    # labelled email still redacts.
+    import re as _re
+    bare_email = bool(_re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text))
     if not text or _contains_secret_joined(text[:1024]) \
-            or pii_violations(text[:1024]) or not any(
+            or (pii_violations(text[:1024])
+                and not bare_email) or not any(
             unicodedata.category(ch) not in ("Mn", "Me")
             and ch not in ("\u200c", "\u200d") for ch in text):
         return "Error: [redacted]"
