@@ -425,9 +425,12 @@ def compliance_details(value: Any) -> dict:
             out = {}
             for k, v in dict.items(item):
                 if _contains_secret_joined(k) \
-                        or _sensitive_details_key(k):
+                        or _sensitive_details_key(k) \
+                        or _labelled_bad(k):
                     continue
-                if type(v) is str and _contains_secret_joined(v):
+                if type(v) is str and (
+                        _contains_secret_joined(v)
+                        or _labelled_bad(v)):
                     # Bare secret value nulls, key kept
                     # (gdpr-check-b details contract); a secret
                     # embedded in prose drops the whole key
@@ -440,7 +443,8 @@ def compliance_details(value: Any) -> dict:
         if type(item) is list:
             return [strip_secret(v) for v in item
                     if not (type(v) is str
-                            and _contains_secret_joined(v))]
+                            and (_contains_secret_joined(v)
+                                 or _labelled_bad(v)))]
         return item
 
     from src.common.export_value import clean_export_value
@@ -458,9 +462,12 @@ def compliance_details(value: Any) -> dict:
             out = {}
             for k, v in dict.items(item):
                 if _contains_secret_joined(k) \
-                        or _sensitive_details_key(k):
+                        or _sensitive_details_key(k) \
+                        or _labelled_bad(k):
                     continue
-                if type(v) is str and _contains_secret_joined(v):
+                if type(v) is str and (
+                        _contains_secret_joined(v)
+                        or _labelled_bad(v)):
                     if len(v.split()) == 1:
                         out[k] = None
                     continue
@@ -469,7 +476,8 @@ def compliance_details(value: Any) -> dict:
         if type(item) is list:
             return [canon(v) for v in item
                     if not (type(v) is str
-                            and _contains_secret_joined(v))]
+                            and (_contains_secret_joined(v)
+                                 or _labelled_bad(v)))]
         return item
 
     return canon(cleaned)
@@ -493,7 +501,8 @@ def compliance_category_key(value: Any) -> Optional[str]:
     "(profile)" category reports as profile, matching the
     scope that erased it)."""
     text = compliance_scope_key(value)
-    if text is None or _contains_secret_joined(text):
+    if text is None or _contains_secret_joined(text) \
+            or _labelled_bad(text):
         return None
     return text
 
@@ -611,10 +620,68 @@ def _sensitive_details_key(key: str) -> bool:
     ``my password`` / ``token∶`` rode details/text-dict with
     their values while privacy/session faces already judged
     them; judgement delegates the privacy plaintext-field
-    authority.  ``token_count`` / ``author`` keep."""
-    from src.common.privacy_value import _is_plaintext_field
+    authority.  ``token_count`` / ``author`` keep.
 
-    return _is_plaintext_field(key)
+    PII/bank/pin field key (gdpr-check-k): ``voter_id`` /
+    ``credit_score`` / ``alarm_code`` / ``bank_account`` /
+    ``pin_code`` / ``ssh_key`` rode details/text-dict with
+    their values while avatar/auth/credential faces already
+    dropped them; judgement delegates the redaction PII-key
+    authority (bank/pin label set is the profile labelled
+    set).  Known display keys ``name`` / ``username`` /
+    ``employee_id`` keep (auth/avatar precedent)."""
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key
+
+    if _is_plaintext_field(key):
+        return True
+    core = key.strip().strip("[](){}<>\u00ab\u00bb").casefold()
+    core = core.replace("-", "_").replace(" ", "_")
+    while core and not (core[0].isalnum() or core[0] == "_"):
+        core = core[1:]
+    while core and not (core[-1].isalnum() or core[-1] == "_"):
+        core = core[:-1]
+    if core in ("name", "username", "employee_id"):
+        return False
+    bank = {"bank_account", "bank_account_number",
+            "account_number", "national_id", "id_number",
+            "ssh_key", "access_key_id", "pin_code"}
+    leet = core.translate(_LEET_WORD)
+    return core in bank or leet in bank \
+        or _is_pii_key(core) or _is_pii_key(leet)
+
+
+def _labelled_bad(text: str) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text
+    (gdpr-check-k): ``\u8eab\u4efd\u8bc1\u53f7-<number>`` /
+    ``magic_link-<value>`` / ``bank_account-<digits>`` /
+    ``my pin is 1234`` / ``passw0rd`` rode identity, id,
+    text and details faces while grant/profile/mascot faces
+    already refused them; judgement delegates the grant
+    labelled authority (which delegates mascot/profile),
+    prose and bare email keep.  Spaced body text judges
+    token windows so a labelled token past the head still
+    counts without scanning the whole body as one label."""
+    from src.common.grant_value import _labelled_bad as judge
+
+    tokens = text.split()
+    if len(tokens) <= 1:
+        return judge(text)
+    # Spaced body prose judges token windows, never the whole
+    # sentence as one label: "Maintain a policy that
+    # addresses information security..." is a PCI control
+    # title, not a policy-number value (gdpr-check-k narrow
+    # regression); labelled windows (``my pin is 1234`` /
+    # spaced credit-score value) still refuse.
+    for i in range(len(tokens)):
+        for width in (1, 2, 3):
+            window_tokens = tokens[i:i + width]
+            window = " ".join(window_tokens)
+            if any(ch.isdigit() or ch in "@-_" for ch in window) \
+                    or any(len(t) >= 12 for t in window_tokens):
+                if judge(window):
+                    return True
+    return False
 
 
 def _synonym_spaced_secret(text: str) -> bool:
@@ -695,7 +762,10 @@ def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]
     if cap <= 256:
         from src.common.catalog_value import label_or_none
 
-        return label_or_none(value, cap)
+        text = label_or_none(value, cap)
+        if text is not None and _labelled_bad(text):
+            return None
+        return text
     if type(value) is not str or len(value) > cap + 1024:
         return None
     import unicodedata
@@ -706,7 +776,8 @@ def compliance_exact_text_or_none(value: Any, cap: int = 10000) -> Optional[str]
     if all(unicodedata.category(ch).startswith("M")
            or ch.isspace() for ch in text):
         return None
-    return None if _contains_secret_joined(text) else text
+    return None if _contains_secret_joined(text) \
+        or _labelled_bad(text) else text
 
 
 def compliance_exact_text(value: Any, what: str, cap: int = 10000) -> str:
@@ -811,6 +882,13 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
     # reserved stem before the colon is still an alias.
     if _reserved_identity(text):
         return None
+    # Synonym namespace second identity (gdpr-check-k):
+    # account:/person:/manager:alice registered beside alice
+    # and survived erasure of alice, while grant/mascot/owner
+    # already refused them; stock rows resolve via
+    # _namespace_rest, read:docs/llama3:8b keep.
+    if _namespace_rest(text) is not None:
+        return None
     # Wrapped/edge second identity (gdpr-check-g): data
     # registered under "(alice)" / ".alice" survived erasure
     # of alice; shape/edge judgement delegates principal.
@@ -844,7 +922,26 @@ _NAMESPACE_PREFIXES = (
     "human", "agent", "bot", "user",
     "owner", "space", "company", "system", "admin", "root",
     "service", "team", "group", "member", "employee", "ceo",
-    "jarvis", "session", "device")
+    "jarvis", "session", "device",
+    # Synonym namespace heads (gdpr-check-k, grant-check-q
+    # set): account:/person:/manager:alice stock rows never
+    # resolved and registered beside the bare name.
+    "account", "person", "identity", "contact", "operator",
+    "sender", "author", "creator", "approver", "reviewer",
+    "manager", "leader", "staff", "worker",
+    "guest", "viewer", "assistant")
+
+# Heads whose non-ASCII-separator spelling is the same second
+# identity (gdpr-check-k, consent-check-l set): human + CJK +
+# alice stock rows resolved to nobody, leaving personal data
+# behind erasure; ordinary non-ASCII names keep.
+_NAMESPACE_NONASCII_PREFIXES = (
+    "role", "principal", "subject", "login", "chief",
+    "human", "agent", "bot", "space", "owner", "system",
+    "session", "guest", "viewer", "assistant", "account",
+    "person", "identity", "contact", "operator", "sender",
+    "author", "creator", "approver", "reviewer", "manager",
+    "leader", "staff", "worker")
 
 
 _NAMESPACE_SEPARATORS = (
@@ -864,10 +961,17 @@ def _namespace_rest(text: str) -> Optional[str]:
         head, found, rest = text.partition(sep)
         if not found or not rest:
             continue
-        judged = head.strip().strip("[](){}<>«»").casefold()
+        judged = head.strip().strip("[](){}<>\u00ab\u00bb").casefold()
         judged = judged.translate(_LEET_WORD)
         if judged in _NAMESPACE_PREFIXES:
             return rest
+    import re
+
+    match = re.match(
+        r"(?i)(" + "|".join(_NAMESPACE_NONASCII_PREFIXES) + r")"
+        r"[^\x00-\x7f]+(?=[A-Za-z0-9])", text)
+    if match:
+        return text[match.end():]
     return None
 
 
