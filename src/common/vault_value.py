@@ -88,6 +88,49 @@ _NAMESPACE_SYNONYMS = ("subject:", "login:", "chief:", "guest:",
                        "viewer:", "assistant:")
 
 
+def _labelled_bad_text(text: str, *, copies: bool = True) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text (j).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``credit-score-750`` / leet ``passw0rd`` rode id/actor/
+    posture and the path segment beside the tag/department/
+    profile faces that already refused them.  Separator-folded
+    copies and prefix tokens delegate to the redaction/
+    privacy/retention authorities (profile-check-h shape);
+    bare topic/prose without a value and bare email keep.
+    """
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key, pii_violations
+    from .retention_value import _joined_secret
+    if copies:
+        for copy in {text, text.replace("-", " "),
+                     text.replace("_", " ")}:
+            if pii_violations(copy) or _joined_secret(copy):
+                return True
+    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    for token in tokens:
+        if _is_plaintext_field(token) and any(
+                ch.isdigit() or ch == "@" for ch in token):
+            return True
+    # Label prefix is at most two tokens (magic_link /
+    # credit_score / 身份证号); a longer name merely
+    # containing a sensitive word (test_same_passphrase_
+    # rotatio0 path segment) is not a labelled value.
+    for cut in range(1, min(2, len(tokens) - 1) + 1):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if (_is_pii_key(prefix)
+                or _is_plaintext_field(prefix)) \
+                and (any(ch.isdigit() for ch in rest)
+                     or len(rest) >= 12):
+            return True
+    return False
+
+
 def _identity_refused(text: str) -> bool:
     """Entity/injection/variant/QP second identity (vault-check-h).
 
@@ -112,7 +155,28 @@ def _identity_refused(text: str) -> bool:
             any(c in text for c in ";|,?#")
             or text.casefold().startswith(_NAMESPACE_SYNONYMS)):
         return True
-    return False
+    # Non-ASCII namespace spellings (human<CJK>alice) and leet
+    # reserved placeholders (nu11 / gl0bal_legacy) pose beside
+    # the bare identity (vault-check-j); judgement delegates
+    # to the grant/principal/retention authorities.  Bare
+    # human:alice / bot:unknown namespace ids keep.
+    from .grant_value import _nonascii_separator_copies
+    from .principal_names import RESERVED_PRINCIPAL_IDENTITIES, \
+        RESERVED_PRINCIPAL_NAMESPACES
+    from .retention_value import shadow_word
+    if any(copy.casefold().startswith(
+            RESERVED_PRINCIPAL_NAMESPACES + _NAMESPACE_SYNONYMS)
+            for copy in _nonascii_separator_copies(text)):
+        return True
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    candidates = {shadow_word(text),
+                  shadow_word(text.replace("1", "i"))}
+    if candidates & reserved and text != "global_legacy":
+        # Exact global_legacy sentinel keeps (vault-check-h);
+        # only its leet respelling is a second identity.
+        return True
+    return _labelled_bad_text(text)
 
 
 def _decoded_vocab(text: str) -> str:
@@ -160,7 +224,13 @@ def vault_segment(value: Any) -> str:
     text = _stripped(value, 128)
     if not text or len(text) > 128 or text in {".", ".."} \
             or not _SEG.match(text) \
-            or alias_component_or_none(text) is None:
+            or alias_component_or_none(text) is None \
+            or _labelled_bad_text(text, copies=False):
+        # Labelled PII / synonym-secret / leet-sensitive
+        # segment (magic_link-<value> / passw0rd) rides the
+        # key listing beside the tag face (vault-check-j);
+        # copy scans stay off so an ordinary directory name
+        # containing a sensitive word keeps.
         return ""
     return text
 
@@ -225,6 +295,20 @@ def vault_addr(value: Any) -> str:
     # (vault-check-h); percent-unreserved path spellings
     # normalize to the one path.
     host = parsed.hostname
+    # Non-canonical numeric host (0x7f000001 / 2130706433 /
+    # 0177.0.0.1 / 127.1) addresses beside the dotted quad,
+    # and numeric garbage is no DNS name (vault-check-j);
+    # judgement delegates to the discovery authority.
+    from .discovery_value import numeric_host_ok
+    labels = host.split(".")
+    if ":" not in host and (not numeric_host_ok(host) or (
+            all(re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", lab)
+                for lab in labels) and not (
+                len(labels) == 4 and all(
+                    lab == "0" or not lab.startswith("0")
+                    for lab in labels)
+                and all(lab.isdigit() for lab in labels)))):
+        return ""
     if unicodedata.normalize("NFKC", host) != host \
             or any(c in host for c in "。｡") or host.endswith(".") \
             or "//" in parsed.path:
@@ -259,7 +343,8 @@ def vault_kv_version(value: Any) -> int:
     if type(value) is int and value in (1, 2):
         return value
     if type(value) is str:
-        decoded = _decoded_vocab(_stripped(value, 16))
+        decoded = unicodedata.normalize(
+            "NFKC", _decoded_vocab(_stripped(value, 16)))
         if decoded in ("1", "2"):
             return int(decoded)
     return 0
@@ -305,6 +390,7 @@ def vault_dict(value: Any) -> dict:
                 raise ValueError
             out = {}
             seen = set()
+            seen_shadow = {}
             for key, sub in item.items():
                 if type(key) is not str or len(key) > 512 \
                         or _invisible(key) \
@@ -317,6 +403,16 @@ def vault_dict(value: Any) -> dict:
                 if norm in seen:
                     raise ValueError
                 seen.add(norm)
+                # Leet shadow key beside the true key is a
+                # second field (vault-check-j: 4uthor beside
+                # author); case-only Name/name distinct keep.
+                from .retention_value import shadow_word
+                shadow = shadow_word(key)
+                prior = seen_shadow.get(shadow)
+                if prior is not None \
+                        and prior.casefold() != key.casefold():
+                    raise ValueError
+                seen_shadow[shadow] = key
                 budget[1] -= len(key)
                 if budget[1] < 0:
                     raise ValueError
@@ -478,6 +574,16 @@ def vault_code(value: Any, fallback: str = "vault_unavailable") -> str:
     """错误/结果 code：只认小写蛇形词，容器 repr 读 fallback。"""
     text = _decoded_vocab(_stripped(value, 64))
     if text and _CODE.match(text):
+        # Leet spelling of a known outcome reads the true
+        # word (vault-check-j: f1nalized beside finalized);
+        # arbitrary codes keep their own spelling.
+        from .retention_value import shadow_word
+        candidates = {shadow_word(text),
+                      shadow_word(text.replace("1", "i"))}
+        for known in ("finalized", "unavailable"):
+            if text != known \
+                    and shadow_word(known) in candidates:
+                return known
         return text
     judged = _stripped(fallback, 64)
     if fallback == "":
@@ -570,10 +676,20 @@ def vault_fields(value: Any) -> Any:
     if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out = []
+    seen_shadow = {}
     for item in value:
         judged = vault_field_name(item)
         if not judged:
             return None
+        # Leet shadow field beside the true field is a second
+        # field identity (vault-check-j: n4me beside name).
+        from .retention_value import shadow_word
+        shadow = shadow_word(judged)
+        prior = seen_shadow.get(shadow)
+        if prior is not None \
+                and prior.casefold() != judged.casefold():
+            return None
+        seen_shadow[shadow] = judged
         if judged not in out:
             out.append(judged)
     return out
