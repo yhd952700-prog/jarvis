@@ -54,6 +54,24 @@ def _secret_shaped(text: str) -> bool:
     return secret_shaped(text)
 
 
+def _labelled_bad(text: str) -> bool:
+    # schedule-check-k: labelled bank/pin/PII text
+    # (bank_account-<digits> / pin code 1234 / magic_link-<v>)
+    # rode presentation/event/error/cron/filter/payload beside
+    # the mascot/grant faces that already refused it; judgement
+    # delegates to the mascot labelled authority, prose and
+    # bare email keep.
+    # Numbered producer identities (key1/seed1/ref1/job1)
+    # are the shipped keep face, not labelled secrets.
+    import re
+
+    if re.fullmatch(r"(?:key|seed|ref|job)[0-9]+", text):
+        return False
+    from src.common.mascot_value import _labelled_bad_text
+
+    return _labelled_bad_text(text)
+
+
 def _is_invisible(ch: str) -> bool:
     import unicodedata
 
@@ -108,7 +126,7 @@ def _clean_display(text: str, limit: int) -> str:
     """Bounded display text: secret-shaped reads empty,
     invisible format chars stripped, window before scan."""
     window = text[:limit + 1024]
-    if _secret_shaped(window):
+    if _secret_shaped(window) or _labelled_bad(window):
         return ""
     cleaned = "".join(
         ch for ch in window
@@ -170,7 +188,16 @@ def label_or_empty(value: Any) -> str:
            or ch in _FILLERS or ch in ";|<>?#," for ch in judged) \
             or not _has_visible_base(judged) \
             or _entity_shadow(judged) \
-            or _secret_shaped(judged):
+            or _secret_shaped(judged) \
+            or _labelled_bad(judged):
+        return ""
+    # schedule-check-k: synonym namespace identity
+    # (account:/person:/worker:alice, leet stem) posed beside
+    # the bare job identity; stem judgement delegates to the
+    # mascot synonym authority, read:docs/llama3:8b keep.
+    from src.common.mascot_value import _synonym_namespace_refused
+
+    if _synonym_namespace_refused(judged):
         return ""
     return _canonical(judged)
 
@@ -219,6 +246,7 @@ def filter_matches(config: Any, payload: Any) -> bool:
             if type(value) is str and (
                     len(value) > 4096 or contains_secret(value)
                     or _secret_shaped(value)
+                    or _labelled_bad(value)
                     or any(_is_noncharacter(ch) for ch in value)):
                 return False
         if type(expected) is bool or type(actual) is bool:
@@ -281,10 +309,23 @@ def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
     folded = _canonical(cleaned).casefold()
     if not folded or _secret_shaped(folded):
         return None
+    # schedule-check-k: wrapped/leet status ([pending] /
+    # p3nding / pending。) read unknown and hid the true state
+    # beside the audit/report faces that already read it;
+    # shadow judgement delegates to retention shadow_word
+    # (1 folds l/i), garbage still reads None.
+    from src.common.retention_value import shadow_word
+
+    # Whitespace-separated spelling (retry wait) is not a
+    # wrapped/leet shadow; g-face judged it unknown.
+    candidates = set() if any(ch.isspace() for ch in folded) \
+        else {shadow_word(folded),
+              shadow_word(folded.replace("1", "i"))}
     for item in statuses[:64]:
         if type(item) is str and len(item) <= 256 \
-                and _canonical(item).casefold() == folded \
-                and not _secret_shaped(item):
+                and not _secret_shaped(item) and (
+                    _canonical(item).casefold() == folded
+                    or shadow_word(item) in candidates):
             return item
     return None
 
@@ -339,10 +380,23 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             # ci41: job_key is an idempotency identity, not a
             # credential; the *_key secret shape dropped it
             # from dead-letter audit details.
-            if key != "job_key" and (
+            # schedule-check-k: bank/pin/PII keys (bank_account/
+            # voter_id/credit_score/magic_link/passw0rd) rode
+            # payload beside the mascot face that dropped them;
+            # key judgement delegates to the mascot sensitive
+            # authority, author/token_count/country_code keep.
+            from src.common.privacy_value import _is_plaintext_field
+
+            # Bare-email identity under the exact email key is
+            # the shipped keep face, not a labelled PII ride.
+            bare_email = key == "email" and type(item) is str \
+                and "@" in item and not _labelled_bad(item) \
+                and not _secret_shaped(item)
+            if key != "job_key" and not bare_email and (
                     _is_secret_key(key) or _is_secret_key(squashed)
                     or squashed in _SECRET_SYNONYMS
-                    or _secret_shaped(key)):
+                    or _secret_shaped(key)
+                    or _is_plaintext_field(key)):
                 continue
             if type(item) is int and abs(item) > 2 ** 53 - 1:
                 continue
@@ -359,7 +413,8 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
                 for item in value]
     if type(value) is int and abs(value) > 2 ** 53 - 1:
         return None
-    if type(value) is str and _secret_shaped(value):
+    if type(value) is str and (_secret_shaped(value)
+                               or _labelled_bad(value)):
         return None
     return value
 
@@ -390,7 +445,8 @@ def _json_value_or_none(value: Any) -> Any:
 
 def _audit_text_or_none(value: Any) -> Optional[str]:
     text = workflow_text_or_none(value)
-    if not text or _secret_shaped(text[:8192]):
+    if not text or _secret_shaped(text[:8192]) \
+            or _labelled_bad(text[:8192]):
         return None
     cleaned = "".join(
         ch for ch in text if ch in ("\n", "\t")
@@ -543,10 +599,19 @@ def name_list(value: Any) -> list:
         return []
     out = []
     seen = set()
+    seen_plain = set()
+    seen_shadow = set()
+    # schedule-check-k: leet shadow name (4lice beside alice)
+    # rode the list as a second identity; collection judgement
+    # delegates to grant _shadow_dup, separator spellings
+    # without leet stay distinct, first spelling wins.
+    from src.common.grant_value import _shadow_dup
+
     for item in value[:100000]:
         label = label_or_empty(item) \
             or _dotted_system_job(item, 500) or ""
-        if label and label not in seen:
+        if label and label not in seen \
+                and not _shadow_dup(label, seen_plain, seen_shadow):
             seen.add(label)
             out.append(label)
             if len(out) >= 1000:
@@ -580,7 +645,13 @@ def judged_schedule_method(value: Any, methods: Any) -> Optional[str]:
 
 def judged_schedule_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+
+    judged = failure_params_or_none(value)
+    if judged is None:
+        return None
+    # schedule-check-k: bank/pin/PII params rode the envelope
+    # beside the payload face; same payload cleaning applies.
+    return _clean_payload_value(judged)
 
 
 def schedule_error_parts(error: Any, fallback: str) -> dict:
@@ -828,6 +899,10 @@ def trigger_rows(value: Any) -> list:
         return []
     rows = []
     seen_keys = set()
+    seen_plain = set()
+    seen_shadow = set()
+    from src.common.grant_value import _shadow_dup
+
     for row in value[:100000]:
         if type(row) is not dict:
             continue
@@ -838,7 +913,8 @@ def trigger_rows(value: Any) -> list:
             row_id = event_id_or_none(dict.get(row, "id"))
             marker = "" if row_id is None else f"id:{row_id}"
         if marker:
-            if marker in seen_keys:
+            if marker in seen_keys or _shadow_dup(
+                    marker, seen_plain, seen_shadow):
                 continue
             seen_keys.add(marker)
         rows.append(row)
@@ -869,9 +945,14 @@ def expired_run_ids(value: Any) -> list:
         return []
     out = []
     seen = set()
+    seen_plain = set()
+    seen_shadow = set()
+    from src.common.grant_value import _shadow_dup
+
     for item in value[:100000]:
         label = label_or_empty(item)
-        if label and label not in seen:
+        if label and label not in seen \
+                and not _shadow_dup(label, seen_plain, seen_shadow):
             seen.add(label)
             out.append(label)
             if len(out) >= MAX_TRIGGER_ROWS:
@@ -963,7 +1044,8 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
     from src.common.redaction import contains_secret
 
     for text in (cron, description):
-        if contains_secret(text) or _secret_shaped(text):
+        if contains_secret(text) or _secret_shaped(text) \
+                or _labelled_bad(text):
             return None
         if any(_is_noncharacter(ch) or ch in _FILLERS
                for ch in text):
@@ -1225,7 +1307,7 @@ def judged_error_text(value: Any, limit: int = 1000) -> str:
     judged_limit = limit if type(limit) is int \
         and 1 <= limit <= 10000 else 1000
     window = value[:8192]
-    if _secret_shaped(window):
+    if _secret_shaped(window) or _labelled_bad(window):
         return "error details withheld"
     from src.common.redaction import redact_text
 
@@ -1234,7 +1316,8 @@ def judged_error_text(value: Any, limit: int = 1000) -> str:
         if ch in ("\n", "\t")
         or (not _is_invisible(ch) and not _is_noncharacter(ch)))
     cleaned = cleaned.strip()
-    if not cleaned or _secret_shaped(cleaned):
+    if not cleaned or _secret_shaped(cleaned) \
+            or _labelled_bad(cleaned):
         return "error details withheld"
     return cleaned[:judged_limit]
 
