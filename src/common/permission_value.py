@@ -133,6 +133,19 @@ def _shadow_identity(text: str) -> bool:
             or _named_entity_shadow(text) \
             or any(ch in ";|<>?#," for ch in text):
         return True
+    # QP / ideographic-dot / unicode-hyphen second identity
+    # (permission-check-j 20261228: ``alice=20bob`` /
+    # ``alice\u3002bob`` / ``alice\u2010bob`` /
+    # ``pay=5finvoice`` rode id/actor/name/tool/operation
+    # beside the bare identity while principal/owner already
+    # refused them).  Bare ``a=b`` (no hex pair) keeps.
+    if any(ch in "\u3002\uff61\u2010\u2011\u2012\u2013"
+              "\u2014\u2015\u2212" for ch in text):
+        return True
+    for pair in re.findall(r"=([0-9A-Fa-f]{2})", text):
+        decoded = chr(int(pair, 16))
+        if decoded.isalnum() or decoded in "_-. ":
+            return True
     # Entity/ADS-with-extension/wrapped-reserved shape is the
     # same second identity (grant-check-l 20261228:
     # ``&#97;lice`` / ``alice:ads.txt`` / ``(null)`` rode
@@ -368,25 +381,37 @@ def grants_or_empty(grants: Any,
     # read); unknown categories/actions skip cheap, known
     # spellings still get the full judgement, so a shadow
     # spelling of a known category still refuses there.
+    from src.common.threat_value import _decode_encoded
+
     for cat, acts in grants.items():
         if type(cat) is not str or len(cat) > MAX_OPERATION_CHARS * 4 \
-                or shadow_fold_text(cat.strip()) not in out \
                 or type(acts) is not dict:
             continue
-        judged_cat = operation_or_none(cat)
+        # Encoded duplicate category/action still denies
+        # (permission-check-j: ``fil%65: denied`` beside
+        # ``file: granted`` was skipped whole and the grant
+        # stood); an encoded spelling never grants.
+        decoded_cat = _decode_encoded(cat.strip())
+        if shadow_fold_text(decoded_cat) not in out:
+            continue
+        judged_cat = operation_or_none(decoded_cat)
         if judged_cat not in out:
             continue
         for act, state in acts.items():
             if type(act) is not str \
-                    or len(act) > MAX_OPERATION_CHARS * 4 \
-                    or shadow_fold_text(act.strip()) \
+                    or len(act) > MAX_OPERATION_CHARS * 4:
+                continue
+            decoded_act = _decode_encoded(act.strip())
+            if shadow_fold_text(decoded_act) \
                     not in out[judged_cat]:
                 continue
-            judged_act = operation_or_none(act)
+            judged_act = operation_or_none(decoded_act)
             if judged_act not in out[judged_cat]:
                 continue
             key = (judged_cat, judged_act)
-            granted = type(state) is str \
+            granted = decoded_cat == cat.strip() \
+                and decoded_act == act.strip() \
+                and type(state) is str \
                 and not _reserved_or_invisible(state.strip()) \
                 and shadow_fold_text(state.strip()) == "granted" \
                 and unicodedata.normalize(
@@ -449,15 +474,12 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
         # entity-spelled auto never permissively rides
         # (permission-check-i: ``den&#121;`` deny was lost,
         # ``aut&#111;`` already dropped and stays dropped).
-        from src.common.grant_value import _named_entity_shadow
+        from src.common.threat_value import _decode_encoded
 
-        entity_decision = _named_entity_shadow(decision.strip()) \
-            or "&#" in decision
         text = decision.strip()
-        if entity_decision:
-            import html
-
-            text = html.unescape(text)
+        decoded_text = _decode_encoded(text)
+        entity_decision = decoded_text != text
+        text = decoded_text
         folded = shadow_fold_text(text)
         if folded in ("deny", "ask"):
             # Garbage/duplicate protective filler must not eat
@@ -478,15 +500,18 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
                 and len(permissive) < 256:
             permissive.append((op, decision, folded))
     for op, decision, judged in protective + permissive:
-        # Entity-spelled protective key folds to the real
-        # operation; entity-spelled auto key drops.
-        if type(op) is str and ("&#" in op
-                                or _named_entity_shadow(op)):
-            if judged == "auto":
-                continue
-            import html
+        # Encoded protective key folds to the real
+        # operation; encoded auto key drops
+        # (permission-check-j: percent/QP/escape spellings
+        # lost the deny the entity spelling kept).
+        if type(op) is str:
+            from src.common.threat_value import _decode_encoded
 
-            op = html.unescape(op)
+            decoded_op = _decode_encoded(op)
+            if decoded_op != op:
+                if judged == "auto":
+                    continue
+                op = decoded_op
         nop = operation_or_none(op)
         if nop is None:
             continue
@@ -669,6 +694,19 @@ def declared_operation_texts(value: Any) -> List[str]:
                 and item.strip() not in seen_texts:
             seen_texts.add(item.strip())
             out.append(item.strip())
+            # Encoded declaration is the same declaration
+            # (permission-check-j: ``paym%65nt`` /
+            # ``paym=65nt`` scanned as no reserved op and
+            # downgraded to read); decode delegates to the
+            # threat authority, upgrade-only scan decides.
+            from src.common.threat_value import _decode_encoded
+
+            decoded = _decode_encoded(item.strip())
+            if decoded != item.strip() \
+                    and decoded not in seen_texts \
+                    and len(out) < 1024:
+                seen_texts.add(decoded)
+                out.append(decoded)
 
     # Exact containers only: subclass hooks fabricated a
     # declared operation (grant-check-i2). Nested containers
@@ -746,6 +784,17 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
     if any(type(key) is str
            and (_named_entity_shadow(key) or "&#" in key)
+           for key in islice(value.keys(), 1000)):
+        return None
+    # Percent/QP/escape flag key beside the exact one is
+    # the same second claim (permission-check-j).
+    from src.common.threat_value import _decode_encoded
+
+    known = {shadow_fold_text(flag) for flag in
+             _EVALUATION_FLAGS + ("reason", "approval_reason")}
+    if any(type(key) is str
+           and _decode_encoded(key) != key
+           and shadow_fold_text(_decode_encoded(key)) in known
            for key in islice(value.keys(), 1000)):
         return None
     out: Dict[str, Any] = {
