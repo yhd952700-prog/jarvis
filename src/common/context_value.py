@@ -789,3 +789,46 @@ def compression_may_use(original: Any, compressed: Any,
     """True only for a judged-faithful compression."""
     return judged_compression(original, compressed,
                               original_retrievable) is not None
+
+
+# OpenViking audit 2026-12-29 (AGPL-3.0 core, design only, no code
+# copied): read the summary before the source. Directory context
+# loads in tiers -- a one-sentence abstract for relevance, an
+# overview for planning, full detail only on explicit need.
+# Jarvis had compression fidelity but no tiered-load authority:
+# full detail could ride into context by default and an over-long
+# "abstract" could pass as the cheap tier. Sole authority here;
+# over-cap reads None, never silently truncated-as-complete.
+
+_CONTEXT_TIER_CAPS = {"abstract": 256, "overview": 4000,
+                      "detail": MAX_ORIGINAL_CHARS}
+
+
+def judged_context_load(tier: Any, chars: Any, budget: Any,
+                        need_detail: Any) -> Optional[dict]:
+    """Tiered context-load verdict or None.
+
+    Usable only when: tier is an exact spelling, chars/budget are
+    exact bounded ints (bool is not an int), the tier fits both
+    its cap (abstract 256, overview 4000, detail bounded) and the
+    budget, and detail additionally carries exact True need --
+    full content never loads by default. Anything else None.
+    """
+    if type(tier) is not str or tier not in _CONTEXT_TIER_CAPS:
+        return None
+    if type(chars) is not int or type(budget) is not int:
+        return None
+    if not 1 <= chars <= _CONTEXT_TIER_CAPS[tier]:
+        return None
+    if not 1 <= budget <= MAX_ORIGINAL_CHARS or chars > budget:
+        return None
+    if tier == "detail" and need_detail is not True:
+        return None
+    return {"tier": tier, "chars": chars, "budget": budget}
+
+
+def context_load_may(tier: Any, chars: Any, budget: Any,
+                     need_detail: Any) -> bool:
+    """True only for a judged tiered context load."""
+    return judged_context_load(tier, chars, budget,
+                               need_detail) is not None
