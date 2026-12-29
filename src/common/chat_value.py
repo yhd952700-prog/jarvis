@@ -911,3 +911,51 @@ def stored_shared_message(
 # bearing errors), stored kind/role __eq__ hooks ran, and the
 # exact-type rule now covers role/status/turn/content/label/
 # epoch/limit so subclass hooks never run on any chat face.
+
+
+# assistant-ui audit (20261229, MIT, design learned, no code
+# taken): chat primitives offer edit/regenerate with message
+# branching -- editing a past user message or regenerating an
+# assistant reply forks a new branch, the original branch stays
+# viewable.  Jarvis had no sole authority naming when a fork may
+# happen; in-place history rewrite would silently change what
+# the human saw and what downstream tool calls rested on.
+_BRANCH_ACTIONS = ("edit", "regenerate")
+MAX_MESSAGE_BRANCHES = 100
+MAX_BRANCH_ID = 128
+
+
+def judged_message_branch(action, *, role, message_id, parent_id,
+                          preserve_original, run_in_progress,
+                          branch_count):
+    if action not in _BRANCH_ACTIONS:
+        return None
+    if role not in ("user", "assistant"):
+        return None
+    if type(preserve_original) is not bool \
+            or type(run_in_progress) is not bool:
+        return None
+    if type(branch_count) is not int \
+            or not 0 <= branch_count <= MAX_MESSAGE_BRANCHES:
+        return None
+    for value in (message_id, parent_id):
+        if type(value) is not str or not value.strip() \
+                or len(value) > MAX_BRANCH_ID:
+            return None
+    if parent_id != message_id:
+        return "refuse_parent_mismatch"
+    if not preserve_original:
+        return "refuse_in_place_history_rewrite"
+    if action == "edit" and role != "user":
+        return "refuse_edit_assistant"
+    if action == "regenerate" and role != "assistant":
+        return "refuse_regenerate_user"
+    if run_in_progress:
+        return "refuse_run_in_progress"
+    if branch_count >= MAX_MESSAGE_BRANCHES:
+        return "refuse_branch_limit"
+    return "fork_branch"
+
+
+def message_branch_may_fork(action, **kwargs) -> bool:
+    return judged_message_branch(action, **kwargs) == "fork_branch"
