@@ -46,10 +46,24 @@ def _exact_text_or_none(value: Any, limit: int) -> Any:
     return value
 
 
+def _identity_refused(text: str) -> bool:
+    """Entity/injection/edge identity is a second ledger
+    (score-check-c): ``alice&ampbob``/``alice;bob``/``.alice``
+    rode beside the bare name.  ``AT&T``/dotted ids keep."""
+    from src.common.grant_value import _named_entity_shadow
+
+    return _named_entity_shadow(text) \
+        or any(ch in ";|,?#<>[]()" for ch in text) \
+        or text.startswith(".") or text.endswith(".") \
+        or ".." in text
+
+
 def feedback_id_or_none(value: Any) -> Optional[str]:
     """Lookup id: exact bounded single-line text, else None."""
     judged = _exact_text_or_none(value, MAX_ID_CHARS)
-    return judged if judged else None
+    if not judged or _identity_refused(judged):
+        return None
+    return judged
 
 
 def feedback_uuid_or_none(value: Any) -> Optional[str]:
@@ -94,7 +108,8 @@ def feedback_fields_judged(feedback_id: Any, task_id: Any,
                         ("workflow_id", workflow_id),
                         ("agent_id", agent_id)):
         judged = _exact_text_or_none(value, MAX_ID_CHARS)
-        if judged is False:
+        if judged is False or (judged
+                                and _identity_refused(judged)):
             return None
         ids[name] = judged
     # Exact types before delegating: str/float subclasses with
@@ -192,12 +207,32 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
                 or 0xFE20 <= code <= 0xFE2F \
                 or (category == "Zs" and ch != " "):
             return None
+    # Filler glyphs are all-invisible text (score-check-c);
+    # delegate to the path authority, no copy.
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(value):
+        return None
     # Separator-split secret is the same secret (s.k-/sk@-/ghp/.):
     # delegate to the org/auth split-secret authorities, no copy.
     from src.common.auth_value import _split_secret as _auth_split
     from src.common.org_value import _split_secret as _org_split
 
     if _org_split(value) or _auth_split(value):
+        return None
+    # Encoded / unicode-hyphen secret (%73k-..., sk&#45;...,
+    # sk\u2010...) rode critique text (score-check-c): decode
+    # via the protocol authority, hyphens fold plain.
+    from src.common.protocol_value import decoded_identity_text
+    from src.common.redaction import contains_secret
+
+    decoded = decoded_identity_text(value)
+    folded = "".join(
+        "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015"
+        else ch for ch in decoded)
+    if folded != value and (contains_secret(folded)
+                             or _org_split(folded)
+                             or _auth_split(folded)):
         return None
     return value
 
@@ -404,7 +439,8 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
 
     judged_id = critique_text_or_none(entry_id, allow_empty=False)
     if judged_id is None or len(judged_id) > MAX_ENTRY_ID_CHARS \
-            or "\n" in judged_id or "\t" in judged_id:
+            or "\n" in judged_id or "\t" in judged_id \
+            or _identity_refused(judged_id):
         return None
     judged_iteration = _iteration_or_none(iteration)
     if judged_iteration is None:
@@ -425,11 +461,24 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
             or len(metadata) > MAX_REFLECTION_METADATA:
         return None
     judged_metadata = {}
+    seen_keys = set()
     for key, raw in metadata.items():
         judged_key = critique_text_or_none(key, allow_empty=False)
         if judged_key is None or len(judged_key) > MAX_ENTRY_ID_CHARS \
                 or "\n" in judged_key or "\t" in judged_key:
             return None
+        # Shadow/encoded duplicate keys are one field listed
+        # twice; secret synonym keys never ride metadata
+        # (score-check-c; sensitive set delegates event_value).
+        from src.common.event_value import _sensitive_key
+        from src.common.principal_names import shadow_fold_text
+        from src.common.protocol_value import decoded_identity_text
+
+        decoded_key = decoded_identity_text(judged_key)
+        fold = " ".join(shadow_fold_text(decoded_key).split())
+        if fold in seen_keys or _sensitive_key(decoded_key):
+            return None
+        seen_keys.add(fold)
         ok, judged_value = _metadata_value_judged(raw)
         if not ok:
             return None
