@@ -1,7 +1,7 @@
-/* JarvisClean 地基（详见 programme 日志） */
+/*JarvisClean 地基（详见*/
 (function () {
   "use strict";
-  if (window.JarvisClean) { /* 同名全局覆盖防护：保留首个，登记冲突 */
+  if (window.JarvisClean) { /*同名全局覆盖防护*/
     try {
       window.JarvisClean.conflicts =
         (window.JarvisClean.conflicts || []).concat(["JarvisClean redefined ignored"]);
@@ -16,7 +16,7 @@
   var report = { schema: SCHEMA, keys: {}, isolated: 0, backups: [] };
   var conflicts = [];
 
-  /* 单 dispatch 事件层:同 target+type 只注册一个原生监听,异常隔离 */
+  /*单 dispatch 事件层*/
   var eventBuckets = new WeakMap();
   function dispatchEvent(bucket, ev) {
     var immediate = false;
@@ -96,7 +96,7 @@
     bucket.push({ path: path, value: value });
     report.isolated++;
   }
-  /* 字符串字段归一：坏字段隔离填默认。 */
+  /*字符串字段归一*/
   function normStr(obj, field, dflt, path, bucket, changed) {
     var v = obj[field];
     if (typeof v === "string") return changed;
@@ -151,7 +151,7 @@
       isolate(bucket, path + ".notifyEvents", e.notifyEvents);
       delete e.notifyEvents; changed = true;
     }
-    /* 根因种子形状：advancedConfig.skills_tools.connected_apps 非空而 disabl */
+    /*根因种子形状*/
     if (e.advancedConfig != null) {
       if (!isObj(e.advancedConfig)) {
         isolate(bucket, path + ".advancedConfig", e.advancedConfig);
@@ -184,7 +184,7 @@
       kept.push(e);
     });
     v.employees = kept;
-    /* 稳定 ID:非 UUID 员工一次性换 UUID 落盘,旧 id 存 _legacyId */
+    /*稳定 ID*/
     kept.forEach(function (e) {
       if (!UUID_RE.test(e.id)) {
         var oldId = e.id;
@@ -281,7 +281,7 @@
     return { value: v, changed: changed };
   }
 
-  /* 已知键注册表：未登记旧键不碰。 */
+  /*已知键注册表*/
   var KEYS = {
     "jarvis-avatar-studio-employees-v1": { norm: normState, fallback: function () {
       return { employees: [], chats: {}, archived: [], _schemaVersion: SCHEMA }; } },
@@ -314,7 +314,7 @@
     }
     var bucket2 = [], out;
     try { out = spec.norm(parsed, bucket2); }
-    catch (e) { /* 归一化本身绝不杀页面：备份原文、降级空值、登记 */
+    catch (e) { /*归一化本身绝不杀页面*/
       backup(key, raw);
       var b3 = [];
       isolate(b3, key + " (normalize-error: " + (e && e.message) + ")", redactCreds(parsed, 0));
@@ -347,7 +347,7 @@
     return report;
   }
 
-  /* ---- 真/演示标识机制 ---- liveCapable=true 的功能仅在 live 模式为「真」，其余恒为演示 */
+  /*---- 真/演示标识机制 ----*/
   var features = {
     employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
@@ -385,7 +385,7 @@
       }
     });
     void (navigator && navigator.serviceWorker);
-  } catch (e) { /* 沙箱禁用 SW：降级为无 SW 运行，不弹错 */ }
+  } catch (e) { /*沙箱禁用 SW*/ }
 
   function renderModeBadge() {
     try {
@@ -408,7 +408,7 @@
         }
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
           "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
-        /* 单文件连接入口唯一处:未连接首屏只此入口,只连回环默认网关,不自动连任意地址 */
+        /*单文件连接入口唯一处*/
         if (mode.live) {
           badge.textContent = ""; badge.style.display = "none";
         } else {
@@ -452,7 +452,7 @@
   }
 
 
-  /* F-05/F-06 治理注册表:点击分发/渲染钩子/enhancer,语义对齐原生,异常隔离不吞 */
+  /*F-05/F-06 治理注册表*/
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
@@ -484,11 +484,11 @@
     clickHandlers[capture ? "capture" : "bubble"].push(entry);
     return function off() { entry.active = false; };
   }
-  /* click 双相注册同样走 on 单 dispatch（第八批 residual）：全作者源 原生监听字面只剩 on 本 */
+  /*click 双相注册同样走 on 单*/
   on(document, "click", function (ev) { dispatchClick("capture", ev); }, { capture: true });
   on(document, "click", function (ev) { dispatchClick("bubble", ev); });
 
-  /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。 核心渲染函 */
+  /*render* 后置钩子*/
   var renderHooks = {};
   function afterRender(name, fn) {
     (renderHooks[name] = renderHooks[name] || []).push(fn);
@@ -499,7 +499,7 @@
     });
   }
 
-  /* enhancer 注册表:order 显式定序,runEnhancer 异常隔离 */
+  /*enhancer 注册表*/
   var enhancers = [], enhQueued = false;
   function addEnhancer(fn, order) {
     enhancers.push({ fn: fn, order: order == null ? 50 : order });
@@ -521,17 +521,17 @@
   }
 
 
-  /* Rakazo 移植 1cf4ae33 Apache-2.0 NOTICE.md: textDirection/copyText/tableCsv */
+  /* Rakazo 移植 1cf4ae3349e602973d8212eb30edb941a26698b3 Apache-2.0 NOTICE.md: text-direction.ts/copy-text.ts/table-utils.ts */
 
-  /* ① text-direction.ts：Hebrew, Arabic and the other right-to-le */
+  /*① text-direction.t*/
   var RTL_LETTER =
     /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
   var FIRST_LETTER = /\p{L}/u;
   var LETTERS = /\p{L}/gu;
   var textDirection = {
-    /* True when `text` contains at least one letter from a right-to-left script. */
+    /*True when `text` c*/
     containsRtl: function (text) { return RTL_LETTER.test(text); },
-    /* True when the first letter in `text` belongs to a right-to-left script. */
+    /*True when the firs*/
     isRtl: function (text) {
       var m = FIRST_LETTER.exec(text);
       return RTL_LETTER.test(m ? m[0] : "");
@@ -545,7 +545,7 @@
       if (rtl === 0) return "auto";
       return rtl > letters.length - rtl ? "rtl" : "auto";
     },
-    /* Reading direction of a table, from the first letter of its h */
+    /*Reading direction*/
     table: function (headers, rows) {
       var headerText = headers.join(" ");
       if (FIRST_LETTER.test(headerText)) {
@@ -561,7 +561,7 @@
     }
   };
 
-  /* ② copy-text.ts：Copies by selecting the text in a hidden fiel */
+  /*② copy-text.ts*/
   function copyBySelection(text) {
     var active = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
@@ -571,8 +571,7 @@
     field.setAttribute("aria-hidden", "true");
     field.style.cssText =
       "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
-    /* Next to the focused control, so a dialog's focus trap lets the
-       selection happen. */
+    /*Next to the focuse*/
     (active && active.parentElement ? active.parentElement : document.body)
       .append(field);
     field.select();
@@ -586,7 +585,7 @@
     if (active) active.focus({ preventScroll: true });
     return copied;
   }
-  /* Clipboard API first; selection fallback when it is missing o */
+  /*Clipboard API firs*/
   function copyText(text, isCurrent) {
     var current = typeof isCurrent === "function"
       ? isCurrent : function () { return true; };
@@ -625,7 +624,7 @@
 
   /* OpenMausBot 移植 a6a2b8b4 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
 
-  /* picker-placement：锚点菜单定位钳视口。 */
+  /*picker-placement*/
   var PICKER_GAP = 6;
   var PICKER_MARGIN = 8;
   var PICKER_MAX_HEIGHT = 480;
@@ -673,7 +672,7 @@
       !event.ctrlKey && !event.metaKey && !event.altKey;
   }
 
-  /* bottom-follow：贴底跟随，读者接管即停。 */
+  /*bottom-follow*/
   var BOTTOM_FOLLOW_THRESHOLD = 4;
   var chases = typeof WeakMap === "function" ? new WeakMap() : null;
   var CHASE_RATE = 40;
@@ -699,7 +698,7 @@
   }
   function landBottom(scroller) {
     haltBottomChase(scroller);
-    /* JARVIS 适配差异：.stream/.ph-stream 带 CSS scroll-behavi */
+    /*JARVIS 适配差异*/
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
   }
   function chaseStep(scroller, chase, now) {
@@ -739,7 +738,7 @@
     chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
     return true;
   }
-  /* JARVIS 接线胶水（非上游）：重渲前后保滚动位。 */
+  /*JARVIS 接线胶水（非上游）*/
   var followState = {};
   function captureFollow(scroller, key) {
     if (!scroller) return null;
@@ -747,7 +746,7 @@
     var near = scroller.clientHeight > 0 &&
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
         <= BOTTOM_FOLLOW_THRESHOLD;
-    /* pending：贴底未落成下次重试。 */
+    /*pending*/
     return { following: !prev || prev.sel !== key || near || prev.pending,
       scrollTop: scroller.scrollTop };
   }
@@ -766,7 +765,7 @@
     }
   }
 
-  /* bot-unread:显示未读记1,待处理事项更多时按事项数记 */
+  /*bot-unread*/
   function botShowsUnread(bot) {
     if (!bot.tasks || !bot.tasks.length) return Boolean(bot.unread);
     return bot.tasks.some(function (task) {

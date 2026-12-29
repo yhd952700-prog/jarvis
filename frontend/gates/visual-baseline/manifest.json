@@ -3,9 +3,9 @@
   "delta": 8,
   "files": {
     "desktop1440-empty.png": "ad5962ac67216ae586d9c90747b4d020a86ebc1bebac8dc0d1fd0057c61183ba",
-    "desktop1440-create.png": "f4d63be7257da82304dffbbca20b93fba41c79cd7927877c60bf53527c580137",
-    "mobile390-empty.png": "1a54a012964548a42e2245a634be7032d9c701cd9f6d14913c1d69340ee1bee2",
-    "mobile390-create.png": "0bade0658adf6176b5555b624a95a84883b48215f64c10f72f4c9e0e2ccab15c"
+    "desktop1440-create.png": "1aad86f7f0804aef4458570fe83e653063ac963651d35cb2b5b7ad60bcd91aeb",
+    "mobile390-empty.png": "3f18599a1a9eb482901202320b46422b93fdebcbb2f1093231356ae107e92b8d",
+    "mobile390-create.png": "1b4463ba3140ce2a1e0002fa2e4c4bebdc38a4a46f31d68788b69837a1ecfdbe"
   },
   "scenes": [
     {

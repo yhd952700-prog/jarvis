@@ -1,23 +1,18 @@
-/* JarvisClean.hermes — Hermes Agent 前端成熟逻辑移植（2026-12-19）
-   来源：NousResearch/hermes-agent HEAD f475d8c，现行 apps/desktop +
-   apps/shared（web/ 为已弃用 Dashboard，不作标准、未取材）。
-   许可证：MIT License, Copyright (c) 2025 Nous Research（全文见
-   仓库 NOTICE.md「Hermes Agent」节）。TS 类型剥除、其余逻辑逐字
-   移植的函数：searchFold/fuzzyScore/fuzzyScoreMulti/fuzzyRank
+/* JarvisClean.hermes — Hermes Agent 移植（2026-12-19）
+   来源：NousResearch/hermes-agent HEAD f475d8c，apps/desktop +
+   apps/shared（web/ 已弃用未取材）。MIT License, Copyright (c) 2025
+   Nous Research（全文见 NOTICE.md「Hermes Agent」节）。
+   逐字移植：searchFold/fuzzyScore/fuzzyScoreMulti/fuzzyRank
    (apps/shared/src/fuzzy.ts)、reconnectBackoffDelayMs/isStableOpen
-   (apps/shared/src/reconnect-backoff.ts)。
-   形态移植（React 组件不硬塞单文件）：IME Enter 守卫模式
-   (apps/desktop composer enter-stale-ime-flag 回归 #44135)。
-   Markdown 渲染已收敛到富文本懒加载 chunk（react-markdown +
-   remark-gfm + lowlight，frontend/src/workbench/
-   rich-text.tsx 唯一权威）；此处旧手写 mdHTML 子集渲染已删除，
-   只留列表预览纯文本 mdPlain。本文件为源，构建时逐字内联进 index.html（foundation
-   之后），build-candidate.py 校验内联副本防漂移。 */
+   (apps/shared/src/reconnect-backoff.ts)；形态移植 IME Enter 守卫
+   (apps/desktop enter-stale-ime-flag #44135)。Markdown 已收敛
+   rich-text.tsx 懒加载 chunk，旧 mdHTML 已删，只留 mdPlain。
+   本文件为源，逐字内联进 index.html，build-candidate.py 防漂移。 */
 (function () {
   "use strict";
   if (!window.JarvisClean || !JarvisClean.register) return;
 
-  /* ---- fuzzy（apps/shared/src/fuzzy.ts） ---- */
+  /*---- fuzzy（apps/sh*/
   var WORD_BOUNDARY = /[-_\/.\s]/;
   function searchFold(value) {
     return String(value).toLowerCase().replace(/[-_.]/g, " ");
@@ -85,7 +80,7 @@
     });
   }
 
-  /* ---- reconnect backoff（apps/shared/src/reconnect-backoff.ts） ---- */
+  /*---- reconnect bac*/
   var DEFAULT_BASE_DELAY_MS = 300;
   var RECONNECT_STABLE_OPEN_MS = 5000;
   var DEFAULT_CAP_MS = 15000;
@@ -104,8 +99,7 @@
     return options.jitter === false ? ceiling : Math.random() * ceiling;
   }
 
-  /* 列表预览纯文本：剥 markdown 标记（标题/粗斜/代码/链接/列表），
-     预览不露 ## ** 原始符号。 */
+  /*列表预览纯文本*/
   function mdPlain(text) {
     return String(text == null ? "" : text)
       .replace(/```[\s\S]*?```/g, " ")
@@ -119,7 +113,7 @@
       .trim();
   }
 
-  /* ---- IME Enter 守卫（composer 形态移植） ----*/
+  /*---- IME Enter 守卫（*/
   function imeEnter(el, onEnter) {
     if (!el || el.__jcImeEnter) return;
     el.__jcImeEnter = true;

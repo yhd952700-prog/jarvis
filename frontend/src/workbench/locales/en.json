@@ -8698,5 +8698,21 @@
  "多渠道收消息：已收消息": "Multi-channel inbox: messages received",
  "（点我记一次收消息）": "(tap to record receiving messages)",
  "自动回复：已自动回复": "Auto-reply: auto-replied",
- "（点我记一次自动回复）": "(tap to record an auto-reply)"
+ "（点我记一次自动回复）": "(tap to record an auto-reply)",
+ "供应商报价：已比价": "Supplier quotes: compared",
+ "健康管家：已提醒": "Health steward: reminded",
+ "出行管家：已比价": "Travel steward: compared",
+ "库存预警：已预警": "Inventory alert: alerted",
+ "日程管家：已检测": "Schedule steward: checked",
+ "社媒发帖：已排期": "Social posts: scheduled",
+ "订单跟进：已跟进": "Order follow-up: followed up",
+ "评论私信：已拦截": "Comments and DMs: intercepted",
+ "询盘报价：已起草": "Inquiry quotes: drafted",
+ "返回上一级": "Back to previous level",
+ "（点我记一次拦截）": "(tap to log one interception)",
+ "（点我记一次排期）": "(tap to log one schedule)",
+ "（点我记一次检测）": "(tap to log one check)",
+ "（点我记一次比价）": "(tap to log one comparison)",
+ "（点我记一次起草）": "(tap to log one draft)",
+ "（点我记一次预警）": "(tap to log one alert)"
 }
