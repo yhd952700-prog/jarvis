@@ -389,3 +389,24 @@ local-session/logout/me）；其余 16 面只剩界面线调用方
 1 op（批前不删）；界面迁完后 export/recovery/knowledge/
 delete-my-data/export-all 入下一批。运行时计数未积累
 （常驻旧树）如实标注。
+
+### 批 R9 界面16面迁移准备分类（2026-12-29 线5第六批）
+
+认账：迁移准备/证明层非真删非真迁，证明不算完成不算还账。
+workbench-ui 单例被美化线占用，本线不硬撞界面文件。
+16 面界面调用方逐面分类（守卫
+tests/observability/test_oldapi_delete_proof6.py 钉死调用点
+计数+目录非空防 sparse 假绿）：可迁 5 面已有 owner/正式
+替代面在 openapi——accounts/backup/export→owner/backup/export、
+accounts/delete-my-data→owner/delete-my-data（每界面 2 处）、
+accounts/export/all→owner/export/all、
+accounts/recovery/local→owner/recovery/local、
+knowledge/query→knowledge/search（须改读 hits[].text，
+原读 sources[].content）；界面单负责人迁完此 5 面后入
+删除批报 Hughes 一次批。retain 11 面无替代面不入删批：
+a2a backup 五面、a2a notifications/ack-all、a2a/settings、
+a3m/me/export、a3m/me/usage-policy、auth/idle-lock 两面，
+删了等于砍备份/通知/设置/空闲锁能力。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面后追加。
+运行时计数未积累（常驻旧树）如实标注。
