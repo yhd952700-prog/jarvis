@@ -61,6 +61,8 @@ __all__ = [
     "judged_recall_query",
     "judged_recall_owners",
     "judged_recall_moment",
+    "judged_recall_enum",
+    "judged_recall_tags",
 ]
 # Normalised (lowercase, separators/camel humps removed) sensitive keys.
 _SENSITIVE = {
@@ -271,7 +273,12 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
     out = []
     seen = set()
     total = 0
-    for item in value[:judged_cap]:
+    # Garbage/duplicate prefix rows never eat the cap and hide
+    # real rows behind them (recall-check-b: 500 empty lessons
+    # hid the real one); scan bounded, collect cap valid rows.
+    for item in islice(value, 10000):
+        if len(out) >= judged_cap:
+            break
         text = judged_text_or_none(item, cap=10000)
         # Shadow duplicates (GPU/gpu/ＧＰＵ, café/cafe+mark) are
         # one tag; first spelling wins (memory-check-g).
@@ -577,3 +584,47 @@ def judged_recall_moment(value: Any) -> Optional[Any]:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def judged_recall_enum(value: Any, enum_cls: Any) -> Optional[Any]:
+    """Recall enum or None: exact member, or exact text whose
+    shadow fold matches a member value/name (fullwidth/case/
+    combining spellings recall the same tier/scope/type/outcome;
+    recall-check-b: ``ｌ7``/``ｌｏｎｇ＿ｔｅｒｍ``/``ｓｕｃｃｅｓｓ``
+    recalled nothing).  Evil subclasses and garbage read None,
+    never widen."""
+    if type(value) is enum_cls:
+        return value
+    if type(value) is not str or len(value) > 256:
+        return None
+    folded = recall_fold(value)
+    if not folded:
+        return None
+    for member in enum_cls:
+        if folded in (recall_fold(member.value),
+                      recall_fold(member.name)):
+            return member
+    return None
+
+
+def judged_recall_tags(value: Any) -> Optional[set]:
+    """Folded recall tag filter, or None = invalid filter.
+
+    A bare string is one tag; exact containers only.  Any
+    garbage/empty/secret item invalidates the whole filter --
+    previously judged_str_list silently dropped it and the
+    recall widened to unfiltered (recall-check-b).  An empty
+    container is a legitimate no-constraint filter."""
+    if type(value) is str:
+        value = [value]
+    if type(value) not in (list, tuple, set, frozenset):
+        return None
+    folded = set()
+    for item in islice(value, 10000):
+        text = judged_text_or_none(item, cap=1000)
+        if text is None:
+            return None
+        folded.add(recall_fold(text))
+        if len(folded) > 1000:
+            return None
+    return folded

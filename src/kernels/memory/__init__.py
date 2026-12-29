@@ -17,7 +17,7 @@ from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 # 时间回拨不能让已过期的记忆"复活"：TTL 判断走防跳变时钟。
 from src._time import stable_utc_now as utc_now
 from enum import Enum
@@ -31,7 +31,8 @@ import json
 from src.common.global_legacy import legacy_deadline, legacy_visible
 from src.common.memory_value import (
     judged_access_count, judged_enum, judged_identity, judged_limit,
-    judged_metadata, judged_recall_moment, judged_str_list,
+    judged_metadata, judged_recall_enum, judged_recall_moment,
+    judged_recall_tags, judged_str_list,
     judged_text, judged_text_or_none, recall_fold,
 )
 
@@ -517,13 +518,15 @@ class MemoryKernel(Kernel):
         if judged_key is None:
             return None
         key = judged_key
-        try:
-            scope = judged_enum(scope, MemoryScope, "scope")
-        except ValueError:
+        scope = judged_recall_enum(scope, MemoryScope)
+        if scope is None:
             return None
-        tags = set(judged_str_list(tags)) if tags is not None else None
-        folded_tags = {recall_fold(tag) for tag in tags} \
+        # Garbage tag filter fails closed, never widens to
+        # unfiltered (recall-check-b).
+        folded_tags = judged_recall_tags(tags) \
             if tags is not None else None
+        if tags is not None and folded_tags is None:
+            return None
         resolved_space = _resolve_space(space_id)
         with self._lock:
             now = utc_now()
@@ -541,10 +544,9 @@ class MemoryKernel(Kernel):
                     return None
                 allowed_tiers = set()
                 for item in raw:
-                    try:
-                        allowed_tiers.add(judged_enum(item, MemoryTier, "tier"))
-                    except ValueError:
-                        continue
+                    tier = judged_recall_enum(item, MemoryTier)
+                    if tier is not None:
+                        allowed_tiers.add(tier)
 
             def _admissible(entry: Any) -> bool:
                 if type(entry) is not MemoryEntry:
@@ -631,7 +633,10 @@ class MemoryKernel(Kernel):
         space_id: Optional[str] = None,
     ) -> MemoryEntry:
         """Store an entry under a logical memory type (tier+tag convention)."""
-        tier, tag = _TYPE_MAP[judged_enum(memory_type, MemoryType, "type")]
+        judged_type = judged_recall_enum(memory_type, MemoryType)
+        if judged_type is None:
+            raise ValueError("invalid memory type")
+        tier, tag = _TYPE_MAP[judged_type]
         merged = set(judged_str_list(tags)) | {tag}
         return self.store(
             key, value, tier=tier, scope=scope, tags=merged, ttl=ttl,
@@ -646,22 +651,24 @@ class MemoryKernel(Kernel):
         space_id: Optional[str] = None,
     ) -> Optional[MemoryEntry]:
         """Recall an entry stored via ``remember`` for the same memory type."""
-        try:
-            tier, tag = _TYPE_MAP[judged_enum(memory_type, MemoryType, "type")]
-        except ValueError:
+        judged_type = judged_recall_enum(memory_type, MemoryType)
+        if judged_type is None:
             return None
+        tier, tag = _TYPE_MAP[judged_type]
         entry = self.recall(key, scope=scope, tier_filter=[tier], space_id=space_id)
-        if entry is None or tag not in judged_str_list(entry.tags):
+        if entry is None or recall_fold(tag) not in {
+                recall_fold(t) for t in judged_str_list(entry.tags)}:
             return None
         return entry
 
     def _scope_matches(self, entry_scope: MemoryScope, query_scope: MemoryScope) -> bool:
         """Check if entry scope satisfies query scope constraint."""
         scope_order = {s: i for i, s in enumerate(MemoryScope)}
-        try:
-            return scope_order[judged_enum(entry_scope, MemoryScope, "scope")] >= scope_order[judged_enum(query_scope, MemoryScope, "scope")]
-        except ValueError:
+        entry_judged = judged_recall_enum(entry_scope, MemoryScope)
+        query_judged = judged_recall_enum(query_scope, MemoryScope)
+        if entry_judged is None or query_judged is None:
             return False
+        return scope_order[entry_judged] >= scope_order[query_judged]
 
     def scope_filter(
         self,
@@ -679,37 +686,62 @@ class MemoryKernel(Kernel):
         ``max_age`` only *older* ones, the exact inverse of the names.) Expired
         entries are excluded, consistent with ``recall``.
         """
-        try:
-            query_scope = judged_enum(query_scope, MemoryScope, "scope")
-        except ValueError:
+        query_scope = judged_recall_enum(query_scope, MemoryScope)
+        if query_scope is None:
             return []
-        if max_access_count is not None and (isinstance(max_access_count, bool) or not isinstance(max_access_count, int)):
+        if max_access_count is not None and (
+                type(max_access_count) is not int
+                or max_access_count < 0):
             return []
-        if (min_age is not None and not isinstance(min_age, timedelta)) or (max_age is not None and not isinstance(max_age, timedelta)):
-            return []
+        for age in (min_age, max_age):
+            # Exact timedelta only, non-negative; a huge age is
+            # clamped below instead of overflowing now-age
+            # (recall-check-b: tampered rows/ages crashed here).
+            if age is not None and (
+                    type(age) is not timedelta
+                    or age < timedelta(0)):
+                return []
         with self._lock:
             now = utc_now()
-
+            now_aware = judged_recall_moment(now)
             resolved_space = _resolve_space(space_id)
-            results = [
-                entry for entry in self._entries.values()
-                if self._scope_matches(entry.scope, query_scope)
-                and (entry.expires_at is None or entry.expires_at > now)
-                and _entry_visible(entry, resolved_space, now)
-            ]
-
-            if max_access_count is not None:
-                results = [e for e in results if judged_access_count(e.access_count) <= max_access_count]
-
-            if min_age is not None:
-                # "at least this old": created at or before now - min_age.
-                results = [e for e in results if e.created_at and e.created_at <= now - min_age]
-
-            if max_age is not None:
-                # "at most this old": created at or after now - max_age.
-                results = [e for e in results if e.created_at and e.created_at >= now - max_age]
-
-            return sorted(results, key=lambda e: e.created_at, reverse=True)
+            max_age_delta = timedelta(days=36500)
+            results = []
+            for entry in list(self._entries.values())[:100000]:
+                if type(entry) is not MemoryEntry:
+                    continue
+                if not self._scope_matches(entry.scope, query_scope):
+                    continue
+                if entry.expires_at is not None:
+                    expires = judged_recall_moment(entry.expires_at)
+                    if expires is None or expires <= now_aware:
+                        continue
+                if not _entry_visible(entry, resolved_space, now):
+                    continue
+                if max_access_count is not None and \
+                        judged_access_count(entry.access_count) \
+                        > max_access_count:
+                    continue
+                created = judged_recall_moment(entry.created_at)
+                if min_age is not None and (
+                        created is None or created > now_aware
+                        or now_aware - created
+                        < min(min_age, max_age_delta)):
+                    continue
+                if max_age is not None and (
+                        created is None or created > now_aware
+                        or now_aware - created
+                        > min(max_age, max_age_delta)):
+                    continue
+                results.append(entry)
+            epoch = datetime.min.replace(tzinfo=timezone.utc)
+            return sorted(
+                results,
+                key=lambda e: judged_recall_moment(e.created_at)
+                if judged_recall_moment(e.created_at) is not None
+                and judged_recall_moment(e.created_at) <= now_aware
+                else epoch,
+                reverse=True)
 
     def stats(self, space_id: Optional[str] = None) -> Dict[str, Any]:
         """Get memory kernel statistics for one Space (default legacy bucket).

@@ -36,6 +36,20 @@ class MemoryConfidence(str, Enum):
     UNKNOWN = "unknown"       # No confidence estimate
 
 
+def _judged_counter(value: Any) -> int:
+    """Exact non-negative counter; garbage/negative reads 0."""
+    if type(value) is not int or value < 0:
+        return 0
+    return min(value, 10**9)
+
+
+def _judged_accuracy(correct: Any, total: Any, default: float) -> float:
+    judged_total = _judged_counter(total)
+    if judged_total == 0:
+        return default
+    return min(_judged_counter(correct), judged_total) / judged_total
+
+
 _CONFIDENCE_SCORES = {
     MemoryConfidence.CERTAIN: 0.975,
     MemoryConfidence.HIGH: 0.875,
@@ -388,11 +402,12 @@ class MetaMemory:
         Used to calibrate metacognitive accuracy — how good is the
         system at knowing whether it knows something?
         """
-        if not isinstance(correct, bool):
+        if type(correct) is not bool:
             return
-        self._total_recalls += 1
+        self._total_recalls = _judged_counter(self._total_recalls) + 1
         if correct:
-            self._correct_recalls += 1
+            self._correct_recalls = \
+                _judged_counter(self._correct_recalls) + 1
 
     def record_judgment(self, accurate: bool) -> None:
         """Record whether a confidence judgment was accurate.
@@ -400,25 +415,25 @@ class MetaMemory:
         If the system said "I'm sure" and was right (or "I'm not sure"
         and was wrong), that's accurate metacognition.
         """
-        if not isinstance(accurate, bool):
+        if type(accurate) is not bool:
             return
-        self._total_judgments += 1
+        self._total_judgments = _judged_counter(self._total_judgments) + 1
         if accurate:
-            self._accurate_judgments += 1
+            self._accurate_judgments = \
+                _judged_counter(self._accurate_judgments) + 1
 
     @property
     def recall_accuracy(self) -> float:
-        """Overall recall accuracy (0-1)."""
-        if self._total_recalls == 0:
-            return 0.0
-        return self._correct_recalls / self._total_recalls
+        """Overall recall accuracy (0-1); tampered counters
+        never fabricate >1 or crash (recall-check-b: 5/2=2.5)."""
+        return _judged_accuracy(
+            self._correct_recalls, self._total_recalls, 0.0)
 
     @property
     def metacognitive_accuracy(self) -> float:
         """How accurate are confidence judgments? (0-1)"""
-        if self._total_judgments == 0:
-            return 0.5  # Default: 50/50
-        return self._accurate_judgments / self._total_judgments
+        return _judged_accuracy(
+            self._accurate_judgments, self._total_judgments, 0.5)
 
     # ------------------------------------------------------------------
     # Stats

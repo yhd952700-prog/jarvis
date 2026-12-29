@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import math
 import time
 import uuid
-from src.common.memory_value import clean_context, judged_count, judged_duration_ms, judged_enum, judged_flag, judged_id, judged_limit, judged_score, judged_str_list, judged_text, judged_timestamp
+from src.common.memory_value import clean_context, judged_count, judged_duration_ms, judged_enum, judged_flag, judged_id, judged_limit, judged_recall_enum, judged_recall_query, judged_score, judged_str_list, judged_text, judged_timestamp, recall_fold
 
 
 def _finite_importance(value: Any, default: float = 0.5) -> float:
@@ -354,28 +354,33 @@ class EpisodicMemory:
         Uses simple keyword matching for now; for production you'd want
         embedding-based semantic search.
         """
-        if not isinstance(query, str):
+        # Exact bounded query only: an evil str subclass lower()
+        # fabricated a match, a huge query tokenised unbounded
+        # (recall-check-b).
+        judged_query = judged_recall_query(query)
+        if judged_query is None:
             return []
         limit = judged_limit(limit, 10)
         if outcome is not None:
-            try:
-                outcome = judged_enum(outcome, EpisodeOutcome, "outcome")
-            except ValueError:
+            outcome = judged_recall_enum(outcome, EpisodeOutcome)
+            if outcome is None:
                 return []
-        query_words = set(self._tokenize(query.lower()))
+        query_words = set(self._tokenize(recall_fold(judged_query)))
         if not query_words:
             return []
 
         scored: List[Tuple[float, Episode]] = []
 
         for episode in self._episodes.values():
-            # Filter by outcome if specified
-            if outcome and episode.outcome != outcome:
+            # Filter by outcome if specified; a tampered shadow
+            # outcome spelling still recalls (recall-check-b).
+            if outcome and judged_recall_enum(
+                    episode.outcome, EpisodeOutcome) != outcome:
                 continue
 
             goal_words = (
-                set(self._tokenize(episode.goal.lower()))
-                if isinstance(episode.goal, str)
+                set(self._tokenize(recall_fold(episode.goal)))
+                if type(episode.goal) is str
                 else set()
             )
             if not goal_words:
@@ -402,21 +407,24 @@ class EpisodicMemory:
         limit: int = 50,
     ) -> List[Episode]:
         """Get all episodes with a given outcome."""
-        try:
-            outcome = judged_enum(outcome, EpisodeOutcome, "outcome")
-        except ValueError:
+        outcome = judged_recall_enum(outcome, EpisodeOutcome)
+        if outcome is None:
             return []
         limit = judged_limit(limit, 50)
         if limit == 0:
             return []
+        # Scan episodes (bounded), not only the outcome index:
+        # a tampered shadow outcome row is in no index bucket
+        # yet must recall; index ids keep recency order first.
         ids = self._outcome_index.get(outcome, [])
-        results = []
-        for eid in ids[-limit:]:
-            ep = self._episodes.get(eid)
-            if ep:
-                results.append(ep)
-        # Most recent first
-        results = [e for e in results if e.outcome == outcome]
+        ordered = [self._episodes[eid] for eid in ids
+                   if eid in self._episodes]
+        seen = {id(ep) for ep in ordered}
+        ordered.extend(ep for ep in list(self._episodes.values())[:10000]
+                       if id(ep) not in seen)
+        results = [e for e in ordered
+                   if judged_recall_enum(e.outcome, EpisodeOutcome)
+                   == outcome][-limit:]
         results.sort(key=lambda e: judged_timestamp(e.start_time), reverse=True)
         return results
 
@@ -552,11 +560,17 @@ class EpisodicMemory:
         """
         limit = judged_limit(limit, 50)
         lesson_scores: Dict[str, float] = {}
+        folded_lessons: Dict[str, str] = {}
 
-        for episode in self._episodes.values():
+        for episode in list(self._episodes.values())[:10000]:
             for lesson in judged_str_list(episode.lessons):
-                current = lesson_scores.get(lesson, 0.0)
-                lesson_scores[lesson] = max(current, _finite_importance(episode.importance))
+                # Shadow-duplicate lessons are one lesson; the
+                # first spelling wins (recall-check-b).
+                folded = recall_fold(lesson)
+                canonical = folded_lessons.setdefault(folded, lesson)
+                current = lesson_scores.get(canonical, 0.0)
+                lesson_scores[canonical] = max(
+                    current, _finite_importance(episode.importance))
 
         sorted_lessons = sorted(
             lesson_scores.items(), key=lambda x: x[1], reverse=True

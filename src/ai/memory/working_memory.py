@@ -387,19 +387,22 @@ class WorkingMemory:
         buffer); container content is never str()-ified, so a
         tampered row's secret repr is not searchable.
         """
+        from src.common.memory_value import recall_fold
         from src.common.search_value import search_query_or_none
 
         judged = search_query_or_none(query)
         if judged is None:
             return []
-        needle = judged.lower()
+        # Shadow spellings (fullwidth/case/combining) recall the
+        # same content (recall-check-b: ＧＰＵ found nothing).
+        needle = recall_fold(judged)
         matches = []
         for item in self._items.values():
             try:
                 matches.append(
                     "yes"
-                    if isinstance(item.content, str)
-                    and needle in item.content.lower()
+                    if type(item.content) is str
+                    and needle in recall_fold(item.content)
                     else "no")
             except Exception:  # noqa: BLE001 - TS refuses in order
                 matches.append("error")
