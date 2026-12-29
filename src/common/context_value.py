@@ -724,3 +724,68 @@ def strict_json_object(raw: Any) -> Optional[dict]:
     from .atomic_value import strict_json_loads
     ok, parsed = strict_json_loads(text)
     return parsed if ok and type(parsed) is dict else None
+
+
+# --- caveman audit 2026-12-29: compression fidelity judgement ---
+# Design learned from JuliusBrussee/caveman (Apache-2.0 from 3.0.0,
+# LICENSE/NOTICE/LICENSING verified verbatim; no code copied):
+# shrink what the agent reads/says, but code/commands/paths/
+# numbers/negations stay exact and the original stays retrievable.
+# Jarvis had compression mechanics but no fidelity authority: a
+# summary dropping "not" or changing 42.5 to 43 could ride as if
+# faithful. Sole authority here; garbage never passes.
+
+_PROTECTED_RE = re.compile(
+    r"`[^`\n]{1,500}`"                       # code spans verbatim
+    r"|~?/[\w.\-]+(?:/[\w.\-]+)+"            # paths
+    r"|\d+(?:\.\d+)?%?"                      # numbers / percents
+    r"|\b(?:not|no|never|none|without|don'?t|doesn'?t|isn'?t|"
+    r"aren'?t|won'?t|can'?t|cannot|mustn'?t|shouldn'?t)\b"
+    r"|绝不|禁止|不得|不要|没有|未|无|不",
+    re.IGNORECASE)
+
+
+def judged_compression(original: Any, compressed: Any,
+                       original_retrievable: Any) -> Optional[dict]:
+    """Faithful-compression verdict or None.
+
+    Usable only when: both exact bounded text, compressed strictly
+    shorter, original retrievable is exact True, and every
+    protected token (code span, path, number, negation) in the
+    original survives verbatim at least as many times in the
+    compressed text. Anything else reads None, never a guess.
+    """
+    orig = exact_text(original, MAX_ORIGINAL_CHARS)
+    comp = exact_text(compressed, MAX_ORIGINAL_CHARS)
+    if orig is None or comp is None or not orig or not comp:
+        return None
+    if original_retrievable is not True:
+        return None
+    if len(comp) >= len(orig):
+        return None
+    from collections import Counter
+    need = Counter(m.group(0).lower()
+                   for m in _PROTECTED_RE.finditer(orig))
+    have = Counter(m.group(0).lower()
+                   for m in _PROTECTED_RE.finditer(comp))
+    # Code spans/paths/numbers must match case-exact too: recount
+    # non-negation tokens without folding.
+    need_exact = Counter(
+        m.group(0) for m in _PROTECTED_RE.finditer(orig)
+        if m.group(0)[0] in "`~/0123456789")
+    have_exact = Counter(
+        m.group(0) for m in _PROTECTED_RE.finditer(comp)
+        if m.group(0)[0] in "`~/0123456789")
+    if any(have_exact[t] < n for t, n in need_exact.items()):
+        return None
+    if any(have[t] < n for t, n in need.items()):
+        return None
+    return {"original_chars": len(orig), "compressed_chars": len(comp),
+            "protected_tokens": sum(need.values())}
+
+
+def compression_may_use(original: Any, compressed: Any,
+                        original_retrievable: Any) -> bool:
+    """True only for a judged-faithful compression."""
+    return judged_compression(original, compressed,
+                              original_retrievable) is not None
