@@ -292,6 +292,29 @@ __all__ = [
 MAX_EPOCH_MS = int(MAX_EPOCH_SECONDS * 1000)
 
 
+def _second_identity_text(text: str) -> bool:
+    """Space-token / variant / wrapped / pipe second identity.
+
+    cron-check-k: ``alice•bob`` / ``alice|bob`` posed beside
+    the bare Space, ``teacher account:alice`` / ``team nu11``
+    rode params keys/values and format text, and ``【alice】``
+    rode format text, while retention/registry/report faces
+    already refused them. Judgement delegates the mascot
+    space-token and retention variant authorities; the pipe
+    shape follows registry-check-m. Prose (``modern • calm``
+    / ``bank account explained``) keeps.
+    """
+    import re
+    from src.common.mascot_value import (
+        _space_token_identity_refused)
+    from src.common.retention_value import (
+        _variant_or_wrapped_identity)
+    return _space_token_identity_refused(text) \
+        or _variant_or_wrapped_identity(text) \
+        or re.search(r"[A-Za-z0-9][|│¦‖][A-Za-z0-9]",
+                     text) is not None
+
+
 def judged_cron_space(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
     judged = failure_space_or_none(value)
@@ -302,6 +325,8 @@ def judged_cron_space(value: Any) -> Optional[str]:
     # judgement delegates the mascot namespace authority.
     from src.common.mascot_value import _synonym_namespace_refused
     if _synonym_namespace_refused(judged):
+        return None
+    if _second_identity_text(judged):
         return None
     return judged
 
@@ -333,6 +358,10 @@ def _cron_params_clean(value: Any, depth: int = 0) -> Any:
         for key, item in value.items():
             if type(key) is not str:
                 continue
+            # cron-check-k: space-token / variant keys are a
+            # second param identity, never a clean fact.
+            if _second_identity_text(key):
+                continue
             # Bare email under its own key is an identity, not
             # a credential (principal keep list).
             import re
@@ -360,7 +389,8 @@ def _cron_params_clean(value: Any, depth: int = 0) -> Any:
                 continue
             result.append(cleaned)
         return result
-    if type(value) is str and _labelled_bad_text(value):
+    if type(value) is str and (_labelled_bad_text(value)
+                                or _second_identity_text(value)):
         return None
     return value
 
@@ -810,6 +840,6 @@ def judged_cron_format_text(verdict: Any) -> Optional[str]:
     # description face; judgement delegates the mascot
     # labelled authority, bare email/prose keep.
     from src.common.mascot_value import _labelled_bad_text
-    if _labelled_bad_text(text):
+    if _labelled_bad_text(text) or _second_identity_text(text):
         return None
     return text
