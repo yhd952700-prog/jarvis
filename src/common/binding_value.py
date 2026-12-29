@@ -56,6 +56,18 @@ def _split_secret(text: str) -> bool:
     shape, separator set widened per owner-check-l)."""
     if secret_shaped_text(text):
         return True
+    # Encoded / unicode-hyphen secret is the same secret (e):
+    # ``%73k-...`` / ``sk&#45;...`` / ``sk<U+2010>...`` rode
+    # reason/goal/result past the raw scan.  Decoding delegates
+    # to the protocol authority, hyphens fold to the plain
+    # separator (approval-check-m shape); bare %/& prose keeps.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    folded = "".join(
+        "-" if ch in "‐‑‒–—―−﹘﹣－" else ch
+        for ch in decoded)
+    if folded != text and secret_shaped_text(folded):
+        return True
     compact = "".join(
         ch for ch in text
         if ch not in "./|:_@#+=~% \t"
@@ -169,8 +181,11 @@ def judged_id_or_none(value: Any) -> Optional[str]:
     # blocked_by beside the bare name while approval/member
     # faces already refused them (bind-check).  Judgement
     # delegates to the principal/path authorities, no copies.
+    from src.common.grant_value import _named_entity_shadow
     from src.common.path_value import _windows_alias_stem
-    if reserved_principal_identity(canonical) \
+    if _named_entity_shadow(canonical) \
+            or any(ch in judged for ch in ";|,#<>?。") \
+            or reserved_principal_identity(canonical) \
             or reserved_principal_identity(judged) \
             or judged.endswith(".") \
             or _windows_alias_stem(judged.split(":", 1)[0]) \
@@ -187,7 +202,10 @@ def judged_id_or_none(value: Any) -> Optional[str]:
             or ".." in judged:
         # Edge-punctuation identity (.alice/-alice/(alice)) resolved
         # to nobody and read legacy/promoted past the probation
-        # gate (d); a..b is the same second identity.
+        # gate (d); a..b is the same second identity.  Entity/
+        # injection spelling (alice&ampbob/alice;bob/alice。bob)
+        # is the same second ledger (e); named-entity judgement
+        # delegates to the grant authority, AT&T/café keep.
         return None
     return judged
 
@@ -246,12 +264,17 @@ def _shadow_key_present(item: Dict[str, Any],
     with more keys than the scan is garbage, fail closed."""
     if len(item) > 512:
         return True
+    from src.common.protocol_value import decoded_identity_text
     for key in item:
         if type(key) is str and key in keys:
             continue
         if not isinstance(key, str):
             continue
-        folded = shadow_fold_text(str.__str__(key))
+        # Encoded shadow spelling (bot&#95;id/%62ot_id) read
+        # unnamed here and the gate allowed it as no-Bot (e);
+        # decoding delegates to the protocol authority.
+        folded = shadow_fold_text(
+            decoded_identity_text(str.__str__(key)))
         folded = re.sub(r"[- ]", "_", folded.strip())
         if folded in keys:
             return True
@@ -335,6 +358,12 @@ def gate_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
         return None
     if allowed is not True and allowed is not False:
         return None
+    raw_error = verdict.get("error")
+    if allowed is True and raw_error is not None and not (
+            type(raw_error) is str and not raw_error.strip()):
+        # An allow carrying an error face is a conflicting fake
+        # consent (e); the producer emits no error beside allow.
+        return None
     return {
         "allow": allowed,
         "reason": reason_or_empty(verdict.get("reason")),
@@ -353,12 +382,26 @@ def governance_block_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """
     verdict = exact_dict_or_none(value)
     if verdict is None or _shadow_key_present(
-            verdict, ("allowed", "blocked_by", "reason")):
+            verdict, ("allowed", "allow", "blocked_by",
+                      "reason", "error")):
         # Shadow allowed=False beside exact True passed the
         # emergency-stop gate (d).
         return {"allowed": False, "blocked_by": "unavailable",
                 "reason": ""}
     if verdict.get("allowed") is True:
+        # Conflicting faces beside the allow (allow=False, an
+        # error, a named blocker) passed the emergency-stop
+        # gate here while another consumer read the block (e);
+        # the producer's allow carries empty blocker/reason.
+        raw_error = verdict.get("error")
+        if ("allow" in verdict and verdict["allow"] is not True) \
+                or (raw_error is not None and not (
+                    type(raw_error) is str
+                    and not raw_error.strip())) \
+                or judged_id_or_none(
+                    verdict.get("blocked_by")) is not None:
+            return {"allowed": False,
+                    "blocked_by": "unavailable", "reason": ""}
         return None
     if verdict.get("allowed") is False:
         blocked_by = judged_id_or_none(verdict.get("blocked_by"))
@@ -434,6 +477,10 @@ def _judged_usage(verdict: Dict[str, Any]) -> Dict[str, int]:
     or tokens with zero calls reads all-zero, never partial."""
     zero = {"total_tokens": 0, "tokens_in": 0,
             "tokens_out": 0, "calls": 0}
+    if _shadow_key_present(verdict, ("tokens_used", "aggregate")):
+        # Shadow usage face beside the exact counts rode the
+        # budget record on another consumer (e).
+        return zero
     aggregate = verdict.get("aggregate")
     if aggregate is not None and type(aggregate) is not dict:
         return zero
@@ -493,6 +540,15 @@ def executor_out_or_none(out: Any, route: Any) -> Dict[str, Any]:
     """
     judged_route = reason_or_empty(route)
     verdict = exact_dict_or_none(out)
+    if verdict is not None and _shadow_key_present(
+            verdict, ("status", "result_text", "output",
+                      "error", "goal_id", "tokens_used",
+                      "aggregate")):
+        # Shadow outcome face (Status=failed / shadow
+        # result_text or usage) beside the exact completed
+        # verdict rode another consumer as a second outcome
+        # (e); the whole outcome reads failed.
+        verdict = None
     if verdict is None:
         return {"status": "failed", "output": "",
                 "error": "executor outcome invalid",

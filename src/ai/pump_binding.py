@@ -100,7 +100,11 @@ def _resolve_employee(bot_key: str) -> Any:
         # a tampered row, not absence: raise so the gate defers
         # instead of reading legacy/promoted (b).
         raise ValueError("employee record identity mismatch")
-    for candidate in itertools.islice(store.load_many(None), 10000):
+    # Bounded wide scan (e): 10000 garbage stock rows ahead of
+    # the real record hid a probation Bot, which then read
+    # legacy/promoted past the gate; load_many already
+    # materialises the roster, so matching wider is bounded.
+    for candidate in itertools.islice(store.load_many(None), 100000):
         if _employee_matches(candidate, bot_key):
             return candidate
     return None
