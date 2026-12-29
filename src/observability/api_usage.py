@@ -616,6 +616,22 @@ class ApiUsageStore:
                     "reasons": reasons,
                 },
             }
+        # candidate196 观察门（2026-12-29 线5删旧第二十五批）：与
+        # legacy 面同口径 fail-closed。此前候选面无 gate，dropped>0
+        # 时 zero_call_ops 照样列旧面，与模块 docstring「有 dropped
+        # 零调用清单清空」不符，批删证据可被误读为零调用成立。
+        candidate_reasons: List[str] = []
+        if ledger_error is not None:
+            candidate_reasons.append("observation_ledger_unreadable")
+        if not started:
+            candidate_reasons.append("observation_not_started")
+        if self._dropped:
+            candidate_reasons.append("dropped_writes")
+        if self._queue.unfinished_tasks:
+            candidate_reasons.append("pending_writes")
+        if not candidate_registered:
+            candidate_reasons.append("no_registered_ops")
+        candidate_gate_valid = not candidate_reasons
         return {
             "observation_started_at": started,
             "observation_days": (
@@ -633,17 +649,22 @@ class ApiUsageStore:
                 "total_calls": sum(
                     e["count"] for e in ops.values()
                     if e["group"] == "candidate196"),
+                "observation_gate": {
+                    "zero_call_evidence_valid": candidate_gate_valid,
+                    "reasons": candidate_reasons,
+                },
                 "zero_call_ops": (
-                    [] if ledger_error is not None else [
+                    [] if not candidate_gate_valid else [
                         {"method": m, "template": t}
                         for m, t in sorted(set(candidate_registered))
                         if (m, t) not in ops
                         or ops[(m, t)]["last_seen"]
                         < CANDIDATE_OP_EPOCHS.get((m, t), 0.0)
                     ]),
-                # epoch 前被调过的迁完面如实单列，不隐藏不污染归零。
+                # epoch 前被调过的迁完面如实单列，不隐藏不污染归零；
+                # gate 无效时与零调用清单同清空，不冒充证据。
                 "pre_epoch_called_ops": (
-                    [] if ledger_error is not None else [
+                    [] if not candidate_gate_valid else [
                         {"method": m, "template": t}
                         for m, t in sorted(CANDIDATE_OP_EPOCHS)
                         if (m, t) in ops

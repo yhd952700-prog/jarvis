@@ -743,3 +743,26 @@ tests/observability/test_oldapi_delete_proof24.py 先红 4
 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R28 candidate196 观察门真接线（2026-12-29 线5第二十五批接续）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：candidate196 snapshot 此前无
+observation_gate，dropped>0 时 zero_call_ops 照样列旧面，
+与 api_usage 模块 docstring fail-closed 口径（账本损坏/
+有 dropped/登记不全时零调用清单清空）不符；legacy 面有
+gate、候选面没有，批删证据可被误读为零调用成立。本批
+src/observability/api_usage.py 给候选面补同口径
+observation_gate：账本不可读/观察未启动/dropped 丢写/
+pending 待写未落盘/无登记 ops 任一成立，gate 无效且
+zero_call_ops 与 pre_epoch_called_ops 同清空不冒充；
+干净时 gate 有效、零调用清单照常。守卫
+tests/observability/test_oldapi_delete_proof25.py 先红 4
+后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。
+配套真修：proof19 同步项上限 api_usage 2 行已过期——R27
+epoch 登记 6 行 + knowledge/query 前缀/注释 2 行共 8 行
+均为批删同步撤的观察登记行，proof24 漏配套更新致守卫
+在 HEAD 已红，本批上限改 8 并注明批删后降 0，不删测试
+不降断言口径。

@@ -18,7 +18,10 @@ SYNC_CAPS = {
     "openapi.yaml": 6,
     "frontend/src/generated/api-client.ts": 6,
     "src/gateway/load_shed.py": 2,
-    "src/observability/api_usage.py": 2,
+    # R27 epoch 登记 6 行 + knowledge/query 前缀/注释 2 行 = 8，
+    # 均为批删同步撤的观察登记行（proof24 漏配套更新上限，
+    # proof25 补齐；批删后须降至 0）。
+    "src/observability/api_usage.py": 8,
     "release-lock/scripts/acceptance/local_attack_surface_e2e.py": 4,
 }
 
