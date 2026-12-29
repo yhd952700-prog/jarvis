@@ -19210,4 +19210,10 @@ body.no-emp:not(.mobile) .empty-steps li{align-items:stretch;min-width:0}
 body.no-emp:not(.mobile) .empty-steps li.empty-step-wait{align-items:center}
 @media (prefers-reduced-motion:reduce){body.no-emp:not(.mobile) .empty-steps{transition:none}}
 </style>
+<style>/*beauty6-b322 jc-pagefit: desktop crumb pages (org/settings/models/calendar) .page height:100% stacked under 52px jc-crumb inside 100% view, measured page y52 h900 bottom952 at 1280x900 both themes (1440x768 bottom820, 1920x1080 bottom1132), bottom 52px of scroll area clipped past viewport and org 3D button bottom flush at fold; make crumb view a column flex with crumb flex:none and page flex:1 min-height:0 height:auto, measured page y52 h848 bottom900, crumb stays 52, shape/names/positions unchanged, mobile untouched, no new manager*/
+body:not(.mobile) .view.on:has(>.jc-crumb){display:flex;flex-direction:column}
+body:not(.mobile) .view.on:has(>.jc-crumb)>.jc-crumb{flex:none}
+body:not(.mobile) .view.on:has(>.jc-crumb)>.page{flex:1 1 auto;min-height:0;height:auto}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) .view.on:has(>.jc-crumb)>.page{transition:none}}
+</style>
 </body></html>
