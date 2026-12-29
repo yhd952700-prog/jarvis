@@ -243,6 +243,13 @@ class ApiUsageStore:
         self._conn: Optional[sqlite3.Connection] = None
         self._dropped = 0
         self._dropped_lock = threading.Lock()
+        # dropped 落账本标记（第二十九批）：丢写计数此前只在内存，
+        # 网关重启后归零、gate 重新有效，丢掉的调用永久消失，
+        # 与「重启不归零」口径不符。首次丢写成功落 meta 后置位，
+        # 后续丢写只记内存，避免队列满时在事件循环上反复 commit；
+        # 重启读回 >=1 即 gate 仍无效（精确总数以本进程内存为准，
+        # 跨重启读数为下限，如实不冒充精确）。
+        self._dropped_persisted = False
         self._queue: "queue.Queue[Any]" = queue.Queue(
             maxsize=queue_maxsize_or_default(queue_maxsize))
         self._writer_thread: Optional[threading.Thread] = None
@@ -251,6 +258,26 @@ class ApiUsageStore:
     def _note_dropped(self) -> None:
         with self._dropped_lock:
             self._dropped += 1
+            need_persist = not self._dropped_persisted
+            value = self._dropped
+        if not need_persist:
+            return
+        # 首次丢写落账本 meta（第二十九批）：账本本身坏掉时落盘
+        # 失败如实保留内存计数，snapshot 仍以账本不可读 fail-closed；
+        # 下一次丢写再重试落盘，不静默放弃跨重启证据。
+        try:
+            with self._lock:
+                conn = self._connect()
+                conn.execute(
+                    "INSERT OR REPLACE INTO api_usage_meta(key, value)"
+                    " VALUES ('dropped_writes', ?)",
+                    (str(max(value, self._dropped)),),
+                )
+                conn.commit()
+            with self._dropped_lock:
+                self._dropped_persisted = True
+        except Exception:  # noqa: BLE001 - 落盘失败不拖垮调用方
+            pass
 
     def _connect(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -303,6 +330,22 @@ class ApiUsageStore:
                         "first_seen", "last_seen"]:
                 conn.close()
                 raise ValueError("api_usage ledger schema mismatch")
+            # dropped 跨重启读回（第二十九批）：持久值形态坏掉
+            # fail-closed 账本不可读，绝不读成零丢写、零调用。
+            dropped_row = conn.execute(
+                "SELECT value FROM api_usage_meta"
+                " WHERE key = 'dropped_writes'").fetchone()
+            if dropped_row is not None:
+                text = dropped_row[0]
+                if type(text) is not str or not text.isascii() \
+                        or not text.isdigit() \
+                        or (len(text) > 1 and text[0] == "0") \
+                        or len(text) > 13 or int(text) > 10 ** 12:
+                    conn.close()
+                    raise ValueError("api_usage dropped_writes invalid")
+                self._dropped = max(self._dropped, int(text))
+                if int(text) >= 1:
+                    self._dropped_persisted = True
             self._conn = conn
         return self._conn
 

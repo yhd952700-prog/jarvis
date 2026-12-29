@@ -822,3 +822,21 @@ tests/observability/test_oldapi_delete_proof28.py 先红 3
 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R32 删除门 dropped 跨重启保留（2026-12-29 线5第二十九批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：dropped 丢写计数只在内存，网关重启后
+新 store dropped 归零，candidate/legacy gate 重新有效、
+零调用清单照列 6 面，丢掉的那次调用永久消失，与模块
+口径「重启不归零，零调用证据跨重启成立」不符。本批
+src/observability/api_usage.py：首次丢写落账本 meta
+dropped_writes（落盘成功后后续丢写只记内存，不在队列满
+时反复 commit 拖事件循环；落盘失败下次丢写重试），重启
+_connect 读回 dropped 下限，gate 仍无效且零调用/
+pre_epoch/legacy 清单清空；持久值形态坏掉 fail-closed
+账本不可读；无丢写干净重启照常有效。守卫
+tests/observability/test_oldapi_delete_proof29.py 先红 4
+后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。
