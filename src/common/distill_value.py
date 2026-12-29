@@ -305,13 +305,24 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
         # token anywhere, or a wrapped/variant single-token
         # identity, is the second identity. Alice Smith,
         # seed:teacher-claude, read:docs keep.
+        # distill-check-g: 《alice》/〈alice〉/〔alice〕 wrapped
+        # and fullwidth-separator alice：bob/alice／bob rode
+        # beside the 【alice】 spelling already refused.
         if any(namespace_identity_refused(token)
                for token in text.split()):
             return None
+        import re as _re_meta
+
         if not any(ch.isspace() for ch in text) and (
-                (len(text) >= 2 and text[0] in "[\u300c\u300e\u3010\u00ab({"
-                 and text[-1] in "]\u300d\u300f\u3011\u00bb)}")
-                or any(ch in text for ch in "\u2022\u00b7\u30fb\u2027")):
+                (len(text) >= 2
+                 and text[0] in "[\u300c\u300e\u3010\u00ab({"
+                 "\u300a\u3008\u3014"
+                 and text[-1] in "]\u300d\u300f\u3011\u00bb)}"
+                 "\u300b\u3009\u3015")
+                or any(ch in text for ch in "\u2022\u00b7\u30fb\u2027")
+                or _re_meta.search(
+                    r"[A-Za-z0-9][－＿．：／＼][A-Za-z0-9]",
+                    text)):
             return None
         # distill-check-e: labelled PII rode meta labels and
         # the served origin_trace while teacher/source rows
@@ -413,10 +424,13 @@ def level_or_none(value: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        # training-check-g: variant separator top\u2022secret /
-        # top\u3002secret read unknown beside top.secret.
-        return _re.sub(r"[\s_\-./\u2022\u00b7\u30fb\u3002\u2027]+",
-                       "", camel.lower())
+        # training-check-g + distill-check-g: variant and
+        # colon/comma/semicolon/pipe/backslash/fullwidth
+        # separator respelling read unknown beside the
+        # canonical spelling; negations squash to a non-alias.
+        return _re.sub(
+            r"[\s_\-./:;,|\\\\\u2022\u00b7\u30fb\u3002\u2027"
+            r"－＿．：／＼，；｜]+", "", camel.lower())
 
     squashed = _squash(value.strip().strip(_WRAP_STRIP))
     # distill-check-f: leet compound top s3cret / top-s3cret
@@ -588,7 +602,10 @@ def exam_fold(text: str) -> str:
     # hyphen/underscore spelling already folded and the
     # dot/slash level/category/role vocabulary; letter-flanked
     # dot/slash folds, decimals and versions keep their dot.
-    folded = re.sub(r"(?<=[A-Za-z])[/.]+(?=[A-Za-z])", " ", folded)
+    # distill-check-g: backslash respelling (alpha\\beta)
+    # inflated total beside the slash spelling; letter-
+    # flanked only, so a+b and decimals keep their mark.
+    folded = re.sub(r"(?<=[A-Za-z])[/.\\\\]+(?=[A-Za-z])", " ", folded)
     # exam-check-h: colon/comma/semicolon/pipe separator
     # respelling (alpha:beta / alpha, beta / well:known)
     # inflated total and a separated keyword never matched
@@ -823,6 +840,8 @@ def row_or_none(row: Any, categories: Any, labels: Any,
             or classification not in levels
             or classification == "sensitive" or created is None):
         return None
+    # distill-check-g: namespace-identity teacher read-cleans
+    # to ""; labelled bank/pin teacher refuses the row.
     if secret_shaped(example_id) \
             or any(ch in _BIDI_CONTROLS for ch in example_id) \
             or secret_shaped(question) or secret_shaped(answer) \
@@ -831,8 +850,11 @@ def row_or_none(row: Any, categories: Any, labels: Any,
             or (pii_shaped(question)
                 and not bare_email_text(question)) \
             or (pii_shaped(answer) and not bare_email_text(answer)) \
-            or any(labelled_bad_text(v) or secret_shaped(v) or (
-                pii_shaped(v) and not bare_email_text(v)) for v in (
+            or any((labelled_bad_text(v) or secret_shaped(v) or (
+                pii_shaped(v) and not bare_email_text(v)))
+                and not any(namespace_identity_refused(tok)
+                            for tok in v.split())
+                for v in (
                 row.get("teacher"), row.get("source_kind"),
                 row.get("source_id"))
                 if type(v) is str) \
@@ -885,10 +907,13 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        # training-check-g: variant separator top\u2022secret /
-        # top\u3002secret read unknown beside top.secret.
-        return _re.sub(r"[\s_\-./\u2022\u00b7\u30fb\u3002\u2027]+",
-                       "", camel.lower())
+        # training-check-g + distill-check-g: variant and
+        # colon/comma/semicolon/pipe/backslash/fullwidth
+        # separator respelling read unknown beside the
+        # canonical spelling; negations squash to a non-alias.
+        return _re.sub(
+            r"[\s_\-./:;,|\\\\\u2022\u00b7\u30fb\u3002\u2027"
+            r"－＿．：／＼，；｜]+", "", camel.lower())
 
     squashed = _squash(value.strip().strip(_WRAP_STRIP))
     labels = categories if type(categories) is dict else {}
