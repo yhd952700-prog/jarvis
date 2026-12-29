@@ -391,3 +391,32 @@ def judged_typo_tolerance(tokens: Any, *, num_typos: Any,
 
 def typo_search_may_run(tokens: Any, **kwargs: Any) -> bool:
     return judged_typo_tolerance(tokens, **kwargs) is not None
+# Elasticsearch audit (20261229, SSPL/Elastic-2.0/AGPLv3 triple
+# licence, x-pack Elastic-2.0 only -- restricted, design only, no
+# code taken): near-real-time search means a written document is
+# NOT searchable until a refresh makes it visible; only realtime
+# GET by id sees it earlier.  Claiming "indexed and searchable"
+# on write acknowledgement alone lies to the owner, and a write
+# that asked wait_for/immediate refresh but never refreshed must
+# never read as searchable.  Garbage refresh modes read None.
+_REFRESH_MODES = ("wait_for", "immediate", "deferred")
+
+
+def judged_search_visibility(refresh: Any, *, refreshed: Any,
+                             realtime_get: Any) -> Optional[str]:
+    if refresh not in _REFRESH_MODES:
+        return None
+    if not isinstance(refreshed, bool) \
+            or not isinstance(realtime_get, bool):
+        return None
+    if refreshed:
+        return "searchable"
+    if refresh in ("wait_for", "immediate"):
+        return "refuse_unrefreshed"
+    if realtime_get:
+        return "get_only_not_searchable"
+    return "pending_refresh"
+
+
+def document_may_claim_searchable(refresh: Any, **kwargs: Any) -> bool:
+    return judged_search_visibility(refresh, **kwargs) == "searchable"
