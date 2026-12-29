@@ -64,7 +64,9 @@ def _encoded_variant_refused(text: str) -> bool:
     """Encoded/variant single-token second spelling.
 
     catalog-check-i: ``caf&eacute;`` / ``alice=20bob`` (QP) /
-    ``alice。bob`` / ``alice‐bob`` / ``agent∶alice`` posed
+    ``alice。bob`` / ``alice‐bob`` / ``agent∶alice`` /
+    ``alice⦂bob`` (grant-check-o: Z-notation/triangular
+    colon variants missed the table) posed
     beside the canonical label while entity/percent spellings
     already refused.  Decoding delegates to the protocol
     authority; display phrases with spaces keep their dash /
@@ -84,7 +86,8 @@ def _encoded_variant_refused(text: str) -> bool:
            "\u2044\u2215\u29f8\u29f5\u2571\u2572\u2216\\"):
         return True
     for i, ch in enumerate(text):
-        if ch in "。｡‐‑‒–—−·・∶꞉\u16eb\u0701\u2027\u02f8\u02cd" \
+        if ch in ("。｡‐‑‒–—−·・∶꞉\u16eb\u0701\u2027\u02f8\u02cd"
+                "\u2982\u02d0\u02d1") \
                 and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]
             if left.isascii() and right.isascii() \

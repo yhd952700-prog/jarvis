@@ -490,6 +490,17 @@ def _identity_shape_refused(canonical: str) -> bool:
     if canonical != "*" and (identity_shape_refused(canonical)
                              or identity_edge_refused(canonical)):
         return True
+    # QP/variant-punctuation second identity (grant-check-o
+    # 20261228: ``alice=20bob`` / ``role=3aadmin`` /
+    # ``alice。bob`` / ``alice‐bob`` / ``agent∶alice`` rode
+    # grant identity beside the bare name while catalog/label
+    # faces already refused them).  Judgement delegates to
+    # the catalog encoded-variant authority; spaced purposes
+    # and mary-ann/alice.bob/model colons keep.
+    from .catalog_value import _encoded_variant_refused
+
+    if _encoded_variant_refused(canonical):
+        return True
     # Injection separators split one identity into two in
     # downstream lists/logs: ``alice;bob`` / ``alice|bob`` /
     # ``alice,bob`` / ``alice#bob`` rode consent identity
@@ -645,7 +656,21 @@ def _cheap_grant_candidate(value: Any) -> bool:
         return False
     from .redaction import contains_secret
 
-    return not contains_secret(canonical)
+    if contains_secret(canonical):
+        return False
+    # Split-secret garbage rows are recognised cheaply too
+    # (grant-check-o 20261228: 10001 distinct ``s k-...`` /
+    # ``sk_-...`` rows passed the exact scan, ate the judged
+    # cap and hid the real grant).  A secret prefix split by
+    # space/punctuation is never a legit identity -- the full
+    # split scan in grant_id_or_none refuses it -- so the
+    # cheap prefix shape only skips the judged scan.
+    import re
+
+    return not re.search(
+        r"(?i)(?:s[\s._|/-]*k|g[\s._|/-]*h[\s._|/-]*[poprs]"
+        r"|github[\s._|/-]*pat|akia|xox[baprs])"
+        r"[\s._|/-]*[-_][A-Za-z0-9]{8,}", canonical)
 
 
 def consent_map_or_empty(value: Any) -> dict:
@@ -784,10 +809,19 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     # Filler glyphs are invisible shadow text in the audit
     # record (grant-check-n 20261228), same refusal as the
     # label authorities; café/prose keep.
+    # Sensitive-synonym assignments are secret text too
+    # (grant-check-o 20261228: connection_string /
+    # database_url / jwt / reset_code assignments rode the
+    # audit record beside judged token/password labels);
+    # judgement delegates to the payload secret-text
+    # authority, prose without an assignment keeps.
+    from .payload_value import secret_text
+
     if judged is None or any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
-            or filler_or_noncharacter(judged):
+            or filler_or_noncharacter(judged) \
+            or secret_text(judged):
         return None
     return judged
 
@@ -821,10 +855,13 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     # (consent-check-f 20261227).
     from .path_value import filler_or_noncharacter
 
+    from .payload_value import secret_text
+
     if any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
-            or filler_or_noncharacter(judged):
+            or filler_or_noncharacter(judged) \
+            or secret_text(judged):
         return None
     return judged
 

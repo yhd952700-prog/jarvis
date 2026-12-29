@@ -41,8 +41,19 @@ _SECRET_KEY = re.compile(
 )
 # Payload-check-d: variant-colon separators (ratio/modifier/
 # vertical colon) rode secret labels past the ASCII class.
+# Grant-check-o: sensitive-synonym assignment labels
+# (connection_string/database_url/jwt/reset_code/...) rode
+# grant reason/evidence beside the judged token/password
+# labels; the event sensitive-key authority already lists
+# the synonyms, this text pattern now names them too.
 _SECRET_TEXT = re.compile(
-    r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id)\s*[:=：∶˸꞉⦂]", re.I
+    r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id"
+    r"|connection[_-]?string|database[_-]?url|dsn|jwt"
+    r"|reset[_-]?code|magic[_-]?link|invite[_-]?code"
+    r"|activation[_-]?code|recovery[_-]?code|backup[_-]?code"
+    r"|license[_-]?key|private[_-]?key|credential"
+    r"|access[_-]?token|refresh[_-]?token|session[_-]?id)"
+    r"\s*[:=：∶˸꞉⦂]", re.I
 )
 _SECRET_SQUASHED = frozenset({
     "token", "secret", "password", "passwd", "apikey",
