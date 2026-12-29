@@ -32,7 +32,8 @@ from src.common.publish_value import (
     pub_base_url_or_raise, pub_count, pub_data_dict,
     pub_data_list, pub_epoch_ms, pub_content_type, pub_extra,
     pub_id, pub_id_or_raise, pub_image_bytes, pub_image_path,
-    pub_number, pub_retry_after, pub_strict_json, pub_tags,
+    pub_errors_present, pub_number, pub_retry_after,
+    pub_strict_json, pub_tags,
     pub_tags_or_raise, pub_text, pub_text_or_raise,
     pub_token_value, pub_url, pub_username_or_raise,
     pub_username_value, MAX_IMAGE_BYTES,
@@ -254,10 +255,12 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumUser object.
         """
+        judged = pub_username_or_raise(username)
         result = self._api_call(
-            f"users/@{quote_segment(pub_username_or_raise(username))}")
+            f"users/@{quote_segment(judged)}")
         user = self._parse_user(pub_data_dict(result))
-        if not user.id or not user.username:
+        # 错身份应答绝不骑行（publish-check-b：查 alice 回 bob）。
+        if not user.id or user.username.casefold() != judged.casefold():
             raise self._handle_error("Medium user not found")
         return user
 
@@ -304,6 +307,8 @@ class MediumAdapter(BaseIntegrationAdapter):
         """
         uid = self._judged_uid(user_id)
         result = self._api_call(f"users/{quote_segment(uid)}/publications")
+        if pub_errors_present(result):
+            raise self._handle_error("Medium publications failed")
         publications = []
         seen = set()
         for row in pub_data_list(result):
@@ -316,9 +321,12 @@ class MediumAdapter(BaseIntegrationAdapter):
 
         if user_id is None or uid == pub_id(
                 self._user.id if type(self._user) is MediumUser else ""):
-            self._publications = list(publications)
+            self._publications = [
+                replace(pub, extra=dict(pub.extra))
+                for pub in publications]
 
-        return publications
+        return [replace(pub, extra=dict(pub.extra))
+                for pub in publications]
 
     def get_publication(self, publication_id: str) -> MediumPublication:
         """
@@ -330,10 +338,11 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumPublication object.
         """
+        pid = pub_id_or_raise(publication_id)
         result = self._api_call(
-            f"publications/{quote_segment(pub_id_or_raise(publication_id))}")
+            f"publications/{quote_segment(pid)}")
         pub = self._parse_publication(pub_data_dict(result))
-        if pub is None:
+        if pub is None or pub.id != pid:
             raise self._handle_error("Medium publication not found")
         return pub
 
@@ -352,6 +361,8 @@ class MediumAdapter(BaseIntegrationAdapter):
             f"publications/{quote_segment(pub_id_or_raise(publication_id))}"
             "/contributors"
         )
+        if pub_errors_present(result):
+            raise self._handle_error("Medium contributors failed")
         rows = []
         seen = set()
         for row in pub_data_list(result):
@@ -402,7 +413,8 @@ class MediumAdapter(BaseIntegrationAdapter):
             raise self._handle_error(
                 "Medium create failed: invalid post identity")
         if type(self._cached_posts) in (dict, BoundedTtlDict):
-            self._cached_posts[created_post.id] = created_post
+            self._cached_posts[created_post.id] = \
+                self._copy_post(created_post)
         return created_post
 
     def create_post_in_publication(self, post: MediumPost,
@@ -429,7 +441,8 @@ class MediumAdapter(BaseIntegrationAdapter):
             raise self._handle_error(
                 "Medium create failed: invalid post identity")
         if type(self._cached_posts) in (dict, BoundedTtlDict):
-            self._cached_posts[created_post.id] = created_post
+            self._cached_posts[created_post.id] = \
+                self._copy_post(created_post)
         return created_post
 
     def get_post(self, post_id: str) -> MediumPost:
@@ -446,7 +459,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         if type(self._cached_posts) in (dict, BoundedTtlDict):
             cached = self._cached_posts.get(pid)
             if type(cached) is MediumPost and cached.id == pid:
-                return cached
+                return self._copy_post(cached)
         result = self._api_call(f"posts/{quote_segment(pid)}")
         post = self._parse_post_response(pub_data_dict(result))
         # 空/错 id 应答绝不假成功、绝不毒化缓存（此前
@@ -454,8 +467,17 @@ class MediumAdapter(BaseIntegrationAdapter):
         if post.id != pid:
             raise self._handle_error("Medium post not found")
         if type(self._cached_posts) in (dict, BoundedTtlDict):
-            self._cached_posts[pid] = post
+            self._cached_posts[pid] = self._copy_post(post)
         return post
+
+    @staticmethod
+    def _copy_post(post: MediumPost) -> MediumPost:
+        # 返回/缓存副本：调用方改字段绝不毒化缓存
+        # （publish-check-b，get_user 副本口径同面）。
+        return replace(post, tags=list(post.tags)
+                       if type(post.tags) is list else [],
+                       extra=dict(post.extra)
+                       if type(post.extra) is dict else {})
 
     def _build_post_payload(self, post: MediumPost) -> Dict[str, Any]:
         """
@@ -568,8 +590,8 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumUploadedImage with URL and MD5.
         """
-        image_data = pub_image_bytes(image_data)
         content_type = pub_content_type(content_type)
+        image_data = pub_image_bytes(image_data, content_type)
         headers = self._judged_headers(content_type)
         self._check_rate_limit()
         self._mark_request()

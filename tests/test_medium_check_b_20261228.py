@@ -71,7 +71,7 @@ def test_official_host_lock_and_token_rejudged(monkeypatch):
     with pytest.raises(Exception):
         a._api_call("me")
     with pytest.raises(Exception):
-        _raw("upload_image")(a, b"x", "image/png")
+        _raw("upload_image")(a, b"\x89PNG\r\n\x1a\n" + b"\x00" * 8, "image/png")
     assert calls == []
 
 
@@ -179,7 +179,7 @@ def test_transport_strict_json_retry_and_error_no_secret(monkeypatch):
             b'{"data":{"url":"https://cdn.example/a.png",'
             b'"url":"https://evil.example/b.png"}}'))
     with pytest.raises(Exception):
-        _raw("upload_image")(a, b"x", "image/png")
+        _raw("upload_image")(a, b"\x89PNG\r\n\x1a\n" + b"\x00" * 8, "image/png")
     with pytest.raises(ValueError):
         _raw("upload_image")(a, b"<svg/>", "image/svg+xml")
 

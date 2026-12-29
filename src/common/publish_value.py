@@ -35,7 +35,7 @@ __all__ = [
     "pub_number", "pub_retry_after", "pub_strict_json",
     "pub_tags", "pub_tags_or_raise", "pub_text", "pub_id_or_raise",
     "pub_token_value", "pub_username_or_raise",
-    "pub_username_value", "pub_image_bytes",
+    "pub_username_value", "pub_image_bytes", "pub_errors_present",
     "pub_content_type", "pub_image_path", "MAX_IMAGE_BYTES",
     "pub_text_or_raise", "pub_url", "MEDIUM_BASE_URL",
 ]
@@ -116,6 +116,19 @@ def pub_url(value: Any) -> str:
     if host in ("localhost",) or host.endswith(
             (".localhost", ".local", ".internal", ".intranet")):
         return ""
+    # 编码/尾点/数字形主机是第二身份：%65vil、example.com.、
+    # 十进制/十六进制/八进制/短写回环（2130706433、0x7f000001、
+    # 0177.0.0.1、127.1）此前照骑 canonical/读面链接
+    # （publish-check-b）。规范点分四段走下方 ipaddress 判定。
+    if "%" in host or host.endswith("."):
+        return ""
+    labels = host.split(".")
+    if all(re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", label)
+           for label in labels):
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return ""
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -127,12 +140,27 @@ def pub_url(value: Any) -> str:
     return text
 
 
+def _tag_fold(tag: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", tag)
+    stripped = "".join(ch for ch in decomposed
+                       if not unicodedata.combining(ch))
+    return stripped.casefold()
+
+
 def pub_tags(value: Any) -> List[str]:
     """tags 只认 list 的有界真文本，去重封顶；
-    裸串绝不逐字拆、容器绝不骑行。"""
+    裸串绝不逐字拆、容器绝不骑行。影子拼写（Café/café/CAFE）
+    是同一 tag，绝不三计（publish-check-b）。"""
     from src.common.tag_value import tags_or_empty as _judged
-    return _judged(value, cap=25, chars=100, containers=(list,),
-                   scan=100)
+    out: List[str] = []
+    seen = set()
+    for tag in _judged(value, cap=25, chars=100, containers=(list,),
+                       scan=100):
+        folded = _tag_fold(tag)
+        if folded not in seen:
+            seen.add(folded)
+            out.append(tag)
+    return out
 
 
 def pub_tags_or_raise(value: Any) -> List[str]:
@@ -187,6 +215,17 @@ def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
                 text = pub_text(value, 10000)
             if text:
                 out[field] = text
+        elif field == "publishedAt":
+            epoch = pub_epoch_ms(value)
+            if epoch is not None:
+                out[field] = epoch
+        elif field == "readingTime":
+            number = pub_number(value)
+            if number:
+                out[field] = number
+        elif field == "wordCount":
+            if type(value) is int and 0 <= value <= 10 ** 12:
+                out[field] = value
         elif type(value) is int and abs(value) <= 10 ** 15:
             out[field] = value
         elif type(value) is float and math.isfinite(value) \
@@ -231,11 +270,41 @@ def pub_username_or_raise(value: Any) -> str:
     return judged
 
 
-def pub_image_bytes(value: Any) -> bytes:
+_IMAGE_MAGIC = {
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+}
+
+
+def pub_image_bytes(value: Any,
+                    content_type: Any = None) -> bytes:
+    """图片字节须与声明类型魔数一致：脚本/任意文件冒充
+    png 此前照发上传（publish-check-b）。"""
     if type(value) is not bytes or not value \
             or len(value) > MAX_IMAGE_BYTES:
         raise ValueError("invalid publish image data")
+    if content_type is not None:
+        judged = pub_content_type(content_type)
+        if judged == "image/webp":
+            ok = len(value) >= 12 and value[:4] == b"RIFF" \
+                and value[8:12] == b"WEBP"
+        else:
+            ok = value.startswith(_IMAGE_MAGIC[judged])
+        if not ok:
+            raise ValueError("invalid publish image data")
     return value
+
+
+def pub_errors_present(result: Any) -> bool:
+    """errors 信封且无可用 data：显式失败绝不读空成功。"""
+    if type(result) is not dict:
+        return False
+    errors = result.get("errors")
+    if not errors:
+        return False
+    data = result.get("data")
+    return type(data) not in (dict, list) or not data
 
 
 def pub_content_type(value: Any) -> str:
