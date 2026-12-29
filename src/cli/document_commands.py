@@ -207,6 +207,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of OPML outlines to CSV + manifest")
     p_otocsv.add_argument("--src", required=True, help="source folder")
     p_otocsv.add_argument("--out", required=True, help="output csv file")
+    p_mbox = sub.add_parser("mbox", help="mbox jobs (real export)")
+    p_mbox_sub = p_mbox.add_subparsers(dest="mbox_command", required=True)
+    p_mtocsv = p_mbox_sub.add_parser(
+        "to-csv", help="export a folder of mbox archives to CSV + manifest")
+    p_mtocsv.add_argument("--src", required=True, help="source folder")
+    p_mtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -686,6 +692,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "outlines", "duplicates", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "mbox" and getattr(args, "mbox_command", None) == "to-csv":
+        from src.documents.mbox_job import export_mbox_csv
+        try:
+            manifest = export_mbox_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "messages", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
