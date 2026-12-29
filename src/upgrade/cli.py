@@ -31,6 +31,8 @@ from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
 from src.common.cli_value import argv_or_raise
+from src.common.release_value import (
+    judged_record_json, judged_record_keys_ok)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -375,10 +377,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             # RECORD.json 唯一校验入口：模板占位/验收八件套未全过/
             # tag 与 version 不一致/步进跳号一律拒绝，不落正式记录。
             try:
-                raw = json.loads(
+                # 重复键后值翻转/影子顶层键/未知敏感键拒绝
+                # （release-check-b，判定归 release_value）。
+                raw = judged_record_json(
                     Path(args.record).read_text(encoding="utf-8"))
-                if not isinstance(raw, dict):
+                if raw is None:
                     raise ReleaseRecordError("record must be a JSON object")
+                if not judged_record_keys_ok(raw, (
+                        "version", "commit", "changes", "dependencies",
+                        "schema", "api", "compatibility", "build_time",
+                        "sha256", "tests", "baseline_trusted",
+                        "acceptance_12", "eight_pieces", "tag")):
+                    raise ReleaseRecordError(
+                        "record has shadow or sensitive keys")
                 if not isinstance(raw.get("changes"), list) or not all(
                     isinstance(c, str) and c.strip() for c in raw["changes"]
                 ):
