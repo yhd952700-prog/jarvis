@@ -1840,12 +1840,46 @@ def _word_may_run_curl_or_wget(word: str) -> bool:
     """True for a curl/wget word (also ``curl.exe``, ``C:\\tools\\curl.exe``) or a word whose command
     name holds an unresolved expansion (``$CURL``, ``"$(which curl)"``, ``/usr/bin/$CURL``,
     ``c${suffix}``): what it runs is unknown without executing the shell."""
-    names = (os.path.basename(_deobfuscate_shell_word_for_detection(word)), re.split(r"[\\/]", word)[-1])
-    if any(name.lower().removesuffix(".exe") in ("curl", "wget") for name in names):
+    # match-check: brace alternatives each run as their own word
+    # (``{curl,wget}`` runs curl), fullwidth spellings fold, and
+    # Windows trailing-dot/ADS spellings (``curl.``, ``curl:ads``)
+    # name the same program.
+    try:
+        expanded = expand_brace_word(word)
+    except BraceExpandError:
+        expanded = None
+    words = expanded if expanded is not None else [word]
+    names = []
+    for item in words:
+        names.append(os.path.basename(
+            _deobfuscate_shell_word_for_detection(item)))
+        names.append(re.split(r"[\\/]", item)[-1])
+
+    def _fold(name):
+        folded = unicodedata.normalize("NFKC", name).lower()
+        if "[" not in folded:  # class colon is syntax, not ADS
+            folded = folded.split(":", 1)[0]
+        return folded.rstrip(". ").removesuffix(".exe")
+
+    if any(_fold(name) in ("curl", "wget") for name in names):
         return True
-    # A glob in the name (``/usr/bin/cur[l]``, ``wge*``) may match curl/wget.
-    if any(fnmatch.fnmatchcase(tool, name.lower()) for name in names if any(c in name for c in "*?[")
-           for tool in ("curl", "wget", "curl.exe", "wget.exe")):
+    # A glob in the name (``/usr/bin/cur[l]``, ``wge*``) may match
+    # curl/wget; POSIX classes and ``[^...]`` negation are glob
+    # syntax fnmatch does not speak (match-check).
+    def _posix(pattern):
+        pattern = re.sub(
+            r"\[\[:(\^?)([a-z]+):\]\]",
+            lambda m: ("[!a-z]" if m.group(1) else "[a-z]")
+            if m.group(2) in ("alpha", "upper", "lower")
+            else "[0-9]" if m.group(2) == "digit"
+            else "[a-z0-9]" if m.group(2) in ("alnum", "word")
+            else m.group(0),
+            pattern)
+        return pattern.replace("[^", "[!")
+
+    if any(fnmatch.fnmatchcase(tool, _posix(_fold(name)))
+           for name in names if any(c in name for c in "*?[")
+           for tool in ("curl", "wget")):
         return True
     unquoted = word.lstrip("'\"")
     if unquoted.startswith(("$", "`")):

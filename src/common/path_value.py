@@ -294,13 +294,26 @@ def env_name_or_none(value: Any) -> Optional[str]:
     return text
 
 
+# match-check: encoded / shadow-separator / env-expansion
+# spellings name the same protected path after a later decode or
+# expansion, so glob judgement refuses them (reads protected).
+# Real percent/dollar names (``100%_done``, ``price$5``) keep:
+# only %XX hex, entities, $VAR/${VAR}/%VAR% shapes refuse.
+_GLOB_SHADOW_SHAPE = re.compile(
+    r"%[0-9A-Fa-f]{2}|&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);"
+    r"|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%"
+    r"|[\u2215\u29f5\u2044\u29f8\u2571\u29f6\u29f7\u29f9\u29fa"
+    r"\u29fb\u29fc\u29fd\u29fe\uffe8\uffe9]")
+
+
 def _glob_text_or_none(value: Any, limit: int) -> Optional[str]:
     from .session_value import secret_shaped_text
 
     text = _exact_text(value, limit)
     if text is None or _invisible(text) or secret_shaped_text(text) \
             or filler_or_noncharacter(text) or mixed_homoglyph(text) \
-            or _split_secret_shape(text):
+            or _split_secret_shape(text) \
+            or _GLOB_SHADOW_SHAPE.search(text):
         return None
     return text
 

@@ -73,13 +73,75 @@ def _normalise(text: str) -> str:
     return text.strip("/")
 
 
-def _alias_parts(parts):
-    """Windows alias spellings name the same file on both sides."""
-    return [
-        part.split(":", 1)[0].rstrip(". ")
-        if part not in (".", "..") else part
-        for part in parts
-    ]
+_RESERVED_STEMS = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+    | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+
+
+def _alias_parts(parts, *, pattern=False):
+    """Windows alias spellings name the same file on both sides.
+
+    match-check: a colon inside a pattern character class
+    (``[[:alpha:]]``) is class syntax, not an ADS split --
+    truncating there made POSIX classes read malformed.
+    """
+    out = []
+    for part in parts:
+        if part in (".", ".."):
+            out.append(part)
+        elif pattern and "[" in part:
+            out.append(part.rstrip(". "))
+        else:
+            out.append(part.split(":", 1)[0].rstrip(". "))
+    return out
+
+
+def _reserved_alias_parts(parts):
+    """Reserved device + extension names the bare device.
+
+    ``con.txt`` / ``com1.txt`` are the CON/COM1 devices on
+    Windows; the alias variant sits beside the original so
+    extension patterns (``*.txt``) still match the original.
+    """
+    out = []
+    for part in parts:
+        stem, dot, _ext = part.partition(".")
+        if dot and stem.upper() in _RESERVED_STEMS:
+            out.append(stem)
+        else:
+            out.append(part)
+    return out
+
+
+_SHORT_NAME = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9_\-]{0,5})~[0-9]+(?:\.([A-Za-z0-9]{1,3}))?\Z")
+
+
+def _short_name_hit(short_seg, other_seg):
+    """8.3 short name may name the long segment (match-check).
+
+    ``DATASE~1`` is ``data-secrets``, ``PROGRA~1`` is
+    ``Program Files``, ``LONGFI~1.JPE`` is ``longfile.jpeg``:
+    canonical long stem (alnum only) starts with the short
+    stem and the long extension starts with the short one.
+    """
+    match = _SHORT_NAME.match(short_seg)
+    if match is None or other_seg in ("*", "**"):
+        return False
+    short_stem = re.sub(r"[^A-Za-z0-9]", "", match.group(1)).upper()
+    short_ext = (match.group(2) or "").upper()
+    if any(ch in other_seg for ch in "*?["):
+        prefix = re.split(r"[*?\[]", other_seg, maxsplit=1)[0]
+        canon = re.sub(r"[^A-Za-z0-9]", "", prefix).upper()
+        return bool(canon) and (
+            short_stem.startswith(canon) or canon.startswith(short_stem))
+    stem, dot, ext = other_seg.partition(".")
+    canon = re.sub(r"[^A-Za-z0-9]", "", stem).upper()
+    if len(canon) <= len(short_stem) or not canon.startswith(short_stem):
+        return False
+    if bool(short_ext) != bool(dot and ext):
+        return False
+    return not short_ext or ext.upper().startswith(short_ext)
 
 
 _EXTGLOB = re.compile(r"[+@*?!]\(")
@@ -95,8 +157,23 @@ def _malformed_pattern(pat: str) -> bool:
     patterns fail closed like ``glob_pattern_or_none`` refusals.
     Valid class negation ``[!x]`` and ranges keep working;
     braces stay literal per the module contract.
+
+    match-check: brace expansion (``*.{pem,key}``), partial
+    globstar segments (``**.pem`` / ``**secret`` -- ``**`` is
+    only special as a whole segment, so these silently match
+    far less than written), collating/equivalence classes
+    (``[[.ch.]]`` / ``[[=x=]]``), negated POSIX classes
+    (``[[:^alpha:]]``) and class intersection (``[a-z&&[^x]]``)
+    likewise silently matched nothing or far less; all read
+    protected.  A single literal brace (``{x}``) keeps literal.
     """
     if pat.startswith("!") or _EXTGLOB.search(pat):
+        return True
+    if re.search(r"\{[^{}]*,[^{}]*\}|\{[^{}]*\.\.[^{}]*\}", pat):
+        return True
+    if any("**" in seg and seg != "**" for seg in pat.split("/")):
+        return True
+    if any(shape in pat for shape in ("[[.", "[[=", "[[:^", "&&[")):
         return True
     i = 0
     while i < len(pat):
@@ -158,7 +235,12 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
         return True
     if len(patterns) > _MAX_PATTERNS:
         return True
+    alias_parts = _reserved_alias_parts(parts)
+    all_parts = parts + [p for p in alias_parts if p not in parts]
     ancestors = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    ancestors += ["/".join(alias_parts[: i + 1])
+                  for i in range(len(alias_parts))
+                  if "/".join(alias_parts[: i + 1]) not in ancestors]
     wcmatch_glob = None
     flags = 0
     for pattern in patterns:
@@ -170,7 +252,8 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
         pat = _normalise(judged_pat)
         if not pat:
             continue
-        pat_parts = _resolve_dotdot(_alias_parts(pat.split("/")))
+        pat_parts = _resolve_dotdot(
+            _alias_parts(pat.split("/"), pattern=True))
         if pat_parts is None or len(pat_parts) > _MAX_SEGMENTS:
             return True
         pat = "/".join(pat_parts)
@@ -178,6 +261,22 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
             continue
         if _malformed_pattern(pat):
             return True
+        # Backslash inside a class is an escape the separator
+        # normalisation destroys (``[\]]`` -> ``[/]]`` matches
+        # nothing); fail closed (match-check).
+        if re.search(r"\[[^\]]*\\", judged_pat):
+            return True
+        # 8.3 short name on either side may name the other
+        # side's long segment (match-check).
+        if any(_short_name_hit(seg, pat_seg)
+               for seg in parts for pat_seg in pat_parts) or any(
+                _short_name_hit(pat_seg, seg)
+                for seg in parts for pat_seg in pat_parts):
+            return True
+        pat_variants = [pat]
+        alias_pat = "/".join(_reserved_alias_parts(pat_parts))
+        if alias_pat != pat:
+            pat_variants.append(alias_pat)
         if wcmatch_glob is None:
             wcmatch_glob = _load_wcmatch_glob()
             flags = (
@@ -185,27 +284,30 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
                 | wcmatch_glob.IGNORECASE
                 | wcmatch_glob.DOTGLOB
             )
-        if "/" not in pat and pat.startswith("*."):
-            # 后缀式任意深度：任一路径段命中即保护。
-            if any(
-                wcmatch_glob.globmatch(part, pat, flags=flags) for part in parts
-            ):
+        for variant in pat_variants:
+            if "/" not in variant and variant.startswith("*."):
+                # 后缀式任意深度：任一路径段命中即保护。
+                if any(wcmatch_glob.globmatch(part, variant, flags=flags)
+                       for part in all_parts):
+                    return True
+                continue
+            if "/" not in variant:
+                # 平名/单段 glob 锚定顶层段（祖先命中语义的顶层特例）。
+                if any(wcmatch_glob.globmatch(top, variant, flags=flags)
+                       for top in {parts[0], alias_parts[0]}):
+                    return True
+                continue
+            if any(wcmatch_glob.globmatch(ancestor, variant, flags=flags)
+                   for ancestor in ancestors):
                 return True
-            continue
-        if "/" not in pat:
-            # 平名/单段 glob 锚定顶层段（祖先命中语义的顶层特例）。
-            if wcmatch_glob.globmatch(parts[0], pat, flags=flags):
+            # ``data/**`` protects ``data`` itself, not only below
+            # it; repeated tails (``data/**/**``) likewise
+            # (match-check).
+            base = variant
+            while base.endswith("/**"):
+                base = base[:-3]
+            if base != variant and base and any(
+                    wcmatch_glob.globmatch(ancestor, base, flags=flags)
+                    for ancestor in ancestors):
                 return True
-            continue
-        if any(
-            wcmatch_glob.globmatch(ancestor, pat, flags=flags)
-            for ancestor in ancestors
-        ):
-            return True
-        # ``data/**`` protects ``data`` itself, not only below it.
-        if pat.endswith("/**") and any(
-            wcmatch_glob.globmatch(ancestor, pat[:-3], flags=flags)
-            for ancestor in ancestors
-        ):
-            return True
     return False

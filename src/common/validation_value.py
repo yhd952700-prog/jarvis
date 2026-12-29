@@ -130,12 +130,63 @@ def protected_basename_hit(basename: str, protected: Iterable[str]) -> bool:
                 p.partition(".")[0].startswith(base)
                 and p.partition(".")[2] == ext for p in names):
             return True
-    if name in names:
+    # match-check: 8.3 short names (``DATASE~1`` =
+    # ``data-secrets``) and reserved device + extension
+    # (``con.txt`` = CON) name the protected file; judgement
+    # delegates to the path_glob alias authority.
+    from .path_glob import _reserved_alias_parts, _short_name_hit
+
+    if any(_short_name_hit(name, p) or _short_name_hit(p, name)
+           for p in names):
         return True
-    if any(ch in name for ch in "*?["):
-        return any(fnmatch.fnmatchcase(p, name) for p in names)
-    return any(fnmatch.fnmatchcase(name, p) for p in names
-               if any(ch in p for ch in "*?["))
+    name_variants = {name, _reserved_alias_parts([name])[0]}
+    name_set = set(names)
+    for p in names:
+        name_set.add(_reserved_alias_parts([p])[0])
+    if name_variants & name_set:
+        return True
+    # Brace expansion and POSIX classes are match syntax
+    # fnmatch does not speak: ``*.{pem,key}`` and
+    # ``[[:alpha:]]`` silently matched nothing (match-check).
+    # Expand braces via the brace authority, translate POSIX
+    # classes to ranges, then fnmatch both directions.
+    def _expand(pattern):
+        from .brace_expand import BraceExpandError, expand_brace_word
+
+        try:
+            expanded = expand_brace_word(pattern)
+        except BraceExpandError:
+            return [pattern]
+        return expanded if expanded is not None else [pattern]
+
+    _POSIX = {
+        "alpha": "a-z", "digit": "0-9", "alnum": "a-z0-9",
+        "upper": "a-z", "lower": "a-z", "xdigit": "0-9a-f",
+        "space": r"\s", "blank": " \t", "word": "a-z0-9_",
+        "punct": r"!-/:-@\[-`{-~", "cntrl": "", "print": "",
+        "graph": "",
+    }
+
+    def _posix(pattern):
+        def repl(match):
+            neg, cls = match.group(1), match.group(2)
+            body = _POSIX.get(cls)
+            if body is None or not body:
+                return match.group(0)
+            return f"[!{body}]" if neg else f"[{body}]"
+
+        return re.sub(r"\[\[:(\^?)([a-z]+):\]\]", repl, pattern)
+
+    for variant in name_variants:
+        for p in name_set:
+            for pat in _expand(p):
+                if fnmatch.fnmatchcase(variant, _posix(pat)):
+                    return True
+            for pat in _expand(variant):
+                if any(ch in pat for ch in "*?[") and \
+                        fnmatch.fnmatchcase(p, _posix(pat)):
+                    return True
+    return False
 
 
 def dangerous_flag(token: Any, dangerous: Iterable[str]) -> bool:
