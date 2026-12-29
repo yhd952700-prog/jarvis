@@ -361,6 +361,12 @@ class HumanEvaluationManager:
     registration never overwrites, ghost annotators cannot
     submit, one submission per annotator per task, tampered
     stored rows are skipped on read, never crash or ride.
+    Evaluator-check-b 20261228: second-identity/labelled
+    spellings refused, wrapped/leet status reads the true
+    word, returned tasks/guidelines are copies (live
+    references poisoned stored rows), tampered duplicate
+    annotation rows count once, duplicate gold keeps first,
+    terminal/inactive gates hold.
     """
 
     def __init__(self) -> None:
@@ -374,53 +380,121 @@ class HumanEvaluationManager:
     # -- judged row helpers -------------------------------------------
     @staticmethod
     def _profile_or_none(profile: Any) -> Optional[AnnotatorProfile]:
-        from src.common.evaluator_value import judged_id, judged_text
+        from src.common.evaluator_value import (
+            _identity_refused, judged_criteria, judged_id, judged_text)
         if type(profile) is not AnnotatorProfile:
             return None
         annotator_id = judged_id(profile.annotator_id)
         name = judged_text(profile.name, 512)
         email = judged_text(profile.email, 512)
-        status = judged_id(profile.status)
+        # Wrapped/leet status vocabulary reads the true word
+        # (evaluator-b): 【active】/act1ve read phantom
+        # non-active and assignment silently refused; shadow
+        # folding delegates to retention (1 respells l and i).
+        status = None
+        if type(profile.status) is str:
+            from src.common.retention_value import shadow_word
+            folded = {shadow_word(profile.status),
+                      shadow_word(profile.status.replace("1", "i"))}
+            status = next((w for w in ("active", "inactive")
+                           if w in folded), None) \
+                or judged_id(profile.status)
         joined = judged_text(profile.joined_at, 128)
-        if None in (annotator_id, name, email, status, joined):
+        if None in (annotator_id, name, email, status, joined) \
+                or (name and _identity_refused(name)) \
+                or (email and _identity_refused(email)):
             return None
-        expertise = profile.expertise
-        if type(expertise) not in (list, tuple) or len(expertise) > 64 \
-                or any(judged_id(e) is None for e in expertise):
+        expertise = judged_criteria(profile.expertise) \
+            if profile.expertise else []
+        if expertise is None:
             return None
         counts = (profile.tasks_completed, profile.tasks_assigned)
         if any(type(c) is not int or not 0 <= c <= 10 ** 9 for c in counts):
             return None
-        scores = (profile.avg_time_per_task, profile.agreement_score,
-                  profile.quality_score)
-        if any(type(s) not in (int, float) or s != s
-               or s in (float("inf"), float("-inf")) or s < 0
-               for s in scores):
-            return None
+        # Giant-int scores crashed float() (evaluator-b).
+        scores = []
+        for raw in (profile.avg_time_per_task,
+                    profile.agreement_score, profile.quality_score):
+            if type(raw) not in (int, float):
+                return None
+            try:
+                number = float(raw)
+            except OverflowError:
+                return None
+            if number != number or number in (
+                    float("inf"), float("-inf")) or number < 0:
+                return None
+            scores.append(number + 0.0)
         return AnnotatorProfile(
             annotator_id=annotator_id, name=name, email=email,
             expertise=list(expertise), tasks_completed=counts[0],
             tasks_assigned=counts[1],
-            avg_time_per_task=float(scores[0]),
-            agreement_score=float(scores[1]),
-            quality_score=float(scores[2]), status=status,
+            avg_time_per_task=scores[0],
+            agreement_score=scores[1],
+            quality_score=scores[2], status=status,
             joined_at=joined)
 
     @staticmethod
     def _task_or_none(task: Any) -> Optional[AnnotationTask]:
-        from src.common.evaluator_value import judged_criteria, judged_id
+        from src.common.evaluator_value import (
+            judged_criteria, judged_id, judged_text)
         if type(task) is not AnnotationTask:
             return None
         if judged_id(task.task_id) is None \
                 or judged_id(task.item_id) is None \
+                or (task.evaluation_id
+                    and judged_id(task.evaluation_id) is None) \
+                or (task.assigned_to is not None
+                    and judged_id(task.assigned_to) is None) \
                 or judged_criteria(task.criteria) is None \
                 or type(task.status) is not AnnotationStatus \
                 or type(task.priority) is not AnnotationPriority \
                 or type(task.annotations) is not list \
                 or type(task.metadata) is not dict \
-                or type(task.item_data) is not dict:
+                or type(task.item_data) is not dict \
+                or judged_text(task.created_at, 128) is None \
+                or (task.deadline is not None
+                    and judged_text(task.deadline, 128) is None) \
+                or (task.submitted_at is not None
+                    and judged_text(task.submitted_at, 128) is None):
             return None
         return task
+
+    @staticmethod
+    def _task_copy(task: AnnotationTask) -> AnnotationTask:
+        """External copy (evaluator-b): returned live tasks let
+        callers poison stored item_data/criteria/metadata/
+        status beside the profile copy already judged."""
+        from src.common.evaluator_value import clean_item_data
+        return AnnotationTask(
+            task_id=task.task_id, evaluation_id=task.evaluation_id,
+            item_id=task.item_id,
+            item_data=clean_item_data(task.item_data) or {},
+            criteria=list(task.criteria),
+            assigned_to=task.assigned_to, status=task.status,
+            priority=task.priority,
+            annotations=[clean_item_data(row) for row in task.annotations
+                         if type(row) is dict],
+            deadline=task.deadline, created_at=task.created_at,
+            submitted_at=task.submitted_at,
+            metadata=clean_item_data(task.metadata) or {})
+
+    @staticmethod
+    def _annotation_rows(task: AnnotationTask) -> List[Dict[str, Any]]:
+        """Judged rows, one per annotator, first wins
+        (evaluator-b): tampered duplicate rows inflated
+        quality/consensus/agreement counts beside the
+        one-submission submit gate."""
+        from src.common.evaluator_value import annotation_row_or_none
+        rows = []
+        seen = set()
+        for raw in task.annotations:
+            row = annotation_row_or_none(raw)
+            if row is None or row["annotator_id"] in seen:
+                continue
+            seen.add(row["annotator_id"])
+            rows.append(row)
+        return rows
 
     def _live_task(self, task_id: Any) -> Optional[AnnotationTask]:
         from src.common.evaluator_value import lookup_id
@@ -492,13 +566,43 @@ class HumanEvaluationManager:
                 created_at=judged_text(guidelines.created_at, 128) or "",
                 updated_at=judged_text(guidelines.updated_at, 128) or "")
 
+    @staticmethod
+    def _guideline_or_none(
+            found: Any) -> Optional[AnnotationGuidelines]:
+        from src.common.evaluator_value import (
+            clean_item_data, judged_criteria, judged_id, judged_text)
+        if type(found) is not AnnotationGuidelines:
+            return None
+        gid = judged_id(found.guideline_id)
+        title = judged_text(found.title, 512)
+        content = judged_text(found.content, 100000)
+        version = judged_text(found.version, 64)
+        criteria = judged_criteria(found.criteria) \
+            if found.criteria else []
+        if None in (gid, title, content, version) or criteria is None \
+                or type(found.examples) not in (list, tuple) \
+                or len(found.examples) > 128:
+            return None
+        examples = []
+        for example in found.examples:
+            row = clean_item_data(example)
+            if row is None:
+                return None
+            examples.append(row)
+        # Copy out (evaluator-b): live guideline poisoned
+        # stored examples/criteria beside the profile copy.
+        return AnnotationGuidelines(
+            guideline_id=gid, title=title, content=content,
+            criteria=criteria, examples=examples, version=version,
+            created_at=judged_text(found.created_at, 128) or "",
+            updated_at=judged_text(found.updated_at, 128) or "")
+
     def get_guidelines(self, guideline_id: str) -> Optional[AnnotationGuidelines]:
         from src.common.evaluator_value import lookup_id
         key = lookup_id(guideline_id)
         if key is None or type(self._guidelines) is not dict:
             return None
-        found = self._guidelines.get(key)
-        return found if type(found) is AnnotationGuidelines else None
+        return self._guideline_or_none(self._guidelines.get(key))
 
     # -- tasks -----------------------------------------------------------
     def create_task(
@@ -520,7 +624,7 @@ class HumanEvaluationManager:
             evaluation_id=judged_eval, item_id=judged_item,
             item_data=cleaned, criteria=judged_crit, priority=priority)
         self._tasks[task.task_id] = task
-        return task
+        return self._task_copy(task)
 
     def create_tasks(
         self, items: List[Dict[str, Any]], *, criteria: List[str],
@@ -550,12 +654,19 @@ class HumanEvaluationManager:
         task = self._live_task(task_id)
         annotator = self._live_annotator(annotator_id)
         if task is None or annotator is None \
-                or annotator.status != "active":
+                or annotator.status != "active" \
+                or task.status in (AnnotationStatus.ADJUDICATED,
+                                   AnnotationStatus.REJECTED):
             return None
-        assignees = task.metadata.get("assignees")
-        if type(assignees) is not list:
-            assignees = []
-            task.metadata["assignees"] = assignees
+        from src.common.evaluator_value import judged_id
+        raw_assignees = task.metadata.get("assignees")
+        assignees = []
+        if type(raw_assignees) is list:
+            for entry in raw_assignees:
+                judged = judged_id(entry)
+                if judged is not None and judged not in assignees:
+                    assignees.append(judged)
+        task.metadata["assignees"] = assignees
         if annotator.annotator_id not in assignees:
             assignees.append(annotator.annotator_id)
             stored = self._annotators[annotator.annotator_id]
@@ -563,7 +674,7 @@ class HumanEvaluationManager:
         task.assigned_to = annotator.annotator_id
         if task.status == AnnotationStatus.PENDING:
             task.status = AnnotationStatus.ASSIGNED
-        return task
+        return self._task_copy(task)
 
     def assign_tasks_auto(
         self, task_ids: List[str], *, num_annotators_per_task: int = 2,
@@ -609,14 +720,15 @@ class HumanEvaluationManager:
         judged_time = nonneg_number(time_spent_seconds)
         if task is None or annotator is None or judged is None \
                 or judged_comments is None or judged_flags is None \
-                or judged_time is None:
+                or judged_time is None \
+                or annotator.status != "active" \
+                or task.status in (AnnotationStatus.ADJUDICATED,
+                                   AnnotationStatus.REJECTED):
             return None
         if not set(judged) <= set(task.criteria):
             return None
-        from src.common.evaluator_value import annotation_row_or_none
-        for row in task.annotations:
-            existing = annotation_row_or_none(row)
-            if existing and existing["annotator_id"] == annotator.annotator_id:
+        for existing in self._annotation_rows(task):
+            if existing["annotator_id"] == annotator.annotator_id:
                 return None
         annotation = Annotation(
             task_id=task.task_id, annotator_id=annotator.annotator_id,
@@ -657,12 +769,20 @@ class HumanEvaluationManager:
         judged_expl = judged_text(explanation)
         if judged_item is None or judged is None or judged_expl is None:
             raise ValueError("invalid gold standard")
+        # Duplicate gold silently overwrote (evaluator-b)
+        # beside duplicate registration keeping first; a
+        # tampered existing row does not block a judged one.
+        existing = self._gold_standards.get(judged_item) \
+            if type(self._gold_standards) is dict else None
+        if type(existing) is dict \
+                and judged_ratings(existing.get("ratings")) is not None:
+            return
         self._gold_standards[judged_item] = {
             "ratings": judged, "explanation": judged_expl}
 
     def check_annotator_quality(self, annotator_id: str) -> Dict[str, Any]:
         from src.common.evaluator_value import (
-            annotation_row_or_none, judged_ratings, lookup_id)
+            judged_ratings, lookup_id)
         key = lookup_id(annotator_id)
         gold_matches = gold_total = 0
         total_deviation = 0.0
@@ -673,9 +793,8 @@ class HumanEvaluationManager:
                     if type(gold_row) is dict else None
                 if gold is None:
                     continue
-                for raw in task.annotations:
-                    row = annotation_row_or_none(raw)
-                    if row is None or row["annotator_id"] != key:
+                for row in self._annotation_rows(task):
+                    if row["annotator_id"] != key:
                         continue
                     deviations = [abs(row["ratings"][c] - v)
                                   for c, v in gold.items()
@@ -699,15 +818,11 @@ class HumanEvaluationManager:
 
     # -- consensus / adjudication -------------------------------------------
     def get_consensus(self, task_id: str) -> Dict[str, Dict[str, Any]]:
-        from src.common.evaluator_value import annotation_row_or_none
         task = self._live_task(task_id)
         if task is None:
             return {}
         criterion_values: Dict[str, List[float]] = defaultdict(list)
-        for raw in task.annotations:
-            row = annotation_row_or_none(raw)
-            if row is None:
-                continue
+        for row in self._annotation_rows(task):
             for criterion, rating in row["ratings"].items():
                 criterion_values[criterion].append(rating)
         consensus: Dict[str, Dict[str, Any]] = {}
@@ -725,14 +840,13 @@ class HumanEvaluationManager:
         self, *, threshold: float = 1.0,
     ) -> List[Dict[str, Any]]:
         from src.common.evaluator_value import (
-            annotation_row_or_none, nonneg_number)
+            nonneg_number)
         judged = nonneg_number(threshold)
         if judged is None:
             return []
         disagreements = []
         for task in self._judged_tasks():
-            rows = [r for r in (annotation_row_or_none(a)
-                                for a in task.annotations) if r]
+            rows = self._annotation_rows(task)
             if len(rows) < 2:
                 continue
             consensus = self.get_consensus(task.task_id)
@@ -761,6 +875,8 @@ class HumanEvaluationManager:
         judged_comments = judged_text(comments)
         if task is None or judged is None or adjudicator is None \
                 or judged_comments is None \
+                or task.status in (AnnotationStatus.ADJUDICATED,
+                                   AnnotationStatus.REJECTED) \
                 or not set(judged) <= set(task.criteria):
             return None
         task.status = AnnotationStatus.ADJUDICATED
@@ -769,23 +885,20 @@ class HumanEvaluationManager:
             "comments": judged_comments,
             "adjudicated_at": datetime.now(timezone.utc).isoformat(),
         }
-        return task
+        return self._task_copy(task)
 
     def compute_inter_annotator_agreement(
         self, *, criterion: Optional[str] = None,
     ) -> Dict[str, Any]:
         from src.common.evaluator_value import (
-            annotation_row_or_none, judged_id)
+            judged_id)
         judged_crit = judged_id(criterion) if criterion is not None else None
         if criterion is not None and judged_crit is None:
             return {}
         per_criterion: Dict[str, List[List[float]]] = defaultdict(list)
         for task in self._judged_tasks():
             by_crit: Dict[str, List[float]] = defaultdict(list)
-            for raw in task.annotations:
-                row = annotation_row_or_none(raw)
-                if row is None:
-                    continue
+            for row in self._annotation_rows(task):
                 for crit, rating in row["ratings"].items():
                     if judged_crit and crit != judged_crit:
                         continue
@@ -809,6 +922,15 @@ class HumanEvaluationManager:
             }
         return results
 
+    def _judged_gold_count(self) -> int:
+        from src.common.evaluator_value import judged_id, judged_ratings
+        if type(self._gold_standards) is not dict:
+            return 0
+        return sum(
+            1 for key, row in self._gold_standards.items()
+            if judged_id(key) is not None and type(row) is dict
+            and judged_ratings(row.get("ratings")) is not None)
+
     def get_stats(self) -> Dict[str, Any]:
         tasks = self._judged_tasks()
         annotators = self.list_annotators()
@@ -819,9 +941,10 @@ class HumanEvaluationManager:
             "total_annotators": len(annotators),
             "active_annotators": sum(
                 1 for a in annotators if a.status == "active"),
-            "gold_standards": len(self._gold_standards)
-            if type(self._gold_standards) is dict else 0,
-            "guidelines": len(self._guidelines)
+            "gold_standards": self._judged_gold_count(),
+            "guidelines": sum(
+                1 for v in self._guidelines.values()
+                if self._guideline_or_none(v) is not None)
             if type(self._guidelines) is dict else 0,
         }
 

@@ -259,7 +259,8 @@ def _labelled_bad_plain(text: str) -> bool:
     labelled = {
         "bank_account", "bank_account_number", "account_number",
         "national_id", "id_number", "ssh_key", "access_key_id",
-        "pin_code"}
+        "pin_code", "信用分", "身份证", "手机号", "银行卡",
+        "验证码", "密码"}
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
         rest_tokens = tokens[cut:]
@@ -304,7 +305,8 @@ def _labelled_bad_plain(text: str) -> bool:
         for label in ("magic_link", "invite_code", "reset_code",
                       "credit_score", "bank_account",
                       "account_number", "national_id",
-                      "ssh_key", "pin_code"):
+                      "ssh_key", "pin_code", "信用分", "身份证",
+                      "手机号", "银行卡", "验证码", "密码"):
             if squashed.startswith(label) \
                     and len(squashed) > len(label):
                 rest = squashed[len(label):].lstrip("-_")
