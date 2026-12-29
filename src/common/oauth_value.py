@@ -138,18 +138,22 @@ def discovery_doc_or_none(value: Any) -> Optional[dict]:
     # issuer=78) hid beside the exact fields; judgement
     # delegates to the catalog shadow-key authority.
     from src.common.catalog_value import (
-        decoded_squashed_key, shadow_known_key)
+        shadow_known_key)
     out: dict = {}
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
-        if shadow_known_key(key, _DISCOVERY_FIELDS):
+        if shadow_known_key(key, _DISCOVERY_FIELDS) \
+                or _leet_shadow_known(key, _DISCOVERY_FIELDS) \
+                or (key not in _DISCOVERY_FIELDS
+                    and _sensitive_key(key)):
             return None
         # oauth-check-f: an unknown field in exact+shadow
         # duplicate spelling is a second identity beside the
         # true one; canonical duplicates refuse the document.
-        folded = decoded_squashed_key(key) or shadow_fold_text(key)
+        # oauth-check-j: leet duplicates (foo/f00) count too.
+        folded = _shadow_key_identity(key)
         if folded in seen:
             return None
         seen.add(folded)
@@ -172,8 +176,38 @@ def _secret_shaped(text: str) -> bool:
     # (p@ssword <value> / token∶ <value>) and QP secrets
     # (=73k-...) rode extra params and error messages; label
     # judgement delegates to the session authority.
+    # oauth-check-j: a bare email identity is PII, not a
+    # credential (principal/label/space parity); labelled
+    # email text is not a bare fullmatch and still judges.
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text.strip()):
+        return False
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text) or contains_secret(text):
+        return True
+    # oauth-check-j: hyphen-labelled PII / synonym-secret /
+    # leet-sensitive values (身份证号-<number> /
+    # magic_link-<value> / credit-score-750 / passw0rd) and
+    # space-labelled numeric PII (信用分 750) rode identity,
+    # extra-param, endpoint and error faces past the colon
+    # scan while tag/department/member faces already refused
+    # them; judgement delegates to the approval labelled
+    # authority, gated on a digit/long tail so topic
+    # compounds (password-manager) and prose keep.
+    from src.common.approval_value import _labelled_value
+    from src.common.retention_value import shadow_word
+    stripped = text.strip()
+    tail = re.split(r"[-_:\s\uff1a]", stripped)[-1]
+    # A bare numbered identity (key1/ref1) is not a labelled
+    # value; without a separator only a leet sensitive word
+    # itself (passw0rd/s3cret/t0ken) judges here.
+    if (re.search(r"[-_:\s\uff1a]", stripped)
+            or shadow_word(stripped) in (
+                "password", "secret", "token", "apikey")) \
+            and (any(ch.isdigit() for ch in text)
+                 or len(tail) >= 12) \
+            and _labelled_value(stripped):
         return True
     if any(secret_shaped_text(token)
            for token in re.split(r"(?==)|[?&#\s]+", text)
@@ -278,6 +312,10 @@ def _identity_or_none(text: str) -> Optional[str]:
     # label authority, edge/double-dot judged here.
     from src.common.catalog_value import (
         _encoded_variant_refused, _label_shape_refused)
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            canonical):
+        return canonical
     if _label_shape_refused(canonical) \
             or re.search(r"%[0-9A-Fa-f]{2}", canonical) \
             or not canonical[0].isalnum() or ".." in canonical:
@@ -296,7 +334,70 @@ def _identity_or_none(text: str) -> Optional[str]:
             or any(ch in canonical for ch in ";|,?#") \
             or any(ch in _INVISIBLE_FILLERS for ch in canonical):
         return None
+    # oauth-check-j: non-ASCII separator namespace spellings
+    # (human<sep>alice), leet reserved placeholders
+    # (nu11/gl0bal_legacy) and tail-variant spellings
+    # (alice•/alice。) rode beside the bare identity while
+    # label/auth/member faces already refused them;
+    # separator copies delegate to grant, namespace judgement
+    # to approval, leet folding to retention.  alice<sep>bob,
+    # café and bare-email identities keep.
+    if len(canonical) > 1 and canonical[-1] in "•·。．":
+        return None
+    from src.common.approval_value import (
+        _reserved_identity as _namespace_judge)
+    from src.common.grant_value import _nonascii_separator_copies
+    if any(_namespace_judge(copy)
+           for copy in _nonascii_separator_copies(canonical)):
+        return None
+    from src.common.retention_value import shadow_word
+    squashed_reserved = {
+        re.sub(r"[^a-z0-9]", "", item)
+        for item in _RESERVED_IDENTITIES}
+    leet = {shadow_word(canonical),
+            shadow_word(canonical.replace("1", "i"))}
+    if leet & squashed_reserved:
+        return None
     return canonical
+
+
+def _sensitive_key(key: str) -> bool:
+    """PII / synonym-secret / leet-sensitive dict key.
+
+    oauth-check-j: voter_id/credit_score/身份证号 and
+    magic_link/passw0rd keys rode extra params, known-field
+    and discovery dicts into providers/stores while auth/
+    credential faces already dropped them; judgement
+    delegates to the redaction PII-key and privacy plaintext
+    authorities.  author/token_count/prompt/custom keep;
+    known identity fields are the caller's exact set and are
+    judged by the caller, never here.
+    """
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key
+    return _is_pii_key(key) or _is_plaintext_field(key)
+
+
+def _leet_shadow_known(key: str, known) -> bool:
+    """Leet spelling of a known key (access_t0ken/1ssuer)."""
+    if key in known:
+        return False
+    from src.common.retention_value import shadow_word
+    squashed_known = {
+        re.sub(r"[^a-z0-9]", "", name.casefold())
+        for name in known}
+    leet = {shadow_word(key),
+            shadow_word(key.replace("1", "i"))}
+    return bool(leet & squashed_known)
+
+
+def _shadow_key_identity(key: str) -> str:
+    """Duplicate identity incl. leet shadow (foo/f00)."""
+    from src.common.catalog_value import decoded_squashed_key
+    from src.common.retention_value import shadow_word
+    decoded = decoded_squashed_key(key)
+    return shadow_word(decoded) or decoded \
+        or shadow_fold_text(key)
 
 
 def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
@@ -317,17 +418,21 @@ def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
     # rode beside the exact fields; judgement delegates to
     # the catalog shadow-key authority.
     from src.common.catalog_value import (
-        decoded_squashed_key, shadow_known_key)
+        shadow_known_key)
     out: dict = {}
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
-        if shadow_known_key(key, known_set):
+        if shadow_known_key(key, known_set) \
+                or _leet_shadow_known(key, known_set) \
+                or (key not in known_set
+                    and _sensitive_key(key)):
             return None
         # oauth-check-f: unknown exact+shadow duplicates are a
         # second identity; canonical duplicates refuse whole.
-        folded = decoded_squashed_key(key) or shadow_fold_text(key)
+        # oauth-check-j: leet duplicates (4uthor/author) too.
+        folded = _shadow_key_identity(key)
         if folded in seen:
             return None
         seen.add(folded)
@@ -440,13 +545,22 @@ def extra_params_judged(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > MAX_EXTRA_PARAMS:
         return None
     out: dict = {}
+    seen: set = set()
     for key, item in value.items():
         judged_key = oauth_label_or_none(key, MAX_EXTRA_KEY)
         if judged_key is not None:
             judged_key = _canonical_identity(judged_key)
+        # oauth-check-j: PII/synonym-secret/leet-sensitive
+        # keys (voter_id/magic_link/passw0rd) and leet shadow
+        # duplicates (4uthor beside author) rode extra params
+        # to the provider; sensitive-key judgement delegates
+        # to redaction/privacy, shadow identity to retention.
         if judged_key is None or judged_key in out \
-                or _is_reserved_authorize_key(judged_key):
+                or _is_reserved_authorize_key(judged_key) \
+                or _sensitive_key(judged_key) \
+                or _shadow_key_identity(judged_key) in seen:
             return None
+        seen.add(_shadow_key_identity(judged_key))
         if type(item) is not str or len(item) > MAX_EXTRA_VALUE \
                 or _has_control(item) or _secret_shaped(item):
             return None
@@ -563,6 +677,25 @@ def declared_list_or_none(value: Any) -> Optional[list]:
                 _encoded_variant_refused)
             if _encoded_variant_refused(judged):
                 return None
+            # oauth-check-j: wrapped/tail/leet declaration
+            # vocabulary ([code]/code•/c0de/[S256]) read as a
+            # phantom declaration beside code/S256 while
+            # definition/auth enum faces already refused it;
+            # leet folding delegates to retention.  code/none/
+            # plain/S256/id_token keep.
+            from src.common.retention_value import shadow_word
+            squashed = re.sub(
+                r"[^a-z0-9]", "", judged.casefold())
+            known_vocab = {
+                "code", "token", "idtoken", "none", "plain",
+                "s256", "formpost", "query", "fragment"}
+            if (len(judged) > 2 and judged[0] in "[«(「『\"'"
+                    and judged[-1] in "]»)」』\"'") \
+                    or (len(judged) > 1
+                        and judged[-1] in "•·。．") \
+                    or (squashed not in known_vocab
+                        and shadow_word(judged) in known_vocab):
+                return None
             judged = _canonical_identity(judged)
         if judged is None:
             return None
@@ -664,8 +797,25 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     # beside the spelled host; refuse, never rewrite.
     if any(ch in host for ch in "。｡‐‑‒–—−"):
         return None
+    # oauth-check-j: a bracket-wrapped non-IP host
+    # ([alice].example.com) and wrapped path segments are a
+    # second endpoint identity beside the spelled endpoint.
+    if "[" in host or "]" in host:
+        import ipaddress
+        closing = host.find("]")
+        if not host.startswith("[") or closing < 0:
+            return None
+        try:
+            ipaddress.ip_address(host[1:closing])
+        except ValueError:
+            return None
     path = authority[authority.find("/"):] if "/" in authority else ""
     for segment in path.split("/"):
+        if len(segment) > 2 and segment[0] in "[«(" \
+                and segment[-1] in "]»)" \
+                or (len(segment) > 1
+                    and segment[-1] in "•·。．"):
+            return None
         judged = segment
         for _ in range(3):
             nxt = unquote(judged)
