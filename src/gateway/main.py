@@ -2348,31 +2348,49 @@ async def lifespan(app: FastAPI):
 
     # 0.1.0 老记忆 -> 账号记忆：启动时先做一次幂等迁移（放在身份加载之后，
     # 归属才能落到正确的根主体）。失败不阻断启动，下次访问记忆页会重试。
-    try:
-        from .account_memory import ensure_legacy_memory_migrated
+    # health-next2(2026-12-29真测): 该段同步堵lifespan yield前4.76s
+    # (health26.4s最大单段); 迁移幂等+锁+访问重试, lazy开时等就绪事件
+    # 后台跑, 默认关同步不变。
+    def _migrate_legacy_memory() -> None:
+        try:
+            from .account_memory import ensure_legacy_memory_migrated
 
-        _legacy_memory = ensure_legacy_memory_migrated()
-        _startup_mark(
-            "老记忆迁移完成",
-            ran=bool(_legacy_memory.get("ran")),
-            entries=int(_legacy_memory.get("entries", 0) or 0),
-            ttl_refreshed=int(_legacy_memory.get("ttl_refreshed", 0) or 0),
-        )
-    except Exception as _legacy_exc:  # noqa: BLE001 - 迁移可重试，不能阻断服务启动
-        from ..common.atomic_write import describe_storage_failure, is_storage_failure
+            _legacy_memory = ensure_legacy_memory_migrated()
+            _startup_mark(
+                "老记忆迁移完成",
+                ran=bool(_legacy_memory.get("ran")),
+                entries=int(_legacy_memory.get("entries", 0) or 0),
+                ttl_refreshed=int(_legacy_memory.get("ttl_refreshed", 0) or 0),
+            )
+        except Exception as _legacy_exc:  # noqa: BLE001 - 迁移可重试，不能阻断服务启动
+            from ..common.atomic_write import describe_storage_failure, is_storage_failure
 
-        if is_storage_failure(_legacy_exc):
-            logger.error(
-                "老记忆迁移未完成：%s 迁移会在下次启动时自动重试，不影响本次启动。",
-                describe_storage_failure(
-                    _legacy_exc, os.environ.get("JARVIS_DATA_DIR", ".")
-                ),
-            )
-        else:
-            logger.error(
-                "legacy memory migration failed: %s", _legacy_exc, exc_info=True
-            )
-        _startup_mark("老记忆迁移失败", error=str(_legacy_exc))
+            if is_storage_failure(_legacy_exc):
+                logger.error(
+                    "老记忆迁移未完成：%s 迁移会在下次启动时自动重试，不影响本次启动。",
+                    describe_storage_failure(
+                        _legacy_exc, os.environ.get("JARVIS_DATA_DIR", ".")
+                    ),
+                )
+            else:
+                logger.error(
+                    "legacy memory migration failed: %s", _legacy_exc, exc_info=True
+                )
+            _startup_mark("老记忆迁移失败", error=str(_legacy_exc))
+
+    if _lazy_routes_enabled():
+        def _deferred_legacy_memory() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _migrate_legacy_memory()
+
+        threading.Thread(target=_deferred_legacy_memory,
+                         name="jarvis-lazy-legacy-memory",
+                         daemon=True).start()
+        _startup_mark("老记忆迁移延后后台（lazy）")
+    else:
+        _migrate_legacy_memory()
 
     # 注意：这里**不**再注册 /v1/health 与 /v1/ready。
     #
@@ -2402,48 +2420,66 @@ async def lifespan(app: FastAPI):
     # those to READY and honestly reports the rest as skipped_not_present /
     # no_canonical_instance. Per-kernel failures are recorded (never swallowed)
     # and surfaced below loudly.
-    from ..kernels._registry import initialize_all, shutdown_all, snapshot as kernel_snapshot
+    # health-next2: _registry 顶层导入14个内核包, 与老记忆段同属重导入链;
+    # 只延后老记忆会把成本转移到这里(真测+4.91s), 两段一起延后。
+    # 报告未落前 /v1/ready kernels 如实 unhealthy, health先活。
+    def _drive_kernel_lifecycle() -> None:
+        from ..kernels._registry import initialize_all, snapshot as kernel_snapshot
 
-    _startup_mark("内核生命周期 initialize_all 开始")
-    _init_report = initialize_all()
-    _startup_mark("内核生命周期 initialize_all 完成")
-    _init_initialized = _init_report.get("initialized", [])
-    _init_skipped = _init_report.get("skipped_not_present", [])
-    _init_no_canonical = _init_report.get("no_canonical_instance", [])
-    _init_errors = _init_report.get("errors", [])
-    # 同一份启动报告交给 /v1/ready 的聚合检查项（kernels）。快照只收录启动时
-    # 已存在的实例：之后由请求路径创建的惰性单例天然停在 UNINITIALIZED，不能
-    # 当成故障，否则每次开机都会 503。这里只记录事实，不重新驱动内核。
-    app.state.kernel_lifecycle_report = {
-        "initialized": _init_initialized,
-        "skipped_not_present": _init_skipped,
-        "no_canonical_instance": _init_no_canonical,
-        "errors": _init_errors,
-        "snapshot": kernel_snapshot(),
-    }
-    if _init_errors:
-        # 失败必须响：绝不静默吞异常（这是本项目反复出现的失败模式）。
-        logger.error(
-            "KERNEL LIFECYCLE INIT DEGRADED -- %d kernel(s) failed to "
-            "initialize: %s",
-            len(_init_errors),
-            _init_errors,
+        _startup_mark("内核生命周期 initialize_all 开始")
+        _init_report = initialize_all()
+        _startup_mark("内核生命周期 initialize_all 完成")
+        _init_initialized = _init_report.get("initialized", [])
+        _init_skipped = _init_report.get("skipped_not_present", [])
+        _init_no_canonical = _init_report.get("no_canonical_instance", [])
+        _init_errors = _init_report.get("errors", [])
+        # 同一份启动报告交给 /v1/ready 的聚合检查项（kernels）。快照只收录启动时
+        # 已存在的实例：之后由请求路径创建的惰性单例天然停在 UNINITIALIZED，不能
+        # 当成故障，否则每次开机都会 503。这里只记录事实，不重新驱动内核。
+        app.state.kernel_lifecycle_report = {
+            "initialized": _init_initialized,
+            "skipped_not_present": _init_skipped,
+            "no_canonical_instance": _init_no_canonical,
+            "errors": _init_errors,
+            "snapshot": kernel_snapshot(),
+        }
+        if _init_errors:
+            # 失败必须响：绝不静默吞异常（这是本项目反复出现的失败模式）。
+            logger.error(
+                "KERNEL LIFECYCLE INIT DEGRADED -- %d kernel(s) failed to "
+                "initialize: %s",
+                len(_init_errors),
+                _init_errors,
+            )
+        logger.info(
+            "Kernel lifecycle: initialized=%s, skipped_not_present=%s, "
+            "no_canonical_instance=%s, errors=%d",
+            _init_initialized, _init_skipped, _init_no_canonical, len(_init_errors),
         )
-    logger.info(
-        "Kernel lifecycle: initialized=%s, skipped_not_present=%s, "
-        "no_canonical_instance=%s, errors=%d",
-        _init_initialized, _init_skipped, _init_no_canonical, len(_init_errors),
-    )
-    if _init_errors:
-        # 明确上报降级：启动仍可继续，但把"部分内核未就绪"这个事实高亮出来，
-        # 绝不假装一切正常。运维 / 主权主体可在 /v1/kernels 看到真实状态。
-        logger.warning(
-            "Gateway started in DEGRADED kernel lifecycle state: %d kernel(s) "
-            "did not reach READY. See KERNEL LIFECYCLE INIT DEGRADED above.",
-            len(_init_errors),
-        )
+        if _init_errors:
+            # 明确上报降级：启动仍可继续，但把"部分内核未就绪"这个事实高亮出来，
+            # 绝不假装一切正常。运维 / 主权主体可在 /v1/kernels 看到真实状态。
+            logger.warning(
+                "Gateway started in DEGRADED kernel lifecycle state: %d kernel(s) "
+                "did not reach READY. See KERNEL LIFECYCLE INIT DEGRADED above.",
+                len(_init_errors),
+            )
 
-    logger.info("Gateway startup complete")
+        logger.info("Gateway startup complete")
+
+    if _lazy_routes_enabled():
+        def _deferred_kernel_lifecycle() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _drive_kernel_lifecycle()
+
+        threading.Thread(target=_deferred_kernel_lifecycle,
+                         name="jarvis-lazy-kernels",
+                         daemon=True).start()
+        _startup_mark("内核生命周期延后后台（lazy）")
+    else:
+        _drive_kernel_lifecycle()
 
     # NOTE: the executor fence is installed and the process lease is bound
     # EARLIER in this lifespan (before any in-process kernel action runs), so
@@ -3491,7 +3527,8 @@ async def lifespan(app: FastAPI):
         local_proof.reset_token_store()
     except Exception:  # noqa: BLE001 - shutdown must never raise
         pass
-    _shutdown_report = shutdown_all()
+    from ..kernels._registry import shutdown_all as _shutdown_all
+    _shutdown_report = _shutdown_all()
     _shutdown_down = _shutdown_report.get("shutdown", [])
     _shutdown_errors = _shutdown_report.get("errors", [])
     if _shutdown_errors:
