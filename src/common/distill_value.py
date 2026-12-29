@@ -30,6 +30,11 @@ CATEGORY_LABELS = {
     "other": "其他",
 }
 CATEGORIES = tuple(CATEGORY_LABELS.keys())
+# Wrapped vocabulary strip set (exam-check-h): Chinese-bracket
+# wrapped category/level/role (《summary》 / 《敏感》) and
+# variant-tail label (资料摘要。) read unknown beside the
+# 【summary】 spelling already stripped.
+_WRAP_STRIP = " .;:[]«»(){}【】「」『』《》〈〉〔〕，。、：；"
 
 
 def exact_text(value: Any, max_len: int = MAX_META,
@@ -159,6 +164,13 @@ def labelled_bad_text(text: str) -> bool:
             r"seed-\d+-(?:briefing|email_draft|summary|other)",
             text):
         return False
+    # exam-check-h: separator respelling (my.pin.is.<digits> /
+    # my/pin/is/<digits> / my-pin-is-<digits>) rode question,
+    # keyword and answer beside the spaced spelling already
+    # refused; pin-count prose keeps (no pin-is value).
+    if re.search(r"\bmy[.\-/ _]pin[.\-/ _]is[.\-/ _]\d",
+                 text, re.IGNORECASE):
+        return True
     return _labelled_bad(text)
 
 
@@ -334,7 +346,7 @@ def level_or_none(value: Any) -> Optional[str]:
     # read unknown beside the encoded spelling that read true.
     # training-check-e: wrapped [sensitive] / «sensitive»
     # read unknown beside the bare spelling.
-    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
+    folded = exam_fold(value).strip(_WRAP_STRIP)
     level = LEVEL_ALIASES.get(folded)
     if level is not None:
         return level
@@ -354,7 +366,7 @@ def level_or_none(value: Any) -> Optional[str]:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
         return _re.sub(r"[\s_\-./]+", "", camel.lower())
 
-    squashed = _squash(value.strip().strip("【】「」『』"))
+    squashed = _squash(value.strip().strip(_WRAP_STRIP))
     # distill-check-f: leet compound top s3cret / top-s3cret
     # read unknown beside top_secret and the leet single word
     # s3nsitive; the squashed spelling leet-folds too.
@@ -456,6 +468,11 @@ _EXAM_VARIANT_PUNCT = str.maketrans({
     "\u2024": ".", "\uff65": ".", "\ua78f": ".",
     "\u2e31": ".", "\u2019": "'", "\u2018": "'",
     "\u02bc": "'",
+    # exam-check-h: fullwidth / CJK separator respellings
+    # (alice：bob / alpha，beta / alpha、beta) inflated total
+    # beside the canonical separator spelling.
+    "－": "-", "＿": "_", "．": ".", "：": ":", "／": "/",
+    "＼": "\\", "，": ",", "、": ",", "；": ";", "｜": "|",
 })
 
 
@@ -520,9 +537,21 @@ def exam_fold(text: str) -> str:
     # dot/slash level/category/role vocabulary; letter-flanked
     # dot/slash folds, decimals and versions keep their dot.
     folded = re.sub(r"(?<=[A-Za-z])[/.]+(?=[A-Za-z])", " ", folded)
+    # exam-check-h: colon/comma/semicolon/pipe separator
+    # respelling (alpha:beta / alpha, beta / well:known)
+    # inflated total and a separated keyword never matched
+    # the spaced answer, beside the hyphen/dot/slash spelling
+    # already folded. Letter-flanked only, so 12:30 / 1,000 /
+    # a+b keep their mark.
     folded = re.sub(
-        r"(?<![\w])[\[«({\"'“‘]([^\]»)}\"'”’]*)"
-        r"[\]»)}\"'”’](?![\w])",
+        r"(?<=[A-Za-z])[:;,|]+(?=\s*[A-Za-z])", " ", folded)
+    # exam-check-h: Chinese-bracket wrapped respelling
+    # (【alpha?】 / 《alpha?》 / 「alpha?」) inflated total
+    # beside the ASCII-bracket spelling already unwrapped.
+    folded = re.sub(
+        r"(?<![\w])[\[«({\"'“‘【《〈「『〔]"
+        r"([^\]»)}\"'”’】》〉」』〕]*)"
+        r"[\]»)}\"'”’】》〉」』〕](?![\w])",
         r"\1", folded)
     folded = re.sub(r"\s+([?.!,:;])", r"\1", folded)
     return " ".join(folded.split())
@@ -555,15 +584,13 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
     # ruling; exact bare email keeps, labelled email refuses.
     import re as _re_email
 
-    from src.common.compliance_value import _labelled_bad
-
     bare_email = _re_email.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
     if _shadow_glyph(text) or _leading_mark(text) \
             or filler_or_noncharacter(text) \
             or secret_shaped(text) or _split_secret(text) \
             or (pii_shaped(text) and not bare_email) \
-            or _labelled_bad(text) or not exam_fold(text):
+            or labelled_bad_text(text) or not exam_fold(text):
         return None
     # exam-check-e: LRM/RLM and interlinear glyphs rode the
     # question text payload/guard faces refuse; punctuation-
@@ -614,13 +641,19 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
                 or _leet_reserved(text):
             return None
         folded_id = exam_fold(text)
+        # exam-check-h: Chinese-bracket wrapped (【ex-1】 /
+        # 《ex-1》) and fullwidth-separator (alice：bob /
+        # alice／bob) source posed beside the bare identity
+        # secret/org faces already refuse.
         if _named_entity_shadow(text) \
                 or _encoded_variant_refused(text) \
                 or identity_shape_refused(text) or any(
                 ch in text for ch in ";|?#,<>") \
+                or any(ch in text for ch in "－＿．：／＼") \
                 or text.strip() != text \
-                or (len(text) >= 2 and text[0] in "[«({"
-                    and text[-1] in "]»)}") \
+                or (len(text) >= 2
+                    and text[0] in "[«({【《〈「『〔"
+                    and text[-1] in "]»)}】》〉」』〕") \
                 or folded_id.endswith((".", ":", ";")) \
                 or folded_id.split(":", 1)[0] in (
                     "subject", "login", "chief", "guest",
@@ -785,7 +818,7 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         return value
     # training-check-e: wrapped [summary] and leet
     # summ@ry / 5ummary read unknown beside summary.
-    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
+    folded = exam_fold(value).strip(_WRAP_STRIP)
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))
@@ -802,7 +835,7 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
         return _re.sub(r"[\s_\-./]+", "", camel.lower())
 
-    squashed = _squash(value.strip().strip("【】「」『』"))
+    squashed = _squash(value.strip().strip(_WRAP_STRIP))
     labels = categories if type(categories) is dict else {}
     for known in categories:
         if type(known) is not str:
@@ -810,7 +843,7 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         if _squash(known) == squashed:
             return known
         label = labels.get(known) or CATEGORY_LABELS.get(known)
-        if type(label) is str and value.strip() == label:
+        if type(label) is str and value.strip().strip(_WRAP_STRIP) == label:
             return known
     return None
 
@@ -854,7 +887,7 @@ def training_role_or_none(value: Any) -> Optional[str]:
     assistant are harvest roles; system reads None."""
     if type(value) is not str or len(value) > 64:
         return None
-    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
+    folded = exam_fold(value).strip(_WRAP_STRIP)
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))
