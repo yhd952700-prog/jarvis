@@ -41,6 +41,13 @@ update_routine cross-field drift (schedule trigger with no
 schedule, create_plan with no steps, chat with no text).
 Filler delegates ``path_value``, entity ``grant_value``,
 secret keys ``payload_value`` -- still no second tables.
+
+routine-check-e residuals: synonym/non-ASCII namespace and
+leet-reserved identities (``account:alice`` / ``human密alice``
+/ ``nu11``) beside the bare owner, labelled bank/pin/PII
+text riding name/action/plan/trigger/run/artifacts, and
+bank/pin/namespace plan-step keys.  Judgement delegates to
+the mascot labelled/synonym/leet authorities -- no copies.
 """
 from __future__ import annotations
 
@@ -97,6 +104,40 @@ def _entity_shadow(text: str) -> bool:
     return _named_entity_shadow(text)
 
 
+def _labelled(text: str) -> bool:
+    # Numbered identity labels (key1/seed1) keep: the
+    # plaintext-field judge reads the digit as a value.
+    if re.fullmatch(r"(?:key|seed)[0-9]+", text):
+        return False
+    from src.common.mascot_value import _labelled_bad_text
+    return _labelled_bad_text(text)
+
+
+def _namespace_refused(text: str) -> bool:
+    """Synonym/non-ASCII namespace + leet reserved (e).
+
+    ``account:alice`` / ``4ccount:alice`` / ``human密alice`` /
+    ``role😀alice`` / ``nu11`` posed beside the bare owner;
+    mascot synonym/leet authorities judge, non-ASCII folds
+    delegate to mascot variants (human/role/agent heads the
+    principal face already folds/refuses in ASCII).
+    ``read:docs`` / ``llama3:8b`` / ``alice密bob`` / café /
+    bare email / ``key1`` keep.
+    """
+    from src.common.mascot_value import (
+        _leet_reserved, _nonascii_fold_variants,
+        _synonym_namespace_refused)
+    if _synonym_namespace_refused(text) or _leet_reserved(text):
+        return True
+    for variant in _nonascii_fold_variants(text):
+        if ":" in variant and variant.split(":", 1)[0].strip(
+                "[]()\u00ab\u00bb").casefold() in (
+                "human", "role", "agent", "user", "bot",
+                "employee", "member", "owner"):
+            return True
+    return False
+
+
 def _secret(text: str) -> bool:
     from src.common.distill_value import secret_shaped
     return secret_shaped(text)
@@ -118,7 +159,10 @@ def _secret_key(key: str) -> bool:
             "databaseurl", "connectionstring", "dsn",
             "authcode", "verificationcode", "onetimecode"):
         return True
-    return secret_key(decoded)
+    if secret_key(decoded):
+        return True
+    from src.common.mascot_value import _secret_key as _mascot_key
+    return _mascot_key(decoded, None)
 
 
 def routine_label_or_none(value: Any, field: str) -> Optional[str]:
@@ -137,9 +181,12 @@ def routine_label_or_none(value: Any, field: str) -> Optional[str]:
         return None
     if not label:
         return ""
-    if _secret(label) or _filler(label) or _entity_shadow(label):
+    if _secret(label) or _filler(label) or _entity_shadow(label) \
+            or _labelled(label):
         return None
     if field in _IDENTITY_FIELDS:
+        if _namespace_refused(label):
+            return None
         if any(ch in _IDENTITY_BAD_CHARS for ch in label):
             return None
         from src.common.principal_names import principal_or_none
@@ -147,8 +194,9 @@ def routine_label_or_none(value: Any, field: str) -> Optional[str]:
         if canonical is None or len(canonical) > ROUTINE_CAPS[field]:
             return None
         return canonical
-    if field == "source" and any(
-            ch in _IDENTITY_BAD_CHARS for ch in label):
+    if field == "source" and (
+            _namespace_refused(label) or any(
+                ch in _IDENTITY_BAD_CHARS for ch in label)):
         return None
     return label
 
@@ -167,7 +215,8 @@ def routine_body_or_none(value: Any, field: str) -> Optional[str]:
     body = draft_body_or_none(value)
     if body is None or len(body) > ROUTINE_CAPS[field]:
         return None
-    if body and (_secret(body) or _filler(body)):
+    if body and (_secret(body) or _filler(body)
+                 or _labelled(body)):
         return None
     return body
 
@@ -180,8 +229,9 @@ def routine_id_or_none(value: Any) -> Optional[str]:
         unicodedata.normalize("NFKC", value))
     if not label or len(label) > ROUTINE_CAPS["routine_id"]:
         return None
-    if _secret(label) or _filler(label) or _entity_shadow(label) or any(
-            ch in _IDENTITY_BAD_CHARS for ch in label):
+    if _secret(label) or _filler(label) or _entity_shadow(label) \
+            or _labelled(label) or _namespace_refused(label) \
+            or any(ch in _IDENTITY_BAD_CHARS for ch in label):
         return None
     from src.common.principal_names import (
         identity_edge_refused, identity_shape_refused,
@@ -215,7 +265,8 @@ def space_id_or_none(value: Any) -> Optional[str]:
     ident = _space_id(value)
     if ident is None or len(ident) > ROUTINE_CAPS["space_id"]:
         return None
-    if _secret(ident) or _filler(ident) or _entity_shadow(ident) or any(
+    if _secret(ident) or _filler(ident) or _entity_shadow(ident) \
+            or _labelled(ident) or _namespace_refused(ident) or any(
             ch in _IDENTITY_BAD_CHARS for ch in ident) \
             or identity_shape_refused(ident) \
             or identity_edge_refused(ident):
@@ -253,8 +304,16 @@ def claim_key_or_none(value: Any) -> Optional[str]:
     label = draft_label_or_none(text)
     if not label or len(label) > MAX_CLAIM_KEY_CHARS:
         return None
-    if _secret(label) or _filler(label) or any(
-            ch in _IDENTITY_BAD_CHARS for ch in label) \
+    # Clean claim prefixes keep (email:msg-1, routine-check-c);
+    # a labelled rest still refuses.
+    _prefix, _sep, _rest = label.partition(":")
+    _clean_prefix = _sep and _prefix.casefold() in (
+        "email", "mail", "routine", "calendar", "webhook",
+        "schedule", "event") and not _labelled(_rest)
+    if _secret(label) or _filler(label) \
+            or (_labelled(label) and not _clean_prefix) \
+            or _namespace_refused(label) or any(
+                ch in _IDENTITY_BAD_CHARS for ch in label) \
             or ".." in label or "::" in label:
         return None
     from src.common.principal_names import (
@@ -279,11 +338,13 @@ def owners_or_none(value: Any) -> Optional[list]:
              if type(value) is list
              else tuple.__getitem__(value, slice(MAX_OWNERS_SCAN)))
     out: list = []
-    seen: set = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
+    from src.common.grant_value import _shadow_dup
     for item in items:
         label = routine_label_or_none(item, "owner_account_id")
-        if label and label not in seen:
-            seen.add(label)
+        if label and not _shadow_dup(
+                label, seen_plain, seen_shadow):
             out.append(label)
             if len(out) >= MAX_OWNERS:
                 break
@@ -307,7 +368,7 @@ def _judged_json_value(value: Any, depth: int = 0) -> bool:
         return math.isfinite(value)
     if type(value) is str:
         return len(value) <= MAX_RUN_TEXT_CHARS and not _secret(value) \
-            and not _filler(value) \
+            and not _filler(value) and not _labelled(value) \
             and draft_body_or_none(value) is not None
     if depth >= 4:
         return False
@@ -318,14 +379,21 @@ def _judged_json_value(value: Any, depth: int = 0) -> bool:
         if len(value) > 100:
             return False
         seen: set = set()
+        seen_plain: set = set()
+        seen_shadow: set = set()
+        from src.common.grant_value import _shadow_dup
         for key, item in dict.items(value):
             if type(key) is not str or not key or len(key) > 100:
                 return False
             if draft_label_or_none(key) != key or _secret(key) \
-                    or _secret_key(key):
+                    or _secret_key(key) or _labelled(key) \
+                    or _namespace_refused(key) \
+                    or key[0] in "[({\u3010" \
+                    or key[-1] in "])}\u3011":
                 return False
             squashed = _shadow_key(key)
-            if squashed in seen:
+            if squashed in seen or _shadow_dup(
+                    key, seen_plain, seen_shadow):
                 return False
             seen.add(squashed)
             if not _judged_json_value(item, depth + 1):
@@ -371,9 +439,13 @@ def _strict_json_loads(value: str) -> Any:
     def _pairs(pairs):
         out: dict = {}
         seen: set = set()
+        seen_plain: set = set()
+        seen_shadow: set = set()
+        from src.common.grant_value import _shadow_dup
         for key, item in pairs:
             squashed = _shadow_key(key)
-            if squashed in seen:
+            if squashed in seen or _shadow_dup(
+                    key, seen_plain, seen_shadow):
                 raise ValueError("duplicate key")
             seen.add(squashed)
             out[key] = item
@@ -491,7 +563,8 @@ def run_text_or_none(value: Any) -> Optional[str]:
     body = draft_body_or_none(value)
     if body is None or len(body) > MAX_RUN_TEXT_CHARS:
         return None
-    if body and (_secret(body) or _filler(body)):
+    if body and (_secret(body) or _filler(body)
+                 or _labelled(body)):
         return None
     return body
 
@@ -504,7 +577,8 @@ def clean_run_text(value: Any, max_chars: int) -> str:
     never rides the ledger sync or chat notice.
     """
     cleaned = clean_draft_body(value, max_chars)
-    if cleaned and (_secret(cleaned) or _filler(cleaned)):
+    if cleaned and (_secret(cleaned) or _filler(cleaned)
+                    or _labelled(cleaned)):
         return ""
     return cleaned
 
@@ -529,7 +603,8 @@ def artifacts_or_none(value: Any) -> Optional[list]:
             return None
         label = draft_label_or_none(item)
         if label is None or not label or len(label) > 1000 \
-                or _secret(label) or _filler(label):
+                or _secret(label) or _filler(label) \
+                or _labelled(label):
             return None
         out.append(label)
     return out
