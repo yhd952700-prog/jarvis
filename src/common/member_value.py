@@ -97,6 +97,16 @@ use/unassigned codepoints rode space ids.  Namespace
 judgement delegates to ``principal_names`` (the one reserved-
 identity authority), component judgement to ``path_value``;
 model ids keep legitimate colon/slash forms.
+
+Member residual k (member-check-k 2026-12-28): wrapped/tail-
+variant identities (``[alice]``/``alice•``), overlay and
+non-ASCII-namespace and leet-reserved space ids, labelled PII /
+synonym-secret values and leet sensitive spellings rode member
+identities and squad name/kind; leet/wrapped shadow row keys
+presented a second identity; wrapped/leet team status read
+idle (failed revived); a bare email owner was refused.
+Judgement delegates to principal_names / catalog / retention /
+redaction / privacy authorities; bare email keeps.
 """
 
 from __future__ import annotations
@@ -152,6 +162,34 @@ def _secret_variant(text: str) -> bool:
     return secret_shaped_text(text) or secret_shaped_text(compact)
 
 
+def _bare_email(text: str) -> bool:
+    import re
+    return re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text) is not None
+
+
+def _labelled_or_secret(text: str) -> bool:
+    """Labelled PII / synonym-secret value / leet sensitive
+    spelling carried by a member identity or name/kind
+    (member-check-k; tag-check-d shape).  Delegates to the
+    redaction / retention / privacy authorities; a bare email
+    identity and bare topic words keep."""
+    if _bare_email(text):
+        return False
+    from .privacy_value import _is_plaintext_field
+    if _is_plaintext_field(text) and any(
+            ch.isdigit() or ch == "@" for ch in text):
+        return True
+    from .redaction import pii_violations
+    from .retention_value import _joined_secret
+    for copy in {text, text.replace("-", " "),
+                 text.replace("-", "\uff1a")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    return False
+
+
 def _row_view(row: Any, fields: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
     """Exact-str-key view of a stored row, or None.
 
@@ -162,10 +200,20 @@ def _row_view(row: Any, fields: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
     if type(row) is not dict:
         return None
     out: Dict[str, Any] = {}
+    from .retention_value import shadow_word
+    squashed_fields = {shadow_word(field) for field in fields}
     for key, value in dict.items(row):
         if type(key) is not str:
             return None
-        if key not in fields and shadow_fold_text(key).strip() in fields:
+        if key not in fields and (
+                shadow_fold_text(key).strip() in fields
+                # Leet/wrapped shadow keys (0wner/[role]) present
+                # a second identity beside the exact field
+                # (member-check-k); shadow-word judgement
+                # delegates to retention, 1 respells l and i.
+                or shadow_word(key) in squashed_fields
+                or shadow_word(key.replace("1", "i"))
+                in squashed_fields):
             return None
         out[key] = value
     return out
@@ -194,6 +242,21 @@ def member_space_id_or_none(value: Any) -> Optional[str]:
     # trailing dot, ADS colon and slash ids rode the member face
     # straight into store/guard while space_id refused them).
     if component_or_none(ident) is None:
+        return None
+    # Wrapped/tail-variant, overlay, non-ASCII-namespace,
+    # variant-separator and leet-reserved space ids posed
+    # beside the bare Space while member/owner faces already
+    # refused them (member-check-k).  Edge/overlay judgement
+    # delegates to principal_names, label shape to catalog,
+    # leet-reserved to catalog's retention delegation, and
+    # labelled/secret values to redaction/privacy.
+    from .catalog_value import _leet_reserved_refused
+    from .principal_names import identity_edge_refused, \
+        overlay_mark_refused
+    if identity_edge_refused(ident) or overlay_mark_refused(ident) \
+            or _leet_reserved_refused(ident) \
+            or label_or_none(ident, 256) is None \
+            or _labelled_or_secret(ident):
         return None
     return ident
 
@@ -308,7 +371,14 @@ def _judged_label(value: Any, cap: int, *, fold: bool = False,
     text = label_or_none(value, cap)
     if text is None or not _has_substance(text):
         return None
+    if _labelled_or_secret(text):
+        return None
     if identity:
+        from .principal_names import identity_edge_refused
+        if identity_edge_refused(text):
+            # Wrapped/tail-variant identity ([alice]/alice•)
+            # beside the bare one (member-check-k).
+            return None
         from .principal_names import reserved_principal_identity
         if (_reserved_or_homoglyph(text)
                 or reserved_principal_identity(text)
@@ -319,10 +389,13 @@ def _judged_label(value: Any, cap: int, *, fold: bool = False,
             # the bare one, never a distinct member/owner
             # (redteam-check-f, member-check-i).
             return None
-        if component and component_or_none(text) is None:
+        if component and not _bare_email(text) \
+                and component_or_none(text) is None:
             # Windows alias/path identities (CON/con.txt/alice./
             # alice:ads/a/b/../alice) beside the bare identity;
-            # judgement delegates to the path authority.
+            # judgement delegates to the path authority.  A bare
+            # email is an identity, not a path component
+            # (member-check-i keep; member-check-k regression).
             return None
         if not component:
             # Model ids keep colon/slash forms (llama3:8b,
@@ -454,6 +527,16 @@ def team_member_row_out(row: Any, roles: Tuple[str, ...]) -> Optional[Dict[str, 
     raw_status = row.get("status")
     status = shadow_fold_text(raw_status).strip() \
         if type(raw_status) is str and len(raw_status) <= 256 else None
+    if status not in TEAM_MEMBER_STATUSES and status:
+        # Wrapped/leet status ([running]/runn1ng/f41led) read
+        # idle, reviving a failed member (member-check-k);
+        # shadow-word judgement delegates to retention.
+        from .retention_value import shadow_word
+        for candidate in (shadow_word(status),
+                          shadow_word(status.replace("1", "i"))):
+            if candidate in TEAM_MEMBER_STATUSES:
+                status = candidate
+                break
     failures = row.get("consecutive_failures")
     if type(failures) is not int or failures < 0:
         failures = 0
