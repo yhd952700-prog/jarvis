@@ -88,7 +88,7 @@ def _validate(name: Any, value: Any) -> Tuple[str, str]:
 
     if any(c in _INVISIBLE_FILLERS
            or (c != "\t" and unicodedata.category(c)
-               in ("Cc", "Cf", "Cs", "Cn", "Zl", "Zp"))
+               in ("Cc", "Cf", "Cs", "Cn", "Co", "Me", "Zl", "Zp"))
            for c in value):
         raise HttpHeadersError("非法头值")
     # OWS 不是字段值的一部分（RFC 9110），判定面统一剥离，
@@ -273,7 +273,9 @@ def _canonical_reg_name(host: str) -> Optional[str]:
             return str(ipaddress.IPv4Address(host))
         except ValueError:
             return None
-    if len(labels) == 1 and _HEX_LABEL_RE.match(host):
+    # 十六进制标签点分形（0x7f.1/127.0x1）inet_aton 读回环、
+    # 白名单读陌生名字，同单标签形一律拒绝（header-check-d）。
+    if any(_HEX_LABEL_RE.match(label) for label in labels):
         return None
     if not host.isascii():
         from .idna_host import to_ascii_hostname
@@ -412,8 +414,8 @@ def content_type_main(raw: Any) -> str:
     判定须精确等值，禁止子串匹配（参数里塞
     ``x=multipart/form-data`` 不得冒充 multipart）。
     """
-    if type(raw) is not str or len(raw) > 8192:
-        return ""
+    if type(raw) is not str or len(raw) > 8192 or _CTL_RE.search(raw):
+        return ""  # 参数区 CTL 照读主类型是注入形（header-check-d）
     main = raw.split(";", 1)[0].strip(" \t").lower()  # OWS only (header-check-c)
     if main.count("/") != 1:
         return ""
@@ -421,6 +423,25 @@ def content_type_main(raw: Any) -> str:
     if not _TOKEN_RE.match(type_) or not _TOKEN_RE.match(subtype):
         return ""
     return main
+
+
+def _identity_value(value: Any) -> Optional[str]:
+    """身份头在场判定：exact str 非空回值；非 exact 非空回占位。
+
+    evil str 子类/bytes/int 形值曾读不在场，中继/转发来源可
+    借形冒充本机（header-check-d）；占位串使调用方 IP 判定
+    fail-closed，绝不跑子类钩子取真值。
+    """
+    if type(value) is str:
+        text = value.strip(" \t")
+        return text[:512] if text else None
+    if value is None:
+        return None
+    try:
+        present = bool(value)
+    except Exception:  # noqa: BLE001 - evil __bool__ 按在场
+        present = True
+    return "invalid" if present else None
 
 
 def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
@@ -437,8 +458,9 @@ def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
             value = None
         # 超长值在场不漏读（header-check-c）：截断回填，
         # 调用方 IP 判定对垃圾 fail-closed，不读本机。
-        if type(value) is str and value.strip(" \t"):
-            out.append((name, value.strip(" \t")[:512]))
+        judged = _identity_value(value)
+        if judged is not None:
+            out.append((name, judged))
     return tuple(out)
 
 
@@ -449,7 +471,7 @@ def relay_identity_present(getter: Any) -> bool:
             value = getter(name)
         except Exception:  # noqa: BLE001
             value = None
-        if type(value) is str and value.strip(" \t"):
+        if _identity_value(value) is not None:
             return True
     return False
 
@@ -468,24 +490,32 @@ def scope_header_conflicts(
     # 名单容器形不静默空（header-check-c）：set/frozenset/
     # 生成器有界消费（65 封顶），非迭代/超限按已收集名单
     # fail-closed 查，不因容器形漏冲突。
+    names_overflow = False
     if type(names) in (list, tuple, set, frozenset):
-        name_rows = list(names)[:65]
+        name_rows = list(names)
+        names_overflow = len(name_rows) > 512
+        name_rows = name_rows[:512]
     else:
         try:
             name_rows = []
             for row in names:  # type: ignore[union-attr]
                 name_rows.append(row)
-                if len(name_rows) > 64:
+                if len(name_rows) > 512:
+                    names_overflow = True
                     break
         except Exception:  # noqa: BLE001 - 非迭代名单无可查
             return ()
     wanted = {
-        n.lower() for n in name_rows[:64]
+        n.lower() for n in name_rows[:512]
         if type(n) is str and 0 < len(n) <= MAX_HEADER_NAME
         and _TOKEN_RE.match(n)
     }
     if not wanted or scope_headers is None:
         return ()
+    if names_overflow:
+        # 名单超限截断曾漏查第 65 名冲突（header-check-d），
+        # 超限按已收集名单全冲突 fail-closed。
+        return tuple(sorted(wanted))
     if type(scope_headers) not in (list, tuple):
         return tuple(sorted(wanted))
     if len(scope_headers) > MAX_HEADER_COUNT:
@@ -509,6 +539,10 @@ def scope_header_conflicts(
         elif type(raw_value) is str and len(raw_value) <= MAX_HEADER_VALUE:
             value = raw_value.strip(" \t")
         else:
+            # 超长/非 str 第二值曾跳过漏查冲突（header-check-d）：
+            # 安全头出现不可判定值即冲突 fail-closed。
+            if name not in conflicts:
+                conflicts.append(name)
             continue
         if name in seen and seen[name] != value and name not in conflicts:
             conflicts.append(name)

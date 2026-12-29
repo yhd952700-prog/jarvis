@@ -40,9 +40,12 @@ def test_evil_subclass_hooks_never_run():
     assert headers_from_mapping_or_pairs(EvilDict()).get("authorization") is None
     assert parse_nonneg_int_header(EvilStr("999")) is None
     assert content_type_main(EvilStr("text/html")) == ""
+    # header-check-d：evil 子类身份值读在场占位 fail-closed，
+    # 不跑钩子取真值，也不读不在场冒充本机。
     assert forwarded_identity_values(
-        lambda n: EvilStr("x") if n == "x-real-ip" else None) == ()
-    assert relay_identity_present(lambda n: EvilStr("x")) is False
+        lambda n: EvilStr("x") if n == "x-real-ip" else None) == (
+        ("x-real-ip", "invalid"),)
+    assert relay_identity_present(lambda n: EvilStr("x")) is True  # header-check-d fail-closed
     assert scope_header_conflicts(
         [(EvilStr("x"), "a"), (EvilStr("y"), "b")], ["host"]) == ()
     assert scope_header_conflicts(
