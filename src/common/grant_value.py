@@ -335,6 +335,41 @@ def _nonascii_fold_pii(text: str) -> bool:
     return any(pii_violations(copy) for copy in copies)
 
 
+
+def _labelled_bad(text: str) -> bool:
+    """Hyphen-labelled PII/synonym-secret/leet text (m).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``passw0rd`` rode grant identity, reason and evidence
+    beside the tag/department/profile faces that already
+    refused them; judgement delegates to the profile
+    labelled-text authority, prose/bare email keep.
+    """
+    # Count/prose mentions are not labelled values
+    # (consent-check-l guard: "token count is 3" reason
+    # keeps); a value tail after count still refuses via
+    # the delegate when it is long/digit-bearing beyond a
+    # plain count.
+    import re as _re_count
+
+    if _re_count.fullmatch(
+            r"(?i)(?:token|password|secret|api key|magic link)"
+            r" (?:count|total|usage)(?: is)? \d{1,9}", text):
+        return False
+    # Spaced prose without a value tail keeps ("password
+    # manager review", consent-check-l guard); hyphen/
+    # underscore labelled values and digit/long tails
+    # still refuse via the delegate.
+    words = text.split()
+    if len(words) > 1 and all(
+            word.isalpha() and len(word) <= 10
+            for word in words):
+        return False
+    from .profile_value import _labelled_bad_text
+
+    return _labelled_bad_text(text)
+
+
 def _overlay(text: str) -> bool:
     """Overlay/strike marks split one visual name in audit
     text too (grant-check-p); delegate to principal authority."""
@@ -488,7 +523,20 @@ def _canonical_identity(value: Any) -> Optional[str]:
     # scan stays bounded, the canonical cap still applies.
     judged = single_line_or_none(value.strip(), MAX_GRANT_ID_CHARS)
     if judged is None:
-        return None
+        # A bare email is an identity, not a credential
+        # (consent-check-m: single_line secret shape refused
+        # alice@example.com while f/h/i/k guards and the
+        # principal/label faces keep it); exact shape only,
+        # labelled email still refuses downstream.
+        import re as _re_email
+
+        stripped = value.strip()
+        if len(stripped) <= MAX_GRANT_ID_CHARS and _re_email.fullmatch(
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                stripped):
+            judged = stripped
+        else:
+            return None
     # Fullwidth spelling is the same identity, never a second
     # one beside it (consent-check-g 20261228: a withdrawal for
     # alice/marketing never reached the fullwidth grant, and
@@ -634,7 +682,7 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line grant identity, canonical, or None."""
     canonical = _canonical_identity(value)
     if canonical is None or _identity_shape_refused(canonical) \
-            or _split_secret(canonical):
+            or _split_secret(canonical) or _labelled_bad(canonical):
         return None
     # Labelled PII split by a non-ASCII separator is the same
     # labelled value (consent-check-l: Chinese ID label + CJK
@@ -810,6 +858,8 @@ def _cheap_grant_candidate(value: Any) -> bool:
             r"(?:[\s._|/-]|[^\x00-\x7f])*[-_][A-Za-z0-9]{8,}",
             canonical):
         return False
+    if _labelled_bad(canonical):
+        return False
     if not canonical.isascii() and re.search(
             r"(?i)password|secret|token|magic|invite|reset|"
             r"api|private|credential|bearer|session|client|\d",
@@ -973,7 +1023,8 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
             or filler_or_noncharacter(judged) or _overlay(judged) \
-            or secret_text(judged) or _nonascii_fold_pii(judged):
+            or secret_text(judged) or _nonascii_fold_pii(judged) \
+            or _labelled_bad(judged):
         return None
     return judged
 
@@ -1013,7 +1064,8 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
             or filler_or_noncharacter(judged) or _overlay(judged) \
-            or secret_text(judged) or _nonascii_fold_pii(judged):
+            or secret_text(judged) or _nonascii_fold_pii(judged) \
+            or _labelled_bad(judged):
         return None
     return judged
 
