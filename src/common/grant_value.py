@@ -237,6 +237,17 @@ def _split_secret(text: str) -> bool:
     variants.append(
         [punct_other.sub("", uni_dash.sub("", token))
          for token in tokens])
+    # Non-ASCII separator runs are the same split
+    # (consent-check-l 20261228: ``sk-`` + CJK/emoji/symbol +
+    # token rode identity/reason/evidence past the ASCII
+    # separator tables).  Deleting/folding the run reassembles
+    # the canonical spelling; accented prose folds to a
+    # non-secret and keeps.
+    nonascii = re.compile(
+        r"(?<=[A-Za-z0-9_-])[^\x00-\x7f]+(?=[A-Za-z0-9_-])")
+    variants += [
+        [nonascii.sub(repl, token) for token in tokens]
+        for repl in ("", "-", "_")]
 
     for chars in (soft, hard):
         pattern = re.compile("[" + re.escape(chars) + "]+")
@@ -259,8 +270,69 @@ def _split_secret(text: str) -> bool:
         candidates += [token for token, orig in zip(variant, tokens)
                        if token != orig]
         candidates += _joins(variant)
-    return any(contains_secret(candidate)
-               for candidate in dict.fromkeys(candidates))
+    if any(contains_secret(candidate)
+           for candidate in dict.fromkeys(candidates)):
+        return True
+    # Synonym labels split by a non-ASCII separator judge as
+    # the folded label (consent-check-l: ``magic`` + CJK +
+    # ``link <token>`` / ``pass`` + CJK + ``word <token>``);
+    # judgement delegates to the payload secret-text
+    # authority, gated on a secret-ish word so ordinary
+    # non-ASCII prose is never scanned as a credential.
+    copies = _nonascii_separator_copies(text)
+    if copies and any(re.search(
+            r"(?i)password|secret|token|magic|invite|reset|"
+            r"api|private|credential|bearer|session|client",
+            copy) for copy in copies):
+        from .payload_value import secret_text
+
+        return any(secret_text(copy) for copy in copies)
+    return False
+
+
+def _nonascii_separator_copies(text: str) -> List[str]:
+    """Copies folding a non-ASCII separator run to ASCII.
+
+    A CJK/emoji/symbol char glued between ASCII fragments is
+    the same separator as space/underscore/colon:
+    ``sk-`` + CJK + token, ``magic`` + CJK + ``link <token>``
+    and a Chinese PII label + CJK + digits rode identity /
+    reason / evidence past every ASCII-separator scan
+    (consent-check-l 20261228).  Only runs flanked by ASCII
+    alphanumerics (or the last char of a run before an ASCII
+    value, for Chinese labels) fold, so ordinary Chinese
+    prose and accented words (café, naïve) keep; judgement of
+    each copy delegates to the secret/PII authorities.
+    """
+    import re
+
+    if text.isascii():
+        return []
+    copies = []
+    interior = re.compile(
+        r"(?<=[A-Za-z0-9_-])[^\x00-\x7f]+(?=[A-Za-z0-9_-])")
+    if interior.search(text):
+        copies += [interior.sub(repl, text)
+                   for repl in ("", " ", "_", ":")]
+    boundary = re.compile(
+        r"(?<=[^\x00-\x7f])[^\x00-\x7f](?=[A-Za-z0-9])")
+    if boundary.search(text):
+        copies += [boundary.sub(repl, text)
+                   for repl in ("\uff1a", " ")]
+    return [copy for copy in dict.fromkeys(copies)
+            if copy != text]
+
+
+def _nonascii_fold_pii(text: str) -> bool:
+    """Labelled PII split by a non-ASCII separator (see
+    ``_nonascii_separator_copies``); PII judgement delegates
+    to the redaction authority on the folded copies."""
+    copies = _nonascii_separator_copies(text)
+    if not copies:
+        return False
+    from .redaction import pii_violations
+
+    return any(pii_violations(copy) for copy in copies)
 
 
 def _overlay(text: str) -> bool:
@@ -510,6 +582,19 @@ def _identity_shape_refused(canonical: str) -> bool:
 
     if _encoded_variant_refused(canonical):
         return True
+    # Namespace prefix split by a non-ASCII separator is the
+    # same second identity (consent-check-l 20261228:
+    # ``role``/``human``/``subject`` + CJK + name rode beside
+    # the bare name while colon/variant spellings refused);
+    # ordinary non-ASCII names keep.
+    import re as _re_ns
+
+    if _re_ns.match(
+            r"(?i)(?:role|principal|subject|login|chief|human|"
+            r"agent|bot|space|owner|system|session|guest|"
+            r"viewer|assistant)[^\x00-\x7f]+[A-Za-z0-9]",
+            canonical):
+        return True
     # Injection separators split one identity into two in
     # downstream lists/logs: ``alice;bob`` / ``alice|bob`` /
     # ``alice,bob`` / ``alice#bob`` rode consent identity
@@ -551,6 +636,17 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     if canonical is None or _identity_shape_refused(canonical) \
             or _split_secret(canonical):
         return None
+    # Labelled PII split by a non-ASCII separator is the same
+    # labelled value (consent-check-l: Chinese ID label + CJK
+    # + digits rode as an identity while colon/space forms
+    # refused); judgement delegates to the redaction PII
+    # authority on the folded copies.
+    copies = _nonascii_separator_copies(canonical)
+    if copies:
+        from .redaction import pii_violations
+
+        if any(pii_violations(copy) for copy in copies):
+            return None
     return canonical
 
 
@@ -675,6 +771,15 @@ def _cheap_grant_candidate(value: Any) -> bool:
             or squashed_raw.endswith((":ads", ":$data")) \
             or squashed_raw.startswith(("role:", "(", "[", "{")):
         return False
+    import re as _re_fast
+
+    if _re_fast.search(
+            r"(?i)(?:s(?:[\s._|/-]|[^\x00-\x7f])*k"
+            r"|g(?:[\s._|/-]|[^\x00-\x7f])*h"
+            r"(?:[\s._|/-]|[^\x00-\x7f])*[poprs])"
+            r"(?:[\s._|/-]|[^\x00-\x7f])*[-_][A-Za-z0-9]{8,}",
+            stripped):
+        return False
     canonical = _canonical_identity(value)
     if canonical is None or _identity_shape_refused(canonical):
         return False
@@ -691,10 +796,27 @@ def _cheap_grant_candidate(value: Any) -> bool:
     # cheap prefix shape only skips the judged scan.
     import re
 
-    return not re.search(
-        r"(?i)(?:s[\s._|/-]*k|g[\s._|/-]*h[\s._|/-]*[poprs]"
-        r"|github[\s._|/-]*pat|akia|xox[baprs])"
-        r"[\s._|/-]*[-_][A-Za-z0-9]{8,}", canonical)
+    # Non-ASCII separators split the prefix the same way
+    # (consent-check-l: 10001 ``sk-`` + CJK + token rows hid
+    # alice); synonym/PII rows split by a non-ASCII separator
+    # are recognised by the same folded judgement, gated so
+    # ordinary non-ASCII identities stay cheap candidates.
+    if re.search(
+            r"(?i)(?:s(?:[\s._|/-]|[^\x00-\x7f])*k"
+            r"|g(?:[\s._|/-]|[^\x00-\x7f])*h"
+            r"(?:[\s._|/-]|[^\x00-\x7f])*[poprs]"
+            r"|github(?:[\s._|/-]|[^\x00-\x7f])*pat"
+            r"|akia|xox[baprs])"
+            r"(?:[\s._|/-]|[^\x00-\x7f])*[-_][A-Za-z0-9]{8,}",
+            canonical):
+        return False
+    if not canonical.isascii() and re.search(
+            r"(?i)password|secret|token|magic|invite|reset|"
+            r"api|private|credential|bearer|session|client|\d",
+            canonical) and (_split_secret(canonical)
+                            or _nonascii_fold_pii(canonical)):
+        return False
+    return True
 
 
 def consent_map_or_empty(value: Any) -> dict:
@@ -851,7 +973,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
             or filler_or_noncharacter(judged) or _overlay(judged) \
-            or secret_text(judged):
+            or secret_text(judged) or _nonascii_fold_pii(judged):
         return None
     return judged
 
@@ -891,7 +1013,7 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
             or filler_or_noncharacter(judged) or _overlay(judged) \
-            or secret_text(judged):
+            or secret_text(judged) or _nonascii_fold_pii(judged):
         return None
     return judged
 
