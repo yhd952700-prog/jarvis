@@ -58,7 +58,15 @@ def _text(value: Any) -> Optional[str]:
     # label while the plain spelling refused (summary-check-e);
     # secret judgement delegates to the distill authority.
     from src.common.distill_value import secret_shaped
-    if _shadow_text(text) or secret_shaped(text):
+    # Labelled PII / bank-pin / leet-sensitive text
+    # (``身份证号-<number>`` / ``bank_account-<digits>`` /
+    # ``pin code 1234`` / ``passw0rd``) rode the source label
+    # and point export while mascot/profile faces already
+    # refused it (summary-check-f); judgement delegates to
+    # the mascot labelled authority, bare email/prose keep.
+    from src.common.mascot_value import _labelled_bad_text
+    if _shadow_text(text) or secret_shaped(text) \
+            or _labelled_bad_text(text):
         return None
     return text
 
@@ -87,6 +95,24 @@ def summary_space(value: Any) -> Optional[str]:
             or identity_shape_refused(text) \
             or identity_edge_refused(text) \
             or any(ch in text for ch in ";|&$`"):
+        return None
+    # Non-ASCII/synonym namespace (``human密alice`` /
+    # ``account密alice``), leet reserved (``nu11`` /
+    # ``gl0bal_legacy``) and variant-separator
+    # (``alice•bob``) spellings posed beside the bare Space
+    # (summary-check-f); judgement delegates to the mascot
+    # identity authority, café/alice密bob/mary-ann keep.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.mascot_value import (
+        _leet_reserved, _nonascii_fold_variants,
+        _synonym_namespace_refused)
+    if _synonym_namespace_refused(text) \
+            or _leet_reserved(text) \
+            or _encoded_variant_refused(text) \
+            or (not text.isascii() and any(
+                reserved_principal_identity(variant)
+                for variant in _nonascii_fold_variants(text)
+                if ":" in variant)):
         return None
     return component_or_none(text)
 
@@ -237,9 +263,12 @@ def _fact_text(value: Any) -> Optional[str]:
             or _shadow_text(value):
         return None
     # A secret-shaped status/stamp/count key crossed IPC and
-    # rode the verdict whole (summary-check-e).
+    # rode the verdict whole (summary-check-e); labelled
+    # PII/bank-pin text rode the same faces (summary-check-f,
+    # mascot labelled authority, bare email keeps).
     from src.common.distill_value import secret_shaped
-    if secret_shaped(value):
+    from src.common.mascot_value import _labelled_bad_text
+    if secret_shaped(value) or _labelled_bad_text(value):
         return None
     return value
 
