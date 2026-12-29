@@ -114,11 +114,35 @@ def _labelled_bad(text: str) -> bool:
     credit-score/passw0rd rode text/message/details/export
     while mascot/grant/gdpr faces already refused them;
     token count/password manager prose keeps)."""
-    from src.common.mascot_value import _labelled_bad_text
-    if _labelled_bad_text(text):
+    if text.strip() == "global_legacy":
+        # Exact sentinel keeps (space id定版); mascot labelled
+        # judgement refuses it as a reserved spelling, which
+        # broke the audit token keep comment below.
+        return False
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    # Space-token second identity (audit-check-l:
+    # teacher account:alice / team nu11 rode text/message/
+    # details/export/projection while mascot/log faces
+    # already refused them; prose keeps).
+    if _labelled_bad_text(text) \
+            or _space_token_identity_refused(text):
         return True
     return any(_labelled_bad_text(line)
+               or _space_token_identity_refused(line)
                for line in text.splitlines() if line.strip())
+
+
+def _variant_identity(text: str) -> bool:
+    """Pipe/box variant separator or wrapped second identity.
+
+    Delegates archive authority (audit-check-l: alice|bob /
+    alice\u2022bob rode token/hash-chain beside the bare
+    name, 《author》 rode details/export keys, while archive
+    members already refused them; spaced prose keeps).
+    """
+    from src.common.archive_value import _variant_wrapped_overlay
+    return _variant_wrapped_overlay(text)
 
 
 def _shadow_fields(value: Any, known) -> Optional[dict]:
@@ -133,12 +157,20 @@ def _shadow_fields(value: Any, known) -> Optional[dict]:
     if view is None:
         return None
     from src.common.principal_names import shadow_fold_text
+    from src.common.retention_value import shadow_word
     folds = {shadow_fold_text(k): k for k in known}
+    # Wrapped/leet field spellings are that field too
+    # (audit-check-l: 【total_events】 beside total_events
+    # was ignored as unknown, a second dataset hiding the
+    # real count; shadow delegates to retention).
+    word_folds = {shadow_word(k): k for k in known}
     out = {}
     for key, item in view.items():
         if len(key) > 4096:
             return None
-        name = key if key in known else folds.get(shadow_fold_text(key))
+        name = key if key in known else (
+            folds.get(shadow_fold_text(key))
+            or word_folds.get(shadow_word(key)))
         if name is None:
             continue
         if name in out:
@@ -251,6 +283,7 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
             for char in text):
         return None
     if _shadow_spelling(text) or _labelled_bad(text) \
+            or _variant_identity(text) \
             or (not _bare_email(text) and _split_secret(text)):
         return None
     # Synonym/non-ASCII namespace, leet reserved and wrapped/
@@ -434,7 +467,10 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
             out = {}
             for key, item in value.items():
                 if type(key) is not str or len(key) > 4096 \
-                        or any(_unsafe(c) for c in key):
+                        or any(_unsafe(c) for c in key) \
+                        or ((_labelled_bad(key)
+                             or _variant_identity(key))
+                            and not _sensitive_key(key, item)):
                     return None
                 # Fullwidth key is the canonical key, never a
                 # second field beside it; shadow duplicates of
@@ -663,7 +699,10 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
         for key, value in obj.items():
             if type(key) is not str or len(key) > 1024 \
                     or any(_unsafe(c) for c in key) \
-                    or contains_secret(key):
+                    or contains_secret(key) \
+                    or ((_labelled_bad(key)
+                         or _variant_identity(key))
+                        and not _sensitive_key(key, value)):
                 return None
             name = unicodedata.normalize("NFKC", key)
             from src.common.retention_value import shadow_word
@@ -813,6 +852,10 @@ def projection_redact(value: Any, *, max_items: int = 20,
                 seen_names.add(folded)
                 if fold:
                     seen_names.add(fold)
+            if type(key) is str and (
+                    _labelled_bad(key) or _variant_identity(key)) \
+                    and not _sensitive_key(key, item):
+                continue
             name = key if type(key) is str else "[non-string key]"
             if type(key) is str and _sensitive_key(key, item):
                 result[name] = "[redacted]"
@@ -929,7 +972,9 @@ def decision_or_none(value: Any) -> Optional[str]:
 
 def judged_coverage(value: Any) -> Optional[dict]:
     """Verification coverage facts judged; garbage reads None."""
-    value = _exact_view(value)
+    value = _shadow_fields(value, (
+        "coverage_ratio", "tail_seq", "covered_through",
+        "uncovered_events", "checkpoint_count"))
     if value is None:
         return None
     ratio = value.get("coverage_ratio")
@@ -955,11 +1000,17 @@ def judged_coverage(value: Any) -> Optional[dict]:
 def verdict_ok(value: Any) -> bool:
     """TS reconcile verdict shape: dict totals/counts/chain, list gaps,
     real non-negative int counts; garbage never reads as a report."""
-    value = _exact_view(value)
+    value = _shadow_fields(
+        value, ("totals", "counts", "chain", "gaps"))
     if value is None:
         return False
     inner = {k: _exact_view(value.get(k))
              for k in ("totals", "counts", "chain")}
+    counts = _shadow_fields(
+        value.get("counts"), ("critical", "warning", "total"))
+    if counts is None:
+        return False
+    inner["counts"] = counts
     if any(v is None for v in inner.values()):
         return False
     if type(value.get("gaps")) is not list or len(value["gaps"]) > 100000:
@@ -1058,7 +1109,8 @@ def separation_verdict_or_none(value: Any,
         return None
     if value.get("ok") is not True and value.get("ok") is not False:
         return None
-    layout = vocab_or_none(value.get("layout"), _SEPARATION_LAYOUTS)
+    layout = _vocab_shadow_or_none(
+        value.get("layout"), _SEPARATION_LAYOUTS)
     checks = value.get("checks")
     if layout is None or type(checks) is not list or not checks:
         return None
@@ -1094,7 +1146,8 @@ def separation_verdict_or_none(value: Any,
             return None
         if check.get("ok") is not True and check.get("ok") is not False:
             return None
-        code = vocab_or_none(check.get("code"), _SEPARATION_CODES)
+        code = _vocab_shadow_or_none(
+            check.get("code"), _SEPARATION_CODES)
         if code is None:
             return None
         if name == "data_dir":
@@ -1135,11 +1188,16 @@ def hash_chain_or_none(value: Any) -> Optional[list]:
         return None
     out = []
     seen = set()
+    from src.common.retention_value import shadow_word
     for item in value:
         judged = token_or_none(item, 128)
-        if judged is None or judged in seen:
+        fold = shadow_word(judged) if judged else ""
+        if judged is None or judged in seen or (
+                fold and fold in seen):
             return None
         seen.add(judged)
+        if fold:
+            seen.add(fold)
         out.append(judged)
     return out
 
@@ -1196,6 +1254,7 @@ def stats_breakdown(value: Any) -> dict:
                 or contains_secret(judged_key) \
                 or _split_secret(judged_key) \
                 or _shadow_spelling(judged_key) \
+                or _variant_identity(judged_key) \
                 or not any(char.isalnum()
                            or unicodedata.category(char).startswith("S")
                            for char in judged_key):
