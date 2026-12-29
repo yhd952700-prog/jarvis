@@ -739,3 +739,48 @@ def clean_interaction_fields(payload: Any) -> Dict[str, Any]:
         "command_name": command[:64],
         "options": options,
     }
+
+
+def judged_bot_message_policy(policy: Any) -> Optional[str]:
+    """Per-bot inbound message policy (LangBot audit, queue 87).
+
+    LangBot wires each bot to a processor with its own message
+    policy: who may talk, group @-mention only, rate limits,
+    sensitive-word filter. Jarvis had no sole authority naming
+    when a bot may answer an inbound chat message. Judgement:
+    group without exact-True mention is ignored (never a false
+    string), sender must be on the explicit allowlist, rate
+    budget must remain, sensitive hit refuses by name. Garbage
+    reads None and never answers. Answering is not approval:
+    outbound actions still pass the approval gate.
+    """
+    if type(policy) is not dict:
+        return None
+    scope = policy.get("scope")
+    sender = policy.get("sender")
+    allowlist = policy.get("allowlist")
+    rate = policy.get("rate_remaining")
+    if scope not in ("dm", "group"):
+        return None
+    if type(sender) is not str or not sender.strip():
+        return None
+    if type(allowlist) not in (list, tuple) or not allowlist \
+            or any(type(x) is not str or not x.strip()
+                   for x in allowlist):
+        return None
+    if type(rate) is not int or rate < 0:
+        return None
+    if scope == "group" and policy.get("mentioned") is not True:
+        return "ignore_not_mentioned"
+    if sender not in allowlist:
+        return "refuse_not_allowlisted"
+    if rate == 0:
+        return "refuse_rate_limited"
+    if policy.get("sensitive_hit") is True:
+        return "refuse_sensitive"
+    return "answer"
+
+
+def bot_message_may_answer(policy: Any) -> bool:
+    """True only on the named answer judgement."""
+    return judged_bot_message_policy(policy) == "answer"
