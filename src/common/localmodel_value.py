@@ -102,6 +102,7 @@ def probe_first_model(models: Any) -> Optional[str]:
 
 __all__ = ["assess_verdict", "route_verdict", "probe_first_model",
            "judged_local_model_load", "local_model_may_load",
+           "judged_offline_session", "session_may_claim_offline",
            "BACKENDS", "REAL_BACKENDS"]
 
 
@@ -145,3 +146,42 @@ def local_model_may_load(owner_picked: Any, weights_licence_checked: Any,
     return judged_local_model_load(
         owner_picked, weights_licence_checked, model_mb, free_mb,
         keep_alive_seconds) == "load_bounded"
+
+
+# --- Jan audit 20261229: offline-session claim judgement ---
+# Jan (Apache-2.0 + attribution requested; model weights carry
+# their own licences) sells "100% offline" while also offering
+# cloud providers, remote MCP and a local API server. Jarvis
+# sole authority here: a session may claim offline only when the
+# provider is local, the model is already downloaded, no remote
+# MCP is attached, and any local API binds loopback only. Cloud
+# or remote MCP is egress and never wears the offline label.
+# Garbage reads None and never claims offline.
+OFFLINE_PROVIDERS = ("local", "cloud")
+
+
+def judged_offline_session(provider: Any, model_downloaded: Any,
+                           remote_mcp: Any,
+                           api_loopback_only: Any) -> Optional[str]:
+    if provider not in OFFLINE_PROVIDERS:
+        return None
+    for value in (model_downloaded, remote_mcp, api_loopback_only):
+        if not isinstance(value, bool):
+            return None
+    if provider == "cloud":
+        return "refuse_cloud_provider"
+    if remote_mcp:
+        return "refuse_remote_mcp"
+    if not model_downloaded:
+        return "refuse_model_not_local"
+    if not api_loopback_only:
+        return "refuse_api_exposed"
+    return "offline_local"
+
+
+def session_may_claim_offline(provider: Any, model_downloaded: Any,
+                              remote_mcp: Any,
+                              api_loopback_only: Any) -> bool:
+    return judged_offline_session(
+        provider, model_downloaded, remote_mcp,
+        api_loopback_only) == "offline_local"
