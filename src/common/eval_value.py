@@ -466,3 +466,39 @@ def assertion_set_may_pass(spec: Any, outcomes: Any) -> bool:
     total = sum(a["weight"] for a in assertions)
     earned = sum(a["weight"] for a, o in zip(assertions, outcomes) if o)
     return earned / total >= judged["threshold"]
+def judged_online_sample(trace_id: Any, rule_id: Any,
+                         rate: Any) -> Optional[bool]:
+    """Deterministic online-evaluation sampling verdict (Opik audit).
+
+    Online rules score a sampled share of production traces. The
+    sample decision must be a pure function of (rule_id, trace_id):
+    re-ingesting the same trace can never flip whether it is scored
+    (upstream random sampling has exactly that lossy edge), and
+    raising the rate never un-samples a trace already in. Exact
+    bounded ids (no surrounding whitespace) and an exact rate in
+    [0, 1] only; garbage reads None, never a guessed sample.
+    """
+    trace = eval_text(trace_id, 256)
+    rule = eval_text(rule_id, 256)
+    if trace is None or rule is None:
+        return None
+    if trace != trace_id or rule != rule_id:
+        return None
+    unit = eval_unit(rate)
+    if unit is None:
+        return None
+    if unit == 0.0:
+        return False
+    if unit == 1.0:
+        return True
+    import hashlib
+    digest = hashlib.sha256(
+        f"{rule}\x00{trace}".encode("utf-8")).digest()
+    bucket = int.from_bytes(digest[:8], "big") / 2**64
+    return bucket < unit
+
+
+def online_sample_may_score(trace_id: Any, rule_id: Any,
+                            rate: Any) -> bool:
+    """True only when the judged sample includes this trace."""
+    return judged_online_sample(trace_id, rule_id, rate) is True
