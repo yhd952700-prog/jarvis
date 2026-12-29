@@ -261,6 +261,12 @@ dependencies = [
     # python-dateutil>=2.9 已在树内，NOTICE 在册；锁文件再生归合并
     # 协调员，requirements/SBOM 随锁更新）。
     "holidays>=0.111",
+    # pytimeparse2：人话时长文本解析唯一权威（2026-12-29 线6巡逻改正版
+    # 真装真跑 1.7.1，src/common/duration_parse.py 单出口；MIT，
+    # Copyright Sergey Klyuykov，NOTICE 在册；数值边界判定仍归
+    # duration_value 不双权威；锁文件再生归合并协调员，
+    # requirements/SBOM 随锁更新）。
+    "pytimeparse2>=1.7.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

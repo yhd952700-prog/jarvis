@@ -40,6 +40,10 @@ holidays (MIT, Vacanza Team and individual contributors): public
 holiday calendar runs through the unmodified upstream wheel
 (src/common/holiday_calendar.py).
 
+pytimeparse2 (MIT, Copyright (c) 2021 Sergey Klyuykov): human
+duration text parsing runs through the unmodified upstream wheel
+(src/common/duration_parse.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
