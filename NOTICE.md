@@ -52,6 +52,10 @@ parse (MIT, Copyright (c) 2012-2019 Richard Jones): reverse-format
 template field extraction runs through the unmodified upstream
 wheel (src/common/template_parse.py).
 
+send2trash (BSD-3-Clause, Copyright (c) 2017 Virgil Dupras): OS
+trash/recycle-bin moves run through the unmodified upstream wheel
+(src/common/os_trash.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run

@@ -278,6 +278,11 @@ dependencies = [
     # Copyright Richard Jones，NOTICE 在册；形状判定仍 parse_value
     # 不双权威；锁文件再生归合并协调员，requirements/SBOM 随锁更新）。
     "parse>=1.22.4",
+    # send2trash：OS 回收站真移唯一权威（2026-12-29 巡逻改正版 p，
+    # BSD-3-Clause Copyright Virgil Dupras，NOTICE 在册；形状判定仍
+    # trash_value 不双权威；锁文件再生归合并协调员，
+    # requirements/SBOM 随锁更新）。
+    "send2trash>=2.2.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
