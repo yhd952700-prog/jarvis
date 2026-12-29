@@ -123,6 +123,8 @@ def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
     if not text:
         return ""
     from src.common.catalog_value import _label_shape_refused
+    from src.common.grant_value import (
+        _identity_shape_refused as _grant_shape_refused)
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import (
         reserved_principal_identity)
@@ -132,7 +134,13 @@ def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
     # bare identity while binding/catalog already refused
     # them; shape judgement delegates to the catalog label
     # authority, edge judgement mirrors binding.
-    if reserved_principal_identity(text) \
+    # report-check-k: synonym/non-ASCII namespace, leet-
+    # reserved and variant-separator spellings (account:alice,
+    # human\u5bc6alice, nu11, alice\u2022bob) rode beside the bare
+    # identity while grant already refused them; shape
+    # judgement delegates to that authority.
+    if _grant_shape_refused(text) \
+            or reserved_principal_identity(text) \
             or _windows_alias_stem(text) \
             or text.endswith(".") or _encoded_shadow(text) \
             or _label_shape_refused(text) \
@@ -212,9 +220,18 @@ def _canonical_text(value: Any, cap: int) -> str:
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in unicodedata.normalize("NFKC", value))
     text = " ".join(text.split())
-    if not text or _unsafe(text) or _shadow_spelling(text) \
-            or _secret(text):
+    if not text or _unsafe(text) or _shadow_spelling(text):
         return ""
+    from src.common.approval_value import _bare_email
+    if not _bare_email(text):
+        # report-check-k: labelled PII/bank-pin/leet-sensitive
+        # text rode report text/title while mascot/grant
+        # already refused it; judgement delegates to the
+        # mascot labelled authority.  A bare email is a
+        # legitimate identity (principal定版), never a secret.
+        from src.common.mascot_value import _labelled_bad_text
+        if _secret(text) or _labelled_bad_text(text):
+            return ""
     if not any(ch.isalnum()
                or unicodedata.category(ch).startswith("S")
                for ch in text):
@@ -232,8 +249,14 @@ def _vocab(value: Any, vocab) -> Optional[str]:
     if type(value) is not str or len(value) > 64:
         return None
     folded = _squashed(value)
+    # report-check-k: wrapped/leet spellings ([pending],
+    # appr0ved) read unknown and hid the status; shadow
+    # judgement delegates to the retention authority.
+    from src.common.retention_value import shadow_word
+    shadow = shadow_word(value)
     for word in vocab:
-        if folded == _squashed(word):
+        if folded == _squashed(word) \
+                or (shadow and shadow == shadow_word(word)):
             return word
     return None
 
@@ -294,12 +317,16 @@ def report_text_list(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out, seen = [], set()
+    plain_seen, shadow_seen = set(), set()
+    from src.common.grant_value import _shadow_dup
     for item in value[:10000]:
         text = _identity_text(item)
         # kpi-check-d: case/shadow spellings (Coder beside
         # coder) are one type, never three beside one agent.
         fold = _squashed(text) if text else ""
-        if text and fold not in seen:
+        if text and fold not in seen \
+                and not _shadow_dup(text, plain_seen,
+                                    shadow_seen):
             seen.add(fold)
             out.append(text)
             if len(out) >= _MAX_ITEMS:
@@ -346,13 +373,17 @@ def report_mapping(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out, seen = {}, set()
+    plain_seen, shadow_seen = set(), set()
+    from src.common.grant_value import _shadow_dup
     for key, item in islice(value.items(), 100000):
         text = _identity_text(key)
         # kpi-check-c: case/shadow spellings (a beside A) are
         # one registry identity, never a second agent/employee
         # double-counting its work; first row wins.
         fold = _squashed(text) if text else ""
-        if text and fold not in seen:
+        if text and fold not in seen \
+                and not _shadow_dup(text, plain_seen,
+                                    shadow_seen):
             seen.add(fold)
             out[text] = item
             if len(out) >= 10000:
@@ -1032,8 +1063,14 @@ def judged_report_cell(value: Any) -> str:
     if type(value) is bool:
         return "true" if value else "false"
     if type(value) is str:
-        if len(value) > 65536 or _unsafe(value) or _secret(value):
+        if len(value) > 65536 or _unsafe(value):
             return ""
+        from src.common.approval_value import _bare_email
+        if not _bare_email(value):
+            from src.common.mascot_value import (
+                _labelled_bad_text)
+            if _secret(value) or _labelled_bad_text(value):
+                return ""
         return value
     if type(value) is int:
         return str(value) if value.bit_length() <= 3320 else ""
