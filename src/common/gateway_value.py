@@ -23,12 +23,26 @@ SHED_REASONS = ("in_flight", "queue_depth", "rss")
 DEFAULT_SLOW_THRESHOLD_S = 2.0
 
 
+def _invisible_or_secret(text: str) -> bool:
+    # Filler/bidi glyphs (gateway-check g) rode path/label/console
+    # faces as an invisible second identity; QP/split secret rode
+    # logs, error bodies and the license 403 body. Filler set and
+    # secret shape delegate to the payload authority, no copy here.
+    from .payload_value import _BIDI, _INVISIBLE, secret_text
+
+    if any(ord(ch) in _INVISIBLE or ord(ch) in _BIDI for ch in text):
+        return True
+    return secret_text(text)
+
+
 def _clean_text(value: Any, *, limit: int) -> Optional[str]:
     # Exact str only: an evil subclass hook must never run here.
     if type(value) is not str or not value or len(value) > limit:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return None
+    if _invisible_or_secret(value):
         return None
     return value
 
@@ -56,6 +70,10 @@ def path_label(value: Any, default: str = "") -> str:
     text = text.split("?", 1)[0].split("#", 1)[0]
     if any(ch.isspace() for ch in text):
         return default
+    # Variant slash/full-stop (gateway-check g) is a second route
+    # spelling beside the ASCII path the router actually matches.
+    if any(ch in "\u2044\uff0f\u3002" for ch in text):
+        return default
     return text or default
 
 
@@ -68,6 +86,11 @@ def threshold_or_default(value: Any,
     ``float()`` contract; bool is never a threshold.
     """
     if type(value) not in (int, float, str):
+        return default
+    # Shadow spellings (gateway-check g): float() accepted
+    # fullwidth digits, 1_0 and +1.5 beside the canonical form.
+    if type(value) is str and not re.fullmatch(
+            r"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?", value):
         return default
     try:
         number = float(value)
@@ -156,7 +179,7 @@ def signal_count(value: Any) -> Optional[int]:
         return None
     if type(value) is float and not math.isfinite(value):
         return None
-    return max(0, int(value))
+    return max(0, min(int(value), 2**63 - 1))
 
 
 def shed_reason(value: Any) -> str:
@@ -273,7 +296,13 @@ def transport_configured(value: Any) -> bool:
     if type(value) is not dict:
         return False
     endpoint = _clean_text(value.get("endpoint"), limit=2048)
-    return value.get("enabled") is True and bool(endpoint)
+    # Garbage endpoint (gateway-check g): javascript:/secret/filler
+    # read as a configured real transport. Scheme + host required.
+    if not endpoint or any(ch.isspace() for ch in endpoint):
+        return False
+    match = re.fullmatch(r"(?:https?|wss?)://[^/?#]+(?:[/?#].*)?",
+                         endpoint)
+    return value.get("enabled") is True and bool(match)
 
 
 def trust_unit(value: Any) -> Optional[float]:
@@ -281,7 +310,9 @@ def trust_unit(value: Any) -> Optional[float]:
     if type(value) not in (int, float):
         return None
     out = float(value)
-    return out if math.isfinite(out) and 0.0 <= out <= 1.0 else None
+    if not math.isfinite(out) or not 0.0 <= out <= 1.0:
+        return None
+    return out + 0.0  # -0.0 is not a second zero
 
 
 def console_text(value: Any, *, limit: int = 8192) -> Optional[str]:
@@ -296,6 +327,8 @@ def console_text(value: Any, *, limit: int = 8192) -> Optional[str]:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return None
+    if value and _invisible_or_secret(value):
         return None
     return value
 
