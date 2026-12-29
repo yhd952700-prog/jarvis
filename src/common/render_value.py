@@ -739,3 +739,67 @@ def chart_option_may_render(**kwargs) -> bool:
     return judged_chart_option(**kwargs) == "render"
 
 
+# Chart.js audit (queue 131, 20261229, MIT, design learned,
+# no code taken): eight canvas chart types with defaults for
+# animation/tooltips/legends/responsive resize; canvas avoids
+# thousands of DOM nodes so large datasets stay performant,
+# but canvas is invisible to screen readers (text alternative
+# is the author's job) and a canvas cannot be reused until
+# the previous chart instance is destroyed. Jarvis had
+# text-diagram/whiteboard judgements but no canvas-chart
+# authority. Stricter than upstream: named Space, registered
+# type only, bounded datasets/points, decimation required
+# past the point budget, text alternative required,
+# reduced-motion disables animation, destroy plan required,
+# registered plugins only, garbage reads None.
+CANVAS_CHART_TYPES = (
+    "line", "bar", "doughnut", "pie", "radar", "polarArea",
+    "bubble", "scatter",
+)
+CANVAS_CHART_MAX_DATASETS = 16
+CANVAS_CHART_MAX_POINTS = 100000
+CANVAS_CHART_DECIMATION_THRESHOLD = 10000
+
+
+def judged_canvas_chart(*, space_id, chart_type, dataset_count,
+                        point_count, decimation,
+                        text_alternative, animation,
+                        reduced_motion, destroy_on_unmount,
+                        plugin_count, plugins_registered):
+    if type(space_id) is not str or type(chart_type) is not str:
+        return None
+    if type(dataset_count) is not int \
+            or type(point_count) is not int \
+            or type(plugin_count) is not int:
+        return None
+    if point_count < 0 or plugin_count < 0:
+        return None
+    for flag in (decimation, text_alternative, animation,
+                 reduced_motion, destroy_on_unmount,
+                 plugins_registered):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if chart_type not in CANVAS_CHART_TYPES:
+        return "refuse_unregistered_chart_type"
+    if not text_alternative:
+        return "refuse_no_text_alternative"
+    if not destroy_on_unmount:
+        return "refuse_no_destroy_plan"
+    if animation and reduced_motion:
+        return "refuse_animation_ignores_reduced_motion"
+    if plugin_count > 0 and not plugins_registered:
+        return "refuse_unregistered_plugins"
+    if not 1 <= dataset_count <= CANVAS_CHART_MAX_DATASETS:
+        return "refuse_dataset_count_out_of_bounds"
+    if not 1 <= point_count <= CANVAS_CHART_MAX_POINTS:
+        return "refuse_point_count_out_of_bounds"
+    if point_count > CANVAS_CHART_DECIMATION_THRESHOLD \
+            and not decimation:
+        return "refuse_decimation_required"
+    return "draw"
+
+
+def canvas_chart_may_draw(**kwargs) -> bool:
+    return judged_canvas_chart(**kwargs) == "draw"
