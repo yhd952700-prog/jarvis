@@ -115,7 +115,16 @@ from typing import Any, Dict, List, Tuple
 #: 空格形、括号区号座机、中文数字电话身份证生日、姓名拼音/英文名、
 #: 空格邮箱、工资年薪/诊断/血型/身高体重/婚姻/民族/宗教/政治面貌/
 #: 开户行/卡片有效期此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "25"
+#: v26（2026-12-28 pii-check-g）：学生/毕业/学位/优待/老年/残疾人/
+#: 土地/林权/船员/飞行员/发动机/永居/绿卡/门诊/体检/虹膜声纹步态/
+#: 快递运单/证券股票基金期货/合同理赔/会员/序列设备终端标注值，
+#: 支付宝收款付款与平台账号用户名、户籍现居住/户名收款人/学校班级
+#: 工作单位、欠款逾期失信资产奖金股权/吸毒服刑前科案底/生育哺乳
+#: 性别年龄/党派入党婚姻状态，英文 national insurance/tax/routing/
+#: sort/visa/green card/student/employee/medical/policy/claim/
+#: maiden name/place of birth/card expiry，艾特点邮箱、幺洞中文数字
+#: 电话此前漏遮且自检假干净；升版触发旧日志重扫一轮。
+REDACTION_VERSION = "26"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -1626,7 +1635,7 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
     # 中文数字标注电话/身份证/生日（口述转写形态）。
     (re.compile(
         r"(联系电话|电话号码|手机号|手机号码|身份证(?:号码|号)?)"
-        r"\s*(?:[:：]|是)\s*([零一二三四五六七八九十]{7,20})"),
+        r"\s*(?:[:：]|是)\s*([零一二三四五六七八九十幺洞]{7,20})"),
      LABELLED_PLACEHOLDER),
     (re.compile(
         r"(出生日期|出生年月|生日)\s*[:：]\s*"
@@ -1704,6 +1713,76 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"(?i)(nhs\s*number)\s*[:：]\s*"
         r"(\d{3}[ \-]\d{3}[ \-]\d{4}|\d{10})(?![0-9])"),
      LABELLED_PLACEHOLDER),
+    # pii-check-g 残留：标注证件/单号/账号值（须冒号/是分隔，
+    # 规则说明类散文无冒号值不判）。
+    (re.compile(
+        r"(学生证|毕业证|学位证|退役军人优待证|优待证|老年证|残疾人证"
+        r"|土地证|林权证|船员证|飞行员执照|发动机|外国人永久居留身份证"
+        r"|永居证|绿卡|门诊|体检报告|挂号单|产品序列|设备|终端"
+        r"|航空会员|酒店会员|理赔|借款合同|合同|快递单|运单"
+        r"|证券|股票|基金|期货)"
+        r"(?:号码|号|编号|账号|账户|单号)?\s*(?:[:：]|是)\s*"
+        r"(?=[A-Za-z0-9\-]*\d)([A-Za-z0-9][A-Za-z0-9\-]{3,23})"
+        r"(?![A-Za-z0-9\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(支付宝账号|支付宝账户|收款账号|收款账户|付款账号|付款账户"
+        r"|里程账号|google账号|steam账号|钉钉账号|飞书账号|企业微信账号"
+        r"|豆瓣账号|百度账号|游戏账号|paypal\s*account)"
+        r"\s*(?:[:：]|是)\s*([A-Za-z0-9_.\-]{4,32})"
+        r"(?![A-Za-z0-9_.\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(虹膜特征|声纹特征|步态特征)\s*[:：]\s*"
+        r"(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{6,32})(?![A-Za-z0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(户籍地|户口所在地|现居住地|就读学校|工作单位)\s*[:：]\s*"
+        r"([一-龥A-Za-z0-9]{2,30})(?=$|[\s，。；;、,）)])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(户名|开户名|收款人)\s*[:：]\s*([一-龥·]{2,6})"
+        r"(?=$|[\s，。；;、,）)])"), NAME_PLACEHOLDER),
+    (re.compile(
+        r"(班级)\s*[:：]\s*([一-龥0-9]{3,12})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(失信记录|吸毒史|前科|案底|生育状况|哺乳期|党派|婚姻状态"
+        r"|逾期记录|服刑记录)\s*[:：]\s*([一-龥A-Za-z0-9]{1,20})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(性别)\s*[:：]\s*([男女]|[一-龥]{2,4})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(年龄)\s*[:：]\s*(\d{1,3}\s*岁)(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(入党时间)\s*[:：]\s*"
+        r"(\d{4}年\d{1,2}月(?:\d{1,2}日)?|\d{4}[-/.]\d{1,2}"
+        r"(?:[-/.]\d{1,2})?)(?![0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(欠款金额|资产总额|净资产|奖金)\s*[:：]\s*"
+        r"(\d[\d,]*(?:\.\d+)?\s*(?:元|万元|万)?)(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(股权)\s*[:：]\s*(\d[\d,]*(?:\.\d+)?\s*(?:股|%)?)(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(national\s+insurance\s+number|tax\s+id|routing\s+number"
+        r"|sort\s+code|visa\s+number|green\s+card\s+number|student\s+id"
+        r"|employee\s+id|medical\s+record\s+number|policy\s+number"
+        r"|claim\s+number|card\s+expiry|credit\s+card\s+expiry)"
+        r"\s*[:：]\s*(?=[A-Za-z0-9\-/]*\d)"
+        r"([A-Za-z0-9][A-Za-z0-9\-/]{2,20})(?![A-Za-z0-9\-/])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(mother'?s\s+maiden\s+name|place\s+of\s+birth)"
+        r"\s*[:：]\s*([A-Z][a-z]+(?:[ \-][A-Z][a-z]+){0,2})"
+        r"(?![A-Za-z])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(电子邮箱|邮箱)\s*[:：]\s*"
+        r"([\w.+\-]{1,64}艾特[\w\-]{1,63}点"
+        r"(?:com|net|org|cn|io|co|edu|gov|info|me|tv|cc|xyz|top|"
+        r"site|online)|[\w.+\-]{1,64}@[\w\-]{1,63}。"
+        r"[A-Za-z]{2,63})(?![A-Za-z0-9])"), EMAIL_PLACEHOLDER),
 )
 # 美式街道地址：门牌+大写街名+后缀（或带城市/州/邮编全链）。
 _US_ADDRESS_RE = re.compile(
@@ -2009,7 +2088,7 @@ def pii_violations(text: str) -> List[str]:
             r"|身份证(?:号码|号)?\s*[:：]?\s*"
             r"[A-Za-z]{1,2}\d{6}\(?[\dA-Za-z]\)?"
             r"|(?:联系电话|电话号码|手机号|手机号码|身份证(?:号码|号)?)"
-            r"\s*(?:[:：]|是)\s*[零一二三四五六七八九十]{7,20}"
+            r"\s*(?:[:：]|是)\s*[零一二三四五六七八九十幺洞]{7,20}"
             r"|(?:出生日期|出生年月|生日)\s*[:：]\s*"
             r"[零一二三四五六七八九十]{4}年"
             r"|(?i:姓名拼音|英文名|english\s*name)\s*[:：]\s*"
@@ -2044,7 +2123,43 @@ def pii_violations(text: str) -> List[str]:
             r"|芝麻信用)\s*[:：]\s*\d[\d,]*(?:\.\d+)?"
             r"|(?i:driver'?s?\s*licen[cs]e|driving\s*licen[cs]e"
             r"|nhs\s*number|swift\s*code|bic)\s*[:：]\s*"
-            r"[A-Za-z0-9][A-Za-z0-9 \-]{4,20}",
+            r"[A-Za-z0-9][A-Za-z0-9 \-]{4,20}"
+            # pii-check-g 镜像：新标注证件/账号/敏感属性同判。
+            r"|(?:学生证|毕业证|学位证|退役军人优待证|优待证|老年证"
+            r"|残疾人证|土地证|林权证|船员证|飞行员执照|发动机"
+            r"|外国人永久居留身份证|永居证|绿卡|门诊|体检报告|挂号单"
+            r"|产品序列|设备|终端|航空会员|酒店会员|理赔|借款合同|合同"
+            r"|快递单|运单|证券|股票|基金|期货)"
+            r"(?:号码|号|编号|账号|账户|单号)?\s*(?:[:：]|是)\s*"
+            r"(?=[A-Za-z0-9\-]*\d)[A-Za-z0-9][A-Za-z0-9\-]{3,23}"
+            r"|(?i:支付宝账号|支付宝账户|收款账号|收款账户|付款账号"
+            r"|付款账户|里程账号|google账号|steam账号|钉钉账号|飞书账号"
+            r"|企业微信账号|豆瓣账号|百度账号|游戏账号|paypal\s*account)"
+            r"\s*(?:[:：]|是)\s*[A-Za-z0-9_.\-]{4,32}"
+            r"|(?:虹膜特征|声纹特征|步态特征)\s*[:：]\s*"
+            r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,32}"
+            r"|(?:户籍地|户口所在地|现居住地|就读学校|工作单位)\s*[:：]\s*"
+            r"[一-龥A-Za-z0-9]{2,30}"
+            r"|(?:户名|开户名|收款人)\s*[:：]\s*[一-龥·]{2,6}"
+            r"|班级\s*[:：]\s*[一-龥0-9]{3,12}"
+            r"|(?:失信记录|吸毒史|前科|案底|生育状况|哺乳期|党派"
+            r"|婚姻状态|逾期记录|服刑记录)\s*[:：]\s*[一-龥A-Za-z0-9]{1,20}"
+            r"|性别\s*[:：]\s*(?:[男女]|[一-龥]{2,4})"
+            r"|年龄\s*[:：]\s*\d{1,3}\s*岁"
+            r"|入党时间\s*[:：]\s*\d{4}年\d{1,2}月"
+            r"|(?:欠款金额|资产总额|净资产|奖金|股权)\s*[:：]\s*"
+            r"\d[\d,]*(?:\.\d+)?"
+            r"|(?i:national\s+insurance\s+number|tax\s+id|routing\s+number"
+            r"|sort\s+code|visa\s+number|green\s+card\s+number|student\s+id"
+            r"|employee\s+id|medical\s+record\s+number|policy\s+number"
+            r"|claim\s+number|card\s+expiry|credit\s+card\s+expiry)"
+            r"\s*[:：]\s*(?=[A-Za-z0-9\-/]*\d)[A-Za-z0-9][A-Za-z0-9\-/]{2,20}"
+            r"|(?i:mother'?s\s+maiden\s+name|place\s+of\s+birth)"
+            r"\s*[:：]\s*[A-Z][a-z]+"
+            r"|(?:电子邮箱|邮箱)\s*[:：]\s*(?:[\w.+\-]{1,64}艾特"
+            r"[\w\-]{1,63}点(?:com|net|org|cn|io|co|edu|gov|info|me|tv|"
+            r"cc|xyz|top|site|online)|[\w.+\-]{1,64}@[\w\-]{1,63}。"
+            r"[A-Za-z]{2,63})",
             text):
         found.append("证件")
     if re.search(
@@ -2117,6 +2232,8 @@ _PII_KEY_TOKENS = frozenset({
     "salary", "diagnosis", "blood", "marital", "ethnicity", "religion",
     "telegram", "instagram", "discord", "skype", "nhs", "swift", "bic",
     "political", "serial", "policy", "douyin", "height", "weight",
+    "gender", "age", "school", "securities", "paypal", "maiden",
+    "routing", "tracking", "waybill",
 })
 _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
                "护照", "地址", "住址", "姓名", "邮箱", "车牌", "微信",
@@ -2132,7 +2249,16 @@ _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话
                "结婚证", "就诊卡", "出生证明", "户口簿", "退伍证",
                "营业执照", "性取向", "健康状况", "病史", "过敏史",
                "存款", "负债", "信用评分", "征信", "犯罪记录",
-               "残疾状况", "孕期", "吸烟史", "社保卡", "电报")
+               "残疾状况", "孕期", "吸烟史", "社保卡", "电报",
+               "户籍", "户口所在", "现居住", "户名", "收款人", "快递单",
+               "运单", "证券", "股票", "基金", "期货", "学生证", "毕业证",
+               "学位证", "优待证", "老年证", "残疾人证", "土地证",
+               "林权证", "船员证", "发动机", "永居", "绿卡", "门诊",
+               "体检报告", "虹膜", "声纹", "步态", "理赔", "合同编号",
+               "欠款", "逾期", "失信", "资产", "净资产", "奖金", "吸毒",
+               "服刑", "前科", "案底", "生育", "哺乳", "性别", "年龄",
+               "就读学校", "班级", "工作单位", "党派", "入党",
+               "婚姻状态", "设备号", "终端号", "会员号")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",
@@ -2159,6 +2285,13 @@ def _is_pii_key(key: str) -> bool:
     if tokens[:2] == ["social", "security"]:
         return True
     if "device" in tokens and "id" in tokens:
+        return True
+    pairs = set(zip(tokens, tokens[1:]))
+    if pairs & {("student", "id"), ("employee", "id"), ("tax", "id"),
+                ("sort", "code"), ("visa", "number"),
+                ("policy", "number"), ("claim", "number"),
+                ("medical", "record"), ("national", "insurance"),
+                ("green", "card")}:
         return True
     return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
 
