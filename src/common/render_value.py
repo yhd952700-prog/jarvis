@@ -313,3 +313,54 @@ def judged_a2ui_surface(message, *, surface_open, catalog,
 
 def a2ui_surface_may_apply(message, **kwargs) -> bool:
     return judged_a2ui_surface(message, **kwargs) == "apply"
+
+
+# Three.js audit (queue 110, 20261229, MIT, design learned, no
+# code taken; r188 = npm 0.188.0, 2026-12-21): three stays on
+# 0.x where every minor revision may break APIs, so a caret
+# range silently floats onto an untested engine -- the exact
+# revision is pinned and upgraded only with regression. One
+# 3D engine only (no second engine beside three), renderer
+# named (WebGL2 default since r118, WebGPU explicit), GPU
+# resources are manual so dispose-on-unmount is mandatory,
+# pixel ratio bounded for low-spec machines, and degradation
+# may cut only fps/particles/shadows, never the mascots or
+# scene content. Garbage reads None and never renders.
+THREE_PINNED_REVISION = "0.188.0"
+THREE_RENDERERS = ("webgl2", "webgpu")
+THREE_DEGRADE_ALLOWED = ("fps", "particles", "shadows")
+MAX_THREE_PIXEL_RATIO = 2.0
+
+
+def judged_three_scene(*, revision, renderer, engines,
+                       pixel_ratio, dispose_on_unmount, degrade):
+    if type(revision) is not str or type(renderer) is not str:
+        return None
+    if type(engines) not in (list, tuple) or any(
+            type(name) is not str for name in engines):
+        return None
+    if type(pixel_ratio) not in (int, float) \
+            or type(pixel_ratio) is bool:
+        return None
+    if type(dispose_on_unmount) is not bool:
+        return None
+    if type(degrade) not in (list, tuple) or any(
+            type(name) is not str for name in degrade):
+        return None
+    if revision != THREE_PINNED_REVISION:
+        return "refuse_unpinned_revision"
+    if tuple(engines) != ("three",):
+        return "refuse_second_engine"
+    if renderer not in THREE_RENDERERS:
+        return "refuse_unknown_renderer"
+    if not dispose_on_unmount:
+        return "refuse_no_disposal"
+    if not 0 < pixel_ratio <= MAX_THREE_PIXEL_RATIO:
+        return "refuse_pixel_ratio"
+    if any(name not in THREE_DEGRADE_ALLOWED for name in degrade):
+        return "refuse_degrade_scope"
+    return "render"
+
+
+def three_scene_may_render(**kwargs) -> bool:
+    return judged_three_scene(**kwargs) == "render"
