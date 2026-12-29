@@ -534,3 +534,56 @@ def snapshot_ref_may_act(ref: Any, ref_generation: Any,
     """True only when ``judged_snapshot_ref`` grants a verdict."""
     return judged_snapshot_ref(
         ref, ref_generation, current_generation) is not None
+def judged_secret_fill(scope: Any, url: Any) -> Optional[str]:
+    """Domain-scoped secret-fill verdict, learned from Browser Use
+    (browser-use/browser-use, MIT; design only, no code copied,
+    stealth/CAPTCHA/residential-proxy behaviour not adopted):
+    a secret scoped to ``example.com`` types only on that exact
+    https host; ``*.example.com`` (optionally ``https://``-prefixed)
+    types only on a subdomain, never the apex. Garbage scope/url,
+    plain http, userinfo tricks and lookalike hosts refuse (None)
+    and never read as a match.
+    """
+    from urllib.parse import urlsplit
+
+    if type(scope) is not str or type(url) is not str:
+        return None
+    if _has_surrogate(scope) or _has_surrogate(url):
+        return None
+    pattern = scope.strip().lower()
+    if pattern.startswith("https://"):
+        pattern = pattern[len("https://"):]
+    pattern = pattern.rstrip("/")
+    wildcard = pattern.startswith("*.")
+    host_pattern = pattern[2:] if wildcard else pattern
+    if not host_pattern or len(host_pattern) > 253:
+        return None
+    labels = host_pattern.split(".")
+    if len(labels) < 2 or any(
+            not label or len(label) > 63
+            or label.startswith("-") or label.endswith("-")
+            or not all(ch.isascii() and (ch.isalnum() or ch == "-")
+                       for ch in label)
+            for label in labels):
+        return None
+    try:
+        parsed = urlsplit(url.strip())
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https" or not host:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    if port is not None and port != 443:
+        return None
+    host = host.lower().rstrip(".")
+    if wildcard:
+        return "wildcard" if host.endswith("." + host_pattern) else None
+    return "exact" if host == host_pattern else None
+
+
+def secret_fill_may_type(scope: Any, url: Any) -> bool:
+    """True only when ``judged_secret_fill`` grants a verdict."""
+    return judged_secret_fill(scope, url) is not None
