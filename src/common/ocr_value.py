@@ -336,3 +336,87 @@ def judged_multilingual_reader(*, languages, download_enabled,
 
 def multilingual_reader_may_run(**kwargs) -> bool:
     return judged_multilingual_reader(**kwargs) == "run"
+
+# Surya audit (queue 119, 20261229, code Apache-2.0,
+# weights modified OpenRAIL-M restricted -- design
+# learned, no code or weights taken): one VLM emits
+# layout blocks with labels, a reading order, OCR text
+# and table HTML. Jarvis layout analysis runs only
+# under stricter discipline: block labels from a named
+# registry, reading order a total order over the
+# blocks, table HTML whitelisted to table/tr/th/td
+# with colspan/rowspan only, the weights licence
+# named and inside its threshold (Apache covers the
+# code, never the weights), no competing use, model
+# pinned local with no unapproved download, bounded
+# pages. Garbage reads None and never runs.
+LAYOUT_BLOCK_LABELS = (
+    "Table", "Picture", "SectionHeader", "Equation",
+    "Form", "Text", "Caption", "Footnote", "ListItem",
+    "PageHeader", "PageFooter", "Code", "Figure")
+LAYOUT_WEIGHTS_LICENSES = (
+    "openrail_m_under_threshold", "commercial_licensed",
+    "permissive_weights_verified")
+MAX_LAYOUT_BLOCKS = 10_000
+MAX_TABLE_HTML_CHARS = 1_000_000
+_TABLE_TAG_RE = None
+_TABLE_ATTR_RE = None
+
+
+def judged_layout_analysis(*, block_labels, reading_order,
+                           table_html, weights_license,
+                           competes_with_datalab,
+                           model_pinned_local,
+                           auto_download,
+                           owner_approved_download, pages):
+    global _TABLE_TAG_RE, _TABLE_ATTR_RE
+    flags = (competes_with_datalab, model_pinned_local,
+             auto_download, owner_approved_download)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(weights_license) is not str \
+            or type(table_html) is not str:
+        return None
+    if type(pages) is not int:
+        return None
+    if not isinstance(block_labels, (list, tuple)) \
+            or not 1 <= len(block_labels) <= MAX_LAYOUT_BLOCKS \
+            or any(type(v) is not str for v in block_labels):
+        return None
+    if not isinstance(reading_order, (list, tuple)) \
+            or any(type(v) is not int for v in reading_order):
+        return None
+    if len(table_html) > MAX_TABLE_HTML_CHARS:
+        return None
+    if weights_license not in LAYOUT_WEIGHTS_LICENSES \
+            or competes_with_datalab:
+        return "refuse_weights_license"
+    if auto_download and not owner_approved_download:
+        return "refuse_unapproved_model_download"
+    if not model_pinned_local:
+        return "refuse_unpinned_model"
+    if not 0 < pages <= MAX_OCR_PAGES:
+        return "refuse_page_count"
+    if any(label not in LAYOUT_BLOCK_LABELS
+           for label in block_labels):
+        return "refuse_unregistered_block_label"
+    if sorted(reading_order) != list(range(len(block_labels))):
+        return "refuse_reading_order_not_total"
+    if table_html:
+        if _TABLE_TAG_RE is None:
+            import re
+            _TABLE_TAG_RE = re.compile(
+                r"</?([a-zA-Z][a-zA-Z0-9]*)")
+            _TABLE_ATTR_RE = re.compile(
+                r"<[a-zA-Z][a-zA-Z0-9]*\s+([a-zA-Z-]+)\s*=")
+        if any(tag.lower() not in ("table", "tr", "th", "td")
+               for tag in _TABLE_TAG_RE.findall(table_html)):
+            return "refuse_table_html_not_whitelisted"
+        if any(attr.lower() not in ("colspan", "rowspan")
+               for attr in _TABLE_ATTR_RE.findall(table_html)):
+            return "refuse_table_html_not_whitelisted"
+    return "run"
+
+
+def layout_analysis_may_run(**kwargs) -> bool:
+    return judged_layout_analysis(**kwargs) == "run"
