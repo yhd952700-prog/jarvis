@@ -6,7 +6,7 @@ from src.ai.distill_finetune import (
     distill_savings, exam_items_from_heldout, export_dataset,
     register_student, split_train_heldout)
 
-_JSONL = '{"messages":[]}\n'
+_JSONL = '{"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]}\n'
 SNAP = {"version": "ds-abc",
         "sha256": hashlib.sha256(_JSONL.encode()).hexdigest(),
         "count": 1, "jsonl": _JSONL}

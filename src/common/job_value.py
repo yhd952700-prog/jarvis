@@ -105,6 +105,15 @@ def job_text_or_none(value: Any, *, max_len: int = _MAX_TEXT,
             re.search(r"[A-Za-z0-9]{16,}", text)
             and _split_secret(text)):
         return None
+    # job-check-g: synonym secret (magic_link/invite_code/
+    # reset_code/verification_code <v>) and labelled PII rode
+    # job text / clean output while compliance/dataset faces
+    # refused them; judgement delegates to those authorities.
+    from src.common.compliance_value import _contains_secret_joined
+    from src.common.redaction import pii_violations
+
+    if _contains_secret_joined(text) or pii_violations(text):
+        return None
     return text
 
 
@@ -162,6 +171,27 @@ def job_channel_or_none(value: Any) -> Optional[str]:
     return text.lower() if text else None
 
 
+_LEET_FOLD = str.maketrans({
+    "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
+    "@": "a", "$": "s",
+})
+
+
+def _folded_job_word(value: Any) -> Any:
+    """Vocabulary spelling folds to the true word (job-check-g):
+    variant-trailing/wrapped/leet status (``succeeded。`` /
+    ``[succeeded]`` / ``succ33d3d``) read unknown, so a stored
+    terminal job lost terminal protection (workflow parity).
+    Folding only ever lands on a known word or stays garbage;
+    identity faces do not use this."""
+    decoded = _decoded_job_word(value)
+    if type(decoded) is not str:
+        return decoded
+    text = unicodedata.normalize("NFKC", decoded).strip()
+    text = text.strip("[](){}<>«»\"'").rstrip("。｡·・•‥")
+    return text.lower().translate(_LEET_FOLD)
+
+
 def job_status_or_none(value: Any, *,
                        allow_empty: bool = False) -> Optional[str]:
     """Job status canonical spelling (job-check-d): ``SUCCEEDED``
@@ -169,12 +199,10 @@ def job_status_or_none(value: Any, *,
     its terminal protection and a second record downgraded it;
     case/fullwidth spellings are the one status (channel parity).
     """
-    text = job_text_or_none(_decoded_job_word(value), max_len=64,
-                            allow_empty=allow_empty)
-    if text is None:
-        return None
-    text = text.lower()
-    return text if text in _JOB_STATUSES else None
+    if allow_empty and value == "":
+        return ""
+    text = _folded_job_word(value)
+    return text if text in _JOB_STATUSES and text else None
 
 
 def job_stub_named(name: Any) -> bool:
@@ -189,7 +217,11 @@ def job_stub_named(name: Any) -> bool:
     # stub identity on judged faces but read no mark here.
     folded = unicodedata.normalize(
         "NFKC", _decoded_job_word(name)).lower()
-    return "stub" in re.split(r"[^a-z0-9]+", folded)
+    # job-check-g: leet stub spelling (5tub-student) passed the
+    # identity face with no stub mark beside stub-student.
+    tokens = re.split(r"[^a-z0-9@$]+", folded)
+    return any(token.translate(_LEET_FOLD) == "stub"
+               for token in tokens)
 
 
 def _shadow_known_keys(mapping: dict, known) -> bool:
@@ -287,6 +319,9 @@ def job_rate_or_none(value: Any) -> Optional[float]:
 def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
     """Dataset snapshot identity judged before any channel submit,
     so a garbage snapshot never orphans a submitted job."""
+    # Extra snapshot keys are stripped by the submit whitelist
+    # before the channel (job-check-d payload whitelist), so
+    # only shadow spellings of known keys refuse here.
     if type(snapshot) is not dict or _shadow_known_keys(
             snapshot, ("version", "sha256", "count", "jsonl")):
         return None
@@ -316,12 +351,15 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
         # submitted to the channel as training data; the export
         # shape is one messages object per line, deduped and
         # rescanned, and the snapshot must be that shape.
-        from src.common.redaction import contains_secret
+        from src.common.compliance_value import (
+            _contains_secret_joined)
+        from src.common.redaction import contains_secret, pii_violations
 
         if len(set(lines)) != len(lines):
             return None
         for line in lines:
-            if contains_secret(line):
+            if contains_secret(line) or _contains_secret_joined(line) \
+                    or pii_violations(line):
                 return None
             try:
                 item = json.loads(
@@ -332,12 +370,33 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
                         else dict(pairs)))
             except (ValueError, RecursionError):
                 return None
-            if type(item) is not dict \
-                    or type(item.get("messages")) is not list \
-                    or any(type(m) is not dict
-                           or type(m.get("role")) is not str
-                           or type(m.get("content")) is not str
-                           for m in item["messages"]):
+            # job-check-g: empty messages / blank content /
+            # garbage role / extra keys submitted as training
+            # data; the export shape is exact {messages} of
+            # exact {role, content} with a user+assistant pair
+            # and real content (filler glyphs refused, sample
+            # parity).
+            if type(item) is not dict or set(item) != {"messages"} \
+                    or type(item["messages"]) is not list \
+                    or not item["messages"]:
+                return None
+            roles = []
+            for message in item["messages"]:
+                if type(message) is not dict \
+                        or set(message) != {"role", "content"} \
+                        or message["role"] not in (
+                            "system", "user", "assistant") \
+                        or type(message["content"]) is not str \
+                        or not message["content"].strip() \
+                        or any(unicodedata.category(ch) in (
+                            "Cf", "Zl", "Zp")
+                            and ch not in ("\u200c", "\u200d")
+                            for ch in message["content"]) \
+                        or _contains_secret_joined(message["content"]) \
+                        or pii_violations(message["content"]):
+                    return None
+                roles.append(message["role"])
+            if "user" not in roles or "assistant" not in roles:
                 return None
     return {"version": version, "sha256": sha, "count": count}
 
@@ -348,7 +407,14 @@ def judged_job_record(job: Any) -> dict:
     if type(job) is not dict or _shadow_known_keys(job, (
             "job_id", "channel", "base_model", "dataset_version",
             "dataset_sha256", "dataset_count", "estimated_cost_usd",
-            "status", "output_model", "is_stub", "created_at")):
+            "status", "output_model", "is_stub", "created_at")) \
+            or any(type(key) is not str or key not in (
+                "job_id", "channel", "base_model", "dataset_version",
+                "dataset_sha256", "dataset_count",
+                "estimated_cost_usd", "status", "output_model",
+                "is_stub", "created_at") for key in job):
+        # job-check-g: unknown second payload (error/api_key
+        # beside a valid record) rode silently dropped.
         raise ValueError("invalid finetune job record")
     job_id = job_id_or_none(job.get("job_id"))
     channel = job_channel_or_none(job.get("channel"))
@@ -466,12 +532,14 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                 != EXAM_MAX_GAP_TO_TEACHER \
                 or len(thresholds) != 2:
             return None
-    if _decoded_job_word(report.get("status")) != "evaluated":
+    if _folded_job_word(report.get("status")) != "evaluated":
         return None
     # job-check-f: garbage phase/limit/category beside a passed
     # report rode evidence the evaluator never emits (phase is
     # S3-4, limit bounds total, category is a real category).
-    if "phase" in report and report.get("phase") != "S3-4":
+    # job-check-g: QP phase spelling reads the true phase.
+    if "phase" in report and _decoded_job_word(
+            report.get("phase")) != "S3-4":
         return None
     if "limit" in report and (
             type(report.get("limit")) is not int
@@ -538,6 +606,15 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
             judged = exam_text_or_none(
                 raw, cap, identity=field == "source_example_id")
             if judged is None:
+                return None
+            # job-check-g: synonym secret / labelled PII in the
+            # question rode exam evidence verbatim.
+            from src.common.compliance_value import (
+                _contains_secret_joined)
+            from src.common.redaction import pii_violations
+
+            if _contains_secret_joined(judged) \
+                    or pii_violations(judged):
                 return None
             identity = field + "\x00" + exam_fold(
                 _decoded_job_word(judged)

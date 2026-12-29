@@ -13,7 +13,7 @@ from src.common.job_value import (
     clean_job_row, exam_report_or_none, job_identity_or_none,
     job_snapshot_or_none, judged_job_record)
 
-JSONL = '{"messages":[]}\n'
+JSONL = '{"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]}\n'
 SHA = hashlib.sha256(JSONL.encode()).hexdigest()
 SNAP = {"version": "ds-1", "sha256": SHA, "count": 1, "jsonl": JSONL}
 REPORT = {
