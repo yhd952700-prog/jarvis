@@ -680,3 +680,62 @@ def judged_text_diagram(*, space_id, diagram_type, source_chars,
 
 def text_diagram_may_render(**kwargs) -> bool:
     return judged_text_diagram(**kwargs) == "render"
+# ECharts audit (queue 129, 20261229, Apache-2.0, design
+# learned, no code taken; NOTICE Copyright The Apache
+# Software Foundation, d3/zrender subcomponents BSD-3):
+# interactive charts from a declarative option object --
+# series, dataset, visualMap, tooltip formatters that may
+# be JavaScript functions, canvas/SVG renderer, progressive
+# rendering. Jarvis had scene/whiteboard judgements but no
+# chart authority. Stricter than upstream: chart bound to a
+# named Space, registered series types only, bounded data
+# points, option is data not code, remote dataset needs
+# owner approval, dispose planned, garbage reads None.
+CHART_RENDERERS = ("canvas", "svg")
+CHART_SERIES_TYPES = (
+    "line", "bar", "pie", "scatter", "radar", "heatmap",
+    "tree", "treemap", "sunburst", "sankey", "funnel",
+    "gauge", "candlestick", "boxplot", "graph", "map",
+)
+CHART_MAX_DATA_POINTS = 100000
+
+
+def judged_chart_option(*, space_id, renderer, series_types,
+                        data_points, formatter_is_code,
+                        dataset_remote, remote_approved,
+                        dispose_planned):
+    if type(space_id) is not str:
+        return None
+    if renderer not in CHART_RENDERERS:
+        return None
+    if type(series_types) is not tuple or any(
+            type(item) is not str for item in series_types):
+        return None
+    if type(data_points) is not int or data_points < 0:
+        return None
+    for flag in (formatter_is_code, dataset_remote,
+                 remote_approved, dispose_planned):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if not series_types:
+        return "refuse_no_series"
+    if any(item not in CHART_SERIES_TYPES
+           for item in series_types):
+        return "refuse_unregistered_series_type"
+    if not 1 <= data_points <= CHART_MAX_DATA_POINTS:
+        return "refuse_data_points_out_of_bounds"
+    if formatter_is_code:
+        return "refuse_formatter_is_code"
+    if dataset_remote and not remote_approved:
+        return "refuse_remote_dataset_unapproved"
+    if not dispose_planned:
+        return "refuse_no_dispose_plan"
+    return "render"
+
+
+def chart_option_may_render(**kwargs) -> bool:
+    return judged_chart_option(**kwargs) == "render"
+
+
