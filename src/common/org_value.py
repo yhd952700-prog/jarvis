@@ -105,9 +105,13 @@ def _enum_value(value: Any, allowed: tuple, fallback: str) -> str:
     if kind in allowed:
         return kind
     from .retention_value import shadow_word
-    folded = shadow_word(value)
+    # 1-as-i leet (pos1tion / bus1ness_unit) read the
+    # fallback beside the 1-as-l spelling shadow_word folds
+    # (org-check-d; mascot _leet_reserved shape).
+    folded = {shadow_word(value),
+              shadow_word(value.replace("1", "i"))}
     for word in allowed:
-        if folded and folded == shadow_word(word):
+        if shadow_word(word) in folded:
             return word
     return fallback
 
@@ -256,8 +260,14 @@ def org_email_input(value: Any) -> Optional[str]:
             or _shadow_text(judged):
         return None
     local, _, domain = judged.partition("@")
+    from .grant_value import _identity_shape_refused
     from .mascot_value import _labelled_bad_text
+    # Wrapped/variant-separator local (【alice】 / alice。bob)
+    # posed beside the bare identity while org_id refused
+    # the same spellings (org-check-d); shape delegates to
+    # grant, o'brien/alice+tag keep.
     if not local or len(local) > 64 or ":" in local \
+            or _identity_shape_refused(local) \
             or local.startswith(".") or local.endswith(".") \
             or ".." in local or reserved_principal_identity(local) \
             or _labelled_bad_text(local) \
@@ -296,7 +306,9 @@ def org_domain_list(value: Any) -> Optional[list]:
 
 def org_matches(result: Any) -> bool:
     """Core match verdict: only canonical True matches."""
-    return isinstance(result, dict) and result.get("matches") is True
+    # Evil dict subclass get() crashed the verdict
+    # (org-check-d); only a canonical dict matches.
+    return type(result) is dict and result.get("matches") is True
 
 
 def org_cli_flag(value: Any) -> bool:

@@ -251,6 +251,31 @@ def _labelled_bad_plain(text: str) -> bool:
                 and (any(ch.isdigit() for ch in rest)
                      or len(rest) >= 12):
             return True
+    # No-separator labelled values (org-check-d): 信用分750 /
+    # credit-score750 / magic-link<value> rode beside the
+    # separated forms already refused.  Split the glued
+    # value off and judge the label with the same
+    # authorities; prose tails (credit score explained /
+    # magic link explained) keep.
+    if tokens:
+        glued = re.fullmatch(r"(.+?)(\d+)", tokens[-1])
+        if glued:
+            prefix = "_".join(tokens[:-1] + [glued.group(1)])
+            if _is_pii_key(prefix) \
+                    or _is_plaintext_field(prefix) \
+                    or prefix.casefold() in labelled:
+                return True
+        squashed = "_".join(tokens).casefold()
+        for label in ("magic_link", "invite_code", "reset_code",
+                      "credit_score", "bank_account",
+                      "account_number", "national_id",
+                      "ssh_key", "pin_code"):
+            if squashed.startswith(label) \
+                    and len(squashed) > len(label):
+                rest = squashed[len(label):].lstrip("-_")
+                if rest and (any(ch.isdigit() for ch in rest)
+                             or len(rest) >= 12):
+                    return True
     return False
 
 
