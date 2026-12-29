@@ -511,7 +511,12 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
     def execute(self, session_id: str, kind: str, params: Optional[Dict[str, Any]] = None,
                 *, approval_id: str = "", space_id: str = "",
-                bot_key: str = "") -> Dict[str, Any]:
+                bot_key: str = "", dry_run: bool = False) -> Dict[str, Any]:
+        # Dry-run preview (open-skydive audit 20261228, Guide-only /
+        # MCP dry-run pattern): exact bool only -- a fake-value
+        # "false" string must never read as either mode.
+        if type(dry_run) is not bool:
+            raise BlockedError("invalid_dry_run", str(kind)[:40])
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
@@ -565,6 +570,16 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             raise DesktopPausedError(
                 f"paused ({ctl.pause_origin}: {ctl.pause_reason}); "
                 "explicit resume required")
+
+        if dry_run:
+            # Preview only: every boundary check above already ran
+            # (whitelist, lease, params, forbidden keys, always-ask,
+            # observation token, pause). Dispatch nothing, create no
+            # approval request, consume no approval_id.
+            return {"status": "dry_run", "kind": kind,
+                    "executed": False,
+                    "requires_approval":
+                        guard.requires_approval(kind, params)}
 
         if guard.requires_approval(kind, params):
             if not approval_id:

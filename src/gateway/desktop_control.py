@@ -56,6 +56,16 @@ class DesktopActionRequest(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     params: Dict[str, Any] = Field(default_factory=dict)
     approval_id: str = Field(default="", max_length=100)
+    # Dry-run preview (open-skydive audit): exact bool only, a
+    # fake-value "false" string never coerces into either mode.
+    dry_run: bool = False
+
+    @field_validator("dry_run", mode="before")
+    @classmethod
+    def _judge_dry_run(cls, value):
+        if type(value) is not bool:
+            raise ValueError("dry_run 无效")
+        return value
 
 
 class DesktopPauseRequest(BaseModel):
@@ -219,7 +229,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         _require_owner(viewer)
         try:
             return _svc().execute(session_id, payload.kind, payload.params,
-                                  approval_id=payload.approval_id)
+                                  approval_id=payload.approval_id,
+                                  dry_run=payload.dry_run)
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
 
