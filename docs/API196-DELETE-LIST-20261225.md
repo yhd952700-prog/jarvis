@@ -356,3 +356,17 @@ recovery/local 迁 owner 正式面（同 handler 双挂，owner_data.py
 迁完 + 运行时计数后三旧面入删除批报 Hughes 一次批。
 安全批直接删：无。须 Hughes 批：界面迁移后删三旧装饰器 +
 openapi/生成客户端重生 + load_shed/http_limits 旧路径清理。
+
+### 批 R7 backup/import 全零调用方（2026-12-29 线5第四批）
+
+认账：证明层非真删，Hughes 批前不删。scripts 迁移后
+POST /v1/accounts/backup/import 在 scripts/ui2-clean/
+ui2-workbench/sidecar 四目录（先断言存在非空防 sparse 假绿）
+零调用方，owner 正式面 POST /v1/owner/backup/import 在位，
+此 1 op 已达报批条件。剩余旧调用方只剩界面线：
+backup/export、recovery/local、knowledge/query 各 ui2-clean+
+ui2-workbench 共 2 处，界面单负责人迁完后入批。
+auth/a2a 旧面无替代面 retain 不入批。
+安全批直接删：无。须 Hughes 一次批：backup/import 删旧装饰器
++ openapi/生成客户端重生 + load_shed 旧路径清理 + 回归；
+运行时计数未积累（常驻旧树）如实标注。
