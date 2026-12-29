@@ -526,3 +526,57 @@ def judged_document_status_meta(value):
         if text is not None:
             out[key] = text
     return out
+
+
+# --- Docling audit: document conversion admission (sole authority) ---
+# Design learned from docling-project/docling (MIT codebase; model
+# licences are separate and not covered by the code licence).
+_CONVERSION_FORMATS = frozenset({
+    "pdf", "docx", "pptx", "xlsx", "html", "epub", "eml", "msg",
+    "ics", "image", "latex", "text", "odt", "ods", "odp"})
+_CONVERSION_SOURCES = frozenset({"local_file", "url", "stream"})
+_CONVERSION_OCR = frozenset({"none", "auto", "tesseract", "easyocr",
+                             "rapidocr"})
+_CONVERSION_EXPORTS = frozenset({"markdown", "html", "json", "doctags"})
+
+
+def judged_document_conversion(input_format, source_kind, owner_approved,
+                               needs_ocr, ocr_engine, uses_model,
+                               model_licence_checked, export_format,
+                               citation_required):
+    """Exact admission only; garbage reads None, never converts.
+
+    A URL source is an outbound fetch and needs exact owner approval.
+    OCR-required (scanned) input never runs without an OCR engine.
+    Model weights carry their own licences: unchecked never runs.
+    Citation/provenance work requires the lossless JSON export;
+    markdown/html drop bounding boxes and reading-order provenance.
+    """
+    if input_format not in _CONVERSION_FORMATS \
+            or type(input_format) is not str:
+        return None
+    if source_kind not in _CONVERSION_SOURCES \
+            or type(source_kind) is not str:
+        return None
+    if ocr_engine not in _CONVERSION_OCR or type(ocr_engine) is not str:
+        return None
+    if export_format not in _CONVERSION_EXPORTS \
+            or type(export_format) is not str:
+        return None
+    for flag in (owner_approved, needs_ocr, uses_model,
+                 model_licence_checked, citation_required):
+        if type(flag) is not bool:
+            return None
+    if source_kind == "url" and not owner_approved:
+        return "refuse_url_unapproved"
+    if needs_ocr and ocr_engine == "none":
+        return "refuse_ocr_required"
+    if uses_model and not model_licence_checked:
+        return "refuse_model_licence"
+    if citation_required and export_format != "json":
+        return "refuse_lossy_export"
+    return "convert"
+
+
+def document_conversion_may_run(**kwargs):
+    return judged_document_conversion(**kwargs) == "convert"
