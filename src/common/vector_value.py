@@ -377,3 +377,41 @@ def hybrid_may_search(alpha: Any, space_id: Any,
     return judged_hybrid_alpha(alpha, space_id, has_keyword,
                                has_vector) in (
         "hybrid", "keyword_only", "vector_only")
+
+
+# LanceDB audit (20261229, Apache-2.0 design): versioned tables
+# make every write a new version and old versions stay queryable
+# (checkout/tag/restore), so a reproducible read must pin an exact
+# version -- "latest" moves under the reader and is never a pin.
+# A tag only counts once resolved to a real version within the
+# table's history; future versions and garbage never read.
+MAX_TABLE_VERSION = 1_000_000_000
+_TAG_RE = re.compile(r"^tag:[A-Za-z0-9_.\\-]{1,128}$")
+
+
+def judged_table_version(requested: Any, *, latest_version: Any,
+                         reproducible: Any,
+                         tag_version: Any = None) -> Optional[dict]:
+    if not _bounded_int(latest_version, 1, MAX_TABLE_VERSION):
+        return None
+    if not isinstance(reproducible, bool):
+        return None
+    if requested == "latest":
+        if reproducible:
+            return None
+        return {"version": latest_version, "pinned": False,
+                "read_only": False}
+    if isinstance(requested, str) and requested.startswith("tag:"):
+        if not _TAG_RE.match(requested):
+            return None
+        version = tag_version
+    else:
+        version = requested
+    if not _bounded_int(version, 1, latest_version):
+        return None
+    return {"version": version, "pinned": True,
+            "read_only": version < latest_version}
+
+
+def table_version_may_read(requested: Any, **kwargs: Any) -> bool:
+    return judged_table_version(requested, **kwargs) is not None
