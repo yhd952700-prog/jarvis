@@ -158,6 +158,11 @@ from src.common.scheduler_value import (
     judged_enqueue_payload as _enqueue_payload,
     judged_job_identity as _job_identity,
     judged_tick_seconds as _tick_seconds,
+    canonical_job_status as _canonical_status,
+    judged_error_text as _judged_error,
+    judged_job_dict as _judged_job,
+    judged_result_text as _judged_result,
+    payload_space_ok as _payload_space_ok,
     reentrant_flag as _reentrant_flag,
     run_at_iso_or_none as _run_at_iso,
 )
@@ -529,6 +534,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         audit_sink: Optional[AuditSink] = None,
         load_shed_fn: Optional[Callable[[], bool]] = None,
     ) -> None:
+        if db_path is not None and (
+                type(db_path) is not str or not db_path
+                or "\x00" in db_path):
+            raise ValueError("db_path must be a non-empty string")
+        if not callable(now_fn) or (
+                audit_sink is not None and not callable(audit_sink)) \
+                or (load_shed_fn is not None
+                    and not callable(load_shed_fn)):
+            raise ValueError(
+                "now_fn/audit_sink/load_shed_fn must be callable")
         self.db_path = db_path or default_scheduler_db()
         # 计数上限判定（semaphore-check-b）：NaN 比较恒假会让
         # slots 永不节流、inf/巨值无界领任务、字符串裸崩。
@@ -677,7 +692,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
 
     def _acquire_host_lease(self) -> str:
         """抢 DB 宿主租约；被占/库错一律抛错（fail-closed）。"""
-        now = self._now()
+        now = self._now_dt()
         expires = now + timedelta(seconds=self.host_lease_seconds)
         token = uuid.uuid4().hex
         with self._lock:
@@ -731,7 +746,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if token is None:
             raise SchedulerHostLeaseLost(
                 "本地排程器未持有宿主租约，停领新任务（fail-closed）")
-        now = self._now()
+        now = self._now_dt()
         renewed = self._host_lease_renewed_at
         if renewed is not None and (now - renewed).total_seconds() \
                 < self.host_lease_seconds / 3.0:
@@ -811,10 +826,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if self._host_lease_token is not None and row[1] == self._host_lease_token:
             from src.common.expiry_value import iso_expiry_or_none
             _held = iso_expiry_or_none(
-                row[3], 10 * 365 * 86400.0, now=self._now(),
+                row[3], 10 * 365 * 86400.0, now=self._now_dt(),
                 require_tz=False)
             held = _held is not None \
-                and _held.replace(tzinfo=None) > self._now()
+                and _held.replace(tzinfo=None) > self._now_dt()
         return {"owner": _lease_id_or_none(row[0]),
                 "heartbeat_at": _lease_id_or_none(row[2]),
                 "expires_at": _lease_id_or_none(row[3]),
@@ -1013,6 +1028,15 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     "concurrency_key must be a judged identity"
                     " <= 200 chars")
             concurrency_key = judged_concurrency
+        # Shadow space claim must be judged on the raw payload:
+        # cleaning drops shadow duplicate keys first.
+        space_id = _validate_space_id(space_id)
+        if payload is not None and not _payload_space_ok(
+                payload, space_id):
+            raise ValueError(
+                "payload space_id does not match enqueue space_id; "
+                "pass the server-validated space_id explicitly"
+            )
         judged_payload = _enqueue_payload(payload)
         if judged_payload is None:
             raise ValueError(
@@ -1027,30 +1051,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if reentrant is not None and _reentrant_flag(reentrant) is None:
             raise ValueError("reentrant must be a bool")
         priority = self._canonical_priority(priority)
-        space_id = _validate_space_id(space_id)
-        payload_space = payload.get("space_id")
-        if payload_space is not None and (
-                type(payload_space) is not str
-                or _validate_space_id(payload_space) != space_id):
-            # payload 自报归属与服务端参数不一致：拒绝，不静默改归属。
-            raise ValueError(
-                "payload space_id does not match enqueue space_id; "
-                "pass the server-validated space_id explicitly"
-            )
         # Finite/bounded (retry sweep 2026-12-26): NaN passed the
         # plain < comparisons, then _fail computed a NaN retry_at /
         # raised and left the job stuck running; unbounded attempts
         # are a retry storm. Reject at enqueue.
-        if isinstance(max_attempts, bool) \
-                or not isinstance(max_attempts, int) \
+        if type(max_attempts) is not int \
                 or not 1 <= max_attempts <= 1000:
             raise ValueError("max_attempts must be an int in 1..1000")
         for _name, _value in (
                 ("backoff_seconds", backoff_seconds),
                 ("max_backoff_seconds", max_backoff_seconds),
                 ("backoff_multiplier", backoff_multiplier)):
-            if isinstance(_value, bool) \
-                    or not isinstance(_value, (int, float)) \
+            if type(_value) not in (int, float) \
                     or not math.isfinite(_value):
                 raise ValueError(f"{_name} must be finite")
         if backoff_seconds < 0 or max_backoff_seconds < 0:
@@ -1079,7 +1091,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 "delay_seconds must be finite, >= 0 and <= 366 days")
         absolute = _as_iso(run_at)
         if absolute is None:
-            absolute = (self._now() + timedelta(seconds=delay)).isoformat()
+            absolute = (self._now_dt() + timedelta(seconds=delay)).isoformat()
         elif delay:
             raise ValueError("pass either run_at or delay_seconds, not both")
 
@@ -1087,7 +1099,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         ckey = concurrency_key or job_name
         flag = self._reentrant.get(job_name, False) \
             if reentrant is None else reentrant
-        now_iso = self._now().isoformat()
+        now_iso = self._now_dt().isoformat()
         params = (
             key,
             job_name,
@@ -1222,6 +1234,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         # (keeper path previously ignored garbage priority).
         judged_name = _job_identity(job_name, 200)
         judged_seed_key = _job_identity(seed_job_key, 500)
+        space_id = _validate_space_id(space_id)
+        if seed_payload is not None and not _payload_space_ok(
+                seed_payload, space_id):
+            raise ValueError(
+                "payload space_id does not match enqueue space_id; "
+                "pass the server-validated space_id explicitly"
+            )
         judged_seed_payload = _enqueue_payload(seed_payload)
         if judged_name is None or judged_seed_key is None \
                 or judged_seed_payload is None:
@@ -1236,18 +1255,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if keep_if is not None and not callable(keep_if):
             raise ValueError("keep_if must be callable or None")
         priority = self._canonical_priority(priority)
-        space_id = _validate_space_id(space_id)
-        payload_space = seed_payload.get("space_id")
-        if payload_space is not None and (
-                type(payload_space) is not str
-                or _validate_space_id(payload_space) != space_id):
-            raise ValueError(
-                "payload space_id does not match enqueue space_id; "
-                "pass the server-validated space_id explicitly"
-            )
         seed_run_iso = _as_iso(seed_run_at)
         scope_sql, scope_params = _scope_clause(space_id)
-        now_iso = self._now().isoformat()
+        now_iso = self._now_dt().isoformat()
         flag = (
             self._reentrant.get(job_name, False)
             if reentrant is None
@@ -1256,33 +1266,47 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # scheduler-check-f: shadow stock status/name
+                # rows are the same chain; exact-status SQL never
+                # saw them and convergence left a second chain.
                 rows = self._conn.execute(
-                    "SELECT id, job_key, payload, status, run_at, attempts,"
-                    " space_id FROM local_jobs WHERE job_name = ?"
-                    " AND status IN ('pending','running','retry_wait')"
+                    "SELECT id, job_key, job_name, payload, status,"
+                    " run_at, attempts, space_id FROM local_jobs"
+                    " WHERE status NOT IN"
+                    " ('completed','dead','cancelled')"
                     + scope_sql
-                    + " ORDER BY run_at, id",
-                    (job_name, *scope_params),
+                    + " ORDER BY run_at, id LIMIT 100000",
+                    scope_params,
                 ).fetchall()
                 active: List[Dict[str, Any]] = []
                 for row in rows:
+                    status = _canonical_status(row[4])
+                    if status not in ACTIVE_STATUSES:
+                        continue
+                    if _job_identity(row[2], 200) != job_name:
+                        continue
                     # Judged stock row: corrupt payload/attempts
                     # never crash convergence for the whole chain.
                     active.append(
                         {
                             "id": int(row[0]),
                             "job_key": _sched_label(row[1]),
-                            "payload": _claimed_payload(row[2]) or {},
-                            "status": _sched_label(row[3]),
-                            "run_at": _run_at_iso(row[4]) or "",
-                            "attempts": _sched_count(row[5]),
-                            "space_id": _sched_label(row[6]) or None,
+                            "payload": _claimed_payload(row[3]) or {},
+                            "status": status,
+                            "run_at": _run_at_iso(row[5]) or "",
+                            "attempts": _sched_count(row[6]),
+                            "space_id": _sched_label(row[7]) or None,
                         }
                     )
                 # Only exact True keeps a chain ("false" is truthy).
+                # keep_if receives a copy: mutating it must not
+                # forge the keeper id or hide a second chain.
                 eligible = [
                     job for job in active
-                    if keep_if is None or keep_if(job) is True
+                    if keep_if is None or keep_if({
+                        **job,
+                        "payload": dict(job["payload"]),
+                    }) is True
                 ]
                 eligible.sort(
                     key=lambda job: (
@@ -1308,8 +1332,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         "UPDATE local_jobs SET status = ?, updated_at = ?,"
                         " lease_owner = NULL, lease_expires_at = NULL,"
                         " lease_token = NULL"
-                        f" WHERE id IN ({marks})"
-                        " AND status IN ('pending','running','retry_wait')",
+                        f" WHERE id IN ({marks})",
                         (CANCELLED, now_iso, *cancelled_ids),
                     )
                 if keeper is not None:
@@ -1390,32 +1413,40 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         prefix = _cancel_prefix_or_none(prefix)
         if prefix is None:
             raise ValueError("prefix must be non-empty")
-        now = self._now().isoformat()
+        # Shadow prefix spelling is the same job-key prefix.
+        prefix = _sched_label(prefix) or prefix
+        now = self._now_dt().isoformat()
         # LIKE 通配符必须转义：prefix 里的 %/_ 若原样进 LIKE，
         # 一条提醒的取消能误伤 key 相近的其他 job（跨归属同理）。
         escaped = like_escape(prefix)
         scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
-            # 先圈出 running 行：落库后要向这些 handler 投递取消信号。
+            # scheduler-check-f: shadow stock status rows are
+            # active too; exact-status SQL left them to run.
+            matched = self._conn.execute(
+                "SELECT id, status FROM local_jobs"
+                " WHERE job_key LIKE ? ESCAPE '\\'" + scope_sql
+                + " LIMIT 100000",
+                (f"{escaped}%", *scope_params),
+            ).fetchall()
+            active_ids = [
+                int(row[0]) for row in matched
+                if _canonical_status(row[1]) in ACTIVE_STATUSES]
             running_ids = [
-                int(row[0])
-                for row in self._conn.execute(
-                    "SELECT id FROM local_jobs"
-                    " WHERE job_key LIKE ? ESCAPE '\\'"
-                    " AND status = 'running'" + scope_sql,
-                    (f"{escaped}%", *scope_params),
-                ).fetchall()
-            ]
-            cursor = self._conn.execute(
-                "UPDATE local_jobs SET status = ?, updated_at = ?,"
-                " lease_owner = NULL, lease_expires_at = NULL,"
-                " lease_token = NULL"
-                " WHERE job_key LIKE ? ESCAPE '\\'"
-                " AND status IN ('pending','running','retry_wait')"
-                + scope_sql,
-                (CANCELLED, now, f"{escaped}%", *scope_params),
-            )
-            cancelled = int(cursor.rowcount)
+                int(row[0]) for row in matched
+                if _canonical_status(row[1]) == RUNNING]
+            cancelled = 0
+            for start in range(0, len(active_ids), 500):
+                chunk = active_ids[start:start + 500]
+                marks = ",".join("?" for _ in chunk)
+                cursor = self._conn.execute(
+                    "UPDATE local_jobs SET status = ?, updated_at = ?,"
+                    " lease_owner = NULL, lease_expires_at = NULL,"
+                    " lease_token = NULL"
+                    f" WHERE id IN ({marks})",
+                    (CANCELLED, now, *chunk),
+                )
+                cancelled += int(cursor.rowcount)
         self._signal_cancel(running_ids)
         return cancelled
 
@@ -1442,7 +1473,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             return None
         job_id = judged_id
         scope_sql, scope_params = _scope_clause(space_id)
-        now = self._now().isoformat()
+        now = self._now_dt().isoformat()
         was_running = False
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -1454,15 +1485,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 if row is None:
                     self._conn.execute("COMMIT")
                     return None
-                status = str(row[0])
+                # scheduler-check-f: shadow stock status is the
+                # same state; PENDING read not-active and ran.
+                status = _canonical_status(row[0]) or ""
                 was_running = status == RUNNING
                 if status in ACTIVE_STATUSES:
                     self._conn.execute(
                         "UPDATE local_jobs SET status = ?, updated_at = ?,"
                         " lease_owner = NULL, lease_expires_at = NULL,"
                         " lease_token = NULL"
-                        " WHERE id = ? AND status IN"
-                        " ('pending','running','retry_wait')",
+                        " WHERE id = ?",
                         (CANCELLED, now, job_id),
                     )
                     status = CANCELLED
@@ -1503,7 +1535,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             return None
         job_id = judged_id
         scope_sql, scope_params = _scope_clause(space_id)
-        now_dt = self._now()
+        now_dt = self._now_dt()
         now = now_dt.isoformat()
         delay = bounded_duration(
             delay_seconds, low=0.0, high=366 * 86400.0)
@@ -1525,9 +1557,25 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 if row is None:
                     self._conn.execute("COMMIT")
                     return None
-                if str(row[3]) != DEAD:
+                if _canonical_status(row[3]) != DEAD:
                     raise ValueError(
                         "only dead letters can be redriven")
+                # scheduler-check-f: judged stock copy.  Empty
+                # concurrency crashed NOT NULL, secret concurrency
+                # ditto, huge max_attempts was a retry storm,
+                # empty name inserted an unclaimable copy, garbage
+                # space rode cross-scope, timeout 0 rode.
+                judged_name = _job_identity(row[1], 200)
+                if judged_name is None:
+                    raise ValueError(
+                        "dead letter job_name is not a judged identity")
+                try:
+                    judged_space = _validate_space_id(row[11])
+                except ValueError:
+                    raise ValueError(
+                        "dead letter space_id is not judged") from None
+                judged_concurrency = _job_identity(row[8], 200) \
+                    or judged_name
                 priority = normalize_priority(row[12]) or DEFAULT_PRIORITY
                 self._check_admission(priority)
                 cur = self._conn.execute(
@@ -1538,24 +1586,25 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     "  reentrant, space_id, priority, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        f"{_sched_label(row[0])}:redrive:"
+                        f"{_sched_label(row[0]) or 'redrive'}:redrive:"
                         f"{uuid.uuid4().hex[:12]}",
-                        _sched_label(row[1]),
+                        judged_name,
                         _sched_payload_text(row[2]),
                         PENDING,
                         run_at,
-                        _sched_count(row[4]) or DEFAULT_MAX_ATTEMPTS,
+                        _sched_count(row[4], cap=1000)
+                        or DEFAULT_MAX_ATTEMPTS,
                         bounded_duration(row[5], low=0.0)
                         or DEFAULT_BACKOFF_SECONDS,
                         bounded_duration(row[6], low=0.0)
                         or DEFAULT_BACKOFF_MULTIPLIER,
                         bounded_duration(row[7], low=0.0)
                         or DEFAULT_MAX_BACKOFF_SECONDS,
-                        _sched_label(row[8]) or None,
-                        bounded_duration(row[9], low=0.0),
+                        judged_concurrency,
+                        timeout_seconds_or_none(row[9])
+                        or self.job_timeout_seconds,
                         1 if _sched_enabled(row[10]) else 0,
-                        row[11] if isinstance(row[11], str)
-                        and row[11].strip() else None,
+                        judged_space,
                         priority,
                         now,
                         now,
@@ -1570,11 +1619,62 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "local_scheduler.dead_letter_redriven",
             "success",
             {"job_id": job_id, "new_job_id": new_id,
-             "space_id": row[11] if isinstance(row[11], str) else None},
+             "space_id": _sched_label(row[11]) or None},
         )
         return new_id
 
     # -- claim / state transitions ----------------------------------------
+
+    def _normalize_stock_rows(self, now_iso: str) -> None:
+        """Canonicalize shadow stock rows inside the caller's
+        write transaction (scheduler-check-f).
+
+        Shadow status/name/concurrency/priority spellings were
+        second identities to exact SQL: claim ran beside a
+        shadow serial group, shadow running leases never
+        recovered, garbage run_at executed early.  Only rows
+        that can differ are scanned; garbage run_at on an
+        active row dead-letters instead of executing.
+        """
+        rows = self._conn.execute(
+            "SELECT id, job_name, status, run_at, concurrency_key,"
+            " priority FROM local_jobs WHERE"
+            " status NOT IN ('pending','running','retry_wait',"
+            " 'completed','dead','cancelled')"
+            " OR (status IN ('pending','running','retry_wait') AND ("
+            "  concurrency_key GLOB '*[^ -~]*'"
+            "  OR job_name GLOB '*[^ -~]*'"
+            "  OR priority NOT IN"
+            "   ('critical','high','medium','low')"
+            "  OR run_at NOT GLOB '????-??-??T*'))"
+            " LIMIT 100000"
+        ).fetchall()
+        for row in rows:
+            status = _canonical_status(row[2])
+            if status is None:
+                continue
+            name = _job_identity(row[1], 200)
+            concurrency = _job_identity(row[4], 200) or name or ""
+            priority = normalize_priority(row[5]) or DEFAULT_PRIORITY
+            run_at = _run_at_iso(row[3])
+            if status in ACTIVE_STATUSES and run_at is None:
+                self._conn.execute(
+                    "UPDATE local_jobs SET status = 'dead',"
+                    " last_error = ?, dead_lettered_at = ?,"
+                    " updated_at = ?, lease_owner = NULL,"
+                    " lease_expires_at = NULL, lease_token = NULL"
+                    " WHERE id = ?",
+                    ("run_at is not a judged timestamp",
+                     now_iso, now_iso, row[0]),
+                )
+                continue
+            self._conn.execute(
+                "UPDATE local_jobs SET status = ?, job_name = ?,"
+                " run_at = ?, concurrency_key = ?, priority = ?"
+                " WHERE id = ?",
+                (status, name or row[1], run_at or row[3],
+                 concurrency, priority, row[0]),
+            )
 
     def _claim_due(
         self, limit: int, only_job_names: Optional[frozenset] = None
@@ -1588,7 +1688,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         ``only_job_names`` 非空时只认领这些作业（shedding 时只认领关键作业，
         非关键作业留在队列里，下个 tick 重试——延期，不是丢弃）。
         """
-        now_dt = self._now()
+        now_dt = self._now_dt()
         now = now_dt.isoformat()
         lease_until = (now_dt + timedelta(seconds=self.lease_seconds)).isoformat()
         claimed: List[Dict[str, Any]] = []
@@ -1620,6 +1720,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                self._normalize_stock_rows(now)
                 for _ in range(judged_limit):
                     row = self._conn.execute(
                         "SELECT id, job_key, job_name, payload, attempts, max_attempts,"
@@ -1715,7 +1816,11 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         返回是否落盘。旧 attempt 迟到完成、或被 cancel 后 handler
         吞取消跑完，token 不匹配 → False，状态原样保留。
         """
-        now = self._now().isoformat()
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return False
+        job_id = judged_id
+        now = self._now_dt().isoformat()
         fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
             cursor = self._conn.execute(
@@ -1724,7 +1829,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 " lease_expires_at = NULL, lease_token = NULL"
                 " WHERE id = ? AND status = 'running'" + fence_sql,
                 (
-                    json.dumps(result, ensure_ascii=False, default=str),
+                    # scheduler-check-f: strict bounded cleaned
+                    # result; secret/NaN/object-repr/huge rode
+                    # to disk, circular crashed leaving running.
+                    _judged_result(result),
                     now,
                     now,
                     job_id,
@@ -1764,13 +1872,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             default_cap=DEFAULT_MAX_BACKOFF_SECONDS)
 
     def _fail(self, job: Dict[str, Any], error: str) -> None:
-        # Judged (backoff-check): tampered attempt counters crashed
-        # int() and a container error crashed error[:1000] below.
-        attempt = _bv.attempt_or_default(job.get("attempts"), 1, lo=1)
-        max_attempts = _bv.attempt_or_default(
-            job.get("max_attempts"), 1, lo=1)
-        if not isinstance(error, str):
-            error = "unknown error"
+        # Judged (backoff-check + scheduler-check-f): tampered
+        # job dict crashed KeyError, secret error rode store /
+        # audit / hooks / logs.
+        judged = _judged_job(job)
+        if judged is None:
+            return
+        job = judged
+        attempt = job["attempts"]
+        max_attempts = job["max_attempts"]
+        error = _judged_error(error)
         with self._lock:
             row = self._conn.execute(
                 "SELECT backoff_seconds, backoff_multiplier, max_backoff_seconds"
@@ -1787,8 +1898,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             backoff_seconds=row[0],
             backoff_multiplier=row[1],
             max_backoff_seconds=row[2], attempt=attempt)
-        retry_at = (self._now() + timedelta(seconds=delay)).isoformat()
-        now = self._now().isoformat()
+        retry_at = (self._now_dt() + timedelta(seconds=delay)).isoformat()
+        now = self._now_dt().isoformat()
         # fencing：claimed job dict 带 lease_token；旧 attempt 的
         # 迟到失败不能把新 attempt 打回 retry_wait。
         fence_sql, fence_params = self._fence_clause(
@@ -1800,7 +1911,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 " last_error = ?, updated_at = ?, lease_owner = NULL,"
                 " lease_expires_at = NULL, lease_token = NULL"
                 " WHERE id = ? AND status = 'running'" + fence_sql,
-                (retry_at, error[:1000], now, job["id"], *fence_params),
+                (retry_at, error, now, job["id"], *fence_params),
             )
         if cursor.rowcount == 0:
             logger.info(
@@ -1820,7 +1931,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         )
 
     def _dead_letter(self, job: Dict[str, Any], error: str, attempts: int) -> None:
-        now = self._now().isoformat()
+        judged = _judged_job(job)
+        if judged is None:
+            return
+        job = judged
+        attempts = _sched_count(attempts, cap=1000) or job["attempts"]
+        error = _judged_error(error)
+        now = self._now_dt().isoformat()
         fence_sql, fence_params = self._fence_clause(
             job["lease_token"] if "lease_token" in job else _UNSET
         )
@@ -1830,7 +1947,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 " dead_lettered_at = ?, updated_at = ?, lease_owner = NULL,"
                 " lease_expires_at = NULL, lease_token = NULL"
                 " WHERE id = ? AND status = 'running'" + fence_sql,
-                (error[:1000], now, now, job["id"], *fence_params),
+                (error, now, now, job["id"], *fence_params),
             )
         if cursor.rowcount == 0:
             # 已被取消、已由别处结束、或旧 attempt 迟到：死信不能
@@ -1854,7 +1971,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "job_name": job["job_name"],
             "attempts": attempts,
             "max_attempts": job["max_attempts"],
-            "error": error[:500],
+            "error": _judged_error(error, 500),
         }
         if job.get("space_id"):
             details["space_id"] = job["space_id"]
@@ -1865,7 +1982,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "job_name": job["job_name"],
             "payload": dict(job.get("payload") or {}),
             "attempts": attempts,
-            "last_error": error[:1000],
+            "last_error": error,
             "space_id": job.get("space_id"),
         }
         fire_dead_letter_hooks(self._dead_letter_hooks, info)
@@ -1876,7 +1993,11 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         fencing：旧 attempt 停机释放不能把新 attempt 打回 pending；
         被用户取消的 job 也不走这里（_execute 先查 cancel 登记）。
         """
-        now = self._now().isoformat()
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return
+        job_id = judged_id
+        now = self._now_dt().isoformat()
         fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
             self._conn.execute(
@@ -1900,11 +2021,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         periodic sweep stays lease-based (``force=False``) so a live lease is
         never stolen.
         """
-        now = self._now()
+        now = self._now_dt()
         now_iso = now.isoformat()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                self._normalize_stock_rows(now_iso)
                 if _lease_true_flag(force):
                     rows = self._conn.execute(
                         "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
@@ -1922,13 +2044,29 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         (now_iso,),
                     ).fetchall()
                 dead_infos: List[Dict[str, Any]] = []
+                recovered = 0
                 for (
                     job_id, attempts, max_attempts, reentrant, exec_started_at,
                     job_key, job_name, payload, space_id, lease_token,
                 ) in rows:
                     if job_id in self._active_ids:
                         continue
-                    if exec_started_at and not reentrant:
+                    # scheduler-check-f: judged stock row.  Text
+                    # counters / corrupt payload crashed the whole
+                    # sweep, reentrant="false" reran a
+                    # non-idempotent handler, secret labels rode
+                    # audit/hooks.
+                    attempts = _sched_count(attempts, cap=1000)
+                    max_attempts = _sched_count(
+                        max_attempts, cap=1000) or 1
+                    reentrant = _sched_enabled(reentrant)
+                    exec_started = type(exec_started_at) is str \
+                        and bool(exec_started_at.strip())
+                    job_key = _sched_label(job_key)
+                    job_name = _sched_label(job_name)
+                    payload = _claimed_payload(payload) or {}
+                    space_id = _sched_label(space_id) or None
+                    if exec_started and not reentrant:
                         # 默认口径：不可重入。handler 已开始 = 副作用可能已发生，
                         # 重启后再跑就是第二条副作用 → 直接死信，不重跑。
                         cursor = self._conn.execute(
@@ -1949,11 +2087,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         )
                         if cursor.rowcount == 0:
                             continue
+                        recovered += 1
                         dead_infos.append({
                             "id": int(job_id), "job_key": job_key,
                             "job_name": job_name,
-                            "payload": json.loads(payload),
-                            "attempts": int(attempts),
+                            "payload": payload,
+                            "attempts": attempts,
                             "last_error": "执行已开始后进程退出；任务默认不可重入，"
                             "为避免重复副作用不再重跑",
                             "space_id": space_id,
@@ -1972,16 +2111,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         )
                         if cursor.rowcount == 0:
                             continue
+                        recovered += 1
                         dead_infos.append({
                             "id": int(job_id), "job_key": job_key,
                             "job_name": job_name,
-                            "payload": json.loads(payload),
-                            "attempts": int(attempts),
+                            "payload": payload,
+                            "attempts": attempts,
                             "last_error": "lease expired (worker crashed)",
                             "space_id": space_id,
                         })
                     else:
-                        self._conn.execute(
+                        cursor = self._conn.execute(
                             "UPDATE local_jobs SET status = 'retry_wait',"
                             " run_at = ?, last_error = 'lease expired (worker crashed)',"
                             " updated_at = ?, lease_owner = NULL,"
@@ -1990,20 +2130,22 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                             " AND lease_token IS ?",
                             (now_iso, now_iso, job_id, lease_token),
                         )
+                        recovered += int(cursor.rowcount)
                 self._conn.execute("COMMIT")
             except BaseException:
                 rollback_quietly(self._conn)
                 raise
-        if rows:
+        if recovered:
             logger.warning(
                 "local scheduler recovered %d crashed job lease(s): %s",
-                len(rows),
+                recovered,
                 ", ".join(str(r[0]) for r in rows[:20]),
             )
             self.audit_event(
                 "local_scheduler.recovered",
                 "attention",
-                {"count": len(rows), "job_ids": [int(r[0]) for r in rows]},
+                {"count": recovered,
+                 "job_ids": [int(r[0]) for r in rows]},
             )
         # 恢复路径进的死信与重试耗尽同等可见：审计 + hook（如提醒标
         # missed），死信行已先落盘，通知失败不回滚。
@@ -2020,7 +2162,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             self.audit_event(
                 "local_scheduler.dead_letter", "failure", details)
             fire_dead_letter_hooks(self._dead_letter_hooks, info)
-        return len(rows)
+        return recovered
 
     def heartbeat(
         self, job_id: Optional[int] = None, lease_token: Any = _UNSET
@@ -2037,12 +2179,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         token 上下文时退回 lease_owner 条件（同进程 owner 续租）。
         """
         target = job_id if job_id is not None else _CURRENT_JOB_ID.get()
+        target = _cancel_job_id_or_none(target)
         if target is None:
             return
         if lease_token is _UNSET and _CURRENT_JOB_ID.get() == target:
             lease_token = _CURRENT_LEASE_TOKEN.get()
         fence_sql, fence_params = self._fence_clause(lease_token)
-        lease_until = (self._now() + timedelta(seconds=self.lease_seconds)).isoformat()
+        lease_seconds = bounded_duration(
+            self.lease_seconds, low=0.001) or DEFAULT_LEASE_SECONDS
+        lease_until = (self._now_dt() + timedelta(
+            seconds=lease_seconds)).isoformat()
         with self._lock:
             self._conn.execute(
                 "UPDATE local_jobs SET lease_expires_at = ?, updated_at = ?"
@@ -2050,7 +2196,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 + fence_sql,
                 (
                     lease_until,
-                    self._now().isoformat(),
+                    self._now_dt().isoformat(),
                     target,
                     self.owner,
                     *fence_params,
@@ -2078,7 +2224,11 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         （被 cancel 清 token / 被回收后新 attempt claim），调用方
         绝不能再跑 handler——副作用一步都不能发生。
         """
-        now = self._now().isoformat()
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return False
+        job_id = judged_id
+        now = self._now_dt().isoformat()
         fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
             cursor = self._conn.execute(
@@ -2242,7 +2392,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
     def _count_due_non_critical(self) -> int:
         """当前到期未领的非关键作业数（shedding 延期计数用；近似口径，
         含可能被同 key running 行挡住的——计数只用于可见性，不作执行依据）。"""
-        now = self._now().isoformat()
+        now = self._now_dt().isoformat()
         placeholders = ",".join("?" for _ in sorted(CRITICAL_SCHEDULER_JOBS))
         with self._lock:
             row = self._conn.execute(
@@ -2418,9 +2568,20 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
 
     # -- inspection / hooks ---------------------------------------------
 
+    def _now_dt(self) -> datetime:
+        """Judged clock: tampered/garbage now_fn output reads
+        real UTC now instead of crashing every transition."""
+        try:
+            value = self._now()
+        except Exception:  # noqa: BLE001 - judged shape
+            return utc_now()
+        if type(value) is datetime and 1970 <= value.year <= 2100:
+            return value
+        return utc_now()
+
     def now(self) -> datetime:
         """The scheduler's clock (fake-able in tests)."""
-        return self._now()
+        return self._now_dt()
 
     def audit_event(self, action: str, outcome: str, details: Dict[str, Any]) -> None:
         """Emit an audit event; failure is logged, never propagates.
@@ -2429,10 +2590,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         lease recovery are already committed), so a broken audit sink must not
         roll the transition back or kill the loop.
         """
+        judged_action = _sched_label(action) or "local_scheduler.event"
+        judged_outcome = _sched_label(outcome) or "unknown"
+        from src.common.scheduler_value import judged_payload_dict
+
+        judged_details = judged_payload_dict(details)
         try:
-            self._audit_sink(action, outcome, details)
+            self._audit_sink(judged_action, judged_outcome,
+                             judged_details)
         except Exception:  # noqa: BLE001
-            logger.exception("local scheduler audit write failed (action=%s)", action)
+            logger.exception(
+                "local scheduler audit write failed (action=%s)",
+                judged_action)
 
     _JOB_COLUMNS = (
         "id, job_key, job_name, payload, status, run_at, attempts,"
@@ -2490,7 +2659,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if row is None:
             return None
         return self._job_from_row(
-            row, now_epoch=_epoch_of_dt(self._now())
+            row, now_epoch=_epoch_of_dt(self._now_dt())
         )
 
     def list_jobs(
@@ -2515,7 +2684,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         where = " WHERE 1=1" + scope_sql
         params: List[Any] = list(scope_params)
         if status is not None:
-            where += " AND status = ?"
+            where += " AND lower(trim(status)) = ?"
             params.append(status)
         with self._lock:
             rows = self._conn.execute(
@@ -2523,7 +2692,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 + " ORDER BY id DESC LIMIT ?",
                 (*params, _job_limit(limit)),
             ).fetchall()
-        now_epoch = _epoch_of_dt(self._now())
+        now_epoch = _epoch_of_dt(self._now_dt())
         priority_cache: Dict[Any, Any] = {}
         out = []
         for row in rows:
@@ -2546,14 +2715,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         整形几百行——那会反过来堵住被轮询的排程器本身。
         """
         scope_sql, scope_params = _scope_clause(space_id)
-        now = now_iso or self._now().isoformat()
+        # Garbage now_iso reads the scheduler clock, never binds
+        # a container or counts against a secret-shaped string.
+        now = _run_at_iso(now_iso) if now_iso is not None else None
+        now = now or self._now_dt().isoformat()
         with self._lock:
             row = self._conn.execute(
                 "SELECT"
-                " COALESCE(SUM(CASE WHEN status IN ('pending','retry_wait')"
+                " COALESCE(SUM(CASE WHEN lower(trim(status))"
+                "   IN ('pending','retry_wait')"
                 "   AND run_at <= ? THEN 1 ELSE 0 END), 0),"
-                " COALESCE(SUM(CASE WHEN status = 'running'"
-                "   THEN 1 ELSE 0 END), 0)"
+                " COALESCE(SUM(CASE WHEN lower(trim(status))"
+                "   = 'running' THEN 1 ELSE 0 END), 0)"
                 " FROM local_jobs WHERE 1=1" + scope_sql,
                 (now, *scope_params),
             ).fetchone()
@@ -2569,7 +2742,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             row = self._conn.execute(
-                "SELECT COUNT(*) FROM local_jobs WHERE status = 'dead'"
+                "SELECT COUNT(*) FROM local_jobs"
+                " WHERE lower(trim(status)) = 'dead'"
                 + scope_sql,
                 scope_params,
             ).fetchone()

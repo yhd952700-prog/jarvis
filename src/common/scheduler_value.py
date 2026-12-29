@@ -480,11 +480,17 @@ def stats_dict(value: Any) -> dict:
     # schedule-check-i: garbage/secret prefix ate the scan cap
     # and hid true rows; bounded scan collects judged rows.
     for key, count in islice(dict.items(value), 100000):
-        label = label_or_empty(key)
-        if label and label not in out and not _is_secret_key(label):
-            out[label] = count_or_zero(count, cap=10 ** 9)
-            if len(out) >= 64:
-                break
+        # scheduler-check-f: shadow status spellings are one
+        # state; duplicate canonical rows sum, never split.
+        status_label = job_status_or_none(key, JOB_STATUSES)
+        label = status_label or label_or_empty(key)
+        if label and not _is_secret_key(label):
+            if label in out and status_label is not None:
+                out[label] = min(
+                    10 ** 9,
+                    out[label] + count_or_zero(count, cap=10 ** 9))
+            elif label not in out and len(out) < 64:
+                out[label] = count_or_zero(count, cap=10 ** 9)
     return out
 
 
@@ -1107,3 +1113,113 @@ def judged_claimed_payload(value: Any) -> Optional[dict]:
     if type(parsed) is not dict:
         return None
     return judged_payload_dict(parsed)
+
+
+# --- scheduler-check-f: shadow stock / terminal shapes ---
+# Shadow stock status (PENDING / padded / fullwidth) was a
+# phantom state: cancel read not-active and the job still ran,
+# filtered list/due missed it, stats split it, converge never
+# saw the second chain, claim ran beside a shadow serial
+# group and executed garbage run_at early.  Corrupt recovery
+# rows crashed the whole sweep (json.loads / text counters)
+# and reentrant="false" reran a non-idempotent handler.
+# Handler result secret/NaN/object-repr/huge rode to disk,
+# circular result crashed the terminal write leaving the job
+# running, secret error rode store/audit/hooks/logs.
+
+def canonical_job_status(value: Any) -> Optional[str]:
+    return job_status_or_none(value, JOB_STATUSES)
+
+
+def judged_result_text(value: Any) -> str:
+    """Handler result -> strict bounded cleaned JSON text.
+
+    Secret keys/values dropped by the export authority, NaN /
+    object repr / circular / huge never ride or crash the
+    terminal write; unserializable reads a judged marker.
+    """
+    import json
+
+    from src.common.export_value import clean_export_value
+
+    try:
+        cleaned = _clean_payload_value(clean_export_value(value))
+        text = json.dumps(cleaned, ensure_ascii=False,
+                          allow_nan=False, sort_keys=True)
+    except (TypeError, ValueError, RecursionError):
+        return '{"result_unserializable": true}'
+    if len(text) > MAX_JOB_JSON_CHARS:
+        return '{"result_too_large": true}'
+    return text
+
+
+def judged_error_text(value: Any, limit: int = 1000) -> str:
+    """Error text for store/audit/hooks/logs: exact str,
+    secret-shaped withheld whole, other secrets redacted by
+    the redaction authority, invisible stripped, bounded."""
+    if type(value) is not str or not value:
+        return "unknown error"
+    judged_limit = limit if type(limit) is int \
+        and 1 <= limit <= 10000 else 1000
+    window = value[:8192]
+    if _secret_shaped(window):
+        return "error details withheld"
+    from src.common.redaction import redact_text
+
+    cleaned = "".join(
+        ch for ch in redact_text(window)
+        if ch in ("\n", "\t")
+        or (not _is_invisible(ch) and not _is_noncharacter(ch)))
+    cleaned = cleaned.strip()
+    if not cleaned or _secret_shaped(cleaned):
+        return "error details withheld"
+    return cleaned[:judged_limit]
+
+
+def payload_space_ok(payload: Any, space_id: Any) -> bool:
+    """Payload space claim: only the exact ``space_id`` key may
+    claim ownership and it must equal the server-validated
+    space; shadow spellings (spaceId / SPACE_ID) beside or
+    instead of the exact key are a second ownership claim."""
+    if type(payload) is not dict:
+        return False
+    from src.common.catalog_value import squashed_key
+
+    for key in dict.keys(payload):
+        if type(key) is not str:
+            return False
+        if squashed_key(key) != "spaceid":
+            continue
+        if key != "space_id":
+            return False
+        value = dict.get(payload, key)
+        if value is not None and (
+                type(value) is not str or value != space_id):
+            return False
+    return True
+
+
+def judged_job_dict(value: Any) -> Optional[dict]:
+    """Claimed-job dict for terminal writes: exact dict and
+    id, judged counters/labels/payload; garbage reads None
+    so a tampered dict never crashes fail/dead handling."""
+    if type(value) is not dict:
+        return None
+    job_id = event_id_or_none(dict.get(value, "id"))
+    if job_id is None:
+        return None
+    out = {
+        "id": job_id,
+        "attempts": count_or_zero(dict.get(value, "attempts"),
+                                  cap=1000) or 1,
+        "max_attempts": count_or_zero(
+            dict.get(value, "max_attempts"), cap=1000) or 1,
+        "job_name": label_or_empty(dict.get(value, "job_name")),
+        "job_key": label_or_empty(dict.get(value, "job_key")),
+        "payload": judged_payload_dict(dict.get(value, "payload")),
+        "space_id": label_or_empty(dict.get(value, "space_id"))
+        or None,
+    }
+    if "lease_token" in value:
+        out["lease_token"] = dict.get(value, "lease_token")
+    return out
