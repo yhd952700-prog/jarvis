@@ -264,3 +264,53 @@ accounts. Not pushed public, no tags. Stock bad rows
 read-cleaned/skipped, not rewritten or deleted (Hughes
 approved deletion; backup + list + CI-green round still
 required, not done in this line).
+
+## memory-check-i 2026-12-28
+
+Residual new shapes (a-h + recall a-b judged surfaces not
+redone; probe temp only, fake values, all hit): synonym/leet
+sensitive keys (magic_link/invite_code/reset_code/
+verification_code/p@ssword/passw0rd/t0ken/s3cret/api-k3y)
+rode context/metadata; combining overlay identity
+(a+U+0336lice) rode identity/text/context key beside alice
+and won dedup; wrapped/trailing-variant shadow keys
+([author]/author。) were a second key identity beside exact;
+wrapped/leet enum spellings ([success]/success。/succ355)
+read unknown on write and recall faces, stock terminal rows
+lost; fullwidth numeric score/duration (０.９/９) read the
+default/zero; 100 unsafe list rows ate the context list cap
+and hid the real row; variant-punctuation tag (alice•bob)
+never matched alice.bob recall and split dedup.
+
+Fix in sole authority `src/common/memory_value.py`: sensitive
+key judgement delegates to privacy `_is_plaintext_field`;
+overlay judgement delegates to principal
+`overlay_mark_refused` (combining accents keep); shadow key
+identity strips wrapping/trailing-variant spelling before
+protocol decoded fold (my-key/my_key keep distinct); enum
+and recall enum delegate to retention `shadow_word`;
+score/duration string numbers NFKC-fold before parsing;
+context list scans bounded 10000 and collects 100 judged
+rows past a garbage prefix (legitimate None keeps place);
+`recall_fold` folds catalog variant punctuation to a dot and
+str_list dedup uses it.
+
+Guards `tests/test_memory_check_i_20261228.py` red 7 ->
+green 7. Narrow regression and ruff recorded in journal
+(`--noconftest` under high load, terminal proof is CI).
+Premerge script not in sparse tree if absent, honest.
+Tests zero deletion.
+
+Deployment: synonym/leet sensitive keys now drop from
+context/metadata, overlay identity/text/keys refuse/drop,
+wrapped shadow keys fold to the exact key, wrapped/leet
+enum spellings read the true member, fullwidth numeric
+score/duration read the true number, garbage list prefixes
+hide no real row, variant tags match canonical recall.
+
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, live mem0/model memory loop, real
+accounts. Not pushed public, no tags. Stock bad rows
+read-cleaned/skipped, not rewritten or deleted (Hughes
+approved deletion; backup + list + CI-green round still
+required, not done in this line).

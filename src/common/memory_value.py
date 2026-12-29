@@ -28,6 +28,13 @@ memory-check-h 20261228 残留：编码敏感/重复 context 键照骑、
 假 embedding、jwt/signature/dsn 等敏感同义词照骑。现编码键
 身份委托 protocol 权威、context 有界扫描收集有效键、空白
 字形拒绝、枚举影子折叠同判（歧义拒绝）、零向量读无。
+
+memory-check-i 20261228 残留：同义词/leet 敏感键照骑 context、
+覆盖线第二身份、包裹影子键第二身份、包裹/leet 枚举读未知、
+全角数字读默认、列表垃圾前缀藏真行、变体标点标签分裂。
+现敏感键委托 privacy 明文字段、覆盖线委托 principal、影子
+键剥包裹同判、枚举委托 retention 影子词、全角数字 NFKC、
+列表宽扫收集判定行、召回折叠变体标点归一。
 """
 from __future__ import annotations
 import math
@@ -141,6 +148,14 @@ def _unsafe(text: str, *, multiline: bool = True,
     # they rode memory text/identity/context (memory-check-g).
     from src.common.grant_value import _leading_mark, _shadow_glyph
     if _shadow_glyph(text) or _leading_mark(text.strip()):
+        return True
+    # Combining overlay/strikethrough marks split one visual
+    # name into a second identity (memory-check-i: a+U+0336lice
+    # rode identity/text/context key beside alice and won the
+    # dedup); judgement delegates to the principal authority.
+    # Combining accents (cafe+U+0301) keep.
+    from src.common.principal_names import overlay_mark_refused
+    if overlay_mark_refused(text):
         return True
     # Blank glyphs (Hangul/Khmer fillers, Braille blank) render
     # as nothing: a second invisible spelling in body text
@@ -298,9 +313,10 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
         if len(out) >= judged_cap:
             break
         text = judged_text_or_none(item, cap=10000)
-        # Shadow duplicates (GPU/gpu/ＧＰＵ, café/cafe+mark) are
-        # one tag; first spelling wins (memory-check-g).
-        folded = _shadow_fold(text) if text else ""
+        # Shadow duplicates (GPU/gpu/ＧＰＵ, café/cafe+mark,
+        # alice.bob/alice•bob) are one tag; first spelling
+        # wins (memory-check-g/i).
+        folded = recall_fold(text) if text else ""
         if text and folded not in seen \
                 and total + len(text) <= 200000:
             seen.add(folded)
@@ -334,10 +350,16 @@ def judged_count(value: Any, default: int, lo: int = 1,
 
 def _score_number(value: Any) -> Optional[float]:
     if type(value) is str:
-        if len(value) > 64 or not value.isascii() or "_" in value:
+        if len(value) > 64 or "_" in value:
+            return None
+        # Fullwidth digits/dot are the same number (memory-
+        # check-i: ０.９ read the default, ９ duration read 0);
+        # NFKC folds them, garbage still refuses.
+        folded = unicodedata.normalize("NFKC", value).strip()
+        if not folded.isascii():
             return None
         try:
-            number = float(value.strip())
+            number = float(folded)
         except ValueError:
             return None
         return number if math.isfinite(number) else None
@@ -364,11 +386,21 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
         # a fold matching two members is ambiguous, never a
         # silent first-wins pick.
         folded = recall_fold(value)
+        # Wrapped/leet spellings ([success]/success。/succ355)
+        # are the same member (memory-check-i: stock terminal
+        # rows read unknown); shadow word delegates to the
+        # retention authority.
+        from src.common.retention_value import shadow_word
+        shadow = shadow_word(value)
         matches = [member for member in enum_cls
-                   if folded and folded in (
+                   if folded and (folded in (
                        recall_fold(member.value)
                        if type(member.value) is str else "",
-                       recall_fold(member.name))]
+                       recall_fold(member.name))
+                       or shadow and shadow in (
+                           shadow_word(member.value)
+                           if type(member.value) is str else "",
+                           shadow_word(member.name)))]
         if len(matches) == 1:
             return matches[0]
     raise ValueError(f"invalid memory {what}")
@@ -400,6 +432,17 @@ def judged_duration_ms(value: Any) -> float:
 
 def _sensitive_key(key: Any) -> bool:
     if type(key) is not str or len(key) > 512:
+        return True
+    # Synonym/leet sensitive keys (magic_link/invite_code/
+    # p@ssword/t0ken) rode context/metadata (memory-check-i);
+    # plaintext-field judgement delegates to privacy authority.
+    from src.common.privacy_value import _is_plaintext_field
+    # Generic key/value are ordinary memory context keys
+    # (memory-check-g dedup定版), not plaintext secret fields
+    # on this face; leet/synonym spellings still drop.
+    _plain = "".join(ch for ch in _shadow_fold(key).lower()
+                     if ch.isalnum())
+    if _plain not in ("key", "value") and _is_plaintext_field(key):
         return True
     # Fullwidth/homoglyph sensitive keys (ｔoken, t+CYRILLIC-o+ken,
     # ＡpiKey) rode context past the ASCII table (memory-check-g);
@@ -457,9 +500,14 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
             canonical = key.strip()
             # Shadow/encoded duplicate keys (Key/key/ｋey/%6bey)
             # are one key; first row wins (memory-check-g/h).
-            # Decoded identity delegates to protocol authority.
+            # Wrapped/trailing-variant spellings ([author]/
+            # author。) are the same key too (memory-check-i);
+            # decoded identity delegates to protocol authority.
+            # Distinct separators (my-key/my_key) keep.
             from src.common.protocol_value import _decoded_fold_key
-            folded = _decoded_fold_key(canonical)
+            shadow = canonical.strip("[](){}<>\u00ab\u00bb")
+            shadow = shadow.rstrip("\u3002\u2022\u00b7\u30fb")
+            folded = _decoded_fold_key(shadow)
             if not canonical or folded in seen_keys:
                 continue
             seen_keys.add(folded)
@@ -469,9 +517,16 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
         return out
     if type(value) in (list, tuple):
         out = []
-        for item in value[:100]:
+        # Garbage prefix rows never eat the cap and hide real
+        # rows behind them (memory-check-i: 100 unsafe strings
+        # hid the real row); scan bounded, collect cap judged
+        # rows, legitimate None keeps its place.
+        for item in islice(value, 10000):
+            if len(out) >= 100:
+                break
             cleaned = _clean(item, budget, depth + 1)
-            out.append(None if cleaned is _DROP else cleaned)
+            if cleaned is not _DROP:
+                out.append(cleaned)
         return out
     if type(value) is str:
         if not budget.take(len(value)) or _unsafe(value) \
@@ -573,7 +628,18 @@ def recall_fold(value: Any) -> str:
     stored/display text is never rewritten by this fold."""
     if type(value) is not str or len(value) > 100000:
         return ""
-    return " ".join(_shadow_fold(value).split())
+    folded = _shadow_fold(value)
+    # Variant punctuation is the same separator (memory-
+    # check-i: alice•bob tag never matched alice.bob recall);
+    # fold the catalog variant table to a dot.
+    for ch in ("\u3002\uFF61\u2010\u2011\u2012\u2013\u2014"
+               "\u2212\u00B7\u30FB\u2022\u2236\uA789\u16EB"
+               "\u0701\u2027\u02F8\u02CD\u2982\u02D0\u02D1"
+               "\u29C2\u2015\u2E31\u0589\u0964\u2237\u2038"
+               "\u2E3A\u2E3B\u2044\u2215\u29F8\u29F5\u2571"
+               "\u2572\u2216"):
+        folded = folded.replace(ch, ".")
+    return " ".join(folded.split())
 
 
 def judged_recall_limit(value: Any, default: int = 5,
@@ -647,9 +713,15 @@ def judged_recall_enum(value: Any, enum_cls: Any) -> Optional[Any]:
     folded = recall_fold(value)
     if not folded:
         return None
+    from src.common.retention_value import shadow_word
+    shadow = shadow_word(value)
     for member in enum_cls:
         if folded in (recall_fold(member.value),
-                      recall_fold(member.name)):
+                      recall_fold(member.name)) \
+                or shadow and shadow in (
+                    shadow_word(member.value)
+                    if type(member.value) is str else "",
+                    shadow_word(member.name)):
             return member
     return None
 
