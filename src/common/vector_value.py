@@ -415,3 +415,62 @@ def judged_table_version(requested: Any, *, latest_version: Any,
 
 def table_version_may_read(requested: Any, **kwargs: Any) -> bool:
     return judged_table_version(requested, **kwargs) is not None
+
+# pgvector audit (20261229, PostgreSQL License design): vectors live
+# beside relational rows, exact search is the default with perfect
+# recall, and HNSW/IVFFlat are approximate trades. Indexable
+# dimension is capped per column type (vector 2000, halfvec 4000,
+# bit 64000, sparsevec 1000 non-zero) below the 16000 storable cap:
+# a 3072-dim model must explicitly choose halfvec, never be silently
+# truncated or switched. IVFFlat lists are trained from data, so an
+# empty table cannot build one; HNSW needs no training. sparsevec
+# has no IVFFlat. Space filter stays pinned exactly (Qdrant batch):
+# a shared table without it could cross Spaces.
+PGVECTOR_STORAGE_MAX = {"vector": 16000, "halfvec": 16000,
+                        "bit": 64000, "sparsevec": 16000}
+PGVECTOR_INDEX_MAX = {"vector": 2000, "halfvec": 4000,
+                      "bit": 64000, "sparsevec": 1000}
+PGVECTOR_INDEX_TYPES = ("none", "hnsw", "ivfflat")
+
+
+def judged_pgvector_index(column_type: Any, *, dimension: Any,
+                          index_type: Any,
+                          space_filter_pinned: Any,
+                          row_count: Any = None, lists: Any = None,
+                          probes: Any = None,
+                          ef_search: Any = None) -> Optional[dict]:
+    if not isinstance(column_type, str) or column_type not in PGVECTOR_STORAGE_MAX:
+        return None
+    if not isinstance(index_type, str) or index_type not in PGVECTOR_INDEX_TYPES:
+        return None
+    if space_filter_pinned is not True:
+        return None
+    if not _bounded_int(dimension, 1,
+                        PGVECTOR_STORAGE_MAX[column_type]):
+        return None
+    out = {"column_type": column_type, "dimension": dimension,
+           "index_type": index_type, "exact": index_type == "none"}
+    if index_type == "none":
+        return out
+    if dimension > PGVECTOR_INDEX_MAX[column_type]:
+        return None
+    if index_type == "hnsw":
+        if not _bounded_int(ef_search, 1, MAX_EF_SEARCH):
+            return None
+        out["ef_search"] = ef_search
+        return out
+    # ivfflat: no sparsevec, lists trained from existing rows.
+    if column_type == "sparsevec":
+        return None
+    if not _bounded_int(row_count, 1, 10 ** 12):
+        return None
+    if not _bounded_int(lists, 1, row_count):
+        return None
+    if not _bounded_int(probes, 1, lists):
+        return None
+    out.update(row_count=row_count, lists=lists, probes=probes)
+    return out
+
+
+def pgvector_index_may_build(column_type: Any, **kwargs: Any) -> bool:
+    return judged_pgvector_index(column_type, **kwargs) is not None
