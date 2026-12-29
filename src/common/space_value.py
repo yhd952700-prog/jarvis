@@ -132,6 +132,12 @@ true row/meta; shadow design keys half-read the
 layout; and the department colon-prose fallback bypassed
 encoded/namespace/reserved judgement.
 
+isolation-check-c residuals: sandbox/container/instance and
+name/title/handle/urn/arn/key ownership spellings read as
+no-Space global, leet shadow/wrapped/variant keys rode office
+layouts, leet reserved placeholders posed as ids/names/owners,
+and a duplicate manifest prefix hid the true file.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -305,6 +311,19 @@ def _shadow_candidates(key: str) -> set:
             shadow_word(key.replace("1", "i"))} - {""}
 
 
+def _leet_reserved(text: str) -> bool:
+    """Leet reserved placeholder is the same placeholder.
+
+    isolation-check-c: ``nu11``/``undef1ned``/``n0ne``/
+    ``gl0bal_legacy`` posed as Space ids/names/owners beside
+    the department face that already refused them; judgement
+    delegates to the retention shadow-word authority.
+    """
+    return bool(_shadow_candidates(text) & {
+        "null", "undefined", "none", "globallegacy",
+        "unassigned"})
+
+
 def _qp_shadow(text: str) -> bool:
     """Quoted-printable spelling is a second identity.
 
@@ -372,6 +391,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
             or not _has_substance(text) \
             or _has_invisible(text) \
             or _secret_variant(text) \
+            or _leet_reserved(text) \
             or _reserved_or_homoglyph(text):
         # company-check-c: "null"/"undefined"/"n/a" company
         # names and departments rode as real labels beside
@@ -388,7 +408,8 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     minted shadow companies beside the real owner).
     """
     owner = principal_or_none(value)
-    if owner is None or _reserved_or_homoglyph(owner):
+    if owner is None or _reserved_or_homoglyph(owner) \
+            or _leet_reserved(owner):
         return None
     # redteam-check-i: namespace-prefixed owners (agent:/human:/
     # space:/...) minted a second owner beside the bare name and
@@ -545,6 +566,33 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset({
                   "manufacturer", "distributor", "reseller")
      for suffix in ("id", "slug", "ref", "uuid", "guid",
                     "code", "key")})
+# isolation-check-c: sandbox/container/instance/vm/node/host/
+# region/bucket/database/schema scope ids, name/title/handle/
+# urn/arn spellings of the ownership stems, key spellings of
+# the isolation stems, and bare pod/cluster/vault/sandbox/
+# container/instance read as no-Space global beside the
+# canonical keys; refuse the whole meta fail-closed.
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset({
+    "pod", "cluster", "vault", "sandbox", "container",
+    "instance",
+} | {stem + suffix
+     for stem in ("space", "company", "tenant", "workspace",
+                  "org", "agent", "bot", "owner", "customer",
+                  "client", "team", "project", "group",
+                  "account", "user", "namespace", "scope",
+                  "organisation", "organization")
+     for suffix in ("name", "title", "handle", "urn", "arn")}
+    | {stem + suffix
+       for stem in ("partition", "shard", "realm", "domain",
+                    "zone", "cell", "environment", "env",
+                    "segment", "slice", "boundary", "isolation",
+                    "dataspace", "pod", "cluster", "vault",
+                    "sandbox", "container", "instance", "vm",
+                    "node", "host", "region", "bucket",
+                    "database", "schema")
+       for suffix in ("id", "key", "name", "title", "handle",
+                      "urn", "arn", "slug", "ref", "uuid",
+                      "guid", "code")})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -629,6 +677,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
             or _label_shadow(ident) \
             or _has_invisible(ident) \
             or not _has_substance(ident) \
+            or _leet_reserved(ident) \
             or _secret_variant(ident):
         return None
     squashed = ident.replace(" ", "").casefold()
@@ -1095,6 +1144,11 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
             # sensitive-key judgement delegates to event.
             if not canonical:
                 continue
+            # isolation-check-c: wrapped/variant/overlay keys
+            # (``[author]``/``alice•bob``) rode layouts beside
+            # the name/id faces that refused them.
+            if _label_shadow(key):
+                return None
             from .event_value import _sensitive_key
             from .grant_value import (
                 _named_entity_shadow as _entity_shadow_key)
@@ -1106,9 +1160,13 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
                     or _is_plaintext_field(key) \
                     or _entity_shadow_key(key):
                 return None
-            if canonical in seen:
+            # isolation-check-c: a leet shadow key (``4uthor``
+            # beside ``author``) presented a second identity
+            # in one layout beside the row face that refused it.
+            candidates = _shadow_candidates(key) | {canonical}
+            if candidates & seen:
                 return None
-            seen.add(canonical)
+            seen |= candidates
             cleaned = _clean_layout_value(item, budget, depth + 1)
             if cleaned is None and item is not None:
                 return None
@@ -1286,7 +1344,10 @@ def manifest_or_none(value: Any) -> Optional[list]:
     Exact list/tuple only (evil iter hooks never run); shadow
     spellings (NFC/fullwidth/case) are one file, first wins.
     """
-    if type(value) not in (list, tuple) or len(value) > 10000:
+    # isolation-check-c: a duplicate prefix ate the entry
+    # cap and hid the true file beside it; scan wide, cap
+    # distinct judged files.
+    if type(value) not in (list, tuple) or len(value) > 100000:
         return None
     out = []
     seen = set()
@@ -1295,15 +1356,17 @@ def manifest_or_none(value: Any) -> Optional[list]:
         rel = rel_path_or_none(item)
         if rel is None:
             return None
-        total += len(rel)
-        if total > 1_000_000:
-            return None
         # Homoglyph twins are one file (redteam-check-d);
         # judgement spelling delegates to the principal
         # shadow-fold authority.
         from .principal_names import shadow_fold_text
         canonical = shadow_fold_text(rel)
         if canonical not in seen:
+            if len(out) >= 10000:
+                return None
+            total += len(rel)
+            if total > 1_000_000:
+                return None
             seen.add(canonical)
             out.append(rel)
     return sorted(out)
