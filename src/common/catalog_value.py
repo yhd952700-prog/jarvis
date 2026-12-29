@@ -87,7 +87,7 @@ def _encoded_variant_refused(text: str) -> bool:
            "\u2044\u2215\u29f8\u29f5\u2571\u2572\u2216\\"):
         return True
     for i, ch in enumerate(text):
-        if ch in ("。｡‐‑‒–—−·・∶꞉\u16eb\u0701\u2027\u02f8\u02cd"
+        if ch in ("。｡‐‑‒–—−·・•∶꞉\u16eb\u0701\u2027\u02f8\u02cd"
                 "\u2982\u02d0\u02d1\u29c2") \
                 and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]

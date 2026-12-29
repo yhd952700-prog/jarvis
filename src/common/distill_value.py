@@ -212,19 +212,48 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
     return out
 
 
+# Variant punctuation reads as its canonical mark in exam
+# judgement (exam-check-e): well‐known / alpha。 respellings
+# inflated total beside well-known / alpha. Judgement only;
+# CJK prose keeps its meaning, only the mark folds.
+_EXAM_VARIANT_PUNCT = str.maketrans({
+    "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-",
+    "−": "-", "。": ".", "｡": ".", "·": ".", "・": ".",
+    "•": ".", "∶": ":", "꞉": ":", "\u2982": ":",
+    "\u02d0": ":", "\u02d1": ":", "\u16eb": ":",
+    "\u0701": ":", "\u2027": ".", "\u02f8": ".",
+    "\u02cd": ".", "\u2044": "/", "\u2215": "/",
+    "\u29f8": "/", "\u29f5": "/", "\u2571": "/",
+    "\u2572": "/", "\u2216": "/",
+})
+
+
 def exam_fold(text: str) -> str:
-    """One exam spelling (exam-check-b/c/d): entity/percent
-    decoding (protocol authority) plus fullwidth/case and the
-    principal shadow fold, whitespace collapsed, so a homoglyph,
-    zero-width, encoded or whitespace respelling of a
-    question/keyword/source is the same item, never a second
-    one beside it. The evaluator used to count encoded and
-    whitespace respellings twice while the evidence face
-    decoded them to one. Judgement only."""
+    """One exam spelling (exam-check-b/c/d/e): entity/percent
+    decoding (protocol authority), quoted-printable letter
+    decoding and variant punctuation, plus fullwidth/case and
+    the principal shadow fold, whitespace collapsed, so a
+    homoglyph, zero-width, encoded or whitespace respelling of
+    a question/keyword/source is the same item, never a second
+    one beside it. The evaluator used to count QP and variant
+    respellings twice while the evidence face decoded QP to
+    one, and a QP keyword could never match a canonical
+    answer. Only =XX spellings of an ASCII letter/digit decode
+    (a=20b equation/prose keeps). Judgement only."""
+    import re
+
     from src.common.principal_names import shadow_fold_text
     from src.common.protocol_value import decoded_identity_text
 
-    folded = shadow_fold_text(decoded_identity_text(text))
+    decoded = decoded_identity_text(text)
+    if "=" in decoded:
+        decoded = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16))
+            if chr(int(m.group(1), 16)).isascii()
+            and chr(int(m.group(1), 16)).isalnum()
+            else m.group(0), decoded)
+    folded = shadow_fold_text(decoded.translate(_EXAM_VARIANT_PUNCT))
     return " ".join(folded.split())
 
 
@@ -250,10 +279,33 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
             or secret_shaped(text) or _split_secret(text) \
             or not exam_fold(text):
         return None
-    if identity:
-        from src.common.grant_value import _named_entity_shadow
+    # exam-check-e: LRM/RLM and interlinear glyphs rode the
+    # question text payload/guard faces refuse; punctuation-
+    # only text is no question, keyword or source at all (a
+    # "!" keyword passed any answer containing "!"). CJK,
+    # digit and emoji points keep.
+    if any(ch in _BIDI_CONTROLS or "\ufff9" <= ch <= "\ufffb"
+           for ch in text):
+        return None
+    import unicodedata
 
-        if _named_entity_shadow(text) or any(
+    if not any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So"
+               for ch in text):
+        return None
+    if identity:
+        from src.common.catalog_value import _encoded_variant_refused
+        from src.common.grant_value import _named_entity_shadow
+        from src.common.principal_names import identity_shape_refused
+
+        # exam-check-e: QP/percent/variant-slash/colon/hyphen/
+        # bullet source spellings and wrapped-reserved
+        # placeholders posed beside the canonical identity;
+        # judgement delegates to the catalog/principal
+        # authorities, no copy here.
+        if _named_entity_shadow(text) \
+                or _encoded_variant_refused(text) \
+                or identity_shape_refused(text) or any(
                 ch in text for ch in ";|?#,<>"):
             return None
     return text

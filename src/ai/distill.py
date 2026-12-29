@@ -947,6 +947,13 @@ class DistillEvaluator:
                 item.get("category"), CATEGORY_LABELS)
             if safe_category and item_category != safe_category:
                 continue
+            if item.get("category") is not None \
+                    and item_category is None:
+                # exam-check-e: a nonsense category was laundered
+                # to None and passed beside canonical categories
+                # the evidence face refuses; an unjudged category
+                # is no exam item. Missing category keeps.
+                continue
             question = _dv.exam_text_or_none(item.get("question"))
             keywords = _dv.keywords_or_none(item.get("expected_keywords"))
             raw_source = item.get("source_example_id")

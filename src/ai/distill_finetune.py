@@ -908,7 +908,10 @@ def distill_savings(
                     and _fold_id(_decoded_job_word(
                         decoded_identity_text(
                             row["route_grade"]))).rstrip(
-                                "。｡·・\u2022\u2027") == "light":
+                                # exam-check-e: exam_fold now folds
+                                # variant tail marks to ".", strip
+                                # the canonical mark too.
+                                ".。｡·・\u2022\u2027") == "light":
                 light_rows.append(row)
     if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,
