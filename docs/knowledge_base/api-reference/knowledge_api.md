@@ -11,7 +11,6 @@
 | `GET` | `/v1/knowledge/status` | 知识库状态（永远 200，见下方契约） |
 | `POST` | `/v1/knowledge/documents` | 直接写入文本并切分/向量化 |
 | `POST` | `/v1/knowledge/search` | 向量检索（返回真实片段） |
-| `POST` | `/v1/knowledge/query` | 已弃用；等价于检索，不再生成 answer |
 | `GET` | `/v1/knowledge/documents` | 列出当前账号可见的文档 |
 | `GET` | `/v1/knowledge/documents/{document_id}/chunks` | 查看某文档的分片 |
 | `DELETE` | `/v1/knowledge/documents/{document_id}` | 删除文档及其向量 |

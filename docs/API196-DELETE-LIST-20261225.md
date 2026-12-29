@@ -607,3 +607,20 @@ retain 面 a2a/settings、search 不计数不 deprecated。
 不删测试不降断言。安全批直接删：无。须 Hughes 一次批
 6 面，export/recovery 待 FILES 裁定 + Boss 重盖章，
 批前不删、不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R21 现行文档旧 6 面真迁（2026-12-29 线5第十八批）
+
+认账：真迁层非真删，证明不算完成不算还账。
+全树旧 6 面残留分类：生产/界面/非 proof tests 已零（R17/R20）；
+现行文档 account-ui-ia、account-hierarchy、capability-map、
+MEMORY-LAYERS 仍指 accounts 旧面，本批真迁 owner 同 handler 面；
+knowledge_api 参考删已弃用 query 行，检索只列 search
+（改读 hits[].text 口径不变）。守卫
+tests/observability/test_oldapi_delete_proof18.py 先红 3 后绿，
+现行文档旧 6 面零残留、防 sparse 空转（文档存在且非空断言）。
+其余残留为批删同步项：历史/归档文档、release-lock 锁定副本
+4 处、openapi.yaml 与生成客户端再生、load_shed 旧行、
+api_usage 观察行、main.py 文档串——不手改生成物、不代盖章。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删。运行时计数未积累
+（常驻旧树）如实标注。

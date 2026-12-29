@@ -27,7 +27,7 @@
 
 | # | 路由键 | 页面 | 入口条件 | 主要数据源 |
 |---|---|---|---|---|
-| 1 | `login`（登录门，不在导航） | 登录 / 创建账户（自助注册，**无邀请码**） / 首启创建 / 忘记密码 / 迁移 | 未登录 | `GET /v1/auth/config`、`POST /v1/accounts/register`、`POST /v1/accounts/self-register`（后端实现中）、`POST /v1/accounts/recovery/reset`、`POST /v1/accounts/backup/import` |
+| 1 | `login`（登录门，不在导航） | 登录 / 创建账户（自助注册，**无邀请码**） / 首启创建 / 忘记密码 / 迁移 | 未登录 | `GET /v1/auth/config`、`POST /v1/accounts/register`、`POST /v1/accounts/self-register`（后端实现中）、`POST /v1/accounts/recovery/reset`、`POST /v1/owner/backup/import` |
 | 2 | `members` | 成员与权限管理 | 根 | `GET /v1/accounts`、`GET /v1/accounts/tree`、`POST /v1/accounts`、`PATCH /v1/accounts/{p}/status`、`POST /v1/accounts/{p}/activation-code`、`POST /v1/accounts/{p}/password`、`PATCH /v1/accounts/{p}/key-sharing` |
 | 3 | `matrix` | 权限矩阵 | 根 | `GET /v1/accounts`、`GET /v1/accounts/roles`、`PATCH /v1/accounts/{p}/permissions` |
 | 4 | `my-members` | 我的成员 | 成员且含 `account:manage_children` | `GET /v1/accounts`（**只返回直接成员**，条目带 `is_direct: true`）、`POST /v1/accounts`、`PATCH .../status`、`POST .../activation-code` |
@@ -36,7 +36,7 @@
 | 7 | `audit`（改造） | 审计链 + 范围筛选 | 所有人 | `GET /v1/audit/events`、`/v1/audit/summary` |
 | 8 | `identity`（改造） | 身份与权限 | 所有人 | `GET /v1/accounts`、`GET /v1/identity/summary`（根）、`GET /v1/identity/principals`（根） |
 | 9 | `templates` | 角色模板 | 根 | `GET /v1/accounts/roles`（只读） |
-| 10 | `backup` | 备份导出 / 迁移认领 | 根 | `POST /v1/accounts/backup/export`、`POST /v1/accounts/backup/import` |
+| 10 | `backup` | 备份导出 / 迁移认领 | 根 | `POST /v1/owner/backup/export`、`POST /v1/owner/backup/import` |
 | 11 | `recovery` | 恢复码 | 根 + 登录页自助注册账号 | `POST /v1/accounts/recovery/rotate` |
 | 12 | `settings`（改造） | 系统设置 | 根 | 既有设置页；非根不渲染入口 |
 | 13 | 全局 | 身份条 / 只读横幅 | 已登录 | `GET /v1/auth/me`、`GET /v1/accounts` |
@@ -125,12 +125,12 @@
 | `/v1/accounts/{p}/status` | PATCH | `status, reason` | 内核结果 | 已实现（accounts.py:320） |
 | `/v1/accounts/{p}/password` | POST | `password` | `ok` | 已实现（accounts.py:337） |
 | `/v1/accounts/{p}/usage` | GET | — | `principal/scope/callers_visible/calls/tokens_in/tokens_out/total_tokens/by_key_owner[]`；根另含 `by_actor[]` | 已实现（account_usage.py:128-161；accounts.py:374-385） |
-| `/v1/accounts/backup/export` | POST | `scope, passphrase` | `bundle`、`scope`、`members`、`manifest{members, member_count, files, bytes, models, credentials, skipped}` | **已实现**（`src/gateway/account_backup.py`；运行时 200） |
-| `/v1/accounts/backup/import` | POST | `bundle, passphrase` | 导入结果；本机已有账号 → **409 `IMPORT_NOT_ALLOWED`** | **已实现**（运行时 409） |
+| `/v1/owner/backup/export` | POST | `scope, passphrase` | `bundle`、`scope`、`members`、`manifest{members, member_count, files, bytes, models, credentials, skipped}` | **已实现**（`src/gateway/account_backup.py`；运行时 200） |
+| `/v1/owner/backup/import` | POST | `bundle, passphrase` | 导入结果；本机已有账号 → **409 `IMPORT_NOT_ALLOWED`** | **已实现**（运行时 409） |
 | `/v1/accounts/migrate` | POST | — | 迁移结果；仅根 | 已实现（accounts.py:392-396）；本轮无页面 |
 | `/v1/accounts/migrate/rollback` | POST | — | 回滚结果；仅根 | 已实现（accounts.py:399-405）；本轮无页面 |
 | `/v1/accounts/recovery/rotate` | POST | — | `recovery_code`（**无 `expires_at`**：恢复码没有 TTL） | 已实现；根与登录页自助注册账号可补发自己的码，旧码立即作废；管理员创建的成员返回 403 中性拒绝 |
-| `/v1/accounts/recovery/local` | POST | — | `written`、`file`、`notice`、`security_note`；**响应不含恢复码** | 已实现；忘记密码且无恢复码时，把码写到本机 `<数据目录>/config/recovery_code.txt`；已有恢复码 → 403 `ACCOUNT_RECOVERY_UNAVAILABLE` |
+| `/v1/owner/recovery/local` | POST | — | `written`、`file`、`notice`、`security_note`；**响应不含恢复码** | 已实现；忘记密码且无恢复码时，把码写到本机 `<数据目录>/config/recovery_code.txt`；已有恢复码 → 403 `ACCOUNT_RECOVERY_UNAVAILABLE` |
 | `/v1/audit/events` | GET | `principal?` | 事件列表；非 L0 被强制为令牌主体（audit.py:270-280） | 已实现，但范围与规格 §3.6 冲突 |
 | `/v1/memory/entries` | GET | `scope=self|subtree, q` | 记忆条目 | **前端拟定，后端无端点** |
 | `/v1/memory/export` | POST | `scope, format` | 导出文件 | **前端拟定，后端无端点** |

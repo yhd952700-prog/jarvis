@@ -58,10 +58,10 @@ LIKE 缩小候选，再用确定性打分排序（整句包含 +10，共享词�
 
 - 忘一条记忆：`DELETE /v1/memory/entries/{id}`（既有）。
 - 忘一条决定：`DELETE /v1/memory/decisions/{id}`（本项新增）。
-- 忘全部个人数据：`POST /v1/accounts/delete-my-data`（E11；删记忆条目、
+- 忘全部个人数据：`POST /v1/owner/delete-my-data`（E11；删记忆条目、
 决定规则、会话、知识库、员工、目标）。
 - 导出记忆：`POST /v1/memory/export`（既有）与一键导出
-`POST /v1/accounts/export/all`（E11）；记忆时间线 UI 在控制台
+`POST /v1/owner/export/all`（E11）；记忆时间线 UI 在控制台
 “记忆”页（E14 UI，`console-src/src/pages/Memory.tsx`）。
 
 ## Memory Space 列（P0，2026-12-17）

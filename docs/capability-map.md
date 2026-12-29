@@ -63,7 +63,7 @@
 | 3.7 | MCP 接入外部工具 | 🔴 假实现 | `src/adapters/mcp/mcp_adapter.py` 自身定义 `initialize_mcp()`；`git grep "initialize_mcp" -- src ":!src/adapters/mcp"` **0 命中** | 默认关闭（`mcp_adapter.py:51`），且即使打开也无人调用 | 适配器代码真实，但无运行时入口 |
 | 3.8 | Android / Windows 桌面自动化（第 3/4 层） | ⚫ 完全没有 | 无 adb/`input tap`/UIA/`SendInput` 生产代码 | 不可达 | 无真实设备/桌面后端 |
 | 3.9 | GitHub / 第三方 SaaS 集成 | 🔴 假实现 | `src/integrations/*_adapter.py` 无注册表消费方；`github_adapter.py` 无实例化方 | 不可达 | 适配器类存在，无调用链 |
-| 3.10 | 备份/恢复（CLI + API + 控制台） | 🟢 真接线 | CLI：`src/cli/__init__.py:219` → `src/cli/backup_commands.py`；API：`src/gateway/accounts.py:689` `POST /v1/accounts/backup/export`、`:739` `POST /v1/accounts/backup/import`；控制台：`apps/console/console/src/pages/Backup.tsx`（左侧「备份与迁移」，根账号） | 是（CLI 任意本机用户；API/UI 需根账号） | 真实字节流备份 + `VACUUM INTO` + 恢复校验；CLI 口令加密归档已落地（`.lhbak`，AES-256-GCM）。`BackupManager(encryption_enabled=True)` 仍显式 `NotImplementedError`，产品入口不走该参数 |
+| 3.10 | 备份/恢复（CLI + API + 控制台） | 🟢 真接线 | CLI：`src/cli/__init__.py:219` → `src/cli/backup_commands.py`；API：`src/gateway/owner_data.py` `POST /v1/owner/backup/export`、`POST /v1/owner/backup/import`；控制台：`apps/console/console/src/pages/Backup.tsx`（左侧「备份与迁移」，根账号） | 是（CLI 任意本机用户；API/UI 需根账号） | 真实字节流备份 + `VACUUM INTO` + 恢复校验；CLI 口令加密归档已落地（`.lhbak`，AES-256-GCM）。`BackupManager(encryption_enabled=True)` 仍显式 `NotImplementedError`，产品入口不走该参数 |
 
 ---
 
