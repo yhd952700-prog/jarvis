@@ -57,7 +57,31 @@ def _invisible(text: str) -> bool:
 def _secret(text: str) -> bool:
     from .session_value import secret_shaped_text
 
+    # A bare email is a legitimate identity, not a credential
+    # (principal-check-o keep list; knowledge-check-l): the
+    # redaction email shape must not refuse the identity face
+    # (vault-check-i: alice@example.com read no id/actor/owner,
+    # vault-check-h guard red on integration).
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text):
+        return False
     return secret_shaped_text(text)
+
+
+_WRAPPERS = {"[": "]", "«": "»", "(": ")", "<": ">", "{": "}"}
+_TRAILING_VARIANT = "•·。｡・‥…⁄⧵"
+
+
+def _unwrapped(text: str) -> str:
+    """Wrapped/trailing-variant spelling of one word (vault-i):
+    ``[name]`` / ``«name»`` / ``name。`` judge as ``name``."""
+    out = text.strip()
+    while len(out) >= 2 and out[0] in _WRAPPERS \
+            and out[-1] == _WRAPPERS[out[0]]:
+        out = out[1:-1].strip()
+    while out and out[-1] in _TRAILING_VARIANT:
+        out = out[:-1].strip()
+    return out
 
 
 _NAMESPACE_SYNONYMS = ("subject:", "login:", "chief:", "guest:",
@@ -73,9 +97,16 @@ def _identity_refused(text: str) -> bool:
     bare id.  Spaced display phrases (alice smith) keep.
     """
     from .catalog_value import _encoded_variant_refused
-    from .principal_names import identity_shape_refused
+    from .path_value import mixed_homoglyph
+    from .principal_names import identity_shape_refused, overlay_mark_refused
 
-    if identity_shape_refused(text) or _encoded_variant_refused(text):
+    if identity_shape_refused(text) or _encoded_variant_refused(text) \
+            or overlay_mark_refused(text) or mixed_homoglyph(text):
+        return True
+    # Wrapped/trailing-variant single token poses beside the bare
+    # identity (vault-check-i: [alice] / «alice» / alice• beside
+    # alice in claim/owner/actor); spaced display phrases keep.
+    if " " not in text and _unwrapped(text) != text:
         return True
     if " " not in text and (
             any(c in text for c in ";|,?#")
@@ -98,7 +129,10 @@ def _decoded_vocab(text: str) -> str:
                 "utf-8", "ignore")
         if qp:
             decoded = qp
-    return decoded
+    # Wrapped/trailing-variant vocabulary reads the true word
+    # (vault-check-i: [2] kv, [aes256-gcm96] type, [vault_error]
+    # code, [name] field all read unknown beside the bare word).
+    return _unwrapped(decoded)
 
 
 def _cap(value: Any, maximum: int) -> int:
@@ -192,7 +226,10 @@ def vault_addr(value: Any) -> str:
     # normalize to the one path.
     host = parsed.hostname
     if unicodedata.normalize("NFKC", host) != host \
-            or any(c in host for c in "。｡"):
+            or any(c in host for c in "。｡") or host.endswith(".") \
+            or "//" in parsed.path:
+        # Trailing-dot host / double-slash path address beside
+        # the canonical spelling (vault-check-i).
         return ""
     path = re.sub(
         r"%([0-9A-Fa-f]{2})",
@@ -205,7 +242,12 @@ def vault_addr(value: Any) -> str:
             seg.split(";", 1)[0] in (".", "..")
             for seg in path.split("/")):
         return ""
-    judged = f"{parsed.scheme}://{parsed.netloc}{path}"
+    # Host case is one address, judged lowercase (vault-check-i:
+    # VAULT.example.com beside vault.example.com).
+    netloc = f"[{host}]" if ":" in host else host
+    if port:
+        netloc = f"{netloc}:{port}"
+    judged = f"{parsed.scheme}://{netloc}{path}"
     if parsed.scheme == "https":
         return judged
     if parsed.scheme == "http" and host in _LOOPBACK:
@@ -265,7 +307,11 @@ def vault_dict(value: Any) -> dict:
             seen = set()
             for key, sub in item.items():
                 if type(key) is not str or len(key) > 512 \
-                        or _invisible(key):
+                        or _invisible(key) \
+                        or _unwrapped(key.strip()) != key.strip():
+                    # Wrapped/trailing-variant key is a shadow
+                    # field beside the bare key (vault-check-i:
+                    # [name] / name。 beside name double-stored).
                     raise ValueError
                 norm = _decoded_vocab(key).strip()
                 if norm in seen:
@@ -387,7 +433,16 @@ def vault_transit_name(value: Any) -> str:
 
 def vault_transit_key_type(value: Any) -> str:
     text = _decoded_vocab(_stripped(value, 48))
-    return text if text in _TRANSIT_KEY_TYPES else ""
+    if text in _TRANSIT_KEY_TYPES:
+        return text
+    # Leet respelling reads the true type (vault-check-i);
+    # judgement delegates to the retention shadow-word authority.
+    from .retention_value import shadow_word
+
+    folded = shadow_word(text)
+    matches = [known for known in _TRANSIT_KEY_TYPES
+               if shadow_word(known) == folded]
+    return matches[0] if len(matches) == 1 and folded else ""
 
 
 def vault_transit_text(value: Any, *, cap: int = 8192) -> str:
