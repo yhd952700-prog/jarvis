@@ -263,6 +263,14 @@ def _split_secret(text: str) -> bool:
                for candidate in dict.fromkeys(candidates))
 
 
+def _overlay(text: str) -> bool:
+    """Overlay/strike marks split one visual name in audit
+    text too (grant-check-p); delegate to principal authority."""
+    from .principal_names import overlay_mark_refused
+
+    return overlay_mark_refused(text)
+
+
 def _leading_mark(text: str) -> bool:
     """A leading combining mark has no base letter to attach to.
 
@@ -466,6 +474,7 @@ def _identity_shape_refused(canonical: str) -> bool:
     # grant faces accepted them (grant-check-i2 20261228).
     from .approval_value import _invisible, _reserved_identity
     from .path_value import _windows_alias_stem
+    from .principal_names import overlay_mark_refused
 
     # Windows device stems / trailing-dot / slash-path spellings
     # are second identities beside the bare name -- a withdrawal
@@ -507,7 +516,13 @@ def _identity_shape_refused(canonical: str) -> bool:
     # while assignment/protocol authorities already refused
     # the same set (consent-check-k 20261228).  Email/model
     # colon/apostrophe/spaced purpose keep.
+    # Combining overlay/strike marks split one visual name
+    # (grant-check-p 20261228: a+U+0336+lice rode grant
+    # identity beside alice while principal/actor/approval
+    # already refused them); judgement delegates to the
+    # principal overlay authority, composing accents keep.
     if homoglyph or _reserved_identity(canonical) \
+            or overlay_mark_refused(canonical) \
             or _invisible(canonical) or _shadow_glyph(canonical) \
             or _leading_mark(canonical) or _colon_shadow(canonical) \
             or _encoded_shadow(canonical) \
@@ -564,12 +579,21 @@ def grant_ids_or_none(value: Any) -> Optional[List[str]]:
             or len(value) > MAX_GRANT_ITEMS:
         return None
     judged = []
+    seen = set()
     for item in value:
         ident = grant_id_or_none(item)
         if ident is None:
             return None
-        judged.append(ident)
-    return sorted(set(judged))
+        # Case spellings are one grant in a collection
+        # (grant-check-p 20261228: alice/Alice/ALICE rode one
+        # list as three grants, a withdrawal for one spelling
+        # never reached the others); a single identity keeps
+        # its case, first spelling in the list wins.
+        folded = ident.casefold()
+        if folded not in seen:
+            seen.add(folded)
+            judged.append(ident)
+    return sorted(judged)
 
 
 def consent_flag_or_none(value: Any) -> Optional[bool]:
@@ -693,6 +717,7 @@ def consent_map_or_empty(value: Any) -> dict:
     # actually judged and rows returned stay capped.
     judged_rows = 0
     cache: dict = {}
+    seen_folded: set = set()
     for key, flag in islice(value.items(), MAX_CONSENT_MAP_SCAN):
         if flag is not True or not _cheap_grant_candidate(key):
             continue
@@ -706,7 +731,11 @@ def consent_map_or_empty(value: Any) -> dict:
             judged_rows += 1
             judged = grant_id_or_none(key)
             cache[key] = judged
-        if judged is not None:
+        # Case spellings are one consent key (grant-check-p);
+        # first spelling wins, never two opt-outs for one name.
+        if judged is not None \
+                and judged.casefold() not in seen_folded:
+            seen_folded.add(judged.casefold())
             out[judged] = True
     return out
 
@@ -746,8 +775,9 @@ def stored_grant_ids(value: Any) -> List[str]:
             judged_rows += 1
             ident = grant_id_or_none(item)
             cache[item] = ident
-        if ident is not None and ident not in seen:
-            seen.add(ident)
+        # Case spellings are one stored grant (grant-check-p).
+        if ident is not None and ident.casefold() not in seen:
+            seen.add(ident.casefold())
             judged.append(ident)
     return judged
 
@@ -820,7 +850,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     if judged is None or any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
-            or filler_or_noncharacter(judged) \
+            or filler_or_noncharacter(judged) or _overlay(judged) \
             or secret_text(judged):
         return None
     return judged
@@ -860,7 +890,7 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     if any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged) \
-            or filler_or_noncharacter(judged) \
+            or filler_or_noncharacter(judged) or _overlay(judged) \
             or secret_text(judged):
         return None
     return judged

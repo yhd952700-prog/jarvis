@@ -94,7 +94,11 @@ def _encoded_variant_refused(text: str) -> bool:
                   # proportion / caret / two-em dash variants
                   # missed the table beside alice-bob/alice.bob.
                   "\u2015\u2e31\u0589\u0964\u2237\u2038"
-                  "\u2e3a\u2e3b") \
+                  "\u2e3a\u2e3b"
+                  # grant-check-p: bullet/dot operators and
+                  # Syriac/Samaritan/Mongolian dot-colon variants
+                  # missed the table beside alice.bob/alice:bob.
+                  "\u2219\u22c5\u0702\u0703\u0704\u0830\u180a") \
                 and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]
             if left.isascii() and right.isascii() \
