@@ -219,6 +219,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of mbox archives to CSV + manifest")
     p_mtocsv.add_argument("--src", required=True, help="source folder")
     p_mtocsv.add_argument("--out", required=True, help="output csv file")
+    p_tsv = sub.add_parser("tsv", help="tsv jobs (real conversion)")
+    p_tsv_sub = p_tsv.add_subparsers(dest="tsv_command", required=True)
+    p_ttocsv = p_tsv_sub.add_parser(
+        "to-csv", help="merge a folder of TSV tables (.tsv) into one CSV + manifest")
+    p_ttocsv.add_argument("--src", required=True, help="source folder")
+    p_ttocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -711,6 +717,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "messages", "duplicates", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "tsv" and getattr(args, "tsv_command", None) == "to-csv":
+        from src.documents.tsv_job import export_tsv_csv
+        try:
+            manifest = export_tsv_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "rows", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
