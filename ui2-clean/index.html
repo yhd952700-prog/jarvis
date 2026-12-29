@@ -19230,4 +19230,8 @@ body:not(.mobile) #jcAppsPop{left:12px!important;width:223px}
 .jc-space-menu .jc-space-item{width:100%;box-sizing:border-box}
 @media (prefers-reduced-motion:reduce){.jc-space-menu .jc-space-item{transition:none}}
 </style>
+<style>/*beauty6-b326 jc-bellpanel: desktop notification panel left edge x16 w320 vs left column cards/menu popover/apps popover x12, measured 1280x900/1440x768/1920x1080 both themes; root is .jc-npanel{left:16px} base rule never aligned when menu (b319) and apps (b324) popovers were pulled to the column edge x12, so this one bottom-left popover alone sits 4px right; align desktop panel left edge to x12, width/bottom/shape/names unchanged, mobile panel already x12 untouched, no new manager*/
+body:not(.mobile) .jc-npanel{left:12px}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) .jc-npanel{transition:none}}
+</style>
 </body></html>
