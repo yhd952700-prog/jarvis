@@ -117,7 +117,18 @@ def judged_forecast_space(value: Any) -> Optional[str]:
     # forecast-check-c: secret-shaped space rode the envelope.
     # forecast-check-d: NFD/NFC spellings were two shadow
     # Spaces; one NFC identity.
-    if space is None or _secret_or_bidi(space):
+    # forecast-check-e: variant-separator spellings
+    # (alice•bob) posed as a second Space beside the bare
+    # name; judgement delegates to the metrics second-
+    # identity authority, bare email/read:docs keep.
+    from src.common.metrics_value import _second_identity_text
+    # forecast-check-e: exact global_legacy sentinel was
+    # refused by the tightened upstream space judgement,
+    # breaking the check-d contract; sentinel keeps.
+    if value == "global_legacy":
+        return "global_legacy"
+    if space is None or _secret_or_bidi(space) \
+            or _second_identity_text(space):
         return None
     return unicodedata.normalize("NFC", space)
 
@@ -127,18 +138,54 @@ def judged_forecast_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
+def _drop_second_identity(value: Any, depth: int = 0) -> Any:
+    """Drop second-identity/labelled string values (check-e)."""
+    from src.common.metrics_value import _second_identity_text
+    if depth > 8:
+        return None
+    if type(value) is dict:
+        result = {}
+        for key, item in value.items():
+            if type(key) is str and _second_identity_text(key):
+                continue
+            cleaned = _drop_second_identity(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            if type(cleaned) is str \
+                    and _second_identity_text(cleaned):
+                continue
+            result[key] = cleaned
+        return result
+    if type(value) is list:
+        result = []
+        for item in value:
+            cleaned = _drop_second_identity(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            if type(cleaned) is str \
+                    and _second_identity_text(cleaned):
+                continue
+            result.append(cleaned)
+        return result
+    return value
+
+
 def judged_forecast_params(value: Any) -> Optional[dict]:
     """Plain mapping params, secret-named keys dropped; an evil
     dict subclass never runs its hooks."""
     from src.common.failure_value import failure_params_or_none
+    from src.common.report_value import _report_params_clean
     if value is not None and type(value) not in (dict, MappingProxyType):
         return None
-    cleaned = failure_params_or_none(value)
-    if cleaned is None:
+    judged = failure_params_or_none(value)
+    if judged is None:
         return None
     # forecast-check-c: secret-shaped values under benign keys
     # rode IPC; legit facts never carry one, fail closed.
-    stack = [cleaned]
+    # Scan the raw params before cleaning so a secret value
+    # still reads None, never a silently dropped key
+    # (check-e; failure_params already drops it upstream).
+    stack = [value if value is not None else judged]
     seen = 0
     while stack:
         seen += 1
@@ -155,26 +202,39 @@ def judged_forecast_params(value: Any) -> Optional[dict]:
                 stack.append(sub)
         elif type(item) is list:
             stack.extend(item)
-    return cleaned
+    # forecast-check-e: bank_account/pin_code/magic_link/
+    # credit_score/ssh_key keys and leet shadow keys beside
+    # the bare key rode params; clean via the report params
+    # authority (first spelling wins), then drop space-token
+    # second-identity values the report face does not judge.
+    return _drop_second_identity(_report_params_clean(judged))
 
 
 def forecast_error_parts(error: Any) -> dict:
     from src.common.failure_value import failure_error_parts
+    from src.common.metrics_value import _second_identity_text
     parts = failure_error_parts(error)
     # forecast-check-c: secret/bidi error text rode verbatim
     # into the raised refusal; neutralise each field.
-    if _secret_or_bidi(parts["name"]):
+    # forecast-check-e: space-token second-identity text
+    # rode the error face beside the judged params face.
+    if _secret_or_bidi(parts["name"]) \
+            or _second_identity_text(parts["name"]):
         parts["name"] = "Error"
-    if _secret_or_bidi(parts["message"]):
+    if _secret_or_bidi(parts["message"]) \
+            or _second_identity_text(parts["message"]):
         parts["message"] = "series forecast core refused"
-    if parts["reason"] and _secret_or_bidi(parts["reason"]):
+    if parts["reason"] and (_secret_or_bidi(parts["reason"])
+                            or _second_identity_text(
+                                parts["reason"])):
         parts["reason"] = None
     if parts["message"] == "model failure core refused":
         parts["message"] = "series forecast core refused"
     # forecast-check-d: secret values under benign params
     # keys rode the error parts unscreened.
-    if judged_forecast_params(parts["params"]) is None:
-        parts["params"] = {}
+    # forecast-check-e: sensitive/shadow params keys rode
+    # because the cleaned params were never assigned back.
+    parts["params"] = judged_forecast_params(parts["params"]) or {}
     return parts
 
 
