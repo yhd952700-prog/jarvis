@@ -319,6 +319,26 @@ def exam_fold(text: str) -> str:
             and chr(int(m.group(1), 16)).isalnum()
             else m.group(0), decoded)
     folded = shadow_fold_text(decoded.translate(_EXAM_VARIANT_PUNCT))
+    # exam-check-f: a leet respelling (4lpha / alph@) was a
+    # second item and a leet keyword could never match the
+    # canonical answer, beside the leet category spelling that
+    # already read true; a wrapped [alpha?] respelling likewise
+    # inflated total and a wrapped keyword never matched.
+    # Leet folds only inside a token carrying at least two
+    # letters, so a=20b / 100% / version 101 keep.
+    def _leet(match: Any) -> str:
+        token = match.group(0)
+        if sum(ch.isalpha() for ch in token) < 2:
+            return token
+        return token.translate(str.maketrans({
+            "@": "a", "4": "a", "3": "e", "0": "o", "1": "i",
+            "5": "s", "7": "t", "$": "s"}))
+
+    folded = re.sub(r"[A-Za-z0-9@$]+", _leet, folded)
+    folded = re.sub(
+        r"(?<![\w])[\[«({]([^\]»)}]*)[\]»)}](?![\w])",
+        r"\1", folded)
+    folded = re.sub(r"\s+([?.!,:;])", r"\1", folded)
     return " ".join(folded.split())
 
 
@@ -353,6 +373,15 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
            for ch in text):
         return None
     import unicodedata
+
+    # exam-check-f: Cf format glyphs (U+2064/U+180E/tag chars),
+    # Zl/Zp separators and CGJ rode the question/keyword text
+    # sample/payload faces refuse. ZWNJ/ZWJ keep (Persian text,
+    # emoji sequences), as do variation selectors.
+    if any((unicodedata.category(ch) in ("Cf", "Zl", "Zp")
+            and ch not in ("\u200c", "\u200d"))
+           or ch == "\u034f" for ch in text):
+        return None
 
     if not any(unicodedata.category(ch)[0] in "LN"
                or unicodedata.category(ch) == "So"
@@ -427,6 +456,23 @@ def _shadow_key_refused(row: dict, canonical: Any) -> bool:
         if key not in canonical and folded in folded_canonical:
             return True
     return False
+
+
+EXAM_ITEM_KEYS = (
+    "question", "expected_keywords", "source_example_id",
+    "category")
+
+
+def exam_item_keys_refused(item: Any) -> bool:
+    """Exam item exact key set (exam-check-f): an extra
+    api_key/error payload or a wrapped/variant-tail shadow key
+    beside the exact key was silently swallowed by the
+    evaluator, the job record face already refusing extra
+    payloads. Production items carry exactly these keys;
+    missing category/source keep."""
+    if type(item) is not dict or len(item) > len(EXAM_ITEM_KEYS):
+        return True
+    return any(key not in EXAM_ITEM_KEYS for key in item)
 
 
 _ROW_KEYS = (

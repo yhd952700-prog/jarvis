@@ -944,7 +944,10 @@ class DistillEvaluator:
         for item in list(exam_items)[:100000]:
             if len(results) >= safe_limit:
                 break
-            if type(item) is not dict:
+            if type(item) is not dict \
+                    or _dv.exam_item_keys_refused(item):
+                # exam-check-f: extra api_key/error payload or
+                # shadow key beside the exact key was swallowed.
                 continue
             item_category = _dv.category_or_none(
                 item.get("category"), CATEGORY_LABELS)
