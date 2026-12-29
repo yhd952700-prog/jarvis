@@ -19204,4 +19204,10 @@ body:not(.mobile) #menuPop{left:12px;width:223px}
 body:not(.mobile) .side-head .space-sel{min-width:97px}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) .side-head .space-sel{transition:none}}
 </style>
+<style>/*beauty6-b321 jc-stepequal: desktop welcome three step capsules unequal - measured first two li w253 h64 (inner link w251 h52, 6px empty top/bottom) vs third wait capsule w285 h64 at 1280/1440/1920 both themes; root is flex li min-width:auto letting nowrap third step force 285px and align-items:center shrinking link height; switch steps row to grid three equal tracks and stretch li, measured 263x64 each, inner link 261x62 filling inside border, container/card height and shape unchanged, no new manager*/
+body.no-emp:not(.mobile) .empty-steps{display:grid;grid-template-columns:repeat(3,1fr)}
+body.no-emp:not(.mobile) .empty-steps li{align-items:stretch;min-width:0}
+body.no-emp:not(.mobile) .empty-steps li.empty-step-wait{align-items:center}
+@media (prefers-reduced-motion:reduce){body.no-emp:not(.mobile) .empty-steps{transition:none}}
+</style>
 </body></html>
