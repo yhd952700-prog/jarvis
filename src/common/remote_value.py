@@ -510,3 +510,84 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
         return []
     text = b"".join(chunks).decode("utf-8", errors="replace")
     return tailscale_addresses_or_empty(text.splitlines()[:64])
+
+
+_GROUP_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def judged_overlay_peer_access(source_group, dest_group, protocol,
+                               port, policies, posture_passed):
+    """Overlay peer access judgement (NetBird audit 2026-12-29).
+
+    NetBird-style group policies are deny-by-default: a peer may
+    reach another only through an enabled policy naming the exact
+    source group, destination group, protocol and a bounded port
+    list, and only when device posture checks passed.  The
+    auto-created Default all-to-all policy never grants on its
+    own, unbounded "all ports" never grants, and garbage reads
+    None and never allows.
+    """
+    if type(source_group) is not str or type(dest_group) is not str \
+            or not _GROUP_NAME.match(source_group) \
+            or not _GROUP_NAME.match(dest_group) \
+            or protocol not in ("tcp", "udp") \
+            or type(port) is not int or not 1 <= port <= 65535 \
+            or type(policies) not in (list, tuple) \
+            or len(policies) > 1000:
+        return None
+    parsed = []
+    for policy in policies:
+        if type(policy) is not dict:
+            return None
+        src = policy.get("source")
+        dst = policy.get("destination")
+        proto = policy.get("protocol")
+        ports = policy.get("ports")
+        enabled = policy.get("enabled")
+        if type(src) is not str or type(dst) is not str \
+                or proto not in ("tcp", "udp") \
+                or type(enabled) is not bool:
+            return None
+        if src != "*" and not _GROUP_NAME.match(src):
+            return None
+        if dst != "*" and not _GROUP_NAME.match(dst):
+            return None
+        if ports != "all":
+            if type(ports) not in (list, tuple) or not ports \
+                    or len(ports) > 256 or any(
+                        type(p) is not int or not 1 <= p <= 65535
+                        for p in ports):
+                return None
+        parsed.append((src, dst, proto, ports, enabled))
+    if posture_passed is not True:
+        return "refuse_posture_failed"
+    wildcard_match = False
+    unbounded_match = False
+    for src, dst, proto, ports, enabled in parsed:
+        if not enabled or proto != protocol:
+            continue
+        if src == "*" or dst == "*":
+            if (src in ("*", source_group)
+                    and dst in ("*", dest_group)
+                    and (ports == "all" or port in ports)):
+                wildcard_match = True
+            continue
+        if src != source_group or dst != dest_group:
+            continue
+        if ports == "all":
+            unbounded_match = True
+            continue
+        if port in ports:
+            return "allow_policy"
+    if unbounded_match:
+        return "refuse_unbounded_ports"
+    if wildcard_match:
+        return "refuse_default_all_policy"
+    return "deny_no_policy"
+
+
+def overlay_peer_may_reach(source_group, dest_group, protocol,
+                           port, policies, posture_passed):
+    return judged_overlay_peer_access(
+        source_group, dest_group, protocol, port, policies,
+        posture_passed) == "allow_policy"
