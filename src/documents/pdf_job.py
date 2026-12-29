@@ -158,3 +158,83 @@ def split_pdfs(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
     _atomic_write(out / "manifest.json",
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
+
+
+def extract_pdfs_text(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
+    """Extract the text layer of every PDF in ``src_dir`` to ``<stem>.txt``.
+
+    Name order; per-page text joined with a blank line, ``manifest.json``
+    records pages/chars/SHA-256 per file. A corrupt or encrypted PDF is
+    recorded failed; it never aborts the folder and never fakes text.
+    Extraction goes directly through pypdf (BSD-3-Clause, declared in
+    pyproject.toml; no code copied, no self-built PDF parser).
+    """
+    from pypdf import PdfReader
+
+    src = Path(src_dir).resolve()
+    out = Path(out_dir).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out == src or src in out.parents:
+        raise ValueError("输出文件夹不能在源文件夹里面")
+    out.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    extracted = failed = skipped = total_pages = total_chars = 0
+    used_names = set()
+    for path in sorted(p for p in src.iterdir() if p.is_file())[:MAX_FILES]:
+        if path.suffix.lower() != ".pdf":
+            skipped += 1
+            entries.append({"source": path.name, "status": "skipped",
+                            "error": "不支持的后缀"})
+            continue
+        source_bytes = path.read_bytes()
+        entry: Dict[str, Any] = {
+            "source": path.name,
+            "source_sha256": _sha256(source_bytes),
+            "source_bytes": len(source_bytes),
+        }
+        try:
+            reader = PdfReader(io.BytesIO(source_bytes))
+            if reader.is_encrypted:
+                raise ValueError("加密 PDF 不抽文本")
+            pages = len(reader.pages)
+            if pages == 0:
+                raise ValueError("PDF 没有页面")
+            text = "\n\n".join(
+                (page.extract_text() or "") for page in reader.pages)
+            if text and not text.endswith("\n"):
+                text += "\n"
+            body = text.encode("utf-8")
+            name = f"{path.stem}.txt"
+            n = 2
+            while name in used_names:
+                name = f"{path.stem}_{n}.txt"
+                n += 1
+            used_names.add(name)
+            _atomic_write(out / name, body)
+        except Exception as exc:  # corrupt PDF: record, never abort folder
+            failed += 1
+            entry.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+            entries.append(entry)
+            continue
+        extracted += 1
+        total_pages += pages
+        total_chars += len(text)
+        entry.update(status="extracted", pages=pages, chars=len(text),
+                     output=name, output_sha256=_sha256(body),
+                     output_bytes=len(body))
+        entries.append(entry)
+
+    if extracted == 0:
+        raise ValueError("没有可抽文本的 PDF")
+    manifest: Dict[str, Any] = {
+        "job": "pdf-extract",
+        "source_dir": str(src), "output_dir": str(out),
+        "extracted": extracted, "failed": failed, "skipped": skipped,
+        "total_pages": total_pages, "total_chars": total_chars,
+        "files": entries,
+    }
+    _atomic_write(out / "manifest.json",
+                  json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return manifest
