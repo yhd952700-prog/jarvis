@@ -519,3 +519,43 @@ def judged_typo_expansion(term: Any, *,
 
 def typo_expansion_may_run(term: Any, **kwargs: Any) -> bool:
     return judged_typo_expansion(term, **kwargs) is not None
+# Apache Solr audit (20261229, Apache-2.0, design learned, no
+# code taken): Solr separates hard commit (fsync, durable) from
+# soft commit (opens a new searcher, visible but NOT durable --
+# a crash can lose soft-committed documents).  Jarvis had search
+# visibility judgement (Elasticsearch batch) but no durability
+# authority: claiming "saved" on a soft commit lies to the owner.
+# Only a completed hard commit may claim durable; soft may claim
+# searchable only, and a soft commit that opened no searcher did
+# nothing.  Garbage modes/flags read None, never a claim.
+_COMMIT_MODES = ("hard", "soft", "none")
+
+
+def judged_index_commit(mode: Any, *, completed: Any,
+                        searcher_opened: Any) -> Optional[str]:
+    if mode not in _COMMIT_MODES:
+        return None
+    if not isinstance(completed, bool) \
+            or not isinstance(searcher_opened, bool):
+        return None
+    if mode == "none":
+        return None if completed else "uncommitted"
+    if not completed:
+        return "pending_commit"
+    if mode == "soft":
+        if not searcher_opened:
+            return "refuse_soft_without_searcher"
+        return "searchable_not_durable"
+    if searcher_opened:
+        return "durable_searchable"
+    return "durable_not_searchable"
+
+
+def commit_may_claim_durable(mode: Any, **kwargs: Any) -> bool:
+    return judged_index_commit(mode, **kwargs) in (
+        "durable_searchable", "durable_not_searchable")
+
+
+def commit_may_claim_searchable(mode: Any, **kwargs: Any) -> bool:
+    return judged_index_commit(mode, **kwargs) in (
+        "durable_searchable", "searchable_not_durable")
