@@ -73,6 +73,44 @@ def goal_id_or_none(value: Any) -> Optional[str]:
 
 
 MAX_DAG_TASKS = 10000
+# dag-check-b: the scan cap is wider than the collect cap -- slicing
+# the first MAX_DAG_TASKS raw rows let a garbage prefix hide every
+# real row behind it (order/deps/load all read empty).
+MAX_DAG_SCAN_ROWS = MAX_DAG_TASKS * 10
+
+
+def dag_state_loads(text: Any):
+    """Persisted DAG state parse (dag-check-b): duplicate keys
+    reject whole (the later ledger silently swapped the first);
+    NaN/Infinity constants still load so judged fields clean
+    stock rows instead of bricking recovery.  Bounded text."""
+    import json as _json
+
+    if type(text) is not str or len(text) > 32 * 1024 * 1024:
+        return (False, None)
+
+    def _no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    try:
+        return (True, _json.loads(
+            text, object_pairs_hook=_no_duplicates))
+    except (ValueError, RecursionError):
+        return (False, None)
+
+
+def dag_scan_rows(value: Any) -> List[Any]:
+    """Bounded raw-row scan window: exact list/tuple only."""
+    if type(value) is list:
+        return list.__getitem__(value, slice(MAX_DAG_SCAN_ROWS))
+    if type(value) is tuple:
+        return list(tuple.__getitem__(value, slice(MAX_DAG_SCAN_ROWS)))
+    return []
 
 
 def dag_identity_key(value: Any) -> Optional[str]:
@@ -99,7 +137,8 @@ def dag_canonical_id(value: Any, candidates: Any) -> Optional[str]:
     if type(candidates) in (dict, defaultdict) \
             and judged in candidates:
         return judged
-    for candidate in itertools.islice(iter(candidates), MAX_DAG_TASKS):
+    for candidate in itertools.islice(
+            iter(candidates), MAX_DAG_SCAN_ROWS):
         if dag_identity_key(candidate) == key:
             return goal_id_or_none(candidate)
     return None
@@ -187,9 +226,11 @@ def depends_on_list(value: Any) -> List[str]:
     if type(value) is str:
         items: Any = [value]
     elif type(value) in (list, tuple, set, frozenset):
+        # dag-check-b: scan wider than the collect cap, garbage
+        # entries never hide a real dependency behind them.
         items = itertools.islice(
             list.__iter__(value) if type(value) is list else iter(value),
-            MAX_DEPS * 4)
+            MAX_DEPS * 50)
     else:
         return []
     from src.common.principal_names import shadow_fold_text

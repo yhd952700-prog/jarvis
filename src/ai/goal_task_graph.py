@@ -22,7 +22,8 @@ from src.common.atomic_write import (
 )
 from src.common.data_paths import workspace_store_path
 from src.common.goal_value import (
-    MAX_DAG_TASKS, dag_canonical_id, dag_identity_key,
+    MAX_DAG_TASKS, dag_canonical_id, dag_identity_key, dag_scan_rows,
+    dag_state_loads,
     depends_on_list, goal_epoch, goal_flag, goal_id_or_none,
     goal_error_text, goal_metadata, goal_priority, goal_result,
     goal_status_name,
@@ -58,7 +59,7 @@ from .observability import observe
 from src.kernels._crosscutting import kernel_action
 
 
-class PlannerStateError(RuntimeError):
+class PlannerStateError(RuntimeError, ValueError):
     """任务图状态落盘失败（调用方不得把这次保存当成成功）。"""
 
 
@@ -168,11 +169,11 @@ def _exact_tasks(tasks: Any) -> List[TaskNode]:
     """Exact containers/rows only, bounded (dag-check: evil
     list/task subclass hooks forged iteration and re-judgement;
     an unbounded task list materialised whole)."""
-    if type(tasks) not in (list, tuple):
-        return []
     out: List[TaskNode] = []
     seen: Set[str] = set()
-    for task in tasks[:MAX_DAG_TASKS]:
+    # dag-check-b: scan wider than the collect cap; a garbage
+    # prefix hid every real row behind the old raw slice.
+    for task in dag_scan_rows(tasks):
         if type(task) is not TaskNode:
             continue
         key = dag_identity_key(task.id)
@@ -180,6 +181,8 @@ def _exact_tasks(tasks: Any) -> List[TaskNode]:
             continue
         seen.add(key)
         out.append(task)
+        if len(out) >= MAX_DAG_TASKS:
+            break
     return out
 
 
@@ -193,7 +196,7 @@ def _merged_predecessors(tasks: List[TaskNode]) -> Dict[str, List[str]]:
     canonical = {dag_identity_key(t.id): t.id for t in rows}
     merged: Dict[str, List[str]] = {}
     if type(tasks) in (list, tuple):
-        for task in tasks[:MAX_DAG_TASKS]:
+        for task in dag_scan_rows(tasks):
             if type(task) is not TaskNode:
                 continue
             task_id = canonical.get(dag_identity_key(task.id) or "")
@@ -556,7 +559,7 @@ Example output format:
         out, seen = [], set()
         canonical_map = {dag_identity_key(tid): tid
                          for tid in list(self.tasks)[:MAX_DAG_TASKS]}
-        for tid in task_ids[:MAX_DAG_TASKS]:
+        for tid in dag_scan_rows(task_ids):
             canonical = canonical_map.get(
                 dag_identity_key(tid) or "")
             if canonical is None or canonical in seen:
@@ -565,6 +568,8 @@ Example output format:
             task = self.tasks[canonical]
             if type(task) is TaskNode:
                 out.append(task)
+                if len(out) >= MAX_DAG_TASKS:
+                    break
         return out
 
     def get_execution_order(self, tasks: Optional[List[TaskNode]] = None) -> List[TaskNode]:
@@ -616,12 +621,22 @@ Example output format:
         if tasks is None:
             tasks = list(self.tasks.values())
 
+        rows = _exact_tasks(tasks)
+        # dag-check-b: external rows judge against themselves too
+        # (a completed external dep never counted), and a ready
+        # task stays ready -- the old pending-only read made
+        # get_ready_tasks consume its own answer and the graph
+        # then failed the task as blocked.
+        external_done = {
+            dag_identity_key(t.id) for t in rows
+            if task_status_name(t.status) == "completed"}
         ready = []
-        for task in _exact_tasks(tasks):
-            if task_status_name(task.status) != "pending":
+        for task in rows:
+            if task_status_name(task.status) not in ("pending", "ready"):
                 continue
             deps_met = all(
                 self._dep_completed(dep_id)
+                or dag_identity_key(dep_id) in external_done
                 for dep_id in depends_on_list(task.depends_on)
             )
 
@@ -671,10 +686,22 @@ Example output format:
         cross-cutting path used by the kernel layer. The policy posture stays
         record-only (``enforce=False``) -- this is honest auditing, not blocking.
         """
-        if task_id not in self.tasks:
-            return {"task_id": task_id, "status": "failed", "error": "Task not found"}
-
+        # dag-check-b: a shadow spelling executes the stored node
+        # (ALICE read "Task not found" beside Alice everywhere
+        # else); tampered fields re-judge before any transition.
+        canonical = dag_canonical_id(task_id, self.tasks) \
+            if type(self.tasks) is dict else None
+        if canonical is None or type(self.tasks.get(canonical)) is not TaskNode:
+            return {"task_id": goal_id_or_none(task_id) or task_id,
+                    "status": "failed", "error": "Task not found"}
+        task_id = canonical
         task = self.tasks[task_id]
+        try:
+            task.__post_init__()
+        except ValueError:
+            return {"task_id": task_id, "status": "failed",
+                    "error": "invalid task"}
+        task.id = task_id
         # R2 竞态治本（入口守卫）：本函数体经 @kernel_action 前置（策略/
         # 审计）后才真正进入，前置耗时可越过 execute_graph 的超时门——
         # 超时定案可能已在本函数体进入之前落盘。旧代码在此无条件写
@@ -845,15 +872,47 @@ Example output format:
                 task_timeout_seconds, high=86400.0) or 300.0
 
         tasks = self.get_tasks_for_goal(goal_id)
+        canonical_goal = self._canonical_goal_key(goal_id)
         if not tasks:
-            return {"goal_id": goal_id, "status": "no_tasks", "results": {}}
+            return {"goal_id": canonical_goal or goal_id,
+                    "status": "no_tasks", "results": {}}
 
-        self.goal.status = GoalStatus.EXECUTING
-        self.completed_tasks.clear()
-        self.failed_tasks.clear()
-
+        # dag-check-b: only the resident goal is stamped (another
+        # goal's run stamped it, goal=None crashed); completion
+        # sets sync for THIS goal's tasks only (clearing both
+        # wiped every other goal's ledger); terminal tasks are
+        # results, never remaining work -- a re-execution failed
+        # every completed task as blocked.
+        resident = (
+            type(self.goal) is GoalDefinition
+            and canonical_goal is not None
+            and dag_identity_key(self.goal.id)
+            == dag_identity_key(canonical_goal))
+        if resident:
+            self.goal.status = GoalStatus.EXECUTING
         results = {}
-        remaining = set(t.id for t in tasks)
+        remaining = set()
+        for task in tasks:
+            self.completed_tasks.discard(task.id)
+            self.failed_tasks.discard(task.id)
+            status = task_status_name(task.status)
+            if status == "completed":
+                self.completed_tasks.add(task.id)
+                results[task.id] = {
+                    "task_id": task.id, "status": "completed",
+                    "result": task.result, "terminal": True}
+            elif status in ("failed", "skipped"):
+                if status == "failed":
+                    self.failed_tasks.add(task.id)
+                results[task.id] = {
+                    "task_id": task.id, "status": status,
+                    "error": task.error, "terminal": True}
+            else:
+                if status == "running" \
+                        and not (type(task.metadata) is dict
+                                 and task.metadata.get("_timed_out")):
+                    task.status = GraphTaskStatus.PENDING
+                remaining.add(task.id)
 
         # Assign agents to tasks (simple round-robin). 第二季 V8：编排层已
         # 预绑定 assigned_agent（真实成员 Bot）的任务不许被轮换占位覆盖。
@@ -942,27 +1001,33 @@ Example output format:
             executor.shutdown(wait=False)
         # Determine overall status
         completed_count = sum(1 for r in results.values() if r.get("status") == "completed")
-        failed_count = sum(1 for r in results.values() if r.get("status") == "failed")
+        failed_count = sum(1 for r in results.values()
+                           if r.get("status") in ("failed", "skipped"))
 
         if failed_count == 0:
-            self.goal.status = GoalStatus.COMPLETED
+            if resident:
+                self.goal.status = GoalStatus.COMPLETED
             overall_status = "completed"
         elif completed_count == 0:
-            self.goal.status = GoalStatus.FAILED
+            if resident:
+                self.goal.status = GoalStatus.FAILED
             overall_status = "failed"
         else:
             # Partial success must NOT be recorded as COMPLETED: ``goal.status`` is
             # what ``save_state`` persists and what ``get_graph_summary`` reports,
             # so stamping COMPLETED on a partially-failed goal makes a partial
             # failure indistinguishable from a clean success after a restart.
-            self.goal.status = GoalStatus.PARTIAL
+            if resident:
+                self.goal.status = GoalStatus.PARTIAL
             overall_status = "partial"
 
-        self.goal.updated_at = time.time()
+        if resident:
+            self.goal.updated_at = time.time()
 
         return {
-            "goal_id": goal_id,
-            "goal_description": self.goal.description,
+            "goal_id": canonical_goal or goal_id,
+            "goal_description": (self.goal.description
+                                 if resident else "unknown"),
             "status": overall_status,
             "total_tasks": len(tasks),
             "completed": completed_count,
@@ -1031,6 +1096,17 @@ Example output format:
             self.failed_tasks.add(tid)
             results[tid] = {"task_id": tid, "status": "failed", "error": error}
 
+    def _set_has_identity(self, values: Any, canonical: Any) -> bool:
+        # dag-check-b: a shadow spelling in a completion set is
+        # the same identity, never a second ledger entry.
+        key = dag_identity_key(canonical)
+        if key is None or type(values) not in (set, frozenset):
+            return False
+        if canonical in values:
+            return True
+        return any(dag_identity_key(v) == key
+                   for v in list(values)[:MAX_DAG_TASKS])
+
     def _dep_completed(self, dep_id: Any) -> bool:
         """dag-check: a shadow dep spelling reaches the stored
         node, and a completed-status dep counts even when the
@@ -1038,13 +1114,14 @@ Example output format:
         canonical = dag_canonical_id(dep_id, self.tasks) \
             if type(self.tasks) is dict else None
         if canonical is not None:
-            if canonical in self.completed_tasks:
+            if self._set_has_identity(self.completed_tasks, canonical):
                 return True
             dep_task = self.tasks.get(canonical)
             return type(dep_task) is TaskNode and \
                 task_status_name(dep_task.status) == "completed"
         judged = goal_id_or_none(dep_id)
-        return judged is not None and judged in self.completed_tasks
+        return judged is not None and self._set_has_identity(
+            self.completed_tasks, judged)
 
     def _describe_block(self, task_id: str) -> str:
         """Explain why ``task_id`` can never run, naming the offending dep."""
@@ -1055,8 +1132,8 @@ Example output format:
             return "Task not found"
         for dep in depends_on_list(task.depends_on):
             dep_canonical = dag_canonical_id(dep, self.tasks)
-            if dep_canonical is not None \
-                    and dep_canonical in self.failed_tasks:
+            if dep_canonical is not None and self._set_has_identity(
+                    self.failed_tasks, dep_canonical):
                 return f"Blocked: dependency '{dep}' failed"
             dep_task = self.tasks.get(dep_canonical) \
                 if dep_canonical else None
@@ -1065,7 +1142,8 @@ Example output format:
                     return f"Blocked: dependency '{dep}' does not exist"
                 continue
             if task_status_name(dep_task.status) != "completed" \
-                    and dep_canonical not in self.completed_tasks:
+                    and not self._set_has_identity(
+                        self.completed_tasks, dep_canonical):
                 return (
                     f"Blocked: dependency '{dep}' is "
                     f"{task_status_name(dep_task.status)}, "
@@ -1078,8 +1156,8 @@ Example output format:
         canonical = dag_canonical_id(task_id, self.tasks) \
             if type(self.tasks) is dict else None
         task = self.tasks.get(canonical) if canonical else None
-        if type(task) is not TaskNode \
-                or task_status_name(task.status) != "pending":
+        if type(task) is not TaskNode or task_status_name(
+                task.status) not in ("pending", "ready"):
             return False
         return all(self._dep_completed(dep_id)
                    for dep_id in depends_on_list(task.depends_on))
@@ -1105,8 +1183,14 @@ Example output format:
             "task_types": dict(type_counts),
             "has_cycle": self.has_cycle(tasks),
             "execution_order": [t.id for t in self.get_execution_order(tasks)],
-            "completed": len([t for t in tasks if t.id in self.completed_tasks]),
-            "failed": len([t for t in tasks if t.id in self.failed_tasks]),
+            # dag-check-b: status is the truth; shadow/cleared
+            # completion sets read completed work as zero.
+            "completed": len([t for t in tasks if task_status_name(
+                t.status) == "completed"]),
+            "failed": len([t for t in tasks if task_status_name(
+                t.status) == "failed"]),
+            "skipped": len([t for t in tasks if task_status_name(
+                t.status) == "skipped"]),
             "pending": len([t for t in tasks
                             if task_status_name(t.status) == "pending"]),
             # 目标的步骤记录：目标本身没有独立的 steps 表，步骤就是分解出的
@@ -1187,13 +1271,20 @@ Example output format:
         """
         if not os.path.exists(path):
             return {}
+        # dag-check-b: duplicate keys silently swapped the task
+        # ledger on read/merge; strict judgement delegates to
+        # goal_value, never a second parser copy.
         try:
-            data = json.loads(read_text_with_retry(path))
+            ok, data = dag_state_loads(read_text_with_retry(path))
         except Exception as exc:  # noqa: BLE001 - corrupt state must fail closed
             raise PlannerStateError(
                 f"读取任务图状态失败（{path}）：{type(exc).__name__}: {exc}；"
                 "为避免覆盖唯一副本，本次写入已拒绝"
             ) from exc
+        if not ok:
+            raise PlannerStateError(
+                f"读取任务图状态失败（{path}）：状态不是严格 JSON；"
+                "为避免覆盖唯一副本，本次写入已拒绝")
         if not isinstance(data, dict):
             raise PlannerStateError(
                 f"任务图状态结构不合法（{path}）：期望 JSON 对象，"
@@ -1242,16 +1333,14 @@ Example output format:
             GraphTaskStatus.SKIPPED.value,
         }
         tasks: Dict[str, Dict[str, Any]] = {}
-        disk_rows = disk.get("tasks")
-        for item in disk_rows[:MAX_DAG_TASKS] \
-                if type(disk_rows) is list else []:
+        for item in dag_scan_rows(disk.get("tasks")):
             key = dag_identity_key(item.get("id")) \
                 if type(item) is dict else None
             if key is not None and key not in tasks:
                 tasks[key] = item
-        memory_rows = memory.get("tasks")
-        for item in memory_rows[:MAX_DAG_TASKS] \
-                if type(memory_rows) is list else []:
+                if len(tasks) >= MAX_DAG_TASKS:
+                    break
+        for item in dag_scan_rows(memory.get("tasks")):
             key = dag_identity_key(item.get("id")) \
                 if type(item) is dict else None
             if key is None:
@@ -1266,6 +1355,8 @@ Example output format:
                 and task_status_name(item.get("status"))
                 not in terminal_task
             ):
+                continue
+            if existing is None and len(tasks) >= MAX_DAG_TASKS:
                 continue
             tasks[key] = item
 
@@ -1339,8 +1430,10 @@ Example output format:
         resolved = path or cls._default_state_path()
         if not os.path.exists(resolved):
             raise FileNotFoundError(f"planner state not found: {resolved}")
-        data = json.loads(read_text_with_retry(resolved))
-
+        ok, data = dag_state_loads(read_text_with_retry(resolved))
+        if not ok:
+            raise PlannerStateError(
+                "planner state is not valid JSON")
         if not isinstance(data, dict):
             raise PlannerStateError("planner state is not an object")
         graph = cls(**init_kwargs)
@@ -1358,10 +1451,8 @@ Example output format:
                 )
             except ValueError:
                 graph.goal = None  # stock bad goal row: skip, no rewrite
-        raw_tasks = data.get("tasks")
         seen_keys: Set[str] = set()
-        for td in raw_tasks[:MAX_DAG_TASKS] \
-                if type(raw_tasks) is list else []:
+        for td in dag_scan_rows(data.get("tasks")):
             if type(td) is not dict:
                 continue
             # dag-check: shadow/duplicate stock rows first-win;
@@ -1389,6 +1480,12 @@ Example output format:
                 )
             except ValueError:
                 continue  # stock bad task row: skip, no rewrite
+            # dag-check-b: a crashed run's running/ready tasks
+            # recover as pending work; loaded verbatim they were
+            # failed as blocked on the first re-execution.
+            if task.status in (GraphTaskStatus.RUNNING,
+                               GraphTaskStatus.READY):
+                task.status = GraphTaskStatus.PENDING
             seen_keys.add(row_key)
             graph.tasks[task.id] = task
             if graph.goal is not None:
@@ -1397,6 +1494,12 @@ Example output format:
                 graph.completed_tasks.add(task.id)
             elif task.status == GraphTaskStatus.FAILED:
                 graph.failed_tasks.add(task.id)
+            if len(graph.tasks) >= MAX_DAG_TASKS:
+                break
+        if graph.goal is not None and graph.goal.status in (
+                GoalStatus.EXECUTING, GoalStatus.DECOMPOSING):
+            graph.goal.status = (GoalStatus.DECOMPOSED if graph.tasks
+                                 else GoalStatus.PENDING)
         canonical_map = {dag_identity_key(tid): tid
                          for tid in graph.tasks}
         for task in graph.tasks.values():
