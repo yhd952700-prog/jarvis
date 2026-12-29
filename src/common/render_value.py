@@ -1010,3 +1010,64 @@ def judged_html_video_render(*, space_id, runtime, seekable,
 
 def html_video_may_render(**kwargs) -> bool:
     return judged_html_video_render(**kwargs) == "render"
+
+
+# Astryx audit (queue 144, MIT design learned): Meta design
+# system in beta, 150+ accessible React 19 components, theme
+# as CSS custom property overrides, dark mode, typed props,
+# same docs/CLI for humans and agents, swizzle ejects source
+# to own, guidance over enforcement. Stricter than upstream:
+# registered component only, exact pinned version (beta API
+# churn, no latest/canary/range), theme tokens only, light
+# and dark both, accessible label required, invalid typed
+# props refused not rendered blind, swizzle needs owner
+# approval, console shape never overridden, agent docs from
+# the same source, garbage reads None and never renders.
+DESIGN_COMPONENTS = (
+    "button", "input", "dialog", "table", "tabs", "menu",
+    "toast", "card", "form", "navigation",
+)
+
+
+def judged_design_system_component(
+        *, space_id, component, version, theme_tokens_only,
+        light_mode, dark_mode, accessible_label,
+        typed_props_valid, swizzle, swizzle_approved,
+        overrides_shape, agent_docs_same_source):
+    if type(space_id) is not str or type(component) is not str \
+            or type(version) is not str:
+        return None
+    for flag in (theme_tokens_only, light_mode, dark_mode,
+                 accessible_label, typed_props_valid, swizzle,
+                 swizzle_approved, overrides_shape,
+                 agent_docs_same_source):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if component not in DESIGN_COMPONENTS:
+        return "refuse_unregistered_component"
+    pinned = version.strip()
+    if pinned in ("", "*", "latest", "canary") \
+            or pinned[0] in "^~><=" \
+            or not pinned[0].isdigit():
+        return "refuse_unpinned_version"
+    if not theme_tokens_only:
+        return "refuse_theme_not_tokens"
+    if not light_mode or not dark_mode:
+        return "refuse_single_mode"
+    if not accessible_label:
+        return "refuse_no_accessible_label"
+    if not typed_props_valid:
+        return "refuse_invalid_props_rendered"
+    if overrides_shape:
+        return "refuse_shape_override"
+    if not agent_docs_same_source:
+        return "refuse_agent_docs_diverged"
+    if swizzle and not swizzle_approved:
+        return "refuse_swizzle_unapproved"
+    return "render"
+
+
+def design_component_may_render(**kwargs) -> bool:
+    return judged_design_system_component(**kwargs) == "render"
