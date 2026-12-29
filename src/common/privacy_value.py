@@ -50,6 +50,11 @@ PLAINTEXT_KEY_FIELDS = frozenset({
     "senha", "wachtwoord", "haslo", "parola", "sifre", "jelszo",
     "heslo", "geslo", "lozinka", "salasana", "passord",
     "adgangskode", "losenord",
+    # privacy-l: reset/magic/invite/activation/license
+    # synonyms rode beside the judged names (event/payload
+    # authorities already judge them sensitive).
+    "resetcode", "magiclink", "invitecode", "activationcode",
+    "licensekey",
 })
 _PLAINTEXT_SUFFIXES = (
     "secret", "password", "passwd", "apikey", "accesstoken",
@@ -64,6 +69,8 @@ _PLAINTEXT_SUFFIXES = (
     "walletseed", "privateseed", "masterseed", "otpcode",
     "mfacode", "2facode", "totpcode", "verificationpin", "otppin",
     "authheader", "connectionstring", "databaseurl",
+    "resetcode", "magiclink", "invitecode", "activationcode",
+    "licensekey",
 )
 # Cyrillic/Greek lookalikes that spell Latin field names visually
 # (p<а>ssword) must judge as the field they impersonate.
@@ -77,6 +84,16 @@ _HOMOGLYPHS = str.maketrans({
 })
 
 
+def _qp_decoded(text: str) -> str:
+    # Quoted-printable spelling (pass=77ord, =73k-...) is the
+    # same text (privacy-l); only =XX sequences decode.
+    if not re.search(r"=[0-9A-Fa-f]{2}", text):
+        return text
+    import quopri
+    return quopri.decodestring(
+        text.encode("utf-8", "ignore")).decode("utf-8", "ignore")
+
+
 def _fold_field(key: str) -> str:
     # Entity/percent-encoded spellings (pass&#119;ord, pass%77ord)
     # are the same field (privacy-j).
@@ -84,7 +101,7 @@ def _fold_field(key: str) -> str:
     # pass\\u0077ord) are the same field (privacy-k);
     # decoding delegates to the protocol authority.
     from src.common.protocol_value import decoded_identity_text
-    decoded = decoded_identity_text(key)
+    decoded = decoded_identity_text(_qp_decoded(key))
     folded = unicodedata.normalize("NFKC", decoded).lower()
     folded = folded.translate(_HOMOGLYPHS)
     # Kana/Hangul decompose under NFKD; keep their composed form.
@@ -106,6 +123,14 @@ def _is_plaintext_field(key: Any) -> bool:
         # Bounded work: only a suffix match is possible at this size.
         return _fold_field(key[-64:]).endswith(_PLAINTEXT_SUFFIXES)
     normalized = _fold_field(key)
+    # Leet spellings (p@ssword/s3cret/t0ken/api-k3y) are the
+    # same field (privacy-l); judged as a second folding so
+    # version digits in plain spellings keep their meaning.
+    leet = _fold_field(key.translate(str.maketrans(
+        {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i",
+         "5": "s", "7": "t", "!": "i"})))
+    if leet != normalized and _is_plaintext_field(leet):
+        return True
     # Versioned/numbered spellings (secret2, api_key_v2,
     # token_value) are the same plaintext field (privacy-g);
     # stacked spellings (secret_value2, token2value) strip
@@ -157,7 +182,7 @@ def _compact_secret(value: str) -> bool:
     # Entity/percent-encoded secret (&#115;k-..., %73k-...) is
     # the same secret (privacy-j).
     from src.common.protocol_value import decoded_identity_text
-    decoded = decoded_identity_text(value)
+    decoded = decoded_identity_text(_qp_decoded(value))
     if decoded != value and (contains_secret(decoded)
                              or _compact_secret(decoded)):
         return True
@@ -170,9 +195,9 @@ def _compact_secret(value: str) -> bool:
             r"[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]", "-",
             compact)):
         return True
-    for folded in (re.sub(r"[./\u00b7\u2022|]", "", compact),
-                   re.sub(r"[./\u00b7\u2022|]", "-", compact),
-                   re.sub(r"[./\u00b7\u2022|]", "_", compact)):
+    for folded in (re.sub(r"[./\u00b7\u2022|_]", "", compact),
+                   re.sub(r"[./\u00b7\u2022|_]", "-", compact),
+                   re.sub(r"[./\u00b7\u2022|_]", "_", compact)):
         if contains_secret(folded):
             return True
     return False
@@ -196,6 +221,17 @@ def _judged_identity(value: Any) -> Optional[str]:
     # approval/path authorities, café/Chinese/spaces keep.
     if _reserved_identity(label) or _invisible(label) \
             or not _component_identity(label):
+        return None
+    # QP/variant-punctuation spellings (alice=20bob,
+    # alice。bob, agent∶alice), wrapped reserved names
+    # («null») and injection separators (alice;bob) rode as
+    # second Space/key identities (privacy-l); judgement
+    # delegates to the catalog/principal authorities.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import identity_shape_refused
+    if _encoded_variant_refused(label) \
+            or identity_shape_refused(label) \
+            or any(ch in label for ch in ";,?#"):
         return None
     return label
 
@@ -416,8 +452,10 @@ def _exact_json_shape(value: Any, _depth: int = 0,
                 r" {2,}", " ", "".join(
                     " " if unicodedata.category(ch) == "Zs" else ch
                     for ch in unicodedata.normalize(
-                        "NFKC", decoded_identity_text(k)))).strip())
-            if _depth == 0 and canonical_key.replace(
+                        "NFKC", decoded_identity_text(
+                            _qp_decoded(k)))).strip()))
+            if _depth == 0 and canonical_key.strip(
+                    "[](){}«»<>").replace(
                     "_", "").replace(" ", "") in ("hash", "prevhash"):
                 # Chain fields are minted by append, never carried
                 # in the record body as a second identity.
