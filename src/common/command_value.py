@@ -287,3 +287,54 @@ def sensitive_description(text: str) -> Optional[str]:
         if pattern.search(text):
             return desc
     return None
+
+
+
+# ------------------------------------------------------- hard-deny tier
+# gstack careful HIGH tier (MIT, garrytan/gstack audit 2026-12-29):
+# denied, not asked -- recursive delete of root/home/system or
+# personal credential dirs, force-push to the default branch, disk
+# wipe.  Jarvis danger layer only asked for these.  Scratch and
+# project deletes stay ask-tier; --force-with-lease is never HIGH.
+_CATASTROPHE_TARGET = (
+    r"(?:/|/\*|~|~/\*|\$home|\$\{home\}"
+    r"|/(?:etc|usr|var|home|root|boot|bin|sbin|lib|sys|proc)(?:/\*)?"
+    r"|(?:~|\$home|\$\{home\})/\.(?:ssh|aws|gnupg)(?:/\*)?)")
+_HARD_DENY_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("rm-root-home-system", re.compile(
+        _COMMAND_POSITION
+        + r"(?:sudo\s+)?(?:\S+/)?rm\s+"
+        + r"(?=(?:[^;&|\n]*\s)?(?:-[a-z]*r|--recursive\b))"
+        + r"[^;&|\n]*?(?:\s|=)['\"]?" + _CATASTROPHE_TARGET
+        + r"['\"]?(?:\s|$|[;&|)])",
+        re.IGNORECASE)),
+    ("disk-wipe", re.compile(
+        _COMMAND_POSITION
+        + r"(?:sudo\s+)?(?:(?:\S+/)?dd\b[^;&|\n]*\bof=/dev/"
+        + r"(?:sd|nvme|hd|mmcblk|vd|xvd)[a-z0-9]*"
+        + r"|(?:\S+/)?mkfs(?:\.[a-z0-9]+)?\b[^;&|\n]*/dev/\S+)",
+        re.IGNORECASE)),
+)
+
+
+def hard_deny_name(text: object) -> Optional[str]:
+    """HIGH-tier name: denied outright, never merely asked.
+
+    Non-string/garbage reads None (no fabricated denial); the
+    ask-tier danger/sensitive layers still judge the string.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return None
+    for name, pattern in _HARD_DENY_RES:
+        if pattern.search(text):
+            return name
+    # Force-push to main/master: --force-with-lease never HIGH.
+    scrubbed = re.sub(r"--force-with-lease(?:=\S+)?", " ", text,
+                      flags=re.IGNORECASE)
+    if (re.search(r"\bgit\b[^;&|\n]*\bpush\b", scrubbed, re.IGNORECASE)
+            and re.search(r"(?:\s--force\b|\s-[a-z]*f[a-z]*\b)",
+                          scrubbed, re.IGNORECASE)
+            and re.search(r"(?:\s|:)(?:main|master)(?:\s|$|[;&|])",
+                          scrubbed, re.IGNORECASE)):
+        return "force-push-default"
+    return None
