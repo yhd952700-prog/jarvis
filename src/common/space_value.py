@@ -838,6 +838,41 @@ def bot_id_or_none(value: Any) -> Optional[str]:
     return space_id_or_none(value)
 
 
+def _department_shadow(text: str) -> bool:
+    """Second-label department spellings (department-check-c).
+
+    Wrapped/trailing-variant/overlay departments (``[sales]`` /
+    ``sales•`` / strike-overlay) rode bind_bot/binding beside
+    the bare label while the registry face (profile-check-g)
+    already refused them -- one department, two labels,
+    department-shared memory split.  Non-ASCII namespace
+    spellings (``human<CJK>alice``) rode beside the ASCII
+    namespace refusal, and leet reserved placeholders
+    (``nu11`` / ``undef1ned`` / ``gl0bal_legacy``) rode beside
+    the bare reserved refusal.  Judgement delegates to the
+    principal/catalog/grant/retention authorities; ordinary
+    label punctuation (``sales, ops`` / ``R&D``) keeps.
+    """
+    from .catalog_value import _encoded_variant_refused
+    from .grant_value import _nonascii_separator_copies
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused)
+    from .retention_value import shadow_word
+    if overlay_mark_refused(text) \
+            or identity_edge_refused(text) \
+            or identity_shape_refused(text) \
+            or _encoded_variant_refused(text):
+        return True
+    reserved = {"null", "undefined", "none", "na",
+                "globallegacy"}
+    if shadow_word(text) in reserved \
+            or shadow_word(text.replace("1", "i")) in reserved:
+        return True
+    return any(_namespace_shadow(copy, colon=True)
+               for copy in _nonascii_separator_copies(text))
+
+
 def department_or_none(value: Any) -> Optional[str]:
     """Bounded single-line department; empty reads unset ''."""
     if value is None:
@@ -849,7 +884,7 @@ def department_or_none(value: Any) -> Optional[str]:
         return ""
     judged = _label_judged(text, 128)
     if judged is not None:
-        return judged
+        return None if _department_shadow(judged) else judged
     # ci38: a department title "Team: Alpha" is prose, not a
     # namespace identity (team:alpha).  Colon+space with a
     # container head keeps; actor heads (agent: alice) refuse.
@@ -870,11 +905,16 @@ def department_or_none(value: Any) -> Optional[str]:
         # (alice%26bob, agent.alice, null) rode the same
         # fallback beside the label face that refused them.
         tail = m.group(2).strip()
+        # department-check-c: wrapped/variant/overlay/non-ASCII
+        # namespace/leet-reserved tails rode the same fallback
+        # beside the bare department face that refused them.
         if judged is None or _secret_variant(judged) \
                 or _named_entity_shadow(judged) \
                 or _encoded_shadow(judged) or _qp_shadow(judged) \
                 or _namespace_shadow(tail, colon=True) \
                 or _reserved_or_homoglyph(tail) \
+                or _department_shadow(judged) \
+                or _department_shadow(tail) \
                 or filler_or_noncharacter(judged) \
                 or _has_invisible(judged):
             return None
