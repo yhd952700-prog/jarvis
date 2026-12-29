@@ -101,6 +101,25 @@ def _identity_line(value: Any, cap: int) -> str:
                     "global_legacy", "__unassigned__") or \
             squashed.startswith(("role:", "principal:")):
         return ""
+    # Wrapped/variant/namespace/overlay spellings posed as a
+    # second credential identity beside the bare one while
+    # principal/vault faces already refused them
+    # (credential-check-i); judgement delegates to the
+    # principal/catalog authorities, no second table.
+    # Display phrases with spaces keep their edge typography
+    # (my key!); single tokens judge edge/variant spelling.
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused, reserved_principal_identity)
+    if reserved_principal_identity(text) \
+            or identity_shape_refused(text) \
+            or overlay_mark_refused(text):
+        return ""
+    if " " not in text:
+        from src.common.catalog_value import _encoded_variant_refused
+        if identity_edge_refused(text) \
+                or _encoded_variant_refused(text):
+            return ""
     plain = "".join(
         ch for ch in _unicodedata.normalize("NFKD", text).casefold()
         if not _unicodedata.category(ch).startswith("M")
@@ -108,7 +127,12 @@ def _identity_line(value: Any, cap: int) -> str:
     if squashed != plain:
         return ""
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(text):
+    # A bare email is a legitimate identity, not a credential
+    # (principal-check-o keep; vault-check-i): the redaction
+    # email shape must not refuse the identity face.
+    if not _re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text) and secret_shaped_text(text):
         return ""
     return text
 
@@ -154,8 +178,14 @@ def salt_or_none(value: Any) -> Optional[bytes]:
 
 
 def _shadow_key(key: str) -> str:
-    from src.common.principal_names import shadow_fold_text
-    return "".join(shadow_fold_text(key).split())
+    # Decoded/wrapped/leet key spellings ([author] / =61uthor /
+    # 4uthor beside author) are one key identity
+    # (credential-check-i); decoding delegates to the catalog
+    # authority, leet folds judgement-only.
+    from src.common.catalog_value import decoded_squashed_key
+    return decoded_squashed_key(key).translate(
+        str.maketrans({"4": "a", "3": "e", "0": "o", "5": "s",
+                       "7": "t", "@": "a", "$": "s"}))
 
 
 def _canonical_keys(value: Any, depth: int, budget: list) -> Any:
@@ -229,12 +259,15 @@ def permissions_or_empty(value: Any) -> list:
         return []
     out: list = []
     seen: set = set()
-    for item in value[:_MAX_PERMISSIONS * 4]:
+    # Garbage-prefix rows ate the scan slice and hid the true
+    # permission; case spellings were three grants
+    # (credential-check-i). Wide-scan judged rows only.
+    for item in value[:100_000]:
         if type(item) is int and 0 <= item <= 10**18:
             item = str(item)
         text = _identity_line(item, _MAX_PRINCIPAL)
-        if text and text not in seen:
-            seen.add(text)
+        if text and text.casefold() not in seen:
+            seen.add(text.casefold())
             out.append(text)
             if len(out) >= _MAX_PERMISSIONS:
                 break
@@ -418,14 +451,20 @@ def loopback_base_or_empty(value: Any) -> str:
         return ""
     if parts.path not in ("", "/"):
         return ""
+    # Uppercase scheme/host was a second spelling of the same
+    # loopback base (credential-check-i); return canonical.
+    scheme = parts.scheme.lower()
+    port = f":{parts.port}" if parts.port else ""
     if host == "localhost":
-        return value.rstrip("/")
+        return f"{scheme}://localhost{port}"
     try:
-        if _ipaddress.ip_address(host).is_loopback:
-            return value.rstrip("/")
+        addr = _ipaddress.ip_address(host)
     except ValueError:
         return ""
-    return ""
+    if not addr.is_loopback:
+        return ""
+    shown = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{shown}{port}"
 
 
 def login_timeout_or_none(value: Any) -> Optional[float]:
@@ -493,7 +532,9 @@ def _ident_re(word: str) -> str:
 
 _ENV_CALL_RE = _re.compile(
     r"(?:\b" + _ident_re("getenv") + r"|\b" + _ident_re("environ")
-    + r"\s*\.\s*" + _ident_re("get") + r")\s*\(|\b"
+    + r"\s*\.\s*(?:" + _ident_re("get") + r"|"
+    + _ident_re("pop") + r"|" + _ident_re("setdefault")
+    + r"))\s*\(|\b"
     + _ident_re("environ") + r"\s*\[")
 _ENV_NAME_RE = _re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
