@@ -321,6 +321,15 @@ def identity_shape_refused(text: str) -> bool:
         or _windows_alias_stem(core.split(":", 1)[0])))
 
 
+def overlay_mark_refused(text: str) -> bool:
+    """Combining overlay/strike/underline/overline marks split
+    one visual name (principal-check-o; actor-check-d delegates
+    here instead of carrying its own copy).  Composing accents
+    keep (cafe\u0301 folds precomposed)."""
+    return any(ch in "\u0305\u0332\u0333\u0335\u0336\u0337"
+               "\u0338\u033f" for ch in text)
+
+
 def identity_edge_refused(text: str) -> bool:
     """Edge punctuation / empty segments split one identity
     (principal-check-m; shared by aggregate-check-d task,
@@ -531,8 +540,7 @@ def principal_or_none(value: Any) -> Optional[str]:
     # one visual name into shadow principals (principal-check-o:
     # a\u0336lice beside alice); composing accents keep (cafe\u0301
     # folds to the precomposed spelling in normalize).
-    if any(ch in "\u0305\u0332\u0333\u0335\u0336\u0337"
-           "\u0338\u033f" for ch in canonical):
+    if overlay_mark_refused(canonical):
         return None
     # Variant punctuation/slash/colon single-token spelling
     # poses beside the bare identity (principal-check-o;

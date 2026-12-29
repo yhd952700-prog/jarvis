@@ -23,6 +23,16 @@ text and the cloud actor beside the bare actor.  Filler
 judgement delegates to ``path_value``, named-entity judgement
 to ``grant_value`` and QP-secret judgement to
 ``distill_value``; no second copy of those tables here.
+
+Residual d: variant-punctuation/wrapped/namespace-synonym
+spellings, IPA/small-caps/Cyrillic homoglyphs mixed with
+ASCII, combining overlay marks and synonym/leet secret
+labels rode judged actor and usage identity text beside the
+bare actor while principal/catalog/compliance faces already
+refused them.  Judgement delegates to those authorities
+(catalog variant, path homoglyph, principal edge/overlay/
+reserved, compliance joined-secret, privacy plaintext
+field); no second copy of those tables here.
 """
 from __future__ import annotations
 
@@ -50,16 +60,37 @@ def _decoded_copies(text: str) -> list:
 
 
 def _secret_shaped(text: str) -> bool:
+    from .compliance_value import _contains_secret_joined
     from .distill_value import secret_shaped
     from .grant_value import _split_secret
+    from .privacy_value import _is_plaintext_field
     from .redaction import contains_secret
 
     # distill authority also judges the quoted-printable
     # spelling (=73k-... / sk=2D...) that rode actor faces
     # beside the entity/percent spellings (actor-check-c).
-    return secret_shaped(text) or any(
-        contains_secret(copy) or _split_secret(copy)
-        for copy in [text, *_decoded_copies(text)])
+    # Synonym/leet labels (magic_link / p@ssword <value>,
+    # actor-check-d) judge via the compliance joined-secret
+    # authority; hyphen/spaced label spellings (magic-link /
+    # magic link <value>) via the privacy plaintext-field
+    # authority, as on the principal face.  password manager
+    # / token count is 3 keep.
+    if secret_shaped(text) or _contains_secret_joined(text) or any(
+            contains_secret(copy) or _split_secret(copy)
+            for copy in [text, *_decoded_copies(text)]):
+        return True
+    words = [word.strip(":=,;[]()<>\"'`") for word in text.split()]
+    for i in range(len(words) - 1):
+        if len(words[i + 1]) < 4:
+            continue
+        joined = words[i].replace("-", "_")
+        if ("_" in joined and _is_plaintext_field(joined)) \
+                or (i + 2 < len(words)
+                    and len(words[i + 2]) >= 4
+                    and _is_plaintext_field(
+                        words[i] + "_" + words[i + 1])):
+            return True
+    return False
 
 
 # Ideographic dot / middle dots / unicode dashes and injection
@@ -76,10 +107,26 @@ _QP_SHADOW = re.compile(r"=[0-9A-Fa-f]{2}")
 
 def _shadow_text(text: str) -> bool:
     """Filler/entity/QP/separator shadow spelling of an actor."""
+    from .catalog_value import _encoded_variant_refused
     from .grant_value import _named_entity_shadow
-    from .path_value import filler_or_noncharacter
+    from .path_value import filler_or_noncharacter, mixed_homoglyph
+    from .principal_names import (
+        identity_edge_refused, overlay_mark_refused,
+        reserved_principal_identity)
 
-    if filler_or_noncharacter(text) or _named_entity_shadow(text):
+    # Variant punctuation / wrapped / namespace-synonym /
+    # homoglyph / overlay spellings (actor-check-d:
+    # alice\u2022bob, [alice], subject:alice, \u0251lice,
+    # a\u0336lice) are second actors beside the bare name;
+    # judgement delegates to the catalog/path/principal
+    # authorities.  Spaced display text keeps its typography
+    # (edge/reserved judge single tokens only).
+    if filler_or_noncharacter(text) or _named_entity_shadow(text) \
+            or _encoded_variant_refused(text) \
+            or mixed_homoglyph(text) or overlay_mark_refused(text):
+        return True
+    if " " not in text and (identity_edge_refused(text)
+                            or reserved_principal_identity(text)):
         return True
     if _QP_SHADOW.search(text):
         # Quoted-printable identity (=61lice / alice=26bob) is
