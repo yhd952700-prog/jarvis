@@ -19200,4 +19200,8 @@ body.no-emp:not(.mobile) .roster-empty-note{margin-left:-4px;margin-right:-4px}
 body:not(.mobile) #menuPop{left:12px;width:223px}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) #menuPop{transition:none}}
 </style>
+<style>/*beauty6-b320 jc-headedge: desktop side-head row right edge x242 (space selector x12 w104 + three 36px buttons + three 6px gaps = 230) vs left column cards/menu popover x12 w223 right235, top row alone sticks out 7px leaving 5px right inset, measured 1280/1440/1920 both themes; root is .space-sel min-width:104px refusing to shrink into the 223px content box, lower desktop min-width to 97px (label measured 66.8px + padding 16 + border 2 = 84.8, no truncation, long names still ellipsis), height/shape unchanged, no new manager*/
+body:not(.mobile) .side-head .space-sel{min-width:97px}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) .side-head .space-sel{transition:none}}
+</style>
 </body></html>
