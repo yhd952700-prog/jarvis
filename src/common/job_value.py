@@ -384,12 +384,33 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     recompute below the claimed rates never registers a student
     (training-check). Rates/costs reuse this module's judges.
     """
+    # exam-check-d: exact emitted key set -- an unknown second
+    # payload (error beside passed=True) rode the evidence.
     if type(report) is not dict or _shadow_known_keys(report, (
             "passed", "status", "total", "student_pass_rate",
             "teacher_pass_rate", "student_cost_per_item",
-            "teacher_cost_per_item", "student_cheaper", "results")) \
+            "teacher_cost_per_item", "student_cheaper", "results",
+            "phase", "category", "limit", "thresholds")) \
+            or any(type(key) is not str or key not in (
+                "passed", "status", "phase", "category", "limit",
+                "total", "student_pass_rate", "teacher_pass_rate",
+                "student_cost_per_item", "teacher_cost_per_item",
+                "student_cheaper", "thresholds", "results")
+                for key in report) \
             or report.get("passed") is not True:
         return None
+    thresholds = report.get("thresholds")
+    if thresholds is not None:
+        from src.common.distill_value import (
+            EXAM_MAX_GAP_TO_TEACHER, EXAM_MIN_STUDENT_RATE)
+
+        if type(thresholds) is not dict \
+                or thresholds.get("min_student_rate") \
+                != EXAM_MIN_STUDENT_RATE \
+                or thresholds.get("max_gap_to_teacher") \
+                != EXAM_MAX_GAP_TO_TEACHER \
+                or len(thresholds) != 2:
+            return None
     if report.get("status") != "evaluated":
         return None
     total = report.get("total")
@@ -407,8 +428,8 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     results = report.get("results")
     if type(results) is not list or len(results) != total:
         return None
-    from src.common.distill_value import exam_fold, exam_text_or_none
-    from src.common.protocol_value import decoded_identity_text
+    from src.common.distill_value import (
+        CATEGORIES, category_or_none, exam_fold, exam_text_or_none)
 
     student_passed = teacher_passed = 0
     seen_items = set()
@@ -416,15 +437,22 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
         if type(item) is not dict or _shadow_known_keys(item, (
                 "student_passed", "teacher_passed", "question",
                 "source_example_id", "category")) \
+                or any(type(key) is not str or key not in (
+                    "question", "category", "source_example_id",
+                    "student_passed", "teacher_passed")
+                    for key in item) \
                 or type(item.get("student_passed")) is not bool \
                 or type(item.get("teacher_passed")) is not bool:
             return None
-        # exam-check-b: one item repeated/respelled in the results
-        # is not total-many pieces of evidence. Encoded respelling
-        # is the same item too (job-check-e, protocol decode).
+        # exam-check-b/d: one item repeated/respelled in the
+        # results is not total-many pieces of evidence; encoded
+        # and whitespace respellings are the same item too
+        # (exam_fold decodes and collapses). Category must be a
+        # real category (shadow spelling folds to it) -- nonsense
+        # categories the evaluator never emits rode evidence.
         category = item.get("category")
         if category is not None \
-                and exam_text_or_none(category, 128) is None:
+                and category_or_none(category, CATEGORIES) is None:
             return None
         for field, cap in (("source_example_id", 128),
                            ("question", 200_000)):
@@ -437,11 +465,11 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                 if field == "question":
                     return None
                 continue
-            judged = exam_text_or_none(raw, cap)
+            judged = exam_text_or_none(
+                raw, cap, identity=field == "source_example_id")
             if judged is None:
                 return None
-            identity = field + "\x00" + exam_fold(
-                decoded_identity_text(judged))
+            identity = field + "\x00" + exam_fold(judged)
             if identity in seen_items:
                 return None
             seen_items.add(identity)

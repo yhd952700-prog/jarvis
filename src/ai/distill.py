@@ -70,19 +70,15 @@ def normalize_level(value: Any) -> Optional[str]:
     return _LEVEL_ALIASES.get(_dv.exam_fold(value))
 
 
-# ── 范例分类（可扩展：新增类别只往这里加，旧数据不受影响） ──────
+# ── 范例分类（唯一权威 distill_value，exam-check-d；此处只
+# 转出名字供读者，判定不读本地副本） ──────
 CATEGORY_BRIEFING = "briefing"        # 简报
 CATEGORY_EMAIL_DRAFT = "email_draft"  # 邮件草稿
 CATEGORY_SUMMARY = "summary"          # 资料摘要
 CATEGORY_OTHER = "other"              # 其他
 
-CATEGORY_LABELS = {
-    CATEGORY_BRIEFING: "简报",
-    CATEGORY_EMAIL_DRAFT: "邮件草稿",
-    CATEGORY_SUMMARY: "资料摘要",
-    CATEGORY_OTHER: "其他",
-}
-CATEGORIES = tuple(CATEGORY_LABELS.keys())
+CATEGORY_LABELS = _dv.CATEGORY_LABELS
+CATEGORIES = _dv.CATEGORIES
 
 _BRIEFING_WORDS = ("简报", "日报", "周报", "晨报", "briefing", "daily brief")
 _EMAIL_WORDS = ("邮件", "写信", "回信", "email", "mail", "draft a reply", "回复客户")
@@ -969,7 +965,8 @@ class DistillEvaluator:
             keywords = _dv.keywords_or_none(item.get("expected_keywords"))
             raw_source = item.get("source_example_id")
             source = (None if raw_source is None else
-                      _dv.exam_text_or_none(raw_source, _dv.MAX_ID))
+                      _dv.exam_text_or_none(raw_source, _dv.MAX_ID,
+                                            identity=True))
             if question is None or keywords is None \
                     or (raw_source is not None and source is None):
                 continue

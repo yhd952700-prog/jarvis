@@ -19,6 +19,17 @@ MAX_COST = 1_000_000.0
 # tampered instance/class attribute never lowers the bar.
 EXAM_MIN_STUDENT_RATE = 0.80
 EXAM_MAX_GAP_TO_TEACHER = 0.10
+# Example categories, sole authority (exam-check-d): the
+# evaluator, the store and the evidence face all read these, so
+# a nonsense/shadow category in fabricated evidence never rides
+# beside the canonical ones the evaluator emits.
+CATEGORY_LABELS = {
+    "briefing": "简报",
+    "email_draft": "邮件草稿",
+    "summary": "资料摘要",
+    "other": "其他",
+}
+CATEGORIES = tuple(CATEGORY_LABELS.keys())
 
 
 def exact_text(value: Any, max_len: int = MAX_META,
@@ -159,27 +170,42 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
 
 
 def exam_fold(text: str) -> str:
-    """One exam spelling (exam-check-b/c): fullwidth/case folds
-    plus the principal shadow fold, so a homoglyph or zero-width
-    respelling of a question/keyword is the same item, never a
-    second one beside it. Judgement only."""
+    """One exam spelling (exam-check-b/c/d): entity/percent
+    decoding (protocol authority) plus fullwidth/case and the
+    principal shadow fold, whitespace collapsed, so a homoglyph,
+    zero-width, encoded or whitespace respelling of a
+    question/keyword/source is the same item, never a second
+    one beside it. The evaluator used to count encoded and
+    whitespace respellings twice while the evidence face
+    decoded them to one. Judgement only."""
     from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import decoded_identity_text
 
-    return shadow_fold_text(text).strip()
+    folded = shadow_fold_text(decoded_identity_text(text))
+    return " ".join(folded.split())
 
 
-def exam_text_or_none(value: Any, max_len: int = MAX_BODY) -> Optional[str]:
-    """Exam question/keyword/source text (exam-check-b): shadow
-    glyphs and separator-split secrets rode the exam report while
-    other faces refused them; judgement delegates to the grant /
-    redaction authorities. Cafe/Chinese prose keeps."""
+def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
+                      identity: bool = False) -> Optional[str]:
+    """Exam question/keyword/source text (exam-check-b/d):
+    shadow glyphs, invisible filler and separator-split secrets
+    rode the exam report while other faces refused them; a
+    filler-only question passed a wholly invisible exam.
+    Judgement delegates to the grant / path / redaction
+    authorities. Cafe/Chinese prose keeps. Identity text
+    (source id) also refuses injection separators that split
+    one identity downstream."""
     text = exact_text(value, max_len)
     if text is None:
         return None
     from src.common.grant_value import _leading_mark, _shadow_glyph
+    from src.common.path_value import filler_or_noncharacter
 
     if _shadow_glyph(text) or _leading_mark(text) \
-            or secret_shaped(text):
+            or filler_or_noncharacter(text) \
+            or secret_shaped(text) or not exam_fold(text):
+        return None
+    if identity and any(ch in text for ch in ";|?#,<>"):
         return None
     return text
 
