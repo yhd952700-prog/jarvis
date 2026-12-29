@@ -278,3 +278,65 @@ def judged_collection_query(*, collection_model: Any,
 
 def collection_may_query(**kwargs: Any) -> bool:
     return judged_collection_query(**kwargs) == "match"
+
+# FAISS audit (20261229, MIT design): index choice is a recall /
+# latency / memory trade, never a default. Flat is exact and needs
+# no training; IVF/PQ must be trained before add/search and nprobe
+# is bounded by nlist (nprobe=1 on a huge nlist silently collapses
+# recall); PQ subquantizers must divide the dimension; HNSW ef is
+# bounded; cosine only on normalized vectors (else it is raw inner
+# product wearing a cosine label). The index itself has no tenant
+# filter, so search also requires the Space filter pinned exactly
+# (Qdrant batch) -- an unpinned index search could cross Spaces.
+INDEX_TYPES = ("flat", "ivf_flat", "ivf_pq", "pq", "hnsw")
+INDEX_METRICS = ("l2", "ip", "cosine")
+MAX_NLIST = 1_000_000
+MAX_EF_SEARCH = 10_000
+
+
+def _bounded_int(value: Any, low: int, high: int) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) \
+        and low <= value <= high
+
+
+def judged_vector_index(index_type: Any, *, metric: Any,
+                        dimension: Any, trained: Any,
+                        space_filter_pinned: Any, nlist: Any = None,
+                        nprobe: Any = None, pq_m: Any = None,
+                        ef_search: Any = None,
+                        normalized: Any = False) -> Optional[dict]:
+    if index_type not in INDEX_TYPES or metric not in INDEX_METRICS:
+        return None
+    if space_filter_pinned is not True or not isinstance(trained, bool):
+        return None
+    try:
+        dim = dimension_or_raise(dimension)
+    except ValueError:
+        return None
+    if metric == "cosine" and normalized is not True:
+        return None
+    out = {"index_type": index_type, "metric": metric,
+           "dimension": dim, "exact": index_type == "flat"}
+    if index_type in ("ivf_flat", "ivf_pq"):
+        if trained is not True:
+            return None
+        if not _bounded_int(nlist, 1, MAX_NLIST):
+            return None
+        if not _bounded_int(nprobe, 1, nlist):
+            return None
+        out.update(nlist=nlist, nprobe=nprobe)
+    if index_type in ("ivf_pq", "pq"):
+        if trained is not True:
+            return None
+        if not _bounded_int(pq_m, 1, dim) or dim % pq_m:
+            return None
+        out["pq_m"] = pq_m
+    if index_type == "hnsw":
+        if not _bounded_int(ef_search, 1, MAX_EF_SEARCH):
+            return None
+        out["ef_search"] = ef_search
+    return out
+
+
+def vector_index_may_search(index_type: Any, **kwargs: Any) -> bool:
+    return judged_vector_index(index_type, **kwargs) is not None
