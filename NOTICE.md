@@ -56,6 +56,10 @@ send2trash (BSD-3-Clause, Copyright (c) 2017 Virgil Dupras): OS
 trash/recycle-bin moves run through the unmodified upstream wheel
 (src/common/os_trash.py).
 
+flashtext (MIT, Copyright (c) 2017 Vikash Singh): keyword
+extraction/replacement runs through the unmodified upstream wheel
+(src/common/keyword_extract.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
