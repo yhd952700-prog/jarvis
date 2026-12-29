@@ -38,10 +38,11 @@ def _plain(value: Any, high: int) -> Optional[str]:
 MIN_VERIFIER_DISTINCT = 16
 # pkce-check-e: long-period repeats (period 17-64, identical
 # halves) are as guessable as the small periods pkce-check-d
-# refused; a period only counts when the block repeats at
-# least twice, so a random verifier is never refused for a
-# coincidental tail match.
-MAX_WEAK_PERIOD = 64
+# refused. pkce-check-h: a truncated repeat (period > len/2
+# with a long exact overlap, e.g. a 51-char block plus its
+# first 35 chars again) is the same structure; the overlap
+# floor keeps a random verifier from ever tripping it.
+MIN_TRUNCATED_OVERLAP = 12
 # pkce-check-e: sequential/keyboard runs are guessable however
 # many distinct chars they carry. A random verifier's longest
 # such run is a handful of chars; 12 never occurs by chance.
@@ -58,13 +59,7 @@ _RUN_INDEX = [{ch: i for i, ch in enumerate(alpha)}
               for alpha in _RUN_ALPHABETS]
 
 
-def _predictable_run(text: str) -> int:
-    """Longest sequential/keyboard run, or len(text) if mirrored."""
-    half = len(text) // 2
-    if text == text[::-1] or (
-            len(text) % 2 == 0
-            and text[half:] == text[:half][::-1]):
-        return len(text)
+def _seq_run(text: str) -> int:
     best = 1
     for index in _RUN_INDEX:
         run = 1
@@ -82,6 +77,90 @@ def _predictable_run(text: str) -> int:
     return best
 
 
+# pkce-check-h: counting blocks (hex/base36/base62 pairs or
+# triples 00 01 02 ... / 000 001 002 ...) carry many distinct
+# chars and no adjacent run, yet are trivially guessed.
+_COUNT_ALPHABETS = (
+    "0123456789abcdef",
+    "0123456789ABCDEF",
+    "0123456789abcdefghijklmnopqrstuvwxyz",
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "0123456789abcdefghijklmnopqrstuvwxyz"
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "abcdefghijklmnopqrstuvwxyz",
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "0123456789-_",
+)
+_COUNT_INDEX = [{ch: i for i, ch in enumerate(alpha)}
+                for alpha in _COUNT_ALPHABETS]
+
+
+def _counting_blocks(text: str) -> bool:
+    for width in (2, 3, 4):
+        for offset in range(width):
+            chunks = [text[i:i + width] for i in
+                      range(offset, len(text) - width + 1, width)]
+            if len(chunks) < 8:
+                continue
+            for index in _COUNT_INDEX:
+                values = []
+                for chunk in chunks:
+                    value = 0
+                    for ch in chunk:
+                        digit = index.get(ch)
+                        if digit is None:
+                            break
+                        value = value * len(index) + digit
+                    else:
+                        values.append(value)
+                        continue
+                    break
+                if len(values) < 8:
+                    continue
+                run = 1
+                step = 0
+                for prev, cur in zip(values, values[1:]):
+                    delta = cur - prev
+                    if delta in (1, -1, 2, -2) and delta == step:
+                        run += 1
+                    elif delta in (1, -1, 2, -2):
+                        run, step = 2, delta
+                    else:
+                        run, step = 1, 0
+                    if run >= 8:
+                        return True
+    return False
+
+
+def _predictable_run(text: str) -> int:
+    """Longest predictable structure, or len(text) if mirrored.
+
+    pkce-check-h: interleaved alphabets (aAbBcC...), paired or
+    tripled letters (aabbcc.../aaabbb...) and stride-3
+    alphabets hide the sequential run in a stride subsequence;
+    counting blocks and weak-word repeats (password0
+    password1..., judged by the token placeholder authority,
+    no second weak-word table here) hide it entirely.
+    """
+    half = len(text) // 2
+    if text == text[::-1] or (
+            len(text) % 2 == 0
+            and text[half:] == text[:half][::-1]):
+        return len(text)
+    from src.common.token_value import _placeholder_secret
+
+    if _placeholder_secret(text) or _counting_blocks(text):
+        return len(text)
+    best = _seq_run(text)
+    for stride in (2, 3, 4):
+        for offset in range(stride):
+            sub_run = _seq_run(text[offset::stride])
+            if sub_run >= 10:
+                best = max(best, min(len(text), sub_run * stride))
+    return best
+
+
 def verifier_strength_facts(text: str) -> tuple:
     """(distinct, smallest repeated period or 0, predictable run).
 
@@ -90,11 +169,11 @@ def verifier_strength_facts(text: str) -> tuple:
     """
     distinct = len(set(text))
     period = 0
-    for cand in range(1, MAX_WEAK_PERIOD + 1):
-        if 2 * cand > len(text):
+    for cand in range(1, len(text)):
+        if 2 * cand > len(text) and \
+                len(text) - cand < MIN_TRUNCATED_OVERLAP:
             break
-        if all(text[i] == text[i % cand]
-               for i in range(cand, len(text))):
+        if text[cand:] == text[:len(text) - cand]:
             period = cand
             break
     return distinct, period, _predictable_run(text)

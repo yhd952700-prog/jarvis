@@ -159,16 +159,17 @@ function pkceVerifier(params: Record<string, unknown>): Verdict {
       "pkce verifier trailing newline without an other-class count",
     );
   }
-  // pkce-check-d/e: strength facts -- a predictable verifier
-  // ("a"*43, "ab"*22, long-period repeats, sequential or
-  // mirrored runs) voids PKCE; mint and exchange
+  // pkce-check-d/e/h: strength facts -- a predictable verifier
+  // ("a"*43, "ab"*22, long/truncated-period repeats, sequential,
+  // interleaved, counting-block or mirrored runs) voids PKCE;
+  // mint and exchange
   // (pkce_value.verifier_or_none) judge the same floor:
   // >=16 distinct chars, no repeated period, no
   // predictable run >=12.
   const distinct = countFact(params, "distinct");
   const period = countFact(params, "period");
   const predictable = countFact(params, "predictable");
-  if (distinct > length || period > 64 || predictable > length) {
+  if (distinct > length || period > length || predictable > length) {
     return fail(
       "bad_facts",
       "pkce verifier strength facts are inconsistent",

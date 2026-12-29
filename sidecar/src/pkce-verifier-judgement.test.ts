@@ -124,6 +124,11 @@ test("weak verifier refused (pkce-check-d)", () => {
   assert.deepEqual(
     call({ ...facts(43), distinct: 43, predictable: 43 }),
     { action: "reject" });
+  // pkce-check-h: truncated repeat period > len/2 rejects,
+  // not bad_facts.
+  assert.deepEqual(
+    call({ ...facts(86), distinct: 39, period: 51 }),
+    { action: "reject" });
   assert.throws(
     () => call({ ...facts(43), distinct: 44 }),
     PkceVerifierCoreError);
