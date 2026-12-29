@@ -96,6 +96,16 @@ def _shadow_token(value: Any, allowed) -> str:
     token = "".join(
         char for char in token
         if unicodedata.category(char) != "Cf").strip().casefold()
+    if token in allowed:
+        return token
+    # Chat check g: leet/wrapped/variant spellings (``err0r`` /
+    # ``【error】`` / ``e.rror``) read garbage, so a tampered
+    # error status read back ``completed`` (fabricated success)
+    # and an event kind read as a plain message; judgement
+    # delegates to the retention shadow-word authority, unknown
+    # (incl. shadow ``system``) still refuses.
+    from .retention_value import shadow_word
+    token = shadow_word(value)
     return token if token in allowed else ""
 
 
@@ -169,6 +179,13 @@ def chat_principal_or_none(value: Any) -> Optional[str]:
             or _colon_shadow(label) or _encoded_shadow(label) \
             or label.casefold().endswith((":ads", ":$data")):
         return None
+    # Chat check g: dot/speaker namespace identities
+    # (``tenant.alice`` / ``speaker:alice``) posed beside the
+    # bare principal while the participant authority already
+    # refused them; delegate to that sole authority.
+    from .human_value import judged_participant_id
+    if judged_participant_id(label) is None:
+        return None
     return label
 
 
@@ -198,6 +215,19 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
         return None
     if label and _split_secret(label):
         return None
+    # Chat check g: space-token second identities
+    # (``teacher account:alice`` / ``team nu11``) and labelled
+    # text (``my pin is 1234`` / ``credit score750``) rode
+    # titles and idempotency keys while retention/member faces
+    # already refused them; judgement delegates to the mascot
+    # authority.  Prose (``token count 5`` / ``bank account
+    # explained`` / ``password manager notes``) keeps.
+    if label:
+        from .mascot_value import (
+            _labelled_bad_text, _space_token_identity_refused)
+        if _space_token_identity_refused(label) \
+                or _labelled_bad_text(label):
+            return None
     return label
 
 
@@ -332,6 +362,14 @@ def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
     if type(item) is not dict:
         return None
     item = _exact_view(item)
+    # Chat check g: shadow duplicate keys (``【name】`` /
+    # ``Path`` beside the exact triple) were silently ignored,
+    # a second dataset beside the judged one; refuse whole.
+    from .retention_value import shadow_word
+    if any(key not in ("path", "name", "size")
+           and shadow_word(key) in ("path", "name", "size")
+           for key in item):
+        return None
     from .attachment_value import (
         attachment_name_or_none, attachment_path_or_none)
     raw_path = attachment_path_or_none(dict.get(item, "path"))
@@ -345,6 +383,21 @@ def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
              if part not in ("", ".")]
     if not parts or ".." in parts:
         return None
+    # Chat check g: space-token/labelled/wrapped segments
+    # (``team nu11.txt`` / ``magiclink<value>.txt`` /
+    # ``docs/【alice】.txt`` / ``nu11.txt``) rode attachment
+    # paths while retention segments already refused them;
+    # segment+stem judgement delegates to the mascot authority.
+    from .mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    for part in parts:
+        stem = part.rsplit(".", 1)[0] if "." in part else part
+        if any(char in part for char in "【】[](){}") \
+                or _labelled_bad_text(part) \
+                or _labelled_bad_text(stem) \
+                or _space_token_identity_refused(part) \
+                or _space_token_identity_refused(stem):
+            return None
     path = "/".join(parts)
     if chat_label_or_none(path, CHAT_ATTACHMENT_PATH_MAX_CHARS) != path:
         return None
@@ -419,11 +472,16 @@ def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
     if type(parsed) is not list:
         return []
     cleaned: List[Dict[str, Any]] = []
-    for item in parsed[:CHAT_ATTACHMENTS_MAX]:
+    # Chat check g: garbage entries ate the scan slice and hid
+    # real attachments behind them; garbage does not eat the
+    # judged cap (examined still bounded).
+    for item in parsed[:10000]:
         clean = _judged_attachment(item)
         if clean is not None and clean["path"].casefold() not in {
                 entry["path"].casefold() for entry in cleaned}:
             cleaned.append(clean)
+            if len(cleaned) >= CHAT_ATTACHMENTS_MAX:
+                break
     return cleaned
 
 
@@ -597,6 +655,11 @@ def shared_thread_id_or_none(value: Any) -> Optional[str]:
     if reserved_principal_identity(label) \
             or _colon_shadow(label) or _encoded_shadow(label) \
             or label.casefold().endswith((":ads", ":$data")):
+        return None
+    # Chat check g: dot/speaker namespace thread ids listed
+    # beside the generated shape; participant authority judges.
+    from .human_value import judged_participant_id
+    if judged_participant_id(label) is None:
         return None
     return label
 
