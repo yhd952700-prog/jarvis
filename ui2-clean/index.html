@@ -19226,4 +19226,8 @@ body.mobile.jc-mini #jcMiniExit{visibility:hidden;transition:opacity .18s var(--
 body:not(.mobile) #jcAppsPop{left:12px!important;width:223px}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) #jcAppsPop{transition:none}}
 </style>
+<style>/*beauty6-b325 jc-spacemenu: space menu items shrink to content inside the block role=menu wrapper, selected pill w160 and new-space row w221 inside a w260 menu (inner w242), right insets 91px/30px vs left inset 9px, measured desktop 1280/1440/1920 and mobile 390 both themes; make menu items fill the menu inner width so selected/hover surface and divider span evenly, menu size/position/shape/names unchanged, no new manager*/
+.jc-space-menu .jc-space-item{width:100%;box-sizing:border-box}
+@media (prefers-reduced-motion:reduce){.jc-space-menu .jc-space-item{transition:none}}
+</style>
 </body></html>
