@@ -32,6 +32,10 @@ natsort (MIT, Seth Michael Larson / natsort contributors): natural
 sort order runs through the unmodified upstream wheel
 (src/common/natural_sort.py).
 
+pathvalidate (MIT, Copyright (c) 2016-2025 Tsuyoshi Hombashi):
+safe filename generation runs through the unmodified upstream wheel
+(src/common/filename_sanitize.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
