@@ -3505,7 +3505,8 @@ def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
     """
     # avatar-check: 恢复行 avatar_url 只认本 Bot 稳定接口路径,
     # avatar_id 只认家族/custom/00; 外链/垃圾不落库进前端。
-    from ..common.profile_value import avatar_url_or_empty
+    from ..common.profile_value import (
+        avatar_url_or_empty, registry_or_empty)
     from ..workbench.store import _sanitized_avatar_id
 
     row["avatar_url"] = avatar_url_or_empty(
@@ -3520,11 +3521,19 @@ def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
     ):
         if row.get(key) is None:
             row[key] = ""
+    # department-check-b: restore landed garbage/secret/
+    # container departments raw with memory_scope=department
+    # kept; judgement delegates to the registry department
+    # face, a judged-empty department reads private scope.
+    row["department"] = registry_or_empty(
+        "department", row.get("department"))
     if str(row.get("memory_scope") or "").strip().lower() not in (
         "private",
         "department",
         "global",
-    ):
+    ) or (not row["department"]
+          and str(row.get("memory_scope") or "").strip().lower()
+          == "department"):
         row["memory_scope"] = "private"
     missing = [key for key in _BOT_LEGACY_DEFAULT_KEYS if key not in row]
     if not missing:

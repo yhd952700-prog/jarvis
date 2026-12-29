@@ -191,6 +191,17 @@ def _validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(
                 "collaboration_role must be chief, lead or member")
         cleaned["collaboration_role"] = _role
+    if cleaned.get("department") is not None:
+        # department-check-b: any department string staged
+        # (reserved/namespace/secret/5000-char) beside the
+        # registry face that refuses it at confirm; judgement
+        # delegates to the registry department authority and
+        # the canonical spelling is what stages.
+        from src.common.profile_value import registry_or_none
+        _dept = registry_or_none("department", cleaned["department"])
+        if _dept is None:
+            raise ValueError("department is not a valid department")
+        cleaned["department"] = _dept
     if cleaned.get("memory_scope") not in (None, "", "private", "department", "global"):
         raise ValueError("memory_scope must be private, department or global")
     return cleaned

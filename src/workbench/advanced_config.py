@@ -115,6 +115,21 @@ def _bool(v: Any, default: bool) -> bool:
     return v if isinstance(v, bool) else default
 
 
+def _judged_department(value: Any) -> str:
+    """Canonical department or "" (department-check-b).
+
+    Raw equality let two garbage departments (``null`` /
+    ``agent:alice`` / entity spellings) share department memory
+    while fullwidth/NFD/double-space variants of one real
+    department split; judgement delegates to the sole department
+    authority, whitespace collapsed as the registry face does.
+    """
+    if not isinstance(value, str):
+        return ""
+    from src.common.space_value import department_or_none
+    judged = department_or_none(" ".join(str.__str__(value).split()))
+    return judged or ""
+
 def derive_memory_scope(memory: Dict[str, Any]) -> str:
     mem = mapping_or_empty(memory)
     if true_bool(mem.get("company_knowledge")):
@@ -188,7 +203,7 @@ def validate_advanced_config(
             "space_knowledge": _bool(mem.get("space_knowledge"), False),
             "company_knowledge": _bool(mem.get("company_knowledge"), False),
         }
-    if memory["department_shared"] and not text_or_empty(department, 200):
+    if memory["department_shared"] and not _judged_department(department):
         raise _err("memory_scope_exceeds", "部门共享记忆须先归属部门，不能越权共享")
     if (memory["space_knowledge"] or memory["company_knowledge"]) and not (
         text_or_empty(space_id, 128) and text_or_empty(company_id, 128)
@@ -354,8 +369,8 @@ def bot_memory_visible(reader: Any, source: Any) -> bool:
     r_id = text_or_empty(reader.get("id"), 128)
     if r_id and r_id == text_or_empty(source.get("id"), 128):
         return True
-    r_dept = text_or_empty(reader.get("department"), 200)
-    s_dept = text_or_empty(source.get("department"), 200)
+    r_dept = _judged_department(reader.get("department"))
+    s_dept = _judged_department(source.get("department"))
     r_space = text_or_empty(reader.get("space_id"), 128)
     s_space = text_or_empty(source.get("space_id"), 128)
     r_company = text_or_empty(reader.get("company_id"), 128)
