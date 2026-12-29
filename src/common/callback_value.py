@@ -117,10 +117,77 @@ def _single_line(value: Any, limit: int) -> Optional[str]:
     # Identity judgement delegates to usage_label authority:
     # NFKC/Zs one identity, homoglyph/filler/secret refuse,
     # exact str only (evil strip hooks forged identity).
+    # Bare phone / canonical WhatsApp sender ids keep
+    # (webhook-check-c contract); upstream usage tightening
+    # read them as labelled PII and the platform identity
+    # itself went blank.
+    if type(value) is str and re.fullmatch(
+            r"\+?\d{5,15}|whatsapp:\+\d{5,15}", value.strip()):
+        return value.strip()
     from src.common.usage_value import usage_label_or_none
 
     label = usage_label_or_none(value, limit)
-    return label or None
+    if not label:
+        return None
+    # webhook-check-f: wrapped (``【alice】``), variant-
+    # separator (``alice•bob``) and space-token
+    # (``teacher account:alice`` / ``team nu11``) spellings
+    # rode id/label/approval beside the bare identity while
+    # the metrics/presentation faces already refused them.
+    # Judgement delegates to the metrics authority; Alice
+    # Smith/cafe/bare phone keep.
+    from src.common.metrics_value import _second_identity_or_labelled
+
+    if _second_identity_or_labelled(label):
+        return None
+    return label
+
+
+def _sensitive_key(key: str) -> bool:
+    """Sensitive field name (webhook-check-f): bank_account/
+    pin_code/magic_link/credit_score/ssh_key keys rode the
+    delivery payload and URL query into the store beside the
+    params faces that already dropped them.  Judgement
+    delegates to the privacy plaintext-field authority;
+    author/token_count/country_code keep."""
+    from src.common.privacy_value import _is_plaintext_field
+
+    return _is_plaintext_field(key)
+
+
+def _bad_value_text(text: str) -> bool:
+    """Labelled/space-token/secret value (webhook-check-f):
+    ``my pin is 1234`` / ``teacher account:alice`` /
+    secret-shaped values rode payload/query into the store.
+    Judgement delegates to the mascot authority; prose
+    (``token count 5``) and bare email keep."""
+    from src.common.mascot_value import (
+        _labelled_bad_text, _secret_shaped,
+        _space_token_identity_refused)
+
+    return (_labelled_bad_text(text)
+            or _space_token_identity_refused(text)
+            or _secret_shaped(text))
+
+
+def _namespace_tail(text: str) -> Optional[str]:
+    """Synonym-namespace tail (webhook-check-f):
+    ``account:on_start`` / ``tenant:delivered`` read unknown
+    and the hook silently never fired / counts silently
+    dropped, while wrapped/leet spellings already read the
+    true word.  Stems delegate to the mascot authority."""
+    from src.common.mascot_value import _SYNONYM_NAMESPACE_STEMS
+    from src.common.retention_value import _LEET_WORD
+
+    match = re.match(r"([^:/.]+)[:/.](.+)$", text.strip())
+    if not match:
+        return None
+    head = match.group(1).strip().casefold()
+    folded = head.translate(_LEET_WORD)
+    if head in _SYNONYM_NAMESPACE_STEMS \
+            or folded in _SYNONYM_NAMESPACE_STEMS:
+        return match.group(2).strip()
+    return None
 
 
 def callback_id_or_empty(value: Any) -> str:
@@ -330,6 +397,16 @@ def _url_tail_shadow(tail: str) -> bool:
         seen[norm] = raw_key
         if _shadow_duplicate(shadow_seen, raw_key, norm):
             return True
+        # webhook-check-f: sensitive query keys and labelled/
+        # space-token/secret query values rode the stored
+        # delivery URL; judgement delegates to privacy/mascot.
+        if _sensitive_key(norm):
+            return True
+        raw_value = pair.split("=", 1)[1] if "=" in pair else ""
+        value = unquote_to_bytes(
+            raw_value.replace("+", " ")).decode("utf-8", "replace")
+        if value and _bad_value_text(value):
+            return True
     return False
 
 
@@ -357,12 +434,20 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
                     raise ValueError
                 if _shadow_duplicate(shadow_seen, key, norm):
                     raise ValueError
+                # webhook-check-f: sensitive keys (nested
+                # ssh_key too) rode the delivery store; the
+                # payload contract refuses whole, never
+                # silently rewrites the sender's payload.
+                if _sensitive_key(norm):
+                    raise ValueError
                 out[norm] = clean(item, depth + 1)
             return out
         if type(node) in (list, tuple):
             if len(node) > 1000:
                 raise ValueError
             return [clean(item, depth + 1) for item in node]
+        if type(node) is str and _bad_value_text(node):
+            raise ValueError
         if type(node) is float and node == 0.0:
             return 0.0
         return node
@@ -506,6 +591,9 @@ def delivery_counts_or_empty(rows: Any) -> Dict[str, int]:
         status, count = row
         if type(status) is str:
             status = unicodedata.normalize("NFKC", status).strip()
+            # webhook-check-f: namespace status spellings
+            # (``tenant:delivered``) read dropped.
+            status = _namespace_tail(status) or status
             status = by_shadow.get(shadow_word(status), status)
         if status not in out or type(count) is not int or count < 0:
             continue
@@ -688,6 +776,9 @@ def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
     if type(value) is not str or type(valid) not in (list, tuple):
         return None
     text = unicodedata.normalize("NFKC", value).strip()
+    # webhook-check-f: namespace hook spellings
+    # (``account:on_start``) read unknown, hook never fired.
+    text = _namespace_tail(text) or text
     for name in valid[:1000]:
         if type(name) is str and \
                 unicodedata.normalize("NFKC", name).strip() == text:
