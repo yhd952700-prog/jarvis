@@ -128,7 +128,7 @@ from typing import Any, Dict, List, Tuple
 #: sort/visa/green card/student/employee/medical/policy/claim/
 #: maiden name/place of birth/card expiry，艾特点邮箱、幺洞中文数字
 #: 电话此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "28"
+REDACTION_VERSION = "29"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -482,8 +482,10 @@ _HIERARCHY_WORD = re.compile(
 # 无 END 的截断私钥块（日志轮转/截断常见）与小写标记同样是私钥：
 # END 缺席时吃到文末，宁可多遮不可让密钥体残留。
 _PRIVATE_KEY_BLOCK = re.compile(
-    r"-{4,5} ?BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED) ?-{4,5}.*?"
-    r"(?:-{4,5} ?END [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED) ?-{4,5}|\Z)",
+    r"-{4,5} ?BEGIN (?:[A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)"
+    r"|OpenVPN Static key V\d) ?-{4,5}.*?"
+    r"(?:-{4,5} ?END (?:[A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)"
+    r"|OpenVPN Static key V\d) ?-{4,5}|\Z)",
     re.I | re.S,
 )
 
@@ -559,10 +561,35 @@ _HASH_MATERIAL = re.compile(
     r"RWR[A-Za-z0-9+/=]{16,}"
 )
 # 空格/冒号分隔的特殊标签：requirepass、ldap -w、Unseal Key N。
+# Redis masterauth/sentinel auth-pass、SNMP community/v3、TACACS key、
+# OSPF/EIGRP/HSRP/VRRP 网络认证、FortiGate psksecret ENC、华为
+# password simple/cipher 都是位置口令，无等号通用 kv 接不住。
 _SPACE_LABEL_CRED = re.compile(
     r"(?i)\b(requirepass\s+)[^\s,;\"']+"
     r"|\b(ldapsearch\b[^\r\n]*?\s-w\s+)[^\s,;\"']+"
     r"|\b(unseal[\s_-]?key(?:\s+\d+)?\s*[:=]\s*)[^\s,;\"']+"
+    r"|\b(masterauth\s+)[^\s,;\"']+"
+    r"|\b(sentinel\s+auth-pass\s+)[^\s,;\"']+"
+    r"|\b(snmp-server\s+community\s+)[^\s,;\"']+"
+    r"|\b(snmp-server\s+user\b[^\r\n]*?\bauth\s+(?:sha|md5)\s+)[^\s,;\"']+"
+    r"|\b(priv\s+(?:aes|des)(?:\s+\d+)?\s+)"
+    r"(?=[^\s]*\d|[^\s]{12,}\b)[^\s,;\"']+"
+    r"|\b(tacacs-server\b[^\r\n]*?\bkey\s+)[^\s,;\"']+"
+    r"|\b(message-digest-key\s+\d+\s+md5\s+)[^\s,;\"']+"
+    r"|\b(key-string\s+)[^\s,;\"']+"
+    r"|\b(authentication\s+text\s+)[^\s,;\"']+"
+    r"|\b(psksecret\s+ENC\s+)[^\s,;\"']+"
+    r"|\b(password\s+(?:simple|cipher)\s+)[^\s,;\"']+"
+    r"|\b(access\s+grant\s*[:=]\s*)[^\s,;\"']+"
+    # 空格 token 标签（api token <v> / token <长令牌>）：值够长且含
+    # 数字或大小写混合才遮，"token expired" 类散文不误伤。
+    r"|\b((?:api\s+token|access\s+token|auth\s+token|token)\s+)"
+    r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
+    r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{16,}"
+    # Consul/Nomad gossip encrypt 键：标签普通，值是 32 字节 base64。
+    r"|\b(encrypt\s*[:=]\s*)[A-Za-z0-9+/]{40,}={0,2}"
+    # DuckDB CREATE SECRET ... SECRET '<v>'。
+    r"|\b(secret\s+')[^']+(')"
 )
 # netrc / 空格分隔口令（password <value>）：值须像凭据（含数字或够长），
 # 避免误伤 "password is incorrect" 这类普通句子。
@@ -621,11 +648,17 @@ _KV_SECRET = re.compile(
     r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
     r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
     r"x-session|x-honeycomb-team|"
+    r"priv[_-]?key|secret[_-]?id|application[_-]?key|"
+    r"clear[_-]?text[_-]?password|rpc[_-]?password|rpc[_-]?auth|"
+    r"master[_-]?auth|auth[_-]?pass|cbor[_-]?hex|macaroon|"
     r"credentials?|secrets?|key|"
     # 驼峰前缀字段（openaiApiKey/myClientSecret/npmAuthToken）：凭据词以
     # 大写开头，前缀是小写字母，普通 lookbehind 会把整段放行。
+    # 驼峰 Password（storePassword/keyPassword/DBPassword）同理，
+    # hasPassword 布尔事实不遮。
     r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
-    r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
+    r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken)"
+    r"|(?!has|is|with)[a-z][a-z0-9]*Password|[A-Z]{2,}Password)"
     r")\s*[\"']?\s*"
     r"(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*)"
     # 复数/对象值是列表或字典，整段吃掉，否则只遮第一项残留其余。
@@ -688,13 +721,19 @@ _HEADER_SPACE_CRED = re.compile(
     r"(?i)\b((?:x-api-key|api-key|x-auth-token|x-csrf-?token|x-xsrf-?token)"
     r"\s*[:=]?\s+)[A-Za-z0-9._~+/=-]{8,}"
 )
-# Webhook URL 本身即凭据（Slack/Discord），路径段不得原样落盘。
+# Webhook URL 本身即凭据（Slack/Discord/飞书/Lark/通用 webhook|hook
+# 路径令牌），路径段不得原样落盘；普通 slug 无数字/大写不误伤。
 _WEBHOOK_URL = re.compile(
     r"(?i)(https://hooks\.slack\.com/services/)[^\s\"'<>]+"
     r"|(https://(?:discord|discordapp)\.com/api/webhooks/\d+/)[^\s\"'<>]+"
+    r"|(https://open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/)"
+    r"[^\s\"'<>]+"
+    r"|(https?://[^\s/]+/(?:webhooks?|hook)/)"
+    r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}"
 )
-# Telegram bot token：<bot id>:<35 位左右令牌>。
-_TELEGRAM_TOKEN = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")
+# Telegram bot token：<bot id>:<35 位左右令牌>；URL 里 bot 前缀与
+# id 粘连（/bot123456789:AA...），\b 接不住。
+_TELEGRAM_TOKEN = re.compile(r"(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}\b")
 
 # 命令形口令：sshpass -p/curl -u user:pass/mysql -p<pass>/
 # docker login -p/redis-cli -a/mongosh -p/htpasswd -b。此前整段落盘；
@@ -720,6 +759,17 @@ _COMMAND_CRED = re.compile(
     r"secret|api[_-]?key|credential)[^\"']*[\"']\s*\]\s*=\s*[\"'])[^\"']+"
     r"|\b(process\.env\.[A-Za-z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
     r"API[_-]?KEY|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*[\"'])[^\"']+"
+    # 位置口令命令：rabbitmqctl add_user、mc alias set（access+secret
+    # 两段）、etcdctl user add user:pass、ipmitool -P、unrar -p、
+    # openssl enc -k、MySQL SET PASSWORD = PASSWORD('...')。
+    r"|\b(rabbitmqctl\s+add_user\s+\S+\s+)[^\s,;\"']+"
+    r"|\b(mc\s+alias\s+set\s+\S+\s+\S+\s+)[^\s,;\"']+\s+[^\s,;\"']+"
+    r"|\b(etcdctl\s+user\s+add\s+[^\s:]+:)[^\s,;\"']+"
+    r"|\b(ipmitool\b[^\r\n]*?\s-P\s*)[^\s,;\"']+"
+    r"|\b(unrar\b[^\r\n]*?\s-p)[^\s,;\"']+"
+    r"|\b(openssl\s+enc\b[^\r\n]*?\s-k\s+)[^\s,;\"']+"
+    r"|\b(set\s+password\b[^\r\n]*?=\s*password\s*\(\s*')[^']+(')"
+    r"|\b(set\s+password\b[^\r\n]*?=\s*')[^']+(')"
 )
 # 路径令牌 URL（magic-link/reset-password/invite/verify-email/<token>）：
 # 链接本身即凭据，token 段不得原样落盘；普通 slug（team-settings）
@@ -742,8 +792,9 @@ _SQL_CRED = re.compile(
 _SPACE_CODE = re.compile(
     r"(?i)\b((?:verification|security|reset|magic|invite|confirmation|"
     r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?)"
+    r"(?:\d{3}[ -]\d{3}\b|"
     r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
-    r"[A-Za-z0-9]{4,}"
+    r"[A-Za-z0-9]{4,})"
     r"|((?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?)"
     r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}"
 )
@@ -763,6 +814,40 @@ _B64_LABEL = re.compile(
 _SPLIT_SK = re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")
 # BTC WIF 私钥（5/K/L 开头 base58 51-52 位，形态 distinctive）。
 _BTC_WIF = re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")
+# 厂商/协议令牌补漏：Google OAuth client secret、Bitbucket/Artifactory/
+# PostHog/Square/PayPal/Salesforce/Matrix/Nostr/Tezos/Stellar/BitLocker/
+# PASETO/vmess/Cloudflare tunnel（单段 base64 JSON）。
+_VENDOR_EXTRA = re.compile(
+    r"\bGOCSPX-[A-Za-z0-9_-]{16,}"
+    r"|\bATCTT3xFfGN0[A-Za-z0-9._-]{16,}"
+    r"|\bAKCp[A-Za-z0-9._-]{20,}"
+    r"|\bphc_[A-Za-z0-9]{16,}"
+    r"|\bEAAA[A-Za-z0-9_-]{40,}"
+    r"|\baccess_token\$(?:production|sandbox)\$[0-9a-f]{8,}\$[A-Za-z0-9._-]{16,}"
+    r"|\b00[A-Za-z0-9]{13,15}![A-Za-z0-9._-]{20,}"
+    r"|\bsyt_[A-Za-z0-9_-]{16,}"
+    r"|\bnsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{20,}"
+    r"|\b(?:edsk|spsk|p2sk)[1-9A-HJ-NP-Za-km-z]{40,}"
+    r"|\bS[A-Z2-7]{55}\b"
+    r"|\b\d{6}(?:-\d{6}){7}\b"
+    r"|\bv[1-4]\.(?:local|public)\.[A-Za-z0-9._~-]{16,}"
+    r"|\bvmess://[A-Za-z0-9+/=_-]{20,}"
+    r"|\beyJhIjoi[A-Za-z0-9+/=_-]{40,}"
+)
+# 结构化秘密文件：WiFi 二维码 P: 段、.pgpass 行、Tor onion 私钥体、
+# ZeroTier identity.secret、NuGet XML 属性凭据、Ably key 形。
+_STRUCTURED_SECRET = re.compile(
+    r"(?im)(WIFI:[^\r\n]*?;P:)[^;\r\n]+"
+    r"|^((?:\*|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|"
+    r"\d{1,3}(?:\.\d{1,3}){3}):(?:\d{2,5}|\*):[^:\s]+:[^:\s]+:)"
+    r"(?!\*\*\*REDACTED\*\*\*)[^\s]{4,}$"
+    r"|(==\s*ed25519v1-secret:\s*type0\s*==\r?\n)[A-Za-z0-9+/=]{20,}"
+    r"|\b[0-9a-f]{10}:0:[0-9a-f]{64,}:[0-9a-f]{64,}\b"
+    r"|(<add\s+key=\"(?:[^\"]*(?:password|api[_-]?key|secret|token)"
+    r"[^\"]*)\"\s+value=\")[^\"]+(\")"
+    r"|(\bkey\s*[:=]\s*[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}:)"
+    r"[A-Za-z0-9_-]{16,}"
+)
 
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY_BLOCK, "***PRIVATE-KEY-REDACTED***"),
@@ -868,10 +953,11 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
                                or m.group(4)) + REDACTED),
     (_HASH_MATERIAL, lambda m: (m.group(1) or m.group(2) or m.group(3)
                                 or "") + REDACTED),
-    (_SPACE_LABEL_CRED, lambda m: (m.group(1) or m.group(2)
-                                   or m.group(3)) + REDACTED),
+    (_SPACE_LABEL_CRED, lambda m: next(g for g in m.groups()[:-1] if g)
+     + REDACTED + (m.group(m.lastindex) if m.groups()[-1] == "'" else "")),
     (_SPACE_PASSWORD, rf"\1{REDACTED}"),
-    (_COMMAND_CRED, lambda m: next(g for g in m.groups() if g) + REDACTED),
+    (_COMMAND_CRED, lambda m: next(g for g in m.groups() if g and g != "'")
+     + REDACTED + ("'" if m.groups()[-1] == "'" or "'" in m.groups() else "")),
     (_PATH_TOKEN_URL, rf"\1{REDACTED}"),
     (_SQL_CRED, lambda m: (m.group(1) or m.group(3) or m.group(4))
      + (m.group(2) or "") + REDACTED + (m.group(2) or "")),
@@ -880,6 +966,10 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_B64_LABEL, REDACTED),
     (_SPLIT_SK, REDACTED),
     (_BTC_WIF, REDACTED),
+    (_VENDOR_EXTRA, REDACTED),
+    (_STRUCTURED_SECRET, lambda m: next(
+        (g for g in m.groups() if g and g != '"'), "") + REDACTED
+     + ('"' if '"' in m.groups() else "")),
     (_YAML_BLOCK_CRED, lambda m: m.group(1) + " " + REDACTED
      + ("\n" if m.group(2).endswith("\n") else "")),
     (_XML_CRED, rf"\1{REDACTED}\2"),
@@ -902,7 +992,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         "***JWT-REDACTED***",
     ),
     (re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]*:)([^@/\s]+)(@)", re.I), rf"\1{REDACTED}\3"),
-    (_WEBHOOK_URL, lambda m: (m.group(1) or m.group(2)) + REDACTED),
+    (_WEBHOOK_URL, lambda m: next(g for g in m.groups() if g) + REDACTED),
     (_TELEGRAM_TOKEN, REDACTED),
     (_HEADER_SPACE_CRED, rf"\1{REDACTED}"),
     (_CN_KV_SECRET, rf"\1{REDACTED}"),
@@ -1202,10 +1292,14 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
             r"x-session|x-honeycomb-team|"
+            r"priv[_-]?key|secret[_-]?id|application[_-]?key|"
+            r"clear[_-]?text[_-]?password|rpc[_-]?password|rpc[_-]?auth|"
+            r"master[_-]?auth|auth[_-]?pass|cbor[_-]?hex|macaroon|"
             r"client[_-]?secret|access[_-]?token|id[_-]?token|auth[_-]?token|"
             r"refresh[_-]?token|session[_-]?token|cookie|credentials?|secrets?|key|"
             r"(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|SecretKey|PrivateKey|"
-            r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken))"
+            r"ClientSecret|AccessToken|RefreshToken|AuthToken|SessionToken)"
+            r"|(?!has|is|with)[a-z][a-z0-9]*Password|[A-Z]{2,}Password)"
             r")\s*"
             r"[\"']?\s*(?:=>|::|[=:：＝]|%3[da]|\\u003[da])\s*"
             # Value must contain an ASCII alnum (see _KV_SECRET):
@@ -1250,7 +1344,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"(?!\*\*\*REDACTED)[^\s\"'<>]+"
         ),
     ),
-    ("密钥或令牌", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")),
+    ("密钥或令牌", re.compile(r"(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}\b")),
     ("密钥或令牌", re.compile(
         r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
         r"(?!basic\b|bearer\b|digest\b|token\b|api[-_ ]?key\b)"
@@ -1323,8 +1417,9 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
         r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
         + _BENIGN_VALUE
-        + r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
-        r"[A-Za-z0-9]{4,}"
+        + r"(?:\d{3}[ -]\d{3}\b|"
+        r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
+        r"[A-Za-z0-9]{4,})"
         r"|(?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?"
         + _BENIGN_VALUE + r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}")),
     ("密钥或令牌", re.compile(
@@ -1341,6 +1436,70 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"\b(?:cGFzc3dvcmQ6|cGFzc3dvcmQ9|YXBpX2tleTo|YXBpX2tleT0|dG9rZW46|"
         r"dG9rZW49|c2VjcmV0Og|c2VjcmV0PQ|c2st|QmVhcmVyIA|"
         r"Y2xpZW50X3NlY3JldDo|Y2xpZW50X3NlY3JldD0)[A-Za-z0-9+/=_-]{4,}")),
+    ("密钥或令牌", re.compile(
+        r"\bGOCSPX-[A-Za-z0-9_-]{16,}|\bATCTT3xFfGN0[A-Za-z0-9._-]{16,}"
+        r"|\bAKCp[A-Za-z0-9._-]{20,}|\bphc_[A-Za-z0-9]{16,}"
+        r"|\bEAAA[A-Za-z0-9_-]{40,}"
+        r"|\baccess_token\$(?:production|sandbox)\$[0-9a-f]{8,}\$[A-Za-z0-9._-]{16,}"
+        r"|\b00[A-Za-z0-9]{13,15}![A-Za-z0-9._-]{20,}"
+        r"|\bsyt_[A-Za-z0-9_-]{16,}"
+        r"|\bnsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{20,}"
+        r"|\b(?:edsk|spsk|p2sk)[1-9A-HJ-NP-Za-km-z]{40,}"
+        r"|\bS[A-Z2-7]{55}\b|\b\d{6}(?:-\d{6}){7}\b"
+        r"|\bv[1-4]\.(?:local|public)\.[A-Za-z0-9._~-]{16,}"
+        r"|\bvmess://[A-Za-z0-9+/=_-]{20,}"
+        r"|\beyJhIjoi[A-Za-z0-9+/=_-]{40,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)https://open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/"
+        + _BENIGN_VALUE + r"[^\s\"'<>]+"
+        r"|https?://[^\s/]+/(?:webhooks?|hook)/" + _BENIGN_VALUE
+        + r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:masterauth\s+|sentinel\s+auth-pass\s+"
+        r"|snmp-server\s+community\s+|tacacs-server\b[^\r\n]*?\bkey\s+"
+        r"|message-digest-key\s+\d+\s+md5\s+|key-string\s+"
+        r"|authentication\s+text\s+|psksecret\s+ENC\s+"
+        r"|password\s+(?:simple|cipher)\s+|access\s+grant\s*[:=]\s*)"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|(?i:\bsnmp-server\s+user\b[^\r\n]*?\bauth\s+(?:sha|md5)\s+)"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|(?i:\bsnmp-server\s+user\b[^\r\n]*?\bpriv\s+(?:aes|des)(?:\s+\d+)?\s+)"
+        + _BENIGN_VALUE + r"\S{4,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:api\s+token|access\s+token|auth\s+token|token)\s+"
+        + _BENIGN_VALUE
+        + r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
+        r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{16,}"
+        r"|(?i:\bencrypt\s*[:=]\s*)" + _BENIGN_VALUE + r"[A-Za-z0-9+/]{40,}={0,2}"
+        r"|(?i:\bsecret\s+')" + _BENIGN_VALUE + r"[^']+'")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\brabbitmqctl\s+add_user\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bmc\s+alias\s+set\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\betcdctl\s+user\s+add\s+[^\s:]+" + r":" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bipmitool\b[^\r\n]*?\s-P\s*" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bunrar\b[^\r\n]*?\s-p" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bopenssl\s+enc\b[^\r\n]*?\s-k\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bset\s+password\b[^\r\n]*?=\s*(?:password\s*\(\s*)?'"
+        + _BENIGN_VALUE + r"[^']+'")),
+    ("密钥或令牌", re.compile(
+        r"(?im)WIFI:[^\r\n]*?;P:" + _BENIGN_VALUE + r"[^;\r\n]+"
+        r"|^(?:\*|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|"
+        r"\d{1,3}(?:\.\d{1,3}){3}):(?:\d{2,5}|\*):[^:\s]+:[^:\s]+:"
+        + _BENIGN_VALUE + r"[^\s]{4,}$"
+        r"|(?i:-{4,5} ?BEGIN OpenVPN Static key V\d ?-{4,5})"
+        r"|==\s*ed25519v1-secret:\s*type0\s*==\r?\n" + _BENIGN_VALUE
+        + r"[A-Za-z0-9+/=]{20,}"
+        r"|\b[0-9a-f]{10}:0:[0-9a-f]{64,}:[0-9a-f]{64,}\b"
+        r"|(?i:<add\s+key=\"[^\"]*(?:password|api[_-]?key|secret|token)"
+        r"[^\"]*\"\s+value=\")" + _BENIGN_VALUE + r'[^"]+"'
+        r"|(?i:\bkey\s*[:=]\s*[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}:)"
+        + _BENIGN_VALUE + r"[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:vless|trojan|hysteria2?)://[^\s@]+@"
+        r"|\bss://[A-Za-z0-9+/=_-]{16,}@"
+        r"|\btuic://[^\s@]+:[^\s@]+@"
+        r"|(?i:\bpriv\s+(?:aes|des)(?:\s+\d+)?\s+)"
+        + _BENIGN_VALUE + r"(?=[^\s]*\d|[^\s]{12,}\b)\S{4,}")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
     # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
     # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）

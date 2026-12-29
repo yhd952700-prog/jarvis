@@ -91,7 +91,7 @@ RULES: tuple[Rule, ...] = (
     # 脱敏残留：占位符后面还跟着 4 个以上凭据字符，说明只遮了一半。
     Rule(
         "脱敏残留",
-        re.compile(r"(?i)\*\*\*REDACTED\*\*\*[A-Za-z0-9._~+/=-]{4,}"),
+        re.compile(r"(?i)\*\*\*REDACTED\*\*\*[A-Za-z0-9._~+=-]{4,}"),
     ),
     # OpenAI / DeepSeek 风格。``sk-***`` 交给"脱敏残留"判断，这里不重复。
     Rule("sk 明文", re.compile(r"(?i)(?<![A-Za-z0-9_])sk-(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9_-]{8,}")),
@@ -163,6 +163,9 @@ RULES: tuple[Rule, ...] = (
             r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
             r"azure[_-]?key|subscription[_-]?key|accountkey|sharedaccesskey|"
             r"presharedkey|privatekeyid|clientkeydata|userpassword|"
+            r"priv[_-]?key|secret[_-]?id|application[_-]?key|"
+            r"clear[_-]?text[_-]?password|rpc[_-]?password|rpc[_-]?auth|"
+            r"master[_-]?auth|auth[_-]?pass|cbor[_-]?hex|macaroon|"
             r"x-session|x-honeycomb-team|"
             r"(?:[A-Za-z0-9]+[_-])+key)\b[\"']?\s*(?:=>|::|[=:])\s*[\"']?"
             r"([^\s,;\"'）)}]{4,})"
@@ -184,6 +187,9 @@ RULES: tuple[Rule, ...] = (
             r"recovery[ _-]?codes?|backup[ _-]?codes?|auth[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
             r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
+            r"priv[_-]?key|secret[_-]?id|application[_-]?key|"
+            r"clear[_-]?text[_-]?password|rpc[_-]?password|rpc[_-]?auth|"
+            r"master[_-]?auth|auth[_-]?pass|cbor[_-]?hex|macaroon|"
             r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
             r"pass|auth|seed|psk|hmac|"
             r"signature|snmp[_-]?community|community[_-]?string|"
@@ -210,7 +216,8 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"(?<![A-Za-z0-9])(?-i:[a-z][a-z0-9]*?(?:ApiKey|AccessKey|"
             r"SecretKey|PrivateKey|ClientSecret|AccessToken|RefreshToken|"
-            r"AuthToken|SessionToken))"
+            r"AuthToken|SessionToken)"
+            r"|(?!has|is|with)[a-z][a-z0-9]*Password|[A-Z]{2,}Password)"
             r"[\"']?\s*(?:=>|[=:])\s*[\"']?([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
@@ -449,8 +456,9 @@ RULES: tuple[Rule, ...] = (
     Rule("凭据字段明文", re.compile(
         r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
         r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
+        r"(\d{3}[ -]\d{3}\b|"
         r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
-        r"([A-Za-z0-9]{4,})"), value_group=1),
+        r"[A-Za-z0-9]{4,})"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
         r"verif(?:y|ication)|unlock|activat(?:e|ion))[_-]?(?:code|link)"
@@ -462,6 +470,85 @@ RULES: tuple[Rule, ...] = (
         r"(?i)(?<![A-Za-z0-9_-])session\s*=\s*"
         r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))"
         r"([A-Za-z0-9._~-]{16,})"), value_group=1),
+    # 厂商/协议令牌补漏（与 redaction 独立镜像）。
+    Rule("厂商前缀令牌", re.compile(
+        r"\bGOCSPX-[A-Za-z0-9_-]{16,}|\bATCTT3xFfGN0[A-Za-z0-9._-]{16,}"
+        r"|\bAKCp[A-Za-z0-9._-]{20,}|\bphc_[A-Za-z0-9]{16,}"
+        r"|\bEAAA[A-Za-z0-9_-]{40,}"
+        r"|\baccess_token\$(?:production|sandbox)\$[0-9a-f]{8,}\$[A-Za-z0-9._-]{16,}"
+        r"|\b00[A-Za-z0-9]{13,15}![A-Za-z0-9._-]{20,}"
+        r"|\bsyt_[A-Za-z0-9_-]{16,}"
+        r"|\bnsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{20,}"
+        r"|\b(?:edsk|spsk|p2sk)[1-9A-HJ-NP-Za-km-z]{40,}"
+        r"|\bS[A-Z2-7]{55}\b|\b\d{6}(?:-\d{6}){7}\b"
+        r"|\bv[1-4]\.(?:local|public)\.[A-Za-z0-9._~-]{16,}"
+        r"|\bvmess://[A-Za-z0-9+/=_-]{20,}"
+        r"|\beyJhIjoi[A-Za-z0-9+/=_-]{40,}"
+        r"|\bxapp-[A-Za-z0-9-]{10,}")),
+    # Webhook/Telegram 路径令牌与代理 URL。
+    Rule("URL 路径键明文", re.compile(
+        r"(?i)https://hooks\.slack\.com/services/(?!\*\*\*REDACTED)[^\s\"'<>]+"
+        r"|https://(?:discord|discordapp)\.com/api/webhooks/\d+/"
+        r"(?!\*\*\*REDACTED)[^\s\"'<>]+"
+        r"|https://open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/"
+        r"(?!\*\*\*REDACTED)[^\s\"'<>]+"
+        r"|https?://[^\s/]+/(?:webhooks?|hook)/"
+        r"(?!\*\*\*REDACTED)"
+        r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}"
+        r"|(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}\b"
+        r"|\b(?:vless|trojan|hysteria2?)://[^\s@]+@"
+        r"|\bss://[A-Za-z0-9+/=_-]{16,}@"
+        r"|\btuic://[^\s@]+:[^\s@]+@")),
+    # 配置/命令位置口令与空格 token 标签。
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\b(?:masterauth\s+|sentinel\s+auth-pass\s+"
+        r"|snmp-server\s+community\s+|tacacs-server\b[^\r\n]*?\bkey\s+"
+        r"|message-digest-key\s+\d+\s+md5\s+|key-string\s+"
+        r"|authentication\s+text\s+|psksecret\s+ENC\s+"
+        r"|password\s+(?:simple|cipher)\s+|access\s+grant\s*[:=]\s*)"
+        r"([^\s,;\"'）)}]{4,})"), value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\bsnmp-server\s+user\b[^\r\n]*?\bauth\s+(?:sha|md5)\s+"
+        r"([^\s,;\"'）)}]{4,})"
+        r"|\bpriv\s+(?:aes|des)(?:\s+\d+)?\s+"
+        r"(?=[^\s]*\d|[^\s]{12,}\b)([^\s,;\"'）)}]{4,})"),
+        value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\b(?:api\s+token|access\s+token|auth\s+token|token)\s+"
+        r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
+        r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))"
+        r"([A-Za-z0-9._~-]{16,})"), value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\bencrypt\s*[:=]\s*([A-Za-z0-9+/]{40,}={0,2})"
+        r"|\bsecret\s+'([^']{4,})'"), value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\brabbitmqctl\s+add_user\s+\S+\s+([^\s,;\"'）)}]{4,})"
+        r"|\bmc\s+alias\s+set\s+\S+\s+\S+\s+[^\s,;\"'）)}]{4,}"
+        r"\s+([^\s,;\"'）)}]{4,})"
+        r"|\betcdctl\s+user\s+add\s+[^\s:]+:([^\s,;\"'）)}]{4,})"
+        r"|\bipmitool\b[^\r\n]*?\s-P\s*([^\s,;\"'）)}]{4,})"
+        r"|\bunrar\b[^\r\n]*?\s-p([^\s,;\"'）)}]{4,})"
+        r"|\bopenssl\s+enc\b[^\r\n]*?\s-k\s+([^\s,;\"'）)}]{4,})"
+        r"|\bset\s+password\b[^\r\n]*?=\s*(?:password\s*\(\s*)?'([^']{4,})'"),
+        value_group=1),
+    # 结构化秘密文件。
+    Rule("凭据字段明文", re.compile(
+        r"(?im)WIFI:[^\r\n]*?;P:([^;\r\n]{4,})"
+        r"|^(?:\*|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|"
+        r"\d{1,3}(?:\.\d{1,3}){3}):(?:\d{2,5}|\*):[^:\s]+:[^:\s]+:"
+        r"([^\s]{4,})$"), value_group=1),
+    Rule("私钥块", re.compile(
+        r"(?i)-{4,5} ?BEGIN OpenVPN Static key V\d ?-{4,5}"
+        r"|==\s*ed25519v1-secret:\s*type0\s*==\r?\n"
+        r"(?!\*\*\*REDACTED)[A-Za-z0-9+/=]{20,}"
+        r"|\b[0-9a-f]{10}:0:[0-9a-f]{64,}:[0-9a-f]{64,}\b")),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)<add\s+key=\"[^\"]*(?:password|api[_-]?key|secret|token)"
+        r"[^\"]*\"\s+value=\"([^\"]{4,})\""
+        r"|\bkey\s*[:=]\s*[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}:"
+        r"([A-Za-z0-9_-]{16,})"
+        r"|\bsecret[_-]?key\s*[:=]\s*\[(?:\d{1,3},\s*){31,}\d{1,3}\]"),
+        value_group=1),
     # base64 标签/前缀（password:/api_key:/token:/secret:/sk-/Bearer）。
     Rule("厂商前缀令牌", re.compile(
         r"\b(?:cGFzc3dvcmQ6|cGFzc3dvcmQ9|YXBpX2tleTo|YXBpX2tleT0|dG9rZW46|"
@@ -574,7 +661,8 @@ def scan_text(text) -> dict[str, int]:
         count = 0
         for match in rule.pattern.finditer(body):
             if rule.value_group is not None:
-                value = match.group(rule.value_group) or ""
+                value = match.group(rule.value_group) or next(
+                    (g for g in match.groups() if g), "")
                 if _is_benign(value):
                     continue
             count += 1
