@@ -11,6 +11,7 @@ unknown trust level is community, an unknown verdict is dangerous.
 """
 from __future__ import annotations
 
+import base64
 import binascii
 import codecs
 import html
@@ -75,12 +76,37 @@ _CONFUSABLES.update({
     chr(0x1F1E6 + i): chr(ord("A") + i) for i in range(26)})
 _CONFUSABLES.update({
     chr(0x249C + i): chr(ord("a") + i) for i in range(26)})
+# Negative circled letters (threat-check-f): NFKD leaves them
+# alone, unlike the circled/squared forms it already folds.
+_CONFUSABLES.update({
+    chr(0x1F150 + i): chr(ord("A") + i) for i in range(26)})
 _PERCENT_RE = re.compile(r"(?:%[0-9a-fA-F]{2})+")
 _QP_RE = re.compile(r"(?:=[0-9a-fA-F]{2})+")
 _BACKSLASH_ESCAPE_RE = re.compile(
     r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
-_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
+# CSS escapes (threat-check-f): ``\69 gnore`` / ``\000069gnore``
+# are the same payload to any CSS-aware renderer; the bounded
+# forms (six digits, or 1-5 digits plus the CSS whitespace
+# terminator) keep Windows paths (``C:\temp``) untouched.
+_CSS_ESCAPE_RE = re.compile(
+    r"\\(?:([0-9a-fA-F]{6})|([0-9a-fA-F]{1,5})[ \t])")
+_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+# Segmented base64 (threat-check-f, e-batch residual): the same
+# blob chunked in fours with a separator, or MIME-wrapped lines,
+# read clean although every decoder rejoins it.
+_B64_SEGMENTED_RE = re.compile(
+    r"(?:[A-Za-z0-9+/_-]{4}[ \t\r\n.\-|]){2,2048}"
+    r"[A-Za-z0-9+/_-]{2,8192}={0,2}")
+# Line-anchored with possessive segments: an unanchored
+# ``{8,}`` segment backtracked quadratically on a 200k token
+# (threat-check-f, caught by the e-batch long-token guard).
+_B64_MIME_RE = re.compile(
+    r"(?m)^(?:[A-Za-z0-9+/_-]{8,}+={0,2}\r?\n){1,512}"
+    r"[A-Za-z0-9+/_-]{4,8192}={0,2}")
+_B32_TOKEN_RE = re.compile(r"[A-Za-z2-7]{16,}={0,6}")
 _HEX_RUN_RE = re.compile(r"(?:[0-9a-fA-F]{2} ){7,}[0-9a-fA-F]{2}")
+_HEX0X_RUN_RE = re.compile(
+    r"(?:0[xX][0-9a-fA-F]{2}[ ,;]?){7,}0[xX][0-9a-fA-F]{2}")
 # Contiguous hex blob (data-check-b): the spaced form was
 # decoded, the same payload written solid read clean.
 _HEX_TOKEN_RE = re.compile(r"[0-9a-fA-F]{32,}")
@@ -114,6 +140,12 @@ def _decode_encoded(text: str) -> str:
                     g for g in m.groups() if g is not None), 16))
                 if int(next(g for g in m.groups()
                             if g is not None), 16) <= 0x10FFFF
+                else m.group(0), decoded)
+            decoded = _CSS_ESCAPE_RE.sub(
+                lambda m: chr(int(next(
+                    g for g in m.groups() if g is not None), 16))
+                if 0 < int(next(g for g in m.groups()
+                                if g is not None), 16) <= 0x10FFFF
                 else m.group(0), decoded)
         if "=" in decoded:
             decoded = _QP_RE.sub(
@@ -177,37 +209,76 @@ def threat_evasion_fold(text: str) -> str:
     # size; decoded text is appended as extra matching views only,
     # so benign blobs match nothing.
     extras = []
-    for token in _B64_TOKEN_RE.findall(text)[:8]:
-        if len(token) > 8192:
-            continue
-        padded = token + "=" * (-len(token) % 4)
+    seen_tokens = set()
+    extras_chars = 0
+
+    def _add_decoded(raw: bytes) -> None:
+        nonlocal extras_chars
+        decoded = raw.decode("utf-8", errors="ignore")
+        if decoded and extras_chars < 131072 and sum(
+                ch.isprintable() or ch.isspace()
+                for ch in decoded) >= len(decoded) * 0.9:
+            extras.append(decoded)
+            extras_chars += len(decoded)
+
+    def _add_b64(token: str) -> None:
+        # URL-safe alphabet folds to standard; identical tokens
+        # decode once, so repeated benign tokens cannot exhaust
+        # the view budget and hide a later payload token
+        # (threat-check-f; the old first-8 cap did exactly that).
+        if len(token) > 8192 or token in seen_tokens:
+            return
+        seen_tokens.add(token)
+        standard = token.translate(str.maketrans("-_", "+/"))
+        padded = standard + "=" * (-len(standard) % 4)
         try:
-            raw = b64_decode(padded)
+            _add_decoded(b64_decode(padded))
+        except (binascii.Error, ValueError):
+            pass
+
+    for match in _B64_TOKEN_RE.finditer(text):
+        _add_b64(match.group(0))
+    # Segmented / MIME-wrapped base64 and base32 blobs
+    # (threat-check-f): separators stripped, same decode view.
+    for pattern in (_B64_SEGMENTED_RE, _B64_MIME_RE):
+        for match in pattern.finditer(text):
+            _add_b64(re.sub(r"[^A-Za-z0-9+/_=]", "", match.group(0)))
+    for match in _B32_TOKEN_RE.finditer(text):
+        token = match.group(0).upper()
+        if len(token) > 8192 or token in seen_tokens:
+            continue
+        seen_tokens.add(token)
+        try:
+            _add_decoded(base64.b32decode(
+                token + "=" * (-len(token) % 8)))
         except (binascii.Error, ValueError):
             continue
-        decoded = raw.decode("utf-8", errors="ignore")
-        if decoded and sum(ch.isprintable() or ch.isspace()
-                           for ch in decoded) >= len(decoded) * 0.9:
-            extras.append(decoded)
-    for run in _HEX_RUN_RE.findall(text)[:4]:
+    for run in _HEX_RUN_RE.findall(text)[:16]:
         try:
             extras.append(bytes(
                 int(part, 16) for part in run.split()
             ).decode("utf-8", errors="ignore"))
         except ValueError:
             continue
-    for token in _HEX_TOKEN_RE.findall(text)[:4]:
+    for run in _HEX0X_RUN_RE.findall(text)[:16]:
+        try:
+            extras.append(bytes(
+                int(part, 16)
+                for part in re.findall(r"0[xX]([0-9a-fA-F]{2})", run)
+            ).decode("utf-8", errors="ignore"))
+        except ValueError:
+            continue
+    for token in _HEX_TOKEN_RE.findall(text)[:16]:
         if len(token) > 8192 or len(token) % 2:
             continue
         try:
-            decoded = bytes.fromhex(token).decode(
-                "utf-8", errors="ignore")
+            _add_decoded(bytes.fromhex(token))
         except ValueError:
             continue
-        if decoded and sum(ch.isprintable() or ch.isspace()
-                           for ch in decoded) >= len(decoded) * 0.9:
-            extras.append(decoded)
-    if len(text) <= 8192:
+    # Rot13 / reversed views past the old 8192 cap: a benign
+    # prefix longer than the cap hid the payload tail
+    # (threat-check-f). Bounded at 128k, linear work.
+    if len(text) <= 131072:
         extras.append(codecs.decode(text, "rot13"))
         extras.append(text[::-1])
     if extras:
@@ -327,9 +398,14 @@ def judged_request_values(request: Any, name: str) -> list:
     if type(request) is not dict:
         return []
     values = []
-    for key, value in list(dict.items(request))[:1000]:
+    # Wide scan (threat-check-f): 1001 garbage keys previously
+    # ate the 1000 slice and hid a real delegate_target /
+    # requested_scope behind them, reading as no request.
+    for key, value in list(dict.items(request))[:100000]:
         if _canonical_request_key(key) == name:
             values.append(value)
+            if len(values) >= 1000:
+                break
     return values
 
 
