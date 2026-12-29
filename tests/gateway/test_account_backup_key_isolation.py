@@ -172,7 +172,7 @@ def test_export_rejects_non_loopback_then_allows_with_switch(env, monkeypatch, c
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
         denied = client.post(
-            "/v1/accounts/backup/export",
+            "/v1/owner/backup/export",
             json={"scope": "all", "passphrase": PASSPHRASE},
             headers=headers,
         )
@@ -187,7 +187,7 @@ def test_export_rejects_non_loopback_then_allows_with_switch(env, monkeypatch, c
 
         monkeypatch.setenv("JARVIS_ALLOW_REMOTE_BACKUP_EXPORT", "1")
         allowed = client.post(
-            "/v1/accounts/backup/export",
+            "/v1/owner/backup/export",
             json={"scope": "all", "passphrase": PASSPHRASE},
             headers=headers,
         )

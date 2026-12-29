@@ -108,7 +108,7 @@ def test_loopback_without_proof_uses_documented_self_service(env):
 
     依据 ``docs/account-hierarchy.md``（现行契约，非旧版用例假设）：
 
-    * §S3b 表格：``POST /v1/accounts/recovery/local`` **无需令牌，仅回环来源**；
+    * §S3b 表格：``POST /v1/owner/recovery/local`` **无需令牌，仅回环来源**；
     * §S3b 正文：``/recovery/reset`` 默认同样只接受回环来源；
     * §S3b 残余风险：回环可达对本机其他账户的进程同样成立，DPAPI 只保护
       磁盘副本，不承诺阻止同机进程调用该接口 —— 能访问回环的主体在信任
@@ -123,7 +123,7 @@ def test_loopback_without_proof_uses_documented_self_service(env):
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         # 回环 + 无证明：允许生成本机恢复码（200），而不是 403。
-        local = client.post("/v1/accounts/recovery/local")
+        local = client.post("/v1/owner/recovery/local")
         assert local.status_code == 200, local.text
         payload = local.json()
         assert payload["written"] is True, payload
@@ -143,7 +143,7 @@ def test_loopback_without_proof_uses_documented_self_service(env):
 
         # 回环判定不得被非回环转发链带出本机：远程来源必须中性 403。
         remote = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Forwarded-For": "203.0.113.9"},
         )
         assert remote.status_code == 403, remote.text
@@ -158,13 +158,13 @@ def test_forged_expired_and_dead_pid_tokens_are_rejected(env, monkeypatch):
 
     with TestClient(get_app()) as client:
         forged = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Jarvis-Local-Proof": "forged-token"},
         )
         assert forged.status_code == 403, forged.text
 
         monkeypatch.setenv(local_proof.PROOF_TTL_ENV, "0")
-        expired = client.post("/v1/accounts/recovery/local", headers=_handoff())
+        expired = client.post("/v1/owner/recovery/local", headers=_handoff())
         assert expired.status_code == 403, expired.text
         monkeypatch.delenv(local_proof.PROOF_TTL_ENV, raising=False)
 
@@ -172,7 +172,7 @@ def test_forged_expired_and_dead_pid_tokens_are_rejected(env, monkeypatch):
             scope=local_proof.SCOPE_HANDOFF, bound_pid=2**31 - 1
         )
         refused = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Jarvis-Local-Proof": dead},
         )
         assert refused.status_code == 403, refused.text
@@ -198,7 +198,7 @@ def test_token_bound_to_another_windows_user_is_rejected(env, monkeypatch):
     )
     with TestClient(get_app()) as client:
         refused = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Jarvis-Local-Proof": token},
         )
         assert refused.status_code == 403, refused.text
@@ -219,7 +219,7 @@ def test_handoff_token_is_single_use_and_concurrent_only_one_wins(env):
         def worker() -> None:
             barrier.wait(timeout=10)
             response = client.post(
-                "/v1/accounts/recovery/local", headers=headers
+                "/v1/owner/recovery/local", headers=headers
             )
             statuses.append(response.status_code)
 
@@ -233,7 +233,7 @@ def test_handoff_token_is_single_use_and_concurrent_only_one_wins(env):
         assert statuses.count(200) == 1, statuses
         assert statuses.count(403) == 5, statuses
 
-        replay = client.post("/v1/accounts/recovery/local", headers=headers)
+        replay = client.post("/v1/owner/recovery/local", headers=headers)
         assert replay.status_code == 403, replay.text
         assert replay.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
 
@@ -296,7 +296,7 @@ def test_trusted_launch_rejects_other_windows_user_even_with_token(env, monkeypa
         assert refused.status_code in (404, 405), refused.text
 
         local = client.post(
-            "/v1/accounts/recovery/local", headers=_handoff()
+            "/v1/owner/recovery/local", headers=_handoff()
         )
         assert local.status_code == 403, local.text
         assert local.json()["code"] == "ACCOUNT_LOCAL_USER_MISMATCH"
@@ -459,7 +459,7 @@ def test_recovery_local_is_rate_limited_per_source_and_audited(env):
     from src.gateway.main import get_app
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
-        responses = [client.post("/v1/accounts/recovery/local") for _ in range(11)]
+        responses = [client.post("/v1/owner/recovery/local") for _ in range(11)]
 
     assert responses[0].status_code == 200, responses[0].text
     assert [r.status_code for r in responses[1:10]] == [403] * 9
@@ -473,7 +473,7 @@ def test_recovery_local_is_rate_limited_per_source_and_audited(env):
     assert sum(1 for r in rows if r["outcome"] == "allowed") == 1
     assert sum(1 for r in rows if r["outcome"] == "denied") == 10
     assert {r["details"]["source"] for r in rows} == {"127.0.0.1"}
-    assert {r["details"]["endpoint"] for r in rows} == {"/v1/accounts/recovery/local"}
+    assert {r["details"]["endpoint"] for r in rows} == {"/v1/owner/recovery/local"}
     # 成功那条能回答“谁在什么时候取了码”；失败条目标注真实错误码。
     allowed = next(r for r in rows if r["outcome"] == "allowed")
     assert allowed["details"]["actor"] == "alice"
@@ -510,7 +510,7 @@ def test_forged_forwarding_headers_cannot_open_new_recovery_buckets(env):
             scope = {
                 "type": "http",
                 "method": "POST",
-                "path": "/v1/accounts/recovery/local",
+                "path": "/v1/owner/recovery/local",
                 "headers": [(b"x-forwarded-for", forged.encode())],
                 # 模拟 uvicorn 依据 XFF 重写后的 client（每个伪造地址都不同）。
                 "client": (forged, 5000),
@@ -535,7 +535,7 @@ def test_recovery_reset_audits_success_and_failure_with_source(env):
     from src.gateway.main import get_app
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
-        local = client.post("/v1/accounts/recovery/local")
+        local = client.post("/v1/owner/recovery/local")
         assert local.status_code == 200, local.text
         code = local.json()["recovery_code"]
         for payload_code in (code, "RC-NOT-A-REAL-CODE"):
@@ -569,7 +569,7 @@ def test_audit_write_failure_is_reported_without_blocking_recovery(
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         with caplog.at_level(logging.WARNING, logger="src.gateway.owner_data"):
-            local = client.post("/v1/accounts/recovery/local")
+            local = client.post("/v1/owner/recovery/local")
             assert local.status_code == 200, local.text
             payload = local.json()
             assert payload.get("audit_written") is False, payload

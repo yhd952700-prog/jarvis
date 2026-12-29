@@ -214,7 +214,7 @@ def test_backup_export_endpoint_returns_same_shape(_env):
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         resp = client.post(
-            "/v1/accounts/backup/export",
+            "/v1/owner/backup/export",
             json={"scope": "all", "passphrase": PASSPHRASE},
             headers=headers,
         )

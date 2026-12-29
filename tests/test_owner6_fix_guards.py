@@ -9,7 +9,7 @@
 3. Right-zone task empty copy states the per-employee scope (work
    page may still list unassigned tasks); load errors surface.
 4. Recovery-code entry in Settings system group wired to the one
-   surviving backend endpoint POST /v1/accounts/recovery/local
+   surviving backend endpoint POST /v1/owner/recovery/local
    (rotate/reset were deleted with zero-account, 404); honest copy,
    inline confirm, code cleared from the page after 60s.
 5. Mobile task table keeps a minimum width with horizontal scroll
@@ -69,7 +69,7 @@ def test_right_zone_task_copy_scope_and_error():
 
 def test_recovery_entry_wired_to_surviving_endpoint():
     s = _index()
-    assert 'request("/v1/accounts/recovery/local"' in s
+    assert 'request("/v1/owner/recovery/local"' in s
     assert "recoveryLocal: recoveryLocal," in s
     assert "recovery/rotate" not in s and "recovery/reset" not in s
     assert 'kind==="recovery"' in s

@@ -292,7 +292,7 @@ class TestKnowledgeHttp:
         assert response.status_code == 503, response.text
         assert "未启用" in response.json()["detail"]
 
-    def test_query_returns_retrieval_without_a_mock_answer(self, client):
+    def test_search_returns_retrieval_without_a_mock_answer(self, client):
         headers = _l0_headers()
         client.post(
             "/v1/knowledge/documents",
@@ -300,10 +300,10 @@ class TestKnowledgeHttp:
             headers=headers,
         )
         response = client.post(
-            "/v1/knowledge/query", json={"query": "检索"}, headers=headers
+            "/v1/knowledge/search", json={"query": "检索"}, headers=headers
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["answer"] == ""
-        assert body["sources"]
-        assert "仅检索" in body["metadata"]["note"]
+        assert "answer" not in body
+        assert body["hits"]
+        assert any("只能检索" in hit["text"] for hit in body["hits"])

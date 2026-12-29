@@ -16,8 +16,8 @@ Two failure modes are pinned here, both measured rather than imagined:
    fails with a JSON parse error instead of a clean 404, and the reserved
    prefixes below can never be honoured. ``test_unknown_api_path_is_404_json``
    fails if that regresses.
-2. **A reserved prefix can be forgotten.** ``/knowledge/query`` and
-   ``/knowledge/search`` are real endpoints, but ``knowledge`` was initially
+2. **A reserved prefix can be forgotten.** ``/knowledge/search`` and
+   ``/knowledge/documents`` are real endpoints, but ``knowledge`` was initially
    absent from the reserved set, so an unknown ``/knowledge/...`` path answered
    200 ``text/html``. ``TestReservedPrefixesCoverTheWholeApi`` derives the
    prefixes from the live OpenAPI schema, so the list cannot rot silently.

@@ -158,7 +158,7 @@ def test_host_properties_exactly_equal_exported_keys():
     # 功能不删); 零引用仍 15。
     # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
     # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
-    # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
+    # /v1/owner/recovery/local 本机恢复码单通道, 宿主
     # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
     # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
     # Paperclip E getDispatchStatus 简写键 (GET /v1/tasks/{id}/dispatch
@@ -244,8 +244,12 @@ def test_same_signature_groups_only_registered_three():
             ["startAppOAuth", "startConnectionOAuth"],
         (("POST",), ("/revoke", "/v1/connect-apps/accounts/")):
             ["revokeAppAccount", "revokeConnection"],
-        (("POST",), ("/v1/accounts/delete-my-data",)):
+        (("POST",), ("/v1/owner/delete-my-data",)):
             ["deleteMyDataConfirm", "deleteMyDataPreview"],
+        # 线5第十七批: knowledgeQuery 带 spaceId 作用域 (knQs),
+        # searchKnowledge 无 space, 同 search 面差异化非别名。
+        (("POST",), ("/v1/knowledge/search",)):
+            ["knowledgeQuery", "searchKnowledge"],
         # ci16: connectApp* 账号 id 直达 vs connect* 服务解析+
         # 字段校验 (wordpress/slack), 非别名重复。
         (("GET?",), ("/connect-slack",)):
@@ -298,7 +302,7 @@ def test_delegation_and_differentiation_markers_present():
     assert '"/invalidate"' in segment
     # Export channels stay distinct: JSON vs blob zip.
     assert 'request("/v1/a3m/me/export")' in segment
-    assert 'requestBlob("/v1/accounts/export/all"' in segment
+    assert 'requestBlob("/v1/owner/export/all"' in segment
     # Internal raw search feed is not exported; the exported
     # channel is the fixed-limit shape-mapping one.
     assert "searchSessions" not in keys

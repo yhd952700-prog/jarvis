@@ -497,7 +497,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("GET", "/v1/a2a/backup/status"), ("GET", "/v1/a2a/backup/list"),
         ("POST", "/v1/a2a/backup/run-now"),
         ("POST", "/v1/a2a/backup/restore-latest"),
-        ("POST", "/v1/accounts/backup/export"),
+        ("POST", "/v1/owner/backup/export"),
         ("GET", "/v1/threads/shared"), ("GET", "/v1/threads/shared/t%201"),
         ("POST", "/v1/threads/shared"),
         ("POST", "/v1/threads/t1/message"),
@@ -508,7 +508,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("POST", "/v1/support/tickets/tk1/close"),
         ("GET", "/v1/a3m/me/export"), ("GET", "/v1/a3m/me/usage-policy"),
         ("POST", "/v1/chat/export"),
-        ("POST", "/v1/accounts/delete-my-data"),
+        ("POST", "/v1/owner/delete-my-data"),
         ("GET", "/v1/dashboard/summary"), ("GET", "/v1/dashboard/analytics"),
         ("GET", "/v1/metrics"), ("GET", "/v1/alerts"),
         ("GET", "/v1/alerts/rules"), ("GET", "/v1/ready"),
@@ -527,7 +527,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         assert item in calls, (item, calls)
     # 删除两段 body 必须区分 dry_run
     deletes = [c[2] for c in data["calls"]
-               if c[1] == "/v1/accounts/delete-my-data"]
+               if c[1] == "/v1/owner/delete-my-data"]
     assert deletes == [{"confirm": True, "dry_run": True},
                        {"confirm": True, "dry_run": False}]
     assert data["v1"] == data["v2"] == data["v3"] == "validation_error"

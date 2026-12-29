@@ -77,7 +77,7 @@ def test_disclosure_user_visible_bilingual():
     # 清单，登记为界面缺口，不冒充已展示。
     host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
     assert "function backupExportBundle(passphrase, scope)" in host
-    assert '"/v1/accounts/backup/export"' in host
+    assert '"/v1/owner/backup/export"' in host
     assert "导出迁移包" in host and "迁移包口令" in host
 
 

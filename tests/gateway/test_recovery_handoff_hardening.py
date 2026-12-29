@@ -363,7 +363,7 @@ def test_non_loopback_is_rejected_and_remote_switch_defaults_off(env, monkeypatc
 
     remote = ("203.0.113.9", 5555)
     with TestClient(get_app(), client=remote) as client:
-        denied_local = client.post("/v1/accounts/recovery/local")
+        denied_local = client.post("/v1/owner/recovery/local")
         assert denied_local.status_code == 403, denied_local.text
         assert denied_local.json()["code"] == "ACCOUNT_RECOVERY_LOCAL_ONLY"
 
@@ -379,13 +379,13 @@ def test_non_loopback_is_rejected_and_remote_switch_defaults_off(env, monkeypatc
             assert denied_reset.status_code in (400, 404), denied_reset.text
 
         # 本机交接仍必须回环。
-        still_denied = client.post("/v1/accounts/recovery/local")
+        still_denied = client.post("/v1/owner/recovery/local")
         assert still_denied.status_code == 403
 
     # 对端回环但转发链里有非回环地址：整条链必须都回环。
     with TestClient(get_app(), client=("testclient", 50000)) as client:
         forwarded = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Forwarded-For": "203.0.113.9"},
         )
         assert forwarded.status_code == 403, forwarded.text
@@ -410,7 +410,7 @@ def test_local_browser_can_recover_without_desktop_token(env):
         manager.consume_recovery_code(code)
 
         # 码已被消费 → 本机重新生成（不再需要 X-Jarvis-Local-Proof）。
-        handoff = client.post("/v1/accounts/recovery/local")
+        handoff = client.post("/v1/owner/recovery/local")
         assert handoff.status_code == 200, handoff.text
         assert handoff.json()["recovery_code"]
 
@@ -452,7 +452,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
 
         bundle = local_proof.issue_bundle()
         handoff = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Jarvis-Local-Proof": bundle["handoff_token"]},
         )
         assert handoff.status_code == 200, handoff.text
@@ -462,7 +462,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
 
         # 同一枚交接令牌已消费，重放必须被拒。
         replay = client.post(
-            "/v1/accounts/recovery/local",
+            "/v1/owner/recovery/local",
             headers={"X-Jarvis-Local-Proof": bundle["handoff_token"]},
         )
         assert replay.status_code == 403, replay.text

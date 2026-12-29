@@ -361,7 +361,7 @@ def _recovery_http_audit(
     """
     details: Dict[str, Any] = {
         "action": f"account.recovery.{endpoint}",
-        "endpoint": f"/v1/accounts/recovery/{endpoint}",
+        "endpoint": f"/v1/owner/recovery/{endpoint}",
         "source": getattr(request.client, "host", None) or "unknown",
         "actor": actor,
         "target": target,

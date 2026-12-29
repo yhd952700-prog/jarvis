@@ -346,7 +346,7 @@ def test_value_keys_exactly_six_and_counts_held():
     # + 4 值键; 零引用仍 15。
     # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
     # owner6 bf0df9d22 recoveryLocal 简写键 (POST
-    # /v1/accounts/recovery/local, 宿主真调用)。966 = 606 简写
+    # /v1/owner/recovery/local, 宿主真调用)。966 = 606 简写
     # + 356 内联 + 4 值键; 零引用仍 15。
     # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
     # Paperclip E getDispatchStatus 简写键 (GET /v1/tasks/{id}/dispatch
@@ -574,7 +574,7 @@ def test_duplicate_path_literal_census_registered():
         "/subtasks/": 2, "/takeover": 3, "/tasks/": 2,
         "/terminal/sessions/": 3, "/test": 2, "/tracks": 2,
         "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2,
-        "/v1/a2a/settings": 2, "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2,
+        "/v1/a2a/settings": 2, "/v1/owner/delete-my-data": 2, "/v1/approvals-center/": 2,
         "/v1/approvals/": 4, "/v1/biz": 20, "/v1/briefing/broadcast/": 2,
         "/v1/calendar/events": 2, "/v1/channels/": 5, "/v1/chat/history?session_id=": 3,
         "/v1/chat/sessions/": 5, "/v1/code-graph/status": 2, "/v1/companies": 2,

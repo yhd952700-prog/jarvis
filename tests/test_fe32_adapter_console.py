@@ -103,7 +103,7 @@ def test_adapter_380_zero_call_including_host_settings():
     # 功能不删); 零引用仍 15。
     # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
     # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
-    # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
+    # /v1/owner/recovery/local 本机恢复码单通道, 宿主
     # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
     # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
     # Paperclip E getDispatchStatus (GET /v1/tasks/{id}/dispatch 宿主真调用); 零引用仍 15。

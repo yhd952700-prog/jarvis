@@ -158,7 +158,7 @@ def test_local_recovery_handoff_for_forgotten_password(env):
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         response = client.post(
-            "/v1/accounts/recovery/local", headers=_proof_headers()
+            "/v1/owner/recovery/local", headers=_proof_headers()
         )
         assert response.status_code == 200, response.text
         body = response.json()
@@ -197,7 +197,7 @@ def test_local_handoff_refuses_when_a_recovery_code_exists(env):
         before = manager.account_root().recovery_hash
 
         refused = client.post(
-            "/v1/accounts/recovery/local", headers=_proof_headers()
+            "/v1/owner/recovery/local", headers=_proof_headers()
         )
         assert refused.status_code == 403, refused.text
         assert refused.json()["code"] == "ACCOUNT_RECOVERY_UNAVAILABLE"
@@ -228,7 +228,7 @@ def test_local_handoff_write_failure_leaves_account_recoverable(env, monkeypatch
 
     with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         failed = client.post(
-            "/v1/accounts/recovery/local", headers=_proof_headers()
+            "/v1/owner/recovery/local", headers=_proof_headers()
         )
         assert failed.status_code == 500, failed.text
         assert failed.json()["code"] == "ACCOUNT_RECOVERY_WRITE_FAILED"
@@ -236,7 +236,7 @@ def test_local_handoff_write_failure_leaves_account_recoverable(env, monkeypatch
 
         monkeypatch.setattr(recovery_handoff, "atomic_write_bytes", real_write)
         retried = client.post(
-            "/v1/accounts/recovery/local", headers=_proof_headers()
+            "/v1/owner/recovery/local", headers=_proof_headers()
         )
         assert retried.status_code == 200, retried.text
         assert retried.json()["recovery_code"].startswith("RC-")

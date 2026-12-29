@@ -119,9 +119,9 @@ def _reset_singleton():
         ("/v1/approvals-center/abc/deny", "POST", "critical"),
         ("/v1/approvals-center/apply-rules", "POST", "critical"),
         ("/v1/approvals/abc", "GET", "passthrough"),
-        ("/v1/accounts/backup/export", "POST", "sheddable"),
-        ("/v1/accounts/backup/import", "POST", "sheddable"),
-        # owner 新面同一 handler：降载分类与旧面等价（api196 B片）。
+        ("/v1/audit/query", "GET", "sheddable"),
+        ("/v1/usage/stats", "GET", "sheddable"),
+        # owner 正式面同一 handler：降载分类钉死（线5第十七批迁）。
         ("/v1/owner/backup/export", "POST", "sheddable"),
         ("/v1/owner/backup/import", "POST", "sheddable"),
         ("/v1/audit/export", "GET", "sheddable"),
@@ -148,9 +148,9 @@ def test_classify(path, method, expected):
 
 def test_shed_on_in_flight_and_recovers_with_hysteresis():
     shedder = _shedder(max_in_flight=2)
-    assert shedder.should_shed("/v1/accounts/backup/export", "POST") == (False, None)
+    assert shedder.should_shed("/v1/owner/backup/export", "POST") == (False, None)
     shedder.set_in_flight(2)
-    assert shedder.should_shed("/v1/accounts/backup/export", "POST") == (True, "in_flight")
+    assert shedder.should_shed("/v1/owner/backup/export", "POST") == (True, "in_flight")
     assert shedder.shedding is True
     assert shedder.shed_total == 1
     assert shedder.shed_by_reason == {"in_flight": 1}
@@ -159,9 +159,9 @@ def test_shed_on_in_flight_and_recovers_with_hysteresis():
     # 滞后恢复：阈值 2 * 0.8 = 1.6，在途须 < 1.6 才退出——在途 2 不恢复，
     # 在途 1 恢复。
     shedder.set_in_flight(2)
-    assert shedder.should_shed("/v1/accounts/backup/export", "POST") == (True, "in_flight")
+    assert shedder.should_shed("/v1/owner/backup/export", "POST") == (True, "in_flight")
     shedder.set_in_flight(1)
-    assert shedder.should_shed("/v1/accounts/backup/export", "POST") == (False, None)
+    assert shedder.should_shed("/v1/owner/backup/export", "POST") == (False, None)
     assert shedder.shedding is False
 
 
@@ -201,7 +201,7 @@ def test_shed_counters_and_status_visible():
 def test_shedder_disabled_never_sheds():
     shedder = _shedder(enabled=False, max_in_flight=1)
     shedder.set_in_flight(99)
-    assert shedder.should_shed("/v1/accounts/backup/export", "POST") == (False, None)
+    assert shedder.should_shed("/v1/owner/backup/export", "POST") == (False, None)
     assert shedder.shedding is False
 
 
@@ -236,7 +236,7 @@ def test_overload_guard_sheds_on_full_export_pool_then_recovers():
         guard = OverloadGuardMiddleware(_ok_app, max_in_flight=150, shedder=shedder)
 
         # 非关键导出请求：显性 503 + Retry-After + shed 头 + load_shed 体。
-        status, headers, body = _call(guard, "/v1/accounts/backup/export", "POST")
+        status, headers, body = _call(guard, "/v1/owner/backup/export", "POST")
         assert status == 503
         assert headers.get("retry-after") == "5"
         assert headers.get("x-jarvis-load-shed") == "1"
@@ -259,7 +259,7 @@ def test_overload_guard_sheds_on_full_export_pool_then_recovers():
             assert fut.result(timeout=10) == "q"
         pool.shutdown(wait=True)
         assert pool.pending == 0
-        status, _, _ = _call(guard, "/v1/accounts/backup/export", "POST")
+        status, _, _ = _call(guard, "/v1/owner/backup/export", "POST")
         assert status == 200
         assert shedder.shedding is False
     finally:

@@ -590,3 +590,20 @@ gateway 行为测试须批删同批迁 owner 同 handler、knowledge
 未盘测试调用方，本批补齐。安全批直接删：无。须 Hughes
 一次批 6 面，export/recovery 待 FILES 裁定 + Boss 重盖章，
 批前不删、不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R20 tests 旧面 62 行真迁（2026-12-29 线5第十七批）
+
+认账：真迁层非真删，证明不算完成不算还账。
+第十六批盘点 tests/ 非 proof 守卫旧 6 面 62 行本批真迁：
+gateway 行为测试直调 owner 同 handler（backup/export、
+backup/import、recovery/local，审计 endpoint 配套改
+/v1/owner/recovery/local）；knowledge 迁 search 改读
+hits[].text 且无 mock answer；adapter dedupe/pages35/
+owner6/core-migration 断言同步 owner 面；load_shed 示例
+迁 owner（参数表保例数）；api_usage candidate 观察改
+retain 面 a2a/settings、search 不计数不 deprecated。
+守卫 tests/observability/test_oldapi_delete_proof17.py
+先红后绿，非 proof tests 旧 6 面零残留防 sparse 假绿；
+不删测试不降断言。安全批直接删：无。须 Hughes 一次批
+6 面，export/recovery 待 FILES 裁定 + Boss 重盖章，
+批前不删、不代盖章。运行时计数未积累（常驻旧树）如实标注。

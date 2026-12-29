@@ -37,12 +37,12 @@ def test_export_without_passphrase_is_422(_env):
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         resp = client.post(
-            "/v1/accounts/backup/export", json={"scope": "all"}, headers=headers
+            "/v1/owner/backup/export", json={"scope": "all"}, headers=headers
         )
         assert resp.status_code == 422, resp.text
         assert resp.json()["detail"][0]["loc"] == ["body", "passphrase"]
         resp2 = client.post(
-            "/v1/accounts/backup/export",
+            "/v1/owner/backup/export",
             json={"scope": "all", "passphrase": PASSPHRASE},
             headers=headers,
         )

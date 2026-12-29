@@ -121,7 +121,7 @@ def test_remote_cannot_import_account_tree_into_uninitialized_instance(env):
 
     with TestClient(get_app(), client=REMOTE_CLIENT) as client:
         refused = client.post(
-            "/v1/accounts/backup/import",
+            "/v1/owner/backup/import",
             json={"bundle": {}, "passphrase": "passphrase123"},
         )
         assert refused.status_code == 403, refused.text

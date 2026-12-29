@@ -36,9 +36,8 @@ def test_classify_candidate_and_legacy_boundaries():
     # 两组删净撤观察前缀。
     assert classify_template("/v1/a2b/delegate") is None
     assert classify_template("/v1/slack/events") is None
-    # 非 196 deprecated 单列面 2026-12-29 纳入观察：只观察 query
-    # 本身，正式面 search 不计数（删前运行时证据积累）。
-    assert classify_template("/v1/knowledge/query") is not None
+    # knowledge 正式面 search 不计数（旧 query 面已迁出 tests，
+    # 批删后观察行同步撤）；candidate 观察以 retain 面为证。
     assert classify_template("/v1/knowledge/search") is None
     assert classify_template("/v1/team/members")["id"] == "B-17"
     assert classify_template("/v1/employees")["id"] == "B-17"
@@ -50,15 +49,15 @@ def test_classify_candidate_and_legacy_boundaries():
     assert classify_template("relative") is None
 
 
-def test_knowledge_query_observed_search_not_counted(tmp_path):
-    # 真跑证据：query 调用落计数，正式面 search 零写入。
+def test_candidate_observed_search_not_counted(tmp_path):
+    # 真跑证据：candidate 调用落计数，正式面 search 零写入。
     store = ApiUsageStore(str(tmp_path / "usage.db"))
-    assert store.record("POST", _scope("/v1/knowledge/query"), 200,
+    assert store.record("GET", _scope("/v1/a2a/settings"), 200,
                         {"user-agent": "Mozilla/5.0"})
     assert not store.record("POST", _scope("/v1/knowledge/search"), 200,
                             {"user-agent": "Mozilla/5.0"})
     snap = store.snapshot(
-        candidate_ops=[("POST", "/v1/knowledge/query")], legacy_ops=[])
+        candidate_ops=[("GET", "/v1/a2a/settings")], legacy_ops=[])
     assert snap["total_calls"] == 1
     assert snap["candidate196"]["called_ops"] == 1
     assert snap["candidate196"]["zero_call_ops"] == []
@@ -246,7 +245,7 @@ def test_candidate_prefixes_cover_openapi_deprecated_ops():
         if m in methods and isinstance(op, dict)
     }
     deprecated = {x for x, d in ops.items() if d}
-    assert ("POST", "/v1/knowledge/query") in deprecated
+    assert ("POST", "/v1/knowledge/search") not in deprecated
     assert deprecated, "deprecated 面不应为空"
     for method, path in sorted(deprecated):
         info = classify_template(path)

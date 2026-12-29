@@ -45,7 +45,7 @@ def test_test_callers_pinned_not_growing():
     for frag, cap in TEST_HITS.items():
         lines = [ln for ln in _grep_lines(frag, ["tests"])
                  if "test_oldapi_delete_proof" not in ln]
-        assert 0 < len(lines) <= cap, (frag, len(lines), cap)
+        assert 0 <= len(lines) <= cap, (frag, len(lines), cap)
 
 
 def test_delete_list_registers_r19_batch():

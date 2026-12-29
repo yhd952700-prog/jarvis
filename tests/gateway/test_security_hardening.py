@@ -277,7 +277,7 @@ class TestGatewayGuards:
     def test_backup_import_uses_its_own_large_limit(self):
         app = FastAPI()
 
-        @app.post("/v1/accounts/backup/import")
+        @app.post("/v1/owner/backup/import")
         def backup_import():
             return {"ok": True}
 
@@ -294,11 +294,11 @@ class TestGatewayGuards:
         with TestClient(app) as client:
             # 备份包路径用独立上限：32 MiB 级包不会被 10 MiB 普通上限挡住。
             assert client.post(
-                "/v1/accounts/backup/import", content=b"x" * 48
+                "/v1/owner/backup/import", content=b"x" * 48
             ).status_code == 200
             # 但仍受备份上限约束，不会变成无限。
             assert client.post(
-                "/v1/accounts/backup/import", content=b"x" * 96
+                "/v1/owner/backup/import", content=b"x" * 96
             ).status_code == 413
             # 普通路径不受备份上限影响。
             assert client.post("/v1/echo", content=b"x" * 32).status_code == 413
