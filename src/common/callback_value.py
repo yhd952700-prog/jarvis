@@ -88,6 +88,26 @@ _TELEGRAM_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 _TOKEN_RE = re.compile(r"^\S{1,128}$")
 
 
+def _shadow_duplicate(seen: dict, raw_key: str, norm: str) -> bool:
+    """Shadow duplicate key (callback-check-f): leet/wrapped
+    respellings (``author`` beside ``4uthor``/``【author】``)
+    split the signature surface from the receiver, exactly as
+    the NFKC duplicates already refused. Exact repeats and
+    case-distinct keys stay legitimate (callback-check-d).
+    Judgement delegates to the retention shadow-word authority.
+    """
+    from src.common.retention_value import shadow_word
+
+    shadow = shadow_word(norm)
+    if not shadow:
+        return False
+    prior = seen.get(shadow)
+    if prior is None:
+        seen[shadow] = (raw_key, norm)
+        return False
+    return prior[0] != raw_key and prior[1].lower() != norm.lower()
+
+
 def dict_or_empty(value: Any) -> Dict[str, Any]:
     """容器形状先判：exact dict 平副本，evil 子类/非 dict 读空。"""
     return dict(value) if type(value) is dict else {}
@@ -287,7 +307,19 @@ def _url_tail_shadow(tail: str) -> bool:
         plain = unquote_to_bytes(segment).decode("utf-8", "replace")
         if plain in (".", ".."):
             return True
+    # callback-check-f: wrapped/namespace/space-token/glued-label
+    # path segments (``【alice】.txt`` / ``account:alice`` /
+    # ``team nu11.txt`` / ``magiclink<value>``) rode beside the
+    # bare path; segment judgement delegates to the archive
+    # authority (device/store path parity), never a second copy.
+    decoded_path = unquote_to_bytes(path).decode("utf-8", "replace")
+    if decoded_path.strip("/"):
+        from src.common.archive_value import archive_relpath_or_none
+
+        if archive_relpath_or_none(decoded_path.lstrip("/")) is None:
+            return True
     seen: Dict[str, str] = {}
+    shadow_seen: dict = {}
     for pair in query.split("&") if query else ():
         raw_key = pair.split("=", 1)[0]
         key = unquote_to_bytes(
@@ -296,6 +328,8 @@ def _url_tail_shadow(tail: str) -> bool:
         if norm in seen and seen[norm] != raw_key:
             return True
         seen[norm] = raw_key
+        if _shadow_duplicate(shadow_seen, raw_key, norm):
+            return True
     return False
 
 
@@ -311,6 +345,7 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
             if len(node) > 1000:
                 raise ValueError
             out: Dict[str, Any] = {}
+            shadow_seen: dict = {}
             for key, item in node.items():
                 if type(key) is not str or len(key) > 256:
                     raise ValueError
@@ -319,6 +354,8 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
                     raise ValueError
                 norm = unicodedata.normalize("NFKC", key)
                 if norm in out:
+                    raise ValueError
+                if _shadow_duplicate(shadow_seen, key, norm):
                     raise ValueError
                 out[norm] = clean(item, depth + 1)
             return out
@@ -454,12 +491,22 @@ def delivery_counts_or_empty(rows: Any) -> Dict[str, int]:
     out = {status: 0 for status in _DELIVERY_STATUSES}
     if type(rows) not in (list, tuple):
         return out
-    for row in rows[:64]:
+    # callback-check-f: wrapped/leet status spellings read
+    # dropped (counts silently lost) and a garbage prefix ate
+    # the 64-row scan budget hiding true counts. Shadow
+    # judgement delegates to retention; cheap junk rows do
+    # not eat the budget.
+    from src.common.retention_value import shadow_word
+
+    by_shadow = {shadow_word(status): status
+                 for status in _DELIVERY_STATUSES}
+    for row in rows[:100000]:
         if type(row) not in (list, tuple) or len(row) != 2:
             continue
         status, count = row
         if type(status) is str:
             status = unicodedata.normalize("NFKC", status).strip()
+            status = by_shadow.get(shadow_word(status), status)
         if status not in out or type(count) is not int or count < 0:
             continue
         out[status] = min(out[status] + count, 10 ** 12)
@@ -483,6 +530,27 @@ def webhook_json_or_none(body: Any) -> Optional[Dict[str, Any]]:
     ok, value = strict_json_loads(text)
     if not ok or type(value) is not dict:
         return None
+    # callback-check-f: shadow duplicate keys (``author``
+    # beside ``4uthor``/wrapped) rode the strict parser --
+    # exact duplicates already refused, respellings split
+    # the signature surface from the receiver.
+    def shadow_dup(node: Any, depth: int) -> bool:
+        if depth > 32:
+            return True
+        if type(node) is dict:
+            shadow_seen: dict = {}
+            for key, item in node.items():
+                norm = unicodedata.normalize("NFKC", key)
+                if _shadow_duplicate(shadow_seen, key, norm):
+                    return True
+                if shadow_dup(item, depth + 1):
+                    return True
+        elif type(node) is list:
+            return any(shadow_dup(item, depth + 1) for item in node)
+        return False
+
+    if shadow_dup(value, 0):
+        return None
     return value
 
 
@@ -495,6 +563,7 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
     if type(pairs) not in (list, tuple) or len(pairs) > _MAX_FORM_FIELDS:
         return None
     out: Dict[str, str] = {}
+    shadow_seen: dict = {}
     for pair in pairs:
         if type(pair) not in (list, tuple) or len(pair) != 2:
             return None
@@ -506,8 +575,11 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
         if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
                for ch in key):
             return None
+        raw_key = key
         key = unicodedata.normalize("NFKC", key)
         if key in out:
+            return None
+        if _shadow_duplicate(shadow_seen, raw_key, key):
             return None
         out[key] = "".join(
             ch for ch in value
@@ -535,7 +607,10 @@ def judged_callbacks(value: Any) -> list:
     if type(value) is not list:
         return []
     out: list = []
-    for item in value[: MAX_CALLBACK_LISTENERS * 4]:
+    # callback-check-f: a garbage prefix ate the scan budget
+    # and hid true listeners; cheap non-callables do not eat
+    # the budget (cap still bounds judged listeners).
+    for item in value:
         if not callable(item):
             continue
         if any(existing is item for existing in out):
@@ -617,6 +692,16 @@ def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
         if type(name) is str and \
                 unicodedata.normalize("NFKC", name).strip() == text:
             return unicodedata.normalize("NFKC", name).strip()
+    # callback-check-f: wrapped/leet/case respellings of a
+    # valid hook name read unknown and the hook silently
+    # never fired; shadow judgement delegates to retention.
+    from src.common.retention_value import shadow_word
+
+    shadow = shadow_word(text)
+    if shadow:
+        for name in valid[:1000]:
+            if type(name) is str and shadow_word(name) == shadow:
+                return unicodedata.normalize("NFKC", name).strip()
     return None
 
 

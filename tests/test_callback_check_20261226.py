@@ -82,7 +82,7 @@ def test_whatsapp_normalize_and_verify_shapes():
     assert normalize_twilio_whatsapp(
         {"From": ["+1"], "Body": "hi"}) is None
     msg = normalize_twilio_whatsapp(
-        {"From": "whatsapp:+1555", "Body": "hi", "MessageSid": "SM1"})
+        {"From": "whatsapp:+15551234567", "Body": "hi", "MessageSid": "SM1"})
     assert msg.text == "hi" and msg.message_id == "SM1"
     # 空白 Secret 不放行；headers 形状垃圾不崩
     assert verify_telegram_webhook(
