@@ -327,6 +327,19 @@ def _labelled_bad_text_direct(text: str) -> bool:
     # score 750`` / ``alarm code 1234``) still refuses via
     # the PII-key prefix, and colon/joined forms via the
     # redaction/retention authorities.
+    # Space+glued labelled value (k): ``credit score750`` /
+    # ``magic linkabc123xyz`` / ``pin code1234`` rode every
+    # face while the hyphen/underscore/spaced-value spellings
+    # already refused; a token gluing letters to digits
+    # delegates the whole text to the profile authority.
+    # Prose with no glued token (``token count 5`` /
+    # ``password manager notes``) and glued non-labels
+    # (``gpt-4 guide`` / ``note abc123xyz``) keep.
+    if any(any(ch.isalpha() for ch in token)
+           and any(ch.isdigit() for ch in token)
+           for token in text.split()):
+        if judge(text):
+            return True
     from src.common.privacy_value import _is_plaintext_field
     from src.common.redaction import _is_pii_key, pii_violations
     from src.common.retention_value import _joined_secret
@@ -430,6 +443,46 @@ def _leet_reserved(text: str) -> bool:
                 for word in RESERVED_PRINCIPAL_IDENTITIES}
     return bool({shadow_word(text),
                  shadow_word(text.replace("1", "i"))} & reserved)
+
+
+def _space_token_identity_refused(text: str) -> bool:
+    """Space-token second identity (k): ``teacher
+    account:alice`` / ``lead human<CJK>alice`` / ``team nu11``
+    / ``lead alice\u2022bob`` posed beside the bare identity
+    on id/event/detail/payload/persist while the whole-token
+    spellings already refused (report/member/space parity).
+    Only a token that is itself a namespace/leet-reserved/
+    variant-separator identity refuses; prose tokens
+    (``read:docs guide`` / ``Team: Alpha`` / ``modern
+    \u2022 calm`` / plain ``null``) keep."""
+    tokens = text.split()
+    if len(tokens) < 2:
+        return False
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    for token in tokens:
+        if ":" in token and token.split(":", 1)[1].strip(
+                "[](){}") and (
+                _synonym_namespace_refused(token)
+                or reserved_principal_identity(token)):
+            return True
+        # Leet reserved token only as a respelling (digit
+        # present); the plain word is prose/a name.
+        if any(ch.isdigit() for ch in token) \
+                and _leet_reserved(token):
+            return True
+        if not token.isascii() and any(
+                ":" in variant
+                and variant.split(":", 1)[1].strip("[](){}")
+                and (reserved_principal_identity(variant)
+                     or _synonym_namespace_refused(variant))
+                for variant in _nonascii_fold_variants(token)):
+            return True
+        if re.search(
+                r"[^\W\d_][\u2022\u2044\u00b7\u0589\u0964"
+                r"\u2237][^\W\d_]", token):
+            return True
+    return False
 
 
 def _separator_split_secret(text: str) -> bool:
@@ -566,8 +619,9 @@ def _mascot_text_or_none(
             or overlay_mark_refused(text) \
             or any(ch in text for ch in ";|<>?#,") \
             or ".." in text \
-            or text[0] in ".-([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010" \
-            or text[-1] in ")]}" + "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u2022\u3002":
+            or text[0] in ".-([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010\u3014\u3016" \
+            or text[-1] in ")]}" + "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u3015\u3017\u2022\u3002" \
+            or _space_token_identity_refused(text):
         return None
     if identity:
         from src.common.path_value import _windows_alias_stem
@@ -659,6 +713,7 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     from src.common.redaction import pii_violations
     if pii_violations(window) \
             or _labelled_bad_text(window) \
+            or _space_token_identity_refused(window) \
             or _shadow_glyph(window) or _secret_shaped(window) \
             or _has_control(
             window.replace("\n", "").replace("\t", "")):
@@ -702,10 +757,21 @@ _CHEAP_INVALID_ID = re.compile(
     r"|^\s*(?i:nu11|n0ne|undef1ned|gl0bal_legacy)\s*$"
     # Passport/bank labelled rows (h): 10001 passport-<digit>
     # rows hid the real collaborator, 200001 the seen id.
+    # Space-token / tortoise-bracket / glued-label rows (k):
+    # 10001 such rows hid the real collaborator/seen id;
+    # every shape here is one mascot_id_or_none refuses.
+    r"|\s(?:account|person|identity|contact|operator|sender"
+    r"|author|creator|approver|reviewer|manager|leader|staff"
+    r"|worker|human|agent|bot|space|session|user|owner"
+    r"|member|team|principal|company|system|admin|employee"
+    r"|device)\s*:"
+    r"|\s(?i:nu11|n0ne|undef1ned|gl0bal_legacy)(?:\s|$)"
+    r"|^\s*[\u3014\u3016]"
     r"|^(?:身份证号|取件码|信用分|magic_link|invite_code"
     r"|reset_code|voter[-_ ]id|credit[-_ ]score"
     r"|alarm[-_ ]code|passport|bank_account|account_number"
-    r"|national_id|id_number|pin_code)[-_ ][^ ]*\d")
+    r"|national_id|id_number|pin_code)[-_ ][^ ]*\d"
+    r"|^(?:credit score|magic link|pin code)[^ ]*\d")
 
 
 def _cheap_invalid_id(item: str) -> bool:
@@ -779,7 +845,8 @@ def _json_value_or_none(value: Any, depth: int,
                 or _has_control(
                     value.replace("\n", "").replace("\t", ""))
                 or _secret_shaped(value)
-                or _labelled_bad_text(value)):
+                or _labelled_bad_text(value)
+                or _space_token_identity_refused(value)):
             return None
         # Bare email value keeps (i; model-check-l params
         # parity): author=alice@example.com rejected the
@@ -1139,14 +1206,15 @@ def persist_path_or_none(value: Any) -> str | None:
                 or _encoded_shadow(segment)
                 or _encoded_variant_refused(segment)
                 or overlay_mark_refused(segment)
-                or segment[0] in "([{\u00ab"
+                or segment[0] in "([{\u00ab\u3014\u3016"
                 # Wrapped segment (g): alice].db / alice\u00bb.db
                 # named one db under a second spelling while
                 # the leading-wrap spelling already refused.
                 or any(ch in segment for ch in
                        "[](){}\u00ab\u00bb\u2039\u203a"
                        "\u300c\u300d\u300e\u300f"
-                       "\u3008\u3009\u300a\u300b\u3010\u3011")
+                       "\u3008\u3009\u300a\u300b\u3010\u3011"
+                       "\u3014\u3015\u3016\u3017")
                 or identity_shape_refused(segment)
                 or _named_entity_shadow(segment)
                 or any(ch in _FILLERS for ch in segment)
@@ -1161,6 +1229,8 @@ def persist_path_or_none(value: Any) -> str | None:
             else segment
         if _labelled_bad_text(segment) \
                 or _labelled_bad_text(stem) \
+                or _space_token_identity_refused(segment) \
+                or _space_token_identity_refused(stem) \
                 or _leet_reserved(stem) \
                 or (not segment.isascii() and any(
                     reserved_principal_identity(variant)
@@ -1379,6 +1449,11 @@ def judged_avatar_space(value):
     ``gl0bal_legacy`` / ``nu11``) rode the envelope beside
     the bare Space (i); the mascot id judgement refuses
     them, the ``global_legacy`` sentinel keeps."""
+    # Exact sentinel keeps (k): the failure token layer
+    # refuses ``global_legacy`` as a reserved spelling, but
+    # the envelope contract names it the global Space.
+    if value == "global_legacy":
+        return value
     from src.common.failure_value import failure_space_or_none
     judged = failure_space_or_none(value)
     if judged is None or judged == "global_legacy":
@@ -1398,6 +1473,27 @@ def judged_avatar_params(value):
     (i; model-check-l params parity): PII/secret keys drop,
     a labelled value anywhere refuses the whole params,
     bare email keeps."""
+    # Labelled/space-token/wrapped value anywhere refuses
+    # the whole params (i/k): the failure layer would
+    # otherwise drop just that key and read clean.
+    def _bad_value(item, depth=0):
+        if depth > 64:
+            return True
+        if type(item) is str:
+            wrapped = len(item) >= 2 and unicodedata.category(
+                item[0]) == "Ps" and unicodedata.category(
+                item[-1]) == "Pe"
+            return _labelled_bad_text(item) \
+                or _space_token_identity_refused(item) or wrapped
+        if type(item) is dict:
+            return any(_bad_value(sub, depth + 1)
+                       for sub in item.values())
+        if type(item) is list:
+            return any(_bad_value(sub, depth + 1) for sub in item)
+        return False
+
+    if _bad_value(value):
+        return None
     from src.common.failure_value import failure_params_or_none
     judged = failure_params_or_none(value)
     if judged is None:
@@ -1405,7 +1501,16 @@ def judged_avatar_params(value):
 
     def _clean(item, depth=0):
         if type(item) is str:
-            return None if _labelled_bad_text(item) else item
+            # Space-token / wrapped identity value (k):
+            # ``teacher account:alice`` / tortoise-bracket
+            # wrapped author rode params beside the bare
+            # identity the id face already refused.
+            wrapped = len(item) >= 2 and unicodedata.category(
+                item[0]) == "Ps" and unicodedata.category(
+                item[-1]) == "Pe"
+            return None if _labelled_bad_text(item) \
+                or _space_token_identity_refused(item) \
+                or wrapped else item
         # Deep nesting (h): labelled PII / pin_code at depth
         # 6-7 rode params unchecked past the old depth-5
         # passthrough; judge every level, refuse absurd depth.
@@ -1413,9 +1518,20 @@ def judged_avatar_params(value):
             return None
         if type(item) is dict:
             cleaned = {}
+            seen_folded = set()
+            from src.common.retention_value import shadow_word
             for key, sub in item.items():
                 if type(key) is str and _secret_key(key, sub):
                     continue
+                # Shadow duplicate key (k): 4uthor / wrapped
+                # author beside author is one key, first
+                # spelling wins (member/report params parity).
+                folded = shadow_word(key) \
+                    if type(key) is str else ""
+                if folded and folded in seen_folded:
+                    continue
+                if folded:
+                    seen_folded.add(folded)
                 sub_cleaned = _clean(sub, depth + 1)
                 if sub_cleaned is None and sub is not None:
                     return None
@@ -1436,6 +1552,10 @@ def avatar_error_parts(error, label):
     """Judged error parts; neutral message carries the core label."""
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
+    # Error params judge like avatar params (k): bank_account
+    # and shadow-duplicate keys rode the error envelope while
+    # the params face already dropped them.
+    parts["params"] = judged_avatar_params(parts["params"]) or {}
     if parts["message"] == "model failure core refused":
         safe = mascot_id_or_none(label, cap=64) or "avatar"
         parts["message"] = f"{safe} core refused"
