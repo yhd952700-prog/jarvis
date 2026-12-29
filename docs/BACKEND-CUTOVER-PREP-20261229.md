@@ -26,7 +26,7 @@ Hughes 令：还账第一批立刻推进，不要只画地图。本文件是可�
 cd <钉版worktree>
 mkdir -p /tmp/cutover-rehearsal/data /tmp/cutover-rehearsal/logs
 PYTHONPATH=$PWD JARVIS_ENV=development HOST=127.0.0.1 PORT=19053 \
-JARVIS_PORT_AUTO_SWITCH=0 PYTHONDONTWRITEBYTECODE=1 \
+JARVIS_PORT_AUTO_SWITCH=0 PYTHONDONTWRITEBYTECODE=1 JARVIS_LAZY_ROUTES=true \
 JARVIS_DATA_DIR=/tmp/cutover-rehearsal/data LIUHAO_DATA_DIR=/tmp/cutover-rehearsal/data \
 JARVIS_LOG_DIR=/tmp/cutover-rehearsal/logs \
 AUDIT_DB_PATH=/tmp/cutover-rehearsal/data/audit_store.db \

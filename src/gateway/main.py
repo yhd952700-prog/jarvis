@@ -4190,852 +4190,889 @@ def get_app() -> FastAPI:
                               sidecar_unavailable_handler)
     app.add_exception_handler(SidecarError, sidecar_unavailable_handler)
 
-    # ==================== Include routers =============
-    _startup_mark("中间件注册完成，开始注册路由")
+    # 冷启动修复（2026-12-29 预演实测）：get_app 同步导入/注册 138 个
+    # router 才轮到 uvicorn 绑定，import CPU 57s 在 1.5 核满载下墙钟
+    # 235s、预演 8 分钟未监听。JARVIS_LAZY_ROUTES=true 时 health 先注册、
+    # 其余路由注册移后台线程，健康先活、路由随后补齐（routes_loading
+    # 标记如实暴露未补齐状态）；默认关，同步行为与从前一致。
+    def _register_all_routes() -> None:
+        # ==================== Include routers =============
+        _startup_mark("中间件注册完成，开始注册路由")
 
-    # 鉴权闸门：单个依赖实例，供下面所有"登录后才能用"的路由复用。
-    #
-    # 为什么在 include_router 这一层挂，而不是逐个端点加参数：
-    #   1) 一处声明 = 一处可审计。逐个端点加签名，漏掉一个就是一个洞，而且
-    #      新增端点的人不会知道自己漏了；挂在这里，新增路由必须显式选择
-    #      "公开"还是"走闸门"，漏挂会立刻在测试里暴 401。
-    #   2) 与前端一致：console 的 Login.tsx/auth.ts 早已做了登录墙，
-    #      后端此前没跟上 —— 这是"前端有门、后端有洞"的修复。
-    #
-    # 公开（**故意不挂**）：health(/v1/health /ready /metrics)、
-    # 生产化就绪(/v1/metrics/prometheus /v1/ready/subsystems)、auth(/v1/auth/*)、
-    # 以及同源静态驾驶舱（登录页本身必须能在未登录时加载）。
-    from .policy import require_human_principal as _require_human
-    from .account_context import (
-        deny as _deny_account,
-        require_account_principal as _require_account,
-    )
+        # 鉴权闸门：单个依赖实例，供下面所有"登录后才能用"的路由复用。
+        #
+        # 为什么在 include_router 这一层挂，而不是逐个端点加参数：
+        #   1) 一处声明 = 一处可审计。逐个端点加签名，漏掉一个就是一个洞，而且
+        #      新增端点的人不会知道自己漏了；挂在这里，新增路由必须显式选择
+        #      "公开"还是"走闸门"，漏挂会立刻在测试里暴 401。
+        #   2) 与前端一致：console 的 Login.tsx/auth.ts 早已做了登录墙，
+        #      后端此前没跟上 —— 这是"前端有门、后端有洞"的修复。
+        #
+        # 公开（**故意不挂**）：health(/v1/health /ready /metrics)、
+        # 生产化就绪(/v1/metrics/prometheus /v1/ready/subsystems)、auth(/v1/auth/*)、
+        # 以及同源静态驾驶舱（登录页本身必须能在未登录时加载）。
+        from .policy import require_human_principal as _require_human
+        from .account_context import (
+            deny as _deny_account,
+            require_account_principal as _require_account,
+        )
 
-    # 设置类写操作的收敛闸门：成员可读，写只归根账号。
-    #
-    # 为什么按方法而不是逐端点挂：``/v1/settings/logs`` 与 ``/v1/network/research``
-    # 都是"读同一个资源 + 写同一个资源"的 REST 形状，读要留给成员（他们需要知道
-    # 当前策略），写必须收归根账号。挂在 include_router 这一层，新增的写端点会
-    # 自动继承，不会因为忘了加依赖而重新开口子。
-    #
-    # 拒绝走 ``account_context.deny``：稳定错误码 + 顶层 ``code``/``message``，
-    # 前端能直接读出"只能查看、不能修改"，而不是一句无信息的 403。
-    def _require_settings_owner(
-        request: Request, context=Depends(_require_account)
-    ):
-        if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
+        # 设置类写操作的收敛闸门：成员可读，写只归根账号。
+        #
+        # 为什么按方法而不是逐端点挂：``/v1/settings/logs`` 与 ``/v1/network/research``
+        # 都是"读同一个资源 + 写同一个资源"的 REST 形状，读要留给成员（他们需要知道
+        # 当前策略），写必须收归根账号。挂在 include_router 这一层，新增的写端点会
+        # 自动继承，不会因为忘了加依赖而重新开口子。
+        #
+        # 拒绝走 ``account_context.deny``：稳定错误码 + 顶层 ``code``/``message``，
+        # 前端能直接读出"只能查看、不能修改"，而不是一句无信息的 403。
+        def _require_settings_owner(
+            request: Request, context=Depends(_require_account)
+        ):
+            if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
+                return context
+            if not context.is_root:
+                raise _deny_account(
+                    403,
+                    "SETTINGS_ROOT_ONLY",
+                    "该设置由最高权限账号统一管理，当前账号只能查看；修改没有生效。",
+                )
             return context
-        if not context.is_root:
-            raise _deny_account(
-                403,
-                "SETTINGS_ROOT_ONLY",
-                "该设置由最高权限账号统一管理，当前账号只能查看；修改没有生效。",
-            )
-        return context
-
-    app.include_router(health_router)
-
-    # 宿主健康（B15）：控制台健康条的 CPU / 内存 / 磁盘 / 网关状态出口。
-    # 与 /api/v2/model-hub/catalog/local 同口径——控制台面、需登录；k8s 探针仍走上面
-    # 未鉴权的 /v1/health 与 /v1/ready。
-    from .system_health import router as system_health_router
-
-    app.include_router(system_health_router, dependencies=[Depends(_require_human)])
-
-    # 启动状态（只读、仅本机回环）：前端在网关启动期间用它显示"正在启动"。
-    # 对外监听时远端请求不会拿到启动阶段/耗时/降级组件名。
-    # 契约见 src/gateway/startup.py 的模块文档与 docs/startup-profile.md。
-    from .startup import router as startup_router
-
-    app.include_router(startup_router)
-
-    app.include_router(api_router, prefix="/api")
-
-    # 生产化就绪端点（Phase 7a）：/v1/metrics/prometheus、/v1/ready/subsystems
-    # 公开；/v1/production/preflight 内部自带 require_human_principal 闸门。
-    from .observability import router as observability_router
-    app.include_router(observability_router)
-
-    # Evolution Center（V5-V10提前）：自改代码提案/基准/分级审批/部署/回滚，
-    # 管理员面，唯一权威 src.ai.evolution。
-    from .evolution_api import router as evolution_router
-    app.include_router(evolution_router)
-    from .golden_api import router as golden_router
-    app.include_router(golden_router)
-
-    # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
-    # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
-    from .memory_sleep_api import router as memory_sleep_router
-    app.include_router(memory_sleep_router)
-
-    # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
-    # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
-    from .radar_api import router as radar_router
-    app.include_router(radar_router)
-    # RSS/Atom 订阅监测（能力差距分片B）：Space 成员门，唯一权威
-    # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
-    from .rss_api import router as rss_router
-    app.include_router(rss_router)
-    # 深度研究证据链（能力建议第1项）：Space 成员门，唯一权威
-    # src.ai.evidence_chain，复用 web_research/web_extract 不造第二
-    # 研究系统；无证据结论守卫不标 supported。
-    from .evidence_api import router as evidence_router
-    app.include_router(evidence_router)
-    # 代码知识图谱（Graphify 成熟开源，2026 热门审查 POC 通过）：
-    # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
-    from .code_graph_api import router as code_graph_router
-    app.include_router(code_graph_router)
-    # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
-    # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
-    from .tech_ops_api import router as tech_ops_router
-    app.include_router(tech_ops_router)
-    # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
-    # 发信恒审批，密码只用于本次连接不存储。
-    from .enterprise_mail_api import router as enterprise_mail_router
-    app.include_router(enterprise_mail_router)
-    # 企业应用生产面（项目 Jira/CRM HubSpot/客服 Zendesk）：Space 门 +
-    # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
-    from .enterprise_apps_api import router as enterprise_apps_router
-    app.include_router(enterprise_apps_router)
-    # 通用外部请求处理（能力扩展第二轮分片C）：登记/目录匹配/草稿/
-    # 跟进/发送审批门，Space 成员门，唯一权威
-    # src.ai.external_requests；发送只建审批、批准只标待发送，不外发。
-    from .external_requests_api import router as external_requests_router
-    app.include_router(external_requests_router)
-    # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
-    # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
-    # src.common.scenario_sim / src.ai.decision_twin。
-    from .simulation_api import router as simulation_router
-    app.include_router(simulation_router)
-    _startup_mark("路由：health / observability 完成")
-
-    # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
-    # 鉴权口径与上面 observability 的只读端点一致（路由自带
-    # require_human_principal 闸门）；console/ 不动。
-    from .status import status_router
-
-    app.include_router(status_router)
-    from .be_suggest_c import router as be_suggest_c_router
-    app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：status 完成")
-
-    # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
-    # 内容按白名单生成，不含任何密钥（见 src/gateway/diagnostic_bundle.py）。
-    from .diagnostic_bundle import router as diagnostics_router
-    app.include_router(diagnostics_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：diagnostics 完成")
-
-    # 日志占用与保留设置：成员只读，保存/清理仅根账号（持久化到数据目录）。
-    from .log_settings import router as log_settings_router
-    app.include_router(log_settings_router, dependencies=[Depends(_require_settings_owner)])
-    _startup_mark("路由：log settings 完成")
-
-    # P1-9：系统设置聚合端点（第三层系统管理，只供管理页调用，不放首页）。
-    from .system_settings import router as system_settings_router
-    app.include_router(system_settings_router, dependencies=[Depends(_require_settings_owner)])
-    _startup_mark("路由：system settings 完成")
-
-    # 工作台名字：GET 公开（登录页未登录时也要显示名字），PUT 仅根账号
-    # （写闸门在端点内用 require_account_principal 收敛，见 gateway/workspace.py）。
-    from .workspace import router as workspace_router
-    app.include_router(workspace_router)
-    _startup_mark("路由：workspace name 完成")
-
-    # Knowledge base: canonical /v1/knowledge (unified with the rest of the
-    # gateway). The deprecated /knowledge alias was removed 2026-12-21
-    # (legacy cleanup batch 1, Hughes ruling).
-    from src.api.routes.knowledge import router as knowledge_router
-
-    app.include_router(knowledge_router, dependencies=[Depends(_require_human)])
-
-    # 企业知识库：路由自带走令牌鉴权（require_viewer），这里不再套 _require_human。
-    from .knowledge_enterprise import router as knowledge_enterprise_router
-    app.include_router(knowledge_enterprise_router)
-    _startup_mark("路由：knowledge 完成")
-
-    # 贾维斯对话端点（真实 LLM 对话闭环）。
-    from .chat import router as chat_router
-    app.include_router(chat_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：chat 完成")
-
-    # 驾驶舱遥测端点（console CEO Command Center 的真实数据源）。
-    from .dashboard import router as dashboard_router
-    app.include_router(dashboard_router, dependencies=[Depends(_require_human)])
-
-    # AI 员工名册端点（真实注册表：14 内核 + 14 能力层 + provider 面）。
-    from .roster import router as roster_router
-    app.include_router(roster_router, dependencies=[Depends(_require_human)])
-
-    # 个人画像端点（KAREN Personal Intelligence 的真实读写面）。
-    from .profile import router as profile_router
-    app.include_router(profile_router, dependencies=[Depends(_require_human)])
-
-    # 内核生命周期可观测端点（14 内核 lifecycle 实时快照，受人类主权闸门保护）。
-    from .kernels import kernels_router
-    app.include_router(kernels_router, dependencies=[Depends(_require_human)])
-
-    # AI Employee / Goal / Workflow 管理端点（真实 AgentRuntime + Employee 状态面）。
-    from .ai_management import router as ai_mgmt_router
-    app.include_router(ai_mgmt_router, dependencies=[Depends(_require_human)])
-
-    # Model Hub（D 线第 2 步）：Provider/账号/模型实体、订阅 OAuth、发现/测试/绑定。
-    from .model_hub_api import router as model_hub_router
-
-    app.include_router(model_hub_router, dependencies=[Depends(_require_human)])
-
-    # 权限中心（D 线第 3 步）：Permission Profile/Approval Policy 实体、双轴
-    # evaluate、聊天审批卡。保留边界始终须 Hughes 审批。
-    from .permission_center_api import router as permission_center_router
-
-    app.include_router(permission_center_router, dependencies=[Depends(_require_human)])
-
-    # 工作流编排与人工审批：复用 ai_management 的 _goal_viewer 作为可见范围口径。
-    # 工作流走 /v1/workflow（单数），避免与上面 ai_management 的
-    # /v1/workflows/{goal_id} 抢占同一路径段。
-    from .workflow import build_router as _build_workflow_router
-    from .approvals import build_router as _build_approval_router
-    from .plans import build_router as _build_plan_router
-    from .mcp import build_router as _build_mcp_router
-    from .ai_management import _goal_viewer as _workflow_viewer
-    from .ai_management import _goal_write_viewer as _workflow_write_viewer
-    app.include_router(
-        _build_workflow_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    app.include_router(
-        _build_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
-    # 闸门/PC 待批只读聚合进中心（决定仍走各自唯一决定面）。
-    from ..ai.probation import get_default_gate as _approvals_center_gate
-    from .approvals_center import build_router as _build_approvals_center_router
-    from .permission_center_api import get_service as _approvals_center_pc
-    from .inbox import build_router as _build_inbox_router
-    from .usage_summary import build_router as _build_usage_summary_router
-    from .verification import build_router as _build_verification_router
-
-    app.include_router(
-        _build_approvals_center_router(
-            _workflow_viewer, write_dependency=_workflow_write_viewer,
-            gate_factory=_approvals_center_gate,
-            pc_factory=_approvals_center_pc,
-        ),
-        dependencies=[Depends(_require_human)],
-    )
-    # 操作台阶段：用量汇总（/v1/usage）、验证交付清单（/v1/verification）、
-    # 统一收件箱（/v1/inbox）。
-    app.include_router(
-        _build_usage_summary_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # E19 商业化脚手架：授权状态/校验 + 收款/分发预留口（未接收款、未定价）。
-    from .licensing_api import router as _licensing_router
-
-    app.include_router(_licensing_router, dependencies=[Depends(_require_human)])
-    # E20 支持通道：反馈提交 + 工单创建/查询/关闭（不建公开社区）。
-    from .support_api import router as _support_router
-
-    app.include_router(_support_router, dependencies=[Depends(_require_human)])
-    # E22 成本计量：mock 计量（默认关、标 mock）/ 节省对比（未知价 null）/ 熔断判定。
-    from .cost_metering_api import router as _cost_metering_router
-
-    app.include_router(_cost_metering_router, dependencies=[Depends(_require_human)])
-    app.include_router(
-        _build_verification_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    app.include_router(
-        _build_inbox_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # 主人汇总条五数只读聚合（/v1/owner-summary）：待审批/失败/
-    # 在跑/昨夜完成/未读，复用审批/台账/通知唯一权威，不新建数据。
-    from .owner_summary import build_router as _build_owner_summary_router
-
-    app.include_router(
-        _build_owner_summary_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
-    from .inbox_triage import build_router as _build_triage_router
-
-    app.include_router(
-        _build_triage_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。
-    from .shared_threads import build_router as _build_shared_threads_router
-
-    app.include_router(
-        _build_shared_threads_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # S3-2 PUSH2：试用期闸门审批（apr_*）的 HTTP 处置面——手机批文深链
-    # 落点与桌面端共用同一闸门账（ProbationGate.decide 唯一计数入口）。
-    from .gate_approvals import build_router as _build_gate_approval_router
-
-    app.include_router(
-        _build_gate_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    app.include_router(
-        _build_plan_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # MCP 内部只读工具（7-3 Step 1）：唯一允许引用适配层 mcp 子包的
-    # 网关入口（见 tests/test_adapters_wiring_status.py 的白名单），
-    # Owner 专属、开关默认关闭。
-    app.include_router(
-        _build_mcp_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # 多渠道接入（七家合并 P4）：webhook 端点不走人类登录（只认平台
-    # 签名），所以整组路由不挂全局 _require_human，鉴权在各端点内做
-    # ——管理面走 viewer + _require_root（见 src/gateway/channels.py），
-    # webhook 走 Twilio/Telegram 平台签名；与 routines 路由同一做法。
-    from .channels import build_router as _build_channels_router
-
-    app.include_router(_build_channels_router(_workflow_viewer))
-    # 例程：webhook 端点不走人类登录（只认密钥），所以整组路由不挂全局
-    # _require_human，鉴权在各端点内做（见 src/gateway/routines.py）。
-    from .routines import build_router as _build_routine_router
-
-    app.include_router(_build_routine_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
-    # 调度器查询面（能力阶段，宪章决定 ④）：执行记录可查，鉴权在端点内做。
-    from .scheduler_status import build_router as _build_scheduler_status_router
-
-    app.include_router(_build_scheduler_status_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
-    # 凭据库（控制台 v1.0 A7）：登录/卡片/联系人条目，加密存本地
-    # SecretStore；鉴权在端点内做（Owner 专属），与 routines 同一做法。
-    from .vault import build_router as _build_vault_router
-
-    app.include_router(_build_vault_router(_workflow_viewer))
-    # 安全簇候选（2026-12-23）：安全5+安全20 只读/判定面，Owner 专属，
-    # 鉴权在端点内做，与 vault 同一做法；状态型台账不暴露（见模块头）。
-    from .security_cluster import build_router as _build_security_router
-
-    app.include_router(_build_security_router(_workflow_viewer))
-    # 示教模式（S3-2 TEACH）：录制 → 草案 → 确认成例程，鉴权在端点内做。
-    from .teach import build_router as _build_teach_router
-
-    app.include_router(_build_teach_router(_workflow_viewer))
-    # 电脑操控产品面（S3-4 EXEC）：会话/动作/暂停恢复/审计，与聊天工具共用
-    # DesktopSessionService 单例；审批走既有 /v1/approvals 待批面，不新造 UI。
-    from .desktop_control import build_router as _build_desktop_control_router
-
-    app.include_router(
-        _build_desktop_control_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # 治理管控（S3-4 GOV）：正式暂停 / 总急停 / 每 Bot 工具白名单，鉴权在端点内做（Owner-only）。
-    from .governance_control import build_router as _build_governance_router
-
-    app.include_router(_build_governance_router(_workflow_viewer))
-    # S3-4 OPS: ops console backend/data plane (UI waits for A3).
-    from .ops_console import build_router as _build_ops_router
-
-    app.include_router(
-        _build_ops_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    # S3-A3 UI: chat-driven navigation (open a face by saying so in chat).
-    from .chat_nav import build_router as _build_chat_nav_router
-
-    app.include_router(
-        _build_chat_nav_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
-    _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
-
-    # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。
-    # 只读是硬约束：任何"修复链"的能力都会摧毁 tamper-evidence（见 audit.py
-    # 模块 docstring）。与其余业务面一样挂人类主权闸门 —— 审计轨迹不匿名可读。
-    from .audit import router as audit_router
-    app.include_router(audit_router, dependencies=[Depends(_require_human)])
-
-    # 身份 / 权限可解释性面（P9 Permissions / Identity UX）：把**已经存在**的身份
-    # 内核摊开给人看 —— 谁存在、每个主体持有哪些权限。真实来源只有
-    # src/kernels.identity，没有任何在本层重建的主体表。
-    # 只读是硬约束：加一层 HTTP 赋权/撤权端点就是新增赋权面，而这条路径此刻没有
-    # 人类复核兜底（见 identity.py 模块 docstring）。与其余业务面一样挂人类主权
-    # 闸门 —— 权限账本不匿名可读。
-    from .identity import router as identity_router
-    app.include_router(identity_router, dependencies=[Depends(_require_human)])
-
-    # 工作区文件可观测面（P1 产品缺口 #1）：把 AI 员工**真实写出的产物**摊开给
-    # 人看 —— 浏览/读取工作区内的文件。0.4.6 起补了一个写入口
-    # ``POST /v1/files/upload``（只写进自己的账号空间，见 files.py），
-    # 除此之外没有其它写入口；改/删仍由执行内核的 file_write 工具经执行围栏
-    # 负责，避免开一条绕过审计的落盘侧门。
-    # 路径统一经 src.ai.workspace.resolve_in_workspace 收敛到工作区根之内，
-    # 越界即 400。与其余业务面一样挂人类主权闸门 —— 工作区内容不匿名可读。
-    from .files import router as files_router
-    app.include_router(files_router, dependencies=[Depends(_require_human)])
-
-    # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
-    # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
-    from .tus_uploads import router as tus_router
-    app.include_router(tus_router, dependencies=[Depends(_require_human)])
-
-    # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
-    # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
-    from .projects import router as projects_router
-    app.include_router(projects_router, dependencies=[Depends(_require_human)])
-
-    # 组织架构数据面（企业工作台 P3A）：任意层级组织/岗位/任职 + 版本与影响检查。
-    # 与 Projects 面一致挂人类主权闸门；组织数据按账号归属隔离，写入只作用于自己。
-    from .org import router as org_router
-    app.include_router(org_router, dependencies=[Depends(_require_human)])
-
-    # 组织架构模板：模板只作参考，预览/套用必须由人触发；同样挂人类主权闸门。
-    from .org_templates import router as org_templates_router
-    app.include_router(org_templates_router, dependencies=[Depends(_require_human)])
-
-    # Apps 面（Top-3 #2 缺口）：把"插件"真实呈现给人类，并允许激活（真实加载）。
-    # 与 Projects 面一致，挂 require_human_principal 人类主权闸门。
-    from .plugins import router as plugins_router
-    app.include_router(plugins_router, dependencies=[Depends(_require_human)])
-
-    # E15 离线能力地基：断网检测 + 降级模式 + 本地小模型 harness 面。
-    # 与 Apps 面一致，挂人类主权闸门。
-    from .offline import router as offline_router
-    app.include_router(offline_router, dependencies=[Depends(_require_human)])
-
-    # E16 生态/SDK：外部插件生命周期（安装/注册/执行/卸载），沙箱执行。
-    from .external_plugins import router as external_plugins_router
-    app.include_router(
-        external_plugins_router, dependencies=[Depends(_require_human)]
-    )
-
-    from .skills import router as skills_router
-    app.include_router(skills_router, dependencies=[Depends(_require_human)])
-
-    # 事件流面（LHX-C-008 缺口）：把事件内核总线里**真实发生**的近期事件摊开给人看，
-    # 只读、人类主权闸门。后端直接复用 event kernel 的内存近期事件缓冲
-    # get_event_history，绝不另建一份可能分叉/造假的环形缓冲。与 Projects/Apps 面
-    # 一致挂 require_human_principal 闸门。
-    from .events import router as events_router
-    app.include_router(events_router, dependencies=[Depends(_require_human)])
-
-    # 信任只读面（LHX-C-010 缺口）：把信任内核的**真实**状态摊开给人看 ——
-    # 撤销标记、各作用域信任分、自信任链探针、管理器统计。只读、人类主权闸门。
-    # 与其余业务面一致挂 require_human_principal 闸门。
-    from .trust import router as trust_router
-    app.include_router(trust_router, dependencies=[Depends(_require_human)])
-
-    # 网络只读面（LHX-C-009 缺口）：把网络总线里**真实发生**的消息与统计摊开给人看，
-    # 只读、人类主权闸门。后端直接复用网络内核进程单例的 stats() 与 get_message_history()，
-    # 绝不另建一份可能分叉/造假的副本。与其余业务面一致挂 require_human_principal 闸门。
-    # 消息面严格只读；联网检索开关是本地偏好：成员可读，写入仅根账号。
-    from .networks import router as networks_router
-    app.include_router(networks_router, dependencies=[Depends(_require_settings_owner)])
-
-    # 模型管理面（模型配置中心）：界面新增/编辑/删除/设为默认 + 连通性测试。
-    # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_manager
-    # 单独校验收敛（admin 声称活树 root 或 model:manage）。密钥只以脱敏形式返回。
-    from .models import router as models_router
-    app.include_router(models_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：models（模型配置中心）完成")
-
-    # 升级管理面（状态/检查/升级/回滚）：界面不再需要命令行。
-    # 闸门沿用 require_human_principal；router 内部再收敛到 L0/L7 主权或
-    # admin 角色，并对 apply/rollback 强制二次确认。api 模块只做轻量导入，
-    # 重模块在请求内延迟加载（见 src/upgrade/api.py），冷启动增量约 20ms。
-    from ..upgrade.api import router as upgrade_router
-    app.include_router(upgrade_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：upgrade（升级管理）完成")
-
-    # 多端同步面（U5，默认关）：管理面挂人类闸门；对端面只认配对令牌
-    # （令牌在本机只存哈希，总开关关着时一律拒绝），端点内自校验。
-    from .sync import peer_router as sync_peer_router
-    from .sync import router as sync_router
-    app.include_router(sync_router, dependencies=[Depends(_require_human)])
-    app.include_router(sync_peer_router)
-    _startup_mark("路由：sync（多端同步）完成")
-
-    # 云备份快照（大升级第二季 V10，/v1/owner/cloud-backup）：与
-    # account_backup 同一挂载口径——端点内逐个依赖 require_account_principal；
-    # 快照本体复用凭据包的收集与加密，恢复分发回既有两条恢复路径。
-    # R5-14：必须挂在 accounts 路由之前——accounts 的 GET /{principal}
-    # 会先匹配，把 /cloud-backup 当成 principal 而报 404
-    # ACCOUNT_SUBTREE_DENIED。
-    from .cloud_backup import owner_router as cloud_backup_owner_router
-
-    app.include_router(cloud_backup_owner_router)
-    _startup_mark("路由：cloud_backup（云备份快照）完成")
-
-    # 账号树面（注册 / 成员 / 权限 / Key 不共用 / 状态 / 恢复 / 备份）。
-    # 不挂全局人类闸门：``/register``、``/activate``、``/recovery/reset``、
-    # ``/backup/import``、``/roles`` 必须在登录前可用（首个注册者就是主账号）；
-    # 其余端点在 router 内逐个依赖 ``require_account_principal``（令牌 → 主体），
-    # 未鉴权即 401，越权一律中性 404/403。挂载顺序必须早于静态驾驶舱的 404 兜底。
-    from .owner_data import owner_router as owner_data_router
-    from .owner_data import router as accounts_router
-
-    app.include_router(owner_data_router)
-    app.include_router(accounts_router)
-    _startup_mark("路由：accounts（账号树）完成")
-
-    # 已有账号合并导入外部备份（/v1/owner/backup/import-existing）：
-    # 与 accounts 同一挂载口径——不挂全局人类闸门，端点内逐个依赖
-    # require_account_principal；全新实例认领仍走 accounts 里的 /backup/import。
-    from .account_backup import owner_router as account_backup_owner_router
-
-    app.include_router(account_backup_owner_router)
-    _startup_mark("路由：account_backup（已有账号合并导入）完成")
-
-    # TOTP 双重验证 + 备用码（查看/重新生成）：端点内部逐个依赖
-    # ``require_account_principal``，ViewAs 只读视角一律拒绝；不挂全局
-    # 人类闸门之外的额外闸门，与 accounts 同一挂载口径。
-    _startup_mark("路由：totp（双重验证）完成")
-
-    # Owner（超级管理员）面：全局总览 / 全部成员 / 全部任务 / 审计。
-    # 无公开端点，全部走 require_owner（非 Owner 一律 403）；再套一层人类
-    # 闸门做纵深防御。Owner 身份只来自账号树根位置，不来自请求体或令牌 claim。
-    from .owner import router as owner_router
-    app.include_router(owner_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：owner（超级管理员）完成")
-
-    # 出站白名单管理（Owner 专属）：增删改只 Owner 能动，同样套人类闸门。
-    from .net_guard_admin import router as net_guard_admin_router
-    app.include_router(net_guard_admin_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：net-guard allowlist（出站白名单）完成")
-
-    # 主机命令白名单管理（Owner 专属）：增删改只 Owner 能动，同样套人类闸门。
-    # 出厂为空；改动需二次确认，写后下一次命令即生效，可回滚上一版。
-    from .host_command_allowlist import router as host_command_allowlist_router
-    app.include_router(host_command_allowlist_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：host-command allowlist（主机命令白名单）完成")
-
-    # 记忆面（列表 / 检索 / 导出 / 代管开关）。每个端点都按令牌主体 + 账号树
-    # 收敛 owner：别人的条目一律 404；主账号只读聚合整棵子树，不提供改写入口。
-    from .account_memory import router as memory_router
-    app.include_router(memory_router)
-    _startup_mark("路由：memory（账号记忆）完成")
-
-    # A2a 第二批后端能力（/v1/a2a）：记忆导入、备份可见性、推送合同、
-    # 语言时区、邀请链接、用量上限、通知、自检、人话报错、恢复入口、
-    # 多设备同步、每天 8 点待办。端点内部都要人类登录（_require_human）。
-    from .a2a import router as a2a_router
-
-    app.include_router(a2a_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：a2a（第二批后端能力）完成")
-
-    # S3-1 resident pump read-only status surface (consumed by S3-4).
-    from ..ai.resident_pump import build_pump_router as _build_pump_router
-
-    app.include_router(_build_pump_router(), dependencies=[Depends(_require_human)])
-    _startup_mark("路由：resident-pump（S3-1 状态面）完成")
-
-    # S3-4 unified fleet ledger: read-only aggregate over the existing
-    # stores (employees/probation, queue, task ledger, routines, pumps,
-    # circuits). Owner-only, same dependency as the pump surface.
-    from ..ai.fleet_status import build_fleet_router as _build_fleet_router
-
-    app.include_router(_build_fleet_router(), dependencies=[Depends(_require_human)])
-    _startup_mark("路由：fleet-status（S3-4 统一台账）完成")
-
-    # A2b 第二批后端能力（/v1/a2b）：多人对话、搁置承接、Bot 协调、拉人进流程、
-    # 操作可靠、审批核查、只报结果、问一句、一句话找东西、搬家、归类、休息提醒、
-    # 只响一边、晚间小结、推送发送点。端点内部都要人类登录（_require_human）。
-    from .a2b import router as a2b_router
-
-    app.include_router(a2b_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：a2b（第二批后端能力）完成")
-
-    # A3s 补齐七件后端能力（/v1/a3s）：自定义第三方模型地址、群聊不漏秘密、
-    # 说错能纠正、升级坏了自动回滚、主账号总上限、语音危险命令须屏幕确认、
-    # 数据通用格式导出。端点内部都要人类登录（_require_human）。
-    from .a3s import router as a3s_router
-    from .a3s import upgrade_records_router as a3s_upgrade_records_router
-
-    app.include_router(a3s_router, dependencies=[Depends(_require_human)])
-    # api196 R1b：GET /v1/upgrade/rollback-records 唯一正式面
-    # （旧面 2026-12-26 Hughes 批准已删），同 _require_human 闸门。
-    app.include_router(
-        a3s_upgrade_records_router, dependencies=[Depends(_require_human)]
-    )
-    _startup_mark("路由：a3s（补齐七件后端能力）完成")
-
-    # A3m 主/子账号规矩后端能力（/v1/a3m）：注册＋批准、Key 各用各的、记忆
-    # 与技能单向吸取、主账号操控子账号 Bot、等你确认收件箱归属、助手改名、
-    # 回收站 30 天。端点内部都要人类登录（_require_human）；Owner 专属接口
-    # 再由模块内的 _require_owner 收口，子账号调一律 403。
-    from .a3m import router as a3m_router
-
-    app.include_router(a3m_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：a3m（主/子账号规矩后端能力）完成")
-
-    # 数据可携带性：一键导出「我的全部数据」（人可读 ZIP）、会话 Markdown 导出，
-    # 以及记忆 / 知识库的回导。所有端点都按令牌主体过滤，根账号也不在这里
-    # 聚合成员数据；凭据、Key 与内部路径一律不出现（见 data_portability.py）。
-    from .data_portability import (
-        accounts_router as data_accounts_router,
-        owner_router as data_owner_router,
-        chat_router as data_chat_router,
-        knowledge_router as data_knowledge_router,
-        memory_router as data_memory_router,
-    )
-    app.include_router(data_owner_router)
-    app.include_router(data_accounts_router)
-    app.include_router(data_chat_router, dependencies=[Depends(_require_human)])
-    app.include_router(data_knowledge_router, dependencies=[Depends(_require_human)])
-    app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：data portability（导出/回导）完成")
-
-    # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/accounts/delete-my-data）。
-    # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
-    # （见 account_erasure.py 与合规草案）。
-    from .account_erasure import owner_router as erasure_owner_router
-    from .account_erasure import router as erasure_router
-
-    app.include_router(erasure_owner_router, dependencies=[Depends(_require_human)])
-    app.include_router(erasure_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：account erasure（E11 删除）完成")
-
-    # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
-    # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
-    from .org_export import export_router as export_claim_router
-    from .org_export import knowledge_router as org_knowledge_router
-
-    app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
-    # global_legacy 认领面（二十五批分片 D）：/v1/export 查无主+
-    # 认领给账号；旧 /v1/accounts/unassigned 两接口 2026-12-20 批删。
-    app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：org export（E11 §5 授权）完成")
-
-    # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
-    # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
-    from .e11_capabilities import accounts_router as e11_accounts_router
-    from .e11_capabilities import privacy_router as e11_privacy_router
-
-    app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
-    app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：e11 capabilities（五项）完成")
-
-    # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
-    # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。
-    from .portable_export import router as portable_export_router
-
-    app.include_router(
-        portable_export_router, dependencies=[Depends(_require_human)]
-    )
-    _startup_mark("路由：portable export（Owner 一键导出）完成")
-
-    # Policy Controlled 审批端点（内核层真拦截的人工授权入口，C-4）。
-    # 该 router 内部已对每个端点声明 require_human_principal，这里不重复挂。
-    from .policy import router as policy_router
-    app.include_router(policy_router)
-
-    # 登录端点（凭据 -> JWT）。三端（桌面/网页/手机）共用同一会话。
-    from .auth import router as auth_router
-    app.include_router(auth_router)
-
-    # 离席自动锁（R7-W1 附录 B 第 383 项）：闲置超时 + 锁屏 + 再认证。
-    from .idle_lock import router as idle_lock_router
-    app.include_router(idle_lock_router)
-
-    # 0.4.6 D 组：电脑操控（5-3）、小队分工、自己改代码（6-2）。
-    # 三个路由都只对登录的人类开放；Owner 专属的端点在各自模块内再验根账号。
-    from .automation import router as automation_router
-
-    app.include_router(automation_router, dependencies=[Depends(_require_human)])
-    from .team import router as team_router
-
-    app.include_router(team_router, dependencies=[Depends(_require_human)])
-    from .selfmod import router as selfmod_router
-
-    app.include_router(selfmod_router, dependencies=[Depends(_require_human)])
-
-    # 0.4.6-big A1 组：协作空间（创建/列表/任务墙/成员，SQLite 持久化）。
-    from .spaces import router as spaces_router
-
-    app.include_router(spaces_router, dependencies=[Depends(_require_human)])
-
-    # 补修轮：工作台 Bot / 分组 / 群聊 / 置顶后端（原先只活在浏览器 localStorage）。
-    from .workbench import router as workbench_router
-
-    app.include_router(workbench_router, dependencies=[Depends(_require_human)])
-
-    # realfix-B：公司/Space 后端持久化（一公司一 Space，Bot 真归属）。
-    from .company_space_api import router as company_space_router
-
-    app.include_router(company_space_router, dependencies=[Depends(_require_human)])
-
-    # 跨设备同数据快照/版本 + 设备配对注册表。端点自带门禁（已登录主体
-    # 或本机回环/relay 身份）；配对认领时手机尚无令牌，故不整组挂
-    # _require_human，边界判定在 cross_device 模块内。
-    from .cross_device import router as cross_device_router
-
-    app.include_router(cross_device_router)
-
-    # E 线 Living Mascots：11 状态快照/SSE 推送/avatar_id 绑定。
-    # 路由自带账号鉴权（require_account_principal；SSE 另允许 ?token=
-    # 兜底，与 a2a /ws/status 同口径），故不整组挂 _require_human
-    # （其只读请求头，会挡住 EventSource 的 query 令牌）。
-    # 适配层订阅内核 EventBus + a2a PushHub（幂等，失败不阻断启动）。
-    from ..api.avatar_state_api import router as avatar_state_router
-
-    app.include_router(avatar_state_router)
-    try:
-        from ..avatar_state_adapters import ensure_adapters_attached
-
-        ensure_adapters_attached()
-    except Exception:  # noqa: BLE001 - 状态适配接线失败不阻断网关启动
-        logger.warning("avatar_state adapter attach failed", exc_info=True)
-
-    # 手机设备的会话换发：只对「回环 + 中继共享密钥」签发，手机永远不输密码。
-    from .device_sessions import router as device_auth_router
-    app.include_router(device_auth_router)
-
-    # 同一 Wi-Fi 手机访问开关（默认关闭；只绑一个局域网地址，不是 0.0.0.0）。
-    from .lan_access import router as lan_access_router
-    app.include_router(lan_access_router)
-
-    # 7-2 远程访问开关（默认关闭；Tailscale 组网，出门也能连家里电脑）。
-    # 只做“开关与状态”，登录/鉴权/审批/审计全部复用已有机制。
-    from .remote_access import router as remote_access_router
-    app.include_router(remote_access_router)
-
-    # 0.4.6 F 组：语音 / OCR / 日历记账（全部走人类主权闸门；引擎没装时
-    # 各端点自己返回 503 + 安装提示，不编结果）。
-    from .calendar_ledger import calendar_router as f_calendar_router
-    from .calendar_ledger import ledger_router as f_ledger_router
-    from .ocr import router as f_ocr_router
-    from .voice import router as f_voice_router
-
-    app.include_router(f_voice_router, dependencies=[Depends(_require_human)])
-
-    # 文档生成（2026-12-19 后端建议 D 分片 A）：reportlab/openpyxl/
-    # python-pptx 成熟核心单出口，同走人类主权闸门。
-    from .documents import router as documents_router
-
-    app.include_router(documents_router, dependencies=[Depends(_require_human)])
-    app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
-    # be-add2 分片 B：条码解码（zxing-cpp）/ PDF 页图渲染（pypdfium2）；
-    # 路由内另做 owner+Space 门（space_id 服务端验成员）。
-    from .media_tools import router as media_tools_router
-
-    app.include_router(media_tools_router, dependencies=[Depends(_require_human)])
-    # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
-    # 同走人类主权闸门；引擎缺失如实标不可用不编造。
-    from .multimodal import router as multimodal_router
-
-    app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
-    app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
-    app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
-
-    # 办公簇（2026-12-23）：排期/纪要对齐/批注/签台账/发票字段/名片，
-    # 路由内 Space 成员门 fail-closed，不发送不自批不自动入账。
-    from .office_api import router as office_router
-
-    app.include_router(office_router, dependencies=[Depends(_require_human)])
-
-    # 数据簇（2026-12-23）：报表/异常告警/竞品监视/市场情报/问卷分析，
-    # 路由内 Space 成员门 fail-closed，竞品不抓取、告警不外发。
-    from .data_api import router as data_router
-
-    app.include_router(data_router, dependencies=[Depends(_require_human)])
-    # 生活簇（2026-12-23）：旅行/购物手动比价/家庭预算/健康提醒/
-    # 学习卡/关怀提醒，路由内 Space 成员门 fail-closed，健康面
-    # Owner 专属 Bot 不可读，不预订不下单不爬电商不外发。
-    from .life_api import router as life_router
-
-    app.include_router(life_router, dependencies=[Depends(_require_human)])
-    # 技术簇（2026-12-23）：功能开关/时区货币/续传账本/协作冲突/
-    # 边缘/容量/灰度，路由内 Space 成员门 fail-closed，开关变更
-    # Owner 专属，灰度不绕正式包门，续传落盘仍归 tus 权威。
-    from .tech_cluster_api import router as tech_cluster_router
-
-    app.include_router(tech_cluster_router,
-                       dependencies=[Depends(_require_human)])
-
-    # 智能簇（2026-12-23）：决策/评分/风险/机会/复盘/澄清/冲突/
-    # 推荐/意图/摘要/记忆整理 dry-run，路由内 Space 成员门
-    # fail-closed，auto_applied 恒 False 只建议不自动执行。
-    from .intelligence_api import router as intelligence_router
-
-    app.include_router(intelligence_router,
-                       dependencies=[Depends(_require_human)])
-
-    # 经营/创作/音乐簇（2026-12-24）：合同到期/供应商比价/社媒排期/
-    # 批量修图/SEO/歌单/版权素材/编曲，路由内 Space 成员门
-    # fail-closed，不下单不发布不冒充排名/版权/作曲；未建四项无路由。
-    from .biz_api import router as biz_router
-
-    app.include_router(biz_router, dependencies=[Depends(_require_human)])
-
-    # 大升级第二季 V2(b)：简报语音播报（生成→合成→控制台逐段播放）。
-    from .briefing import router as v2_briefing_router
-
-    app.include_router(v2_briefing_router, dependencies=[Depends(_require_human)])
-
-    # 大升级第二季 V2(c)：PWA Web Push（默认关；VAPID 本地生成；
-    # 推送正文最小化，不带提醒标题/简报正文）。
-    from .push import router as v2_push_router
-    from .push import sw_router as v2_push_sw_router
-
-    app.include_router(v2_push_router, dependencies=[Depends(_require_human)])
-    app.include_router(v2_push_sw_router)
-
-    # A3 集成与会议组：视频会议（会前入口 + 会后整理，Bot 不进会）与
-    # 连接总览（Gmail / 日历 / GitHub / WhatsApp / 杰夫AI 状态与接线）。
-    from .meetings import router as a3_meetings_router
-    from .connections import router as a3_connections_router
-
-    app.include_router(a3_meetings_router, dependencies=[Depends(_require_human)])
-    app.include_router(a3_connections_router, dependencies=[Depends(_require_human)])
-    # 连接应用中心后端（2026-12-17）：多账号/八状态/三级权限/健康异常，
-    # 复用连接引擎 DB/vault/审计；回调靠 state+code 一次性交换。
-    # 旧 /v1/connection-center 16 路由已于 2026-12-23 经 Hughes
-    # 批准删除（观察窗零调用），账号面为唯一连接面。
-    from .connect_apps import callback_router as connect_apps_callback_router
-    from .connect_apps import router as connect_apps_router
-
-    app.include_router(connect_apps_router, dependencies=[Depends(_require_human)])
-    app.include_router(connect_apps_callback_router)
-
-    # 0.4.6 E 组：提醒 HTTP API（5-10）。提醒本身是现成的 SQLite 存储 +
-    # 网关进程内托管的 LocalScheduler，这里只补操作台要用的 HTTP 入口。
-    from .reminders import router as reminders_router
-
-    app.include_router(reminders_router, dependencies=[Depends(_require_human)])
-
-    # 第三季 F2：机主视图条目注册表（内部条目 internal 标记、机主视图
-    # 默认过滤；同功能双门 merged_into 收口）。面板条目唯一数据源。
-    from .owner_entries import router as owner_entries_router
-
-    app.include_router(owner_entries_router, dependencies=[Depends(_require_human)])
-
-    # 单端口化：把驾驶舱构建产物挂到同源根路径，供桌面/网页/手机三端复用。
-    # 机制是 **404 异常处理器**（见 console_static.py）：只在没有任何路由匹配时
-    # 被调用，因此不可能遮蔽任何 API 路由，也与注册时机无关。没有构建产物时
-    # 自动跳过，API-only 部署行为不变。
-    from .console_static import mount_console, mount_ui2_workbench
-
-    # W3：UI/UX 2.0 工作台同源挂 /ui2（零账号本地会话要求同源端口一致）。
-    mount_ui2_workbench(app)
-    mount_console(app)
-
-    _startup_mark("全部路由 + 静态驾驶舱挂载完成")
-
-    # OpenTelemetry HTTP 真接线（2026-12-21 架构补强片 B）：env 门开
-    # （OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）才
-    # setup_tracing + FastAPIInstrumentor.instrument_app，请求产生带
-    # route/status 的 server span；门关不建 provider、不埋点，零出网
-    # 零每请求开销。敏感头永不入 span（见 observability/tracing.py）。
-    # 可观测性不得打断启动：失败只告警，服务照常。
-    try:
-        from ..observability.tracing import instrument_fastapi_app_from_env
-
-        if instrument_fastapi_app_from_env(app):
-            logger.info(
-                "OpenTelemetry HTTP tracing enabled "
-                "(OTEL_EXPORTER_OTLP_ENDPOINT configured)"
-            )
-    except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
-        logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
+
+        if not getattr(app.state, "routes_loading", False):
+            app.include_router(health_router)
+
+        # 宿主健康（B15）：控制台健康条的 CPU / 内存 / 磁盘 / 网关状态出口。
+        # 与 /api/v2/model-hub/catalog/local 同口径——控制台面、需登录；k8s 探针仍走上面
+        # 未鉴权的 /v1/health 与 /v1/ready。
+        from .system_health import router as system_health_router
+
+        app.include_router(system_health_router, dependencies=[Depends(_require_human)])
+
+        # 启动状态（只读、仅本机回环）：前端在网关启动期间用它显示"正在启动"。
+        # 对外监听时远端请求不会拿到启动阶段/耗时/降级组件名。
+        # 契约见 src/gateway/startup.py 的模块文档与 docs/startup-profile.md。
+        from .startup import router as startup_router
+
+        app.include_router(startup_router)
+
+        app.include_router(api_router, prefix="/api")
+
+        # 生产化就绪端点（Phase 7a）：/v1/metrics/prometheus、/v1/ready/subsystems
+        # 公开；/v1/production/preflight 内部自带 require_human_principal 闸门。
+        from .observability import router as observability_router
+        app.include_router(observability_router)
+
+        # Evolution Center（V5-V10提前）：自改代码提案/基准/分级审批/部署/回滚，
+        # 管理员面，唯一权威 src.ai.evolution。
+        from .evolution_api import router as evolution_router
+        app.include_router(evolution_router)
+        from .golden_api import router as golden_router
+        app.include_router(golden_router)
+
+        # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
+        # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
+        from .memory_sleep_api import router as memory_sleep_router
+        app.include_router(memory_sleep_router)
+
+        # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
+        # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
+        from .radar_api import router as radar_router
+        app.include_router(radar_router)
+        # RSS/Atom 订阅监测（能力差距分片B）：Space 成员门，唯一权威
+        # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
+        from .rss_api import router as rss_router
+        app.include_router(rss_router)
+        # 深度研究证据链（能力建议第1项）：Space 成员门，唯一权威
+        # src.ai.evidence_chain，复用 web_research/web_extract 不造第二
+        # 研究系统；无证据结论守卫不标 supported。
+        from .evidence_api import router as evidence_router
+        app.include_router(evidence_router)
+        # 代码知识图谱（Graphify 成熟开源，2026 热门审查 POC 通过）：
+        # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
+        from .code_graph_api import router as code_graph_router
+        app.include_router(code_graph_router)
+        # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
+        # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
+        from .tech_ops_api import router as tech_ops_router
+        app.include_router(tech_ops_router)
+        # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
+        # 发信恒审批，密码只用于本次连接不存储。
+        from .enterprise_mail_api import router as enterprise_mail_router
+        app.include_router(enterprise_mail_router)
+        # 企业应用生产面（项目 Jira/CRM HubSpot/客服 Zendesk）：Space 门 +
+        # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
+        from .enterprise_apps_api import router as enterprise_apps_router
+        app.include_router(enterprise_apps_router)
+        # 通用外部请求处理（能力扩展第二轮分片C）：登记/目录匹配/草稿/
+        # 跟进/发送审批门，Space 成员门，唯一权威
+        # src.ai.external_requests；发送只建审批、批准只标待发送，不外发。
+        from .external_requests_api import router as external_requests_router
+        app.include_router(external_requests_router)
+        # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
+        # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
+        # src.common.scenario_sim / src.ai.decision_twin。
+        from .simulation_api import router as simulation_router
+        app.include_router(simulation_router)
+        _startup_mark("路由：health / observability 完成")
+
+        # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
+        # 鉴权口径与上面 observability 的只读端点一致（路由自带
+        # require_human_principal 闸门）；console/ 不动。
+        from .status import status_router
+
+        app.include_router(status_router)
+        from .be_suggest_c import router as be_suggest_c_router
+        app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：status 完成")
+
+        # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
+        # 内容按白名单生成，不含任何密钥（见 src/gateway/diagnostic_bundle.py）。
+        from .diagnostic_bundle import router as diagnostics_router
+        app.include_router(diagnostics_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：diagnostics 完成")
+
+        # 日志占用与保留设置：成员只读，保存/清理仅根账号（持久化到数据目录）。
+        from .log_settings import router as log_settings_router
+        app.include_router(log_settings_router, dependencies=[Depends(_require_settings_owner)])
+        _startup_mark("路由：log settings 完成")
+
+        # P1-9：系统设置聚合端点（第三层系统管理，只供管理页调用，不放首页）。
+        from .system_settings import router as system_settings_router
+        app.include_router(system_settings_router, dependencies=[Depends(_require_settings_owner)])
+        _startup_mark("路由：system settings 完成")
+
+        # 工作台名字：GET 公开（登录页未登录时也要显示名字），PUT 仅根账号
+        # （写闸门在端点内用 require_account_principal 收敛，见 gateway/workspace.py）。
+        from .workspace import router as workspace_router
+        app.include_router(workspace_router)
+        _startup_mark("路由：workspace name 完成")
+
+        # Knowledge base: canonical /v1/knowledge (unified with the rest of the
+        # gateway). The deprecated /knowledge alias was removed 2026-12-21
+        # (legacy cleanup batch 1, Hughes ruling).
+        from src.api.routes.knowledge import router as knowledge_router
+
+        app.include_router(knowledge_router, dependencies=[Depends(_require_human)])
+
+        # 企业知识库：路由自带走令牌鉴权（require_viewer），这里不再套 _require_human。
+        from .knowledge_enterprise import router as knowledge_enterprise_router
+        app.include_router(knowledge_enterprise_router)
+        _startup_mark("路由：knowledge 完成")
+
+        # 贾维斯对话端点（真实 LLM 对话闭环）。
+        from .chat import router as chat_router
+        app.include_router(chat_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：chat 完成")
+
+        # 驾驶舱遥测端点（console CEO Command Center 的真实数据源）。
+        from .dashboard import router as dashboard_router
+        app.include_router(dashboard_router, dependencies=[Depends(_require_human)])
+
+        # AI 员工名册端点（真实注册表：14 内核 + 14 能力层 + provider 面）。
+        from .roster import router as roster_router
+        app.include_router(roster_router, dependencies=[Depends(_require_human)])
+
+        # 个人画像端点（KAREN Personal Intelligence 的真实读写面）。
+        from .profile import router as profile_router
+        app.include_router(profile_router, dependencies=[Depends(_require_human)])
+
+        # 内核生命周期可观测端点（14 内核 lifecycle 实时快照，受人类主权闸门保护）。
+        from .kernels import kernels_router
+        app.include_router(kernels_router, dependencies=[Depends(_require_human)])
+
+        # AI Employee / Goal / Workflow 管理端点（真实 AgentRuntime + Employee 状态面）。
+        from .ai_management import router as ai_mgmt_router
+        app.include_router(ai_mgmt_router, dependencies=[Depends(_require_human)])
+
+        # Model Hub（D 线第 2 步）：Provider/账号/模型实体、订阅 OAuth、发现/测试/绑定。
+        from .model_hub_api import router as model_hub_router
+
+        app.include_router(model_hub_router, dependencies=[Depends(_require_human)])
+
+        # 权限中心（D 线第 3 步）：Permission Profile/Approval Policy 实体、双轴
+        # evaluate、聊天审批卡。保留边界始终须 Hughes 审批。
+        from .permission_center_api import router as permission_center_router
+
+        app.include_router(permission_center_router, dependencies=[Depends(_require_human)])
+
+        # 工作流编排与人工审批：复用 ai_management 的 _goal_viewer 作为可见范围口径。
+        # 工作流走 /v1/workflow（单数），避免与上面 ai_management 的
+        # /v1/workflows/{goal_id} 抢占同一路径段。
+        from .workflow import build_router as _build_workflow_router
+        from .approvals import build_router as _build_approval_router
+        from .plans import build_router as _build_plan_router
+        from .mcp import build_router as _build_mcp_router
+        from .ai_management import _goal_viewer as _workflow_viewer
+        from .ai_management import _goal_write_viewer as _workflow_write_viewer
+        app.include_router(
+            _build_workflow_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        app.include_router(
+            _build_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
+        # 闸门/PC 待批只读聚合进中心（决定仍走各自唯一决定面）。
+        from ..ai.probation import get_default_gate as _approvals_center_gate
+        from .approvals_center import build_router as _build_approvals_center_router
+        from .permission_center_api import get_service as _approvals_center_pc
+        from .inbox import build_router as _build_inbox_router
+        from .usage_summary import build_router as _build_usage_summary_router
+        from .verification import build_router as _build_verification_router
+
+        app.include_router(
+            _build_approvals_center_router(
+                _workflow_viewer, write_dependency=_workflow_write_viewer,
+                gate_factory=_approvals_center_gate,
+                pc_factory=_approvals_center_pc,
+            ),
+            dependencies=[Depends(_require_human)],
+        )
+        # 操作台阶段：用量汇总（/v1/usage）、验证交付清单（/v1/verification）、
+        # 统一收件箱（/v1/inbox）。
+        app.include_router(
+            _build_usage_summary_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # E19 商业化脚手架：授权状态/校验 + 收款/分发预留口（未接收款、未定价）。
+        from .licensing_api import router as _licensing_router
+
+        app.include_router(_licensing_router, dependencies=[Depends(_require_human)])
+        # E20 支持通道：反馈提交 + 工单创建/查询/关闭（不建公开社区）。
+        from .support_api import router as _support_router
+
+        app.include_router(_support_router, dependencies=[Depends(_require_human)])
+        # E22 成本计量：mock 计量（默认关、标 mock）/ 节省对比（未知价 null）/ 熔断判定。
+        from .cost_metering_api import router as _cost_metering_router
+
+        app.include_router(_cost_metering_router, dependencies=[Depends(_require_human)])
+        app.include_router(
+            _build_verification_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        app.include_router(
+            _build_inbox_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # 主人汇总条五数只读聚合（/v1/owner-summary）：待审批/失败/
+        # 在跑/昨夜完成/未读，复用审批/台账/通知唯一权威，不新建数据。
+        from .owner_summary import build_router as _build_owner_summary_router
+
+        app.include_router(
+            _build_owner_summary_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
+        from .inbox_triage import build_router as _build_triage_router
+
+        app.include_router(
+            _build_triage_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。
+        from .shared_threads import build_router as _build_shared_threads_router
+
+        app.include_router(
+            _build_shared_threads_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # S3-2 PUSH2：试用期闸门审批（apr_*）的 HTTP 处置面——手机批文深链
+        # 落点与桌面端共用同一闸门账（ProbationGate.decide 唯一计数入口）。
+        from .gate_approvals import build_router as _build_gate_approval_router
+
+        app.include_router(
+            _build_gate_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        app.include_router(
+            _build_plan_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # MCP 内部只读工具（7-3 Step 1）：唯一允许引用适配层 mcp 子包的
+        # 网关入口（见 tests/test_adapters_wiring_status.py 的白名单），
+        # Owner 专属、开关默认关闭。
+        app.include_router(
+            _build_mcp_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # 多渠道接入（七家合并 P4）：webhook 端点不走人类登录（只认平台
+        # 签名），所以整组路由不挂全局 _require_human，鉴权在各端点内做
+        # ——管理面走 viewer + _require_root（见 src/gateway/channels.py），
+        # webhook 走 Twilio/Telegram 平台签名；与 routines 路由同一做法。
+        from .channels import build_router as _build_channels_router
+
+        app.include_router(_build_channels_router(_workflow_viewer))
+        # 例程：webhook 端点不走人类登录（只认密钥），所以整组路由不挂全局
+        # _require_human，鉴权在各端点内做（见 src/gateway/routines.py）。
+        from .routines import build_router as _build_routine_router
+
+        app.include_router(_build_routine_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
+        # 调度器查询面（能力阶段，宪章决定 ④）：执行记录可查，鉴权在端点内做。
+        from .scheduler_status import build_router as _build_scheduler_status_router
+
+        app.include_router(_build_scheduler_status_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
+        # 凭据库（控制台 v1.0 A7）：登录/卡片/联系人条目，加密存本地
+        # SecretStore；鉴权在端点内做（Owner 专属），与 routines 同一做法。
+        from .vault import build_router as _build_vault_router
+
+        app.include_router(_build_vault_router(_workflow_viewer))
+        # 安全簇候选（2026-12-23）：安全5+安全20 只读/判定面，Owner 专属，
+        # 鉴权在端点内做，与 vault 同一做法；状态型台账不暴露（见模块头）。
+        from .security_cluster import build_router as _build_security_router
+
+        app.include_router(_build_security_router(_workflow_viewer))
+        # 示教模式（S3-2 TEACH）：录制 → 草案 → 确认成例程，鉴权在端点内做。
+        from .teach import build_router as _build_teach_router
+
+        app.include_router(_build_teach_router(_workflow_viewer))
+        # 电脑操控产品面（S3-4 EXEC）：会话/动作/暂停恢复/审计，与聊天工具共用
+        # DesktopSessionService 单例；审批走既有 /v1/approvals 待批面，不新造 UI。
+        from .desktop_control import build_router as _build_desktop_control_router
+
+        app.include_router(
+            _build_desktop_control_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # 治理管控（S3-4 GOV）：正式暂停 / 总急停 / 每 Bot 工具白名单，鉴权在端点内做（Owner-only）。
+        from .governance_control import build_router as _build_governance_router
+
+        app.include_router(_build_governance_router(_workflow_viewer))
+        # S3-4 OPS: ops console backend/data plane (UI waits for A3).
+        from .ops_console import build_router as _build_ops_router
+
+        app.include_router(
+            _build_ops_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        # S3-A3 UI: chat-driven navigation (open a face by saying so in chat).
+        from .chat_nav import build_router as _build_chat_nav_router
+
+        app.include_router(
+            _build_chat_nav_router(_workflow_viewer),
+            dependencies=[Depends(_require_human)],
+        )
+        _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
+
+        # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。
+        # 只读是硬约束：任何"修复链"的能力都会摧毁 tamper-evidence（见 audit.py
+        # 模块 docstring）。与其余业务面一样挂人类主权闸门 —— 审计轨迹不匿名可读。
+        from .audit import router as audit_router
+        app.include_router(audit_router, dependencies=[Depends(_require_human)])
+
+        # 身份 / 权限可解释性面（P9 Permissions / Identity UX）：把**已经存在**的身份
+        # 内核摊开给人看 —— 谁存在、每个主体持有哪些权限。真实来源只有
+        # src/kernels.identity，没有任何在本层重建的主体表。
+        # 只读是硬约束：加一层 HTTP 赋权/撤权端点就是新增赋权面，而这条路径此刻没有
+        # 人类复核兜底（见 identity.py 模块 docstring）。与其余业务面一样挂人类主权
+        # 闸门 —— 权限账本不匿名可读。
+        from .identity import router as identity_router
+        app.include_router(identity_router, dependencies=[Depends(_require_human)])
+
+        # 工作区文件可观测面（P1 产品缺口 #1）：把 AI 员工**真实写出的产物**摊开给
+        # 人看 —— 浏览/读取工作区内的文件。0.4.6 起补了一个写入口
+        # ``POST /v1/files/upload``（只写进自己的账号空间，见 files.py），
+        # 除此之外没有其它写入口；改/删仍由执行内核的 file_write 工具经执行围栏
+        # 负责，避免开一条绕过审计的落盘侧门。
+        # 路径统一经 src.ai.workspace.resolve_in_workspace 收敛到工作区根之内，
+        # 越界即 400。与其余业务面一样挂人类主权闸门 —— 工作区内容不匿名可读。
+        from .files import router as files_router
+        app.include_router(files_router, dependencies=[Depends(_require_human)])
+
+        # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
+        # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
+        from .tus_uploads import router as tus_router
+        app.include_router(tus_router, dependencies=[Depends(_require_human)])
+
+        # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
+        # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
+        from .projects import router as projects_router
+        app.include_router(projects_router, dependencies=[Depends(_require_human)])
+
+        # 组织架构数据面（企业工作台 P3A）：任意层级组织/岗位/任职 + 版本与影响检查。
+        # 与 Projects 面一致挂人类主权闸门；组织数据按账号归属隔离，写入只作用于自己。
+        from .org import router as org_router
+        app.include_router(org_router, dependencies=[Depends(_require_human)])
+
+        # 组织架构模板：模板只作参考，预览/套用必须由人触发；同样挂人类主权闸门。
+        from .org_templates import router as org_templates_router
+        app.include_router(org_templates_router, dependencies=[Depends(_require_human)])
+
+        # Apps 面（Top-3 #2 缺口）：把"插件"真实呈现给人类，并允许激活（真实加载）。
+        # 与 Projects 面一致，挂 require_human_principal 人类主权闸门。
+        from .plugins import router as plugins_router
+        app.include_router(plugins_router, dependencies=[Depends(_require_human)])
+
+        # E15 离线能力地基：断网检测 + 降级模式 + 本地小模型 harness 面。
+        # 与 Apps 面一致，挂人类主权闸门。
+        from .offline import router as offline_router
+        app.include_router(offline_router, dependencies=[Depends(_require_human)])
+
+        # E16 生态/SDK：外部插件生命周期（安装/注册/执行/卸载），沙箱执行。
+        from .external_plugins import router as external_plugins_router
+        app.include_router(
+            external_plugins_router, dependencies=[Depends(_require_human)]
+        )
+
+        from .skills import router as skills_router
+        app.include_router(skills_router, dependencies=[Depends(_require_human)])
+
+        # 事件流面（LHX-C-008 缺口）：把事件内核总线里**真实发生**的近期事件摊开给人看，
+        # 只读、人类主权闸门。后端直接复用 event kernel 的内存近期事件缓冲
+        # get_event_history，绝不另建一份可能分叉/造假的环形缓冲。与 Projects/Apps 面
+        # 一致挂 require_human_principal 闸门。
+        from .events import router as events_router
+        app.include_router(events_router, dependencies=[Depends(_require_human)])
+
+        # 信任只读面（LHX-C-010 缺口）：把信任内核的**真实**状态摊开给人看 ——
+        # 撤销标记、各作用域信任分、自信任链探针、管理器统计。只读、人类主权闸门。
+        # 与其余业务面一致挂 require_human_principal 闸门。
+        from .trust import router as trust_router
+        app.include_router(trust_router, dependencies=[Depends(_require_human)])
+
+        # 网络只读面（LHX-C-009 缺口）：把网络总线里**真实发生**的消息与统计摊开给人看，
+        # 只读、人类主权闸门。后端直接复用网络内核进程单例的 stats() 与 get_message_history()，
+        # 绝不另建一份可能分叉/造假的副本。与其余业务面一致挂 require_human_principal 闸门。
+        # 消息面严格只读；联网检索开关是本地偏好：成员可读，写入仅根账号。
+        from .networks import router as networks_router
+        app.include_router(networks_router, dependencies=[Depends(_require_settings_owner)])
+
+        # 模型管理面（模型配置中心）：界面新增/编辑/删除/设为默认 + 连通性测试。
+        # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_manager
+        # 单独校验收敛（admin 声称活树 root 或 model:manage）。密钥只以脱敏形式返回。
+        from .models import router as models_router
+        app.include_router(models_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：models（模型配置中心）完成")
+
+        # 升级管理面（状态/检查/升级/回滚）：界面不再需要命令行。
+        # 闸门沿用 require_human_principal；router 内部再收敛到 L0/L7 主权或
+        # admin 角色，并对 apply/rollback 强制二次确认。api 模块只做轻量导入，
+        # 重模块在请求内延迟加载（见 src/upgrade/api.py），冷启动增量约 20ms。
+        from ..upgrade.api import router as upgrade_router
+        app.include_router(upgrade_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：upgrade（升级管理）完成")
+
+        # 多端同步面（U5，默认关）：管理面挂人类闸门；对端面只认配对令牌
+        # （令牌在本机只存哈希，总开关关着时一律拒绝），端点内自校验。
+        from .sync import peer_router as sync_peer_router
+        from .sync import router as sync_router
+        app.include_router(sync_router, dependencies=[Depends(_require_human)])
+        app.include_router(sync_peer_router)
+        _startup_mark("路由：sync（多端同步）完成")
+
+        # 云备份快照（大升级第二季 V10，/v1/owner/cloud-backup）：与
+        # account_backup 同一挂载口径——端点内逐个依赖 require_account_principal；
+        # 快照本体复用凭据包的收集与加密，恢复分发回既有两条恢复路径。
+        # R5-14：必须挂在 accounts 路由之前——accounts 的 GET /{principal}
+        # 会先匹配，把 /cloud-backup 当成 principal 而报 404
+        # ACCOUNT_SUBTREE_DENIED。
+        from .cloud_backup import owner_router as cloud_backup_owner_router
+
+        app.include_router(cloud_backup_owner_router)
+        _startup_mark("路由：cloud_backup（云备份快照）完成")
+
+        # 账号树面（注册 / 成员 / 权限 / Key 不共用 / 状态 / 恢复 / 备份）。
+        # 不挂全局人类闸门：``/register``、``/activate``、``/recovery/reset``、
+        # ``/backup/import``、``/roles`` 必须在登录前可用（首个注册者就是主账号）；
+        # 其余端点在 router 内逐个依赖 ``require_account_principal``（令牌 → 主体），
+        # 未鉴权即 401，越权一律中性 404/403。挂载顺序必须早于静态驾驶舱的 404 兜底。
+        from .owner_data import owner_router as owner_data_router
+        from .owner_data import router as accounts_router
+
+        app.include_router(owner_data_router)
+        app.include_router(accounts_router)
+        _startup_mark("路由：accounts（账号树）完成")
+
+        # 已有账号合并导入外部备份（/v1/owner/backup/import-existing）：
+        # 与 accounts 同一挂载口径——不挂全局人类闸门，端点内逐个依赖
+        # require_account_principal；全新实例认领仍走 accounts 里的 /backup/import。
+        from .account_backup import owner_router as account_backup_owner_router
+
+        app.include_router(account_backup_owner_router)
+        _startup_mark("路由：account_backup（已有账号合并导入）完成")
+
+        # TOTP 双重验证 + 备用码（查看/重新生成）：端点内部逐个依赖
+        # ``require_account_principal``，ViewAs 只读视角一律拒绝；不挂全局
+        # 人类闸门之外的额外闸门，与 accounts 同一挂载口径。
+        _startup_mark("路由：totp（双重验证）完成")
+
+        # Owner（超级管理员）面：全局总览 / 全部成员 / 全部任务 / 审计。
+        # 无公开端点，全部走 require_owner（非 Owner 一律 403）；再套一层人类
+        # 闸门做纵深防御。Owner 身份只来自账号树根位置，不来自请求体或令牌 claim。
+        from .owner import router as owner_router
+        app.include_router(owner_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：owner（超级管理员）完成")
+
+        # 出站白名单管理（Owner 专属）：增删改只 Owner 能动，同样套人类闸门。
+        from .net_guard_admin import router as net_guard_admin_router
+        app.include_router(net_guard_admin_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：net-guard allowlist（出站白名单）完成")
+
+        # 主机命令白名单管理（Owner 专属）：增删改只 Owner 能动，同样套人类闸门。
+        # 出厂为空；改动需二次确认，写后下一次命令即生效，可回滚上一版。
+        from .host_command_allowlist import router as host_command_allowlist_router
+        app.include_router(host_command_allowlist_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：host-command allowlist（主机命令白名单）完成")
+
+        # 记忆面（列表 / 检索 / 导出 / 代管开关）。每个端点都按令牌主体 + 账号树
+        # 收敛 owner：别人的条目一律 404；主账号只读聚合整棵子树，不提供改写入口。
+        from .account_memory import router as memory_router
+        app.include_router(memory_router)
+        _startup_mark("路由：memory（账号记忆）完成")
+
+        # A2a 第二批后端能力（/v1/a2a）：记忆导入、备份可见性、推送合同、
+        # 语言时区、邀请链接、用量上限、通知、自检、人话报错、恢复入口、
+        # 多设备同步、每天 8 点待办。端点内部都要人类登录（_require_human）。
+        from .a2a import router as a2a_router
+
+        app.include_router(a2a_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：a2a（第二批后端能力）完成")
+
+        # S3-1 resident pump read-only status surface (consumed by S3-4).
+        from ..ai.resident_pump import build_pump_router as _build_pump_router
+
+        app.include_router(_build_pump_router(), dependencies=[Depends(_require_human)])
+        _startup_mark("路由：resident-pump（S3-1 状态面）完成")
+
+        # S3-4 unified fleet ledger: read-only aggregate over the existing
+        # stores (employees/probation, queue, task ledger, routines, pumps,
+        # circuits). Owner-only, same dependency as the pump surface.
+        from ..ai.fleet_status import build_fleet_router as _build_fleet_router
+
+        app.include_router(_build_fleet_router(), dependencies=[Depends(_require_human)])
+        _startup_mark("路由：fleet-status（S3-4 统一台账）完成")
+
+        # A2b 第二批后端能力（/v1/a2b）：多人对话、搁置承接、Bot 协调、拉人进流程、
+        # 操作可靠、审批核查、只报结果、问一句、一句话找东西、搬家、归类、休息提醒、
+        # 只响一边、晚间小结、推送发送点。端点内部都要人类登录（_require_human）。
+        from .a2b import router as a2b_router
+
+        app.include_router(a2b_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：a2b（第二批后端能力）完成")
+
+        # A3s 补齐七件后端能力（/v1/a3s）：自定义第三方模型地址、群聊不漏秘密、
+        # 说错能纠正、升级坏了自动回滚、主账号总上限、语音危险命令须屏幕确认、
+        # 数据通用格式导出。端点内部都要人类登录（_require_human）。
+        from .a3s import router as a3s_router
+        from .a3s import upgrade_records_router as a3s_upgrade_records_router
+
+        app.include_router(a3s_router, dependencies=[Depends(_require_human)])
+        # api196 R1b：GET /v1/upgrade/rollback-records 唯一正式面
+        # （旧面 2026-12-26 Hughes 批准已删），同 _require_human 闸门。
+        app.include_router(
+            a3s_upgrade_records_router, dependencies=[Depends(_require_human)]
+        )
+        _startup_mark("路由：a3s（补齐七件后端能力）完成")
+
+        # A3m 主/子账号规矩后端能力（/v1/a3m）：注册＋批准、Key 各用各的、记忆
+        # 与技能单向吸取、主账号操控子账号 Bot、等你确认收件箱归属、助手改名、
+        # 回收站 30 天。端点内部都要人类登录（_require_human）；Owner 专属接口
+        # 再由模块内的 _require_owner 收口，子账号调一律 403。
+        from .a3m import router as a3m_router
+
+        app.include_router(a3m_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：a3m（主/子账号规矩后端能力）完成")
+
+        # 数据可携带性：一键导出「我的全部数据」（人可读 ZIP）、会话 Markdown 导出，
+        # 以及记忆 / 知识库的回导。所有端点都按令牌主体过滤，根账号也不在这里
+        # 聚合成员数据；凭据、Key 与内部路径一律不出现（见 data_portability.py）。
+        from .data_portability import (
+            accounts_router as data_accounts_router,
+            owner_router as data_owner_router,
+            chat_router as data_chat_router,
+            knowledge_router as data_knowledge_router,
+            memory_router as data_memory_router,
+        )
+        app.include_router(data_owner_router)
+        app.include_router(data_accounts_router)
+        app.include_router(data_chat_router, dependencies=[Depends(_require_human)])
+        app.include_router(data_knowledge_router, dependencies=[Depends(_require_human)])
+        app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：data portability（导出/回导）完成")
+
+        # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/accounts/delete-my-data）。
+        # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
+        # （见 account_erasure.py 与合规草案）。
+        from .account_erasure import owner_router as erasure_owner_router
+        from .account_erasure import router as erasure_router
+
+        app.include_router(erasure_owner_router, dependencies=[Depends(_require_human)])
+        app.include_router(erasure_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：account erasure（E11 删除）完成")
+
+        # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
+        # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
+        from .org_export import export_router as export_claim_router
+        from .org_export import knowledge_router as org_knowledge_router
+
+        app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
+        # global_legacy 认领面（二十五批分片 D）：/v1/export 查无主+
+        # 认领给账号；旧 /v1/accounts/unassigned 两接口 2026-12-20 批删。
+        app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：org export（E11 §5 授权）完成")
+
+        # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
+        # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
+        from .e11_capabilities import accounts_router as e11_accounts_router
+        from .e11_capabilities import privacy_router as e11_privacy_router
+
+        app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
+        app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
+        _startup_mark("路由：e11 capabilities（五项）完成")
+
+        # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
+        # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。
+        from .portable_export import router as portable_export_router
+
+        app.include_router(
+            portable_export_router, dependencies=[Depends(_require_human)]
+        )
+        _startup_mark("路由：portable export（Owner 一键导出）完成")
+
+        # Policy Controlled 审批端点（内核层真拦截的人工授权入口，C-4）。
+        # 该 router 内部已对每个端点声明 require_human_principal，这里不重复挂。
+        from .policy import router as policy_router
+        app.include_router(policy_router)
+
+        # 登录端点（凭据 -> JWT）。三端（桌面/网页/手机）共用同一会话。
+        from .auth import router as auth_router
+        app.include_router(auth_router)
+
+        # 离席自动锁（R7-W1 附录 B 第 383 项）：闲置超时 + 锁屏 + 再认证。
+        from .idle_lock import router as idle_lock_router
+        app.include_router(idle_lock_router)
+
+        # 0.4.6 D 组：电脑操控（5-3）、小队分工、自己改代码（6-2）。
+        # 三个路由都只对登录的人类开放；Owner 专属的端点在各自模块内再验根账号。
+        from .automation import router as automation_router
+
+        app.include_router(automation_router, dependencies=[Depends(_require_human)])
+        from .team import router as team_router
+
+        app.include_router(team_router, dependencies=[Depends(_require_human)])
+        from .selfmod import router as selfmod_router
+
+        app.include_router(selfmod_router, dependencies=[Depends(_require_human)])
+
+        # 0.4.6-big A1 组：协作空间（创建/列表/任务墙/成员，SQLite 持久化）。
+        from .spaces import router as spaces_router
+
+        app.include_router(spaces_router, dependencies=[Depends(_require_human)])
+
+        # 补修轮：工作台 Bot / 分组 / 群聊 / 置顶后端（原先只活在浏览器 localStorage）。
+        from .workbench import router as workbench_router
+
+        app.include_router(workbench_router, dependencies=[Depends(_require_human)])
+
+        # realfix-B：公司/Space 后端持久化（一公司一 Space，Bot 真归属）。
+        from .company_space_api import router as company_space_router
+
+        app.include_router(company_space_router, dependencies=[Depends(_require_human)])
+
+        # 跨设备同数据快照/版本 + 设备配对注册表。端点自带门禁（已登录主体
+        # 或本机回环/relay 身份）；配对认领时手机尚无令牌，故不整组挂
+        # _require_human，边界判定在 cross_device 模块内。
+        from .cross_device import router as cross_device_router
+
+        app.include_router(cross_device_router)
+
+        # E 线 Living Mascots：11 状态快照/SSE 推送/avatar_id 绑定。
+        # 路由自带账号鉴权（require_account_principal；SSE 另允许 ?token=
+        # 兜底，与 a2a /ws/status 同口径），故不整组挂 _require_human
+        # （其只读请求头，会挡住 EventSource 的 query 令牌）。
+        # 适配层订阅内核 EventBus + a2a PushHub（幂等，失败不阻断启动）。
+        from ..api.avatar_state_api import router as avatar_state_router
+
+        app.include_router(avatar_state_router)
+        try:
+            from ..avatar_state_adapters import ensure_adapters_attached
+
+            # 冷启动：attach 会同步 ensure sidecar，移后台线程，
+            # 不堵监听（失败不阻断是既有语义）。
+            threading.Thread(
+                target=ensure_adapters_attached,
+                name="jarvis-avatar-attach", daemon=True).start()
+        except Exception:  # noqa: BLE001 - 状态适配接线失败不阻断网关启动
+            logger.warning("avatar_state adapter attach failed", exc_info=True)
+
+        # 手机设备的会话换发：只对「回环 + 中继共享密钥」签发，手机永远不输密码。
+        from .device_sessions import router as device_auth_router
+        app.include_router(device_auth_router)
+
+        # 同一 Wi-Fi 手机访问开关（默认关闭；只绑一个局域网地址，不是 0.0.0.0）。
+        from .lan_access import router as lan_access_router
+        app.include_router(lan_access_router)
+
+        # 7-2 远程访问开关（默认关闭；Tailscale 组网，出门也能连家里电脑）。
+        # 只做“开关与状态”，登录/鉴权/审批/审计全部复用已有机制。
+        from .remote_access import router as remote_access_router
+        app.include_router(remote_access_router)
+
+        # 0.4.6 F 组：语音 / OCR / 日历记账（全部走人类主权闸门；引擎没装时
+        # 各端点自己返回 503 + 安装提示，不编结果）。
+        from .calendar_ledger import calendar_router as f_calendar_router
+        from .calendar_ledger import ledger_router as f_ledger_router
+        from .ocr import router as f_ocr_router
+        from .voice import router as f_voice_router
+
+        app.include_router(f_voice_router, dependencies=[Depends(_require_human)])
+
+        # 文档生成（2026-12-19 后端建议 D 分片 A）：reportlab/openpyxl/
+        # python-pptx 成熟核心单出口，同走人类主权闸门。
+        from .documents import router as documents_router
+
+        app.include_router(documents_router, dependencies=[Depends(_require_human)])
+        app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+        # be-add2 分片 B：条码解码（zxing-cpp）/ PDF 页图渲染（pypdfium2）；
+        # 路由内另做 owner+Space 门（space_id 服务端验成员）。
+        from .media_tools import router as media_tools_router
+
+        app.include_router(media_tools_router, dependencies=[Depends(_require_human)])
+        # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
+        # 同走人类主权闸门；引擎缺失如实标不可用不编造。
+        from .multimodal import router as multimodal_router
+
+        app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
+        app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
+        app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
+
+        # 办公簇（2026-12-23）：排期/纪要对齐/批注/签台账/发票字段/名片，
+        # 路由内 Space 成员门 fail-closed，不发送不自批不自动入账。
+        from .office_api import router as office_router
+
+        app.include_router(office_router, dependencies=[Depends(_require_human)])
+
+        # 数据簇（2026-12-23）：报表/异常告警/竞品监视/市场情报/问卷分析，
+        # 路由内 Space 成员门 fail-closed，竞品不抓取、告警不外发。
+        from .data_api import router as data_router
+
+        app.include_router(data_router, dependencies=[Depends(_require_human)])
+        # 生活簇（2026-12-23）：旅行/购物手动比价/家庭预算/健康提醒/
+        # 学习卡/关怀提醒，路由内 Space 成员门 fail-closed，健康面
+        # Owner 专属 Bot 不可读，不预订不下单不爬电商不外发。
+        from .life_api import router as life_router
+
+        app.include_router(life_router, dependencies=[Depends(_require_human)])
+        # 技术簇（2026-12-23）：功能开关/时区货币/续传账本/协作冲突/
+        # 边缘/容量/灰度，路由内 Space 成员门 fail-closed，开关变更
+        # Owner 专属，灰度不绕正式包门，续传落盘仍归 tus 权威。
+        from .tech_cluster_api import router as tech_cluster_router
+
+        app.include_router(tech_cluster_router,
+                           dependencies=[Depends(_require_human)])
+
+        # 智能簇（2026-12-23）：决策/评分/风险/机会/复盘/澄清/冲突/
+        # 推荐/意图/摘要/记忆整理 dry-run，路由内 Space 成员门
+        # fail-closed，auto_applied 恒 False 只建议不自动执行。
+        from .intelligence_api import router as intelligence_router
+
+        app.include_router(intelligence_router,
+                           dependencies=[Depends(_require_human)])
+
+        # 经营/创作/音乐簇（2026-12-24）：合同到期/供应商比价/社媒排期/
+        # 批量修图/SEO/歌单/版权素材/编曲，路由内 Space 成员门
+        # fail-closed，不下单不发布不冒充排名/版权/作曲；未建四项无路由。
+        from .biz_api import router as biz_router
+
+        app.include_router(biz_router, dependencies=[Depends(_require_human)])
+
+        # 大升级第二季 V2(b)：简报语音播报（生成→合成→控制台逐段播放）。
+        from .briefing import router as v2_briefing_router
+
+        app.include_router(v2_briefing_router, dependencies=[Depends(_require_human)])
+
+        # 大升级第二季 V2(c)：PWA Web Push（默认关；VAPID 本地生成；
+        # 推送正文最小化，不带提醒标题/简报正文）。
+        from .push import router as v2_push_router
+        from .push import sw_router as v2_push_sw_router
+
+        app.include_router(v2_push_router, dependencies=[Depends(_require_human)])
+        app.include_router(v2_push_sw_router)
+
+        # A3 集成与会议组：视频会议（会前入口 + 会后整理，Bot 不进会）与
+        # 连接总览（Gmail / 日历 / GitHub / WhatsApp / 杰夫AI 状态与接线）。
+        from .meetings import router as a3_meetings_router
+        from .connections import router as a3_connections_router
+
+        app.include_router(a3_meetings_router, dependencies=[Depends(_require_human)])
+        app.include_router(a3_connections_router, dependencies=[Depends(_require_human)])
+        # 连接应用中心后端（2026-12-17）：多账号/八状态/三级权限/健康异常，
+        # 复用连接引擎 DB/vault/审计；回调靠 state+code 一次性交换。
+        # 旧 /v1/connection-center 16 路由已于 2026-12-23 经 Hughes
+        # 批准删除（观察窗零调用），账号面为唯一连接面。
+        from .connect_apps import callback_router as connect_apps_callback_router
+        from .connect_apps import router as connect_apps_router
+
+        app.include_router(connect_apps_router, dependencies=[Depends(_require_human)])
+        app.include_router(connect_apps_callback_router)
+
+        # 0.4.6 E 组：提醒 HTTP API（5-10）。提醒本身是现成的 SQLite 存储 +
+        # 网关进程内托管的 LocalScheduler，这里只补操作台要用的 HTTP 入口。
+        from .reminders import router as reminders_router
+
+        app.include_router(reminders_router, dependencies=[Depends(_require_human)])
+
+        # 第三季 F2：机主视图条目注册表（内部条目 internal 标记、机主视图
+        # 默认过滤；同功能双门 merged_into 收口）。面板条目唯一数据源。
+        from .owner_entries import router as owner_entries_router
+
+        app.include_router(owner_entries_router, dependencies=[Depends(_require_human)])
+
+        # 单端口化：把驾驶舱构建产物挂到同源根路径，供桌面/网页/手机三端复用。
+        # 机制是 **404 异常处理器**（见 console_static.py）：只在没有任何路由匹配时
+        # 被调用，因此不可能遮蔽任何 API 路由，也与注册时机无关。没有构建产物时
+        # 自动跳过，API-only 部署行为不变。
+        from .console_static import mount_console, mount_ui2_workbench
+
+        # W3：UI/UX 2.0 工作台同源挂 /ui2（零账号本地会话要求同源端口一致）。
+        mount_ui2_workbench(app)
+        mount_console(app)
+
+        _startup_mark("全部路由 + 静态驾驶舱挂载完成")
+
+        # OpenTelemetry HTTP 真接线（2026-12-21 架构补强片 B）：env 门开
+        # （OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）才
+        # setup_tracing + FastAPIInstrumentor.instrument_app，请求产生带
+        # route/status 的 server span；门关不建 provider、不埋点，零出网
+        # 零每请求开销。敏感头永不入 span（见 observability/tracing.py）。
+        # 可观测性不得打断启动：失败只告警，服务照常。
+        try:
+            from ..observability.tracing import instrument_fastapi_app_from_env
+
+            if instrument_fastapi_app_from_env(app):
+                logger.info(
+                    "OpenTelemetry HTTP tracing enabled "
+                    "(OTEL_EXPORTER_OTLP_ENDPOINT configured)"
+                )
+        except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
+            logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
+
+
+    # 不用 env_flag：其 bool 判定走 dual-engine sidecar，sidecar 未起/
+    # 缺席时 fail-closed 读默认，lazy 永不生效（本线实测 =true 仍 False）。
+    # 冷启动开关必须在 sidecar 之前可判，故直读环境变量显式词表。
+    _lazy_routes = os.environ.get(
+        "JARVIS_LAZY_ROUTES", "").strip().lower() in ("1", "true", "yes", "on")
+    if _lazy_routes:
+        app.include_router(health_router)
+        app.state.routes_loading = True
+
+        def _deferred_routes() -> None:
+            try:
+                _register_all_routes()
+            except Exception:  # noqa: BLE001 - 路由补齐失败必须响亮
+                logger.exception("deferred route registration failed")
+            finally:
+                app.state.routes_loading = False
+                _startup_mark("延后路由注册完成（JARVIS_LAZY_ROUTES）")
+
+        threading.Thread(
+            target=_deferred_routes, name="jarvis-lazy-routes",
+            daemon=True).start()
+    else:
+        app.state.routes_loading = False
+        _register_all_routes()
 
     return app
 
