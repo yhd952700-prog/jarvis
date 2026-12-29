@@ -1,0 +1,152 @@
+"""Real job: export a folder of EPUB books' metadata to one CSV.
+
+Wiring, not a new parser: the EPUB container is opened directly via
+the Python standard library ``zipfile`` (PSF License, CPython
+bundled) and ``META-INF/container.xml`` plus the OPF package document
+are parsed via the existing single exit
+``src.common.xml_parse.parse_xml`` (lxml, BSD-3-Clause, already
+declared, hardened: DOCTYPE/entities refused). No code copied, no
+new dependency, no self-built EPUB/XML parser. Every book becomes
+one CSV row (title/creator/language/identifier/publisher/date/
+chapters/source); multiple creators join with ``; ``, chapters is
+the spine itemref count. ``manifest.json`` beside the output records
+per-file status and SHA-256. A bad zip or a book without a container
+or OPF is recorded failed; it never aborts the folder and never
+produces a fake row. Book body text is never exported. Local files
+only, no network.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, List
+
+from src.common.xml_parse import parse_xml
+
+MAX_FILES = 500
+MAX_BOOKS = 100000
+FIELDS = ["title", "creator", "language", "identifier", "publisher",
+          "date", "chapters", "source"]
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _local(tag: Any) -> str:
+    return str(tag).rsplit("}", 1)[-1]
+
+
+def _texts(root: Any, name: str) -> List[str]:
+    return [(el.text or "").strip() for el in root.iter()
+            if _local(el.tag) == name and (el.text or "").strip()]
+
+
+def _book(raw: bytes) -> Dict[str, Any]:
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        names = set(zf.namelist())
+        if "META-INF/container.xml" not in names:
+            raise ValueError("epub has no META-INF/container.xml")
+        container = parse_xml(zf.read("META-INF/container.xml"))
+        opf_path = ""
+        for el in container.iter():
+            if _local(el.tag) == "rootfile" and el.get("full-path"):
+                opf_path = el.get("full-path")
+                break
+        if not opf_path or opf_path not in names:
+            raise ValueError("epub container names no readable OPF")
+        opf = parse_xml(zf.read(opf_path))
+    titles = _texts(opf, "title")
+    if not titles:
+        raise ValueError("epub OPF has no title")
+    chapters = sum(1 for el in opf.iter() if _local(el.tag) == "itemref")
+    first = lambda name: (_texts(opf, name) or [""])[0]
+    return {
+        "title": titles[0],
+        "creator": "; ".join(_texts(opf, "creator")),
+        "language": first("language"),
+        "identifier": first("identifier"),
+        "publisher": first("publisher"),
+        "date": first("date"),
+        "chapters": chapters,
+    }
+
+
+def export_epub_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
+    """Export every EPUB book in ``src_dir`` metadata to ``out_file``."""
+    src = Path(src_dir).resolve()
+    out = Path(out_file).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out.suffix.lower() != ".csv":
+        raise ValueError("输出文件须为 .csv")
+    if out.parent == src or src in out.parents:
+        raise ValueError("输出文件不能在源文件夹里面")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    paths = sorted(p for p in src.rglob("*")
+                   if p.is_file() and not p.is_symlink())[:MAX_FILES]
+    entries: List[Dict[str, Any]] = []
+    records: List[Dict[str, Any]] = []
+    converted = failed = skipped = 0
+    for path in paths:
+        rel = path.relative_to(src).as_posix()
+        if path.suffix.lower() != ".epub":
+            skipped += 1
+            continue
+        raw = path.read_bytes()
+        try:
+            book = _book(raw)
+        except Exception as exc:
+            failed += 1
+            entries.append({"source": rel, "status": "failed",
+                            "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        if len(records) >= MAX_BOOKS:
+            break
+        converted += 1
+        book["source"] = rel
+        records.append(book)
+        entries.append({"source": rel, "status": "converted",
+                        "title": book["title"],
+                        "source_sha256": _sha256(raw),
+                        "source_bytes": len(raw)})
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=FIELDS)
+    writer.writeheader()
+    for record in records:
+        writer.writerow(record)
+    body = buffer.getvalue().encode("utf-8")
+    _atomic_write(out, body)
+    manifest: Dict[str, Any] = {
+        "job": "epub-to-csv", "source_dir": str(src),
+        "output": str(out), "output_sha256": _sha256(body),
+        "output_bytes": len(body), "converted": converted,
+        "books": len(records), "failed": failed,
+        "skipped": skipped, "entries": entries,
+    }
+    _atomic_write(out.parent / "manifest.json",
+                  json.dumps(manifest, ensure_ascii=False,
+                             indent=2).encode("utf-8"))
+    return manifest

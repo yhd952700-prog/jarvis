@@ -225,6 +225,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="merge a folder of TSV tables (.tsv) into one CSV + manifest")
     p_ttocsv.add_argument("--src", required=True, help="source folder")
     p_ttocsv.add_argument("--out", required=True, help="output csv file")
+    p_epub = sub.add_parser("epub", help="epub jobs (real export)")
+    p_epub_sub = p_epub.add_subparsers(dest="epub_command", required=True)
+    p_etocsv = p_epub_sub.add_parser(
+        "to-csv", help="export a folder of EPUB book metadata to CSV + manifest")
+    p_etocsv.add_argument("--src", required=True, help="source folder")
+    p_etocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -730,6 +736,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "rows", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "epub" and getattr(args, "epub_command", None) == "to-csv":
+        from src.documents.epub_job import export_epub_csv
+        try:
+            manifest = export_epub_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "books", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
