@@ -1709,3 +1709,49 @@ def dag_may_schedule(catchup: Any,
         active_runs, depends_on_past, previous_status)
     return type(verdict) is str and verdict.startswith(
         "schedule:")
+
+
+# --- LangGraph audit 20261229: interrupt resume admission ---
+# LangGraph (MIT) pauses a state graph inside a node with
+# interrupt() and resumes on the same thread_id/checkpoint
+# with Command(resume=...); the interrupted node restarts
+# from its first line, so work before the interrupt runs
+# again. Jarvis sole authority here, stricter: named Space,
+# exact pending-interrupt match (a resume value aimed at a
+# different interrupt never lands), pre-interrupt work must
+# be idempotent, recursion bounded, owner approval required
+# to resume. Garbage reads None, never resumes.
+INTERRUPT_RECURSION_MAX = 1000
+
+
+def judged_interrupt_resume(space: Any, thread_id: Any,
+                            checkpoint_id: Any,
+                            pending_interrupt_id: Any,
+                            resume_interrupt_id: Any,
+                            pre_interrupt_idempotent: Any,
+                            recursion_limit: Any,
+                            owner_approved: Any) -> Optional[str]:
+    for text in (space, thread_id, checkpoint_id,
+                 pending_interrupt_id, resume_interrupt_id):
+        if type(text) is not str or not text:
+            return None
+    if type(pre_interrupt_idempotent) is not bool \
+            or type(owner_approved) is not bool:
+        return None
+    if type(recursion_limit) is not int:
+        return None
+    if space == "*":
+        return "refuse_wildcard_space"
+    if resume_interrupt_id != pending_interrupt_id:
+        return "refuse_interrupt_mismatch"
+    if not pre_interrupt_idempotent:
+        return "refuse_nonidempotent_pre_interrupt"
+    if not 1 <= recursion_limit <= INTERRUPT_RECURSION_MAX:
+        return "refuse_recursion_unbounded"
+    if not owner_approved:
+        return "refuse_resume_not_approved"
+    return "resume_interrupt"
+
+
+def interrupt_resume_may_run(**kwargs: Any) -> bool:
+    return judged_interrupt_resume(**kwargs) == "resume_interrupt"
