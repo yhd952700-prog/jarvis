@@ -22,6 +22,11 @@ archive-check-d: a present-but-unreadable marker (symlink/dir/
 oversized) silently fell back to pyproject, extraction accepted
 directory members and had no entry/total caps of its own.
 
+archive-check-e: encrypted/unsupported-compression members
+passed validation and crashed extraction raw (echoing the
+member name, partial install), huge external_attr rode, and
+directory members carried payload sizes.
+
 archive-check-b: file-ancestor member conflicts passed
 validation and failed mid-extract, ``is_under`` ran evil/garbage
 root hooks, extraction wrote a member under a relpath its
@@ -58,6 +63,35 @@ _MAX_ENTRIES_CEILING = 1_000_000
 _MAX_MARKER_BYTES = 1024 * 1024
 _EXTRACT_MAX_ENTRIES = 100_000
 _EXTRACT_MAX_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _supported_compression() -> frozenset:
+    methods = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+    try:
+        import bz2  # noqa: F401
+        methods.add(zipfile.ZIP_BZIP2)
+    except ImportError:
+        pass
+    try:
+        import lzma  # noqa: F401
+        methods.add(zipfile.ZIP_LZMA)
+    except ImportError:
+        pass
+    return frozenset(methods)
+
+
+_SUPPORTED_COMPRESSION = _supported_compression()
+
+
+def _member_shape_ok(info: zipfile.ZipInfo) -> bool:
+    """Encrypted/unsupported members refuse before any write."""
+    return type(info.external_attr) is int \
+        and 0 <= info.external_attr <= 0xFFFFFFFF \
+        and type(info.flag_bits) is int \
+        and 0 <= info.flag_bits <= 0xFFFF \
+        and not info.flag_bits & 0x1 \
+        and type(info.compress_type) is int \
+        and info.compress_type in _SUPPORTED_COMPRESSION
 
 
 def safe_relpath(name: str) -> str:
@@ -134,12 +168,14 @@ def validate_release_zip(
         if ancestors & file_paths:
             raise PackageValidationError("发布包包含路径冲突")
         ancestor_paths |= ancestors
-        if type(info.external_attr) is not int or info.external_attr < 0:
+        if not _member_shape_ok(info):
             raise PackageValidationError("发布包成员大小无效")
         mode = (info.external_attr >> 16) & 0o170000
         if mode == _SYMLINK_MODE:
             raise PackageValidationError("发布包含有符号链接，拒绝应用")
         if info.is_dir():
+            if type(info.file_size) is not int or info.file_size != 0:
+                raise PackageValidationError("发布包成员大小无效")
             if not is_under(rel, roots):
                 raise PackageValidationError("发布包试图写入未允许的路径")
             continue
@@ -257,8 +293,7 @@ def extract_zip_members(
         seen.add(folded)
         if type(info.file_size) is not int or info.file_size < 0:
             raise PackageValidationError("发布包成员大小无效")
-        if info.is_dir() or type(info.external_attr) is not int \
-                or info.external_attr < 0 \
+        if info.is_dir() or not _member_shape_ok(info) \
                 or ((info.external_attr >> 16) & 0o170000) \
                 not in (0, _REGULAR_MODE):
             raise PackageValidationError("发布包含有非普通文件，拒绝应用")
@@ -275,7 +310,8 @@ def extract_zip_members(
         try:
             with archive.open(info, "r") as src:
                 _atomic_stream_copy(src, target, max_bytes=info.file_size)
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError,
+                OSError, EOFError):
             raise PackageValidationError("发布包成员损坏") from None
         installed.append(rel)
     return installed

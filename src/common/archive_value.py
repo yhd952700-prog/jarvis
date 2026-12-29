@@ -32,6 +32,12 @@ Fullwidth now canonicalises (NFKC) to the one identity; the
 shadow shapes refuse.  Shadow folding delegates
 ``principal_names.shadow_fold_text`` (sole shadow authority).
 
+archive-check-e: entity-encoded spellings were second member/
+pattern/marker-key identities, wrapped/edge marker keys rode,
+sensitive synonyms (authorization/privatekey/clientsecret/
+mnemonic/dsn/plurals) were not sensitive, and leading-zero or
+giant numeric version segments were second version identities.
+
 archive-check-d: percent-encoded spellings were second member/
 root/pattern/label/marker-key identities, separator-split secrets
 rode member/pattern/marker text and a secret-shaped version,
@@ -83,6 +89,11 @@ _VERSION = re.compile(
     r"[A-Za-z0-9]+(?:[._+\-][A-Za-z0-9]+)*\Z")
 _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 _MULTI_SPACE = re.compile(r" {2,}")
+_ENTITY = re.compile(r"&(?:#\d+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);")
+_SENSITIVE_SQUASHED = frozenset({
+    "accesskey", "apikey", "clientsecret", "privatekey",
+    "secretkey", "seedphrase",
+})
 
 
 def _has_substance(text: str) -> bool:
@@ -128,7 +139,8 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
     if text is None:
         return None
     if any(ch != " " and unicodedata.category(ch) == "Zs"
-           for ch in text) or "\uff0f" in text or "\uff3c" in text:
+           for ch in text) or "\uff0f" in text or "\uff3c" in text \
+            or _ENTITY.search(text):
         return None
     raw = unicodedata.normalize(
         "NFKC", text).replace("\\", "/").strip()
@@ -219,7 +231,7 @@ def judged_archive_patterns_or_none(value: Any) -> Optional[Tuple[str, ...]]:
         if pattern is None or not pattern.strip() or _CONTROL.search(pattern):
             return None
         if any(ch != " " and unicodedata.category(ch) == "Zs"
-               for ch in pattern):
+               for ch in pattern) or _ENTITY.search(pattern):
             return None
         pattern = _MULTI_SPACE.sub(
             " ", unicodedata.normalize("NFKC", pattern.strip()))
@@ -318,6 +330,9 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
             out = {}
             for key, item in value.items():
                 if len(key) > 128 or _CONTROL.search(key) \
+                        or _ENTITY.search(key) \
+                        or not key[:1].isalnum() \
+                        or not key[-1:].isalnum() \
                         or _filler_or_noncharacter(key) \
                         or _mixed_homoglyph(key) \
                         or _joiner_edge(key) \
@@ -329,9 +344,20 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                 segments = {seg for seg in re.split(
                     r"[^A-Za-z0-9]+", folded_key) if seg}
                 squashed = re.sub(r"[^a-z0-9]", "", folded_key)
-                if segments & _SENSITIVE_SEGMENTS \
-                        or squashed in _SENSITIVE_SEGMENTS \
-                        or squashed == "apikey":
+                def _variants(word):
+                    out = {word, word.rstrip("0123456789")}
+                    out |= {w[:-1] for w in list(out)
+                            if w.endswith("s") and len(w) > 1}
+                    return out
+
+                seg_variants = set()
+                for seg in segments:
+                    seg_variants |= _variants(seg)
+                if seg_variants & _SENSITIVE_SEGMENTS \
+                        or _variants(squashed) & _SENSITIVE_SEGMENTS \
+                        or _variants(squashed) & _SENSITIVE_SQUASHED \
+                        or seg_variants & {"authorization", "dsn",
+                                           "mnemonic"}:
                     return None, False
                 judged, ok = _judged(item, depth + 1)
                 if not ok:
@@ -355,4 +381,9 @@ def package_version_or_none(value: Any) -> Optional[str]:
             or secret_shaped_text(text) \
             or _encoded_or_split_secret(text):
         return None
+    for segment in re.split(r"[._+\-]", text):
+        if segment.isdigit() and (len(segment) > 10
+                                  or (len(segment) > 1
+                                      and segment.startswith("0"))):
+            return None
     return text
