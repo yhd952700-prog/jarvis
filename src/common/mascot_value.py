@@ -216,11 +216,24 @@ def _synonym_namespace_refused(text: str) -> bool:
     dotted kernel names untouched).  One authority: the
     member face delegates here instead of copying the stems.
     """
+    # Attribution / org-form stems (i, company-check-h):
+    # actor:/delegate:/proxy:/.../government:alice posed
+    # beside the bare identity while account:/person: and
+    # the reserved principal stems already refused.
     synonym_stems = (
         "account", "person", "identity", "contact",
         "operator", "sender", "author", "creator",
         "approver", "reviewer", "manager", "leader",
-        "staff", "worker")
+        "staff", "worker", "actor", "delegate", "proxy",
+        "representative", "nominee", "trustee", "shareholder",
+        "founder", "director", "controller", "proprietor",
+        "stakeholder", "association", "society", "union",
+        "guild", "chamber", "federation", "confederation",
+        "alliance", "coalition", "consortium", "syndicate",
+        "cartel", "trust", "foundation", "charity",
+        "nonprofit", "cooperative", "collective",
+        "institution", "agency", "bureau", "ministry",
+        "authority", "government")
     from src.common.retention_value import _LEET_WORD
     for candidate in [text, *_nonascii_fold_variants(text)]:
         head = candidate.split(":", 1)[0] if ":" in candidate \
@@ -318,6 +331,23 @@ def _labelled_bad_text_direct(text: str) -> bool:
             or re.search(r"(?i)\bpin\s+(?:code\s+)?(?:is\s+)?\d",
                          text):
         return True
+    # Squashed labelled secret/PII (i, company-check-h
+    # filename parity): magiclink<value> / taxid<digits> /
+    # sshkey<value> / accesskeyid<value> / invitecode<value>
+    # / resetcode<value> rode detail/id/persist while the
+    # separated magic_link/tax_id spellings already refused;
+    # a bare label with no value and glued non-labels
+    # (score750 / note abc123xyz) keep.
+    squashed = re.sub(r"[-_]+", "", text).casefold() \
+        if " " not in text else ""
+    for label in ("magiclink", "invitecode", "resetcode",
+                  "taxid", "sshkey", "accesskeyid"):
+        if squashed.startswith(label) \
+                and len(squashed) > len(label):
+            rest = squashed[len(label):]
+            if any(ch.isdigit() for ch in rest) \
+                    or len(rest) >= 12:
+                return True
     from src.common.profile_value import _labelled_bad_text as judge
     if " " not in text:
         return judge(text)
@@ -766,7 +796,21 @@ _CHEAP_INVALID_ID = re.compile(
     r"|member|team|principal|company|system|admin|employee"
     r"|device)\s*:"
     r"|\s(?i:nu11|n0ne|undef1ned|gl0bal_legacy)(?:\s|$)"
-    r"|^\s*[\u3014\u3016]"
+    # Wrapped / attribution-namespace / squashed-label rows
+    # (i): 10001 【aliceN】 rows hid the real collaborator
+    # (and each judged row was expensive); every shape here
+    # is one mascot_id_or_none already refuses.
+    r"|^\s*[\u3014\u3016\u3010\u300a\u300c\u300e\u3008]"
+    r"|^\s*(?:actor|delegate|proxy|representative|nominee"
+    r"|trustee|shareholder|founder|director|controller"
+    r"|proprietor|stakeholder|association|society|union"
+    r"|guild|chamber|federation|confederation|alliance"
+    r"|coalition|consortium|syndicate|cartel|trust"
+    r"|foundation|charity|nonprofit|cooperative|collective"
+    r"|institution|agency|bureau|ministry|authority"
+    r"|government)\s*:"
+    r"|^(?:magiclink|invitecode|resetcode|taxid|sshkey"
+    r"|accesskeyid)[^ ]*\d"
     r"|^(?:身份证号|取件码|信用分|magic_link|invite_code"
     r"|reset_code|voter[-_ ]id|credit[-_ ]score"
     r"|alarm[-_ ]code|passport|bank_account|account_number"
