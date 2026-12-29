@@ -70,6 +70,21 @@ def _is_noncharacter(ch: str) -> bool:
         or (ord(ch) & 0xFFFE) == 0xFFFE and ord(ch) > 0xFFFF
 
 
+_FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
+def _entity_shadow(text: str) -> bool:
+    from src.common.grant_value import _named_entity_shadow
+
+    return _named_entity_shadow(text)
+
+
+def _decoded(text: str) -> str:
+    from src.common.protocol_value import decoded_identity_text
+
+    return decoded_identity_text(text)
+
+
 def _canonical(text: str) -> str:
     """NFC + Zs-folded identity spelling; shadow spellings
     (NFD/NBSP/ideographic space) are one identity."""
@@ -151,8 +166,10 @@ def label_or_empty(value: Any) -> str:
     judged = workflow_label_or_none(value)
     if not judged:
         return ""
-    if any(_is_noncharacter(ch) or _is_invisible(ch) or ch == "\ufe0f" for ch in judged) \
+    if any(_is_noncharacter(ch) or _is_invisible(ch) or ch == "\ufe0f"
+           or ch in _FILLERS or ch in ";|<>?#," for ch in judged) \
             or not _has_visible_base(judged) \
+            or _entity_shadow(judged) \
             or _secret_shaped(judged):
         return ""
     return _canonical(judged)
@@ -182,11 +199,13 @@ def filter_matches(config: Any, payload: Any) -> bool:
     for raw_key, raw_value in _islice(dict.items(payload), 100000):
         if len(actual_by_key) >= 10000:
             break
-        key = label_or_empty(raw_key)
+        key = label_or_empty(_decoded(raw_key)) \
+            if type(raw_key) is str else ""
         if key and key not in actual_by_key:
             actual_by_key[key] = raw_value
     for raw_key, expected in dict.items(filters):
-        key = label_or_empty(raw_key)
+        key = label_or_empty(_decoded(raw_key)) \
+            if type(raw_key) is str else ""
         if not key or len(key) > 256 or key not in actual_by_key:
             return False
         actual = actual_by_key[key]
@@ -257,7 +276,7 @@ def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
             or type(statuses) not in (list, tuple):
         return None
     cleaned = "".join(
-        ch for ch in value
+        ch for ch in _decoded(value)
         if not _is_invisible(ch) and not _is_noncharacter(ch))
     folded = _canonical(cleaned).casefold()
     if not folded or _secret_shaped(folded):
@@ -284,6 +303,14 @@ def _strict_json(value: Any) -> Any:
     return parsed if ok else None
 
 
+_SECRET_SYNONYMS = frozenset({
+    "jwt", "dsn", "databaseurl", "connectionstring",
+    "signature", "csrf", "cookie", "authorization",
+    "onetimecode", "mnemonicphrase", "recoveryphrase",
+    "walletseed", "otpcode", "mfacode", "2facode",
+})
+
+
 def _clean_payload_value(value: Any, depth: int = 0) -> Any:
     """schedule-check-i: export cleaning left encoded/punct-split
     secret values, shadow secret-named keys (fullwidth TOKEN)
@@ -302,13 +329,22 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
         for key, item in dict.items(value):
             if type(key) is not str:
                 continue
+            # scheduler-check-g: encoded key spelling is a
+            # second identity beside the true key; synonym
+            # secret names (jwt/database_url/one_time_code)
+            # rode payload/result to disk and gateway.
+            if _decoded(key) != key:
+                continue
             squashed = squashed_key(key)
             # ci41: job_key is an idempotency identity, not a
             # credential; the *_key secret shape dropped it
             # from dead-letter audit details.
             if key != "job_key" and (
                     _is_secret_key(key) or _is_secret_key(squashed)
+                    or squashed in _SECRET_SYNONYMS
                     or _secret_shaped(key)):
+                continue
+            if type(item) is int and abs(item) > 2 ** 53 - 1:
                 continue
             marker = squashed or key
             if marker in seen:
@@ -317,8 +353,12 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             out[key] = _clean_payload_value(item, depth + 1)
         return out
     if type(value) is list:
-        return [_clean_payload_value(item, depth + 1)
+        return [None if type(item) is int
+                and abs(item) > 2 ** 53 - 1
+                else _clean_payload_value(item, depth + 1)
                 for item in value]
+    if type(value) is int and abs(value) > 2 ** 53 - 1:
+        return None
     if type(value) is str and _secret_shaped(value):
         return None
     return value
@@ -925,7 +965,8 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
     for text in (cron, description):
         if contains_secret(text) or _secret_shaped(text):
             return None
-        if any(_is_noncharacter(ch) for ch in text):
+        if any(_is_noncharacter(ch) or ch in _FILLERS
+               for ch in text):
             return None
         # Cron itself: no invisible at all. Description: emoji
         # variation selectors legitimate, other invisible not.
@@ -1210,7 +1251,7 @@ def payload_space_ok(payload: Any, space_id: Any) -> bool:
     for key in dict.keys(payload):
         if type(key) is not str:
             return False
-        if squashed_key(key) != "spaceid":
+        if squashed_key(_decoded(key)) != "spaceid":
             continue
         if key != "space_id":
             return False

@@ -1571,6 +1571,11 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         "dead letter job_name is not a judged identity")
                 try:
                     judged_space = _validate_space_id(row[11])
+                    # scheduler-check-g: padded/shadow stock space
+                    # canonicalised by the guard is a second
+                    # ownership spelling; redrive only exact.
+                    if judged_space != row[11]:
+                        raise ValueError("shadow space")
                 except ValueError:
                     raise ValueError(
                         "dead letter space_id is not judged") from None
