@@ -1,11 +1,15 @@
 """Training residual guards (training-check 20261228)."""
+import hashlib
+
 from src.ai.distill_finetune import (
     FineTuneChannel, FineTuneJobStore, FineTuneService, StubChannel,
     distill_savings, exam_items_from_heldout, export_dataset,
     register_student, split_train_heldout)
 
-SNAP = {"version": "ds-abc", "sha256": "a" * 64, "count": 10,
-        "jsonl": '{"messages":[]}\n'}
+_JSONL = '{"messages":[]}\n'
+SNAP = {"version": "ds-abc",
+        "sha256": hashlib.sha256(_JSONL.encode()).hexdigest(),
+        "count": 1, "jsonl": _JSONL}
 
 
 class _Reg:

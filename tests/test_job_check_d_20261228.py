@@ -1,6 +1,7 @@
 """job-check-d: bare exam evidence, status case terminal, shadow
 keys, cost/status regression, stub channel spoof, garbage-prefix
 hiding, savings missing counts, tiny estimate zero."""
+import hashlib
 import time
 
 import pytest
@@ -13,9 +14,10 @@ from src.common.job_value import (
     clean_job_row, exam_report_or_none, job_identity_or_none,
     job_snapshot_or_none, judged_job_record)
 
-SHA = "a" * 64
+JSONL = "hello world\n" * 10
+SHA = hashlib.sha256(JSONL.encode()).hexdigest()
 SNAP = {"version": "ds-1", "sha256": SHA, "count": 10,
-        "jsonl": "hello world " * 20}
+        "jsonl": JSONL}
 REPORT = {
     "passed": True, "status": "evaluated", "total": 5,
     "student_pass_rate": 1.0, "teacher_pass_rate": 1.0,
@@ -48,7 +50,7 @@ def test_bare_exam_items_are_not_evidence():
 
 def test_status_case_canonical_and_terminal_protected(tmp_path):
     row = clean_job_row({"job_id": "j1", "channel": "stub",
-                         "status": "SUCCEEDED", "output_model": "m1"})
+                         "status": "SUCCEEDED", "output_model": "stub-m1"})
     assert row["status"] == "succeeded"
     assert judged_job_record(
         {**JOB, "status": "Running"})["status"] == "running"
@@ -57,11 +59,11 @@ def test_status_case_canonical_and_terminal_protected(tmp_path):
         store._conn.execute(
             "INSERT INTO finetune_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             ("job-1", "stub", "m", "ds-1", SHA, 10, 49.0,
-             "SUCCEEDED", "out1", 1, time.time() - 50))
+             "SUCCEEDED", "stub-out1", 1, time.time() - 50))
         store._conn.commit()
     with pytest.raises(ValueError):
         store.record({**JOB, "status": "failed",
-                      "output_model": "out1"})
+                      "output_model": "stub-out1"})
     store.close()
 
 
@@ -74,7 +76,7 @@ def test_cost_and_status_never_regress(tmp_path):
         store.record({**JOB, "status": "submitted"})
     # forward poll update still records
     out = store.record({**JOB, "status": "succeeded",
-                        "output_model": "out1"})
+                        "output_model": "stub-out1"})
     assert out["status"] == "succeeded"
     store.close()
 

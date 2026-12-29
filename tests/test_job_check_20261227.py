@@ -1,4 +1,5 @@
 """job-check guards: finetune job shapes fail-closed."""
+import hashlib
 import math
 
 import pytest
@@ -6,7 +7,9 @@ import pytest
 from src.ai import distill_finetune as ft
 
 S = {"api_key": "SECRET123"}
-SNAP = {"version": "ds-1", "sha256": "a" * 64, "count": 1, "jsonl": "hello"}
+SNAP = {"version": "ds-1",
+        "sha256": hashlib.sha256(b"hello").hexdigest(),
+        "count": 1, "jsonl": "hello"}
 
 
 def _store(tmp_path):

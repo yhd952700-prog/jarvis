@@ -20,6 +20,7 @@ claimed rates) before a student may register.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import time
@@ -30,7 +31,7 @@ __all__ = [
     "clean_job_row", "job_channel_or_none", "job_cost_or_none",
     "job_count_or_none", "job_sha256_or_none",
     "job_epoch_or_none", "job_flag", "job_id_or_none",
-    "job_status_or_none",
+    "job_status_or_none", "job_stub_named",
     "exam_report_or_none", "job_identity_or_none", "job_rate_or_none",
     "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
 ]
@@ -99,7 +100,15 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
 
-    if reserved_principal_identity(text, allow_dotted_system=True) \
+    from src.common.grant_value import _named_entity_shadow
+
+    # job-check-e: entity/legacy/injection spellings rode job
+    # identity beside the bare name (alice&ampbob, alice;bob)
+    # while task/profile faces refused them; named entities
+    # delegate to the grant authority, bare & (AT&T) keeps.
+    if _named_entity_shadow(text) \
+            or any(ch in text for ch in ";|<>?#,") \
+            or reserved_principal_identity(text, allow_dotted_system=True) \
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith("."):
         return None
@@ -115,7 +124,8 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
         if segment.count(":") > 1:
             return None
         for core in segment.split(":"):
-            if not core or core[0] in "._-" or core[-1] in "._-":
+            if not core or core[0] in "._-[](){}" \
+                    or core[-1] in "._-[](){}":
                 return None
     return text
 
@@ -143,15 +153,36 @@ def job_status_or_none(value: Any, *,
     return text if text in _JOB_STATUSES else None
 
 
+def job_stub_named(name: Any) -> bool:
+    """Stub identity spelling (job-check-d/e): a ``stub`` token
+    split by any separator carries the stub mark in the ledger
+    itself (stub/student, stub:student, student/stub); a stub
+    channel/model named like a paid vendor does not, and
+    ``stubx`` is not the mark."""
+    if type(name) is not str:
+        return False
+    return "stub" in re.split(r"[^a-z0-9]+", name.lower())
+
+
 def _shadow_known_keys(mapping: dict, known) -> bool:
     """Shadow spelling of a known key beside the exact keys posed
     a second row the judged output silently dropped (job-check-d;
-    catalog/preset parity)."""
+    catalog/preset parity). Encoded spellings (``&#99;ount`` /
+    ``%63ount`` / ``\\u0063ount``) are the same second identity
+    (job-check-e); decoding delegates to the protocol authority."""
     from src.common.catalog_value import shadow_known_key
+    from src.common.protocol_value import decoded_identity_text
 
-    return any(type(key) is not str or len(key) > 64
-               or shadow_known_key(key, known)
-               for key in dict.keys(mapping))
+    for key in dict.keys(mapping):
+        if type(key) is not str or len(key) > 64:
+            return True
+        if shadow_known_key(key, known):
+            return True
+        decoded = decoded_identity_text(key)
+        if decoded != key and (decoded in known
+                               or shadow_known_key(decoded, known)):
+            return True
+    return False
 
 
 def job_sha256_or_none(value: Any, *,
@@ -238,6 +269,21 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
     # as a trained job; count is at least one example.
     if version is None or sha is None or count is None or count < 1:
         return None
+    if "jsonl" in snapshot:
+        # job-check-e: a tiny jsonl beside a claimed huge count /
+        # foreign sha submitted and ledgered as that dataset;
+        # the training text must be the snapshot it claims.
+        jsonl = snapshot.get("jsonl")
+        if type(jsonl) is not str or not jsonl:
+            return None
+        lines = jsonl.split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        if len(lines) != count or any(not line.strip()
+                                      for line in lines) \
+                or hashlib.sha256(
+                    jsonl.encode("utf-8")).hexdigest() != sha:
+            return None
     return {"version": version, "sha256": sha, "count": count}
 
 
@@ -273,6 +319,7 @@ def judged_job_record(job: Any) -> dict:
             or (raw_cost is not None and cost is None)
             or status is None
             or output is None or type(raw_stub) is not bool
+            or (output and job_stub_named(output) is not raw_stub)
             or created is None):
         raise ValueError("invalid finetune job record")
     return {
@@ -305,6 +352,13 @@ def clean_job_row(row: Any) -> Optional[dict]:
 
     status = job_status_or_none(row.get("status"),
                                 allow_empty=True)
+    is_stub = job_flag(row.get("is_stub"))
+    output = text(row.get("output_model"))
+    if output and job_stub_named(output) is not is_stub:
+        # job-check-e: a stored stub job naming a real output
+        # model (or the reverse) reads no output, never a
+        # trained model the stub never produced.
+        output = ""
     return {
         "job_id": job_id,
         "channel": job_channel_or_none(row.get("channel")) or "",
@@ -316,8 +370,8 @@ def clean_job_row(row: Any) -> Optional[dict]:
         "estimated_cost_usd": job_cost_or_none(
             row.get("estimated_cost_usd")),
         "status": status if status is not None else "unknown",
-        "output_model": text(row.get("output_model")),
-        "is_stub": job_flag(row.get("is_stub")),
+        "output_model": output,
+        "is_stub": is_stub,
         "created_at": job_epoch_or_none(row.get("created_at")) or 0.0,
     }
 
@@ -353,6 +407,9 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     results = report.get("results")
     if type(results) is not list or len(results) != total:
         return None
+    from src.common.distill_value import exam_fold, exam_text_or_none
+    from src.common.protocol_value import decoded_identity_text
+
     student_passed = teacher_passed = 0
     seen_items = set()
     for item in results:
@@ -363,9 +420,12 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                 or type(item.get("teacher_passed")) is not bool:
             return None
         # exam-check-b: one item repeated/respelled in the results
-        # is not total-many pieces of evidence.
-        from src.common.distill_value import exam_fold, exam_text_or_none
-
+        # is not total-many pieces of evidence. Encoded respelling
+        # is the same item too (job-check-e, protocol decode).
+        category = item.get("category")
+        if category is not None \
+                and exam_text_or_none(category, 128) is None:
+            return None
         for field, cap in (("source_example_id", 128),
                            ("question", 200_000)):
             raw = item.get(field)
@@ -380,15 +440,18 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
             judged = exam_text_or_none(raw, cap)
             if judged is None:
                 return None
-            identity = field + "\x00" + exam_fold(judged)
+            identity = field + "\x00" + exam_fold(
+                decoded_identity_text(judged))
             if identity in seen_items:
                 return None
             seen_items.add(identity)
         student_passed += item["student_passed"]
         teacher_passed += item["teacher_passed"]
-    # Evaluator rounds rates to 4dp; recomputed counts must agree.
-    if abs(student_passed / total - student_rate) > 0.0001 \
-            or abs(teacher_passed / total - teacher_rate) > 0.0001:
+    # Evaluator rounds rates to 4dp; claimed rates must be that
+    # rounding exactly -- a tolerance let 7999/10000 claim 0.80
+    # and register below the pass line (job-check-e).
+    if student_rate != round(student_passed / total, 4) \
+            or teacher_rate != round(teacher_passed / total, 4):
         return None
     return {"student_pass_rate": student_rate,
             "teacher_pass_rate": teacher_rate, "total": total}

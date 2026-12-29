@@ -33,9 +33,9 @@ from src.common.export_value import (
     judged_id_set,
 )
 from src.common.job_value import (
-    clean_job_row, exam_report_or_none, job_channel_or_none, job_id_or_none,
-    job_identity_or_none,
-    job_snapshot_or_none, job_text_or_none,
+    _shadow_known_keys, clean_job_row, exam_report_or_none,
+    job_channel_or_none, job_id_or_none, job_identity_or_none,
+    job_snapshot_or_none, job_stub_named, job_text_or_none,
     judged_job_record)
 from src.common.distill_value import (
     EXAM_MAX_GAP_TO_TEACHER as PASS_MAX_GAP_TO_TEACHER,
@@ -54,17 +54,9 @@ logger = logging.getLogger(__name__)
 
 
 def _stub_named(name: Any) -> bool:
-    """Stub identity spelling (job-check-d): stub / stub-* /
-    *-stub / stub.* names carry the stub mark in the ledger
-    itself; a stub channel named like a paid vendor does not."""
-    if type(name) is not str:
-        return False
-    lowered = name.lower()
-    return (lowered == "stub"
-            or lowered.startswith(("stub-", "stub_", "stub."))
-            or lowered.endswith(("-stub", "_stub", ".stub"))
-            or any(mark in lowered
-                   for mark in ("-stub-", "_stub_", ".stub.")))
+    """Stub identity delegates to the job authority (job-check-e:
+    any separator spelling, stub/student included)."""
+    return job_stub_named(name)
 
 
 def _safe_attr(obj: Any, name: str) -> Any:
@@ -382,6 +374,9 @@ class StubChannel(FineTuneChannel):
         judged = job_snapshot_or_none(snapshot)
         model = job_identity_or_none(base_model, allow_empty=True)
         if judged is None or model is None \
+                or type(snapshot) is not dict \
+                or type(snapshot.get("jsonl")) is not str \
+                or not snapshot.get("jsonl") \
                 or epochs_or_none(epochs) is None:
             raise FineTuneError("invalid_snapshot", "数据集快照不合法，未提交。")
         job_id = "stub-job-" + uuid.uuid4().hex[:12]
@@ -422,6 +417,13 @@ def estimate_training_cost_usd(
     jsonl = snapshot_jsonl_or_none(snapshot)
     judged_epochs = epochs_or_none(epochs)
     if jsonl is None or judged_epochs is None:
+        return None
+    if type(snapshot) is dict and any(
+            key in snapshot
+            for key in ("version", "sha256", "count")) \
+            and job_snapshot_or_none(snapshot) is None:
+        # job-check-e: a claimed snapshot whose jsonl is not
+        # that dataset estimates unknown, never a tiny price.
         return None
     try:
         raw_price = channel.price_per_1k_tokens()
@@ -515,8 +517,7 @@ class FineTuneJobStore(SqliteCloseMixin):
                         "succeeded": 4, "failed": 4,
                         "cancelled": 4, "canceled": 4}
                 if any(existing[k] != judged[k] for k in identity) \
-                        or (existing["estimated_cost_usd"] is not None
-                            and judged["estimated_cost_usd"]
+                        or (judged["estimated_cost_usd"]
                             != existing["estimated_cost_usd"]) \
                         or (existing["status"] in terminal
                             and judged["status"]
@@ -606,6 +607,9 @@ class FineTuneService:
         judged_base = job_identity_or_none(base_model, allow_empty=True)
         if type(is_stub) is not bool or channel_name is None \
                 or judged_snapshot is None or judged_base is None \
+                or type(snapshot) is not dict \
+                or type(snapshot.get("jsonl")) is not str \
+                or not snapshot.get("jsonl") \
                 or (is_stub and not _stub_named(channel_name)) \
                 or (not is_stub and _stub_named(channel_name)) \
                 or not callable(_safe_attr(channel, "submit")):
@@ -728,6 +732,14 @@ class FineTuneService:
             existing = self._store.get(judged)
             # training-check: another channel's poll must never
             # rewrite this job's status/output in the store.
+            if existing is not None and result.get("output_model") \
+                    and job_stub_named(result["output_model"]) \
+                    is not existing.get("is_stub"):
+                # job-check-e: a stub job's poll naming a real
+                # output model (or the reverse) is unknown,
+                # never a trained model in the ledger.
+                return {"job_id": judged, "status": "unknown",
+                        "output_model": None}
             if existing is not None \
                     and existing.get("channel") == channel_name:
                 existing["status"] = result["status"]
@@ -861,19 +873,32 @@ def distill_savings(
     # job-check-c: case-shadow / duplicate light rows first-wins
     # undercounted savings; every light row sums, garbage in any
     # light row reads unknown.
+    from src.common.protocol_value import decoded_identity_text
+
     light_rows = []
     if type(by_route) in (list, tuple):
         # job-check-d: 10000 non-light rows hid the light ledger
         # behind the slice; scan bounded, collect every light row.
+        # job-check-e: encoded light spelling is the same grade,
+        # never a hidden ledger row.
         for row in by_route[:100000]:
             if type(row) is dict and type(row.get("route_grade")) is str \
-                    and _fold_id(row["route_grade"]) == "light":
+                    and _fold_id(decoded_identity_text(
+                        row["route_grade"])) == "light":
                 light_rows.append(row)
     if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,
                 "reason": "账本里还没有 light 档调用"}
     # job-check-d: missing counts defaulted 0 and read an ok
     # zero saving; absent ledger numbers are unknown.
+    if any(_shadow_known_keys(
+            r, ("route_grade", "calls", "tokens_in", "tokens_out"))
+            for r in light_rows):
+        # job-check-e: an encoded/shadow count key beside the
+        # exact one is a second ledger row; savings unknown.
+        return {"light_calls": 0, "light_tokens": 0,
+                "saved_usd": None,
+                "reason": "账本 light 档计数不合法，节省记 unknown 不记 0"}
     judged_rows = [(cost_tokens_or_none(r.get("calls")),
                     cost_tokens_or_none(r.get("tokens_in")),
                     cost_tokens_or_none(r.get("tokens_out")))
