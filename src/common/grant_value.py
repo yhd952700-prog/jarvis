@@ -382,8 +382,12 @@ def _c1_control(text: str) -> bool:
     return any(0x80 <= ord(ch) <= 0x9f for ch in text)
 
 
-def grant_id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line grant identity, canonical, or None.
+def _canonical_identity(value: Any) -> Optional[str]:
+    """Canonical spelling of a grant identity, or None.
+
+    Shape/secret refusal lives in ``_identity_shape_refused``
+    / ``_split_secret``; this is only the folding every face
+    shares (strip, NFKC, principal, Zs, ``human:`` prefix).
 
     ``human:`` spellings and NFC/NFD fold to the one principal
     (``principal_names`` authority) and reserved spellings
@@ -433,6 +437,16 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # canonical identity).
     if len(canonical) > MAX_GRANT_ID_CHARS:
         return None
+    return canonical
+
+
+def _identity_shape_refused(canonical: str) -> bool:
+    """Every non-secret refusal ``grant_id_or_none`` applies.
+
+    Shared with the stored-row cheap pre-filter so garbage
+    rows are recognised without the secret scan and never eat
+    the judged-row cap (grant-check-n 20261228).
+    """
     squashed = _squashed_shadow(canonical)
     # Mixed-script homoglyph spelling (Cyrillic а in alice) is
     # a shadow identity; pure non-Latin names keep.  Reserved
@@ -465,7 +479,7 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # ``alice:ads`` / ``alice:$DATA``; owner/permission
     # already refused them).
     if squashed.endswith((":ads", ":$data")):
-        return None
+        return True
     # Entity/wrapped/edge second identity (grant-check-l
     # 20261228: ``&#97;lice`` / ``(alice)`` / ``.alice`` /
     # ``alice,`` / ``alice:ads.txt`` / ``a..b`` rode grant
@@ -475,7 +489,7 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # table; the ``*`` wildcard and spaced purposes keep.
     if canonical != "*" and (identity_shape_refused(canonical)
                              or identity_edge_refused(canonical)):
-        return None
+        return True
     # Injection separators split one identity into two in
     # downstream lists/logs: ``alice;bob`` / ``alice|bob`` /
     # ``alice,bob`` / ``alice#bob`` rode consent identity
@@ -493,15 +507,23 @@ def grant_id_or_none(value: Any) -> Optional[str]:
             or "/" in canonical or "\\" in canonical \
             or any(ch in "\u2044\u2215\u29f8\u29f5\u2571"
                    for ch in canonical):
-        return None
+        return True
     if not canonical or any(_noncharacter(ch) for ch in canonical) \
             or not (canonical == "*"
                     or any(ch.isalnum() for ch in canonical)) \
-            or _split_secret(canonical) \
             or is_reserved_role_principal(canonical) \
             or squashed == UNASSIGNED_PRINCIPAL \
             or squashed.startswith(
                 (RESERVED_PRINCIPAL_PREFIX, "role:")):
+        return True
+    return False
+
+
+def grant_id_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line grant identity, canonical, or None."""
+    canonical = _canonical_identity(value)
+    if canonical is None or _identity_shape_refused(canonical) \
+            or _split_secret(canonical):
         return None
     return canonical
 
@@ -593,15 +615,37 @@ def _cheap_grant_candidate(value: Any) -> bool:
     maps, 10001 duplicate alice rows hid bob).  The wildcard
     keeps; every legit identity passes.
     """
+    # Mirror the shape refusal on the canonical spelling
+    # (grant-check-n 20261228: distinct filler/entity/
+    # encoded/PUA/trailing-dot/ADS/homoglyph/reserved rows
+    # passed the old separator pre-filter, ate the judged cap
+    # and hid the real grant after them).  Canonical folding
+    # keeps legit human:/fullwidth spellings candidates; the
+    # exact secret shape is cheap to recognise too.  Split
+    # secrets still reach the judged scan.
     if type(value) is not str or len(value) > MAX_GRANT_ID_RAW_CHARS:
         return False
+    # Fast raw rejects (each is a shape refusal canonical
+    # folding never rescues) keep a garbage-prefix scan cheap;
+    # survivors still face the full canonical shape check.
+    from .path_value import filler_or_noncharacter
+
     stripped = value.strip()
-    if not stripped:
+    squashed_raw = _squashed_shadow(stripped)
+    if not stripped or filler_or_noncharacter(stripped) \
+            or _shadow_glyph(stripped) \
+            or _named_entity_shadow(stripped) \
+            or _encoded_shadow(stripped) \
+            or stripped.endswith(".") \
+            or squashed_raw.endswith((":ads", ":$data")) \
+            or squashed_raw.startswith(("role:", "(", "[", "{")):
         return False
-    if stripped == "*":
-        return True
-    return not any(ch in ";|<>?#,/\\" for ch in stripped) \
-        and any(ch.isalnum() for ch in stripped)
+    canonical = _canonical_identity(value)
+    if canonical is None or _identity_shape_refused(canonical):
+        return False
+    from .redaction import contains_secret
+
+    return not contains_secret(canonical)
 
 
 def consent_map_or_empty(value: Any) -> dict:
@@ -735,9 +779,15 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     # audit record (grant-check-f 20261227).  A space-split secret
     # or a noncharacter still rode it (consent-check-f).
     judged = audit_text_or_none(value, 2000)
+    from .path_value import filler_or_noncharacter
+
+    # Filler glyphs are invisible shadow text in the audit
+    # record (grant-check-n 20261228), same refusal as the
+    # label authorities; café/prose keep.
     if judged is None or any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
-            or _shadow_glyph(judged) or _split_secret(judged):
+            or _shadow_glyph(judged) or _split_secret(judged) \
+            or filler_or_noncharacter(judged):
         return None
     return judged
 
@@ -769,9 +819,12 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
         return None
     # A space-split secret / noncharacter is garbage evidence too
     # (consent-check-f 20261227).
+    from .path_value import filler_or_noncharacter
+
     if any(_noncharacter(ch) for ch in judged) \
             or _leading_mark(judged) or _c1_control(judged) \
-            or _shadow_glyph(judged) or _split_secret(judged):
+            or _shadow_glyph(judged) or _split_secret(judged) \
+            or filler_or_noncharacter(judged):
         return None
     return judged
 
