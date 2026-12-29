@@ -1371,6 +1371,20 @@ def _badge_token_or_none(value: Any, pattern: re.Pattern,
     return value
 
 
+def _animation_token_or_none(value: Any) -> str | None:
+    # The suffix judges like an icon token (badge-check-c): a
+    # reserved/leet suffix (mascot-anim-nu11 / -null /
+    # -global-legacy) rode beside the canonical class while the
+    # same spelling as icon or state was refused, because the
+    # whole prefixed token is not itself a reserved spelling.
+    if _badge_token_or_none(value, _ANIMATION_TOKEN, 128) is None:
+        return None
+    suffix = value[len("mascot-anim-"):]
+    if _badge_token_or_none(suffix, _BADGE_TOKEN, 64) is None:
+        return None
+    return value
+
+
 def presentation_verdict_or_none(
         value: Any, state: str,
         collaborating: bool = False) -> dict | None:
@@ -1397,8 +1411,7 @@ def presentation_verdict_or_none(
         return None
     icon = _badge_token_or_none(badge.get("icon"), _BADGE_TOKEN, 64)
     tone = _badge_token_or_none(badge.get("tone"), _BADGE_TOKEN, 64)
-    animation = _badge_token_or_none(
-        value.get("animation_class"), _ANIMATION_TOKEN, 128)
+    animation = _animation_token_or_none(value.get("animation_class"))
     reduced = mascot_id_or_none(value.get("reduced_motion_class"), cap=128)
     static = value.get("static_badge")
     if (icon is None or tone is None or animation is None
@@ -1455,9 +1468,8 @@ def presentation_verdict_or_none(
                     cleaned["icon"], _BADGE_TOKEN, 64) is None
                 or _badge_token_or_none(
                     cleaned["tone"], _BADGE_TOKEN, 64) is None
-                or _badge_token_or_none(
-                    cleaned["animation_class"],
-                    _ANIMATION_TOKEN, 128) is None
+                or _animation_token_or_none(
+                    cleaned["animation_class"]) is None
                 or cleaned["reduced_motion_class"] != "mascot-static"
                 or cleaned["label_zh"] != cleaned["label_zh"].strip()
                 or _homoglyph_shadow(cleaned["label_zh"])
