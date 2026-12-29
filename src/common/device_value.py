@@ -48,11 +48,33 @@ def _shadow_glyph(text: str) -> bool:
                or "\ufe20" <= ch <= "\ufe2f" for ch in text)
 
 
+_BARE_EMAIL_RE = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def _labelled_bad(text: str) -> bool:
+    # Labelled PII/synonym-secret/leet-sensitive text
+    # (device-check-e): magic_link-<value>/bank_account-<digits>/
+    # pin code 1234/信用分 750 rode entity/audit/pair beside the
+    # profile/mascot faces that already refused them; judgement
+    # delegates to the mascot labelled authority, bare topic/
+    # prose and bare email keep.
+    from .mascot_value import _labelled_bad_text
+
+    return _labelled_bad_text(text)
+
+
 def _clean_text(value: Any, limit: int = 256) -> str:
     """Exact single-line text; secret/bidi/shadow read empty."""
     text = heartbeat_text(value, limit=limit)
     if not text or any(ch in _BIDI for ch in text) \
-            or _shadow_glyph(text) or _secret_shaped(text):
+            or _shadow_glyph(text) or _labelled_bad(text) \
+            or (_secret_shaped(text)
+                and not _BARE_EMAIL_RE.fullmatch(text)):
+        # Bare email is an identity/contact, not a secret
+        # (device-check-e baseline regression: the secret scan
+        # read alice@example.com empty on every device face
+        # while principal/label faces keep it).
         return ""
     return text
 
@@ -72,7 +94,22 @@ def _identity_text(value: Any, limit: int = 256) -> str:
         return ""
     from .principal_names import principal_or_none
 
-    return principal_or_none(text) or ""
+    judged = principal_or_none(text) or ""
+    if not judged:
+        return ""
+    # Synonym/non-ASCII namespace and leet-reserved spellings
+    # (device-check-e): account:/person:/human<CJK>alice/
+    # role<emoji>alice/nu11/gl0bal_legacy rode device identity
+    # beside the bare name while grant/mascot faces refused
+    # them; judgement delegates to the grant identity-shape
+    # and mascot leet-reserved authorities.  café/space names/
+    # llama3:8b/read:docs keep.
+    from .grant_value import _identity_shape_refused
+    from .mascot_value import _leet_reserved
+
+    if _identity_shape_refused(judged) or _leet_reserved(judged):
+        return ""
+    return judged
 
 
 def device_now(value: Any) -> float:
@@ -125,13 +162,19 @@ def clean_id_list(value: Any) -> List[str]:
         return []
     out: List[str] = []
     seen = set()
-    from .principal_names import shadow_fold_text
+    from .retention_value import shadow_word
 
-    for item in value[:MAX_ID_LIST]:
+    # Garbage prefix (device-check-e): 1001 refused rows ate
+    # the input cap and hid the true id behind them; refused
+    # rows do not eat the output budget (bounded scan).
+    for item in value[:20000]:
+        if len(out) >= MAX_ID_LIST:
+            break
         text = _identity_text(item)
-        # Case/fullwidth spellings are one identity, not three
-        # notified agents (device-check-d).
-        key = shadow_fold_text(text).strip() if text else ""
+        # Case/fullwidth/leet spellings are one identity, not
+        # three notified agents (device-check-d/e: 4lice beside
+        # alice); shadow word delegates to retention.
+        key = shadow_word(text) if text else ""
         if text and key not in seen:
             seen.add(key)
             out.append(text)
@@ -144,7 +187,9 @@ def online_id_set(value: Any) -> Set[str]:
     if type(value) not in (list, tuple, set, frozenset):
         return set()
     out = set()
-    for item in itertools.islice(value, MAX_ID_LIST):
+    for item in itertools.islice(value, 20000):
+        if len(out) >= MAX_ID_LIST:
+            break
         judged = device_id_or_none(item) if type(item) is str else None
         if judged:
             out.add(judged)
@@ -161,7 +206,9 @@ def audit_text(value: Any, cap: int = 256) -> str:
         cap = 256
     text = optional_label_or_none(value, cap) or ""
     if any(ch in _BIDI for ch in text) or _shadow_glyph(text) \
-            or _secret_shaped(text):
+            or _labelled_bad(text) \
+            or (_secret_shaped(text)
+                and not _BARE_EMAIL_RE.fullmatch(text)):
         return ""
     return text
 
@@ -174,19 +221,38 @@ def audit_details(value: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     seen = set()
     from .auth_value import _sensitive_key
-    from .principal_names import shadow_fold_text
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key
+    from .retention_value import shadow_word
 
-    for key, item in list(dict.items(value))[:32]:
+    # Garbage/sensitive prefix (device-check-e): 32 refused
+    # keys ate the scan cap and hid the true detail behind
+    # them; refused keys do not eat the output budget.
+    for key, item in itertools.islice(dict.items(value), 10000):
+        if len(out) >= 32:
+            break
         name = audit_text(key, 64)
         lower = name.lower()
         # Sensitive synonyms (pwd/cvv/authorization/signature/
         # csrf) rode audit details verbatim (device-check-d);
         # judgement delegates to the auth authority, segment-
-        # exact so ``author`` keeps.  A shadow duplicate key
-        # (``ok`` + fullwidth) overwrote the first value;
-        # first wins.
-        folded = shadow_fold_text(name).strip() if name else ""
+        # exact so ``author`` keeps.  Bank/pin/ssh and PII/
+        # synonym-secret keys (device-check-e: bank_account/
+        # pin_code/ssh_key/voter_id/credit_score/magic_link/
+        # passw0rd) delegate to the redaction/privacy
+        # authorities plus the mascot bank/pin key set;
+        # author/token_count/country_code keep.  A shadow
+        # duplicate key (``ok`` + fullwidth, 4uthor beside
+        # author) overwrote the first value; first wins,
+        # shadow word delegates to retention.
+        folded = shadow_word(name) if name else ""
+        squashed = "".join(ch for ch in folded if ch.isalnum())
         if not name or folded in seen or _sensitive_key(name) \
+                or _is_pii_key(name) or _is_plaintext_field(name) \
+                or squashed in (
+                    "bankaccount", "bankaccountnumber",
+                    "accountnumber", "nationalid", "idnumber",
+                    "sshkey", "accesskeyid", "pincode") \
                 or lower in ("token", "key", "hash") or any(
                 s in lower for s in _SENSITIVE_KEYS) or lower.endswith(
                 _SENSITIVE_SUFFIXES):
@@ -241,13 +307,19 @@ def snapshot_urls(value: Any) -> List[str]:
     if type(value) not in (list, tuple):
         return []
     out: List[str] = []
-    for item in list(value)[:16]:
+    for item in list(value)[:1000]:
+        if len(out) >= 16:
+            break
         text = _clean_text(item, limit=512)
         # LAN/pair URLs are http(s) only; a stored
         # ``javascript:`` URL rode the snapshot verbatim
-        # (device-check-d).
+        # (device-check-d).  A wrapped path segment
+        # (``/[alice]``) or labelled query rode beside the
+        # oauth endpoint refusal (device-check-e); the IPv6
+        # loopback host ``[::1]`` keeps.
         if text and text.lower().startswith(
-                ("http://", "https://")) and text not in out:
+                ("http://", "https://")) and text not in out \
+                and not re.search(r"(?<!/)/\[[^\]]+\]", text):
             out.append(text)
     return out
 
@@ -273,12 +345,15 @@ def judged_device_rows(value: Any) -> List[Dict[str, Any]]:
     if type(value) not in (list, tuple):
         return []
     out: List[Dict[str, Any]] = []
-    for row in list(value)[:256]:
+    for row in list(value)[:20000]:
+        if len(out) >= 256:
+            break
         if type(row) is dict:
             cleaned = audit_details(row)
-            out.append({k: v for k, v in cleaned.items()
-                        if k.lower() != "code"
-                        and not k.lower().endswith("_code")})
+            if cleaned:
+                out.append({k: v for k, v in cleaned.items()
+                            if k.lower() != "code"
+                            and not k.lower().endswith("_code")})
     return out
 
 
@@ -326,13 +401,18 @@ def judged_bindings(value: Any) -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     seen = set()
-    from .principal_names import shadow_fold_text
+    from .retention_value import shadow_word
 
-    for entry in value[:MAX_BINDINGS]:
+    # Garbage prefix (device-check-e): refused rows ate the
+    # input cap and hid the true binding; bounded scan,
+    # leet shadow (4lice beside alice) is one binding.
+    for entry in value[:20000]:
+        if len(out) >= MAX_BINDINGS:
+            break
         if type(entry) is not dict:
             continue
         agent_id = _identity_text(dict.get(entry, "agent_id"))
-        key = shadow_fold_text(agent_id).strip() if agent_id else ""
+        key = shadow_word(agent_id) if agent_id else ""
         if not agent_id or key in seen:
             continue
         seen.add(key)
