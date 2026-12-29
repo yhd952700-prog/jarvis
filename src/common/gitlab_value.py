@@ -15,12 +15,15 @@ import re
 import unicodedata
 from enum import Enum
 from typing import Any, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 from src.common.crm_value import (
     crm_bool_or_raise, crm_date_or_raise, crm_retry_after,
 )
+from src.common.archive_value import archive_relpath_or_none
+from src.common.catalog_value import squashed_key
 from src.common.distill_value import secret_shaped
+from src.common.principal_names import shadow_fold_text
 
 __all__ = [
     "crm_bool_or_raise", "crm_date_or_raise", "crm_retry_after",
@@ -34,7 +37,9 @@ __all__ = [
     "gitlab_sha_or_raise", "gitlab_ssh_url_value",
     "gitlab_strict_json", "gitlab_text_or_raise", "gitlab_text_value",
     "gitlab_url_value", "gitlab_usernames_value",
-    "gitlab_variables_or_raise",
+    "gitlab_variables_or_raise", "gitlab_branch_value",
+    "gitlab_rate_header_value", "gitlab_sha_value",
+    "gitlab_state_value", "gitlab_token_value",
 ]
 
 _MAX_ROWS = 1000
@@ -53,6 +58,28 @@ _AUTH_KEYS = frozenset({
 })
 _URL_KEYS = frozenset({
     "web_url", "avatar_url", "http_url_to_repo", "url",
+})
+# gitlab-check: shadow/synonym credential keys (fullwidth token,
+# client_secret, refresh/csrf token, cookie, jwt, x-api-key, auth,
+# credentials, tokens, password2) rode extra beside the exact
+# names; judgement is by squashed spelling (catalog authority).
+_AUTH_SQUASHED = frozenset(
+    "".join(ch for ch in name if ch.isalnum())
+    for name in _AUTH_KEYS) | frozenset({
+        "clientsecret", "refreshtoken", "idtoken", "csrftoken",
+        "cookie", "jwt", "xapikey", "auth", "credentials",
+        "credential", "tokens", "password2", "authentication",
+        "sessionid", "sessioncookie",
+    })
+_URL_SQUASHED = frozenset(
+    "".join(ch for ch in name if ch.isalnum()) for name in _URL_KEYS)
+_DEVICE_SEGMENTS = frozenset(
+    {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+_CRED_QUERY = frozenset({
+    "privatetoken", "accesstoken", "token", "apikey",
+    "clientsecret", "password", "authorization",
 })
 _JOB_SCOPES = frozenset({
     "created", "pending", "running", "failed", "success",
@@ -135,8 +162,12 @@ def gitlab_optional_id_or_raise(value: Any,
 def gitlab_id_value(value: Any) -> int:
     if type(value) is int:
         return value if 0 <= value <= 10 ** 15 else 0
-    if type(value) is str and re.fullmatch(r"\d{1,16}", value.strip()):
-        parsed = int(value.strip())
+    # gitlab-check: shadow digits (fullwidth/Arabic), leading
+    # zeros and padding read as a real id beside the canonical
+    # spelling -- connect accepted a fullwidth-digit identity.
+    if type(value) is str and re.fullmatch(
+            r"0|[1-9][0-9]{0,15}", value):
+        parsed = int(value)
         return parsed if parsed <= 10 ** 15 else 0
     return 0
 
@@ -160,9 +191,13 @@ def gitlab_path_or_raise(value: Any, what: str = "path") -> str:
     if text.isdigit():
         return str(gitlab_id_or_raise(int(text), what))
     segments = text.split("/")
+    # gitlab-check: Windows device segments (con/con.txt/com1),
+    # double dots, trailing hyphen and .git suffix rode as a
+    # second project identity beside the canonical path.
     if not 1 <= len(segments) <= 20 or any(
-            not _SEGMENT.match(seg) or seg.endswith(".")
-            or seg.endswith(".git") and len(segments) == 1
+            not _SEGMENT.match(seg) or seg.endswith((".", "-"))
+            or seg.endswith(".git") or ".." in seg
+            or seg.split(".", 1)[0].lower() in _DEVICE_SEGMENTS
             for seg in segments):
         raise ValueError(f"invalid gitlab {what}")
     return quote(text, safe="")
@@ -170,10 +205,18 @@ def gitlab_path_or_raise(value: Any, what: str = "path") -> str:
 
 def gitlab_branch_or_raise(value: Any, what: str = "branch") -> str:
     text = _clean(value, 255)
+    # gitlab-check: empty/dot/dot-start/.lock components, encoded
+    # traversal, fullwidth slash and HEAD rode as branch names
+    # git itself refuses (check-ref-format component rules).
     if text is None or any(ch in text for ch in " ~^:?*[\\") \
             or ".." in text or text.startswith(("-", ".", "/")) \
             or text.endswith((".", "/", ".lock")) or "@{" in text \
-            or text == "@":
+            or text in ("@", "HEAD") or "／" in text \
+            or "＼" in text or re.search(
+                r"%(?:2e|2f|5c)", text, re.IGNORECASE) \
+            or any(not seg or seg.startswith((".", "-"))
+                   or seg.endswith((".", ".lock"))
+                   for seg in text.split("/")):
         raise ValueError(f"invalid gitlab {what}")
     return text
 
@@ -188,15 +231,18 @@ def gitlab_sha_or_raise(value: Any) -> str:
 def gitlab_file_path_or_raise(value: Any) -> str:
     """仓库文件路径：相对路径，穿越/绝对/反斜杠拒绝。"""
     text = _clean(value, 1024)
-    if text is None or "\\" in text or text.startswith("/"):
-        raise ValueError("invalid gitlab file_path")
-    segments = text.split("/")
-    if any(seg in ("", ".", "..") for seg in segments):
+    # gitlab-check: encoded traversal, ADS colon, device stems,
+    # trailing-dot and entity segments were encoded and sent;
+    # the archive relpath authority already judges these --
+    # require its canonical form to be the exact text.
+    if text is None or "\\" in text or text.startswith("/") \
+            or archive_relpath_or_none(text) != text:
         raise ValueError("invalid gitlab file_path")
     return quote(text, safe="")
 
 
-def gitlab_labels_or_raise(value: Any) -> Optional[str]:
+def gitlab_labels_or_raise(value: Any,
+                           allow_empty: bool = False) -> Optional[str]:
     """labels：裸字符串是一个标签，绝不逐字拆；逗号拒绝
     （API 以逗号分隔，带逗号标签会被拆成两个）。"""
     if value is None:
@@ -204,24 +250,30 @@ def gitlab_labels_or_raise(value: Any) -> Optional[str]:
     if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
-            or not 1 <= len(value) <= _MAX_ITEMS:
+            or not (0 if allow_empty else 1) <= len(value) \
+            <= _MAX_ITEMS:
         raise ValueError("invalid gitlab labels")
-    out = []
+    out, seen = [], set()
     for item in value:
         text = _clean(item, 255)
         if text is None or "," in text:
             raise ValueError("invalid gitlab labels")
-        if text not in out:
+        # gitlab-check: a fullwidth spelling beside the bare
+        # label was sent as a second label.
+        folded = shadow_fold_text(text)
+        if folded not in seen:
+            seen.add(folded)
             out.append(text)
     return ",".join(out)
 
 
-def gitlab_id_list_or_raise(value: Any,
-                            what: str = "ids") -> Optional[list]:
+def gitlab_id_list_or_raise(value: Any, what: str = "ids",
+                            allow_empty: bool = False) -> Optional[list]:
     if value is None:
         return None
     if type(value) not in (list, tuple) \
-            or not 1 <= len(value) <= _MAX_ITEMS:
+            or not (0 if allow_empty else 1) <= len(value) \
+            <= _MAX_ITEMS:
         raise ValueError(f"invalid gitlab {what}")
     out = []
     for item in value:
@@ -266,7 +318,8 @@ def gitlab_variables_or_raise(value: Any) -> Optional[list]:
         if type(key) is not str or not _ENV_KEY.match(key):
             raise ValueError("invalid gitlab variables")
         if type(item) is not str or len(item) > 10000 or any(
-                unicodedata.category(ch) in ("Cc", "Cs")
+                unicodedata.category(ch)
+                in ("Cc", "Cs", "Cf", "Co", "Cn")
                 and ch not in "\n\t" for ch in item):
             raise ValueError("invalid gitlab variables")
         out.append({"key": key, "value": item,
@@ -312,11 +365,13 @@ def gitlab_usernames_value(value: Any) -> list:
     """读面 assignees：dict 行取 username，裸字符串同判。"""
     if type(value) not in (list, tuple):
         return []
-    out = []
+    out, seen = [], set()
     for item in value[:_MAX_ITEMS]:
         raw = item.get("username") if type(item) is dict else item
         text = gitlab_text_value(raw, 255)
-        if text and text not in out:
+        folded = shadow_fold_text(text) if text else ""
+        if text and folded not in seen:
+            seen.add(folded)
             out.append(text)
     return out
 
@@ -332,7 +387,14 @@ def gitlab_url_value(value: Any) -> str:
     except ValueError:
         return ""
     if parts.scheme not in ("http", "https") or not parts.hostname \
-            or parts.username or parts.password:
+            or parts.username or parts.password \
+            or "%" in parts.hostname:
+        return ""
+    # gitlab-check: credential query params (private_token=...)
+    # and percent-encoded hosts rode read URLs verbatim.
+    if any(squashed_key(key) in _CRED_QUERY
+           for key, _ in parse_qsl(parts.query,
+                                   keep_blank_values=True)):
         return ""
     return text
 
@@ -341,21 +403,45 @@ def gitlab_ssh_url_value(value: Any) -> str:
     text = gitlab_text_value(value, 2048)
     if not text or secret_shaped(text):
         return ""
-    return text if _SSH_URL.match(text) else ""
+    match = re.fullmatch(
+        r"(?:git|ssh)@([A-Za-z0-9.\-]+)(?::([0-9]{1,5}))?"
+        r"[:/]([A-Za-z0-9_.\-/]+(?:\.git)?)", text)
+    if not match:
+        return ""
+    host, port, path = match.groups()
+    # gitlab-check: port 99999, edge/empty host labels and
+    # traversal path segments rode ssh clone URLs.
+    if port is not None and not 1 <= int(port) <= 65535:
+        return ""
+    if any(not label or label.startswith("-")
+           or label.endswith("-") for label in host.split(".")):
+        return ""
+    if any(seg in ("", ".", "..") for seg in path.split("/")):
+        return ""
+    return text
 
 
 def _extra_walk(value: Any, depth: int = 0) -> Any:
     if depth > 16:
         return None
     if type(value) is dict:
-        out = {}
+        out, seen = {}, set()
         for key, item in list(value.items())[:_MAX_ROWS]:
-            if type(key) is not str \
-                    or key.replace("-", "_").lower() in _AUTH_KEYS:
+            if type(key) is not str:
                 continue
-            if key in _URL_KEYS:
+            squashed = squashed_key(key)
+            if squashed in _AUTH_SQUASHED or squashed.endswith(
+                    ("token", "secret")):
+                continue
+            # gitlab-check: a shadow duplicate key beside the
+            # bare key rode as a second row.
+            folded = unicodedata.normalize("NFKC", key)
+            if folded in seen:
+                continue
+            seen.add(folded)
+            if squashed in _URL_SQUASHED:
                 out[key] = gitlab_url_value(item)
-            elif key == "ssh_url_to_repo":
+            elif squashed == "sshurltorepo":
                 out[key] = gitlab_ssh_url_value(item)
             else:
                 out[key] = _extra_walk(item, depth + 1)
@@ -373,8 +459,8 @@ def _extra_walk(value: Any, depth: int = 0) -> Any:
     if type(value) is int:
         return value if abs(value) <= 10 ** 15 else 0
     if type(value) is float:
-        return value if value == value and abs(value) <= 10 ** 15 \
-            else 0.0
+        return value + 0.0 if value == value \
+            and abs(value) <= 10 ** 15 else 0.0
     return None
 
 
@@ -389,19 +475,28 @@ def gitlab_extra_clean(data: Any) -> dict:
 def gitlab_strict_json(body: bytes) -> Any:
     """应答 JSON：重复键/NaN/Infinity 拒绝，不静默末行胜。"""
     def _no_dupes(pairs: list) -> dict:
-        out = {}
+        out, seen = {}, set()
         for key, item in pairs:
-            if key in out:
+            # gitlab-check: a fullwidth duplicate key beside
+            # the bare key rode as a second row.
+            folded = unicodedata.normalize("NFKC", key)
+            if key in out or folded in seen:
                 raise ValueError("duplicate json key")
+            seen.add(folded)
             out[key] = item
         return out
 
     def _no_const(name: str) -> Any:
         raise ValueError(f"invalid json constant {name}")
 
-    return json.loads(body.decode("utf-8"),
-                      object_pairs_hook=_no_dupes,
-                      parse_constant=_no_const)
+    try:
+        return json.loads(body.decode("utf-8"),
+                          object_pairs_hook=_no_dupes,
+                          parse_constant=_no_const)
+    except RecursionError:
+        # gitlab-check: deep nesting crashed the transport
+        # with RecursionError instead of a judged refusal.
+        raise ValueError("json nesting too deep") from None
 
 
 def gitlab_file_value(data: Any) -> dict:
@@ -415,3 +510,51 @@ def gitlab_file_value(data: Any) -> dict:
         elif "content" in out:
             out["content"] = ""
     return out
+
+
+def gitlab_state_value(value: Any, choices: Any) -> str:
+    """Read-face state: shadow spelling reads the true word,
+    garbage reads empty (never a second state beside it)."""
+    text = gitlab_text_value(value, 64)
+    if not text:
+        return ""
+    folded = shadow_fold_text(text).strip()
+    return folded if folded in choices else ""
+
+
+def gitlab_sha_value(value: Any) -> str:
+    """Read-face sha: hex only, garbage reads empty."""
+    text = gitlab_text_value(value, 64)
+    return text if text and _HEX.match(text) else ""
+
+
+def gitlab_branch_value(value: Any) -> str:
+    """Read-face branch: judged branch name or empty."""
+    try:
+        return gitlab_branch_or_raise(value, "branch")
+    except ValueError:
+        return ""
+
+
+def gitlab_rate_header_value(raw: Any) -> Optional[int]:
+    """RateLimit header: exact ASCII digits, bounded before
+    int() -- giant digit strings crashed int conversion and
+    shadow digits read as a real limit (gitlab-check)."""
+    if type(raw) is str and re.fullmatch(r"0|[1-9][0-9]{0,15}", raw):
+        value = int(raw)
+        return value if value <= 10 ** 15 else None
+    return None
+
+
+def gitlab_token_value(token: Any) -> str:
+    """Token shape re-judged before send: invisible/control/
+    bidi tampering reads empty so the caller zero-sends."""
+    if type(token) is not str:
+        return ""
+    text = token.strip()
+    if not text or len(text) > 8192 or any(
+            ch.isspace() or ord(ch) == 0x7F
+            or unicodedata.category(ch)
+            in ("Cc", "Cf", "Cs", "Co", "Cn") for ch in text):
+        return ""
+    return text

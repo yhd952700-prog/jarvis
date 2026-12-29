@@ -36,7 +36,9 @@ from src.common.gitlab_value import (
     gitlab_labels_or_raise, gitlab_labels_value,
     gitlab_optional_id_or_raise, gitlab_optional_text_or_raise,
     gitlab_path_or_raise, gitlab_rows, gitlab_scope_or_raise,
-    gitlab_search_or_raise, gitlab_sha_or_raise,
+    gitlab_branch_value, gitlab_rate_header_value,
+    gitlab_search_or_raise, gitlab_sha_or_raise, gitlab_sha_value,
+    gitlab_state_value, gitlab_token_value,
     gitlab_ssh_url_value, gitlab_strict_json, gitlab_text_or_raise,
     gitlab_text_value, gitlab_url_value, gitlab_usernames_value,
     gitlab_variables_or_raise,
@@ -436,10 +438,13 @@ class GitlabAdapter(BaseIntegrationAdapter):
             payload["state_event"] = gitlab_choice_or_raise(
                 state_event, ("close", "reopen"), "state_event")
         if labels is not None:
-            payload["labels"] = gitlab_labels_or_raise(labels) or ""
+            # gitlab-check: empty list clears labels; it was
+            # refused, so labels could never be cleared.
+            payload["labels"] = gitlab_labels_or_raise(
+                labels, allow_empty=True) or ""
         if assignee_ids is not None:
             payload["assignee_ids"] = gitlab_id_list_or_raise(
-                assignee_ids, "assignee_ids") or []
+                assignee_ids, "assignee_ids", allow_empty=True) or []
         if not payload:
             raise ValueError("invalid gitlab update: nothing to update")
         data = self._api_call(
@@ -846,8 +851,10 @@ class GitlabAdapter(BaseIntegrationAdapter):
                 512),
             visibility=visibility if visibility in _VISIBILITY
             else "private",
-            default_branch=gitlab_text_value(
-                row.get("default_branch"), 255) or "main",
+            default_branch=(
+                gitlab_branch_value(row.get("default_branch"))
+                if gitlab_text_value(row.get("default_branch"), 255)
+                else "main"),
             ssh_url_to_repo=gitlab_ssh_url_value(
                 row.get("ssh_url_to_repo")),
             http_url_to_repo=gitlab_url_value(
@@ -870,7 +877,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             iid=gitlab_id_value(row.get("iid")),
             title=gitlab_text_value(row.get("title"), 1000),
             description=gitlab_text_value(row.get("description")),
-            state=gitlab_text_value(row.get("state"), 32),
+            state=gitlab_state_value(
+                row.get("state"), ("opened", "closed")),
             web_url=gitlab_url_value(row.get("web_url")),
             author_username=gitlab_text_value(
                 author.get("username"), 255),
@@ -893,7 +901,9 @@ class GitlabAdapter(BaseIntegrationAdapter):
                   project_path: str) -> GitlabMergeRequest:
         row = self._row(data)
         author = gitlab_dict_value(row, "author")
-        state = gitlab_text_value(row.get("state"), 32)
+        state = gitlab_state_value(
+            row.get("state"),
+            ("opened", "closed", "merged", "locked"))
         return GitlabMergeRequest(
             iid=gitlab_id_value(row.get("iid")),
             title=gitlab_text_value(row.get("title"), 1000),
@@ -902,11 +912,11 @@ class GitlabAdapter(BaseIntegrationAdapter):
             web_url=gitlab_url_value(row.get("web_url")),
             author_username=gitlab_text_value(
                 author.get("username"), 255),
-            source_branch=gitlab_text_value(
-                row.get("source_branch"), 255),
-            target_branch=gitlab_text_value(
-                row.get("target_branch"), 255),
-            sha=gitlab_text_value(row.get("sha"), 64),
+            source_branch=gitlab_branch_value(
+                row.get("source_branch")),
+            target_branch=gitlab_branch_value(
+                row.get("target_branch")),
+            sha=gitlab_sha_value(row.get("sha")),
             merge_status=gitlab_text_value(row.get("merge_status"), 64),
             merged=state == "merged",
             merged_by=gitlab_text_value(
@@ -928,9 +938,11 @@ class GitlabAdapter(BaseIntegrationAdapter):
         row = self._row(data)
         return GitlabPipeline(
             id=gitlab_id_value(row.get("id")),
-            status=gitlab_text_value(row.get("status"), 64),
-            ref=gitlab_text_value(row.get("ref"), 255),
-            sha=gitlab_text_value(row.get("sha"), 64),
+            status=gitlab_state_value(
+                row.get("status"),
+                tuple(s.value for s in GitlabPipelineStatus)),
+            ref=gitlab_branch_value(row.get("ref")),
+            sha=gitlab_sha_value(row.get("sha")),
             web_url=gitlab_url_value(row.get("web_url")),
             source=gitlab_text_value(row.get("source"), 64),
             created_at=gitlab_text_value(row.get("created_at"), 64),
@@ -947,8 +959,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
                       project_path: str) -> GitlabCommit:
         row = self._row(data)
         return GitlabCommit(
-            id=gitlab_text_value(row.get("id"), 64),
-            short_id=gitlab_text_value(row.get("short_id"), 64),
+            id=gitlab_sha_value(row.get("id")),
+            short_id=gitlab_sha_value(row.get("short_id")),
             title=gitlab_text_value(row.get("title"), 1000),
             message=gitlab_text_value(row.get("message")),
             author_name=gitlab_text_value(row.get("author_name"), 255),
@@ -970,7 +982,10 @@ class GitlabAdapter(BaseIntegrationAdapter):
             username=gitlab_text_value(row.get("username"), 255),
             name=gitlab_text_value(row.get("name"), 255),
             email=gitlab_text_value(row.get("email"), 255),
-            state=gitlab_text_value(row.get("state"), 32),
+            state=gitlab_state_value(
+                row.get("state"),
+                ("active", "blocked", "deactivated", "banned",
+                 "ldap_blocked")),
             avatar_url=gitlab_url_value(row.get("avatar_url")),
             web_url=gitlab_url_value(row.get("web_url")),
             is_admin=row.get("is_admin") is True,
@@ -1003,13 +1018,9 @@ class GitlabAdapter(BaseIntegrationAdapter):
 
     def _judged_token(self) -> str:
         """发送前复判令牌形状（篡改后零发送）。"""
-        token = self.config.access_token or self.config.api_key or ""
-        if type(token) is not str:
-            raise self._handle_error(
-                "GitLab token is not configured", status_code=401)
-        token = token.strip()
-        if not token or len(token) > 8192 or any(
-                ch.isspace() or ord(ch) < 32 for ch in token):
+        token = gitlab_token_value(
+            self.config.access_token or self.config.api_key or "")
+        if not token:
             raise self._handle_error(
                 "GitLab token is not configured", status_code=401)
         return token
@@ -1020,10 +1031,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
             raw = headers.get(name)
         except Exception:
             return None
-        if type(raw) is str and raw.strip().isdigit():
-            value = int(raw.strip())
-            return value if value <= 10 ** 15 else None
-        return None
+        return gitlab_rate_header_value(raw)
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],
