@@ -8694,5 +8694,7 @@
  "经验沉淀：已沉淀": "Experience capture: captured",
  "（点我记一次学规矩）": "(tap to record learning the rules)",
  "（点我记一次打回）": "(tap to record a send-back)",
- "（点我记一次沉淀）": "(tap to record a capture)"
+ "（点我记一次沉淀）": "(tap to record a capture)",
+ "多渠道收消息：已收消息": "Multi-channel inbox: messages received",
+ "（点我记一次收消息）": "(tap to record receiving messages)"
 }
