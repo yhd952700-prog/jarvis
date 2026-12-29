@@ -93,16 +93,38 @@ def metric_payload_or_none(body: Any) -> Optional[Dict[str, Any]]:
     return {
         "provider": provider,
         "model": model,
-        "latency_ms": latency_ms,
-        "success_rate": success_rate,
+        # -0.0 is one zero (server-check-b: success_rate -0.0
+        # stored a second zero beside 0.0).
+        "latency_ms": latency_ms + 0.0,
+        "success_rate": success_rate + 0.0,
     }
 
 
 def _unsafe_text(text: str) -> bool:
+    # server-check-b: invisible filler glyphs (braille blank,
+    # Hangul fillers, object replacement, Khmer inherent
+    # vowels -- visible categories So/Lo/Mn) rode expression
+    # and path and echoed back; a pure-filler expression read
+    # as a real one. Filler set delegates to principal_names.
+    from .principal_names import _INVISIBLE_FILLERS
+
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn",
-                                     "Zl", "Zp")
+        ch in _INVISIBLE_FILLERS
+        or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co",
+                                        "Cn", "Zl", "Zp")
         for ch in text)
+
+
+def _secret_text(text: str) -> bool:
+    # server-check-b: split secret (s k-... / sk -...) and
+    # synonym assignments (reset_code= / magic_link=) rode
+    # expression/path echo while session shape refused only
+    # exact labels; payload secret_text is the split/synonym
+    # authority, session shape stays as the label face.
+    from .payload_value import secret_text
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text) or secret_text(text)
 
 
 def expression_or_none(value: Any) -> Optional[str]:
@@ -110,9 +132,7 @@ def expression_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip() \
             or len(value) > MAX_EXPRESSION or _unsafe_text(value):
         return None
-    from .session_value import secret_shaped_text
-
-    if secret_shaped_text(value):
+    if _secret_text(value):
         return None
     return value
 
@@ -147,9 +167,7 @@ def file_path_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip() \
             or len(value) > MAX_PATH or _unsafe_text(value):
         return None
-    from .session_value import secret_shaped_text
-
-    if secret_shaped_text(value):
+    if _secret_text(value):
         return None
     return value
 

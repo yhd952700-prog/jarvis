@@ -36,7 +36,11 @@ metrics_app = MetricsApplication()
 # 事件的坏先例。
 
 _GUARDED_HEADERS = (
-    "host", "origin", "referer", "referrer", "sec-fetch-site")
+    "host", "origin", "referer", "referrer", "sec-fetch-site",
+    # server-check-b: duplicate content-type first-value-wins
+    # let application/json beside text/plain record a metric;
+    # conflicting duplicates fail closed like Host.
+    "content-type")
 
 
 class _LegacyServerGuard:
@@ -120,4 +124,7 @@ async def add_metric(request: Request) -> dict:
     try:
         return metrics_app.record_metric(**payload)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # server-check-b: exception text echoed to the caller
+        # (secret/control-shaped detail rode the reply).
+        raise HTTPException(
+            status_code=422, detail="invalid metric") from exc
