@@ -551,6 +551,26 @@ def _sensitive_details_key(key: str) -> bool:
     return _is_plaintext_field(key)
 
 
+def _synonym_spaced_secret(text: str) -> bool:
+    """Synonym label + spaced value ("reset_code ABC123456",
+    leet "p@ssword <value>"): the field name itself is not
+    prose; a following value token makes it a credential,
+    "password manager" and "token count is 3" keep (plain
+    labels excluded). Leaf judgement (privacy field table
+    only) so the distill authority can delegate here without
+    the payload/session cycle (training-check-e)."""
+    from src.common.privacy_value import _is_plaintext_field
+
+    tokens = text.split()
+    for i, token in enumerate(tokens[:-1]):
+        core = token.strip(":=,;[]()<>\"'`")
+        if _is_plaintext_field(core) and (
+                "_" in core or any(ch in core for ch in "@30517$")) \
+                and len(tokens[i + 1]) >= 4:
+            return True
+    return False
+
+
 def _contains_secret_joined(text: str) -> bool:
     """Secret scan over split spellings (gdpr-check-d/f/g):
     space/separator/punctuation/encoded splits (``s,k-...`` /

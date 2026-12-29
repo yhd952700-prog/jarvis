@@ -48,10 +48,18 @@ def secret_shaped(text: str) -> bool:
     few-shot prompt while other faces refused them. Split
     judgement delegates to the grant authority, decoded copies
     judge too; ordinary prose keeps."""
+    from src.common.compliance_value import _synonym_spaced_secret
     from src.common.grant_value import _split_secret
     from src.common.redaction import contains_secret
 
-    if contains_secret(text) or _split_secret(text):
+    # training-check-e: space-separated synonym secret
+    # (magic_link/invite_code/reset_code <value>, p@ssword
+    # <value>) rode question/answer into split, exam and the
+    # exported JSONL while job/dataset faces refused it;
+    # judgement delegates to the compliance joined-secret
+    # leaf authority. Password-manager / token-count prose keeps.
+    if contains_secret(text) or _split_secret(text) \
+            or _synonym_spaced_secret(text):
         return True
     # distill-check-d: leet/synonym/variant-colon secret labels
     # (p@ssword:/s3cret=/reset_code=/token\u2236) rode sanitize,
@@ -97,6 +105,16 @@ def secret_shaped(text: str) -> bool:
             if contains_secret(decoded) or _split_secret(decoded):
                 return True
     return False
+
+
+def pii_shaped(text: str) -> bool:
+    """Labelled PII judgement delegates to the redaction
+    authority (training-check-e): voter id / pickup code /
+    labelled ID rode training text while dataset/job faces
+    refused them."""
+    from src.common.redaction import pii_violations
+
+    return bool(pii_violations(text))
 
 
 _BIDI_CONTROLS = frozenset(
@@ -159,6 +177,13 @@ LEVEL_ALIASES = {
     "confidential": "internal",
     "sensitive": "sensitive", "敏感": "sensitive",
     "敏感级": "sensitive", "secret": "sensitive", "机密": "sensitive",
+    # training-check-e: router sensitive synonyms and the
+    # 机密级 spelling read unknown beside 内部级/敏感级.
+    "机密级": "sensitive", "绝密": "sensitive", "秘密": "sensitive",
+    "隐私": "sensitive", "top_secret": "sensitive",
+    "top-secret": "sensitive", "classified": "sensitive",
+    "restricted": "sensitive", "private": "sensitive",
+    "personal": "sensitive", "pii": "sensitive",
 }
 
 
@@ -170,7 +195,9 @@ def level_or_none(value: Any) -> Optional[str]:
         return level
     # distill-check-d: variant-tail / leet sensitive spelling
     # read unknown beside the encoded spelling that read true.
-    folded = exam_fold(value).strip(" .;:")
+    # training-check-e: wrapped [sensitive] / «sensitive»
+    # read unknown beside the bare spelling.
+    folded = exam_fold(value).strip(" .;:[]«»(){}")
     level = LEVEL_ALIASES.get(folded)
     if level is not None:
         return level
@@ -315,7 +342,7 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
     if _shadow_glyph(text) or _leading_mark(text) \
             or filler_or_noncharacter(text) \
             or secret_shaped(text) or _split_secret(text) \
-            or not exam_fold(text):
+            or pii_shaped(text) or not exam_fold(text):
         return None
     # exam-check-e: LRM/RLM and interlinear glyphs rode the
     # question text payload/guard faces refuse; punctuation-
@@ -341,10 +368,22 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
         # placeholders posed beside the canonical identity;
         # judgement delegates to the catalog/principal
         # authorities, no copy here.
+        # training-check-e: wrapped [ex-1], variant-tail
+        # ex-1。 and namespace-synonym subject:/login: ids
+        # posed beside the canonical identity.
+        folded_id = exam_fold(text)
         if _named_entity_shadow(text) \
                 or _encoded_variant_refused(text) \
                 or identity_shape_refused(text) or any(
-                ch in text for ch in ";|?#,<>"):
+                ch in text for ch in ";|?#,<>") \
+                or text.strip() != text \
+                or (len(text) >= 2 and text[0] in "[«({"
+                    and text[-1] in "]»)}") \
+                or folded_id.endswith((".", ":", ";")) \
+                or folded_id.split(":", 1)[0] in (
+                    "subject", "login", "chief", "guest",
+                    "viewer", "human", "bot", "assistant") \
+                and ":" in folded_id:
             return None
     return text
 
@@ -381,8 +420,11 @@ def _shadow_key_refused(row: dict, canonical: Any) -> bool:
     for key in row:
         if type(key) is not str:
             return True
-        if key not in canonical \
-                and exam_fold(key) in folded_canonical:
+        # training-check-e: wrapped [classification] and
+        # variant-tail classification。 beside the exact key
+        # were a second payload the fold never matched.
+        folded = exam_fold(key).strip(" .;:[]«»(){}")
+        if key not in canonical and folded in folded_canonical:
             return True
     return False
 
@@ -421,7 +463,12 @@ def row_or_none(row: Any, categories: Any, labels: Any,
         return None
     if secret_shaped(example_id) \
             or any(ch in _BIDI_CONTROLS for ch in example_id) \
-            or secret_shaped(question) or secret_shaped(answer):
+            or secret_shaped(question) or secret_shaped(answer) \
+            or pii_shaped(question) or pii_shaped(answer) \
+            or any(pii_shaped(v) or secret_shaped(v) for v in (
+                row.get("teacher"), row.get("source_kind"),
+                row.get("source_id"))
+                if type(v) is str):
         return None
     assumed_raw = row.get("classification_assumed")
     assumed = assumed_raw if type(assumed_raw) is bool else (
@@ -451,9 +498,14 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         return None
     if value in categories:
         return value
-    folded = exam_fold(value).strip(" .;:")
+    # training-check-e: wrapped [summary] and leet
+    # summ@ry / 5ummary read unknown beside summary.
+    folded = exam_fold(value).strip(" .;:[]«»(){}")
+    leet = folded.translate(str.maketrans({
+        "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
+        "7": "t", "$": "s"}))
     for known in categories:
-        if type(known) is str and exam_fold(known) == folded:
+        if type(known) is str and exam_fold(known) in (folded, leet):
             return known
     return None
 
@@ -475,10 +527,30 @@ def training_example_or_none(row: Any) -> Optional[dict]:
     question = exam_text_or_none(row.get("question"))
     answer = body_text(row.get("answer"))
     classification = level_or_none(row.get("classification"))
+    from src.common.compliance_value import _synonym_spaced_secret
+
     if (example_id is None or category is None or question is None
             or answer is None
+            or _synonym_spaced_secret(answer) or pii_shaped(answer)
             or classification not in ("public", "internal")):
         return None
     return {"example_id": example_id, "category": category,
             "question": question, "answer": answer,
             "classification": classification}
+
+
+def training_role_or_none(value: Any) -> Optional[str]:
+    """Harvest role judgement (training-check-e): wrapped
+    [user], leet us3r and variant-tail user。 lost the pair
+    beside the QP spelling that read true. Only user /
+    assistant are harvest roles; system reads None."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    folded = exam_fold(value).strip(" .;:[]«»(){}")
+    leet = folded.translate(str.maketrans({
+        "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
+        "7": "t", "$": "s"}))
+    for role in ("user", "assistant"):
+        if folded == role or leet == role:
+            return role
+    return None

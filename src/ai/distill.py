@@ -177,10 +177,12 @@ def sanitize_text(text: str) -> Tuple[str, int]:
     for _kind, pattern in _SECRET_PATTERNS:
         cleaned, n = pattern.subn(REDACTED_PLACEHOLDER, cleaned)
         hits += n
-    if _dv.secret_shaped(cleaned):
+    if _dv.secret_shaped(cleaned) or _dv.pii_shaped(cleaned):
         # evasion shapes the local patterns missed (separator/
-        # entity/percent-split secret, distill-check-b): whole
-        # text held, never stored or served in pieces
+        # entity/percent-split secret, distill-check-b;
+        # synonym secret and labelled PII the local patterns
+        # never matched, training-check-e): whole text held,
+        # never stored or served in pieces
         return REDACTED_PLACEHOLDER, hits + 1
     return cleaned, hits
 
@@ -432,14 +434,15 @@ def harvest_conversation_turns(
     # a garbage prefix used to consume the turn cap and hide
     # every real pair; shadow/case role spelling is the same
     # role, never a lost pair.
-    for turn in list(turns)[:100000]:
-        if pairs >= 10000:
+    # training-check-e: a 100000 garbage prefix consumed the
+    # slice and hid the real pair; scan bounded by judged
+    # pairs, and wrapped/leet role spelling is the same role.
+    for scanned, turn in enumerate(turns):
+        if pairs >= 10000 or scanned >= 1000000:
             break
         if type(turn) is not dict:
             continue
-        raw_role = turn.get("role")
-        role = _dv.exam_fold(raw_role) \
-            if type(raw_role) is str and len(raw_role) <= 64 else ""
+        role = _dv.training_role_or_none(turn.get("role")) or ""
         if role == "user":
             pending_user = turn
         elif role == "assistant" and pending_user is not None:

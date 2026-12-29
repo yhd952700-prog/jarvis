@@ -137,14 +137,21 @@ def _dedup_examples(rows) -> List[Dict[str, Any]]:
     # content leaked across the wall dedup-by-id never saw.
     seen_ids = set()
     seen_questions = set()
+    seen_answers = set()
     out = []
     for row in rows:
         id_key = _fold_id(row["example_id"])
         q_key = exam_fold(row["question"])
-        if id_key in seen_ids or q_key in seen_questions:
+        # training-check-e: the same answer under a second
+        # question sat in train while its twin sat the exam;
+        # duplicate answer content leaks across the wall too.
+        a_key = exam_fold(row["answer"])
+        if id_key in seen_ids or q_key in seen_questions \
+                or a_key in seen_answers:
             continue
         seen_ids.add(id_key)
         seen_questions.add(q_key)
+        seen_answers.add(a_key)
         out.append(row)
     return out
 
@@ -182,6 +189,7 @@ def export_dataset(
                 (judged_id_set(exclude_ids, "exclude_ids") or set())}
     seen_ids = set()
     seen_questions = set()
+    seen_answers = set()
     lines: List[str] = []
     skipped_level = 0
     skipped_dirty = 0
@@ -195,10 +203,12 @@ def export_dataset(
             skipped_excluded += 1
             continue
         if _fold_id(ex["example_id"]) in seen_ids \
-                or exam_fold(ex["question"]) in seen_questions:
+                or exam_fold(ex["question"]) in seen_questions \
+                or exam_fold(ex["answer"]) in seen_answers:
             continue
         seen_ids.add(_fold_id(ex["example_id"]))
         seen_questions.add(exam_fold(ex["question"]))
+        seen_answers.add(exam_fold(ex["answer"]))
         if ex["classification"] not in (LEVEL_PUBLIC, LEVEL_INTERNAL):
             skipped_level += 1
             continue
@@ -238,12 +248,25 @@ def exam_items_from_heldout(
     # exam-check-c: bounded scan, judged collection -- a garbage
     # prefix hid every heldout row, and shadow/secret phrases
     # became keywords the evaluator then refused wholesale.
-    for raw in heldout[:100000]:
-        if len(items) >= 10000:
+    seen_ids = set()
+    seen_questions = set()
+    seen_answers = set()
+    # training-check-e: a 100000 garbage prefix hid every
+    # heldout row behind the slice, and duplicate rows
+    # inflated the exam count; scan bounded by judged items.
+    for scanned, raw in enumerate(heldout):
+        if len(items) >= 10000 or scanned >= 1000000:
             break
         ex = training_example_or_none(raw)
         if ex is None:
             continue
+        if _fold_id(ex["example_id"]) in seen_ids \
+                or exam_fold(ex["question"]) in seen_questions \
+                or exam_fold(ex["answer"]) in seen_answers:
+            continue
+        seen_ids.add(_fold_id(ex["example_id"]))
+        seen_questions.add(exam_fold(ex["question"]))
+        seen_answers.add(exam_fold(ex["answer"]))
         phrases = []
         seen_phrases = set()
         for part in _split_phrases(ex["answer"]):
