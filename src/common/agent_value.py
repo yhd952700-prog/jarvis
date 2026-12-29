@@ -843,3 +843,60 @@ def judged_task_rows(value: Any) -> List[dict]:
         if type(item) is dict:
             rows.append(item)
     return rows
+
+
+# --- T3 Code audit (queue 133, MIT design learned) ---
+# External coding-agent control plane drives official harnesses
+# the owner already signed into and never resells tokens;
+# sessions/worktrees/approvals in one interface. Jarvis
+# stricter: registered harness only, named Space+worktree,
+# owner subscription, no token resale or credential borrowing,
+# sandbox required, approvals owner-visible, spend bounded.
+
+EXTERNAL_HARNESSES = frozenset({
+    "claude-code", "codex", "cursor", "opencode", "acp",
+})
+
+
+def judged_external_agent_session(
+        space_id, harness, worktree, owner_subscription,
+        token_resale, credential_borrowing, sandbox,
+        approvals_visible, spend_cap_usd, remote_approval):
+    """External agent session admission; garbage reads None."""
+    flags = (owner_subscription, token_resale,
+             credential_borrowing, sandbox,
+             approvals_visible, remote_approval)
+    if any(type(f) is not bool for f in flags):
+        return None
+    if type(space_id) is not str or type(harness) is not str \
+            or type(worktree) is not str:
+        return None
+    if type(spend_cap_usd) not in (int, float) \
+            or isinstance(spend_cap_usd, bool) \
+            or not _math.isfinite(spend_cap_usd):
+        return None
+    if space_id == "*":
+        return "refuse_wildcard_space"
+    if not space_id.strip():
+        return None
+    if harness not in EXTERNAL_HARNESSES:
+        return "refuse_unregistered_harness"
+    if not worktree.strip():
+        return "refuse_no_worktree"
+    if token_resale:
+        return "refuse_token_resale"
+    if credential_borrowing:
+        return "refuse_credential_borrowing"
+    if not owner_subscription:
+        return "refuse_no_owner_subscription"
+    if not sandbox:
+        return "refuse_no_sandbox"
+    if not approvals_visible:
+        return "refuse_approvals_hidden"
+    if not 0 < spend_cap_usd <= 100:
+        return "refuse_spend_unbounded"
+    return "start"
+
+
+def external_agent_may_start(**kwargs) -> bool:
+    return judged_external_agent_session(**kwargs) == "start"
