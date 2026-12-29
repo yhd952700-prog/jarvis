@@ -58,8 +58,13 @@ def test_variant_punctuation_one_item_identity_refused():
 def test_nonsense_category_not_laundered_to_none():
     rep = _run([_item(cat="nonsense")])
     assert rep["total"] == 0 and rep["passed"] is False
+    # exam-check-g 配套: distill-check-e judged the canonical
+    # Chinese label the one category (label respelling), so
+    # 资料摘要 counts as summary beside summ=61ry; nonsense
+    # above still refuses.
     rep = _run([_item(cat="资料摘要")])
-    assert rep["total"] == 0 and rep["passed"] is False
+    assert rep["total"] == 1
+    assert rep["results"][0]["category"] == "summary"
     rep = _run([_item(cat="summ=61ry")])
     assert rep["total"] == 1
     assert rep["results"][0]["category"] == "summary"

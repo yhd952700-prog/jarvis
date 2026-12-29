@@ -367,6 +367,12 @@ _EXAM_VARIANT_PUNCT = str.maketrans({
     "\u02cd": ".", "\u2044": "/", "\u2215": "/",
     "\u29f8": "/", "\u29f5": "/", "\u2571": "/",
     "\u2572": "/", "\u2216": "/",
+    # exam-check-g: one-dot leader / halfwidth middle dot /
+    # turned comma respellings inflated total beside the
+    # canonical dot; curly apostrophe never matched don't.
+    "\u2024": ".", "\uff65": ".", "\ua78f": ".",
+    "\u2e31": ".", "\u2019": "'", "\u2018": "'",
+    "\u02bc": "'",
 })
 
 
@@ -395,6 +401,12 @@ def exam_fold(text: str) -> str:
             if chr(int(m.group(1), 16)).isascii()
             and chr(int(m.group(1), 16)).isalnum()
             else m.group(0), decoded)
+    # exam-check-g: camel respelling (emailDraft) inflated
+    # total and a camel keyword never matched the spaced
+    # answer, beside the category/level squash that already
+    # read it true; split camel humps before case folding.
+    decoded = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", decoded)
+    decoded = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", decoded)
     folded = shadow_fold_text(decoded.translate(_EXAM_VARIANT_PUNCT))
     # exam-check-f: a leet respelling (4lpha / alph@) was a
     # second item and a leet keyword could never match the
@@ -413,8 +425,14 @@ def exam_fold(text: str) -> str:
             "5": "s", "7": "t", "$": "s"}))
 
     folded = re.sub(r"[A-Za-z0-9@$]+", _leet, folded)
+    # exam-check-g: hyphen/underscore separator respelling
+    # (well-known / well_known / well known) inflated total
+    # and a separated keyword never matched the spaced
+    # answer; quoted respelling ("alpha?" / 'alpha') likewise.
+    folded = re.sub(r"(?<=[a-z0-9])[-_]+(?=[a-z0-9])", " ", folded)
     folded = re.sub(
-        r"(?<![\w])[\[«({]([^\]»)}]*)[\]»)}](?![\w])",
+        r"(?<![\w])[\[«({\"'“‘]([^\]»)}\"'”’]*)"
+        r"[\]»)}\"'”’](?![\w])",
         r"\1", folded)
     folded = re.sub(r"\s+([?.!,:;])", r"\1", folded)
     return " ".join(folded.split())
@@ -437,10 +455,25 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
         _leading_mark, _shadow_glyph, _split_secret)
     from src.common.path_value import filler_or_noncharacter
 
+    # exam-check-g: labelled PII / bank-pin text
+    # (身份证号-<number> / magic_link-<value> / pin code
+    # <digits>) rode question and keyword beside the
+    # mascot/profile faces that already refused it; judgement
+    # delegates to the compliance windowed labelled authority
+    # (grant -> mascot/profile), prose keeps. A bare email
+    # was refused by the PII scan beside the principal keep
+    # ruling; exact bare email keeps, labelled email refuses.
+    import re as _re_email
+
+    from src.common.compliance_value import _labelled_bad
+
+    bare_email = _re_email.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
     if _shadow_glyph(text) or _leading_mark(text) \
             or filler_or_noncharacter(text) \
             or secret_shaped(text) or _split_secret(text) \
-            or pii_shaped(text) or not exam_fold(text):
+            or (pii_shaped(text) and not bare_email) \
+            or _labelled_bad(text) or not exam_fold(text):
         return None
     # exam-check-e: LRM/RLM and interlinear glyphs rode the
     # question text payload/guard faces refuse; punctuation-
@@ -476,6 +509,20 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
         # training-check-e: wrapped [ex-1], variant-tail
         # ex-1。 and namespace-synonym subject:/login: ids
         # posed beside the canonical identity.
+        # exam-check-g: synonym / non-ASCII namespace source
+        # (account:ex-1 / human密ex-1 / role<emoji>ex-1) and
+        # leet reserved placeholder (nu11 / gl0bal_legacy)
+        # posed beside the bare identity grant/gdpr/device
+        # faces already refuse; judgement delegates to the
+        # compliance namespace authority and the mascot leet
+        # reserved authority. read:docs / llama3:8b /
+        # alice/bob keep.
+        from src.common.compliance_value import _namespace_rest
+        from src.common.mascot_value import _leet_reserved
+
+        if _namespace_rest(text) is not None \
+                or _leet_reserved(text):
+            return None
         folded_id = exam_fold(text)
         if _named_entity_shadow(text) \
                 or _encoded_variant_refused(text) \
