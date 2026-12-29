@@ -170,6 +170,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of browser bookmark HTML to CSV + manifest")
     p_btocsv.add_argument("--src", required=True, help="source folder")
     p_btocsv.add_argument("--out", required=True, help="output csv file")
+    p_feeds = sub.add_parser("feeds", help="feed jobs (real export)")
+    p_feeds_sub = p_feeds.add_subparsers(dest="feeds_command", required=True)
+    p_ftocsv = p_feeds_sub.add_parser(
+        "to-csv", help="export a folder of RSS/Atom feed files to CSV + manifest")
+    p_ftocsv.add_argument("--src", required=True, help="source folder")
+    p_ftocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -571,6 +577,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "feeds" and getattr(args, "feeds_command", None) == "to-csv":
+        from src.documents.feeds_job import export_feeds_csv
+        try:
+            manifest = export_feeds_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
