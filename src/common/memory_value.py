@@ -823,3 +823,43 @@ def observation_may_inject(value: Any) -> bool:
     return judged_observation(value.get("text"),
                               value.get("evidence"),
                               value.get("confidence")) is not None
+_PRIVATE_OPEN = "<private>"
+_PRIVATE_CLOSE = "</private>"
+
+
+def strip_private_blocks(value: Any) -> Optional[str]:
+    """Text with <private>...</private> blocks removed, or None.
+
+    Learned design (Apache-2.0, thedotmack/claude-mem): private blocks
+    in prompt/tool text are removed before storage, search and sync.
+    Sole authority here.  Case-insensitive tags, nesting counted, an
+    unclosed private tag drops the rest of the text (fail-closed --
+    never store what the owner marked private), garbage reads None.
+    """
+    if type(value) is not str:
+        return None
+    lowered = value.lower()
+    out = []
+    pos = 0
+    depth = 0
+    while pos < len(value):
+        if depth == 0:
+            nxt = lowered.find(_PRIVATE_OPEN, pos)
+            if nxt == -1:
+                out.append(value[pos:])
+                break
+            out.append(value[pos:nxt])
+            depth = 1
+            pos = nxt + len(_PRIVATE_OPEN)
+        else:
+            nxt_open = lowered.find(_PRIVATE_OPEN, pos)
+            nxt_close = lowered.find(_PRIVATE_CLOSE, pos)
+            if nxt_close == -1:
+                break
+            if nxt_open != -1 and nxt_open < nxt_close:
+                depth += 1
+                pos = nxt_open + len(_PRIVATE_OPEN)
+            else:
+                depth -= 1
+                pos = nxt_close + len(_PRIVATE_CLOSE)
+    return "".join(out)
