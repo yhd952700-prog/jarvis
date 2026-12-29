@@ -453,3 +453,22 @@ liuhao.iss（已改名 jarvis.iss 映射未跟）、dist/release-gate
 backup/import 1 op（批前不删）；界面迁完 5 面 +
 FILES 映射修复 + Boss 重盖章后追加 export/recovery 等。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R12 FILES 映射修复准备逐项定性（2026-12-29 线5第九批）
+
+认账：映射修复准备/证明层，非真删非真迁非重盖章，证明
+不算完成不算还账。workbench-ui 单例美化线占用，界面可迁
+5 面不硬撞。proof8 的 13 项缺失源码逐项定性（守卫
+tests/observability/test_oldapi_delete_proof9.py 钉死，
+git show HEAD 全树防 sparse 假绿）：改名可修 1 项
+installer/liuhao.iss -> installer/jarvis.iss（新源在位）；
+退役应删条目 2 项 packaging/build_console.py、
+console_provenance.py（console 退役源码已删）；无源只剩
+锁定副本 10 项 dist/release-gate 下（锁定副本都在，删条目
+等于放弃保护）。后两类处置——删 FILES 条目、恢复源码或
+改自引用——须 Boss 裁定；改名项 source/target 同步亦随
+重盖章一次做。本线不代盖、不手改锁定副本、不擅删条目。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
+映射裁定修复 + Boss 重盖章后追加 export/recovery 等。
+运行时计数未积累（常驻旧树）如实标注。
