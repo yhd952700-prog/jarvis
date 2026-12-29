@@ -122,7 +122,7 @@ def load_or_create_signer(path: str) -> Ed25519PrivateKey:
 
 def _package_digest(files: Iterable[Mapping[str, Any]]) -> str:
     rows = package_digest_rows(
-        list(files) if isinstance(files, (list, tuple)) else None)
+        files if type(files) in (list, tuple) else None)
     if rows is None:
         return ""
     payload = "".join(f"{path}\0{sha}\0{size}\n"

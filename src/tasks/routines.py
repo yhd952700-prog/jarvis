@@ -65,8 +65,8 @@ from src.common.heartbeat_value import (
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
-from src.common.digest_value import (digest_epoch_or_none, digest_rows,
-                                     digest_text)
+from src.common.digest_value import (digest_epoch_or_none, digest_owner_ok,
+                                     digest_rows, digest_text, digest_word)
 from src.common.pagination import clamp_limit, clamp_page
 from src.common.cron_value import (
     cron_expr_or_none,
@@ -2008,10 +2008,12 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
         routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
     except Exception:  # noqa: BLE001 - 例程库读不到时汇总里如实说
         return "今天的待办汇总：例程列表读不出来，汇总没算成，请稍后再看。"
-    routines = digest_rows(routines)
+    routines = [r for r in digest_rows(routines)
+                if digest_owner_ok(r, str(owner_account_id))]
     due = []
     for routine in routines:
-        if str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST:
+        if digest_word(routine.get("action_kind"),
+                       (ACTION_DAILY_DIGEST,)) == ACTION_DAILY_DIGEST:
             continue
         nxt = digest_epoch_or_none(routine.get("next_run_at"))
         if nxt is not None and _digest_date(nxt) == today:
@@ -2021,12 +2023,16 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
         lines.append("今天要跑的例程：" + "、".join(due))
     failed: List[str] = []
     for routine in routines:
+        if digest_word(routine.get("action_kind"),
+                       (ACTION_DAILY_DIGEST,)) == ACTION_DAILY_DIGEST:
+            continue
         try:
             runs = store.list_runs(str(routine.get("routine_id")), limit=5)
         except Exception:  # noqa: BLE001
             continue
         for run in digest_rows(runs):
-            if run.get("status") in ("failed", "skipped"):
+            if digest_word(run.get("status"),
+                           ("failed", "skipped")) is not None:
                 failed.append(
                     f"· {digest_text(routine.get('name'), digest_text(routine.get('routine_id')))}："
                     f"{digest_text(run.get('result_text')) or digest_text(run.get('error')) or digest_text(run.get('status'))}"
@@ -2078,14 +2084,21 @@ def send_missed_routines_digest(
     if moment is None:
         return {"status": "skipped", "reason": "invalid clock"}
     missed: List[Dict[str, Any]] = []
+    seen_missed = set()
     for routine in digest_rows(store.list_routines(limit=500)):
-        if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        if digest_word(routine.get("trigger_type"),
+                       (TRIGGER_SCHEDULE,)) != TRIGGER_SCHEDULE:
             continue
         if routine.get("enabled") is not True and not (type(routine.get("enabled")) is int and routine.get("enabled") == 1):
             continue
         nxt = digest_epoch_or_none(routine.get("next_run_at"))
         if nxt is None or nxt >= moment:
             continue
+        identity = (digest_text(routine.get("routine_id")).casefold(),
+                    nxt)
+        if identity in seen_missed:
+            continue
+        seen_missed.add(identity)
         missed.append(routine)
     if not missed:
         return {"status": "skipped", "reason": "nothing missed"}
@@ -2231,19 +2244,18 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
             owners=[str(owner_account_id)], limit=500,
             visible_space_ids=viewer_visible_space_ids_for_principal(
                 str(owner_account_id)))
-        items = page.get("items", []) if isinstance(page, dict) else []
+        items = digest_rows(page.get("items", [])) \
+            if type(page) is dict else []
         today = _digest_today()
         for task in items:
-            if not isinstance(task, dict):
-                continue
-            completed = task.get("completed_at") or ""
-            if completed:
+            completed = task.get("completed_at")
+            if type(completed) is str and completed:
                 from src.common.iso_time import iso_epoch_or_none
 
-                epoch = iso_epoch_or_none(str(completed))
+                epoch = iso_epoch_or_none(completed)
                 if epoch is not None and _digest_date(epoch) == today:
                     done_today += 1
-            if str(task.get("status") or "") == "failed" or task.get("human_hold") is True:
+            if digest_word(task.get("status"), ("failed",)) == "failed" or task.get("human_hold") is True:
                 stuck.append(digest_text(task.get("title"),
                                          digest_text(task.get("task_id"))))
     except Exception:  # noqa: BLE001 - 台账读不到时如实说，不编数字
@@ -2259,7 +2271,11 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
         tomorrow = _digest_today() + timedelta(days=1)
         due = []
         for routine in digest_rows(routines):
-            if str(routine.get("action_kind") or "") in (ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST):
+            if not digest_owner_ok(routine, str(owner_account_id)):
+                continue
+            if digest_word(routine.get("action_kind"),
+                           (ACTION_DAILY_DIGEST,
+                            ACTION_EVENING_DIGEST)) is not None:
                 continue
             nxt = digest_epoch_or_none(routine.get("next_run_at"))
             if nxt is not None and _digest_date(nxt) == tomorrow:

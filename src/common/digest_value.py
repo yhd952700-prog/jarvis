@@ -1,68 +1,160 @@
-"""Digest shape judgement sole authority (digest-check 20261227).
+"""Digest shape judgement sole authority (digest-check 20261227,
+residual shapes digest-check-c 20261228).
 
 A digest (daily/evening/missed summary, share-package digest) is
 built from stored rows that may be tampered: one garbage row must
 never crash the whole summary, a disabled-as-string routine must
-never notify, container text must never ride into the summary,
-and garbage package rows must never produce a digest that could
-match. Hash shape delegates to hash_value.
+never notify, container/secret/invisible text must never ride
+into the summary, shadow vocabulary must read the true word,
+duplicate rows count once, and garbage package rows must never
+produce a digest that could match. Hash shape delegates to
+hash_value, secret shape to distill_value, shadow folding to
+principal_names, share relpaths to market_value/archive_value.
+Exact types only; subclass hooks never run.
 """
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from typing import Any, Optional
 
 from .hash_value import judged_sha256
 
 __all__ = ["digest_epoch_or_none", "digest_text", "digest_rows",
-           "package_digest_rows"]
+           "digest_word", "digest_owner_ok", "package_digest_rows"]
 
 _MAX_EPOCH = 4102444800.0  # 2100-01-01
 _MAX_TEXT = 300
+_MAX_SCAN_TEXT = 20000
+_MAX_ROWS = 1000
+_MAX_SCAN_ROWS = 100000
+_MAX_FILES = 10000
+_MAX_TOTAL = 512 * 1024 * 1024
+_BIDI = frozenset(
+    chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A),
+                     0xFEFF, 0x200E, 0x200F))
+_ENCODED = re.compile(r"%[0-9a-fA-F]{2}|&#[0-9]+;|&#x[0-9a-fA-F]+;")
 
 
 def digest_epoch_or_none(value: Any) -> Optional[float]:
-    """Finite in-range epoch number (bool/str/container rejected)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Finite in-range epoch number (exact int/float only)."""
+    if type(value) is int:
+        if value < 0 or value > _MAX_EPOCH:
+            return None
+        return float(value)
+    if type(value) is not float:
         return None
-    epoch = float(value)
-    if not math.isfinite(epoch) or epoch < 0 or epoch > _MAX_EPOCH:
+    if not math.isfinite(value) or value < 0 or value > _MAX_EPOCH:
         return None
-    return epoch
+    return value + 0.0  # -0.0 reads canonical 0.0
+
+
+def _unsafe_text(text: str) -> bool:
+    for ch in text:
+        if ch in _BIDI:
+            return True
+        if unicodedata.category(ch) in ("Cc", "Cf", "Co", "Cn",
+                                         "Zl", "Zp") \
+                and ch not in "\t\n":
+            # ZWJ/ZWNJ (Cf) keep for emoji sequences.
+            if ch not in ("\u200c", "\u200d"):
+                return True
+    from .distill_value import secret_shaped
+    return secret_shaped(text)
 
 
 def digest_text(value: Any, fallback: str = "") -> str:
-    """Bounded real text only; containers/numbers read fallback."""
-    if isinstance(value, str) and value.strip():
-        return value.strip()[:_MAX_TEXT]
-    return fallback
+    """Bounded exact text only; secret/invisible/container text
+    reads the (likewise judged) fallback."""
+    if type(value) is str:
+        text = value[:_MAX_SCAN_TEXT].strip()
+        if text and not _unsafe_text(text):
+            return text[:_MAX_TEXT]
+    if type(fallback) is str and fallback:
+        text = fallback[:_MAX_SCAN_TEXT].strip()
+        if text and not _unsafe_text(text):
+            return text[:_MAX_TEXT]
+    return ""
 
 
 def digest_rows(value: Any) -> list:
-    """Only dict rows of a real list; anything else reads empty."""
-    if not isinstance(value, list):
+    """Exact dict rows of an exact list, bounded scan collecting
+    judged rows to the cap (garbage prefix never hides real rows,
+    unbounded stock never rides whole)."""
+    if type(value) is not list:
         return []
-    return [row for row in value if isinstance(row, dict)]
+    rows = []
+    for row in value[:_MAX_SCAN_ROWS]:
+        if type(row) is dict:
+            rows.append(row)
+            if len(rows) >= _MAX_ROWS:
+                break
+    return rows
+
+
+def digest_word(value: Any, vocab) -> Optional[str]:
+    """Vocabulary word by exact or shadow spelling, else None."""
+    if type(value) is not str or len(value) > 128:
+        return None
+    from .principal_names import shadow_fold_text
+    folded = shadow_fold_text(value).strip()
+    for word in vocab:
+        if type(word) is str and shadow_fold_text(word) == folded:
+            return word
+    return None
+
+
+def digest_owner_ok(row: Any, owner: Any) -> bool:
+    """A row naming another owner never rides this owner's digest;
+    rows without an owner field keep the store's own filtering."""
+    if type(row) is not dict:
+        return False
+    named = dict.get(row, "owner_account_id")
+    if named is None:
+        return True
+    if type(named) is not str or type(owner) is not str:
+        return False
+    from .principal_names import shadow_fold_text
+    return shadow_fold_text(named).strip() == \
+        shadow_fold_text(owner).strip()
 
 
 def package_digest_rows(value: Any) -> Optional[list]:
-    """Judged (path, sha256, size) rows or None on any garbage."""
-    if not isinstance(value, (list, tuple)) or not value:
+    """Judged (path, sha256, size) rows or None on any garbage.
+
+    Producer shape is exactly path/sha256/size, at most 10000
+    files totalling 512MiB; paths are judged share relpaths
+    (traversal/ADS/device/encoded forms refuse), shadow/case
+    duplicate paths refuse."""
+    if type(value) not in (list, tuple) or not value \
+            or len(value) > _MAX_FILES:
         return None
+    from .archive_value import archive_relpath_or_none
+    from .market_value import share_relpath
+    from .principal_names import shadow_fold_text
     rows = []
     seen = set()
+    total = 0
     for item in value:
-        if not isinstance(item, dict):
+        if type(item) is not dict or set(dict.keys(item)) != {
+                "path", "sha256", "size"}:
             return None
-        path = item.get("path")
-        sha = judged_sha256(item.get("sha256"))
-        size = item.get("size")
-        if (not isinstance(path, str) or not path.strip()
-                or "\x00" in path or "\n" in path or sha is None
-                or isinstance(size, bool)
-                or not isinstance(size, int) or size < 0
-                or path in seen):
+        path = dict.get(item, "path")
+        sha = judged_sha256(dict.get(item, "sha256"))
+        size = dict.get(item, "size")
+        if type(path) is not str or _ENCODED.search(path) \
+                or share_relpath(path) != path \
+                or archive_relpath_or_none(path) != path \
+                or sha is None or type(size) is not int \
+                or size < 0 or size > _MAX_TOTAL:
             return None
-        seen.add(path)
+        folded = shadow_fold_text(path).casefold()
+        if folded in seen:
+            return None
+        seen.add(folded)
+        total += size
+        if total > _MAX_TOTAL:
+            return None
         rows.append((path, sha, size))
     return sorted(rows)
