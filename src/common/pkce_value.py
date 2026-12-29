@@ -10,6 +10,8 @@ this module judges the wire shapes callers present.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from typing import Any, Optional
 
@@ -122,14 +124,84 @@ def _counting_blocks(text: str) -> bool:
                 step = 0
                 for prev, cur in zip(values, values[1:]):
                     delta = cur - prev
-                    if delta in (1, -1, 2, -2) and delta == step:
+                    # pkce-check-i: any constant nonzero step
+                    # (00 03 06 ... / 00 0a 14 ...) is the same
+                    # counting structure as step 1/2.
+                    if delta and delta == step:
                         run += 1
-                    elif delta in (1, -1, 2, -2):
+                    elif delta:
                         run, step = 2, delta
                     else:
                         run, step = 1, 0
                     if run >= 8:
                         return True
+    return False
+
+
+# pkce-check-i: a long repeated substring (a phrase repeated
+# with a digit tail, a block pasted twice) is guessable however
+# varied the rest looks; a random verifier/challenge repeating
+# a 12-mer is negligible-probability.
+_REPEAT_SUBSTRING = 12
+
+
+def _repeated_substring(text: str) -> bool:
+    seen = set()
+    for i in range(len(text) - _REPEAT_SUBSTRING + 1):
+        chunk = text[i:i + _REPEAT_SUBSTRING]
+        if chunk in seen:
+            return True
+        seen.add(chunk)
+    return False
+
+
+def _decoded_predictable(raw: bytes) -> bool:
+    if len(raw) < 24:
+        return False
+    # Sequential / constant-step bytes (base64url of 0..63).
+    run = 1
+    step = 0
+    for prev, cur in zip(raw, raw[1:]):
+        delta = cur - prev
+        if delta and delta == step:
+            run += 1
+        elif delta:
+            run, step = 2, delta
+        else:
+            run, step = 1, 0
+        if run >= 16:
+            return True
+    # An English phrase under the encoding: all printable with
+    # word spaces. Random bytes are never all-printable at
+    # this length, and a genuine digest/verifier decodes to
+    # random bytes.
+    if all(32 <= byte < 127 for byte in raw) \
+            and raw.count(32) >= 2:
+        return True
+    return False
+
+
+def _encoded_predictable(text: str) -> bool:
+    """base64url/hex of sequential bytes or a phrase (pkce-i)."""
+    if re.fullmatch(r"[0-9a-fA-F]+", text) and len(text) % 2 == 0:
+        try:
+            if _decoded_predictable(binascii.unhexlify(text)):
+                return True
+        except (binascii.Error, ValueError):
+            pass
+    if re.fullmatch(r"[A-Za-z0-9\-_]+", text) \
+            and len(text) % 4 != 1:
+        try:
+            raw = base64.urlsafe_b64decode(
+                text + "=" * (-len(text) % 4))
+        except (binascii.Error, ValueError):
+            return False
+        # Only a canonical encoding counts: re-encoding must
+        # reproduce the text, so arbitrary verifier strings
+        # that merely decode somewhere are not judged here.
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") \
+                == text:
+            return _decoded_predictable(raw)
     return False
 
 
@@ -150,13 +222,19 @@ def _predictable_run(text: str) -> int:
         return len(text)
     from src.common.token_value import _placeholder_secret
 
-    if _placeholder_secret(text) or _counting_blocks(text):
+    if _placeholder_secret(text) or _counting_blocks(text) \
+            or _repeated_substring(text) \
+            or _encoded_predictable(text):
         return len(text)
     best = _seq_run(text)
-    for stride in (2, 3, 4):
+    # pkce-check-i: stride 5..12 interleavings hide the run in
+    # a shorter subsequence; 8 sequential steps there never
+    # occur in a random verifier/challenge.
+    for stride in range(2, 13):
+        floor = 10 if stride <= 4 else 8
         for offset in range(stride):
             sub_run = _seq_run(text[offset::stride])
-            if sub_run >= 10:
+            if sub_run >= floor:
                 best = max(best, min(len(text), sub_run * stride))
     return best
 
