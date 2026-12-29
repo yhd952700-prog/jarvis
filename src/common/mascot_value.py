@@ -205,6 +205,37 @@ def _nonascii_fold_variants(text: str) -> list[str]:
     return [v for v in dict.fromkeys(variants) if v != text]
 
 
+
+def _synonym_namespace_refused(text: str) -> bool:
+    """Synonym namespace identity (h, member-check-l): account:/
+    person:/identity:/contact:/operator:/sender:/author:/
+    creator:/approver:/reviewer:/manager:/leader:/staff:/
+    worker:alice, the non-ASCII separator spelling and the
+    leet stem (4ccount:alice) pose beside the bare identity
+    (owner-check-p synonym list; read:docs/llama3:8b keep,
+    dotted kernel names untouched).  One authority: the
+    member face delegates here instead of copying the stems.
+    """
+    synonym_stems = (
+        "account", "person", "identity", "contact",
+        "operator", "sender", "author", "creator",
+        "approver", "reviewer", "manager", "leader",
+        "staff", "worker")
+    from src.common.retention_value import _LEET_WORD
+    for candidate in [text, *_nonascii_fold_variants(text)]:
+        head = candidate.split(":", 1)[0] if ":" in candidate \
+            else ""
+        head = head.strip("[]()\u00ab\u00bb").casefold()
+        if head in synonym_stems:
+            return True
+        # Leet stem respells the same namespace head; 1 folds
+        # to l in the retention table and to i beside it.
+        folded = head.translate(_LEET_WORD)
+        if folded in synonym_stems or \
+                folded.replace("l", "i", 1) in synonym_stems:
+            return True
+    return False
+
 def _secret_shaped(text: str) -> bool:
     # Bare email is an identity, not a credential (h;
     # principal-check-o keep list, profile/vault parity).
@@ -485,25 +516,10 @@ def _mascot_text_or_none(
                 for variant in _nonascii_fold_variants(text)
                 if ":" in variant):
             return None
-        # Synonym namespace identity (h): account:/person:/
-        # identity:/contact:/operator:/sender:/author:/
-        # creator:/approver:/reviewer:/manager:/leader:/
-        # staff:/worker:alice posed beside the bare identity
-        # (owner-check-p synonym list; read:docs/llama3:8b
-        # keep, dotted kernel names untouched).
-        synonym_stems = (
-            "account", "person", "identity", "contact",
-            "operator", "sender", "author", "creator",
-            "approver", "reviewer", "manager", "leader",
-            "staff", "worker")
-        lowered = text.casefold()
-        if any(lowered.startswith(stem + ":")
-               for stem in synonym_stems):
-            return None
-        if not text.isascii() and any(
-                variant.casefold().startswith(stem + ":")
-                for variant in _nonascii_fold_variants(text)
-                for stem in synonym_stems):
+        # Synonym namespace identity (h): judgement delegates
+        # to _synonym_namespace_refused, the one stem authority
+        # the member face shares (member-check-l).
+        if _synonym_namespace_refused(text):
             return None
     return text
 

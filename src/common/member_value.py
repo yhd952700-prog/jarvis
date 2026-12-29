@@ -107,6 +107,17 @@ presented a second identity; wrapped/leet team status read
 idle (failed revived); a bare email owner was refused.
 Judgement delegates to principal_names / catalog / retention /
 redaction / privacy authorities; bare email keeps.
+
+Member residual l (member-check-l 2026-12-28): synonym
+namespace identities (``account:alice`` and the non-ASCII
+separator / leet-stem spellings) rode member model/name/
+gate-name beside the bare identity, bank/pin labelled values
+(``my pin is <digits>``, spaced credit-score) and dot/slash/
+leet labelled values rode member identities and squad
+name/kind, and bank/pin/PII/synonym params keys rode the
+dual-engine IPC envelope.  Judgement delegates to the mascot
+synonym-namespace / labelled-text / secret-key authorities;
+bare email, model colon/slash forms and prose keep.
 """
 
 from __future__ import annotations
@@ -177,6 +188,27 @@ def _labelled_or_secret(text: str) -> bool:
     identity and bare topic words keep."""
     if _bare_email(text):
         return False
+    # Bank/pin labelled values and dot/slash/leet labelled
+    # values (member-check-l): judgement delegates to the
+    # mascot labelled-text authority (which delegates to
+    # profile/redaction/privacy); spaced leet labels
+    # (magic_1ink <value> / credit sc0re 750) fold only the
+    # label tokens, the value token keeps its digits, and
+    # prose (pin count is 3) keeps.
+    from .mascot_value import _labelled_bad_text
+    if _labelled_bad_text(text):
+        return True
+    tokens = text.split()
+    if len(tokens) >= 2:
+        from .retention_value import _LEET_WORD
+        for one in ("l", "i"):
+            folded = [
+                token.translate(_LEET_WORD).replace("l", one, 1)
+                if one == "i" else token.translate(_LEET_WORD)
+                for token in tokens[:-1]]
+            copy = " ".join(folded + [tokens[-1]])
+            if copy != text and _labelled_bad_text(copy):
+                return True
     from .privacy_value import _is_plaintext_field
     if _is_plaintext_field(text) and any(
             ch.isdigit() or ch == "@" for ch in text):
@@ -251,9 +283,12 @@ def member_space_id_or_none(value: Any) -> Optional[str]:
     # leet-reserved to catalog's retention delegation, and
     # labelled/secret values to redaction/privacy.
     from .catalog_value import _leet_reserved_refused
+    from .mascot_value import _synonym_namespace_refused
     from .principal_names import identity_edge_refused, \
         overlay_mark_refused
-    if identity_edge_refused(ident) or overlay_mark_refused(ident) \
+    if _synonym_namespace_refused(ident) \
+            or identity_edge_refused(ident) \
+            or overlay_mark_refused(ident) \
             or _leet_reserved_refused(ident) \
             or label_or_none(ident, 256) is None \
             or _labelled_or_secret(ident):
@@ -370,6 +405,14 @@ def _judged_label(value: Any, cap: int, *, fold: bool = False,
         value = unicodedata.normalize("NFKC", value)
     text = label_or_none(value, cap)
     if text is None or not _has_substance(text):
+        return None
+    # Synonym namespace identity (member-check-l):
+    # account:/person:/worker:alice, the non-ASCII separator
+    # spelling and the leet stem rode model/name/gate-name
+    # beside the bare identity; judgement delegates to the
+    # mascot stem authority, model colon/slash forms keep.
+    from .mascot_value import _synonym_namespace_refused
+    if _synonym_namespace_refused(text):
         return None
     if _labelled_or_secret(text):
         return None
@@ -573,9 +616,31 @@ def judged_member_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def judged_member_params(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping params, secret-named keys dropped; else None."""
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Bank/pin/PII/synonym keys (member-check-l) drop too,
+    nested included: judgement delegates to the mascot
+    secret-key authority, author/token_count keep."""
     from .failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    params = failure_params_or_none(value)
+    if params is None:
+        return None
+    from .mascot_value import _secret_key
+
+    def clean(node: Any, depth: int) -> Any:
+        if depth > 8:
+            return node
+        if type(node) is dict:
+            return {
+                key: clean(item, depth + 1)
+                for key, item in node.items()
+                if not (type(key) is str
+                        and _secret_key(key, item))}
+        if type(node) is list:
+            return [clean(item, depth + 1) for item in node]
+        return node
+
+    return clean(params, 0)
 
 
 def member_error_parts(error: Any) -> Dict[str, Any]:
