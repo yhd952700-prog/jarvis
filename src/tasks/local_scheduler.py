@@ -1574,6 +1574,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 except ValueError:
                     raise ValueError(
                         "dead letter space_id is not judged") from None
+                if judged_space != row[11]:
+                    # Stock row spelling (' alice ') is a second
+                    # identity beside the canonical id; redriving it
+                    # would mint a cross-scope copy.
+                    raise ValueError(
+                        "dead letter space_id is not judged")
                 judged_concurrency = _job_identity(row[8], 200) \
                     or judged_name
                 priority = normalize_priority(row[12]) or DEFAULT_PRIORITY

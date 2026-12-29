@@ -933,6 +933,8 @@ class MemoryKernel(Kernel):
             # Newest first, then cap.
             candidates.sort(key=lambda e: e.created_at, reverse=True)
             if max_entries is not None:
+                if type(max_entries) is int and max_entries <= 0:
+                    return None
                 candidates = candidates[:judged_limit(max_entries, default=0)]
 
             if not candidates:

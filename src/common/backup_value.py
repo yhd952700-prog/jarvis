@@ -495,10 +495,12 @@ def _judged_limit_fact(value: Any) -> Optional[dict]:
         return None
     kind = value.get("kind")
     keys = set(value)
+
     def _hex(v: Any) -> bool:
         return type(v) is str and 0 < len(v) <= 4096 and all(
             c in "0123456789abcdef-" for c in v) and not (
             v.startswith("-") and len(v) == 1)
+
     def _digits(v: Any) -> bool:
         return type(v) is str and 0 < len(v) <= 4096 \
             and v.isascii() and v.isdigit()

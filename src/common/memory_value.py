@@ -585,9 +585,9 @@ def judged_recall_limit(value: Any, default: int = 5,
     fallback = _judged_default_int(default, 5, 0, judged_cap)
     if type(value) is not int:
         return fallback
-    # ci40 search-check: negative clamps to floor 1;
-    # explicit 0 still means recall none.
-    return min(judged_cap, max(1, value) if value < 0 else value)
+    # recall-check: a negative page size recalls none, like
+    # explicit 0; clamping it to 1 leaked one row.
+    return min(judged_cap, max(0, value))
 
 
 def judged_recall_query(value: Any, cap: int = 2000) -> Optional[str]:

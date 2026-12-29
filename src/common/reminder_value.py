@@ -133,6 +133,8 @@ def judged_reminder_id(value: Any) -> str:
     if not judged or not _has_substance(judged) \
             or _secret(judged) or _invisible(judged):
         return ""
+    if judged == "__digest__":
+        return judged
     from src.common.grant_value import grant_id_or_none
     granted = grant_id_or_none(judged)
     if granted is None or len(granted) > 200:

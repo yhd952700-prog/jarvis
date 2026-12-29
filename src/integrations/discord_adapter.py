@@ -909,6 +909,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
         except ValueError:
             raise self._handle_error(
                 "Discord request shape invalid") from None
+        # Central preflight (base _validate_credentials): a fully
+        # empty config must fail locally as AuthenticationError
+        # naming the missing credential, never ride to the vendor.
+        self._validate_credentials()
         token = _credential_or_none(self.config.access_token) \
             or _credential_or_none(self.config.api_key)
         if not token:

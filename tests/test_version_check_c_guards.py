@@ -98,7 +98,7 @@ def test_org_schema_version_future_or_garbage_never_skips():
 
 def test_etcd_version_and_cas_garbage_fail_closed():
     obj = object.__new__(_EtcdHttpAdapter)
-    obj._post = lambda path, payload: {"kvs": [{"version": "12"}]}
+    obj._post = lambda path, payload: {"kvs": [{"key": "aw==", "version": "12"}]}
     assert obj.version("k") == 12
     obj._post = lambda path, payload: {"kvs": []}
     assert obj.version("k") == 0

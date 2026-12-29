@@ -335,9 +335,25 @@ def compliance_details(value: Any) -> dict:
             raise ValueError("invalid compliance details")
 
     walk(value, 0)
+    # gdpr-check-f/g: split-secret values strip whole (key
+    # dropped), not nulled by the export cleaner.
+
+    def strip_secret(item: Any) -> Any:
+        if type(item) is dict:
+            return {k: strip_secret(v)
+                    for k, v in dict.items(item)
+                    if not _contains_secret_joined(k)
+                    and not (type(v) is str
+                             and _contains_secret_joined(v))}
+        if type(item) is list:
+            return [strip_secret(v) for v in item
+                    if not (type(v) is str
+                            and _contains_secret_joined(v))]
+        return item
+
     from src.common.export_value import clean_export_value
 
-    cleaned = clean_export_value(value)
+    cleaned = clean_export_value(strip_secret(value))
     if type(cleaned) is not dict:
         raise ValueError("invalid compliance details")
 

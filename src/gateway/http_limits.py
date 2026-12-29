@@ -429,7 +429,7 @@ class JsonBodyGuardMiddleware:
                 except JsonShapeError as exc:
                     response = JSONResponse(
                         _validation_body(["body"], str(exc), "json_nesting_too_deep"),
-                        status_code=422,
+                        status_code=400 if getattr(exc, "invalid", False) else 422,
                     )
                     await response(scope, _replay(buffered, receive), send)
                     return
@@ -590,7 +590,7 @@ class BodyPreflightMiddleware:
                 except JsonShapeError as exc:
                     response = JSONResponse(
                         _validation_body(["body"], str(exc), "json_nesting_too_deep"),
-                        status_code=422,
+                        status_code=400 if getattr(exc, "invalid", False) else 422,
                     )
                     await response(scope, replay, send)
                     return

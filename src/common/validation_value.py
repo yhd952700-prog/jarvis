@@ -150,6 +150,7 @@ def protected_basename_hit(basename: str, protected: Iterable[str]) -> bool:
     # ``[[:alpha:]]`` silently matched nothing (match-check).
     # Expand braces via the brace authority, translate POSIX
     # classes to ranges, then fnmatch both directions.
+
     def _expand(pattern):
         from .brace_expand import BraceExpandError, expand_brace_word
 

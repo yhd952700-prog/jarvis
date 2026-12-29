@@ -829,11 +829,14 @@ def judged_chaos_history(value: Any) -> list:
     # selection is by finished_at (later position wins a tie).
     from datetime import datetime
     by_id = {}
+    positions = {}
     # simulation-check-d: the last-1000 slice let 1001 garbage
     # suffix rows hide every valid drill; scan backwards,
     # bounded, collecting judged rows to a cap instead.
     collected = 0
-    for row in reversed(value[-100_000:]):
+    window = value[-100_000:]
+    for offset, row in enumerate(reversed(window)):
+        position = len(window) - 1 - offset
         if collected >= 100:
             break
         judged = chaos_report_or_none(row)
@@ -841,10 +844,17 @@ def judged_chaos_history(value: Any) -> list:
             continue
         collected += 1
         existing = by_id.get(judged["drill_id"])
-        if existing is None or datetime.fromisoformat(
-                judged["finished_at"]) >= datetime.fromisoformat(
-                existing["finished_at"]):
+        # ci41: equal finished_at ties keep stored order (later
+        # position wins the dedupe, sorts last); reversed scan
+        # alone made the oldest row read as the latest.
+        if existing is None or (
+                datetime.fromisoformat(judged["finished_at"]),
+                position) >= (
+                datetime.fromisoformat(existing["finished_at"]),
+                positions[judged["drill_id"]]):
             by_id[judged["drill_id"]] = judged
-    out = sorted(by_id.values(), key=lambda row:
-                 datetime.fromisoformat(row["finished_at"]))
+            positions[judged["drill_id"]] = position
+    out = sorted(by_id.values(), key=lambda row: (
+        datetime.fromisoformat(row["finished_at"]),
+        positions[row["drill_id"]]))
     return out[-CHAOS_HISTORY_CAP:]

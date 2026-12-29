@@ -133,7 +133,7 @@ def stamp_data_schema(
     judged = judged_schema_version(schema_version)
     writer = judged_marker_text(app_version)
     if writer is not None and (not writer.strip()
-                                or judged_required_field(writer) is None):
+                               or judged_required_field(writer) is None):
         writer = None
     if judged is None or writer is None:
         raise DataSchemaError("数据版本标记参数无效。")

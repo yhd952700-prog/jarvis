@@ -170,7 +170,8 @@ def judged_id_or_none(value: Any) -> Optional[str]:
     # faces already refused them (bind-check).  Judgement
     # delegates to the principal/path authorities, no copies.
     from src.common.path_value import _windows_alias_stem
-    if reserved_principal_identity(judged) \
+    if reserved_principal_identity(canonical) \
+            or reserved_principal_identity(judged) \
             or judged.endswith(".") \
             or _windows_alias_stem(judged.split(":", 1)[0]) \
             or any(ch in judged for ch in "/\\\u2044\u2215\u29f8") \

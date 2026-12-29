@@ -163,6 +163,13 @@ class StubTransport:
         if "api.clickup.com" in url:
             # ClickUp user id is numeric in the real API shape.
             p["user"] = {**_universal(), "id": 12345}
+        if "discord.com" in url:
+            # Discord user id is a snowflake numeric string.
+            p["id"] = "123456789012345678"
+            p["username"] = "stubuser"
+        if "gitlab.com" in url:
+            # GitLab user id is numeric in the real API shape.
+            p["id"] = 12345
         if "wp-json" in url:
             # WordPress users/me: numeric id, plain-string name.
             p["id"] = 1

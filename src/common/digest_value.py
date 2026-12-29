@@ -55,7 +55,7 @@ def _unsafe_text(text: str) -> bool:
         if ch in _BIDI:
             return True
         if unicodedata.category(ch) in ("Cc", "Cf", "Co", "Cn",
-                                         "Zl", "Zp") \
+                                        "Zl", "Zp") \
                 and ch not in "\t\n":
             # ZWJ/ZWNJ (Cf) keep for emoji sequences.
             if ch not in ("\u200c", "\u200d"):

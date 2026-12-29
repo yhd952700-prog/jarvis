@@ -669,7 +669,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "POST",
             f"projects/{gitlab_path_or_raise(project_id_or_path)}"
             f"/pipelines/{gitlab_id_or_raise(pipeline_id, 'pipeline_id')}"
-            f"/{judged_action}")
+            f"/{quote_segment(judged_action)}")
         return self._parse_pipeline(data, project_id_or_path)
 
     def cancel_pipeline(self, project_id_or_path: str,

@@ -345,6 +345,7 @@ def judged_jsonable(
         return redact(text)
     return None
 
+
 def judged_space_id_or_none(value: Any) -> Optional[str]:
     text = _plain_str(value)
     if (

@@ -24,7 +24,7 @@ def _cfg(name="x"):
 
     return IntegrationConfig(
         name=name, auth_type=AuthType.API_KEY, api_key="<redacted>",
-        base_url="https://example.invalid")
+        base_url="")  # empty reads the official default host
 
 
 ADAPTER_MODULES = [

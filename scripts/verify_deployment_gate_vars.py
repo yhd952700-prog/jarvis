@@ -387,6 +387,14 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS": (
+        "optional parallel-branch timeout tuning "
+        "(src/workflow/engine.py _parallel_timeout_seconds). "
+        "Unset reads 0 = branch nodes' own timeouts decide (the "
+        "shipped safe default); garbage reads the day ceiling, "
+        "never unbounded, so absence selects no permissive branch "
+        "(CI 52421869174 Guardrails)."
+    ),
     "JARVIS_VOICE_OPENAI_BASE_URL": (
         "optional cloud-voice endpoint override "
         "(src/voice/providers.py _cloud_config). Unset/junk reads "

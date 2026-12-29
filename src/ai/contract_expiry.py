@@ -83,6 +83,7 @@ def _load(path: Path | None = None) -> dict[str, Any]:
     # rows hid true contracts behind garbage prefixes.
     if len(text) > 16 * 1024 * 1024:
         raise ContractExpiryError("合同账本过大，已停止操作，原文件保留。")
+
     def _no_dup(pairs):
         obj = {}
         for key, val in pairs:

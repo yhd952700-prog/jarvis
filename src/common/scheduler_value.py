@@ -284,7 +284,6 @@ def _strict_json(value: Any) -> Any:
     return parsed if ok else None
 
 
-
 def _clean_payload_value(value: Any, depth: int = 0) -> Any:
     """schedule-check-i: export cleaning left encoded/punct-split
     secret values, shadow secret-named keys (fullwidth TOKEN)
@@ -304,8 +303,12 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             if type(key) is not str:
                 continue
             squashed = squashed_key(key)
-            if _is_secret_key(key) or _is_secret_key(squashed) \
-                    or _secret_shaped(key):
+            # ci41: job_key is an idempotency identity, not a
+            # credential; the *_key secret shape dropped it
+            # from dead-letter audit details.
+            if key != "job_key" and (
+                    _is_secret_key(key) or _is_secret_key(squashed)
+                    or _secret_shaped(key)):
                 continue
             marker = squashed or key
             if marker in seen:
@@ -319,6 +322,7 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
     if type(value) is str and _secret_shaped(value):
         return None
     return value
+
 
 def _json_obj_or_empty(value: Any) -> dict:
     from src.common.export_value import clean_export_value
@@ -1005,7 +1009,6 @@ MAX_JOB_NAME_CHARS = 200
 MAX_JOB_KEY_CHARS = 500
 
 
-
 def _dotted_system_job(value: Any, maximum: int) -> Optional[str]:
     """System job names (jarvis.backup.daily) are job identities,
     not principals: the catalog label authority refuses the
@@ -1033,6 +1036,7 @@ def _dotted_system_job(value: Any, maximum: int) -> Optional[str]:
             and not value.endswith((".", "-", "_", "+", "@")):
         return value
     return None
+
 
 def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
     """Job name/key/group identity: exact bounded text,

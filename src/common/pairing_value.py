@@ -76,7 +76,7 @@ def presented_pairing_code_or_none(value: Any) -> Optional[str]:
     from .totp_value import digit_code_or_none
 
     return digit_code_or_none(
-        value, min_len=4, max_len=32, ascii_only=True)
+        value, min_len=4, max_len=32)
 
 
 MAX_PAIR_CODE_ATTEMPTS = 5

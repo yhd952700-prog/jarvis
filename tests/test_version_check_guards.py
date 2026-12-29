@@ -76,15 +76,19 @@ def test_target_data_schema_garbage_rejected_not_coerced():
 
 
 def test_direct_state_garbage_rejected():
+    iso = "2026-12-28T00:00:00+00:00"
     with pytest.raises(ValueError):
         DataSchemaState(schema=["x"], version=2, written_by="2.0",
-                        updated_at="t")
+                        updated_at=iso)
     with pytest.raises(ValueError):
         DataSchemaState(schema="jarvis.data-schema/1", version="9",
-                        written_by="2.0", updated_at="t")
+                        written_by="2.0", updated_at=iso)
     with pytest.raises(ValueError):
         DataSchemaState(schema="jarvis.data-schema/1", version=2,
-                        written_by={"token": 1}, updated_at="t")
+                        written_by={"token": 1}, updated_at=iso)
+    with pytest.raises(ValueError):
+        DataSchemaState(schema="jarvis.data-schema/1", version=2,
+                        written_by="2.0", updated_at="t")
     ok = DataSchemaState(schema="jarvis.data-schema/1", version=2,
-                         written_by="2.0", updated_at="t")
+                         written_by="2.0", updated_at=iso)
     assert ok.to_dict()["version"] == 2

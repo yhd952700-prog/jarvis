@@ -138,5 +138,13 @@ def test_adapter_path_interpolations_quoted():
                     continue
                 if src.startswith(("quote_segment(", "quote_path_segments(")):
                     continue
+                # gitlab_*_or_raise (common.gitlab_value) already return
+                # the encoded/int judged form: path/file_path are
+                # quote(safe="") output, id is a bounded int.  Wrapping
+                # them in quote_segment would double-encode %2F.
+                if src.startswith(("gitlab_path_or_raise(",
+                                   "gitlab_id_or_raise(",
+                                   "gitlab_file_path_or_raise(")):
+                    continue
                 offenders.append(f"{f.name}:{node.lineno}:{src}")
     assert offenders == [], offenders[:20]

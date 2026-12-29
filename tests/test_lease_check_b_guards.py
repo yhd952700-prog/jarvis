@@ -14,13 +14,19 @@ def _scheduler(tmp_path, **kw):
 
 
 def test_scheduler_force_false_string_never_steals_live_lease(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
     s = _scheduler(tmp_path, owner="host-a")
+    # Live lease: sane near-future ISO stamps (a year-2999/no-T row
+    # is garbage stock and dead-letters before lease judgement).
+    future = (datetime.now(timezone.utc)
+              + timedelta(days=1)).isoformat()
     s._conn.execute(
         "INSERT INTO local_jobs (job_key,job_name,payload,status,run_at,"
         "attempts,max_attempts,reentrant,lease_expires_at,lease_token,"
         "created_at,updated_at) VALUES ('k','j','{}','running',"
-        "'2999-01-01',0,3,1,'2999-01-01T00:00:00','tok',"
-        "'2026-01-01','2026-01-01')")
+        "?,0,3,1,?,'tok','2026-01-01','2026-01-01')",
+        (future, future))
     s._conn.commit()
     for bad in ("false", 1, ["x"], None):
         assert s.recover_expired_leases(force=bad) == 0

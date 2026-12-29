@@ -281,6 +281,8 @@ def _parse_verdict(provider: str, data: Any):
     # the whole parse refused; chunk the judgement and
     # re-offset kept indices (dedupe groups already global).
     kept = []
+    unique = []
+    seen_groups = set()
     for start in range(0, len(facts), 250):
         chunk = facts[start:start + 250]
         verdict = discovery_items_or_none(
@@ -291,7 +293,31 @@ def _parse_verdict(provider: str, data: Any):
                 "model discovery items verdict refused")
         for entry in verdict["kept"]:
             kept.append({**entry, "index": entry["index"] + start})
-    return shape, texts, {"kept": kept}
+        # ci41: chunking dropped unique_indices/verdict (KeyError
+        # on every discovery); re-offset and dedupe by the
+        # global group fact across chunks.
+        for index in verdict["unique_indices"]:
+            group = facts[start + index]["group"]
+            if group in seen_groups:
+                continue
+            seen_groups.add(group)
+            unique.append(start + index)
+    if not facts:
+        # Empty list: one judgement for the empty verdict.
+        verdict = discovery_items_or_none(
+            _call("parse_items", {"shape": shape, "items": []}),
+            shape=shape, item_count=0)
+        if verdict is None:
+            raise SidecarUnavailableError(
+                "model discovery items verdict refused")
+        unique = list(verdict["unique_indices"])
+    return shape, texts, {
+        "kept": kept,
+        "unique_indices": unique,
+        "verdict": "ok" if unique else (
+            "local_model_missing" if shape == "ollama"
+            else "unsupported_empty"),
+    }
 
 
 def _render_name(texts: list[str], entry: dict[str, Any]) -> str:

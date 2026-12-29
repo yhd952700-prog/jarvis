@@ -41,6 +41,7 @@ def _secret_shaped(text: str) -> bool:
 def _fold_key(text: str) -> str:
     return shadow_fold_text(text).casefold()
 
+
 #: Bot ids are ``bot-<12hex>`` / ``jarvis``; migrated legacy ids are
 #: short too.  The bound only refuses abuse/garbage.
 MAX_AGENT_ID_CHARS = 256
@@ -360,7 +361,7 @@ def result_row_clean(value: Any, agent_id: Any, task: Any) -> dict:
     never rides secret into the task record."""
     row = clean_record(value) or {}
     status = _enum_name_or_none(row.get("status"),
-                                 ("completed", "failed"), upper=False)
+                                ("completed", "failed"), upper=False)
     row["status"] = status or "failed"
     row["agent_id"] = employee_name_or_none(
         row.get("agent_id")) or employee_name_or_none(agent_id) or ""

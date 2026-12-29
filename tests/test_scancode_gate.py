@@ -269,6 +269,10 @@ def test_ci_workflow_shards_cover_repo_and_stay_nonblocking():
     sync_excluded = {"w2-frontend-shots", "w3-frontend-shots",
                      "w4-frontend-shots", "shots-fe-cmd-20261219",
                      "shots-fe-cmd-merge-20261219"}
+    # click-audit-bNNN dirs are the same screenshot-evidence class
+    # (PNG only, excluded from the public snapshot sync).
+    sync_excluded |= {d for d in top_dirs
+                      if d.startswith("click-audit-")}
     assert not (targets & sync_excluded)
     missing = top_dirs - targets - sync_excluded
     assert not missing, f"scancode shards miss top-level dirs: {missing}"

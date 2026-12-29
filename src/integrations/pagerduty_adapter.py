@@ -34,6 +34,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 from src.common.pagerduty_value import (
     crm_date_or_raise, crm_limit_or_raise, crm_offset_or_raise,
     crm_retry_after, pagerduty_assignments_or_raise,
@@ -434,7 +435,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         if judged:
             payload["incident"]["resolution"] = judged
         result = self._api_call(
-            f"incidents/{ident}", data=payload, http_method="PUT",
+            f"incidents/{quote_segment(ident)}", data=payload, http_method="PUT",
             from_email=pagerduty_email_or_raise(from_email))
         incident = self._parse_incident(
             pagerduty_dict_value(result, "incident"))
@@ -464,7 +465,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             include, "include") if include is not None else []
         if judged_include:
             params["include[]"] = judged_include
-        result = self._api_call(f"incidents/{ident}", params=params)
+        result = self._api_call(f"incidents/{quote_segment(ident)}", params=params)
         incident = self._parse_incident(
             pagerduty_dict_value(result, "incident"))
         if incident.id:
@@ -597,7 +598,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         ident = pagerduty_id_or_raise(service_id, "service_id")
         if ident in self._cached_services:
             return self._cached_services[ident]
-        result = self._api_call(f"services/{ident}")
+        result = self._api_call(f"services/{quote_segment(ident)}")
         service = self._parse_service(
             pagerduty_dict_value(result, "service"))
         if service.id:
@@ -626,7 +627,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         if len(service_data) == 1:
             raise ValueError("invalid pagerduty empty update")
         result = self._api_call(
-            f"services/{ident}", data={"service": service_data},
+            f"services/{quote_segment(ident)}", data={"service": service_data},
             http_method="PUT")
         service = self._parse_service(
             pagerduty_dict_value(result, "service"))
@@ -636,7 +637,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
     def delete_service(self, service_id: str) -> bool:
         ident = pagerduty_id_or_raise(service_id, "service_id")
-        self._api_call(f"services/{ident}", http_method="DELETE")
+        self._api_call(f"services/{quote_segment(ident)}", http_method="DELETE")
         self._cached_services.pop(ident, None)
         return True
 
@@ -736,7 +737,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
     def get_escalation_policy(self, ep_id: str) -> PagerDutyEscalationPolicy:
         ident = pagerduty_id_or_raise(ep_id, "ep_id")
-        result = self._api_call(f"escalation_policies/{ident}")
+        result = self._api_call(f"escalation_policies/{quote_segment(ident)}")
         return self._parse_escalation_policy(
             pagerduty_dict_value(result, "escalation_policy"))
 
@@ -828,7 +829,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         if crm_date_or_raise(until, "until"):
             params["until"] = until.strip()
         params.update(_params_kwargs({"since", "until"}, kwargs))
-        result = self._api_call(f"schedules/{ident}", params=params)
+        result = self._api_call(f"schedules/{quote_segment(ident)}", params=params)
         return self._parse_schedule(
             pagerduty_dict_value(result, "schedule"))
 
@@ -926,7 +927,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id: str) -> PagerDutyUser:
         ident = pagerduty_id_or_raise(user_id, "user_id")
-        result = self._api_call(f"users/{ident}")
+        result = self._api_call(f"users/{quote_segment(ident)}")
         return self._parse_user(pagerduty_dict_value(result, "user"))
 
     def list_users(self, query: str = "",
@@ -1021,7 +1022,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
     def get_team(self, team_id: str) -> PagerDutyTeam:
         ident = pagerduty_id_or_raise(team_id, "team_id")
-        result = self._api_call(f"teams/{ident}")
+        result = self._api_call(f"teams/{quote_segment(ident)}")
         return self._parse_team(pagerduty_dict_value(result, "team"))
 
     # Incident notes -------------------------------------------------
@@ -1046,7 +1047,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         payload = {"note": {"content": pagerduty_text_or_raise(
             content, "content", 10000, multiline=True)}}
         result = self._api_call(
-            f"incidents/{ident}/notes", data=payload,
+            f"incidents/{quote_segment(ident)}/notes", data=payload,
             http_method="POST",
             from_email=pagerduty_email_or_raise(
                 from_email, required=False))
@@ -1060,7 +1061,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         params = {"limit": crm_limit_or_raise(limit, 100),
                   "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"incidents/{ident}/notes", params=params)
+            f"incidents/{quote_segment(ident)}/notes", params=params)
         page = pagerduty_page_value(result)
         return {
             "notes": [self._parse_note(row, ident) for row in
@@ -1152,7 +1153,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
     def delete_webhook(self, webhook_id: str) -> bool:
         ident = pagerduty_id_or_raise(webhook_id, "webhook_id")
         self._api_call(
-            f"webhook_subscriptions/{ident}", http_method="DELETE")
+            f"webhook_subscriptions/{quote_segment(ident)}", http_method="DELETE")
         return True
 
     def verify_webhook(self, request_body: Any,

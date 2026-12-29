@@ -45,6 +45,11 @@ NEW_POSIX_DATA_SUBDIR = "jarvis"
 
 
 def _canonical_env(name: Any) -> Optional[str]:
+    # env-check: whitespace/fullwidth name spellings are not
+    # the env var (shadow read of the legacy value).
+    if type(name) is str and (name != name.strip()
+                              or any(ord(ch) > 127 for ch in name)):
+        return None
     canonical = canonical_rename_name(
         name, NEW_ENV_PREFIX, LEGACY_ENV_PREFIX)
     if canonical is None or judged_env_name(canonical) is None:

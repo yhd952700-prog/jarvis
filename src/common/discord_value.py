@@ -82,7 +82,7 @@ def discord_base_url_or_raise(value: Any) -> str:
             or parts.username or parts.password \
             or port not in (None, 443) \
             or parts.path not in ("", "/", "/api", "/api/",
-                                   "/api/v10", "/api/v10/") \
+                                  "/api/v10", "/api/v10/") \
             or parts.query or parts.fragment:
         raise ValueError("invalid discord base_url")
     return f"https://{parts.hostname}/api/v10"

@@ -30,6 +30,14 @@ def _scheduler(tmp_path, name="sched.db", **kw):
 
 async def _run_briefly(scheduler, seconds=0.15):
     task = asyncio.create_task(scheduler.run())
+    # Poll until the host lease is actually held: a fixed sleep
+    # races the db-write thread under CI load (second host read
+    # not-running simply because acquire had not landed yet).
+    deadline = asyncio.get_event_loop().time() + 10.0
+    while not scheduler.running and not task.done():
+        if asyncio.get_event_loop().time() > deadline:
+            break
+        await asyncio.sleep(0.01)
     await asyncio.sleep(seconds)
     return task
 

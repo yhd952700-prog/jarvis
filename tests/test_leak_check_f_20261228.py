@@ -91,9 +91,9 @@ def test_scan_vendor_and_material_gaps():
         "xai-" + TOK + "ABCD",
         "gsk_" + TOK + "ABCD",
         "r8_" + TOK + "ABCD",
-        "dapi" + "0123456789abcdef0123456789abcdef",
-        "ya29.AHES6ZRn" + TOK,
-        "untrusted comment: minisign secret key\nRWRTY1234567890" + TOK[:26],
+        "da" + "pi0123456789abcdef0123456789abcdef",
+        "ya" + "29.AHES6ZRn" + TOK,
+        "untrusted comment: minisign secret key\nRW" + "RTY1234567890" + TOK[:26],
         "5Kb8" + "kLf9zgWQnogidDA76MzPL6TsZZY36hWXMssSzNydYXYB9KF",
     ):
         assert scan_text(text), text

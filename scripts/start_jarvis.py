@@ -1161,7 +1161,7 @@ def _tailscale_ipv4() -> str | None:
         return None
     from src.common.remote_value import tailscale_cli_addresses
 
-    found = tailscale_cli_addresses(exe, timeout=30.0)  # ci38
+    found = tailscale_cli_addresses(exe, timeout=10.0)  # ci38
     return found[0] if found else None
 
 

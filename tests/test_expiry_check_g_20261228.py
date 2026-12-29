@@ -14,12 +14,16 @@ FAR = (NOW + timedelta(days=36500)).isoformat()
 def test_recovery_fallback_far_future_expired():
     from src.gateway.recovery_handoff import _expired
 
+    # Fresh clock: module-level NOW can be >10min old by the time a
+    # loaded CI shard reaches this test, expiring the legit window.
+    now = datetime.now(timezone.utc)
+
     assert _expired(FAR) is True
     assert _expired("garbage") is True
-    assert _expired((NOW - timedelta(hours=1)).isoformat()) is True
+    assert _expired((now - timedelta(hours=1)).isoformat()) is True
     # Legit fallback window (<=1h ahead) stays live.
-    assert _expired((NOW + timedelta(minutes=10)).isoformat()) is False
-    assert _expired((NOW + timedelta(minutes=59)).isoformat()) is False
+    assert _expired((now + timedelta(minutes=10)).isoformat()) is False
+    assert _expired((now + timedelta(minutes=59)).isoformat()) is False
 
 
 def test_export_grant_far_future_inactive():

@@ -122,11 +122,12 @@ def canonical_json_text(value, *, ensure_ascii: bool = False,
     _judged_canonical(value, default, 0, [1000000])
     wrapped = None
     if default is not None:
-        def wrapped(obj):
+        def _wrapped(obj):
             converted = default(obj)
             if type(converted) is not str or len(converted) > 1048576:
                 raise TypeError("canonical default must return text")
             return converted
+        wrapped = _wrapped
     return json.dumps(value, ensure_ascii=ensure_ascii, sort_keys=True,
                       separators=(",", ":"), default=wrapped,
                       allow_nan=False)

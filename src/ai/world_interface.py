@@ -358,6 +358,14 @@ class FilesystemAdapter(WorldAdapter):
                     f.flush()
                     os.fsync(f.fileno())
                 os.replace(tmp_path, path)
+                # A crashed earlier write may leave the exact
+                # ``<path>.partial.tmp`` marker behind; this fresh
+                # publish supersedes it, so clear it best-effort
+                # (uuid sibling temps of live writers are untouched).
+                try:
+                    os.unlink(path + ".partial.tmp")
+                except OSError:
+                    pass
             except BaseException:
                 try:
                     if os.path.exists(tmp_path):

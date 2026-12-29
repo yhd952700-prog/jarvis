@@ -344,6 +344,7 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                 segments = {seg for seg in re.split(
                     r"[^A-Za-z0-9]+", folded_key) if seg}
                 squashed = re.sub(r"[^a-z0-9]", "", folded_key)
+
                 def _variants(word):
                     out = {word, word.rstrip("0123456789")}
                     out |= {w[:-1] for w in list(out)

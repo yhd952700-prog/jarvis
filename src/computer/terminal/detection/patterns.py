@@ -1866,6 +1866,7 @@ def _word_may_run_curl_or_wget(word: str) -> bool:
     # A glob in the name (``/usr/bin/cur[l]``, ``wge*``) may match
     # curl/wget; POSIX classes and ``[^...]`` negation are glob
     # syntax fnmatch does not speak (match-check).
+
     def _posix(pattern):
         pattern = re.sub(
             r"\[\[:(\^?)([a-z]+):\]\]",

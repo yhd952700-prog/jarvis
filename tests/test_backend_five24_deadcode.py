@@ -238,7 +238,7 @@ def test_kernels_registry_drive_single_authority(monkeypatch):
     assert reg.pause_all()["paused"] == ["a"]
     assert reg.resume_all()["resumed"] == ["a"]
     assert calls == ["initialize", "pause", "resume"]
-    assert _src("src/kernels/_registry.py").count("for entry in KERNEL_ENTRIES") == 3
+    assert _src("src/kernels/_registry.py").count("for entry in judged_entries(KERNEL_ENTRIES") == 3
 
 
 # ---------------------------------------------------------- env / merge / space / time

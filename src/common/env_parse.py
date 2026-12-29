@@ -25,15 +25,6 @@ import logging
 import math
 import os
 
-#: 显式关闭值（开关判断唯一口径）。
-OFF_VALUES = ("0", "false", "no", "off", "disabled")
-
-# bool-check-b: exact name/default/bounds shapes.  Garbage
-# defaults were returned verbatim (nan/container/"false" read
-# as usable values), evil int/float hooks ran in clamps and
-# comparisons, and an evil/container env name crashed lookup.
-_MAX_ENV_RAW = 65536
-
 # env-check: shape/numeric judgement sole authority env_value;
 # local copies deleted (shadow names/numerals posed beside bare).
 from src.common.env_value import (
@@ -46,6 +37,15 @@ from src.common.env_value import (
     parse_env_float_text as _parse_float_text,
     parse_env_int_text as _parse_int_text,
 )
+
+#: 显式关闭值（开关判断唯一口径）。
+OFF_VALUES = ("0", "false", "no", "off", "disabled")
+
+# bool-check-b: exact name/default/bounds shapes.  Garbage
+# defaults were returned verbatim (nan/container/"false" read
+# as usable values), evil int/float hooks ran in clamps and
+# comparisons, and an evil/container env name crashed lookup.
+_MAX_ENV_RAW = 65536
 
 
 def _raw_env(name) -> str | None:
@@ -273,7 +273,7 @@ def env_failfast_int(name: str, default: int, minimum: int,
     raw = _numeric_raw(name)
     if not raw:
         if default < minimum or (maximum is not None
-                                  and default > maximum):
+                                 and default > maximum):
             raise ValueError(f"{name} default out of bounds")
         return default
     value = _parse_int_text(raw)

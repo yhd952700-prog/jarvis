@@ -86,7 +86,6 @@ def cap_output(data: bytes, *, secret_values=(),
 _cap_output = cap_output
 
 
-
 def _kill_child(proc) -> None:
     """Kill a spawned child (group on posix) and reap it."""
     try:

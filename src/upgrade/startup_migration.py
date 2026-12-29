@@ -167,8 +167,8 @@ def _tables_or_none(db: Path) -> Optional[set]:
         return None
     try:
         return {r[0] for r in _sqlite_query(
-            db, "SELECT name FROM sqlite_master WHERE type='table'"
-            ) if type(r[0]) is str}
+            db, "SELECT name FROM sqlite_master WHERE type='table'")
+            if type(r[0]) is str}
     except sqlite3.Error:
         return None
 

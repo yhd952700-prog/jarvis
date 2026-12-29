@@ -56,14 +56,14 @@
 
 | # | Kernel | 路径 | `__init__.py` 行 | 全包 `.py` 行 | Definition Lock 依据 | 职责 |
 |---|--------|------|------|------|---------------------|------|
-| 1 | **identity** | `src/kernels/identity/` | 3490 | 7198 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
-| 2 | **memory** | `src/kernels/memory/` | 1593 | 3128 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
+| 1 | **identity** | `src/kernels/identity/` | 3490 | 7224 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
+| 2 | **memory** | `src/kernels/memory/` | 1627 | 3162 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
 | 3 | **context** | `src/kernels/context/` | 270 | 270 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
 | 4 | **capability** | `src/kernels/capability/` | 972 | 972 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
 | 6 | **execution** | `src/kernels/execution/` | 3693 | 6285 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
 | 7 | **resource** | `src/kernels/resource/` | 925 | 925 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
-| 8 | **event** | `src/kernels/event/` | 838 | 965 | §112 | 统一事件总线、correlation ID、死信重试 |
+| 8 | **event** | `src/kernels/event/` | 838 | 928 | §112 | 统一事件总线、correlation ID、死信重试 |
 | 9 | **network** | `src/kernels/network/` | 1260 | 1260 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 779 | 779 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 980 | 980 | §112 | 结果评估、反馈、重规划触发、升级 |
@@ -72,9 +72,11 @@
 | 14 | **plugin** | `src/kernels/plugin/` | 1720 | 1720 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：25,380 行（`__init__.py`）/ 全包 `.py` 39,430 行。**
+**14 个注册内核合计：25,414 行（`__init__.py`）/ 全包 `.py` 39,453 行。**
 连同非注册的 `retention/`：`src/kernels/` 全树 = 25,514 / 41,083 行。
 
+> **2026-12-28 复算（ci41-backend，CI 52421869174）**：`identity` 全包 7,198→7,224、`memory` 1,593→1,627 / 3,128→3,162、`event` 全包 965→928；合计 25,414 / 39,453。代码变动，口径不变。
+>
 > **2026-12-28 复算（ci39-backend，CI 52386924130）**：`memory` 1,557→1,593 / 3,029→3,128、`audit` 6,248→6,251 / 12,060→12,067、`network` 1,259→1,260；合计 25,380 / 39,430。代码变动，口径不变。
 >
 > **2026-12-28 复算（ci37-misc，CI 52351514520）**：`execution` 3,584→3,693 / 6,176→6,285、`resource` 884→925 / 884→925、`network` 1,221→1,259 / 1,221→1,259；合计 25,340 / 39,323。代码变动，口径不变。

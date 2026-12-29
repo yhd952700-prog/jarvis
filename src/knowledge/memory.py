@@ -321,12 +321,15 @@ def _judged_scope(user_id, tier, space_id):
     user = search_identity_or_none(user_id)
     if user is None:
         return None
-    if tier is not None:
-        # ci40 search-check: the tier parameter is typed
-        # Optional[KnowledgeMemoryTier]; a bare string is
-        # garbage scope, fail-closed empty (filters dict
-        # tier, a JSON face, still canonicalises).
-        if type(tier) is not KnowledgeMemoryTier:
+    if tier is not None and type(tier) is not KnowledgeMemoryTier:
+        # recall-check: a tier string canonicalises to the enum
+        # (JSON/callers pass "semantic"); garbage tier scope
+        # fail-closed empty, never unfiltered.
+        if type(tier) is not str:
+            return None
+        tier = next((t for t in KnowledgeMemoryTier
+                     if t.value == tier.strip().lower()), None)
+        if tier is None:
             return None
     if space_id is not None and \
             search_identity_or_none(space_id) is None:
@@ -348,11 +351,9 @@ def _judged_filters(filters, user_id, tier, space_id):
         return {"tags": [], "session_id": None, "agent_id": None,
                 "metadata": {}}
     if type(filters) is not dict:
-        # ci40 search-check: a garbage container carries no
-        # scope keys; judged user scope still binds, so it
-        # reads as no extra filters, never wider recall.
-        return {"tags": [], "session_id": None, "agent_id": None,
-                "metadata": {}}
+        # recall-check: garbage filters fail closed (empty),
+        # never read as unfiltered recall.
+        return None
     if len(filters) > 100:
         return None
     out = {"tags": [], "session_id": None, "agent_id": None,

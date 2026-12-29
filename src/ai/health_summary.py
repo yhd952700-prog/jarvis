@@ -68,6 +68,7 @@ def _load(path):
         raise HealthError(
             f"健康账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc
+
     def _no_duplicate_keys(pairs):
         # Duplicate keys last-won: a second "points" silently
         # replaced the ledger (summary-check-e).

@@ -42,15 +42,22 @@ _ALLOWED_CONTROL = frozenset({"\n", "\r", "\t"})
 
 
 class JsonShapeError(ValueError):
-    """请求体结构超出限制；消息已是可直接展示的中文。"""
+    """请求体结构超出限制；消息已是可直接展示的中文。
+
+    ``invalid`` = 不是合法 JSON（重复键/孤代理/格式），网关
+    读 400；深度/元素/数字超限读 422（ci41）。"""
+
+    def __init__(self, message: str, *, invalid: bool = False):
+        super().__init__(message)
+        self.invalid = invalid is True
 
 
 class UnsafeTextError(ValueError):
     """文本包含不可接受的控制字符或无效 Unicode；消息已是中文。"""
 
 
-def _raise_shape(message: str) -> None:
-    raise JsonShapeError(message)
+def _raise_shape(message: str, *, invalid: bool = False) -> None:
+    raise JsonShapeError(message, invalid=invalid)
 
 
 def scan_json_shape(payload: str) -> None:
@@ -69,7 +76,8 @@ def scan_json_shape(payload: str) -> None:
 
     if type(payload) is not str \
             or len(payload) > MAX_JSON_SCAN_CHARS:
-        _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+        _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
+                     invalid=True)
     from .catalog_value import squashed_key
 
     total_commas = 0
@@ -121,19 +129,20 @@ def scan_json_shape(payload: str) -> None:
                                     0xDC00 <= int(nxt[2:], 16) <= 0xDFFF
                                 if not paired:
                                     _raise_shape(
-                                        "请求体不是合法的 JSON，请检查格式后重试。")
+                                        "请求体不是合法的 JSON，请检查格式后重试。", invalid=True)
                                 index += 12
                                 continue
                             if 0xDC00 <= code <= 0xDFFF:
                                 _raise_shape(
-                                    "请求体不是合法的 JSON，请检查格式后重试。")
+                                    "请求体不是合法的 JSON，请检查格式后重试。", invalid=True)
                     index += 2
                     continue
                 if current == '"':
                     closed = True
                     break
                 if ord(current) < 0x20:
-                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
+                                 invalid=True)
                 index += 1
             if closed and frames[-1][2] == "{" \
                     and not frames[-1][6]:
@@ -142,14 +151,15 @@ def scan_json_shape(payload: str) -> None:
                 try:
                     key = json.loads(payload[start:index + 1])
                 except ValueError:
-                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+                    _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
+                                 invalid=True)
                 # Blank/shadow-blank keys squash to empty and
                 # slipped the duplicate check (guard-check-c:
                 # {"":1," ":2} last-wins); one blank identity.
                 squashed = squashed_key(key) or "\x00blank"
                 if squashed in frames[-1][3]:
                     _raise_shape(
-                        "请求中存在重复字段，请检查后重试。")
+                        "请求中存在重复字段，请检查后重试。", invalid=True)
                 frames[-1][3].add(squashed)
                 frames[-1][4] = False
                 count_element(frames[-1])
@@ -175,10 +185,12 @@ def scan_json_shape(payload: str) -> None:
                 [0, False, char, set(), char == "{", 0, char == "[", False])
         elif char in "}]":
             if depth <= 0 or len(frames) <= 1:
-                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
+                             invalid=True)
             commas, saw_token, opener = frames.pop()[:3]
             if (opener == "{") != (char == "}"):
-                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
+                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
+                             invalid=True)
             elements = commas + 1 if saw_token else 0
             if elements > MAX_JSON_ELEMENTS:
                 _raise_shape(

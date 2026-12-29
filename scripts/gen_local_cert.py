@@ -92,7 +92,7 @@ def tailscale_ipv4_addresses() -> List[str]:
         return []
     from src.common.remote_value import tailscale_cli_addresses
 
-    return tailscale_cli_addresses(exe, timeout=30.0)  # ci38: cert path, not status probe
+    return tailscale_cli_addresses(exe, timeout=10.0)  # ci38: cert path, not status probe
 
 
 def generate_certificate(cert_path: Path, key_path: Path,
