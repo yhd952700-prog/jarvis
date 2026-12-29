@@ -72,6 +72,10 @@ inflect (MIT License): English plural/singular nouns and
 number-to-words run through the unmodified upstream wheel
 (src/common/english_inflect.py).
 
+sortedcontainers (Apache License 2.0, Copyright 2014-2019
+Grant Jenks): sorted list/dict containers run through the
+unmodified upstream wheel (src/common/sorted_container.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
