@@ -227,3 +227,54 @@ def judged_consistency(level: Any, *, bounded_ms: Any = None,
 
 def search_may_claim_latest(level: Any, **kwargs: Any) -> bool:
     return judged_consistency(level, **kwargs) == "strong"
+
+
+# Chroma audit (20261229, Apache-2.0 design): a collection is
+# bound to the embedding function, dimension and distance metric
+# it was created with. Querying old vectors with a new embedding
+# model -- even at the same dimension -- returns confident
+# garbage, not an error. Model/metric changes mean re-embed into
+# a new collection; garbage bindings never read as a match.
+DISTANCE_METRICS = ("l2", "ip", "cosine")
+
+
+def _binding_model(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > MAX_META_VALUE:
+        return None
+    return value
+
+
+def _binding_dim(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 1 <= value <= MAX_EMBED_DIM:
+        return None
+    return value
+
+
+def judged_collection_query(*, collection_model: Any,
+                            collection_dim: Any,
+                            collection_metric: Any,
+                            query_model: Any,
+                            query_dim: Any,
+                            query_metric: Any) -> Optional[str]:
+    stored_model = _binding_model(collection_model)
+    asked_model = _binding_model(query_model)
+    stored_dim = _binding_dim(collection_dim)
+    asked_dim = _binding_dim(query_dim)
+    if stored_model is None or asked_model is None \
+            or stored_dim is None or asked_dim is None \
+            or collection_metric not in DISTANCE_METRICS \
+            or query_metric not in DISTANCE_METRICS:
+        return None
+    if stored_model != asked_model:
+        return "refuse_model_mismatch"
+    if stored_dim != asked_dim:
+        return "refuse_dimension_mismatch"
+    if collection_metric != query_metric:
+        return "refuse_metric_mismatch"
+    return "match"
+
+
+def collection_may_query(**kwargs: Any) -> bool:
+    return judged_collection_query(**kwargs) == "match"
