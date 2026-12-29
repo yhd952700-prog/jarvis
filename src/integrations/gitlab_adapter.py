@@ -26,6 +26,32 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.page_value import page_number_or_raise, per_page_or_raise
+from src.common.distill_value import secret_shaped
+from src.common.gitlab_value import (
+    crm_bool_or_raise, crm_date_or_raise, crm_retry_after,
+    gitlab_branch_or_raise, gitlab_choice_or_raise,
+    gitlab_count_value, gitlab_dict_value, gitlab_extra_clean,
+    gitlab_file_path_or_raise, gitlab_file_value,
+    gitlab_id_list_or_raise, gitlab_id_or_raise, gitlab_id_value,
+    gitlab_labels_or_raise, gitlab_labels_value,
+    gitlab_optional_id_or_raise, gitlab_optional_text_or_raise,
+    gitlab_path_or_raise, gitlab_rows, gitlab_scope_or_raise,
+    gitlab_search_or_raise, gitlab_sha_or_raise,
+    gitlab_ssh_url_value, gitlab_strict_json, gitlab_text_or_raise,
+    gitlab_text_value, gitlab_url_value, gitlab_usernames_value,
+    gitlab_variables_or_raise,
+)
+
+_VISIBILITY = ("private", "internal", "public")
+_ORDER = ("asc", "desc")
+_PROJECT_SORT = ("id", "name", "path", "created_at", "updated_at",
+                 "last_activity_at", "similarity")
+_LIST_SORT = ("created_at", "updated_at", "priority", "due_date",
+              "relative_position", "label_priority", "milestone_due",
+              "popularity", "weight")
+_PIPELINE_SORT = ("id", "status", "ref", "updated_at", "user_id")
+_ACCESS_LEVELS = (0, 5, 10, 15, 20, 25, 30, 35, 40, 50, 60)
+_MAX_BODY = 16 * 1024 * 1024
 
 
 class GitlabIssueState(str, Enum):
@@ -193,25 +219,9 @@ class GitlabGroup:
 
 
 class GitlabAdapter(BaseIntegrationAdapter):
-    """
-    GitLab integration adapter for Jarvis AI OS.
-
-    Supports full GitLab API v4 integration with:
-    - Project management (create, list, update, delete)
-    - Issues and merge requests
-    - CI/CD pipelines and jobs
-    - Repository operations (commits, branches, tags)
-    - User and group management
-    - Rate limiting with automatic retry
-    """
+    """GitLab API v4 adapter; judged faces in gitlab_value."""
 
     def __init__(self, config: IntegrationConfig):
-        """
-        Initialize GitLab adapter.
-
-        Args:
-            config: Config with personal access token (access_token or api_key).
-        """
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
         if not config.base_url:
@@ -222,29 +232,29 @@ class GitlabAdapter(BaseIntegrationAdapter):
         self._rate_limit_remaining: int = 0
         self._rate_limit_limit: int = 0
 
-    # ------------------------------------------------------------------
-    # Base interface
-    # ------------------------------------------------------------------
-
     def connect(self) -> bool:
-        """Connect to GitLab API and validate token."""
+        """Connect and validate token; empty/garbage user payload
+        previously read CONNECTED (adapter-check-d)."""
         self._status = ConnectionStatus.CONNECTING
-        self._logger.info("Connecting to GitLab API...")
-
         try:
             user_data = self._api_call("GET", "user")
-            self._user_id = user_data.get("id")
-            self._username = user_data.get("username")
+            user_id = gitlab_id_value(
+                user_data.get("id")
+                if type(user_data) is dict else None)
+            username = gitlab_text_value(
+                user_data.get("username")
+                if type(user_data) is dict else None, 255)
+            if not user_id or not username:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "GitLab user payload has no identity",
+                    status_code=401)
+            self._user_id = user_id
+            self._username = username
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
-            self._logger.info(
-                # id 来自外部 API 的 JSON，类型不由本端保证（可能是 str）：
-                # 用 %s 而非 %d——%d 遇 str 会在日志格式化时抛 TypeError，
-                # 而本调用位于 connect() 的 try 内，格式化异常会被误报成
-                # 连接失败（其余适配器记录 id 均用 %s，如 discord/figma）。
-                "Connected to GitLab as %s (ID: %s)",
-                user_data.get("username"), user_data.get("id"),
-            )
+            self._logger.info("Connected to GitLab as %s (ID: %s)",
+                              username, user_id)
             return True
         except IntegrationError:
             raise
@@ -253,7 +263,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'GitLab'
-    _disconnect_resets = {"_user_id": None, "_username": None, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_username": None,
+                          "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -266,66 +277,40 @@ class GitlabAdapter(BaseIntegrationAdapter):
     _probe_args = ('GET', 'user')
     _probe_key = 'id'
 
-    # ------------------------------------------------------------------
-    # Project management
-    # ------------------------------------------------------------------
+    # Projects ------------------------------------------------------
 
     def get_project(self, project_id_or_path: str) -> GitlabProject:
-        """
-        Get a project by ID or path (namespace/project).
-
-        Args:
-            project_id_or_path: Numeric ID or "namespace/project" path.
-
-        Returns:
-            GitlabProject object.
-        """
         data = self._api_call(
-            "GET", f"projects/{self._encode_path(project_id_or_path)}",
-        )
+            "GET", f"projects/{gitlab_path_or_raise(project_id_or_path)}")
         return self._parse_project(data)
 
-    def list_projects(self,
-                      owned: bool = False,
+    def list_projects(self, owned: bool = False,
                       membership: bool = True,
                       search: Optional[str] = None,
                       sort: str = "last_activity_at",
-                      order_by: str = "desc",
-                      per_page: int = 20,
+                      order_by: str = "desc", per_page: int = 20,
                       page: int = 1,
-                      visibility: Optional[str] = None) -> List[GitlabProject]:
-        """
-        List projects accessible to the authenticated user.
-
-        Args:
-            owned: Only show projects owned by user.
-            membership: Only show projects user is a member of.
-            search: Search query.
-            sort: Sort field.
-            order_by: Sort direction ("asc" or "desc").
-            per_page: Results per page.
-            page: Page number.
-            visibility: "private", "internal", or "public".
-
-        Returns:
-            List of GitlabProject objects.
-        """
+                      visibility: Optional[str] = None
+                      ) -> List[GitlabProject]:
         params: Dict[str, Any] = {
-            "membership": str(membership).lower(),
-            "sort": sort,
-            "order_by": order_by,
+            "membership": str(crm_bool_or_raise(
+                membership, "membership")).lower(),
+            "sort": gitlab_choice_or_raise(sort, _PROJECT_SORT, "sort"),
+            "order_by": gitlab_choice_or_raise(
+                order_by, _ORDER, "order_by"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
-        if owned:
+        if crm_bool_or_raise(owned, "owned"):
             params["owned"] = "true"
-        if search:
-            params["search"] = search
-        if visibility:
-            params["visibility"] = visibility
-
+        judged_search = gitlab_search_or_raise(search)
+        if judged_search:
+            params["search"] = judged_search
+        if visibility is not None:
+            params["visibility"] = gitlab_choice_or_raise(
+                visibility, _VISIBILITY, "visibility")
         data = self._api_call("GET", "projects", params=params)
-        return [self._parse_project(p) for p in data]
+        return [self._parse_project(p) for p in gitlab_rows(data)]
 
     def create_project(self, name: str,
                        namespace_id: Optional[int] = None,
@@ -333,27 +318,29 @@ class GitlabAdapter(BaseIntegrationAdapter):
                        visibility: str = "private",
                        initialize_with_readme: bool = False,
                        default_branch: str = "main") -> GitlabProject:
-        """Create a new project."""
         payload: Dict[str, Any] = {
-            "name": name,
-            "description": description,
-            "visibility": visibility,
-            "initialize_with_readme": initialize_with_readme,
-            "default_branch": default_branch,
+            "name": gitlab_text_or_raise(name, "name"),
+            "description": gitlab_optional_text_or_raise(
+                description, "description"),
+            "visibility": gitlab_choice_or_raise(
+                visibility, _VISIBILITY, "visibility"),
+            "initialize_with_readme": crm_bool_or_raise(
+                initialize_with_readme, "initialize_with_readme"),
+            "default_branch": gitlab_branch_or_raise(
+                default_branch, "default_branch"),
         }
-        if namespace_id:
-            payload["namespace_id"] = namespace_id
-
+        judged_ns = gitlab_optional_id_or_raise(
+            namespace_id, "namespace_id")
+        if judged_ns is not None:
+            payload["namespace_id"] = judged_ns
         data = self._api_call("POST", "projects", json_body=payload)
         return self._parse_project(data)
 
     def delete_project(self, project_id_or_path: str) -> bool:
-        """Delete a project. Returns True on success."""
-        return self._delete_bool(f"projects/{self._encode_path(project_id_or_path)}")
+        return self._delete_bool(
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}")
 
-    # ------------------------------------------------------------------
-    # Issues
-    # ------------------------------------------------------------------
+    # Issues --------------------------------------------------------
 
     def create_issue(self, project_id_or_path: str, title: str,
                      description: str = "",
@@ -361,22 +348,31 @@ class GitlabAdapter(BaseIntegrationAdapter):
                      assignee_ids: Optional[List[int]] = None,
                      milestone_id: Optional[int] = None,
                      due_date: Optional[str] = None) -> GitlabIssue:
-        """Create a new issue."""
-        payload: Dict[str, Any] = {"title": title, "description": description}
-        if labels:
-            payload["labels"] = ",".join(labels)
-        if assignee_ids:
-            payload["assignee_ids"] = assignee_ids
-        if milestone_id is not None:
-            payload["milestone_id"] = milestone_id
-        if due_date:
-            payload["due_date"] = due_date
-
+        payload: Dict[str, Any] = {
+            "title": gitlab_text_or_raise(title, "title", 1000),
+            "description": gitlab_optional_text_or_raise(
+                description, "description"),
+        }
+        judged_labels = gitlab_labels_or_raise(labels)
+        if judged_labels:
+            payload["labels"] = judged_labels
+        judged_assignees = gitlab_id_list_or_raise(
+            assignee_ids, "assignee_ids")
+        if judged_assignees:
+            payload["assignee_ids"] = judged_assignees
+        judged_milestone = gitlab_optional_id_or_raise(
+            milestone_id, "milestone_id")
+        if judged_milestone is not None:
+            payload["milestone_id"] = judged_milestone
+        if due_date is not None:
+            judged_due = crm_date_or_raise(due_date, "due_date")
+            if not judged_due:
+                raise ValueError("invalid gitlab due_date")
+            payload["due_date"] = judged_due
         data = self._api_call(
             "POST",
-            f"projects/{self._encode_path(project_id_or_path)}/issues",
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}/issues",
+            json_body=payload)
         return self._parse_issue(data, project_id_or_path)
 
     def list_issues(self, project_id_or_path: str,
@@ -384,41 +380,42 @@ class GitlabAdapter(BaseIntegrationAdapter):
                     labels: Optional[List[str]] = None,
                     assignee_id: Optional[int] = None,
                     author_id: Optional[int] = None,
-                    search: Optional[str] = None,
-                    sort: str = "desc",
-                    order_by: str = "created_at",
-                    per_page: int = 20,
+                    search: Optional[str] = None, sort: str = "desc",
+                    order_by: str = "created_at", per_page: int = 20,
                     page: int = 1) -> List[GitlabIssue]:
-        """List issues in a project."""
         params: Dict[str, Any] = {
-            "state": state.value,
-            "sort": sort,
-            "order_by": order_by,
+            "state": gitlab_choice_or_raise(
+                state, ("opened", "closed", "all"), "state"),
+            "sort": gitlab_choice_or_raise(sort, _ORDER, "sort"),
+            "order_by": gitlab_choice_or_raise(
+                order_by, _LIST_SORT, "order_by"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
-        if labels:
-            params["labels"] = ",".join(labels)
-        if assignee_id is not None:
-            params["assignee_id"] = assignee_id
-        if author_id is not None:
-            params["author_id"] = author_id
-        if search:
-            params["search"] = search
-
+        judged_labels = gitlab_labels_or_raise(labels)
+        if judged_labels:
+            params["labels"] = judged_labels
+        for key, value in (("assignee_id", assignee_id),
+                           ("author_id", author_id)):
+            judged = gitlab_optional_id_or_raise(value, key)
+            if judged is not None:
+                params[key] = judged
+        judged_search = gitlab_search_or_raise(search)
+        if judged_search:
+            params["search"] = judged_search
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/issues",
-            params=params,
-        )
-        return [self._parse_issue(i, project_id_or_path) for i in data]
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}/issues",
+            params=params)
+        return [self._parse_issue(i, project_id_or_path)
+                for i in gitlab_rows(data)]
 
-    def get_issue(self, project_id_or_path: str, issue_iid: int) -> GitlabIssue:
-        """Get a specific issue."""
+    def get_issue(self, project_id_or_path: str,
+                  issue_iid: int) -> GitlabIssue:
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/issues/{quote_segment(issue_iid)}",
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/issues/{gitlab_id_or_raise(issue_iid, 'issue_iid')}")
         return self._parse_issue(data, project_id_or_path)
 
     def update_issue(self, project_id_or_path: str, issue_iid: int,
@@ -426,47 +423,53 @@ class GitlabAdapter(BaseIntegrationAdapter):
                      description: Optional[str] = None,
                      state_event: Optional[str] = None,
                      labels: Optional[List[str]] = None,
-                     assignee_ids: Optional[List[int]] = None) -> GitlabIssue:
-        """Update an issue."""
+                     assignee_ids: Optional[List[int]] = None
+                     ) -> GitlabIssue:
         payload: Dict[str, Any] = {}
         if title is not None:
-            payload["title"] = title
+            payload["title"] = gitlab_text_or_raise(
+                title, "title", 1000)
         if description is not None:
-            payload["description"] = description
+            payload["description"] = gitlab_optional_text_or_raise(
+                description, "description")
         if state_event is not None:
-            payload["state_event"] = state_event
+            payload["state_event"] = gitlab_choice_or_raise(
+                state_event, ("close", "reopen"), "state_event")
         if labels is not None:
-            payload["labels"] = ",".join(labels)
+            payload["labels"] = gitlab_labels_or_raise(labels) or ""
         if assignee_ids is not None:
-            payload["assignee_ids"] = assignee_ids
-
+            payload["assignee_ids"] = gitlab_id_list_or_raise(
+                assignee_ids, "assignee_ids") or []
+        if not payload:
+            raise ValueError("invalid gitlab update: nothing to update")
         data = self._api_call(
             "PUT",
-            f"projects/{self._encode_path(project_id_or_path)}/issues/{quote_segment(issue_iid)}",
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/issues/{gitlab_id_or_raise(issue_iid, 'issue_iid')}",
+            json_body=payload)
         return self._parse_issue(data, project_id_or_path)
 
-    def close_issue(self, project_id_or_path: str, issue_iid: int) -> GitlabIssue:
-        """Close an issue."""
+    def close_issue(self, project_id_or_path: str,
+                    issue_iid: int) -> GitlabIssue:
         return self.update_issue(
-            project_id_or_path, issue_iid, state_event="close",
-        )
+            project_id_or_path, issue_iid, state_event="close")
 
     def add_issue_note(self, project_id_or_path: str, issue_iid: int,
-                       body: str, confidential: bool = False) -> Dict[str, Any]:
-        """Add a comment/note to an issue or MR."""
-        payload = {"body": body, "confidential": confidential}
-        return self._api_call(
+                       body: str, confidential: bool = False
+                       ) -> Dict[str, Any]:
+        payload = {
+            "body": gitlab_text_or_raise(body, "body", 100000, True),
+            "confidential": crm_bool_or_raise(
+                confidential, "confidential"),
+        }
+        data = self._api_call(
             "POST",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/issues/{quote_segment(issue_iid)}/notes"),
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/issues/{gitlab_id_or_raise(issue_iid, 'issue_iid')}/notes",
+            json_body=payload)
+        return gitlab_extra_clean(data)
 
-    # ------------------------------------------------------------------
-    # Merge Requests
-    # ------------------------------------------------------------------
+    # Merge requests ------------------------------------------------
 
     def create_merge_request(self, project_id_or_path: str, title: str,
                              source_branch: str, target_branch: str,
@@ -474,21 +477,24 @@ class GitlabAdapter(BaseIntegrationAdapter):
                              remove_source_branch: bool = False,
                              squash: bool = False,
                              draft: bool = False) -> GitlabMergeRequest:
-        """Create a new merge request."""
         payload = {
-            "title": title,
-            "source_branch": source_branch,
-            "target_branch": target_branch,
-            "description": description,
-            "remove_source_branch": remove_source_branch,
-            "squash": squash,
-            "draft": draft,
+            "title": gitlab_text_or_raise(title, "title", 1000),
+            "source_branch": gitlab_branch_or_raise(
+                source_branch, "source_branch"),
+            "target_branch": gitlab_branch_or_raise(
+                target_branch, "target_branch"),
+            "description": gitlab_optional_text_or_raise(
+                description, "description"),
+            "remove_source_branch": crm_bool_or_raise(
+                remove_source_branch, "remove_source_branch"),
+            "squash": crm_bool_or_raise(squash, "squash"),
+            "draft": crm_bool_or_raise(draft, "draft"),
         }
         data = self._api_call(
             "POST",
-            f"projects/{self._encode_path(project_id_or_path)}/merge_requests",
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            "/merge_requests",
+            json_body=payload)
         return self._parse_mr(data, project_id_or_path)
 
     def list_merge_requests(self, project_id_or_path: str,
@@ -500,42 +506,46 @@ class GitlabAdapter(BaseIntegrationAdapter):
                             search: Optional[str] = None,
                             sort: str = "desc",
                             order_by: str = "created_at",
-                            per_page: int = 20,
-                            page: int = 1) -> List[GitlabMergeRequest]:
-        """List merge requests."""
+                            per_page: int = 20, page: int = 1
+                            ) -> List[GitlabMergeRequest]:
         params: Dict[str, Any] = {
-            "state": state.value,
-            "sort": sort,
-            "order_by": order_by,
+            "state": gitlab_choice_or_raise(
+                state, ("opened", "closed", "merged", "locked", "all"),
+                "state"),
+            "sort": gitlab_choice_or_raise(sort, _ORDER, "sort"),
+            "order_by": gitlab_choice_or_raise(
+                order_by, _LIST_SORT, "order_by"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
-        if source_branch:
-            params["source_branch"] = source_branch
-        if target_branch:
-            params["target_branch"] = target_branch
-        if author_id is not None:
-            params["author_id"] = author_id
-        if labels:
-            params["labels"] = ",".join(labels)
-        if search:
-            params["search"] = search
-
+        for key, value in (("source_branch", source_branch),
+                           ("target_branch", target_branch)):
+            if value is not None:
+                params[key] = gitlab_branch_or_raise(value, key)
+        judged_author = gitlab_optional_id_or_raise(
+            author_id, "author_id")
+        if judged_author is not None:
+            params["author_id"] = judged_author
+        judged_labels = gitlab_labels_or_raise(labels)
+        if judged_labels:
+            params["labels"] = judged_labels
+        judged_search = gitlab_search_or_raise(search)
+        if judged_search:
+            params["search"] = judged_search
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/merge_requests",
-            params=params,
-        )
-        return [self._parse_mr(mr, project_id_or_path) for mr in data]
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            "/merge_requests",
+            params=params)
+        return [self._parse_mr(mr, project_id_or_path)
+                for mr in gitlab_rows(data)]
 
     def get_merge_request(self, project_id_or_path: str,
                           mr_iid: int) -> GitlabMergeRequest:
-        """Get a specific merge request."""
         data = self._api_call(
             "GET",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{quote_segment(mr_iid)}"),
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/merge_requests/{gitlab_id_or_raise(mr_iid, 'mr_iid')}")
         return self._parse_mr(data, project_id_or_path)
 
     def merge_merge_request(self, project_id_or_path: str, mr_iid: int,
@@ -544,51 +554,39 @@ class GitlabAdapter(BaseIntegrationAdapter):
                             should_remove_source_branch: bool = False,
                             merge_when_pipeline_succeeds: bool = False
                             ) -> GitlabMergeRequest:
-        """
-        Merge a merge request.
-
-        Args:
-            project_id_or_path: Project identifier.
-            mr_iid: Merge request IID.
-            merge_commit_message: Custom merge commit message.
-            squash_commit_message: Custom squash commit message.
-            should_remove_source_branch: Remove source branch after merge.
-            merge_when_pipeline_succeeds: Merge when pipeline succeeds.
-
-        Returns:
-            Updated GitlabMergeRequest.
-        """
         payload: Dict[str, Any] = {}
-        if merge_commit_message:
-            payload["merge_commit_message"] = merge_commit_message
-        if squash_commit_message:
-            payload["squash_commit_message"] = squash_commit_message
-        if should_remove_source_branch:
+        judged_merge_msg = gitlab_optional_text_or_raise(
+            merge_commit_message, "merge_commit_message", 10000, True)
+        if judged_merge_msg:
+            payload["merge_commit_message"] = judged_merge_msg
+        judged_squash_msg = gitlab_optional_text_or_raise(
+            squash_commit_message, "squash_commit_message", 10000, True)
+        if judged_squash_msg:
+            payload["squash_commit_message"] = judged_squash_msg
+        if crm_bool_or_raise(should_remove_source_branch,
+                             "should_remove_source_branch"):
             payload["should_remove_source_branch"] = True
-        if merge_when_pipeline_succeeds:
+        if crm_bool_or_raise(merge_when_pipeline_succeeds,
+                             "merge_when_pipeline_succeeds"):
             payload["merge_when_pipeline_succeeds"] = True
-
         data = self._api_call(
             "PUT",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{quote_segment(mr_iid)}/merge"),
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/merge_requests/{gitlab_id_or_raise(mr_iid, 'mr_iid')}/merge",
+            json_body=payload)
         return self._parse_mr(data, project_id_or_path)
 
     def create_mr_note(self, project_id_or_path: str, mr_iid: int,
                        body: str) -> Dict[str, Any]:
-        """Add a comment to a merge request."""
-        return self._api_call(
+        data = self._api_call(
             "POST",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{quote_segment(mr_iid)}/notes"),
-            json_body={"body": body},
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/merge_requests/{gitlab_id_or_raise(mr_iid, 'mr_iid')}/notes",
+            json_body={"body": gitlab_text_or_raise(
+                body, "body", 100000, True)})
+        return gitlab_extra_clean(data)
 
-    # ------------------------------------------------------------------
-    # CI/CD Pipelines
-    # ------------------------------------------------------------------
+    # Pipelines -----------------------------------------------------
 
     def list_pipelines(self, project_id_or_path: str,
                        status: Optional[GitlabPipelineStatus] = None,
@@ -596,115 +594,110 @@ class GitlabAdapter(BaseIntegrationAdapter):
                        sha: Optional[str] = None,
                        source: Optional[str] = None,
                        username: Optional[str] = None,
-                       order_by: str = "id",
-                       sort: str = "desc",
-                       per_page: int = 20,
-                       page: int = 1) -> List[GitlabPipeline]:
-        """List CI/CD pipelines for a project."""
+                       order_by: str = "id", sort: str = "desc",
+                       per_page: int = 20, page: int = 1
+                       ) -> List[GitlabPipeline]:
         params: Dict[str, Any] = {
-            "order_by": order_by,
-            "sort": sort,
+            "order_by": gitlab_choice_or_raise(
+                order_by, _PIPELINE_SORT, "order_by"),
+            "sort": gitlab_choice_or_raise(sort, _ORDER, "sort"),
             "per_page": per_page_or_raise(per_page, 100),
             "page": page_number_or_raise(page),
         }
-        if status:
-            params["status"] = status.value
-        if ref:
-            params["ref"] = ref
-        if sha:
-            params["sha"] = sha
-        if source:
-            params["source"] = source
-        if username:
-            params["username"] = username
-
+        if status is not None:
+            params["status"] = gitlab_choice_or_raise(
+                status, tuple(s.value for s in GitlabPipelineStatus),
+                "status")
+        if ref is not None:
+            params["ref"] = gitlab_branch_or_raise(ref, "ref")
+        if sha is not None:
+            params["sha"] = gitlab_sha_or_raise(sha)
+        if source is not None:
+            params["source"] = gitlab_choice_or_raise(
+                source,
+                ("push", "web", "trigger", "schedule", "api",
+                 "external", "pipeline", "chat", "webide",
+                 "merge_request_event", "external_pull_request_event",
+                 "parent_pipeline", "ondemand_dast_scan",
+                 "ondemand_dast_validation", "security_orchestration",
+                 "container_registry_push"),
+                "source")
+        if username is not None:
+            params["username"] = gitlab_text_or_raise(
+                username, "username")
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/pipelines",
-            params=params,
-        )
-        return [self._parse_pipeline(p, project_id_or_path) for p in data]
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            "/pipelines",
+            params=params)
+        return [self._parse_pipeline(p, project_id_or_path)
+                for p in gitlab_rows(data)]
 
     def get_pipeline(self, project_id_or_path: str,
                      pipeline_id: int) -> GitlabPipeline:
-        """Get a specific pipeline."""
         data = self._api_call(
             "GET",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{quote_segment(pipeline_id)}"),
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/pipelines/{gitlab_id_or_raise(pipeline_id, 'pipeline_id')}")
         return self._parse_pipeline(data, project_id_or_path)
 
     def trigger_pipeline(self, project_id_or_path: str,
                          ref: str = "main",
                          variables: Optional[Dict[str, str]] = None
                          ) -> GitlabPipeline:
-        """
-        Trigger a new pipeline.
-
-        Args:
-            project_id_or_path: Project identifier.
-            ref: Branch or tag to run on.
-            variables: Optional pipeline variables.
-
-        Returns:
-            Created pipeline.
-        """
-        payload: Dict[str, Any] = {"ref": ref}
-        if variables:
-            payload["variables"] = [
-                {"key": k, "value": v, "variable_type": "env_var"}
-                for k, v in variables.items()
-            ]
-
+        payload: Dict[str, Any] = {
+            "ref": gitlab_branch_or_raise(ref, "ref")}
+        judged_vars = gitlab_variables_or_raise(variables)
+        if judged_vars:
+            payload["variables"] = judged_vars
         data = self._api_call(
             "POST",
-            f"projects/{self._encode_path(project_id_or_path)}/pipeline",
-            json_body=payload,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}/pipeline",
+            json_body=payload)
         return self._parse_pipeline(data, project_id_or_path)
 
     def _pipeline_action(self, action: str, project_id_or_path: str,
                          pipeline_id: int) -> GitlabPipeline:
-        """cancel/retry_pipeline 唯一判定（backend-five23）。"""
+        judged_action = gitlab_choice_or_raise(
+            action, ("cancel", "retry"), "action")
         data = self._api_call(
             "POST",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{quote_segment(pipeline_id)}/{quote_segment(action)}"),
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/pipelines/{gitlab_id_or_raise(pipeline_id, 'pipeline_id')}"
+            f"/{judged_action}")
         return self._parse_pipeline(data, project_id_or_path)
 
     def cancel_pipeline(self, project_id_or_path: str,
                         pipeline_id: int) -> GitlabPipeline:
-        """Cancel a running pipeline."""
-        return self._pipeline_action("cancel", project_id_or_path, pipeline_id)
+        return self._pipeline_action("cancel", project_id_or_path,
+                                     pipeline_id)
 
     def retry_pipeline(self, project_id_or_path: str,
                        pipeline_id: int) -> GitlabPipeline:
-        """Retry failed jobs in a pipeline."""
-        return self._pipeline_action("retry", project_id_or_path, pipeline_id)
+        return self._pipeline_action("retry", project_id_or_path,
+                                     pipeline_id)
 
     def list_pipeline_jobs(self, project_id_or_path: str,
                            pipeline_id: int,
                            scope: Optional[List[str]] = None,
-                           per_page: int = 20,
-                           page: int = 1) -> List[Dict[str, Any]]:
-        """List jobs in a pipeline."""
-        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if scope:
-            for i, s in enumerate(scope):
-                params[f"scope[{i}]"] = s
-
-        return self._api_call(
+                           per_page: int = 20, page: int = 1
+                           ) -> List[Dict[str, Any]]:
+        params: Dict[str, Any] = {
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page)}
+        judged_scope = gitlab_scope_or_raise(scope)
+        if judged_scope:
+            for i, item in enumerate(judged_scope):
+                params[f"scope[{i}]"] = item
+        data = self._api_call(
             "GET",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{quote_segment(pipeline_id)}/jobs"),
-            params=params,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/pipelines/{gitlab_id_or_raise(pipeline_id, 'pipeline_id')}"
+            "/jobs",
+            params=params)
+        return [gitlab_extra_clean(row) for row in gitlab_rows(data)]
 
-    # ------------------------------------------------------------------
-    # Repository operations
-    # ------------------------------------------------------------------
+    # Repository ----------------------------------------------------
 
     def list_commits(self, project_id_or_path: str,
                      ref_name: Optional[str] = None,
@@ -712,352 +705,406 @@ class GitlabAdapter(BaseIntegrationAdapter):
                      author: Optional[str] = None,
                      since: Optional[str] = None,
                      until: Optional[str] = None,
-                     all_: bool = False,
-                     per_page: int = 20,
+                     all_: bool = False, per_page: int = 20,
                      page: int = 1) -> List[GitlabCommit]:
-        """List commits in a project repository."""
-        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if ref_name:
-            params["ref_name"] = ref_name
-        if path:
-            params["path"] = path
-        if author:
-            params["author"] = author
-        if since:
-            params["since"] = since
-        if until:
-            params["until"] = until
-        if all_:
+        params: Dict[str, Any] = {
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page)}
+        if ref_name is not None:
+            params["ref_name"] = gitlab_branch_or_raise(
+                ref_name, "ref_name")
+        if path is not None:
+            # path 参数是仓库内路径过滤，判定同文件路径但不编码
+            gitlab_file_path_or_raise(path)
+            params["path"] = path.strip()
+        if author is not None:
+            params["author"] = gitlab_text_or_raise(author, "author")
+        for key, value in (("since", since), ("until", until)):
+            if value is not None:
+                judged = crm_date_or_raise(value, key)
+                if not judged:
+                    raise ValueError(f"invalid gitlab {key}")
+                params[key] = judged
+        if crm_bool_or_raise(all_, "all"):
             params["all"] = "true"
-
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/repository/commits",
-            params=params,
-        )
-        return [self._parse_commit(c, project_id_or_path) for c in data]
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            "/repository/commits",
+            params=params)
+        return [self._parse_commit(c, project_id_or_path)
+                for c in gitlab_rows(data)]
 
-    def get_commit(self, project_id_or_path: str, sha: str) -> GitlabCommit:
-        """Get a specific commit."""
+    def get_commit(self, project_id_or_path: str,
+                   sha: str) -> GitlabCommit:
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/repository/commits/{quote_segment(sha)}",
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/repository/commits/{quote_segment(gitlab_sha_or_raise(sha))}")
         return self._parse_commit(data, project_id_or_path)
 
     def list_branches(self, project_id_or_path: str,
                       search: Optional[str] = None,
-                      per_page: int = 20,
-                      page: int = 1) -> List[Dict[str, Any]]:
-        """List repository branches."""
-        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if search:
-            params["search"] = search
-        return self._api_call(
+                      per_page: int = 20, page: int = 1
+                      ) -> List[Dict[str, Any]]:
+        params: Dict[str, Any] = {
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page)}
+        judged_search = gitlab_search_or_raise(search)
+        if judged_search:
+            params["search"] = judged_search
+        data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/repository/branches",
-            params=params,
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            "/repository/branches",
+            params=params)
+        return [gitlab_extra_clean(row) for row in gitlab_rows(data)]
 
     def get_file_contents(self, project_id_or_path: str,
-                          file_path: str,
-                          ref: str = "main") -> Dict[str, Any]:
-        """Get file contents from repository."""
-        from urllib.parse import quote
-        encoded_path = quote(file_path, safe="")
-        return self._api_call(
+                          file_path: str, ref: str = "main"
+                          ) -> Dict[str, Any]:
+        data = self._api_call(
             "GET",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/repository/files/{encoded_path}"),
-            params={"ref": ref},
-        )
+            f"projects/{gitlab_path_or_raise(project_id_or_path)}"
+            f"/repository/files/{gitlab_file_path_or_raise(file_path)}",
+            params={"ref": gitlab_branch_or_raise(ref, "ref")})
+        return gitlab_file_value(data)
 
-    # ------------------------------------------------------------------
-    # User management
-    # ------------------------------------------------------------------
+    # Users / groups ------------------------------------------------
 
     def get_current_user(self) -> GitlabUser:
-        """Get the authenticated user."""
-        data = self._api_call("GET", "user")
-        return self._parse_user(data)
+        return self._parse_user(self._api_call("GET", "user"))
 
     def get_user(self, user_id: int) -> GitlabUser:
-        """Get a user by ID."""
-        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
+        data = self._api_call(
+            "GET", f"users/{gitlab_id_or_raise(user_id, 'user_id')}")
         return self._parse_user(data)
 
-    def search_users(self, search: str,
-                     per_page: int = 20,
+    def search_users(self, search: str, per_page: int = 20,
                      page: int = 1) -> List[GitlabUser]:
-        """Search for users."""
         data = self._api_call(
             "GET", "users",
-            params={"search": search, "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
-        )
-        return [self._parse_user(u) for u in data]
-
-    # ------------------------------------------------------------------
-    # Group management
-    # ------------------------------------------------------------------
+            params={"search": gitlab_text_or_raise(search, "search"),
+                    "per_page": per_page_or_raise(per_page, 100),
+                    "page": page_number_or_raise(page)})
+        return [self._parse_user(u) for u in gitlab_rows(data)]
 
     def list_groups(self, search: Optional[str] = None,
                     owned: bool = False,
                     min_access_level: Optional[int] = None,
-                    per_page: int = 20,
-                    page: int = 1) -> List[GitlabGroup]:
-        """List groups."""
-        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
-        if search:
-            params["search"] = search
-        if owned:
+                    per_page: int = 20, page: int = 1
+                    ) -> List[GitlabGroup]:
+        params: Dict[str, Any] = {
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page)}
+        judged_search = gitlab_search_or_raise(search)
+        if judged_search:
+            params["search"] = judged_search
+        if crm_bool_or_raise(owned, "owned"):
             params["owned"] = "true"
         if min_access_level is not None:
+            if type(min_access_level) is not int \
+                    or min_access_level not in _ACCESS_LEVELS:
+                raise ValueError("invalid gitlab min_access_level")
             params["min_access_level"] = min_access_level
-
         data = self._api_call("GET", "groups", params=params)
-        return [self._parse_group(g) for g in data]
+        return [self._parse_group(g) for g in gitlab_rows(data)]
 
     def get_group(self, group_id_or_path: str) -> GitlabGroup:
-        """Get a group by ID or path."""
         data = self._api_call(
-            "GET", f"groups/{self._encode_path(group_id_or_path)}",
-        )
+            "GET", f"groups/{gitlab_path_or_raise(group_id_or_path)}")
         return self._parse_group(data)
 
     def list_group_projects(self, group_id_or_path: str,
-                            per_page: int = 20,
-                            page: int = 1) -> List[GitlabProject]:
-        """List projects in a group."""
+                            per_page: int = 20, page: int = 1
+                            ) -> List[GitlabProject]:
         data = self._api_call(
             "GET",
-            f"groups/{self._encode_path(group_id_or_path)}/projects",
-            params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
-        )
-        return [self._parse_project(p) for p in data]
+            f"groups/{gitlab_path_or_raise(group_id_or_path)}/projects",
+            params={"per_page": per_page_or_raise(per_page, 100),
+                    "page": page_number_or_raise(page)})
+        return [self._parse_project(p) for p in gitlab_rows(data)]
 
-    # ------------------------------------------------------------------
-    # Parsing helpers
-    # ------------------------------------------------------------------
+    # Parsing (read faces judged in gitlab_value) -------------------
+
+    @staticmethod
+    def _row(data: Any) -> Dict[str, Any]:
+        return data if type(data) is dict else {}
 
     def _parse_project(self, data: Dict[str, Any]) -> GitlabProject:
+        row = self._row(data)
+        visibility = gitlab_text_value(row.get("visibility"), 32)
         return GitlabProject(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            path_with_namespace=data.get("path_with_namespace", ""),
-            description=data.get("description", "") or "",
-            web_url=data.get("web_url", ""),
-            namespace=(data.get("namespace") or {}).get("full_path", ""),
-            visibility=data.get("visibility", "private"),
-            default_branch=data.get("default_branch", "main"),
-            ssh_url_to_repo=data.get("ssh_url_to_repo", ""),
-            http_url_to_repo=data.get("http_url_to_repo", ""),
-            star_count=data.get("star_count", 0),
-            forks_count=data.get("forks_count", 0),
-            open_issues_count=data.get("open_issues_count", 0),
-            created_at=data.get("created_at", ""),
-            last_activity_at=data.get("last_activity_at", ""),
-            extra=data,
+            id=gitlab_id_value(row.get("id")),
+            name=gitlab_text_value(row.get("name"), 1000),
+            path_with_namespace=gitlab_text_value(
+                row.get("path_with_namespace"), 512),
+            description=gitlab_text_value(row.get("description")),
+            web_url=gitlab_url_value(row.get("web_url")),
+            namespace=gitlab_text_value(
+                gitlab_dict_value(row, "namespace").get("full_path"),
+                512),
+            visibility=visibility if visibility in _VISIBILITY
+            else "private",
+            default_branch=gitlab_text_value(
+                row.get("default_branch"), 255) or "main",
+            ssh_url_to_repo=gitlab_ssh_url_value(
+                row.get("ssh_url_to_repo")),
+            http_url_to_repo=gitlab_url_value(
+                row.get("http_url_to_repo")),
+            star_count=gitlab_count_value(row.get("star_count")),
+            forks_count=gitlab_count_value(row.get("forks_count")),
+            open_issues_count=gitlab_count_value(
+                row.get("open_issues_count")),
+            created_at=gitlab_text_value(row.get("created_at"), 64),
+            last_activity_at=gitlab_text_value(
+                row.get("last_activity_at"), 64),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_issue(self, data: Dict[str, Any],
                      project_path: str) -> GitlabIssue:
+        row = self._row(data)
+        author = gitlab_dict_value(row, "author")
         return GitlabIssue(
-            iid=data.get("iid", 0),
-            title=data.get("title", ""),
-            description=data.get("description", "") or "",
-            state=data.get("state", ""),
-            web_url=data.get("web_url", ""),
-            author_username=data.get("author", {}).get("username", ""),
-            author_name=data.get("author", {}).get("name", ""),
-            labels=data.get("labels", []) or [],
-            assignees=[a.get("username", "") for a in data.get("assignees", [])],
-            milestone=(data.get("milestone") or {}).get("title", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            closed_at=data.get("closed_at", "") or "",
-            user_notes_count=data.get("user_notes_count", 0),
-            project_id=data.get("project_id", 0),
-            project_path=project_path,
-            extra=data,
+            iid=gitlab_id_value(row.get("iid")),
+            title=gitlab_text_value(row.get("title"), 1000),
+            description=gitlab_text_value(row.get("description")),
+            state=gitlab_text_value(row.get("state"), 32),
+            web_url=gitlab_url_value(row.get("web_url")),
+            author_username=gitlab_text_value(
+                author.get("username"), 255),
+            author_name=gitlab_text_value(author.get("name"), 255),
+            labels=gitlab_labels_value(row.get("labels")),
+            assignees=gitlab_usernames_value(row.get("assignees")),
+            milestone=gitlab_text_value(
+                gitlab_dict_value(row, "milestone").get("title"), 255),
+            created_at=gitlab_text_value(row.get("created_at"), 64),
+            updated_at=gitlab_text_value(row.get("updated_at"), 64),
+            closed_at=gitlab_text_value(row.get("closed_at"), 64),
+            user_notes_count=gitlab_count_value(
+                row.get("user_notes_count")),
+            project_id=gitlab_id_value(row.get("project_id")),
+            project_path=gitlab_text_value(project_path, 512),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_mr(self, data: Dict[str, Any],
                   project_path: str) -> GitlabMergeRequest:
+        row = self._row(data)
+        author = gitlab_dict_value(row, "author")
+        state = gitlab_text_value(row.get("state"), 32)
         return GitlabMergeRequest(
-            iid=data.get("iid", 0),
-            title=data.get("title", ""),
-            description=data.get("description", "") or "",
-            state=data.get("state", ""),
-            web_url=data.get("web_url", ""),
-            author_username=data.get("author", {}).get("username", ""),
-            source_branch=data.get("source_branch", ""),
-            target_branch=data.get("target_branch", ""),
-            sha=data.get("sha", ""),
-            merge_status=data.get("merge_status", ""),
-            merged=data.get("state") == "merged",
-            merged_by=(data.get("merged_by") or {}).get("username", ""),
-            labels=data.get("labels", []) or [],
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            merged_at=data.get("merged_at", "") or "",
-            changes_count=str(data.get("changes_count", "")),
-            project_id=data.get("project_id", 0),
-            project_path=project_path,
-            extra=data,
+            iid=gitlab_id_value(row.get("iid")),
+            title=gitlab_text_value(row.get("title"), 1000),
+            description=gitlab_text_value(row.get("description")),
+            state=state,
+            web_url=gitlab_url_value(row.get("web_url")),
+            author_username=gitlab_text_value(
+                author.get("username"), 255),
+            source_branch=gitlab_text_value(
+                row.get("source_branch"), 255),
+            target_branch=gitlab_text_value(
+                row.get("target_branch"), 255),
+            sha=gitlab_text_value(row.get("sha"), 64),
+            merge_status=gitlab_text_value(row.get("merge_status"), 64),
+            merged=state == "merged",
+            merged_by=gitlab_text_value(
+                gitlab_dict_value(row, "merged_by").get("username"),
+                255),
+            labels=gitlab_labels_value(row.get("labels")),
+            created_at=gitlab_text_value(row.get("created_at"), 64),
+            updated_at=gitlab_text_value(row.get("updated_at"), 64),
+            merged_at=gitlab_text_value(row.get("merged_at"), 64),
+            changes_count=gitlab_text_value(
+                row.get("changes_count"), 32),
+            project_id=gitlab_id_value(row.get("project_id")),
+            project_path=gitlab_text_value(project_path, 512),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_pipeline(self, data: Dict[str, Any],
                         project_path: str) -> GitlabPipeline:
+        row = self._row(data)
         return GitlabPipeline(
-            id=data.get("id", 0),
-            status=data.get("status", ""),
-            ref=data.get("ref", ""),
-            sha=data.get("sha", ""),
-            web_url=data.get("web_url", ""),
-            source=data.get("source", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            started_at=data.get("started_at", "") or "",
-            finished_at=data.get("finished_at", "") or "",
-            duration=data.get("duration", 0) or 0,
-            project_id=data.get("project_id", 0),
-            project_path=project_path,
-            extra=data,
+            id=gitlab_id_value(row.get("id")),
+            status=gitlab_text_value(row.get("status"), 64),
+            ref=gitlab_text_value(row.get("ref"), 255),
+            sha=gitlab_text_value(row.get("sha"), 64),
+            web_url=gitlab_url_value(row.get("web_url")),
+            source=gitlab_text_value(row.get("source"), 64),
+            created_at=gitlab_text_value(row.get("created_at"), 64),
+            updated_at=gitlab_text_value(row.get("updated_at"), 64),
+            started_at=gitlab_text_value(row.get("started_at"), 64),
+            finished_at=gitlab_text_value(row.get("finished_at"), 64),
+            duration=gitlab_count_value(row.get("duration")),
+            project_id=gitlab_id_value(row.get("project_id")),
+            project_path=gitlab_text_value(project_path, 512),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_commit(self, data: Dict[str, Any],
                       project_path: str) -> GitlabCommit:
+        row = self._row(data)
         return GitlabCommit(
-            id=data.get("id", ""),
-            short_id=data.get("short_id", ""),
-            title=data.get("title", ""),
-            message=data.get("message", ""),
-            author_name=data.get("author_name", ""),
-            author_email=data.get("author_email", ""),
-            authored_date=data.get("authored_date", ""),
-            committed_date=data.get("committed_date", ""),
-            web_url=data.get("web_url", ""),
-            project_id=data.get("project_id", 0),
-            project_path=project_path,
-            extra=data,
+            id=gitlab_text_value(row.get("id"), 64),
+            short_id=gitlab_text_value(row.get("short_id"), 64),
+            title=gitlab_text_value(row.get("title"), 1000),
+            message=gitlab_text_value(row.get("message")),
+            author_name=gitlab_text_value(row.get("author_name"), 255),
+            author_email=gitlab_text_value(row.get("author_email"), 255),
+            authored_date=gitlab_text_value(
+                row.get("authored_date"), 64),
+            committed_date=gitlab_text_value(
+                row.get("committed_date"), 64),
+            web_url=gitlab_url_value(row.get("web_url")),
+            project_id=gitlab_id_value(row.get("project_id")),
+            project_path=gitlab_text_value(project_path, 512),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_user(self, data: Dict[str, Any]) -> GitlabUser:
+        row = self._row(data)
         return GitlabUser(
-            id=data.get("id", 0),
-            username=data.get("username", ""),
-            name=data.get("name", ""),
-            email=data.get("email", ""),
-            state=data.get("state", ""),
-            avatar_url=data.get("avatar_url", ""),
-            web_url=data.get("web_url", ""),
-            is_admin=data.get("is_admin", False),
-            created_at=data.get("created_at", ""),
-            extra=data,
+            id=gitlab_id_value(row.get("id")),
+            username=gitlab_text_value(row.get("username"), 255),
+            name=gitlab_text_value(row.get("name"), 255),
+            email=gitlab_text_value(row.get("email"), 255),
+            state=gitlab_text_value(row.get("state"), 32),
+            avatar_url=gitlab_url_value(row.get("avatar_url")),
+            web_url=gitlab_url_value(row.get("web_url")),
+            is_admin=row.get("is_admin") is True,
+            created_at=gitlab_text_value(row.get("created_at"), 64),
+            extra=gitlab_extra_clean(row),
         )
 
     def _parse_group(self, data: Dict[str, Any]) -> GitlabGroup:
+        row = self._row(data)
+        visibility = gitlab_text_value(row.get("visibility"), 32)
         return GitlabGroup(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            full_path=data.get("full_path", ""),
-            description=data.get("description", "") or "",
-            web_url=data.get("web_url", ""),
-            visibility=data.get("visibility", "private"),
-            parent_id=data.get("parent_id", 0) or 0,
-            project_count=data.get("project_count", 0) or 0,
-            member_count=data.get("member_count", 0) or 0,
-            extra=data,
+            id=gitlab_id_value(row.get("id")),
+            name=gitlab_text_value(row.get("name"), 1000),
+            full_path=gitlab_text_value(row.get("full_path"), 512),
+            description=gitlab_text_value(row.get("description")),
+            web_url=gitlab_url_value(row.get("web_url")),
+            visibility=visibility if visibility in _VISIBILITY
+            else "private",
+            parent_id=gitlab_id_value(row.get("parent_id")),
+            project_count=gitlab_count_value(row.get("project_count")),
+            member_count=gitlab_count_value(row.get("member_count")),
+            extra=gitlab_extra_clean(row),
         )
 
     def _encode_path(self, path: str) -> str:
-        """URL-encode a project/group path for use in API URLs."""
-        from urllib.parse import quote
-        # If it's purely numeric, use as-is
-        if str(path).isdigit():
-            return str(path)
-        return quote(str(path), safe="")
+        """兼容旧内部调用：判定归 gitlab_value。"""
+        return gitlab_path_or_raise(path)
 
-    # ------------------------------------------------------------------
-    # Internal API helper
-    # ------------------------------------------------------------------
+    # Transport -----------------------------------------------------
+
+    def _judged_token(self) -> str:
+        """发送前复判令牌形状（篡改后零发送）。"""
+        token = self.config.access_token or self.config.api_key or ""
+        if type(token) is not str:
+            raise self._handle_error(
+                "GitLab token is not configured", status_code=401)
+        token = token.strip()
+        if not token or len(token) > 8192 or any(
+                ch.isspace() or ord(ch) < 32 for ch in token):
+            raise self._handle_error(
+                "GitLab token is not configured", status_code=401)
+        return token
+
+    @staticmethod
+    def _rate_header(headers: Any, name: str) -> Optional[int]:
+        try:
+            raw = headers.get(name)
+        except Exception:
+            return None
+        if type(raw) is str and raw.strip().isdigit():
+            value = int(raw.strip())
+            return value if value <= 10 ** 15 else None
+        return None
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],
                       json_body: Optional[Dict[str, Any]]) -> Any:
-        """Execute a single API request."""
+        """Execute a single API request (judged transport)."""
         self._check_rate_limit()
+        token = self._judged_token()
         self._mark_request()
-
         url = self._build_url(path)
-        token = self.config.access_token or self.config.api_key or ""
         headers = {
             "PRIVATE-TOKEN": token,
             "Content-Type": "application/json",
             "User-Agent": "Jarvis-AI-OS",
         }
-
-        body_str = json.dumps(json_body) if json_body else ""
+        if json_body is not None and type(json_body) is not dict:
+            raise self._handle_error("invalid GitLab request body")
+        body_str = json.dumps(json_body, allow_nan=False) \
+            if json_body else ""
         self._log_request(method, url, headers, body_str or params)
-
         try:
+            import urllib.error
             import urllib.request
             from urllib.parse import urlencode
 
             full_url = url
             if params and method == "GET":
                 full_url = f"{url}?{urlencode(params)}"
-
-            data = body_str.encode("utf-8") if body_str and method != "GET" else None
+            data = body_str.encode("utf-8") \
+                if body_str and method != "GET" else None
             req = urllib.request.Request(
-                full_url, data=data, headers=headers, method=method,
-            )
-
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
-                self._log_response(method, url, resp.status, resp_body)
-
-                # Track rate limit headers
-                remaining = resp.headers.get("RateLimit-Remaining")
-                limit = resp.headers.get("RateLimit-Limit")
+                full_url, data=data, headers=headers, method=method)
+            with credential_safe_urlopen(
+                    req, timeout=self.config.timeout) as resp:
+                resp_body = resp.read(_MAX_BODY + 1)
+                if len(resp_body) > _MAX_BODY:
+                    raise self._handle_error(
+                        "GitLab response too large")
+                self._log_response(
+                    method, url, resp.status,
+                    resp_body[:2000].decode("utf-8", errors="replace"))
+                remaining = self._rate_header(
+                    resp.headers, "RateLimit-Remaining")
+                limit = self._rate_header(resp.headers, "RateLimit-Limit")
                 if remaining is not None:
-                    self._rate_limit_remaining = int(remaining)
+                    self._rate_limit_remaining = remaining
                 if limit is not None:
-                    self._rate_limit_limit = int(limit)
-
-                if resp.status == 204:
+                    self._rate_limit_limit = limit
+                if resp.status == 204 or not resp_body:
                     return {}
-                if not resp_body:
-                    return {}
-                return json.loads(resp_body)
-
+                try:
+                    return gitlab_strict_json(resp_body)
+                except (ValueError, UnicodeDecodeError):
+                    raise self._handle_error(
+                        "GitLab response is not valid JSON",
+                        status_code=resp.status)
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(method, url, e.code, resp_body)
-
+            raw = e.read(_MAX_BODY + 1) if hasattr(e, "read") else b""
+            resp_body = raw[:_MAX_BODY].decode(
+                "utf-8", errors="replace")
+            if secret_shaped(resp_body):
+                resp_body = "[redacted]"
+            self._log_response(method, url, e.code, resp_body[:2000])
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 60))
+                retry_after = crm_retry_after(
+                    e.headers.get("Retry-After")
+                    if e.headers is not None else None, 60.0)
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"GitLab rate limited, retry after {retry_after}s",
                     retry_after=retry_after,
-                    adapter_name=self.config.name,
-                )
-
+                    adapter_name=self.config.name)
             if e.code == 401:
                 self._status = ConnectionStatus.ERROR
                 raise self._handle_error(
                     "Authentication failed: invalid GitLab token",
-                    status_code=401,
-                    response_body=resp_body,
-                )
-
+                    status_code=401, response_body=resp_body)
             raise self._handle_error(
-                f"GitLab API error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=resp_body,
-            )
+                f"GitLab API error {e.code}",
+                status_code=e.code, response_body=resp_body)
         except (RateLimitError, IntegrationError):
             raise
         except Exception as e:
-            raise self._handle_error(f"Request failed: {e}")
+            raise self._handle_error(
+                f"Request failed: {type(e).__name__}")
