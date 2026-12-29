@@ -60,6 +60,43 @@ def _label_shape_refused(text: str) -> bool:
     return identity_shape_refused(text)
 
 
+def _encoded_variant_refused(text: str) -> bool:
+    """Encoded/variant single-token second spelling.
+
+    catalog-check-i: ``caf&eacute;`` / ``alice=20bob`` (QP) /
+    ``alice。bob`` / ``alice‐bob`` / ``agent∶alice`` posed
+    beside the canonical label while entity/percent spellings
+    already refused.  Decoding delegates to the protocol
+    authority; display phrases with spaces keep their dash /
+    entity typography.
+    """
+    if " " in text:
+        return False
+    # Variant punctuation only between ASCII identity
+    # characters: CJK sentence punctuation (目录。) and
+    # digit ranges are not identity spellings.
+    for i, ch in enumerate(text):
+        if ch in "。｡‐‑‒–—−·・∶꞉" and 0 < i < len(text) - 1:
+            left, right = text[i - 1], text[i + 1]
+            if left.isascii() and right.isascii() \
+                    and left.isalnum() and right.isalnum() \
+                    and (left.isalpha() or right.isalpha()):
+                return True
+    from src.common.protocol_value import decoded_identity_text
+    if decoded_identity_text(text) != text:
+        return True
+    if "=" in text:
+        import quopri
+        import re
+        if re.search(r"=[0-9A-Fa-f]{2}", text):
+            decoded = quopri.decodestring(
+                text.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
+            if decoded and decoded != text:
+                return True
+    return False
+
+
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,
                   allow_reserved: bool = False) -> Optional[str]:
@@ -179,7 +216,8 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         # Traversal/entity/$-device/wrapped shapes delegate
         # the one shared shape judgement (catalog-check-h;
         # the registry face judges the same shapes).
-        if _label_shape_refused(text):
+        if _label_shape_refused(text) \
+                or _encoded_variant_refused(text):
             return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
@@ -194,7 +232,9 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         # Underscore is a secret character itself, so the grant
         # punctuation fold keeps it; s_k- is still the split
         # spelling of sk- (catalog-check-g).
+        from src.common.distill_value import secret_shaped
         if _secret(text) or _split_secret(text) \
+                or secret_shaped(text) \
                 or _secret(text.replace("_", "")) \
                 or _secret(text.replace("_", "-")):
             return None
@@ -214,7 +254,11 @@ _REGISTRY_NAMESPACE_STEMS = (
     "role", "principal", "human", "agent", "bot", "user",
     "owner", "space", "company", "system", "admin", "root",
     "service", "team", "group", "member", "employee", "ceo",
-    "jarvis", "session", "device")
+    "jarvis", "session", "device",
+    # catalog-check-i: principal-check-n role namespace
+    # synonyms posed as registry ids beside the bare id.
+    "subject", "login", "chief", "guest", "viewer",
+    "assistant")
 
 
 def registry_label_or_none(
@@ -260,6 +304,7 @@ def registry_label_or_none(
                 continue
             return None
     if _label_shape_refused(label) \
+            or _encoded_variant_refused(label) \
             or _windows_alias_stem(label) \
             or _windows_alias_stem(label.split(":", 1)[0]) \
             or "%" in label and any(
@@ -366,13 +411,24 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # refused (comma/semicolon were split delimiters, so the
     # halves judged clean apart); compact every punctuation
     # separator spelling and judge again.
+    from src.common.distill_value import secret_shaped
+    # QP secret as a query value (x==73k-...) only decodes
+    # judged as the value after the first =, not whole-URL.
+    if secret_shaped(text) or any(
+            secret_shaped(candidate)
+            for part in "".join(
+                " " if ch in "/?&#" else ch
+                for ch in text).split()
+            for candidate in (part, part.split("=", 1)[-1])):
+        return None
     for part in "".join(
-            " " if ch in "/?&=#" else ch
+            " " if ch in "/?&#" else ch
             for ch in text).split():
         compact = "".join(
             ch for ch in part
             if ch not in " |./:\\·•・@#_+=~,;()[]{}<>\"'`")
-        if _secret(part) or _secret(compact):
+        if _secret(part) or _secret(compact) \
+                or secret_shaped(part):
             return None
     try:
         parsed = urllib.parse.urlparse(text)
@@ -405,7 +461,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
                 break
             decoded = nxt
         head = decoded.split(";", 1)[0]
-        if head in (".", "..") \
+        if head in (".", "..", "‥", "…") \
                 or len(head) > 2 and set(head) == {"."} \
                 or "/" in decoded or "\\" in decoded:
             return None
@@ -441,6 +497,18 @@ def base_url_or_none(value: Any) -> Optional[str]:
                 or label.startswith("-")
                 or label.endswith("-") for label in labels):
             return None
+        # Non-canonical numeric host (catalog-check-i):
+        # 0x7f.0.0.1 / 0177.0.0.1 / 2130706433 / 127.1 are
+        # loopback to browsers beside 127.0.0.1; only the
+        # canonical dotted quad (or a real DNS name) routes.
+        import re as _re
+        if all(_re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", lab)
+               for lab in labels) and not (
+                len(labels) == 4 and all(
+                    lab == "0" or not lab.startswith("0")
+                    for lab in labels)
+                and all(lab.isdigit() for lab in labels)):
+            return None
         # Canonical host identity (catalog-check-h):
         # EXAMPLE.COM. / münchen.example are the same host
         # as example.com / xn--mnchen-3ya.example, not a
@@ -458,9 +526,31 @@ def base_url_or_none(value: Any) -> Optional[str]:
     netloc = canonical_host
     if port is not None and port != default_port:
         netloc = f"{netloc}:{port}"
-    query = f"?{parsed.query}" if parsed.query else ""
-    params = f";{parsed.params}" if parsed.params else ""
-    return f"{scheme}://{netloc}{parsed.path}{params}{query}"
+    # Canonical percent spelling (catalog-check-i):
+    # /%76%31 is /v1, not a second base; unreserved bytes
+    # decode, reserved hex uppercases.
+    def _canon_pct(part: str) -> str:
+        out = []
+        i = 0
+        while i < len(part):
+            if part[i] == "%" and i + 2 < len(part) and all(
+                    ch in "0123456789abcdefABCDEF"
+                    for ch in part[i + 1:i + 3]):
+                byte = int(part[i + 1:i + 3], 16)
+                ch = chr(byte)
+                out.append(ch if ch.isascii() and (
+                    ch.isalnum() or ch in "-._~")
+                    else "%" + part[i + 1:i + 3].upper())
+                i += 3
+            else:
+                out.append(part[i])
+                i += 1
+        return "".join(out)
+    query = f"?{_canon_pct(parsed.query)}" if parsed.query else ""
+    params = f";{_canon_pct(parsed.params)}" \
+        if parsed.params else ""
+    return (f"{scheme}://{netloc}{_canon_pct(parsed.path)}"
+            f"{params}{query}")
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -549,9 +639,11 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
     # beside the exact keys they posed a second preset row
     # the judged output silently dropped; refuse the row.
     # A preset never carries an api_key, exact included.
+    from src.common.tracing_value import sensitive_key
     for key in dict.keys(item):
         if type(key) is not str or len(key) > 64 \
-                or key == "api_key" or shadow_known_key(
+                or key == "api_key" or sensitive_key(key) \
+                or shadow_known_key(
                     key, ("id", "label", "base_url", "model",
                           "hint", "api_key")):
             return None
@@ -592,7 +684,10 @@ def capability_map_or_none(value: Any) -> Optional[dict]:
     out: dict = {}
     seen: set = set()
     for key, flag in dict.items(value):
-        label = label_or_none(key, 64)
+        # Registry parity (catalog-check-i): dotted
+        # capabilities (system.status) the list face accepts
+        # were refused by the map face.
+        label = registry_label_or_none(key, 64)
         judged = flag_or_none(flag)
         if label is None or judged is None \
                 or label.casefold() in seen:
@@ -615,7 +710,7 @@ def capability_map_or_empty(value: Any) -> dict:
     for key, flag in islice(dict.items(value), 10_000):
         if len(out) >= 64:
             break
-        label = label_or_none(key, 64)
+        label = registry_label_or_none(key, 64)
         if label is not None and label.casefold() not in seen:
             seen.add(label.casefold())
             out[label] = enabled_or_false(flag)
@@ -654,6 +749,20 @@ def pricing_or_none(value: Any) -> Optional[dict]:
         # Key table delegates price_value; unknown text
         # fields (unit) keep.
         from src.common.price_value import PRICING_KEYS
+        from src.common.tracing_value import sensitive_key
+        # Shadow/sensitive keys (catalog-check-i):
+        # inputPer1m / input.per.1m / currencyCode beside
+        # the exact keys readers look for were silently
+        # dropped second pricing rows; api_key/token fields
+        # never belong in a pricing map (token_count keeps).
+        squashed = squashed_key(label)
+        if sensitive_key(label) or (
+                label not in PRICING_KEYS
+                and label.casefold() != "currency" and (
+                    squashed == "currencycode" or squashed in {
+                        squashed_key(name)
+                        for name in PRICING_KEYS})):
+            return None
         folded = label.casefold().replace("-", "_") \
             .replace(" ", "_")
         if folded in PRICING_KEYS and (
@@ -703,8 +812,19 @@ def task_rules_or_none(value: Any) -> Optional[list]:
         return None
     out: list = []
     seen: set = set()
+    from src.common.tracing_value import sensitive_key
     for rule in value:
         if type(rule) is not dict:
+            return None
+        # Shadow/sensitive keys (catalog-check-i):
+        # Task_Type/modelPk beside the exact keys posed a
+        # second rule the judged output silently dropped;
+        # credential fields never ride a routing rule.
+        if any(type(key) is not str or len(key) > 64
+               or sensitive_key(key)
+               or shadow_known_key(
+                   key, ("task_type", "model_pk"))
+               for key in dict.keys(rule)):
             return None
         task_type = label_or_none(dict.get(rule, "task_type"), 64)
         model_pk = label_or_none(dict.get(rule, "model_pk"), 200)
