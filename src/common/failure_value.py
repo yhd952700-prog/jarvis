@@ -264,7 +264,10 @@ def failure_params_or_none(
         return None
     poison: list = []
     cleaned = _clean_params(
-        dict(value), 0, max_depth, max_items, set(),
+        # verdict-check-d: dict(value) hashed evil str-subclass
+        # keys and ran their hooks; _clean_params iterates
+        # dict.items with exact-name copies and never mutates.
+        value, 0, max_depth, max_items, set(),
         poison if strict else None, scan_secrets)
     if strict and poison:
         return None

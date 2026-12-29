@@ -3,6 +3,10 @@
 First batch: container/huge space, unhashable/unknown method,
 bare/secret params, non-mapping response/error, raw exception
 echo, garbage envelope touching sidecar, non-mapping outcome.
+Continuation d: entity/injection/case space second
+identities, outcome live alias + unknown second payload,
+params encoded duplicate keys and disagreeing params Space,
+evil params key hooks, shadow error name losing refusal.
 Continuation c: evil method containers ran hooks, non-bool
 ok rode the envelope, bidi/invisible refusal text rode, and
 reserved placeholder spaces (null/none/undefined/n/a) rode.
@@ -49,9 +53,23 @@ def judged_verdict_space(value: Any) -> Optional[str]:
     text = token_or_none(value, 128)
     if text is None:
         return None
+    # verdict-check-d: entity spellings (&#110;ull,
+    # role&#58;alice, global&#95;legacy) and injection
+    # separators (alice;bob, alice/bob, alice:bob) rode as a
+    # second Space beside the bare one; decoding judgement
+    # delegates to protocol authority, separators refuse.
+    from src.common.protocol_value import _decoded_fold_key
+    if _decoded_fold_key(text) != shadow_fold_text(text):
+        return None
+    if any(ch in ";|<>?#,/\\:" for ch in text):
+        return None
     squashed = "".join(shadow_fold_text(text).split()).casefold()
     if squashed in _RESERVED or squashed.startswith(_RESERVED_PREFIXES):
         return None
+    # Case spellings of the global bucket are that bucket,
+    # never a second GLOBAL_LEGACY identity beside it.
+    if squashed == "global_legacy":
+        return "global_legacy"
     return text
 
 
@@ -93,7 +111,8 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def judged_verdict_params(value: Any) -> Optional[dict]:
+def judged_verdict_params(
+        value: Any, space: Any = None) -> Optional[dict]:
     """Real mapping params, secret-named keys dropped; else None.
 
     Split-secret/invisible string values (nested/list too)
@@ -104,7 +123,34 @@ def judged_verdict_params(value: Any) -> Optional[dict]:
     if params is None:
         return None
     cleaned = _clean(params)
-    return cleaned if type(cleaned) is dict else None
+    if type(cleaned) is not dict:
+        return None
+    # verdict-check-d: encoded duplicate keys (a beside
+    # &#97;) were a second identity in one params mapping,
+    # and a params Space disagreeing with the envelope Space
+    # rode to IPC; both refuse before any sidecar touch.
+    from src.common.protocol_value import _decoded_fold_key
+
+    def walk(node: Any, depth: int = 0) -> bool:
+        if type(node) is dict:
+            seen = set()
+            for key, item in node.items():
+                fold = _decoded_fold_key(key)
+                if fold in seen:
+                    return False
+                seen.add(fold)
+                if depth == 0 and space is not None and fold in (
+                        "space_id",
+                        "verification_verdict_space_id"):
+                    if judged_verdict_space(item) != space:
+                        return False
+                if not walk(item, depth + 1):
+                    return False
+        elif type(node) is list:
+            return all(walk(item, depth + 1) for item in node)
+        return True
+
+    return cleaned if walk(cleaned) else None
 
 
 def verdict_error_parts(error: Any) -> dict:
@@ -121,6 +167,15 @@ def verdict_error_parts(error: Any) -> dict:
             parts[key] = None if key == "reason" else (
                 "Error" if key == "name"
                 else "verification verdict core refused")
+    # verdict-check-d: a homoglyph/entity core name lost the
+    # typed refusal classification; shadow spelling is that
+    # core, canonicalized like the refusal message face.
+    from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import _decoded_fold_key
+    if type(parts.get("name")) is str and _decoded_fold_key(
+            parts["name"]) == shadow_fold_text(
+            "VerificationVerdictCoreError"):
+        parts["name"] = "VerificationVerdictCoreError"
     if parts["message"] == "model failure core refused":
         parts["message"] = "verification verdict core refused"
     return parts
@@ -147,9 +202,13 @@ def judged_verdict_envelope(response: Any) -> Optional[dict]:
 
 def judged_verdict_outcome(outcome: Any) -> tuple:
     """(ok, result) from sidecar outcome; shadow field reads true."""
-    from src.common.audit_value import _shadow_fields
+    # verdict-check-d: the outcome was a live alias refillable
+    # after judgement and an unknown error field beside it
+    # read success; exact envelope judgement (unknown/encoded
+    # refuse, bounded plain copy) delegates to audit authority.
+    from src.common.audit_value import judged_envelope_fields
 
-    fields = _shadow_fields(outcome, ("outcome",))
+    fields = judged_envelope_fields(outcome, ("outcome",))
     if fields is None or "outcome" not in fields:
         return False, None
     return True, fields["outcome"]

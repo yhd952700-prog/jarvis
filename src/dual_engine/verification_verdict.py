@@ -119,7 +119,7 @@ def build_request(
     judged_space = judged_verdict_space(space_id)
     if judged_space is None:
         raise MissingSpaceError("space_id is required")
-    judged_params = judged_verdict_params(params)
+    judged_params = judged_verdict_params(params, judged_space)
     if judged_params is None:
         raise VerificationVerdictContractError(
             "verification verdict params must be a mapping")
@@ -188,7 +188,7 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "without a Space")
         space_id = judged_verdict_space(request.get("space_id"))
         method = judged_verdict_method(request.get("method"), METHODS)
-        params = judged_verdict_params(request.get("params"))
+        params = judged_verdict_params(request.get("params"), space_id)
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "verification verdict op has no IPC envelope "

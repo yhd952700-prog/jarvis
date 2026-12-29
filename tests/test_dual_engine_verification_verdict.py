@@ -58,10 +58,14 @@ def test_verdict_through_ts_core(ts_core):
 
 def test_space_claim_mismatch_refused(ts_core):
     from src.dual_engine.verification_verdict import (
-        VerificationVerdictRefusalError,
+        VerificationVerdictContractError,
     )
 
-    with pytest.raises(VerificationVerdictRefusalError):
+    # verdict-check-d: disagreeing params Space refuses in
+    # build_request before any IPC (zero sidecar touch), so
+    # the contract error replaces the TS refusal; still
+    # fail-closed, never a fabricated verdict.
+    with pytest.raises(VerificationVerdictContractError):
         ts_core.call("precheck", "global_legacy",
                      {"space_id": "other-space", "is_dict": True,
                       "has_success": True, "success_truthy": True,
