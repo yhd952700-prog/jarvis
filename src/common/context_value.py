@@ -879,3 +879,83 @@ def tool_output_may_enter_context(raw_chars: Any, indexed: Any,
     """True only for a judged tool-output admission."""
     return judged_tool_output_admission(
         raw_chars, indexed, summary_chars) is not None
+
+
+
+# RTK audit 2026-12-29 (queue 139; rtk-ai/rtk CLI/filters
+# Apache-2.0, engine/ and proxy/ BUSL-1.1 not taken; design
+# only, no code copied): a CLI proxy compresses command output
+# before the agent reads it -- failures only with assertions,
+# passing collapsed to counts, grouped/deduplicated, hook
+# rewrites shell commands, raw recall/bypass, gain measured in
+# output bytes (bytes/4 estimate), not bill reduction. Jarvis
+# had compression fidelity, tiered load and tool-output
+# admission but no command-output filter authority: a lossy
+# filter could hide failures, change the exit code, print more
+# than raw, or a command rewrite could dodge approval of the
+# original command. Sole authority here; garbage reads None,
+# never filtered-as-complete.
+
+_COMMAND_FILTER_KINDS = frozenset({
+    "git_status", "git_diff", "git_log", "pytest", "cargo_test",
+    "npm_test", "go_test", "ruff", "eslint", "clippy", "ls",
+    "tree", "grep", "docker_ps", "kubectl_get",
+})
+
+
+def judged_command_output_filter(space_id: Any, command_kind: Any,
+                                 raw_chars: Any,
+                                 filtered_chars: Any,
+                                 exit_code_preserved: Any,
+                                 failures_shown: Any,
+                                 raw_retrievable: Any,
+                                 approval_on_original: Any,
+                                 savings_basis: Any) -> Optional[str]:
+    """Command-output filter verdict or None.
+
+    "filter" only when: named Space (wildcard refused), the
+    filter is registered for that command kind, sizes are exact
+    bounded ints with filtered never larger than raw, the exit
+    code is preserved, failures are shown, the raw output stays
+    retrievable, approval was judged on the original command
+    (a rewrite never bypasses it), and any savings claim is
+    labelled an output-bytes estimate. Named refusals for
+    well-typed violations; garbage (bool is not an int, non-bool
+    flags, unknown spellings) reads None, never filters.
+    """
+    if type(space_id) is not str or type(command_kind) is not str:
+        return None
+    if type(raw_chars) is not int or type(filtered_chars) is not int:
+        return None
+    for flag in (exit_code_preserved, failures_shown,
+                 raw_retrievable, approval_on_original):
+        if type(flag) is not bool:
+            return None
+    if type(savings_basis) is not str:
+        return None
+    if space_id == "*" or not space_id.strip():
+        return "refuse_wildcard_space"
+    if command_kind not in _COMMAND_FILTER_KINDS:
+        return "refuse_unregistered_filter"
+    if not 1 <= raw_chars <= MAX_ORIGINAL_CHARS:
+        return "refuse_size_unbounded"
+    if not 1 <= filtered_chars <= MAX_ORIGINAL_CHARS:
+        return "refuse_size_unbounded"
+    if filtered_chars > raw_chars:
+        return "refuse_filtered_larger_than_raw"
+    if exit_code_preserved is not True:
+        return "refuse_exit_code_changed"
+    if failures_shown is not True:
+        return "refuse_failures_hidden"
+    if raw_retrievable is not True:
+        return "refuse_raw_not_retrievable"
+    if approval_on_original is not True:
+        return "refuse_rewrite_bypasses_approval"
+    if savings_basis != "output_bytes_estimate":
+        return "refuse_savings_claim_unlabelled"
+    return "filter"
+
+
+def command_output_filter_may_apply(**kwargs: Any) -> bool:
+    """True only for a judged command-output filter."""
+    return judged_command_output_filter(**kwargs) == "filter"
