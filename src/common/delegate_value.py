@@ -20,6 +20,13 @@ or_none 是放行 authorization 的弱第二面，-0.0 事实照骑，PUA
 不可见字照骑标题，set 链读空藏环。现影子重复整份拒绝、弱面
 委托 judged_params、-0.0 归一、PUA 拒绝、set 链有界收集、
 链大小写影子一身份。
+续批 g（QP/变体/注入身份/编码词表/同义词 secret 残留）：
+QP/变体标点/注入分隔身份是规范身份旁的第二身份（环判定
+看不见），编码 status/role 读未知、存量终态被误读，
+同义词/leet secret 标签照骑标题/拒绝理由，编码影子重复
+params 键被清洗吞掉。现身份委托 catalog 编码变体权威、
+词表解码委托 protocol、secret 文本委托 compliance、
+影子键委托 catalog decoded_squashed_key。
 续批 e（边缘/编码/垃圾前缀/拆分 secret 残留）：边缘标点/穿越/
 实体/百分编码/ADS/$设备/Windows 别名身份是规范身份旁的第二
 身份（.alice 子可绕 alice 环判定），垃圾前缀藏链/能力名单，
@@ -69,17 +76,22 @@ def _identity_bad(text: str) -> bool:
     bare delegate identity; judgement delegates to the principal
     authority (identity_shape_refused/identity_edge_refused) plus
     the Windows alias stem, no local copy."""
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import (
         identity_edge_refused, identity_shape_refused)
     return identity_shape_refused(text) \
         or identity_edge_refused(text) \
+        or _encoded_variant_refused(text) \
+        or any(ch in text for ch in ";|,?#") \
         or _windows_alias_stem(text.split(":", 1)[0].split("/")[0])
 
 
 def _split_secret_text(text: str) -> bool:
+    from src.common.compliance_value import _contains_secret_joined
     from src.common.discovery_value import _secret_shaped
-    return bool(text) and _secret_shaped(text)
+    return bool(text) and (_secret_shaped(text)
+                           or _contains_secret_joined(text))
 
 
 def judged_delegate_id(value: Any) -> str:
@@ -144,7 +156,17 @@ def judged_chain(value: Any) -> Tuple[str, ...]:
 def _vocab(value: Any, known: Any, cap: int) -> Optional[str]:
     if type(value) is not str or len(value) > cap + 4096:
         return None
-    folded = shadow_fold_text(value).strip()
+    # Encoded spelling reads the true word (activ&#101; /
+    # compl%65ted / fail=65d), never unknown beside it;
+    # decoding delegates to the protocol authority + QP.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(value.strip())
+    if "=" in decoded:
+        import re
+        decoded = re.sub(r"=([0-9a-fA-F]{2})",
+                         lambda m: chr(int(m.group(1), 16)),
+                         decoded)
+    folded = shadow_fold_text(decoded).strip()
     for item in known:
         if type(item) is str and shadow_fold_text(item).strip() == folded:
             return item
@@ -273,7 +295,7 @@ def judged_params(value: Any) -> Optional[dict]:
 
 
 def _raw_shadow_duplicate(value: Any) -> bool:
-    from src.common.catalog_value import squashed_key
+    from src.common.catalog_value import decoded_squashed_key
     stack = [value]
     nodes = 0
     while stack:
@@ -285,7 +307,7 @@ def _raw_shadow_duplicate(value: Any) -> bool:
             seen = {}
             for key, sub in dict.items(item):
                 if type(key) is str:
-                    squashed = squashed_key(key)
+                    squashed = decoded_squashed_key(key)
                     if squashed and squashed in seen \
                             and seen[squashed] != key:
                         return True
@@ -381,7 +403,10 @@ _FACT_BOOLS = (
 
 def delegate_envelope_space(value: Any) -> str:
     """Bounded single-token envelope Space; garbage reads global bucket."""
-    return _failure_space_or_none(value) or "global_legacy"
+    space = _failure_space_or_none(value)
+    if not space or _identity_bad(space) or " " in space:
+        return "global_legacy"
+    return space
 
 
 def delegate_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -404,7 +429,9 @@ def delegate_error_parts(error: Any) -> dict:
 
 def delegate_refusal_reason(value: Any) -> str:
     text = _failure_text_or_empty(value, 128)
-    return text or "refused"
+    if not text or _split_secret_text(text):
+        return "refused"
+    return text
 
 
 def _reject_fact_holds(reason: str, f: dict) -> bool:
