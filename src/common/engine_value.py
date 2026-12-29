@@ -1,5 +1,6 @@
 """Engine shape judgement sole authority (engine-check 2026-12-27;
-engine-check-f residual exact/secret/unbounded shapes).
+engine-check-f exact/secret/unbounded; engine-check-g entity/
+filler identity, encoded secret, synonym keys, shadow duplicates).
 
 Residual engine surfaces after dual-engine-check (TS sidecar
 protocol/client): the Go engine client + file_hash sole exit and
@@ -39,11 +40,14 @@ MAX_METHODS = 512
 MAX_LINE_LEN = 1_000_000
 MAX_NODES = 10_000
 MAX_TEXT_LEN = 100_000
-MAX_INT = 10**18
+MAX_INT = 9007199254740991  # JS safe integer (sidecar read-back)
 _SENSITIVE_KEY = re.compile(
     r"(api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|"
     r"private[_-]?key|password|passwd|secret|credential)", re.IGNORECASE)
-_METHOD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
+_METHOD_RE = re.compile(
+    r"^[A-Za-z](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
+    r"(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$")
+_INJECTION = frozenset(";,|?#<>[](){}")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -53,11 +57,45 @@ def _bad_chars(value: str, allow_newline: bool = False) -> bool:
             return True
         if unicodedata.category(ch) in ("Cf", "Cs"):
             return True
-        if ord(ch) < 0x20 or ord(ch) == 0x7F:
+        if ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F:
             if allow_newline and ch in "\n\t":
                 continue
             return True
     return False
+
+
+def _filler(text: str) -> bool:
+    from .path_value import filler_or_noncharacter
+    return filler_or_noncharacter(text)
+
+
+def _entity_shadow(text: str) -> bool:
+    from .grant_value import _named_entity_shadow
+    return _named_entity_shadow(text)
+
+
+def _secret_shaped(text: str) -> bool:
+    """Plain, encoded or unicode-hyphen secret (engine-check-g:
+    ``%73k-...`` / ``sk&#45;...`` / ``sk\u2010...`` rode params,
+    detail and result while the plain spelling was refused;
+    decoding delegates to the protocol authority)."""
+    if contains_secret(text):
+        return True
+    from .protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    folded = "".join(
+        "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d"
+        else ch for ch in decoded)
+    return folded != text and contains_secret(folded)
+
+
+def _sensitive_key(key: str) -> bool:
+    if _SENSITIVE_KEY.search(key):
+        return True
+    # Synonym/numbered spellings (jwt/dsn/token/authorization/...)
+    # delegate to the event authority list (engine-check-g).
+    from .event_value import _sensitive_key as _event_sensitive
+    return _event_sensitive(key)
 
 
 def _text(value: Any, limit: int) -> Optional[str]:
@@ -65,7 +103,8 @@ def _text(value: Any, limit: int) -> Optional[str]:
         return None
     if not value or value != value.strip() or len(value) > limit:
         return None
-    if _bad_chars(value) or contains_secret(value):
+    if _bad_chars(value) or _filler(value) \
+            or _entity_shadow(value) or _secret_shaped(value):
         return None
     return value
 
@@ -79,8 +118,16 @@ def engine_method(value: Any) -> Optional[str]:
 
 
 def engine_space_id(value: Any) -> Optional[str]:
-    """Space envelope id text or None."""
-    return _text(value, MAX_SPACE_LEN)
+    """Space envelope id text or None. Entity/injection/edge
+    spellings are a second Space beside the bare name
+    (engine-check-g); cafe/dotted names keep."""
+    judged = _text(value, MAX_SPACE_LEN)
+    if judged is None or any(ch in _INJECTION for ch in judged):
+        return None
+    from .principal_names import identity_edge_refused
+    if identity_edge_refused(judged):
+        return None
+    return judged
 
 
 def _judged_json(value: Any, depth: int, budget: list) -> Any:
@@ -96,9 +143,10 @@ def _judged_json(value: Any, depth: int, budget: list) -> Any:
     if type(value) is float:
         return value if math.isfinite(value) else _BAD
     if type(value) is str:
-        if len(value) > MAX_TEXT_LEN or _bad_chars(value, True):
+        if len(value) > MAX_TEXT_LEN or _bad_chars(value, True) \
+                or _filler(value):
             return _BAD
-        if contains_secret(value):
+        if _secret_shaped(value):
             return _BAD
         return value
     if type(value) in (list, tuple):
@@ -115,18 +163,29 @@ def _judged_json(value: Any, depth: int, budget: list) -> Any:
         if len(value) > MAX_NODES:
             return _BAD
         out = {}
+        seen = set()
         for key, item in value.items():
-            if type(key) is not str or len(key) > 256 or _bad_chars(key):
+            if type(key) is not str or len(key) > 256 or _bad_chars(key) \
+                    or _filler(key):
                 return _BAD
-            if contains_secret(key):
+            if _secret_shaped(key):
                 return _BAD
-            if _SENSITIVE_KEY.search(key):
+            # Shadow duplicate keys (Name/name, %61/a, fullwidth)
+            # are a second identity for one field (engine-check-g).
+            from .protocol_value import decoded_identity_text
+            folded = unicodedata.normalize(
+                "NFKC", decoded_identity_text(key)).strip().casefold()
+            if folded in seen:
+                return _BAD
+            seen.add(folded)
+            if _sensitive_key(key):
                 # Vault references only: a *_ref name with bounded
                 # non-secret text; plaintext credential fields refuse.
                 if not (key.endswith(("_ref", "_reference"))
                         and type(item) is str and 0 < len(item) <= 256
-                        and not _bad_chars(item)
-                        and not contains_secret(item)):
+                        and not _bad_chars(item) and not _filler(item)
+                        and not _entity_shadow(item)
+                        and not _secret_shaped(item)):
                     return _BAD
             # Digest fields carry exact sha256 hex; the secret-shape
             # scan intermittently refuses such digests, failing
@@ -170,6 +229,10 @@ def engine_response(line: Any, expected_id: int) -> Optional[dict]:
     resp_id = parsed.get("id")
     if type(resp_id) is not int or resp_id != expected_id:
         return None
+    if "result" in parsed and "error" in parsed:
+        # Ambiguous frame: a result beside an error (whose raw
+        # container rode out) is never a clean answer.
+        return None
     out: dict = {"id": resp_id}
     if "result" in parsed:
         judged = _judged_json(parsed["result"], 0, [MAX_NODES])
@@ -186,7 +249,8 @@ def engine_error_text(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     text = value.strip()
-    if not text or _bad_chars(text) or contains_secret(text):
+    if not text or _bad_chars(text) or _filler(text) \
+            or _secret_shaped(text):
         return None
     return text[:MAX_MESSAGE_LEN]
 
@@ -213,7 +277,11 @@ def engine_methods(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out = []
-    for item in value[:MAX_METHODS]:
+    # Garbage prefix must not hide true methods (engine-check-g):
+    # bounded wide scan, collect judged to the cap.
+    for item in value[:MAX_METHODS * 20]:
+        if len(out) >= MAX_METHODS:
+            break
         judged = engine_method(item)
         if judged is not None and judged not in out:
             out.append(judged)
@@ -236,7 +304,8 @@ def engine_detail(value: Any) -> Optional[str]:
     text = value.strip()
     if not text or len(text) > MAX_DETAIL_LEN:
         return None
-    if _bad_chars(text, True) or contains_secret(text):
+    if _bad_chars(text, True) or _filler(text) \
+            or _secret_shaped(text):
         return None
     return text
 

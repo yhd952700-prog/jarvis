@@ -57,3 +57,29 @@ EngineUnavailableError detail/hint 篡改后读面再判定；go 派生/通信
 13 passed 4 skipped（`--noconftest` 高载标注，终态以 CI 为准）；
 ruff F,E9 净。残留：存量坏行不回写不删。未验：CI 终态、全量
 conftest、常驻旧树、真 Go 二进制、Windows 真机、真账号。
+
+## 续批 g（2026-12-28）
+
+范围：引擎残留新形状；首批/f 已判定面未重做，探针只临时目录
+先实证全中。判定仍唯一权威 `src/common/engine_value.py`（实体
+委托 grant、填充委托 path、解码委托 protocol、同义词敏感键
+委托 event，不另立副本）。24 家嘲讽按 Hughes 令常开到变态真狠。
+
+真缺陷与修复：实体/注入/边缘/filler Space 第二身份照骑，现拒绝
+（café-space/system 保留）；方法边缘点段照骑，现段判定；params
+同义词敏感键 jwt/dsn/database_url/token/authorization 等照骑
+明文，现拒绝（token_count/country_code 保留）；编码/Unicode
+连字符 secret 照骑 params/detail/error/result，现解码同判；
+filler 文本/键、影子重复键（Name/name、%61/a、全角）照骑，
+现拒绝；超 JS 安全整数照骑，现封顶；methods 垃圾前缀藏真
+方法，现宽扫收集至帽；result+error 双载响应照收且 error 原始
+容器骑出，现拒绝；vault *_ref filler/实体引用拒绝。
+
+验证：守卫 `tests/test_engine_check_g_20261228.py` 先红 7 后绿
+7；窄回归 g+首批+f+file_hash 21 passed 4 skipped
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净；
+tests 零删除。残留：存量坏行不回写不删（Hughes 已批删，须
+备份+清单+CI 绿轮）。部署注意：实体/注入 Space、边缘方法、
+同义词敏感 params 键、编码 secret、影子重复键、超安全整数
+今后拒绝。未验：CI 终态、全量 conftest、常驻旧树、真 Go
+二进制、Windows 真机、真账号。
