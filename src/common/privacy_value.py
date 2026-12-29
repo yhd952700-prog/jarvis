@@ -56,6 +56,13 @@ PLAINTEXT_KEY_FIELDS = frozenset({
     "resetcode", "magiclink", "invitecode", "activationcode",
     "licensekey",
 })
+_BANK_PIN_FIELDS = frozenset({
+    "bankaccount", "bankaccountnumber", "accountnumber",
+    "nationalid", "idnumber", "sshkey", "accesskeyid",
+    "pincode", "voterid", "creditscore", "alarmcode",
+    "sexualorientation", "hivstatus", "marriagecertificate",
+    "passportnumber", "\u4ea4\u6613\u6d41\u6c34\u53f7",
+})
 _PLAINTEXT_SUFFIXES = (
     "secret", "password", "passwd", "apikey", "accesstoken",
     "refreshtoken", "authtoken", "privatekey", "clientsecret",
@@ -143,6 +150,16 @@ def _is_plaintext_field(key: Any) -> bool:
         if stripped == core or not stripped:
             break
         core = stripped
+    # Bank/pin/ssh and PII fields (privacy-n): bank_account/
+    # pin_code/ssh_key/access_key_id/voter_id/credit_score
+    # rode the audit record and rotation metadata beside the
+    # mascot/ledger/critique faces that already refused them;
+    # display keys name/username/employee_id and
+    # author/token_count/license_note/country_code keep (a
+    # blanket redaction _is_pii_key delegate refused
+    # license_note, privacy-l keep list).
+    if normalized in _BANK_PIN_FIELDS or core in _BANK_PIN_FIELDS:
+        return True
     return normalized in PLAINTEXT_KEY_FIELDS \
         or core in PLAINTEXT_KEY_FIELDS \
         or normalized in (
@@ -191,6 +208,15 @@ def _compact_secret(value: str) -> bool:
     from src.common.redaction import pii_violations
     from src.common.retention_value import _joined_secret
     if _joined_secret(value) or pii_violations(value):
+        return True
+    # Labelled bank/pin/ssh/PII text (privacy-n):
+    # bank_account-<digits>/my pin is 1234/ssh_key-<value>/
+    # credit-score-750/magic_link-<value> rode record and
+    # metadata text beside the mascot/grant/gdpr faces that
+    # already refused them; judgement delegates to the
+    # mascot labelled wrapper, prose/bare email keep.
+    from src.common.mascot_value import _labelled_bad_text
+    if _labelled_bad_text(value):
         return True
     # Non-ASCII separator split secret (sk-<CJK><token>,
     # s<CJK>k-<token>) is the same secret (privacy-m;
@@ -427,9 +453,19 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
         # Duplicate normalized space keeps the larger spent (no refund).
         # Case variants (Alice/alice/ALICE) are one ledger, not
         # three (privacy-m; grant-check-p same shape): merge
-        # casefolded, first spelling wins.
+        # casefolded, first spelling wins.  Leet shadow rows
+        # (4lice beside alice) were a second ledger refunding
+        # budget (privacy-n; grant-check-q same shape): merge
+        # leet-folded too, separator spellings stay distinct.
+        def _shadow(name):
+            folded = name.casefold()
+            return {folded.translate(str.maketrans(
+                        {"@": "a", "$": "s", "3": "e", "0": "o",
+                         "4": "a", "5": "s", "7": "t", "!": "i",
+                         "1": one}))
+                    for one in ("i", "l")}
         existing = next((k for k in spent
-                         if k.casefold() == space.casefold()), space)
+                         if _shadow(k) & _shadow(space)), space)
         spent[existing] = min(total, spent.get(existing, 0.0) + value)
     return spent
 
