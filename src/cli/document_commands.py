@@ -26,6 +26,12 @@ def register_document_commands(sub) -> None:
         "merge", help="merge a folder of PDFs into one PDF + manifest")
     p_merge.add_argument("--src", required=True, help="source folder")
     p_merge.add_argument("--out", required=True, help="output pdf file")
+    p_sheets = sub.add_parser("sheets", help="spreadsheet jobs (real merge)")
+    p_sheets_sub = p_sheets.add_subparsers(dest="sheets_command", required=True)
+    p_smerge = p_sheets_sub.add_parser(
+        "merge", help="merge a folder of xlsx/csv into one workbook + manifest")
+    p_smerge.add_argument("--src", required=True, help="source folder")
+    p_smerge.add_argument("--out", required=True, help="output xlsx file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -68,6 +74,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "merged", "failed", "skipped", "total_pages", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "sheets" and getattr(args, "sheets_command", None) == "merge":
+        from src.documents.sheets_job import merge_sheets
+
+        try:
+            manifest = merge_sheets(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "merged", "failed", "skipped", "total_rows", "output")},
             ensure_ascii=False,
         ))
         return 0
