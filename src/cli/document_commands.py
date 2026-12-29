@@ -116,6 +116,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of email (.eml) messages to CSV + manifest")
     p_mtocsv.add_argument("--src", required=True, help="source folder")
     p_mtocsv.add_argument("--out", required=True, help="output csv file")
+    p_plist = sub.add_parser("plist", help="plist jobs (real conversion)")
+    p_plist_sub = p_plist.add_subparsers(dest="plist_command", required=True)
+    p_ptojson = p_plist_sub.add_parser(
+        "to-json", help="convert a folder of plist (.plist) to JSON + manifest")
+    p_ptojson.add_argument("--src", required=True, help="source folder")
+    p_ptojson.add_argument("--out", required=True, help="output folder")
     p_json = sub.add_parser("json", help="json jobs (real export)")
     p_json_sub = p_json.add_subparsers(dest="json_command", required=True)
     p_jtocsv = p_json_sub.add_parser(
@@ -705,6 +711,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "messages", "duplicates", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "plist" and getattr(args, "plist_command", None) == "to-json":
+        from src.documents.plist_job import convert_plist_folder
+        try:
+            manifest = convert_plist_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
             ensure_ascii=False,
         ))
         return 0
