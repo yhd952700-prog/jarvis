@@ -43,3 +43,13 @@ kernels 生命周期双引擎适配残留面（envelope/build/unwrap/client/side
 6. recover 影子字段假恢复：全角 `current_task/completed_tasks` 被无视却 recover True 清零，exact+影子冲突照收，dict 子类照读；evil agent status 属性崩 current_status/mark/分派。现影子字段同判、冲突/子类 fail-closed，属性读不崩。
 验证：守卫 `tests/test_lifecycle_check_d_guards.py` 先红 6+store 探针实证后绿 7；lifecycle a/b/c+d 22 passed（b 池键期望配套 pool-check-c 规范小写，非降断言）；窄回归 employee-check+kpi b/c+pool-c 28 passed，employee-entities 7 passed/3 红（基线同红，稀疏树环境），ai-employee+agent-check 9 passed（`--noconftest`+临时 AUDIT_DB_PATH 高载标注，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
 残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。部署注意：垃圾/影子 employment_status 今后 disabled（缺字段老行仍 active），secret 形任务拒绝执行，任务文本截断 20000，垃圾 Agent/EmployeeTask 直构拒绝，checkpoint 垃圾状态读 failed。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/provider。
+
+## 续批 e 20261228
+生命周期残留新形状（lifecycle a/b/c/d 已判定面未重做，探针只临时目录先实证全中）。判定仍归唯一权威 `src/common/lifecycle_value.py`（影子词委托 retention `shadow_word`、命名空间尾委托 compliance `_namespace_rest`、入口身份委托 agent_value `_entry_refused`，不另立副本）。24 家嘲讽按 Hughes 令常开到变态真狠，本批还账点：包裹/leet 状态读垃圾、影子 checkpoint 键造 idle、空格第二身份照骑、影子 metadata 键照骑。
+真缺陷与修复（守卫先红 4 后绿 4）：
+1. 包裹/leet/点斜杠词表读垃圾：`【paused】`/`pau5ed`/`p.aused`/`【disabled】`/`act1ve`/`pend1ng`/`compl3ted` 读空，停用/暂停身份丢失。现读真词；`superuser`/`pau sed`/`paused member` 仍垃圾。
+2. 影子 checkpoint/outcome 键被忽略：`account:status=paused` 被无视、判定 checkpoint 造 `idle` 可执行，`【status】`/`st4tus`/`curr3nt_task` 同忽略，exact+影子冲突照收。现同字段判定、冲突整份拒绝；outcome 影子键同判。
+3. 空格/包裹/变体第二身份照骑：`teacher account:alice`/`team nu11`/`【alice】`/`alice•bob` 照作 agent 身份与裸名并存。现拒绝；`Alice Smith`/裸邮箱/`café ★` 保留。
+4. 影子 metadata/kwargs 键照骑：`4uthor` 旁 `author`、`temper4ture` 旁 `temperature` 双键照骑。现影子重复键丢弃、首拼写胜。
+验证：守卫 `tests/test_lifecycle_check_e_guards.py` 先红 4 后绿 4；窄回归 lifecycle a/b/d+e 21 passed（`--noconftest` 高载标注，终态以 CI 为准）；c 批守卫在新头收集期 `kernel_action` 报错（旧 d 树同文件可收集、本批未触 kernels 面，如实标注待 CI/上游核）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。部署注意：上述拼写今后读真词/同字段判定/拒绝/丢弃。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/provider。

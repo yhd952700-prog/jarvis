@@ -9,6 +9,14 @@ Generic cleaning delegates to memory_value / count_value /
 money_amount, shadow folding to principal_names, secret shape to
 distill_value; this module only judges lifecycle shapes.
 
+lifecycle-check-e 20261228 residual: wrapped/leet/dot-slash
+vocabulary and namespace/wrapped/leet checkpoint/outcome keys are
+that word/field (a shadow ``paused`` checkpoint fabricated idle);
+spaced namespace/leet identity and shadow metadata keys never ride
+beside the bare spelling.  Shadow-word judgement delegates to
+retention ``shadow_word``, namespace rest to compliance, entry
+identity to agent_value.
+
 lifecycle-check-d 20261228 residual: shadow (fullwidth/homoglyph)
 status/employment/outcome spellings are that word, never a second
 identity beside it (a shadow ``disabled`` constructed active, a
@@ -63,8 +71,25 @@ def _vocab(value: Any, allowed) -> str:
     raw = enum_raw_or_none(value)
     if type(raw) is not str or len(raw) > 64:
         return ""
+    # Spaced text is never one vocabulary word (pau sed /
+    # paused member stay garbage); padded single word keeps.
+    if any(ch.isspace() for ch in raw.strip()):
+        return ""
     folded = "".join(shadow_fold_text(raw).split())
-    return folded if folded in allowed else ""
+    if folded in allowed:
+        return folded
+    # Wrapped/leet/dot-slash spellings are the same word
+    # (lifecycle-check-e: 【paused】/pau5ed read garbage while
+    # role/invite faces read the true word); encoded-residue
+    # text stays garbage.
+    if any(ch in "%&" for ch in raw):
+        return ""
+    from .retention_value import shadow_word
+    for shadow in (shadow_word(raw),
+                   shadow_word(raw.replace("1", "i"))):
+        if shadow in allowed:
+            return shadow
+    return ""
 
 
 def agent_status_value(value: Any) -> Optional[str]:
@@ -92,7 +117,10 @@ def outcome_value(value: Any) -> str:
     """Judged last-activity outcome from a possibly mutated record."""
     if type(value) is not dict:
         return ""
-    return _vocab(value.get("outcome"),
+    fields = _shadow_fields(value, ("outcome",))
+    if fields is None or "outcome" not in fields:
+        return ""
+    return _vocab(fields["outcome"],
                   ("completed", "failed", "error", "cancelled"))
 
 
@@ -142,6 +170,12 @@ def lifecycle_identity_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, 512)
     if not judged or _secret(judged):
         return None
+    # Spaced namespace/leet, wrapped and variant-separator
+    # second identity (lifecycle-check-e) delegates to the
+    # agent entry authority; Alice Smith / bare email keep.
+    from src.common.agent_value import _entry_refused
+    if _entry_refused(judged):
+        return None
     return judged
 
 
@@ -167,12 +201,21 @@ def _clean_mapping(value: Any) -> dict:
     from src.common.memory_value import _secret as _mem_secret
     from src.common.memory_value import _sensitive_key, _unsafe
     candidate = {}
+    seen_shadow = set()
+    from .retention_value import shadow_word
     for key, item in islice(value.items(), _SCAN):
         if type(key) is not str or len(key) > 512 \
                 or _unsafe(key, multiline=False, identity=True) \
                 or _mem_secret(key) or _sensitive_key(key) \
                 or (type(item) is str and _mem_secret(item)):
             continue
+        # Shadow duplicate key (4uthor beside author) drops,
+        # first spelling wins (lifecycle-check-e).
+        shadow = shadow_word(key)
+        if shadow and shadow in seen_shadow:
+            continue
+        if shadow:
+            seen_shadow.add(shadow)
         candidate[key] = item
         if len(candidate) >= _KEPT:
             break
@@ -211,30 +254,51 @@ _CHECKPOINT_FIELDS = (
 )
 
 
-def checkpoint_fields_or_none(value: Any) -> Optional[dict]:
-    """Known checkpoint fields by exact/shadow spelling.
+def _shadow_fields(value: Any, fields) -> Optional[dict]:
+    """Known fields by exact/shadow/namespace spelling.
 
-    A shadow ``current_task`` is that field, never an absent one
-    beside it; exact+shadow (or two shadow) spellings of one
-    field conflict and read None; unknown keys drop; a dict
-    subclass reads None.  Bounded scan: garbage keys cannot
-    hide the known fields behind them.
+    Namespace (``account:status``), wrapped (``【status】``)
+    and leet (``st4tus``/``curr3nt_task``) keys are that
+    field, never an absent one beside it (lifecycle-check-e:
+    a shadow paused checkpoint fabricated idle); duplicate
+    spellings of one field conflict and read None; unknown
+    keys drop; a dict subclass reads None.  Bounded scan.
     """
     if type(value) is not dict:
         return None
-    folds = {shadow_fold_text(k): k for k in _CHECKPOINT_FIELDS}
+    from .compliance_value import _namespace_rest
+    from .retention_value import shadow_word
+    squashed = {shadow_word(k): k for k in fields}
+    folds = {shadow_fold_text(k): k for k in fields}
     out = {}
     for key, item in islice(value.items(), _SCAN):
         if type(key) is not str or len(key) > 512:
             continue
-        name = key if key in _CHECKPOINT_FIELDS \
-            else folds.get(shadow_fold_text(key))
+        name = key if key in fields else folds.get(
+            shadow_fold_text(key))
+        if name is None:
+            rest = _namespace_rest(key.strip())
+            candidates = [key] + ([rest.strip()]
+                                  if rest and rest.strip() else [])
+            for cand in candidates:
+                for shadow in (shadow_word(cand),
+                               shadow_word(cand.replace("1", "i"))):
+                    name = squashed.get(shadow)
+                    if name is not None:
+                        break
+                if name is not None:
+                    break
         if name is None:
             continue
         if name in out:
             return None
         out[name] = item
     return out
+
+
+def checkpoint_fields_or_none(value: Any) -> Optional[dict]:
+    """Known checkpoint fields by exact/shadow spelling."""
+    return _shadow_fields(value, _CHECKPOINT_FIELDS)
 
 
 def judged_checkpoint_state(value: Any) -> Optional[dict]:
