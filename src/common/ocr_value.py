@@ -191,3 +191,73 @@ def judged_ocr_engine_run(engine, language, traineddata_source, oem, psm,
 
 def ocr_engine_may_run(**kwargs) -> bool:
     return judged_ocr_engine_run(**kwargs) == "run_local"
+
+# Umi-OCR audit (queue 117, 20261229, MIT, design learned,
+# no code taken): offline batch/screenshot/document OCR --
+# local engine (Paddle/Rapid plugins), ignore areas skip
+# watermarks/headers (whole block inside the rectangle),
+# layout post-processing restores reading order, searchable
+# double-layer PDF, per-line confidence, local HTTP/CLI.
+# Jarvis offline OCR batches run only under the same
+# discipline, stricter: local engine only, no network
+# upload ever, Space-bound, bounded batch, confidence
+# always reported, HTTP loopback only. Garbage None.
+OCR_LAYOUTS = ("multi_column", "single_column",
+               "single_line", "code_indent", "none")
+OCR_OUTPUTS = ("txt", "jsonl", "md", "csv", "double_layer_pdf")
+MAX_OCR_BATCH_FILES = 10_000
+MAX_OCR_IGNORE_AREAS = 64
+
+
+def judged_offline_ocr_batch(*, engine_local, network_upload,
+                             space_id, file_count,
+                             ignore_areas, layout, output,
+                             source_is_pdf,
+                             confidence_reported, http_bind):
+    if type(engine_local) is not bool \
+            or type(network_upload) is not bool \
+            or type(source_is_pdf) is not bool \
+            or type(confidence_reported) is not bool:
+        return None
+    if type(space_id) is not str or type(layout) is not str \
+            or type(output) is not str \
+            or type(http_bind) is not str:
+        return None
+    if type(file_count) is not int:
+        return None
+    if not isinstance(ignore_areas, (list, tuple)) \
+            or len(ignore_areas) > MAX_OCR_IGNORE_AREAS:
+        return None
+    for area in ignore_areas:
+        if not isinstance(area, (list, tuple)) \
+                or len(area) != 4 or any(
+                    type(v) not in (int, float)
+                    or not math.isfinite(v) for v in area):
+            return None
+    if not engine_local:
+        return "refuse_not_local"
+    if network_upload:
+        return "refuse_network_upload"
+    if not space_id:
+        return "refuse_no_space"
+    if not 1 <= file_count <= MAX_OCR_BATCH_FILES:
+        return "refuse_unbounded_batch"
+    if layout not in OCR_LAYOUTS:
+        return "refuse_unknown_layout"
+    if output not in OCR_OUTPUTS:
+        return "refuse_unknown_output"
+    if output == "double_layer_pdf" and not source_is_pdf:
+        return "refuse_double_layer_needs_pdf"
+    if not confidence_reported:
+        return "refuse_no_confidence"
+    if http_bind not in ("loopback", "none"):
+        return "refuse_http_beyond_loopback"
+    for x0, y0, x1, y1 in ignore_areas:
+        if not (0.0 <= x0 < x1 <= 1.0
+                and 0.0 <= y0 < y1 <= 1.0):
+            return "refuse_bad_ignore_area"
+    return "run"
+
+
+def offline_ocr_batch_may_run(**kwargs) -> bool:
+    return judged_offline_ocr_batch(**kwargs) == "run"
