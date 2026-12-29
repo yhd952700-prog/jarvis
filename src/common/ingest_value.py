@@ -24,6 +24,9 @@ __all__ = [
     "judged_ingest_count", "judged_ingest_error_code",
     "judged_ingest_pages", "judged_ingest_source",
     "judged_ingest_text", "judged_ingest_vectors", "judged_page_window", "judged_parse_tier", "parse_tier_may_run",
+    "document_ingest_may_run", "judged_document_ingest",
+    "judged_markdown_conversion", "markdown_conversion_may_run",
+    "judged_partition_strategy", "partition_may_run",
 ]
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
@@ -274,3 +277,51 @@ def partition_may_run(strategy: Any, kind: Any, has_text_layer: Any,
     return judged_partition_strategy(
         strategy, kind, has_text_layer, needs_tables,
         telemetry_disabled) in ("fast", "hi_res", "ocr_only")
+
+
+# --- LlamaIndex audit (20261229): document ingest dedup judgement ---
+# Design learned from run-llama/llama_index (MIT, Copyright Jerry
+# Liu, design only, no code copied): its ingestion pipeline keeps a
+# docstore of document hashes, skipping unchanged documents and
+# re-ingesting changed ones instead of re-embedding everything or
+# duplicating nodes. Judgement lives here, the ingest authority.
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _judged_sha256(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not _SHA256_RE.match(value):
+        return None
+    return value.lower()
+
+
+def judged_document_ingest(doc_id: Any, content_hash: Any,
+                           stored_hash: Any) -> Optional[str]:
+    """Exact doc id + sha256 hashes or None; never guess a skip.
+
+    No stored hash reads ingest_new, an identical stored hash
+    reads skip_unchanged (re-embedding wastes cost and duplicates
+    nodes), a different stored hash reads reingest_changed (the
+    caller must replace the old nodes, never append beside them).
+    A garbage stored hash reads None: unknown state is never
+    treated as unchanged, which would silently drop new content.
+    """
+    if not isinstance(doc_id, str) or not doc_id \
+            or len(doc_id) > 512 \
+            or any(ch.isspace() or ord(ch) < 0x20 for ch in doc_id):
+        return None
+    current = _judged_sha256(content_hash)
+    if current is None:
+        return None
+    if stored_hash is None:
+        return "ingest_new"
+    stored = _judged_sha256(stored_hash)
+    if stored is None:
+        return None
+    return "skip_unchanged" if stored == current else "reingest_changed"
+
+
+def document_ingest_may_run(doc_id: Any, content_hash: Any,
+                            stored_hash: Any) -> bool:
+    return judged_document_ingest(
+        doc_id, content_hash, stored_hash) in (
+            "ingest_new", "reingest_changed")
