@@ -219,6 +219,39 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
     if filler_or_noncharacter(text):
         return None
     if text:
+        # distill-check-f: shadow identity spelling (mixed
+        # homoglyph / fullwidth / combining overlay / format
+        # or variation glyph glued to ASCII) and synonym /
+        # non-ASCII namespace or leet-reserved labels rode
+        # teacher/source meta beside the bare identity the
+        # score/profile/member faces already refuse;
+        # judgement delegates to path/principal/compliance/
+        # mascot, no copy. Pure-script names, café, seed:/
+        # teacher: clean namespaces, read:docs and llama3:8b
+        # keep; a spaced reason sentence is no identity label.
+        import unicodedata as _ud
+
+        from src.common.path_value import mixed_homoglyph
+        from src.common.principal_names import overlay_mark_refused
+
+        if mixed_homoglyph(text) or overlay_mark_refused(text) \
+                or any(0xFF10 <= ord(ch) <= 0xFF19
+                       or 0xFF21 <= ord(ch) <= 0xFF3A
+                       or 0xFF41 <= ord(ch) <= 0xFF5A
+                       for ch in text) \
+                or any((_ud.category(ch) == "Cf"
+                        or 0xFE00 <= ord(ch) <= 0xFE0F
+                        or 0xE0100 <= ord(ch) <= 0xE01EF)
+                       and any(n.isascii() and n.isalnum()
+                               for n in (
+                                   text[i - 1] if i else "",
+                                   text[i + 1]
+                                   if i + 1 < len(text) else ""))
+                       for i, ch in enumerate(text)):
+            return None
+        if not any(ch.isspace() for ch in text) \
+                and namespace_identity_refused(text):
+            return None
         # distill-check-e: labelled PII rode meta labels and
         # the served origin_trace while teacher/source rows
         # refused it; judgement delegates to redaction.
@@ -322,8 +355,14 @@ def level_or_none(value: Any) -> Optional[str]:
         return _re.sub(r"[\s_\-./]+", "", camel.lower())
 
     squashed = _squash(value.strip().strip("【】「」『』"))
+    # distill-check-f: leet compound top s3cret / top-s3cret
+    # read unknown beside top_secret and the leet single word
+    # s3nsitive; the squashed spelling leet-folds too.
+    squashed_leet = squashed.translate(str.maketrans({
+        "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
+        "7": "t", "$": "s"}))
     for alias, canonical in LEVEL_ALIASES.items():
-        if _squash(alias) == squashed:
+        if _squash(alias) in (squashed, squashed_leet):
             return canonical
     return None
 
@@ -474,6 +513,13 @@ def exam_fold(text: str) -> str:
     # and a separated keyword never matched the spaced
     # answer; quoted respelling ("alpha?" / 'alpha') likewise.
     folded = re.sub(r"(?<=[a-z0-9])[-_]+(?=[a-z0-9])", " ", folded)
+    # distill-check-f: dot/slash separator respelling
+    # (well.known / alpha/beta) inflated total and a separated
+    # keyword never matched the spaced answer, beside the
+    # hyphen/underscore spelling already folded and the
+    # dot/slash level/category/role vocabulary; letter-flanked
+    # dot/slash folds, decimals and versions keep their dot.
+    folded = re.sub(r"(?<=[A-Za-z])[/.]+(?=[A-Za-z])", " ", folded)
     folded = re.sub(
         r"(?<![\w])[\[«({\"'“‘]([^\]»)}\"'”’]*)"
         r"[\]»)}\"'”’](?![\w])",
@@ -615,8 +661,13 @@ def _shadow_key_refused(row: dict, canonical: Any) -> bool:
     import re as _re
 
     def _squash(word: str) -> str:
-        return _re.sub(r"[\s._\-/]+", "",
-                       exam_fold(word).strip(" .;:[]«»(){}【】「」『』/"))
+        # distill-check-f: punctuation respelling
+        # (classification# / @classification / class#ification)
+        # beside the exact key was a second payload the fold
+        # never matched; judgement squashes every non-word
+        # mark, ordinary extra keys keep.
+        return _re.sub(r"[^\w]+", "", exam_fold(word),
+                       flags=_re.UNICODE)
 
     folded_canonical = {_squash(name) for name in canonical}
     for key in row:
@@ -627,7 +678,13 @@ def _shadow_key_refused(row: dict, canonical: Any) -> bool:
         # were a second payload the fold never matched.
         # training-check-f: slash/space respelling
         # (classification/ / classificatio n) likewise.
-        if key not in canonical and _squash(key) in folded_canonical:
+        # @classification leet-folds to aclassification in
+        # exam_fold, so the raw squashed spelling judges too.
+        raw = _re.sub(r"[^\w]+", "", key.lower(),
+                      flags=_re.UNICODE)
+        if key not in canonical and (
+                _squash(key) in folded_canonical
+                or raw in folded_canonical):
             return True
     return False
 
@@ -801,7 +858,13 @@ def training_role_or_none(value: Any) -> Optional[str]:
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))
+    # distill-check-f: dot/slash respelling us.er / us/er
+    # lost the pair beside the wrapped/leet spelling; the
+    # squashed spelling is the one role.
+    import re as _re
+
+    squashed = _re.sub(r"[\s._\-/]+", "", leet)
     for role in ("user", "assistant"):
-        if folded == role or leet == role:
+        if folded == role or leet == role or squashed == role:
             return role
     return None
