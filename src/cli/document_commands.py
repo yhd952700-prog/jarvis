@@ -164,6 +164,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export every table of a folder of SQLite DBs to CSV + manifest")
     p_stocsv.add_argument("--src", required=True, help="source folder")
     p_stocsv.add_argument("--out", required=True, help="output folder")
+    p_bookmarks = sub.add_parser("bookmarks", help="bookmark jobs (real export)")
+    p_bookmarks_sub = p_bookmarks.add_subparsers(dest="bookmarks_command", required=True)
+    p_btocsv = p_bookmarks_sub.add_parser(
+        "to-csv", help="export a folder of browser bookmark HTML to CSV + manifest")
+    p_btocsv.add_argument("--src", required=True, help="source folder")
+    p_btocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -565,6 +571,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "bookmarks" and getattr(args, "bookmarks_command", None) == "to-csv":
+        from src.documents.bookmarks_job import export_bookmarks_csv
+        try:
+            manifest = export_bookmarks_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "bookmarks", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
