@@ -189,6 +189,10 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
         return None
     if not value:
         return value if allow_empty else None
+    if not value.strip():
+        # Whitespace-only text is an invisible verdict, same
+        # as filler glyphs (critique-check-b); empty stays.
+        return None
     if unicodedata.combining(value[0]):
         return None
     for ch in value:
@@ -260,6 +264,35 @@ def critique_text_list_or_none(value: Any):
     return judged
 
 
+def _known_values_or_none(values: Any, cap: int):
+    """Bounded known dimension/phase set, or None.
+
+    The known set was built unbounded: 100k garbage names (or
+    one 100k-char name, or a blank name) rode beside the real
+    dimensions (critique-check-b).  Names are exact bounded
+    tokens, shadow duplicates refuse.
+    """
+    if type(values) not in (set, frozenset, tuple, list) \
+            or len(values) > cap:
+        return None
+    from src.common.principal_names import shadow_fold_text
+
+    known = set()
+    seen = set()
+    for value in values:
+        if type(value) is not str or not value \
+                or len(value) > MAX_ENTRY_ID_CHARS \
+                or value.strip() != value \
+                or _identity_refused(value):
+            return None
+        fold = " ".join(shadow_fold_text(value).split())
+        if fold in seen:
+            return None
+        seen.add(fold)
+        known.add(value)
+    return known
+
+
 def critique_fields_judged(overall_score: Any, scores: Any,
                            summary: Any, strengths: Any,
                            weaknesses: Any, suggestions: Any,
@@ -278,13 +311,10 @@ def critique_fields_judged(overall_score: Any, scores: Any,
     if type(scores) not in (list, tuple) \
             or len(scores) > MAX_CRITIQUE_SCORES:
         return None
-    if type(dimension_values) not in (set, frozenset, tuple, list):
+    known = _known_values_or_none(
+        dimension_values, MAX_CRITIQUE_SCORES)
+    if known is None:
         return None
-    known = set()
-    for dim in dimension_values:
-        if type(dim) is not str:
-            return None
-        known.add(dim)
     judged_scores = []
     seen = set()
     for entry in scores:
@@ -311,6 +341,17 @@ def critique_fields_judged(overall_score: Any, scores: Any,
                     (strengths, weaknesses, suggestions)]
     if judged_summary is None or any(v is None for v in judged_lists):
         return None
+    # Same text as strength+weakness+suggestion is one verdict
+    # in contradictory buckets (critique-check-b).
+    from src.common.principal_names import shadow_fold_text
+
+    seen_text = set()
+    for judged_list in judged_lists:
+        for text in judged_list:
+            fold = " ".join(shadow_fold_text(text).split())
+            if fold in seen_text:
+                return None
+            seen_text.add(fold)
     return {"overall_score": overall, "scores": judged_scores,
             "summary": judged_summary, "strengths": judged_lists[0],
             "weaknesses": judged_lists[1],
@@ -372,16 +413,13 @@ def delta_fields_judged(from_iteration: Any, to_iteration: Any,
     start = _iteration_or_none(from_iteration)
     end = _iteration_or_none(to_iteration)
     change = _change_or_none(overall_change)
-    if start is None or end is None or end <= start \
-            or change is None:
+    if start is None or start < 1 or end is None \
+            or end <= start or change is None:
         return None
-    if type(dimension_values) not in (set, frozenset, tuple, list):
+    known = _known_values_or_none(
+        dimension_values, MAX_CRITIQUE_SCORES)
+    if known is None:
         return None
-    known = set()
-    for dim in dimension_values:
-        if type(dim) is not str:
-            return None
-        known.add(dim)
     if type(dimension_changes) is not dict \
             or len(dimension_changes) > MAX_CRITIQUE_SCORES:
         return None
@@ -443,15 +481,12 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
             or _identity_refused(judged_id):
         return None
     judged_iteration = _iteration_or_none(iteration)
-    if judged_iteration is None:
+    if judged_iteration is None or judged_iteration < 1:
         return None
-    if type(phase_values) not in (set, frozenset, tuple, list):
+    known = _known_values_or_none(
+        phase_values, MAX_CRITIQUE_SCORES)
+    if known is None:
         return None
-    known = set()
-    for phase in phase_values:
-        if type(phase) is not str:
-            return None
-        known.add(phase)
     if type(phase_value) is not str or phase_value not in known:
         return None
     judged_content = critique_text_or_none(content)
@@ -485,13 +520,16 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
         judged_metadata[judged_key] = judged_value
     if type(timestamp) not in (int, float):
         return None
-    if type(timestamp) is int and not 0 <= timestamp <= 4102444800:
+    if type(timestamp) is int \
+            and not 946684800 <= timestamp <= 4102444800:
         return None
     judged_timestamp = float(timestamp)
     if judged_timestamp != judged_timestamp \
             or judged_timestamp in (float("inf"), float("-inf")) \
-            or judged_timestamp < 0 \
+            or judged_timestamp < 946684800 \
             or judged_timestamp > time.time() + 300:
+        # Epoch/placeholder stamps are not journal records
+        # (critique-check-b; 2000-01-01 floor as approval).
         return None
     return {"entry_id": judged_id, "iteration": judged_iteration,
             "phase": phase_value, "content": judged_content,

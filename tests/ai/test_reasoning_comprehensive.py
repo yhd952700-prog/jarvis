@@ -350,14 +350,14 @@ class TestReflectionEngine:
             iteration=1,
             phase=ReflectionPhase.REFLECTION,
             content="reflecting",
-            metadata={"key": "value"},
+            metadata={"note": "value"},
         )
         d = entry.to_dict()
         assert d["entry_id"] == "ref_003"
         assert d["iteration"] == 1
         assert d["phase"] == "reflection"
         assert d["content"] == "reflecting"
-        assert d["metadata"]["key"] == "value"
+        assert d["metadata"]["note"] == "value"
 
     def test_iteration_delta(self):
         """Test IterationDelta tracking."""

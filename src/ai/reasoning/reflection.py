@@ -299,6 +299,17 @@ class ReflectionEntry:
                 return None
         else:
             judged["critique"] = None
+        # Metadata contradicting its own entry/critique is a
+        # second verdict (critique-check-b): engine writes
+        # score/iteration from the same judged values.
+        metadata = judged["metadata"]
+        if "iteration" in metadata \
+                and metadata["iteration"] != judged["iteration"]:
+            return None
+        if "score" in metadata and judged["critique"] is not None \
+                and metadata["score"] != \
+                judged["critique"].overall_score:
+            return None
         return judged
 
     def _apply(self, judged: Dict[str, Any]) -> None:
@@ -378,6 +389,62 @@ class ReflectionResult:
             clean = object.__new__(ReflectionEntry)
             clean._apply(entry_judged)
             journal.append(clean)
+        # Evidence attached to a result must match its headline
+        # (critique-check-b): journal final_score/iterations
+        # and improvement deltas contradicting the journal
+        # critiques fabricated a verdict.  Empty-journal
+        # summary stays the reflect-check contract.
+        if journal:
+            ids = [entry.entry_id for entry in journal]
+            phases = [(entry.iteration, entry.phase)
+                      for entry in journal]
+            iterations_seq = [entry.iteration for entry in journal]
+            if len(set(ids)) != len(ids) \
+                    or len(set(phases)) != len(phases) \
+                    or iterations_seq != sorted(iterations_seq):
+                return None
+            actions = sum(
+                1 for entry in journal
+                if entry.phase is ReflectionPhase.ACTION)
+            if actions != judged["iterations"]:
+                return None
+            critiques = {}
+            last_score = None
+            for entry in journal:
+                if entry.critique is not None:
+                    critiques[entry.iteration] = entry.critique
+                    last_score = entry.critique.overall_score
+            if last_score is None:
+                if judged["final_score"] != 0.0:
+                    return None
+            elif judged["final_score"] != last_score:
+                return None
+            spans = [(delta.from_iteration, delta.to_iteration)
+                     for delta in improvements]
+            if len(set(spans)) != len(spans) \
+                    or spans != sorted(spans):
+                return None
+            for delta in improvements:
+                previous = critiques.get(delta.from_iteration)
+                current = critiques.get(delta.to_iteration)
+                if previous is None or current is None:
+                    return None
+                if abs(delta.overall_change - (
+                        current.overall_score
+                        - previous.overall_score)) > 1e-9:
+                    return None
+                current_dims = {
+                    score.dimension.value: score.score
+                    for score in current.scores}
+                previous_dims = {
+                    score.dimension.value: score.score
+                    for score in previous.scores}
+                for dim, change in \
+                        delta.dimension_changes.items():
+                    if dim not in current_dims or abs(change - (
+                            current_dims[dim]
+                            - previous_dims.get(dim, 0.0))) > 1e-9:
+                        return None
         judged["improvements"] = improvements
         judged["journal"] = journal
         return judged

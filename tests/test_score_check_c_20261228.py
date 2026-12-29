@@ -31,7 +31,7 @@ def test_filler_text_refused():
                  "good\u3164", "\u115f", "\uffa0"):
         assert critique_text_or_none(text) is None, repr(text)
     assert entry_fields_judged(
-        "e1", 0, "critique", "\u3164\u3164", {}, 1000,
+        "e1", 1, "critique", "\u3164\u3164", {}, 1700000000,
         {"critique"}) is None
 
 
@@ -44,7 +44,7 @@ def test_entity_identity_refused():
         "f1", "alice&ampbob", None, None, "in", "out", "good",
         0.5, None) is None
     assert entry_fields_judged(
-        "alice&ampbob", 0, "critique", "ok", {}, 1000,
+        "alice&ampbob", 1, "critique", "ok", {}, 1700000000,
         {"critique"}) is None
     # Legit ids keep.
     assert feedback_id_or_none("task-1.2_a")
@@ -52,17 +52,17 @@ def test_entity_identity_refused():
 
 
 def test_metadata_shadow_and_secret_keys_refused():
-    base = ("e1", 0, "critique", "ok")
+    base = ("e1", 1, "critique", "ok")
     assert entry_fields_judged(
-        *base, {"Name": "a", "name": "b"}, 1000,
+        *base, {"Name": "a", "name": "b"}, 1700000000,
         {"critique"}) is None
     assert entry_fields_judged(
-        *base, {"a": "1", "%61": "2"}, 1000, {"critique"}) is None
+        *base, {"a": "1", "%61": "2"}, 1700000000, {"critique"}) is None
     for key in ("jwt", "database_url", "apikey2", "password2"):
         assert entry_fields_judged(
-            *base, {key: "x"}, 1000, {"critique"}) is None, key
+            *base, {key: "x"}, 1700000000, {"critique"}) is None, key
     ok = entry_fields_judged(
-        *base, {"score": 0.5, "token_count": 3}, 1000, {"critique"})
+        *base, {"score": 0.5, "token_count": 3}, 1700000000, {"critique"})
     assert ok is not None and ok["metadata"]["token_count"] == 3
 
 
