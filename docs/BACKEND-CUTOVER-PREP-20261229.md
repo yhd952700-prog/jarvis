@@ -36,6 +36,8 @@ AUDIT_DB_PATH=/tmp/cutover-rehearsal/data/audit_store.db \
 
 本批已按此命令在 integration 头 5beddf805 上隔离预演（证据见 journal）：首跑因 sparse 漏根文件失败，补齐后启动中，启动耗时受宿主负载影响（load 9-15 / 1.5 核），健康结果以 journal 终记为准。预演数据全在 /tmp，身份密钥在隔离数据目录自供给，未用常驻数据、未用真密钥。
 
+带开关重跑实测（2026-12-29，integration 930ae6872 冷启动修复合入后，JARVIS_LAZY_ROUTES=true，load 约 9-14/1.5 核，nice 低负载）：首跑 sparse 漏 sidecar/ 致 lifespan 构建信息判定抛错、启动失败（已修：日志行失败不阻断启动；预演树 sparse 必须含 /sidecar/ 与 ui2-workbench，否则根路径 404 且 sidecar 缺席）。补 sidecar 后二跑：监听 206.3s、/v1/health 200 于 206.8s（commit=930ae6872，degraded：mock 模型+缺 rouge-score/sacrebleu/tantivy，双引擎 healthy）、延后路由补齐后 /v1/startup 200 于 216.5s、/v1/system/health 401（路由在）、根路径 404（ui2-workbench 未检出未挂载，如实）。健康先活成立，但监听前导入仍约 206s（模块导入+sidecar 启动超时重试），切换窗口须按此留足；总耗时未变。常驻 19052 全程 200 未动。
+
 ## 4. 备份清单（切换前，路径清单，不读值）
 
 - 常驻数据目录整包：`~/workspace/jarvis-2.0-programme/resident-obs-20261223/data/`（88M，含 audit_store.db*、account_usage.sqlite3、api_usage_observation.db、a3s_state.json、backups/、backup.key——只打包不读值）

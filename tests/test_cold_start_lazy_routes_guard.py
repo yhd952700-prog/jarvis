@@ -31,3 +31,13 @@ def test_avatar_attach_not_synchronous_in_get_app():
     idx = src.index("target=ensure_adapters_attached")
     window = src[max(0, idx - 600):idx]
     assert "Thread" in window or "thread" in window
+
+
+def test_build_info_log_line_cannot_kill_lifespan():
+    # 2026-12-29 rehearsal: sidecar entry missing -> build_info judge
+    # raised inside lifespan log line -> Application startup failed.
+    # A log line must never kill startup.
+    src = _src()
+    idx = src.index("_build_info_line()")
+    window = src[max(0, idx - 400):idx]
+    assert "try:" in window

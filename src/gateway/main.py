@@ -1934,8 +1934,12 @@ async def lifespan(app: FastAPI):
     # Startup
     _startup_run_id = _startup_begin_run()
     logger.info("Starting Jarvis Gateway...")
-    from ..build_info import build_info_line as _build_info_line
-    logger.info("Jarvis build: %s", _build_info_line())
+    try:
+        from ..build_info import build_info_line as _build_info_line
+
+        logger.info("Jarvis build: %s", _build_info_line())
+    except Exception:  # noqa: BLE001 - 构建信息日志失败不阻断启动
+        logger.warning("构建信息读取失败（忽略）", exc_info=True)
 
     # D-1 护栏：必须在任何请求进入线程池之前装好。它只影响 anyio 的工作线程
     # 启动方式（不再在事件循环里无限等新线程跑起来），失败也不阻断启动。
