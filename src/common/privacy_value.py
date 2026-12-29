@@ -11,10 +11,8 @@ capability_value，不另立副本。坏形状读 None/False 由调用方按
 """
 from __future__ import annotations
 
-import html
 import json
 import re
-import urllib.parse
 import unicodedata
 from typing import Any, Optional
 
@@ -46,6 +44,7 @@ PLAINTEXT_KEY_FIELDS = frozenset({
     "privatekey", "credential", "credentials", "clientsecret",
     "secretkey", "sessionkey", "encryptionkey", "keymaterial",
     "seedphrase", "mnemonic", "bearer", "passphrase", "passcode",
+    "signature", "csrf", "dsn", "authorization",
     "pin", "otp", "totp", "cookie", "session", "jwt", "key",
     "seed", "auth", "passwort", "motdepasse", "contrasena",
     "senha", "wachtwoord", "haslo", "parola", "sifre", "jelszo",
@@ -59,7 +58,12 @@ _PLAINTEXT_SUFFIXES = (
     "contrasena", "wachtwoord", "accesskey", "signingkey",
     "hmackey", "masterkey", "passwordhash", "authcode",
     "verificationcode", "recoverycode", "recoverycodes",
-    "backupcode", "backupcodes", "keypem",
+    "backupcode", "backupcodes", "keypem", "decryptionkey",
+    "encryptionkey", "secretkey", "sessionkey", "credentials",
+    "mnemonicphrase", "recoveryphrase", "backupphrase",
+    "walletseed", "privateseed", "masterseed", "otpcode",
+    "mfacode", "2facode", "totpcode", "verificationpin", "otppin",
+    "authheader", "connectionstring", "databaseurl",
 )
 # Cyrillic/Greek lookalikes that spell Latin field names visually
 # (p<а>ssword) must judge as the field they impersonate.
@@ -76,7 +80,11 @@ _HOMOGLYPHS = str.maketrans({
 def _fold_field(key: str) -> str:
     # Entity/percent-encoded spellings (pass&#119;ord, pass%77ord)
     # are the same field (privacy-j).
-    decoded = urllib.parse.unquote(html.unescape(key))
+    # Double-encoded and escape spellings (pass%2577ord,
+    # pass\\u0077ord) are the same field (privacy-k);
+    # decoding delegates to the protocol authority.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(key)
     folded = unicodedata.normalize("NFKC", decoded).lower()
     folded = folded.translate(_HOMOGLYPHS)
     # Kana/Hangul decompose under NFKD; keep their composed form.
@@ -122,7 +130,14 @@ def _is_plaintext_field(key: Any) -> bool:
             "\u30d1\u30b9\u30ef\u30fc\u30c9",
             "\ube44\ubc00\ubc88\ud638", "\uc554\ud638") \
         or normalized.endswith(_PLAINTEXT_SUFFIXES + ("token",)) \
-        or core.endswith(_PLAINTEXT_SUFFIXES + ("token",))
+        or core.endswith(_PLAINTEXT_SUFFIXES + ("token",)) \
+        or normalized.endswith((
+            "\u5bc6\u94a5", "\u4ee4\u724c", "\u5bc6\u7801",
+            "\u53e3\u4ee4", "\u79c1\u94a5",
+            "\u79d8\u5bc6\u9375", "\u30d1\u30b9\u30ef\u30fc\u30c9",
+            "\u30c8\u30fc\u30af\u30f3",
+            "\ube44\ubc00\ud0a4", "\ube44\ubc00\ubc88\ud638",
+            "\ud1a0\ud070"))
 
 
 def _noncharacter(ch: str) -> bool:
@@ -141,13 +156,20 @@ def _compact_secret(value: str) -> bool:
         return True
     # Entity/percent-encoded secret (&#115;k-..., %73k-...) is
     # the same secret (privacy-j).
-    decoded = urllib.parse.unquote(html.unescape(value))
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(value)
     if decoded != value and (contains_secret(decoded)
                              or _compact_secret(decoded)):
         return True
     # Separator-split secret (s.k-..., sk/-...) is the same
     # secret with punctuation wedged into the prefix
     # (privacy-h; label-check-d same shape).
+    # Unicode-hyphen spellings (sk\u2010..., sk\u2212...) are
+    # the same secret (privacy-k).
+    if contains_secret(re.sub(
+            r"[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]", "-",
+            compact)):
+        return True
     for folded in (re.sub(r"[./\u00b7\u2022|]", "", compact),
                    re.sub(r"[./\u00b7\u2022|]", "-", compact),
                    re.sub(r"[./\u00b7\u2022|]", "_", compact)):
@@ -362,7 +384,9 @@ def _exact_json_shape(value: Any, _depth: int = 0,
     if value is None or type(value) is bool:
         return True
     if type(value) is int:
-        return abs(value) < 2 ** 63
+        # JS-safe range: a larger int reads back as a different
+        # number in the sidecar canonical form (privacy-k).
+        return abs(value) <= 2 ** 53 - 1
     if type(value) is float:
         return value == value and abs(value) != float("inf")
     if type(value) is str:
@@ -385,10 +409,19 @@ def _exact_json_shape(value: Any, _depth: int = 0,
             # same shadow duplicate (privacy-h); folding
             # delegates to principal_names, one authority.
             from src.common.principal_names import shadow_fold_text
+            from src.common.protocol_value import decoded_identity_text
+            # Encoded spellings (&#120;/%78/\\u0078 beside x)
+            # are the same key presented twice (privacy-k).
             canonical_key = shadow_fold_text(re.sub(
                 r" {2,}", " ", "".join(
                     " " if unicodedata.category(ch) == "Zs" else ch
-                    for ch in unicodedata.normalize("NFKC", k))).strip())
+                    for ch in unicodedata.normalize(
+                        "NFKC", decoded_identity_text(k)))).strip())
+            if _depth == 0 and canonical_key.replace(
+                    "_", "").replace(" ", "") in ("hash", "prevhash"):
+                # Chain fields are minted by append, never carried
+                # in the record body as a second identity.
+                return False
             if canonical_key in seen_keys:
                 return False
             seen_keys.add(canonical_key)

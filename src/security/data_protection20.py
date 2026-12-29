@@ -32,7 +32,9 @@ class PrivacyBudget:
 
     def _state(self) -> Optional[tuple]:
         """读面重判定：篡改 _total/_spent 一律 fail-closed。"""
-        if getattr(self, "_exhausted", False) is True:
+        # Only exact False is live: a tampered 1/"true"/deleted
+        # exhausted flag must not refund the budget (privacy-k).
+        if getattr(self, "_exhausted", None) is not False:
             return None
         total = _pv.judged_epsilon(getattr(self, "_total", None))
         if total is None:
@@ -268,6 +270,7 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
             or not _chain_chars(chain, 64_000_000):
         return {"ok": False, "reason": "bad_chain"}
     prev = _GENESIS
+    chain_space = None
     for i, entry in enumerate(chain):
         if type(entry) is not dict \
                 or _pv.judged_hex64(entry.get("prev_hash")) != prev:
@@ -278,6 +281,12 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
         if judged is None \
                 or _pv.judged_hex64(entry.get("hash")) \
                 != _record_hash(prev, judged):
+            return {"ok": False, "reason": "tampered", "index": i}
+        # A chain is one Space's ledger: a correctly-hashed
+        # foreign-Space entry still breaks it (privacy-k).
+        if chain_space is None:
+            chain_space = judged["space_id"]
+        elif judged["space_id"] != chain_space:
             return {"ok": False, "reason": "tampered", "index": i}
         # Fullwidth/upper hash spellings judge to the canonical
         # digest; the chain head must carry that form or the
