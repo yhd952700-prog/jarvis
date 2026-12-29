@@ -721,3 +721,66 @@ def listener_is_loopback(address: Any) -> bool:
     if mapped is not None:
         ip = mapped
     return bool(ip.is_loopback)
+
+
+
+# Tauri audit (20261229, queue 100, MIT/Apache-2.0 dual design
+# learned, logo CC-BY-NC-ND not taken, no code copied): v2
+# replaced the v1 monolithic allowlist with Permissions /
+# Capabilities / Scopes -- a capability binds named permissions
+# to exact windows/webviews, a window matching no capability has
+# no IPC access at all, allow and deny merge as unions with deny
+# effective, and scopes bound what a granted permission may touch.
+# Jarvis judgement is stricter where Hughes rules demand it:
+# window labels are exact (no glob grants), remote-origin content
+# never invokes native commands, and an unbounded scope refuses.
+# Garbage never invokes.
+_SHELL_WINDOW_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
+_SHELL_PERMISSION_RE = re.compile(
+    r"[a-z0-9_\-]{1,32}(:[a-z0-9_\-]{1,48}){1,3}")
+SHELL_CAPABILITY_ORIGINS = frozenset({"local", "remote"})
+SHELL_CAPABILITY_SCOPES = frozenset({"bounded", "unbounded"})
+
+
+def _shell_name_list(value, pattern):
+    if type(value) is not list or len(value) > 64:
+        return None
+    for item in value:
+        if type(item) is not str or not pattern.fullmatch(item):
+            return None
+    return value
+
+
+def judged_shell_capability(*, window_label, capability_windows,
+                            permission, allow, deny, origin, scope):
+    if type(window_label) is not str \
+            or not _SHELL_WINDOW_RE.fullmatch(window_label):
+        return None
+    windows = _shell_name_list(capability_windows, _SHELL_WINDOW_RE)
+    allowed = _shell_name_list(allow, _SHELL_PERMISSION_RE)
+    denied = _shell_name_list(deny, _SHELL_PERMISSION_RE)
+    if windows is None or allowed is None or denied is None:
+        return None
+    if type(permission) is not str \
+            or not _SHELL_PERMISSION_RE.fullmatch(permission):
+        return None
+    if type(origin) is not str \
+            or origin not in SHELL_CAPABILITY_ORIGINS:
+        return None
+    if type(scope) is not str or scope not in SHELL_CAPABILITY_SCOPES:
+        return None
+    if origin == "remote":
+        return "refuse_remote_origin"
+    if window_label not in windows:
+        return "refuse_no_capability"
+    if permission in denied:
+        return "refuse_denied"
+    if permission not in allowed:
+        return "refuse_not_granted"
+    if scope == "unbounded":
+        return "refuse_unbounded_scope"
+    return "invoke_allowed"
+
+
+def shell_capability_may_invoke(outcome) -> bool:
+    return outcome == "invoke_allowed"
