@@ -33,6 +33,8 @@ __all__ = [
     "stream_model_or_empty",
     "stream_params_or_none",
     "stream_token_iterable",
+    "judged_multistep_continue",
+    "multistep_may_continue",
 ]
 
 _MAX_ID_CHARS = 256
@@ -79,3 +81,39 @@ def stream_token_iterable(value: Any) -> bool:
     if isinstance(value, (str, bytes, bytearray, dict)) or value is None:
         return False
     return hasattr(value, "__iter__")
+
+
+# Vercel AI SDK audit (20261229, Apache-2.0, design learned, no
+# code taken): multi-step tool loops are governed by an explicit
+# stop condition (stopWhen: step count / named tool / predicate).
+# The trap is the default: with tools but no stop condition the
+# generation stops after the tool step and the answer is empty.
+# Jarvis therefore refuses an unbounded/absent stop condition
+# instead of guessing one, caps steps, and names every stop.
+MAX_MULTISTEP_STEPS = 20
+
+
+def judged_multistep_continue(*, steps_done, max_steps,
+                              pending_tool_calls, stop_tool_hit):
+    if type(steps_done) is not int or steps_done < 0:
+        return None
+    if type(pending_tool_calls) is not int or pending_tool_calls < 0:
+        return None
+    if type(stop_tool_hit) is not bool:
+        return None
+    if max_steps is None:
+        return "refuse_no_stop_condition"
+    if type(max_steps) is not int \
+            or not 1 <= max_steps <= MAX_MULTISTEP_STEPS:
+        return None
+    if stop_tool_hit:
+        return "stop_named_tool"
+    if pending_tool_calls == 0:
+        return "stop_natural"
+    if steps_done >= max_steps:
+        return "stop_step_limit"
+    return "continue"
+
+
+def multistep_may_continue(**kwargs) -> bool:
+    return judged_multistep_continue(**kwargs) == "continue"
