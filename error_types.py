@@ -7,9 +7,9 @@ rides into exception text, classify_error never crashes on evil
 exception attributes/text.
 """
 from src.common.errorcode_value import (
-    attempts_count, config_key_or_none, error_label,
+    attempts_count, config_key_or_none, error_kind, error_label,
     error_code as _judged_code, error_severity, error_status,
-    error_text, exc_attr,
+    error_text, exc_attr, exc_phrase_kind,
     retry_after_seconds, safe_exc_text)
 
 
@@ -125,8 +125,7 @@ def classify_error(exc: Exception, provider: str = "unknown") -> ProviderError:
     judged_provider = error_label(provider, "unknown")
     if not isinstance(exc, BaseException):
         return ProviderError("provider error", judged_provider)
-    kind = exc_attr(exc, "upstream_kind")
-    kind = kind if isinstance(kind, str) and kind.strip() else None
+    kind = error_kind(exc_attr(exc, "upstream_kind"))
     status = error_status(exc_attr(exc, "status_code"))
     text = safe_exc_text(exc)
 
@@ -156,15 +155,19 @@ def classify_error(exc: Exception, provider: str = "unknown") -> ProviderError:
         return ProviderAPIError(judged_provider, text, status)
 
     # 没有机器信号的非 HTTP 失败：只按异常类型/短语判断，**不匹配数字**。
-    msg = text.lower()
+    # errorcode-check-b: phrase judgement is whole-word and
+    # negation-aware in the authority (connectionless / not a
+    # rate limit no longer misclassify); only the category
+    # crosses, never the raw text.
     if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
         return ProviderAPIError(judged_provider, "timeout", None)
-    if isinstance(exc, (ConnectionError, OSError)) or "connection" in msg:
+    phrase = exc_phrase_kind(exc)
+    if isinstance(exc, (ConnectionError, OSError)) or phrase == "connection":
         return ProviderAPIError(judged_provider, "connection error", None)
-    if "rate limit" in msg or "too many requests" in msg:
+    if phrase == "rate_limited":
         return ProviderRateLimitError(judged_provider)
-    if "invalid api key" in msg or "invalid key" in msg or "unauthorized" in msg:
+    if phrase == "invalid_key":
         return ProviderAPIError(judged_provider, text, 401)
-    if "model not found" in msg or "does not exist" in msg:
+    if phrase == "model_not_found":
         return ProviderAPIError(judged_provider, text, 404)
     return ProviderError(text, judged_provider)
