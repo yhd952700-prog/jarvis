@@ -24,7 +24,11 @@ def test_deep_and_dag_never_crash_or_blow_up():
     dag = ["a"]
     for _ in range(24):
         dag = [dag, dag]
-    ensure_json_serializable(dag)  # shared sub-object judged once
+    # Guard-check-c: judging once was not enough -- the
+    # dumps inside ensure expanded the DAG exponentially
+    # (~26s at depth 25); expanded visits are capped.
+    with pytest.raises(JsonShapeError):
+        ensure_json_serializable(dag)
     cycle = []
     cycle.append(cycle)
     with pytest.raises(JsonShapeError):

@@ -18,6 +18,10 @@ paths/URLs were stripped into a second spelling of the bare
 name, and control/bidi characters rode paths and URLs.
 Padded or unsafe text now refuses; judgement delegates the
 unsafe-text table to payload_value, no local copy.
+
+Guard-check-c 2026-12-28 residual: shadow whitespace inside
+a path (``a\\u00a0b.txt``) still posed as a second spelling
+beside the regular-space name; only the plain space keeps.
 """
 from __future__ import annotations
 
@@ -44,7 +48,8 @@ def guard_path_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or not value.strip() \
             or value != value.strip() \
-            or len(value) > _MAX_PATH_CHARS:
+            or len(value) > _MAX_PATH_CHARS \
+            or any(c.isspace() and c != " " for c in value):
         return None
     from src.common.payload_value import is_unsafe_text
     if is_unsafe_text(value):

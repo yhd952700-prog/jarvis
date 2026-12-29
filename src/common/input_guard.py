@@ -33,6 +33,10 @@ MAX_JSON_ELEMENTS = 32768
 #: 千个容器拼出数百万元素照过，总量须另封顶）。
 MAX_JSON_TOTAL_ELEMENTS = 1048576
 
+#: 结构扫描文本上限（guard-check-c：无上限时数十 MB 长字符串
+#: 逐字扫描数秒；网关调用方只扫 2 MiB 内文本，超限拒绝）。
+MAX_JSON_SCAN_CHARS = 4 * 1024 * 1024
+
 #: 允许出现在自由文本里的空白控制字符（换行/回车/制表符）。
 _ALLOWED_CONTROL = frozenset({"\n", "\r", "\t"})
 
@@ -63,7 +67,8 @@ def scan_json_shape(payload: str) -> None:
     riding into loads/storage.
     """
 
-    if type(payload) is not str:
+    if type(payload) is not str \
+            or len(payload) > MAX_JSON_SCAN_CHARS:
         _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
     from .catalog_value import squashed_key
 
@@ -117,8 +122,11 @@ def scan_json_shape(payload: str) -> None:
                     key = json.loads(payload[start:index + 1])
                 except ValueError:
                     _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
-                squashed = squashed_key(key)
-                if squashed and squashed in frames[-1][3]:
+                # Blank/shadow-blank keys squash to empty and
+                # slipped the duplicate check (guard-check-c:
+                # {"":1," ":2} last-wins); one blank identity.
+                squashed = squashed_key(key) or "\x00blank"
+                if squashed in frames[-1][3]:
                     _raise_shape(
                         "请求中存在重复字段，请检查后重试。")
                 frames[-1][3].add(squashed)
@@ -206,24 +214,35 @@ def scan_json_shape(payload: str) -> None:
 def _exceeds_depth(value: Any, limit: int) -> bool:
     """迭代式深度检查（不递归，天然免疫 ``RecursionError``），同时跳过循环引用。"""
 
-    stack: list[tuple[Any, int]] = [(value, 1)]
-    seen: set[int] = set()
+    # Guard-check-c: a shared container first seen shallow
+    # hid its deeper second occurrence from the depth cap;
+    # judge expanded visits on the active path, bounded.
+    stack: list[tuple[Any, int, bool]] = [(value, 1, False)]
+    active: set[int] = set()
+    visits = 0
     while stack:
-        current, depth = stack.pop()
-        if depth > limit:
+        current, depth, exiting = stack.pop()
+        if exiting:
+            active.discard(id(current))
+            continue
+        visits += 1
+        if visits > 262144 or depth > limit:
             return True
-        if isinstance(current, dict):
-            marker = id(current)
-            if marker in seen:
+        if type(current) is dict:
+            if id(current) in active:
                 continue
-            seen.add(marker)
-            stack.extend((item, depth + 1) for item in current.values())
-        elif isinstance(current, (list, tuple, set, frozenset)):
-            marker = id(current)
-            if marker in seen:
+            active.add(id(current))
+            stack.append((current, depth, True))
+            stack.extend(
+                (item, depth + 1, False)
+                for item in current.values())
+        elif type(current) in (list, tuple, set, frozenset):
+            if id(current) in active:
                 continue
-            seen.add(marker)
-            stack.extend((item, depth + 1) for item in current)
+            active.add(id(current))
+            stack.append((current, depth, True))
+            stack.extend(
+                (item, depth + 1, False) for item in current)
     return False
 
 
@@ -235,12 +254,21 @@ def _exact_json_shape(value: Any) -> bool:
     dumps mislabelled circular. Iterative, bounded nodes,
     shared sub-objects allowed, cycles refused by caller
     strict check on the exact copy-free walk ids.
+
+    Guard-check-c: shared-subobject DAGs were judged once
+    via the seen set, then json.dumps expanded them
+    exponentially (depth-25 doubling took ~26s). Expanded
+    visits now count toward the node cap; cycles refuse via
+    the active path set, small sharing still passes.
     """
-    stack = [value]
-    seen: set[int] = set()
+    stack: list[tuple[Any, bool]] = [(value, False)]
+    active: set[int] = set()
     nodes = 0
     while stack:
-        current = stack.pop()
+        current, exiting = stack.pop()
+        if exiting:
+            active.discard(id(current))
+            continue
         nodes += 1
         if nodes > 262144:
             return False
@@ -254,19 +282,21 @@ def _exact_json_shape(value: Any) -> bool:
         if kind is float:
             continue
         if kind is dict:
-            if id(current) in seen:
-                continue
-            seen.add(id(current))
+            if id(current) in active:
+                return False
+            active.add(id(current))
+            stack.append((current, True))
             for key, item in current.items():
                 if type(key) is not str:
                     return False
-                stack.append(item)
+                stack.append((item, False))
             continue
         if kind in (list, tuple):
-            if id(current) in seen:
-                continue
-            seen.add(id(current))
-            stack.extend(current)
+            if id(current) in active:
+                return False
+            active.add(id(current))
+            stack.append((current, True))
+            stack.extend((item, False) for item in current)
             continue
         return False
     return True
@@ -366,6 +396,12 @@ def normalize_required_name(
     if not valid_bound(max_chars, allow_none=True):
         raise ValueError("max_chars 须为非负整数")
     reject_unsafe_text(value, field_label)
+    # Guard-check-c: a secret-shaped name (split spelling
+    # too) rode into org/project name display; judgement
+    # delegates to payload secret_text, ordinary prose such
+    # as "password manager" keeps.
+    if secret_text(value):
+        raise UnsafeTextError(f"{field_label}不能包含密钥内容，请检查后重试。")
     for char in value:
         if char in ("\n", "\r", "\t"):
             raise UnsafeTextError(f"{field_label}不能包含换行或制表符，请检查后重试。")
@@ -431,26 +467,41 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
     if _depth >= 6:
         return "…（嵌套过深，已省略）"
     if type(value) is dict:
-        items = list(value.items())
-        return {
-            (key if type(key) is str
-             and not _payload_is_unsafe_text(key)
-             and not secret_text(key)
-             else f"…{index}"): (
-                "***" if _trim_secret_key(key) else trim_for_error(
-                    item, max_text=max_text, max_items=max_items, _depth=_depth + 1
-                )
-            )
-            for index, (key, item) in enumerate(items[:max_items])
-        }
+        # Guard-check-c: list(value.items()) materialised a
+        # huge dict before slicing, a 5000-char key rode the
+        # echo whole, and shadow-duplicate keys (a/fullwidth
+        # a) both rode as two identities. Iterate bounded,
+        # cap key length, one shadow identity per echo.
+        from itertools import islice
+
+        from .catalog_value import squashed_key
+
+        out: dict[str, Any] = {}
+        seen_keys: set[str] = set()
+        for index, (key, item) in enumerate(
+                islice(value.items(), max_items)):
+            shown = key if type(key) is str \
+                and len(key) <= 64 \
+                and not _payload_is_unsafe_text(key) \
+                and not secret_text(key) else f"…{index}"
+            squashed = squashed_key(shown) or "\x00blank"
+            if squashed in seen_keys:
+                shown = f"…{index}"
+            seen_keys.add(squashed)
+            out[shown] = "***" if _trim_secret_key(key) \
+                else trim_for_error(
+                    item, max_text=max_text,
+                    max_items=max_items, _depth=_depth + 1)
+        return out
     if type(value) in (list, tuple, set, frozenset):
-        seq = list(value)
+        from itertools import islice
+
         items = [
             trim_for_error(item, max_text=max_text, max_items=max_items, _depth=_depth + 1)
-            for item in seq[:max_items]
+            for item in islice(value, max_items)
         ]
-        if len(seq) > max_items:
-            items.append(f"…（共 {len(seq)} 项，已截断）")
+        if len(value) > max_items:
+            items.append(f"…（共 {len(value)} 项，已截断）")
         return items
     if value is None or type(value) is bool:
         return value
@@ -637,19 +688,27 @@ def normalize_optional_space_id(space_id: Any) -> str | None:
     if space_id is None:
         return None
     if type(space_id) is not str or not space_id.strip() \
-            or space_id != space_id.strip() \
             or _payload_is_unsafe_text(space_id) \
             or any(ch in space_id for ch in ";|<>?#,"):
         raise ValueError("space_id must be a non-empty string or None")
     # Second-identity spellings (payload-check-b): encoded/
     # wrapped/traversal/namespace/reserved space ids posed
-    # beside the bare id; shape delegates to the principal
-    # authority, no local copy.
+    # beside the bare id. Guard-check-c: slash/colon
+    # namespace ids (a/b, a:b) and Windows device ids (con)
+    # still passed the principal shape face, and a fullwidth
+    # spelling returned uncanonicalised beside the bare id.
+    # Judgement and canonical form delegate to the Space
+    # authority, no local copy; padded input still strips
+    # to the canonical id (existing caller contract).
     from .principal_names import (
         identity_edge_refused, identity_shape_refused,
         reserved_principal_identity)
-    if identity_shape_refused(space_id) \
-            or identity_edge_refused(space_id) \
-            or reserved_principal_identity(space_id):
+    from .space_value import space_id_or_none
+
+    judged = space_id_or_none(space_id)
+    if judged is None \
+            or identity_shape_refused(judged) \
+            or identity_edge_refused(judged) \
+            or reserved_principal_identity(judged):
         raise ValueError("space_id must be a non-empty string or None")
-    return space_id.strip()
+    return judged
