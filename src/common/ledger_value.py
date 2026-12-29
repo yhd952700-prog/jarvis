@@ -165,6 +165,32 @@ def _clean_text(value: Any, cap: int) -> Optional[str]:
     return label
 
 
+def _vocab_or_none(value: Any, words) -> Optional[str]:
+    """Vocab word read through shadow spelling, else None.
+
+    Wrapped/leet spellings (``[asset]`` / ``4sset`` /
+    ``asset。``) read unknown and the legacy row was
+    silently dropped beside the case/space spellings that
+    already read the true word (ledger check L); shadow
+    judgement delegates to retention, garbage still refuses.
+    """
+    if type(value) is not str or len(value) > 64:
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if not text or _unsafe_text(text):
+        return None
+    from .principal_names import shadow_fold_text
+    from .retention_value import shadow_word
+    folded = shadow_fold_text(text)
+    shadows = {shadow_word(text),
+               shadow_word(text.replace("1", "i"))}
+    for word in words:
+        if folded == shadow_fold_text(word) \
+                or shadow_word(word) in shadows:
+            return word
+    return None
+
+
 def account_type_or_none(value: Any) -> Optional[str]:
     """Canonical account type, else None.
 
@@ -173,15 +199,7 @@ def account_type_or_none(value: Any) -> Optional[str]:
     legacy ``" Income "`` row was silently dropped from
     the tax worksheet (kind check on the raw string).
     """
-    if type(value) is not str or len(value) > 64:
-        return None
-    from .principal_names import shadow_fold_text
-    folded = shadow_fold_text(
-        unicodedata.normalize("NFKC", value).strip())
-    for kind in ACCOUNT_TYPES:
-        if folded == shadow_fold_text(kind):
-            return kind
-    return None
+    return _vocab_or_none(value, ACCOUNT_TYPES)
 
 
 def _namespace_or_alias(label: str) -> bool:
@@ -258,6 +276,11 @@ def name_for_export(value: Any) -> str:
     """
     if type(value) is not str:
         return ""
+    # Bare email is an account identity (expense check H);
+    # export dropped it as secret-shaped while the account
+    # face keeps it (ledger check L).
+    if _bare_email(value.strip()):
+        return value.strip()
     text = value[:1024]
     if _secret_shaped(text):
         return ""
@@ -373,14 +396,13 @@ def expense_source_or_none(value: Any) -> Optional[str]:
     shadow/case spellings read the true word, unknown refuses.
     """
     label = _clean_text(value, MAX_EXPENSE_SOURCE_CHARS)
-    if label is None:
-        return None
-    from .principal_names import shadow_fold_text
-    folded = shadow_fold_text(label.lower())
-    for source in EXPENSE_SOURCES:
-        if folded == shadow_fold_text(source):
-            return source
-    return None
+    if label is not None:
+        judged = _vocab_or_none(label, EXPENSE_SOURCES)
+        if judged is not None:
+            return judged
+    # Wrapped/leet spelling read unknown (ledger check L):
+    # [manual] / m4nual / 0cr beside the judged spellings.
+    return _vocab_or_none(value, EXPENSE_SOURCES)
 
 
 def expense_date_or_none(value: Any) -> Optional[str]:
@@ -532,11 +554,21 @@ def ledger_path_or_none(value: Any) -> Optional[str]:
         return None
     # Windows alias segments (fullwidth CON, ADS, trailing
     # dot/space) refuse; delegate segment judgement.
+    # Wrapped/variant/labelled segments are a second file
+    # beside the bare one (ledger check L): [alice].txt /
+    # alice•bob.txt / 身份证号-<number>.txt / magic_link-<v>.txt
+    # rode while company/key faces already refused them;
+    # judgement delegates to the clean-text and mascot
+    # labelled authorities, café/prose filenames keep.
+    from .mascot_value import _labelled_bad_text
     from .path_value import alias_component_or_none
     for segment in text.replace("\\", "/").split("/"):
         if segment in ("", ".", ".."):
             continue
-        if alias_component_or_none(segment) is None:
+        if alias_component_or_none(segment) is None \
+                or _labelled_bad_text(segment) \
+                or (" " not in segment and _clean_text(
+                    segment, MAX_LEDGER_PATH_CHARS) is None):
             return None
     return text
 
@@ -548,8 +580,15 @@ def ledger_reason_text(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     text = value[:MAX_LEDGER_REASON_CHARS]
+    # Labelled PII/bank/pin text rode the diagnostic face
+    # (ledger check L): 信用分 750 / magic_link-<v> /
+    # pin code 1234 beside the note/OCR faces that already
+    # refused them; judgement delegates to the mascot
+    # labelled authority, prose (token count 5) keeps.
+    from .mascot_value import _labelled_bad_text
     if _unsafe_text(text, multiline=True) \
-            or _secret_shaped(text):
+            or _secret_shaped(text) \
+            or _labelled_bad_text(text):
         return None
     if len(value) > MAX_LEDGER_REASON_CHARS:
         return text + "…[truncated]"
@@ -592,9 +631,18 @@ def _judged_detail(value: Any) -> Optional[dict]:
             return node + 0.0  # -0.0 normalizes
         if kind is str:
             budget[1] -= len(node)
+            # Bare email is an identity value, not a secret
+            # (ledger check L; principal-check-o keep):
+            # author=alice@example.com refused the whole
+            # detail while params faces keep it.  Labelled
+            # PII/bank/pin values rode beside it; judgement
+            # delegates to the mascot labelled authority.
+            from .mascot_value import _labelled_bad_text
             if budget[1] < 0 or _unsafe_text(
                     node, multiline=True) \
-                    or _secret_shaped(node):
+                    or (not _bare_email(node.strip())
+                        and _secret_shaped(node)) \
+                    or _labelled_bad_text(node):
                 raise ValueError
             return node
         if kind in (list, tuple):
@@ -644,6 +692,20 @@ def _judged_detail(value: Any) -> Optional[dict]:
                         _is_plaintext_field(canon)
                         or _is_plaintext_field(folded)
                         or _is_pii_key(canon)):
+                    sensitive = True
+                # Bank/pin/ssh keys are the same sensitive
+                # key (ledger check L): pin_code /
+                # bank_account / ssh_key / access_key_id
+                # rode the detail while mascot payload
+                # already dropped them; judgement delegates
+                # to the mascot secret-key authority, display
+                # neighbours (name/author/token_count/
+                # country_code) keep.
+                from .mascot_value import _secret_key
+                if canon not in ("name", "username", "author",
+                                 "token_count", "note",
+                                 "country_code") \
+                        and _secret_key(canon, item):
                     sensitive = True
                 # Shadow duplicate keys (case/homoglyph/
                 # fullwidth/leet) are one field, never two
@@ -695,8 +757,13 @@ def stored_text_or_empty(value: Any) -> str:
     if type(value) is not str \
             or len(value) > MAX_STORED_TEXT_CHARS:
         return ""
+    # Labelled PII/bank/pin stored text read back whole
+    # (ledger check L); mascot labelled judgement, prose
+    # keeps.
+    from .mascot_value import _labelled_bad_text
     if _unsafe_text(value, multiline=True) \
-            or _secret_shaped(value):
+            or _secret_shaped(value) \
+            or _labelled_bad_text(value):
         return ""
     return value
 
@@ -808,15 +875,7 @@ def ledger_money_or_none(value: Any) -> Optional[float]:
 
 
 def ledger_pricing_status_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str or len(value) > 64:
-        return None
-    from .principal_names import shadow_fold_text
-    folded = shadow_fold_text(
-        unicodedata.normalize("NFKC", value).strip())
-    for status in LEDGER_PRICING_STATUSES:
-        if folded == shadow_fold_text(status):
-            return status
-    return None
+    return _vocab_or_none(value, LEDGER_PRICING_STATUSES)
 
 
 # -- Ledger check D (2026-12-27): ops usage-ledger drilldown
