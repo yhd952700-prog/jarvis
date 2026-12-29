@@ -26,7 +26,7 @@ from .grant_value import _named_entity_shadow, _split_secret
 from .org_value import _shadow_text
 from .path_value import _windows_alias_stem, filler_or_noncharacter
 from .principal_names import shadow_fold_text
-from .redaction import contains_secret
+from .redaction import contains_secret, pii_violations
 
 __all__ = [
     "MAX_DATASET_BATCH", "MAX_DATASET_SAMPLES",
@@ -118,8 +118,14 @@ def _text_or_none(value: Any, limit: int,
     # to the compliance joined-secret authority (exact + split
     # + leet/synonym label + spaced synonym value + QP),
     # keeping the NFKC/shadow-fold scans (sample-check-c).
+    # Labelled PII (证件/手机/银行卡/取件码/voter id/email)
+    # rode training text verbatim while the redaction face
+    # masked it: delegate to the pii_violations authority;
+    # format prose and redacted placeholders keep
+    # (dataset-check-d).
     if filler_or_noncharacter(value) \
             or _shadow_text(value.strip()) \
+            or pii_violations(value) \
             or _contains_secret_joined(value) \
             or contains_secret(
                 unicodedata.normalize("NFKC", value)) \
@@ -149,6 +155,19 @@ def _label_or_none(value: Any) -> Any:
     # canonical label while entity/percent already refused:
     # delegate to the catalog encoded-variant authority
     # (sample-check-c).
+    # Mixed Latin+Cyrillic/Greek homoglyphs (аlice beside
+    # alice) and ZWJ/ZWNJ between letters split one class
+    # invisibly; pure-script/accented/Chinese labels and
+    # emoji ZWJ sequences keep (dataset-check-d).
+    if any(unicodedata.name(c, "").startswith(
+            ("CYRILLIC", "GREEK")) for c in folded) \
+            and any(c.isascii() and c.isalpha() for c in folded):
+        return _MISSING
+    if any(c in ("\u200c", "\u200d") and 0 < i < len(folded) - 1
+           and folded[i - 1].isalnum()
+           and folded[i + 1].isalnum()
+           for i, c in enumerate(folded)):
+        return _MISSING
     if not folded or any(c in folded for c in ":/\\;|,?#<>") \
             or _named_entity_shadow(folded) \
             or _encoded_variant_refused(folded) \
@@ -238,11 +257,17 @@ def dataset_fields_or_none(sample_id: Any, input_: Any,
 
 
 def _feedback_attr(feedback: Any, name: str) -> Any:
-    # Evil property / mapping get must fail closed, never echo.
+    # Evil mapping get must fail closed, never echo.  Object
+    # values come from the instance dict, never getattr: a
+    # class property shadow read clean while the stored
+    # secret stayed put (dataset-check-d).
     try:
         if isinstance(feedback, Mapping):
             return feedback.get(name, _MISSING)
-        return getattr(feedback, name, _MISSING)
+        stored = vars(feedback)
+        if not isinstance(stored, dict):
+            return _MISSING
+        return stored.get(name, _MISSING)
     except Exception:  # noqa: BLE001 - judgement is fail-closed
         return _MISSING
 
@@ -259,21 +284,20 @@ def sample_fields_or_none(sample: Any) -> Optional[dict]:
         return None
     if not isinstance(stored, dict):
         return None
-    values = {}
-    for name in ("sample_id", "input", "context", "output",
-                 "label", "quality_score", "created_at"):
-        # Dataclass defaults live on the class: a deleted field
-        # would silently read the default, so require the field
-        # in the instance dict itself.
-        if name not in stored:
-            return None
-        try:
-            value = getattr(sample, name, _MISSING)
-        except Exception:  # noqa: BLE001 - fail-closed
-            return None
-        if value is _MISSING:
-            return None
-        values[name] = value
+    # Exact key set: an api_key/error second payload beside
+    # the judged fields rode the sample object and read as a
+    # clean row (dataset-check-d, feedback analogue c).
+    names = ("sample_id", "input", "context", "output",
+             "label", "quality_score", "created_at")
+    if set(stored) != set(names):
+        return None
+    # Judge the stored values, never getattr: a class
+    # property shadow read clean while the stored secret
+    # stayed in the instance dict (dataset-check-d).
+    # Dataclass defaults live on the class: a deleted field
+    # would silently read the default, so require the field
+    # in the instance dict itself (exact set above).
+    values = {name: stored[name] for name in names}
     return dataset_fields_or_none(
         values["sample_id"], values["input"], values["context"],
         values["output"], values["label"], values["quality_score"],
@@ -303,6 +327,28 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
     if len(keys) > len(allowed) or any(
             type(k) is not str or k not in allowed for k in keys):
         return None
+    # Id fields beside the judged five were never judged on
+    # the conversion face: a secret/container/injection id
+    # rode conversion clean while construction refused it
+    # (dataset-check-d).  Present ids must be exact bounded
+    # single-line identity text; None keeps for the optional
+    # task/workflow/agent ids.
+    for name in ("feedback_id", "task_id", "workflow_id",
+                 "agent_id"):
+        value = _feedback_attr(feedback, name)
+        if value is _MISSING:
+            continue
+        if value is None and name != "feedback_id":
+            continue
+        judged = _text_or_none(value, 500, True)
+        if judged is None or judged is _MISSING \
+                or judged != judged.strip() \
+                or _named_entity_shadow(judged) \
+                or _encoded_variant_refused(judged) \
+                or any(c in judged for c in ";|,?#<>[]()") \
+                or judged.startswith(".") \
+                or judged.endswith(".") or ".." in judged:
+            return None
     values = {}
     for name in ("input_context", "ai_output", "human_label",
                  "score", "created_at"):
