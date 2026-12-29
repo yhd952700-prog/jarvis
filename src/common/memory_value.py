@@ -928,3 +928,29 @@ def memory_operation_may_run(value: Any) -> bool:
         value.get("op"), value.get("scope"),
         session_id=value.get("session_id"),
         target=value.get("target")) is not None
+
+
+# MemPalace audit (2026-12-29, MIT design learned, no code
+# copied): verbatim storage is their headline, and their own
+# correction note admits the compressed AAAK mode regresses
+# (84.2% vs 96.6% raw).  Jarvis had no provenance authority,
+# so a summary could be presented as the user's exact words.
+_MEMORY_PROVENANCE = frozenset(
+    {"verbatim", "raw", "aaak", "compressed", "summary",
+     "extract"})
+_VERBATIM_PROVENANCE = frozenset({"verbatim", "raw"})
+
+
+def judged_memory_provenance(value: Any) -> Optional[str]:
+    """Exact memory provenance mode or None: only the exact
+    lowercase spellings count; case/fullwidth/padded variants
+    and evil subclasses read None, never default to verbatim."""
+    if type(value) is not str:
+        return None
+    return value if value in _MEMORY_PROVENANCE else None
+
+
+def provenance_may_claim_verbatim(value: Any) -> bool:
+    """True only for exact verbatim/raw provenance; lossy
+    modes and garbage may never be quoted as exact words."""
+    return judged_memory_provenance(value) in _VERBATIM_PROVENANCE
