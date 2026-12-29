@@ -804,3 +804,21 @@ tests/observability/test_oldapi_delete_proof27.py 先红 3
 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R31 删除门登记条目验形（2026-12-29 线5第二十八批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：snapshot 登记表垃圾条目被 ops_or_empty
+静默吞掉——candidate_ops 混入带 query 原始路径/坏方法/
+None/短元组时 gate 照样有效、zero_call_ops 照列 6 面；
+legacy_ops 同样照列。枚举坏掉的登记表与异组混入同为
+证据污染，不得读成零调用成立。本批
+src/observability/api_usage.py：登记条目逐条按
+api_usage_value 形状口径验形，垃圾条目
+registered_ops_malformed 使 candidate/legacy gate 无效且
+零调用/pre_epoch 清单清空；重复/影子拼写仍去重不误杀，
+干净登记照常有效。守卫
+tests/observability/test_oldapi_delete_proof28.py 先红 3
+后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。

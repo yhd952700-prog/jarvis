@@ -582,18 +582,44 @@ class ApiUsageStore:
         # 不信任调用方分组。正式面/异组面混入登记表即证据污染
         # （此前 gate 照样有效、零调用清单照列正式面），过滤后
         # 只计本组真登记面，混入使 gate 无效、清单清空。
+        # 登记条目验形（第二十八批）：垃圾条目此前被 ops_or_empty
+        # 静默吞掉，枚举坏掉的登记表 gate 照样有效、零调用照列，
+        # 与异组混入同为证据污染。逐条按 api_usage_value 唯一
+        # 形状口径验形，任一垃圾条目即 malformed 使 gate 无效、
+        # 清单清空；重复/影子拼写仍去重不误杀（ops_or_empty 口径）。
         def _grouped(raw: Iterable[Tuple[str, str]],
-                     group: str) -> Tuple[List[Tuple[str, str]], bool]:
-            ops = ops_or_empty(raw)
+                     group: str) -> Tuple[List[Tuple[str, str]], bool, bool]:
+            malformed = False
+            if raw is None or type(raw) in (str, bytes, dict):
+                malformed = raw is not None and len(raw) > 0  # type: ignore[arg-type]
+                entries: List[Any] = []
+            else:
+                try:
+                    entries = []
+                    for entry in raw:
+                        entries.append(entry)
+                        if len(entries) > 100000:
+                            malformed = True
+                            break
+                except Exception:  # noqa: BLE001 - 枚举中途坏掉即污染
+                    malformed = True
+                    entries = []
+            for entry in entries:
+                if type(entry) not in (tuple, list) or len(entry) != 2 \
+                        or method_or_none(entry[0]) is None \
+                        or template_or_none(entry[1]) is None:
+                    malformed = True
+                    break
+            ops = ops_or_empty(entries)
             mine = [
                 op for op in ops
                 if (classify_template(op[1]) or {}).get("group") == group]
-            return mine, len(mine) != len(ops)
+            return mine, len(mine) != len(ops), malformed
 
-        candidate_registered, candidate_extraneous = _grouped(
-            candidate_ops, "candidate196")
-        legacy_registered, legacy_extraneous = _grouped(
-            legacy_ops, "legacy")
+        (candidate_registered, candidate_extraneous,
+         candidate_malformed) = _grouped(candidate_ops, "candidate196")
+        (legacy_registered, legacy_extraneous,
+         legacy_malformed) = _grouped(legacy_ops, "legacy")
         surfaces: Dict[str, Dict[str, Any]] = {}
         for prefix, meta in LEGACY_SURFACES.items():
             mine = [e for e in ops.values() if e["surface"] == prefix]
@@ -616,6 +642,8 @@ class ApiUsageStore:
                 reasons.append("pending_writes")
             if legacy_extraneous:
                 reasons.append("registered_ops_extraneous")
+            if legacy_malformed:
+                reasons.append("registered_ops_malformed")
             if window_mine:
                 reasons.append("calls_observed")
             known = _KNOWN_SURFACE_OPS.get(prefix)
@@ -655,6 +683,8 @@ class ApiUsageStore:
             candidate_reasons.append("pending_writes")
         if candidate_extraneous:
             candidate_reasons.append("registered_ops_extraneous")
+        if candidate_malformed:
+            candidate_reasons.append("registered_ops_malformed")
         if not candidate_registered:
             candidate_reasons.append("no_registered_ops")
         elif not set(CANDIDATE_OP_EPOCHS) <= set(candidate_registered):
@@ -717,7 +747,7 @@ class ApiUsageStore:
             },
             "legacy_zero_call_ops": _zero(
                 legacy_registered, window=True,
-                extraneous=legacy_extraneous),
+                extraneous=legacy_extraneous or legacy_malformed),
             "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
             "deletion_gate": "加速门（Hughes 2026-12-20）：静态零引用十查 + "
                              "运行时计数核对（实态如实、测试流量不冒充）+ "
