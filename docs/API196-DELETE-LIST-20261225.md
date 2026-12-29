@@ -662,3 +662,26 @@ git checkout 还原，旧 6 面仍在位。安全批直接删：无。须
 Hughes 一次批 6 面，export/recovery 待 FILES 裁定 + Boss
 重盖章，批前不删、不代盖章。运行时计数未积累（常驻旧树）
 如实标注。
+
+### 批 R24 删除彩排第二幕 + 生成客户端重生阻塞真发现（2026-12-29 线5第二十一批）
+
+认账：彩排证明层非真删，证明不算完成不算还账。
+彩排第二幕（隔离树真删后还原，批前不删）：同 R23 清单真删
+旧 6 面（6 文件 58 行）+ 同批重生 openapi.yaml
+（scripts/verify_openapi_contract.py --write，965 路径，
+恰删旧 6 路径零新增，正式 6 面全在位）；proof20 彩排唯一红
+（openapi 未重生）已闭——同组守卫 proof15/16/18/19 +
+load_shed + api_usage 共 66 passed（--noconftest 标注，
+R23 为 65 passed 1 failed）。彩排后 git checkout 还原，
+旧 6 面仍在位。真发现：生成客户端同批重生当前做不到——
+scripts/generate_api_client.py 对 HEAD openapi.yaml 即
+fail-closed（与旧 6 面无关的 5 条路径被 schema_value 路径
+判定 secret 形状误拒：cross-device employee-bindings、
+ops/token-efficiency ranking/weekly、
+policy/host-command-confirmation、
+voice/voiceprint/model/download），守卫
+tests/observability/test_oldapi_delete_proof21.py 钉死只许降；
+批删执行前须先修判定/生成器再重生 api-client.ts，
+不手改生成物。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。
