@@ -49,16 +49,48 @@ def _exact_text_or_none(value: Any, limit: int) -> Any:
 def _identity_refused(text: str) -> bool:
     """Entity/injection/edge identity is a second ledger
     (score-check-c): ``alice&ampbob``/``alice;bob``/``.alice``
-    rode beside the bare name.  ``AT&T``/dotted ids keep."""
-    from src.common.grant_value import _named_entity_shadow
+    rode beside the bare name.  ``AT&T``/dotted ids keep.
 
-    return _named_entity_shadow(text) \
-        or any(ch in ";|,?#<>[]()" for ch in text) \
-        or any(ch in "\u3002\uff0e\uff0f\uff3c\u2010\u2011"
-                     "\u2012\u2013\u2014\u2015" for ch in text) \
-        or text.strip() != text \
-        or text.startswith(".") or text.endswith(".") \
-        or ".." in text
+    Namespace/leet-reserved/labelled spellings are the same
+    second identity (score-check-d): ``human密alice`` /
+    ``subject:alice`` / ``nu11`` / ``alice•`` / ``«alice»`` /
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``passw0rd`` rode feedback/entry ids while the member /
+    profile / principal faces already refused them; judgement
+    delegates to those authorities, no copy.  Bare email,
+    ``café``, ``llama3:8b``, ``read:docs``, ``alice密bob``
+    keep."""
+    from src.common.grant_value import (
+        _named_entity_shadow, _nonascii_separator_copies)
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES, reserved_principal_identity)
+    from src.common.profile_value import _labelled_bad_text
+    from src.common.retention_value import shadow_word
+
+    if _named_entity_shadow(text) \
+            or any(ch in ";|,?#<>[]()«»•" for ch in text) \
+            or any(ch in "\u3002\uff0e\uff0f\uff3c\u2010\u2011"
+                         "\u2012\u2013\u2014\u2015" for ch in text) \
+            or text.strip() != text \
+            or text.startswith(".") or text.endswith(".") \
+            or ".." in text:
+        return True
+    if reserved_principal_identity(text) \
+            or _labelled_bad_text(text):
+        return True
+    # Leet reserved placeholders: shadow word with 1 respelt
+    # l and i (nu11/undef1ned/gl0bal_legacy), squashed compare
+    # against the principal reserved set.
+    squashed_reserved = {
+        "".join(ch for ch in name if ch.isalnum())
+        for name in RESERVED_PRINCIPAL_IDENTITIES}
+    for candidate in (text, text.replace("1", "i")):
+        if shadow_word(candidate) in squashed_reserved:
+            return True
+    # Non-ASCII separator namespace copies fold to the colon
+    # spelling the principal authority already refuses.
+    return any(reserved_principal_identity(copy)
+               for copy in _nonascii_separator_copies(text))
 
 
 def feedback_id_or_none(value: Any) -> Optional[str]:
@@ -253,6 +285,33 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
         if qp != value[:8192] and (contains_secret(qp)
                                    or _org_split(qp)
                                    or _auth_split(qp)):
+            return None
+    # Labelled PII / synonym-secret / bank-pin tokens rode
+    # critique text (score-check-d): ``magic_link-<value>`` /
+    # ``bank_account-<digits>`` / ``pin code 1234`` /
+    # ``passw0rd`` while the profile/mascot faces already
+    # refused them.  Token-wise delegation keeps prose
+    # (``password manager notes``, ``token count 5``).
+    from src.common.mascot_value import _CHEAP_INVALID_ID
+    from src.common.profile_value import _labelled_bad_text
+
+    tokens = value.split()
+    for token in tokens:
+        # Mascot cheap-invalid shapes are id shapes; in prose
+        # only the labelled ``bank_account-<digits>`` form
+        # applies (``a=20b, fish & chips`` keeps).
+        if _labelled_bad_text(token) \
+                or (any(ch.isdigit() for ch in token)
+                    and ("_" in token or "-" in token)
+                    and _CHEAP_INVALID_ID.search(token)):
+            return None
+    for first, second, third in zip(tokens, tokens[1:],
+                                    tokens[2:]):
+        # ``pin code 1234`` is a labelled credential; a short
+        # metric tail (``token count 5``) is prose and keeps.
+        if sum(ch.isdigit() for ch in third) >= 4 \
+                and _labelled_bad_text(
+                    f"{first}_{second}-{third}"):
             return None
     return value
 
@@ -521,15 +580,28 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
         # Shadow/encoded duplicate keys are one field listed
         # twice; secret synonym keys never ride metadata
         # (score-check-c; sensitive set delegates event_value).
+        # PII/leet-sensitive keys and leet shadow duplicates
+        # rode beside them (score-check-d): ``voter_id`` /
+        # ``credit_score`` / ``身份证号`` / ``passw0rd`` /
+        # ``4uthor`` beside ``author``; judgement delegates
+        # to the redaction/privacy/retention authorities.
         from src.common.event_value import _sensitive_key
         from src.common.principal_names import shadow_fold_text
+        from src.common.privacy_value import _is_plaintext_field
         from src.common.protocol_value import decoded_identity_text
+        from src.common.redaction import _is_pii_key
+        from src.common.retention_value import shadow_word
 
         decoded_key = decoded_identity_text(judged_key)
         fold = " ".join(shadow_fold_text(decoded_key).split())
-        if fold in seen_keys or _sensitive_key(decoded_key):
+        shadow_folds = {fold, shadow_word(decoded_key),
+                        shadow_word(decoded_key.replace("1", "i"))}
+        if shadow_folds & seen_keys \
+                or _sensitive_key(decoded_key) \
+                or _is_pii_key(decoded_key) \
+                or _is_plaintext_field(decoded_key):
             return None
-        seen_keys.add(fold)
+        seen_keys.update(shadow_folds)
         # Shadow reserved keys ( score/Score/fullwidth/entity
         # score) bypassed the entry score/iteration
         # reconciliation, and structural keys are a second
