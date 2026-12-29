@@ -792,6 +792,10 @@ def _routine_row_view(row: Any) -> Dict[str, Any]:
     item["first_run_pending"] = flag_or_none(
         item.get("first_run_pending")) is True
     item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
+    if item.get("cost_period") not in COST_PERIODS:
+        item["cost_period"] = "day"
+    item["routine_id"] = routine_id_or_none(
+        item.get("routine_id")) or ""
     item.pop("webhook_secret_hash", None)
     return item
 
@@ -806,6 +810,20 @@ def _run_row_view(row: Any) -> Dict[str, Any]:
         item[field] = clean_run_text(item.get(field), 20000)
     tokens = tokens_or_none(item.get("tokens_used"))
     item["tokens_used"] = tokens if tokens is not None else 0
+    # routine-check-d: stock trigger/plan/times/duration rode
+    # raw (secret trigger, inf start, giant duration).
+    item["run_id"] = routine_id_or_none(item.get("run_id")) or ""
+    item["routine_id"] = routine_id_or_none(
+        item.get("routine_id")) or ""
+    item["trigger"] = routine_label_or_none(
+        item.get("trigger"), "source") or ""
+    item["plan_id"] = routine_id_or_none(item.get("plan_id")) or ""
+    item["started_at"] = epoch_or_none(item.get("started_at"))
+    item["ended_at"] = epoch_or_none(item.get("ended_at"))
+    duration = item.get("duration_ms")
+    item["duration_ms"] = (
+        duration if type(duration) is int
+        and 0 <= duration <= 10 ** 12 else 0)
     return item
 
 
@@ -1169,6 +1187,49 @@ class RoutineStore(SqliteCloseMixin):
                     raise RoutineError(422, "bad_e6", "e6 配置不合法")
                 value = judged_json
             judged[key] = value
+        # Cross-field consistency (routine-check-d): create
+        # judged the whole body, update judged fields one by
+        # one -- a schedule trigger with no schedule (never
+        # fires), create_plan with no title/steps and chat
+        # with no text all stored enabled.  Judge the merged
+        # row the way create does; stock rows already drifted
+        # only refuse when this update touches the drifted
+        # face, so tick bookkeeping still lands.
+        with self._lock:
+            current_row = self._conn.execute(
+                "SELECT * FROM routines WHERE routine_id=?",
+                (routine_id,)).fetchone()
+        if current_row is None:
+            raise RoutineError(
+                404, "routine_not_found", f"例程不存在：{routine_id}")
+        current = _routine_row_view(current_row)
+        merged = {**current, **judged}
+        if "plan_steps_json" in judged:
+            merged["plan_steps"] = plan_steps_or_none(
+                _loads(judged["plan_steps_json"], [])) or []
+        touched = set(judged)
+        if touched & {"trigger_type", "schedule"}:
+            if merged.get("trigger_type") == TRIGGER_SCHEDULE \
+                    and not merged.get("schedule"):
+                raise RoutineError(
+                    422, "bad_schedule", "定时例程必须有定时表达式")
+            if merged.get("trigger_type") != TRIGGER_SCHEDULE \
+                    and merged.get("schedule"):
+                raise RoutineError(
+                    422, "bad_schedule", "非定时例程不能带定时表达式")
+        if touched & {"action_kind", "action_text",
+                      "plan_title", "plan_steps_json"}:
+            kind = merged.get("action_kind")
+            if kind in (ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH,
+                        ACTION_AGENT_GOAL) \
+                    and not merged.get("action_text"):
+                raise RoutineError(
+                    422, "bad_action_text", "这个动作必须有内容")
+            if kind == ACTION_CREATE_PLAN and (
+                    not merged.get("plan_title")
+                    or not merged.get("plan_steps")):
+                raise RoutineError(
+                    422, "bad_plan_steps", "建计划必须有标题和步骤")
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
         for key, value in judged.items():

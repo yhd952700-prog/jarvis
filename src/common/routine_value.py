@@ -31,6 +31,16 @@ claim source keys in shadow spellings claimed twice, so one
 mail/event fired the routine twice.  Identity judgement
 delegates to ``principal_names``/``space_value``, secret shape
 to ``distill_value`` -- no second tables here.
+
+routine-check-d residuals: filler-glyph labels stored as
+invisible routines, legacy entity identities
+(``alice&ampbob``) beside the bare owner, synonym/encoded
+secret keys in plan steps, garbage-prefix artifacts hiding
+real ones, stock cost_period/run rows riding raw, and
+update_routine cross-field drift (schedule trigger with no
+schedule, create_plan with no steps, chat with no text).
+Filler delegates ``path_value``, entity ``grant_value``,
+secret keys ``payload_value`` -- still no second tables.
 """
 from __future__ import annotations
 
@@ -75,9 +85,14 @@ _IDENTITY_FIELDS = frozenset(
 # Injection punctuation splits one identity into two addresses
 # (report-check-i shape); emails/dots/colons/spaces keep.
 _IDENTITY_BAD_CHARS = frozenset(";|<>?#,")
-_SECRET_KEY_PARTS = (
-    "apikey", "token", "secret", "password", "passwd", "credential",
-    "authorization", "cookie", "privatekey", "accesskey")
+def _filler(text: str) -> bool:
+    from src.common.path_value import filler_or_noncharacter
+    return filler_or_noncharacter(text)
+
+
+def _entity_shadow(text: str) -> bool:
+    from src.common.grant_value import _named_entity_shadow
+    return _named_entity_shadow(text)
 
 
 def _secret(text: str) -> bool:
@@ -91,8 +106,17 @@ def _shadow_key(key: str) -> str:
 
 
 def _secret_key(key: str) -> bool:
-    squashed = _shadow_key(key)
-    return any(part in squashed for part in _SECRET_KEY_PARTS)
+    # Synonym/encoded secret keys (jwt/database_url beside
+    # &#97;pi_key) rode plan steps: decode, then the payload
+    # secret-key authority judges -- no local parts table.
+    from src.common.payload_value import secret_key
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(key)
+    if _shadow_key(decoded) in (
+            "databaseurl", "connectionstring", "dsn",
+            "authcode", "verificationcode", "onetimecode"):
+        return True
+    return secret_key(decoded)
 
 
 def routine_label_or_none(value: Any, field: str) -> Optional[str]:
@@ -106,12 +130,12 @@ def routine_label_or_none(value: Any, field: str) -> Optional[str]:
         return ""
     if type(value) is not str:
         return None
-    label = draft_label_or_none(value)
+    label = draft_label_or_none(unicodedata.normalize("NFKC", value))
     if label is None or len(label) > ROUTINE_CAPS[field]:
         return None
     if not label:
         return ""
-    if _secret(label):
+    if _secret(label) or _filler(label) or _entity_shadow(label):
         return None
     if field in _IDENTITY_FIELDS:
         if any(ch in _IDENTITY_BAD_CHARS for ch in label):
@@ -141,7 +165,7 @@ def routine_body_or_none(value: Any, field: str) -> Optional[str]:
     body = draft_body_or_none(value)
     if body is None or len(body) > ROUTINE_CAPS[field]:
         return None
-    if body and _secret(body):
+    if body and (_secret(body) or _filler(body)):
         return None
     return body
 
@@ -154,7 +178,7 @@ def routine_id_or_none(value: Any) -> Optional[str]:
         unicodedata.normalize("NFKC", value))
     if not label or len(label) > ROUTINE_CAPS["routine_id"]:
         return None
-    if _secret(label) or any(
+    if _secret(label) or _filler(label) or _entity_shadow(label) or any(
             ch in _IDENTITY_BAD_CHARS for ch in label):
         return None
     from src.common.principal_names import (
@@ -189,7 +213,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
     ident = _space_id(value)
     if ident is None or len(ident) > ROUTINE_CAPS["space_id"]:
         return None
-    if _secret(ident) or any(
+    if _secret(ident) or _filler(ident) or _entity_shadow(ident) or any(
             ch in _IDENTITY_BAD_CHARS for ch in ident) \
             or identity_shape_refused(ident) \
             or identity_edge_refused(ident):
@@ -227,7 +251,7 @@ def claim_key_or_none(value: Any) -> Optional[str]:
     label = draft_label_or_none(text)
     if not label or len(label) > MAX_CLAIM_KEY_CHARS:
         return None
-    if _secret(label) or any(
+    if _secret(label) or _filler(label) or any(
             ch in _IDENTITY_BAD_CHARS for ch in label) \
             or ".." in label or "::" in label:
         return None
@@ -281,6 +305,7 @@ def _judged_json_value(value: Any, depth: int = 0) -> bool:
         return math.isfinite(value)
     if type(value) is str:
         return len(value) <= MAX_RUN_TEXT_CHARS and not _secret(value) \
+            and not _filler(value) \
             and draft_body_or_none(value) is not None
     if depth >= 4:
         return False
@@ -464,7 +489,7 @@ def run_text_or_none(value: Any) -> Optional[str]:
     body = draft_body_or_none(value)
     if body is None or len(body) > MAX_RUN_TEXT_CHARS:
         return None
-    if body and _secret(body):
+    if body and (_secret(body) or _filler(body)):
         return None
     return body
 
@@ -477,7 +502,7 @@ def clean_run_text(value: Any, max_chars: int) -> str:
     never rides the ledger sync or chat notice.
     """
     cleaned = clean_draft_body(value, max_chars)
-    if cleaned and _secret(cleaned):
+    if cleaned and (_secret(cleaned) or _filler(cleaned)):
         return ""
     return cleaned
 
@@ -502,7 +527,7 @@ def artifacts_or_none(value: Any) -> Optional[list]:
             return None
         label = draft_label_or_none(item)
         if label is None or not label or len(label) > 1000 \
-                or _secret(label):
+                or _secret(label) or _filler(label):
             return None
         out.append(label)
     return out
@@ -516,10 +541,12 @@ def clean_artifacts(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
-    for item in list.__getitem__(value, slice(MAX_ARTIFACTS)):
+    for item in list.__getitem__(value, slice(MAX_OWNERS_SCAN)):
         one = artifacts_or_none([item])
         if one:
             out.append(one[0])
+            if len(out) >= MAX_ARTIFACTS:
+                break
     return out
 
 
