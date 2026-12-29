@@ -53,6 +53,22 @@ def secret_shaped(text: str) -> bool:
 
     if contains_secret(text) or _split_secret(text):
         return True
+    # distill-check-d: leet/synonym/variant-colon secret labels
+    # (p@ssword:/s3cret=/reset_code=/token\u2236) rode sanitize,
+    # meta and rows into the store while payload/approval faces
+    # refused them. Label pattern delegates to the payload
+    # authority; leet folding only respells the label. Prose
+    # without an assignment mark (password manager) keeps.
+    from src.common.payload_value import _SECRET_TEXT
+    from src.common.principal_names import shadow_fold_text
+
+    leet = text.translate(str.maketrans({
+        "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
+        "7": "t", "$": "s"}))
+    for candidate in (text, leet, shadow_fold_text(text),
+                      shadow_fold_text(leet)):
+        if _SECRET_TEXT.search(candidate):
+            return True
     if "=" in text and len(text) <= 8192:
         # pool-check-d: quoted-printable secret (=73k-... /
         # sk=2D...) rode task rows while encoded spellings
@@ -96,6 +112,13 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
         return None
     if any(ch in _BIDI_CONTROLS for ch in text):
         return None
+    # distill-check-d: filler glyphs rode meta labels as an
+    # invisible shadow (pure-filler teacher stored); judgement
+    # delegates to the path authority, as exam text does.
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text):
+        return None
     if text:
         # Namespaced identifiers (seed:teacher-claude) are meta
         # labels, not credential assignments; the KV secret
@@ -112,6 +135,12 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
 
 def body_text(value: Any) -> Optional[str]:
     text = exact_text(value, MAX_BODY)
+    # distill-check-d: bidi/interlinear glyphs rode stored
+    # question/answer while exam text refused them.
+    if text is not None and any(
+            ch in _BIDI_CONTROLS or "\ufff9" <= ch <= "\ufffb"
+            for ch in text):
+        return None
     if text is None or not exam_fold(text):
         # training-check-c: filler-only text (Hangul/Braille
         # blank) stored as a wholly invisible example; a body
@@ -139,7 +168,16 @@ def level_or_none(value: Any) -> Optional[str]:
     level = LEVEL_ALIASES.get(value.strip().lower())
     if level is not None:
         return level
-    return LEVEL_ALIASES.get(exam_fold(value))
+    # distill-check-d: variant-tail / leet sensitive spelling
+    # read unknown beside the encoded spelling that read true.
+    folded = exam_fold(value).strip(" .;:")
+    level = LEVEL_ALIASES.get(folded)
+    if level is not None:
+        return level
+    leet = folded.translate(str.maketrans({
+        "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
+        "7": "t", "$": "s"}))
+    return LEVEL_ALIASES.get(leet)
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -333,13 +371,40 @@ def keywords_or_none(value: Any) -> Optional[list]:
     return out or None
 
 
+def _shadow_key_refused(row: dict, canonical: Any) -> bool:
+    """Encoded/filler shadow key beside the exact key is a
+    second payload (distill-check-d): a shadow sensitive
+    classification rode training/rows beside the exact
+    internal one. Judgement folds through exam_fold, the one
+    spelling authority; extra ordinary keys keep."""
+    folded_canonical = {exam_fold(name) for name in canonical}
+    for key in row:
+        if type(key) is not str:
+            return True
+        if key not in canonical \
+                and exam_fold(key) in folded_canonical:
+            return True
+    return False
+
+
+_ROW_KEYS = (
+    "example_id", "category", "question", "answer", "teacher",
+    "source_kind", "source_id", "classification",
+    "classification_assumed", "redactions", "origin_trace",
+    "created_at", "category_label")
+
+
 def row_or_none(row: Any, categories: Any, labels: Any,
                 levels: Any) -> Optional[dict]:
     """Tampered stock row read-cleaning: sensitive/invalid rows are
     never served (not rewritten, not deleted here)."""
-    if type(row) is not dict:
+    if type(row) is not dict or _shadow_key_refused(row, _ROW_KEYS):
         return None
-    example_id = exact_text(row.get("example_id"), MAX_ID)
+    # distill-check-d: injection/QP/variant example_id posed
+    # beside the canonical identity in served rows while the
+    # training face refused it; one identity judgement.
+    example_id = exam_text_or_none(row.get("example_id"), MAX_ID,
+                                   identity=True)
     # Shadow category spelling is the one canonical category
     # (distill-check-b): the row used to serve the shadow
     # spelling, invisible to canonical list/count/retrieve.
@@ -386,7 +451,7 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         return None
     if value in categories:
         return value
-    folded = exam_fold(value)
+    folded = exam_fold(value).strip(" .;:")
     for known in categories:
         if type(known) is str and exam_fold(known) == folded:
             return known
@@ -402,7 +467,7 @@ def training_example_or_none(row: Any) -> Optional[dict]:
     gate that refused them. Answer secret phrases stay the
     export rescan / keyword filter's judgement, so a split
     secret phrase never refuses the whole heldout item."""
-    if type(row) is not dict:
+    if type(row) is not dict or _shadow_key_refused(row, _ROW_KEYS):
         return None
     example_id = exam_text_or_none(row.get("example_id"), MAX_ID,
                                    identity=True)
