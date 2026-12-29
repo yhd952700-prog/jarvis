@@ -23,15 +23,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from packaging.version import InvalidVersion, Version
-
 from src.common.atomic_write import atomic_write_text
 from src.common.compat_value import (
     judged_dir_path, judged_marker_timestamp, judged_required_field)
 from src.common.upgrade_value import read_marker_json_file
 from src.common.version_value import (
     judged_flag, judged_marker_text,
-    judged_schema_version)
+    judged_schema_version, judged_version_text, version_ge)
 
 from .errors import DataSchemaError
 
@@ -178,12 +176,15 @@ def target_data_schema(
         if judged is None:
             raise DataSchemaError("目标版本声明的数据 schema 版本无效。")
         return judged
-    if type(current_version) is not str or type(release_version) is not str:
+    # version-check e: bare packaging parsing crashed on a
+    # giant digit segment (ValueError, not InvalidVersion) and
+    # accepted labelled local segments; judgement delegates to
+    # version_value, garbage conservatively reads schema 1.
+    if judged_version_text(current_version) is None \
+            or judged_version_text(release_version) is None:
         return 1
-    try:
-        if Version(current_version) > Version(release_version):
-            return 1
-    except InvalidVersion:
+    if version_ge(current_version, release_version) \
+            and not version_ge(release_version, current_version):
         return 1
     return DATA_SCHEMA_VERSION
 

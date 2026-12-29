@@ -78,6 +78,36 @@ def judged_version_text(value: Any) -> Optional[str]:
         Version(text)
     except InvalidVersion:
         return None
+    # version-check e: dotted local segments posed as a second
+    # identity / labelled value (``1.0+bank.account.<digits>``,
+    # ``1.0+teacher.account.alice``, ``1.0+team.nu11``,
+    # ``1.0+null``) beside the spaced/colon spellings already
+    # refused; judgement delegates to the mascot/principal
+    # authorities, plain build tags (build.42/ubuntu.1) keep.
+    if "+" in text:
+        local = text.split("+", 1)[1]
+        tokens = [t for t in re.split(r"[._-]+", local) if t]
+        if tokens:
+            from src.common.mascot_value import (
+                _labelled_bad_text, _leet_reserved,
+                _space_token_identity_refused,
+                _synonym_namespace_refused)
+            from src.common.principal_names import (
+                reserved_principal_identity)
+            spaced = " ".join(tokens)
+            if _labelled_bad_text(spaced) \
+                    or _space_token_identity_refused(spaced):
+                return None
+            joined = "_".join(tokens)
+            if reserved_principal_identity(joined) or (
+                    len(tokens) == 1
+                    and _leet_reserved(tokens[0])):
+                return None
+            for head, rest in zip(tokens, tokens[1:]):
+                pair = f"{head}:{rest}"
+                if _synonym_namespace_refused(pair) \
+                        or reserved_principal_identity(pair):
+                    return None
     return text
 
 
