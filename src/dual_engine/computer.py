@@ -111,6 +111,10 @@ class IllegalTransitionError(ComputerContractError):
     """State transition outside the legal graph; refused by TS core."""
 
 
+_sidecar_warmup_lock = threading.Lock()
+_sidecar_warming: set = set()
+
+
 class SidecarUnavailableError(ComputerContractError):
     """Transport failed; caller must not decide locally instead."""
 
@@ -419,6 +423,33 @@ def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
     # post-start identity re-check below covers reset landing
     # during the start itself).
     _raise_if_supervisor_reset(supervisor)
+    # 冷启动（2026-12-29 线3）：JARVIS_LAZY_ROUTES 开时首次拉起
+    # 不在调用方线程同步重试——导入期 judged 调用曾在此堵门
+    # 280s。改后台线程预热，调用方快速 fail-closed（判定读
+    # 默认值），预热完成后续调用走正常 ensure。默认关不变。
+    if (os.environ.get("JARVIS_LAZY_ROUTES", "").strip().lower()
+            in ("1", "true", "yes", "on")
+            and not supervisor.ever_started):
+        with _sidecar_warmup_lock:
+            warming = id(supervisor) in _sidecar_warming
+            if not warming:
+                _sidecar_warming.add(id(supervisor))
+
+        def _warm() -> None:
+            try:
+                supervisor.ensure_running(allow_start=True)
+            except Exception:  # noqa: BLE001 - 预热失败后续调用如实拒
+                pass
+            finally:
+                with _sidecar_warmup_lock:
+                    _sidecar_warming.discard(id(supervisor))
+
+        if not warming:
+            threading.Thread(
+                target=_warm, name="jarvis-sidecar-warmup",
+                daemon=True).start()
+        raise SidecarUnavailableError(
+            "sidecar warming up (lazy routes)")
     try:
         # ever_started is the supervisor's own truth (no second flag
         # beside it): a failed first start is FAILED and refuses
