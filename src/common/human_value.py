@@ -109,6 +109,40 @@ def _exact(record: Any) -> dict:
     return {k: v for k, v in dict.items(record) if type(k) is str}
 
 
+def _identity_refused(clean: str, *, reserved: bool) -> bool:
+    """Second-identity spelling (human-check-e).
+
+    Namespace/wrapped/variant/space-token/labelled spellings
+    (account:alice / 【alice】 / alice•bob / team nu11 /
+    magiclink<value>) posed beside the bare id/participant
+    while evaluator/mascot already refused them; judgement
+    delegates to that authority, no copy here.  Ids keep
+    reserved=False so operation/status spellings
+    (team.decision / system.status) keep; participants keep
+    reserved=True (global_legacy / nu11 never pose).
+    """
+    from .evaluator_value import _identity_refused as judged
+    return judged(clean, reserved=reserved)
+
+
+def _labelled_bad_text(clean: str) -> bool:
+    """Labelled bank/pin/PII or space-token identity in text.
+
+    Human-check-e: "my pin is 1234" / credit-score / CJK
+    labelled values and "teacher account:alice" rode
+    question/context/text beside the mascot text face;
+    prose (token count 5 / bank account explained) and bare
+    email keep via that authority.
+    """
+    if not clean:
+        return False
+    from .evaluator_value import _labelled_bad
+    if _labelled_bad(clean):
+        return True
+    from .mascot_value import _space_token_identity_refused
+    return _space_token_identity_refused(clean)
+
+
 def judged_id(value: Any) -> Optional[str]:
     """Exact bounded single-line non-blank id, else None.
 
@@ -117,7 +151,8 @@ def judged_id(value: Any) -> Optional[str]:
     if _bad(value, MAX_ID, identity=True) or not value.strip():
         return None
     clean = _canonical(value)
-    if not clean or not _substance(clean) or _secret(clean):
+    if not clean or not _substance(clean) or _secret(clean) \
+            or _identity_refused(clean, reserved=False):
         return None
     return clean
 
@@ -148,7 +183,8 @@ def judged_participant_id(value: Any) -> Optional[str]:
     if not clean or len(clean) > MAX_ID \
             or squashed in ("__unassigned__", "global_legacy") \
             or squashed.startswith(("role:", "principal:")) \
-            or not _substance(clean) or _secret(clean):
+            or not _substance(clean) or _secret(clean) \
+            or _identity_refused(clean, reserved=True):
         return None
     return clean
 
@@ -179,7 +215,8 @@ def judged_question(value: Any) -> Optional[str]:
     if _bad(value, MAX_QUESTION, multiline=True) or not value.strip():
         return None
     clean = unicodedata.normalize("NFC", value.strip())
-    if not _substance(clean) or _secret(clean):
+    if not _substance(clean) or _secret(clean) \
+            or _labelled_bad_text(clean):
         return None
     return clean
 
@@ -187,7 +224,8 @@ def judged_question(value: Any) -> Optional[str]:
 def judged_context(value: Any) -> Optional[str]:
     if value is None:
         return ""
-    if _bad(value, MAX_CONTEXT, multiline=True) or _secret(value):
+    if _bad(value, MAX_CONTEXT, multiline=True) or _secret(value) \
+            or _labelled_bad_text(value):
         return None
     return value
 
@@ -226,7 +264,8 @@ def judged_text(value: Any, limit: int) -> Optional[str]:
     """
     if type(limit) is not int or not 1 <= limit <= MAX_CONTEXT:
         return None
-    if _bad(value, limit, multiline=True) or _secret(value):
+    if _bad(value, limit, multiline=True) or _secret(value) \
+            or _labelled_bad_text(value):
         return None
     return value
 
@@ -275,7 +314,10 @@ def clean_responsible_rows(value: Any) -> list:
     out = []
     # Scan past a garbage head (bounded): first-50 slicing let 50
     # junk rows wipe every later valid id on the next record_turn.
-    for item in list.__getitem__(value, slice(1000)):
+    # Human-check-e: 1000 cheap garbage rows ate the whole scan
+    # budget and hid the real id behind them; garbage does not
+    # eat the judged budget (examined still bounded).
+    for item in list.__getitem__(value, slice(10000)):
         clean = judged_participant_id(item)
         if clean and clean not in out:
             out.append(clean)
@@ -301,7 +343,9 @@ def clean_participant_rows(record: Any) -> list:
     merged: dict = {}
     # Items, never dict.get: an evil subclass key's hash/eq hook
     # must not run during judgement (human-check-d).
-    for name, person in islice(dict.items(people), 1000):
+    # Human-check-e: 1000 non-dict/shadow garbage rows ate the
+    # scan budget and hid real participants behind them.
+    for name, person in islice(dict.items(people), 10000):
         clean_name = judged_participant_id(name)
         if clean_name is None or type(person) is not dict:
             continue
@@ -358,7 +402,14 @@ def clean_op_log(log: Any, kind: Any, limit: Any) -> list:
         return []
     rows = []
     cap = judged_limit(limit)
-    for entry in reversed(log[-10000:]):
+    # Human-check-e: 10000 newest garbage rows hid the real op
+    # row behind them; cheap garbage does not eat the judged
+    # budget (examined still bounded).
+    examined = 0
+    for entry in reversed(log):
+        examined += 1
+        if examined > 100000:
+            break
         if type(entry) is not dict:
             continue
         entry = _exact(entry)
