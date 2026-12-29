@@ -45,6 +45,8 @@ __all__ = [
     "render_rows",
     "render_scalar",
     "render_template",
+    "judged_a2ui_surface",
+    "a2ui_surface_may_apply",
 ]
 
 MAX_RENDER_CHARS = 20000
@@ -254,3 +256,60 @@ def pdf_verdict_or_none(method, params, verdict):
             return None
         return dict(verdict)
     return None
+
+
+# A2UI audit (20261229, Apache-2.0, design learned, no code
+# taken): an agent describes UI as declarative JSON and the host
+# renders only components from its own trusted catalog -- the
+# agent never sends executable HTML/JS. Jarvis keeps that
+# boundary as judgement: catalog-external components and any
+# code-carrying payload refuse by name, surface lifecycle is
+# explicit (create once, update/delete only while open), the
+# component count is bounded, garbage reads None.
+A2UI_MESSAGES = ("createSurface", "updateComponents",
+                 "updateDataModel", "deleteSurface")
+MAX_A2UI_COMPONENTS = 128
+
+
+def _a2ui_names(value):
+    if type(value) not in (list, tuple) or not value:
+        return None
+    if any(type(name) is not str or not name
+           or len(name) > 128 for name in value):
+        return None
+    return tuple(value)
+
+
+def judged_a2ui_surface(message, *, surface_open, catalog,
+                        component_types, carries_code):
+    if type(message) is not str:
+        return None
+    if type(surface_open) is not bool \
+            or type(carries_code) is not bool:
+        return None
+    names = _a2ui_names(catalog)
+    if names is None:
+        return None
+    if type(component_types) not in (list, tuple) or any(
+            type(name) is not str or not name
+            for name in component_types):
+        return None
+    if message not in A2UI_MESSAGES:
+        return "refuse_unknown_message"
+    if carries_code:
+        return "refuse_executable_code"
+    if message == "createSurface" and surface_open:
+        return "refuse_surface_already_open"
+    if message != "createSurface" and not surface_open:
+        return "refuse_no_open_surface"
+    if len(component_types) > MAX_A2UI_COMPONENTS:
+        return "refuse_too_many_components"
+    if message == "updateComponents" and not component_types:
+        return "refuse_empty_components"
+    if any(name not in names for name in component_types):
+        return "refuse_component_outside_catalog"
+    return "apply"
+
+
+def a2ui_surface_may_apply(message, **kwargs) -> bool:
+    return judged_a2ui_surface(message, **kwargs) == "apply"
