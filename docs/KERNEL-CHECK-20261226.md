@@ -87,3 +87,39 @@ AUDIT_DB_PATH 临时隔离，终态以 CI 为准）。
 部署注意：命名空间/别名/影子内核名与动作名今后拒绝，存量此类
 行读面跳过。未验：CI 终态、全量 conftest、常驻旧树、Windows
 真机、真账号。
+
+## 续批 d（2026-12-28）边缘身份/重复行/回显残留
+
+探针临时目录实证，判定仍归唯一权威 `src/common/kernel_value.py`，
+身份形状/边缘委托 principal_names，不另立副本。24 家嘲讽常开，
+本批还账点：内核名边缘第二身份、重复行覆盖真行、字符串
+uninitialized 在 gap 里隐形、错误文本回吐 secret。
+
+1. 内核名边缘标点/注入字符（`.audit`/`(audit)`/`audit;rm`/
+   `audit x`）照骑第二身份；动作名边缘/空段
+   （`.capability.retire`/`capability..retire`/
+   `capability.-retire`）照判。现委托 principal 形状/边缘
+   判定，内核名字符集只认字母数字与内部 `-`/`_`，动作每段
+   首尾字母数字；51 已登记动作与 14 内核名全过，café/中文保留。
+2. 注册表重复行覆盖真行：伪造第二条 `audit` 行 snapshot
+   覆盖真实行，垃圾容器/无界行表照扫。现 `judged_entries`
+   有界扫描（4096 行收集判定行至 256），首行胜、后重复忽略，
+   非 list/tuple 读空；snapshot/drive/gap 同判。
+3. gap 隐形：字符串/全角 `uninitialized` 不进
+   uninitialized_but_present，指示灯撒谎。现按判定状态同判。
+4. 错误回显：pause/resume 错误原样回吐变异 lifecycle
+   （secret/十万字），assert_servable 回吐 secret 形类名，
+   safe_text 空白前缀把 secret 拉进 cap 窗口照回显。现错误
+   只回判定状态（枚举/None 历史文案保留），类名判定，
+   safe_text 先 strip 后判 secret、巨文本读 invalid。
+5. entry target secret/evil metaclass 类名与 var_name
+   dunder/关键字/巨名照存。现直构判定拒绝；spec_echo 影子
+   重复 token 只回显一次。
+
+验证：守卫 `tests/test_kernel_check_d_20261228.py` 先红 8 后绿 8；
+窄回归 kernel 四批+enforcement+dual transition/snapshot/
+registry/drive 52 passed（--noconftest 高载标注，终态以 CI 为准）。
+残留：存量坏行读面跳过不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。部署注意：边缘/注入内核名与动作名今后拒绝，
+重复注册行后行忽略。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真账号。

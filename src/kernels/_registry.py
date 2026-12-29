@@ -28,9 +28,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.kernel_value import (
     entry_fields_ok,
-    entry_shape_ok,
+    judged_entries,
     kernel_name_or_none,
+    lifecycle_state,
     safe_text,
+    target_class_name_or_none,
 )
 from src.kernels._base import KernelLifecycle
 
@@ -293,9 +295,9 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
       未被创建」；对于 context / execution，reason 说明「没有规范单例」。
     """
     out: Dict[str, Dict[str, Any]] = {}
-    for entry in KERNEL_ENTRIES:
-        if not entry_shape_ok(entry, need_target=True):
-            continue
+    # Bounded judged rows, first name wins: a duplicate row must
+    # not overwrite the real kernel's snapshot (kernel-check-d).
+    for entry in judged_entries(KERNEL_ENTRIES, need_target=True):
         accessor_error = None
         try:
             inst = entry.accessor()  # 不创建
@@ -319,14 +321,16 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
             )
             out[entry.name] = {
                 "name": entry.name,
-                "target_class": entry.target_class.__name__,
+                "target_class": target_class_name_or_none(
+                    entry.target_class),
                 "has_instance": False,
                 "lifecycle": None,
                 "reason": reason,
             }
         else:
             name_value = entry.name
-            target_value = entry.target_class.__name__
+            target_value = target_class_name_or_none(
+                entry.target_class)
             try:
                 lc = getattr(inst, "lifecycle", None)
             except Exception:
@@ -384,9 +388,7 @@ def _drive_all(method: str) -> Dict[str, Any]:
         "errors": [],
     }
 
-    for entry in KERNEL_ENTRIES:
-        if not entry_shape_ok(entry):
-            continue
+    for entry in judged_entries(KERNEL_ENTRIES):
         accessor_error = None
         try:
             inst = entry.accessor()  # 不创建
@@ -484,9 +486,7 @@ def uninitialized_but_present() -> List[str]:
     UNINITIALIZED」。返回这些内核名，供运维 / 主权主体决定是否驱动 ``initialize_all()``。
     """
     gap: List[str] = []
-    for entry in KERNEL_ENTRIES:
-        if not entry_shape_ok(entry):
-            continue
+    for entry in judged_entries(KERNEL_ENTRIES):
         try:
             inst = entry.accessor()  # 不创建
         except Exception:
@@ -503,7 +503,11 @@ def uninitialized_but_present() -> List[str]:
         verdict = _snapshot_judge(
             "gap", phase="lifecycle",
             is_none=lc is None,
-            is_uninitialized=lc is KernelLifecycle.UNINITIALIZED)
+            # A stored string/fullwidth "uninitialized" is the
+            # same gap the enum reports (kernel-check-d).
+            is_uninitialized=(
+                lc is KernelLifecycle.UNINITIALIZED
+                or lifecycle_state(lc) == "uninitialized"))
         if verdict["include"]:
             gap.append(entry.name)
     return gap

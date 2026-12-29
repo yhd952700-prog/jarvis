@@ -88,7 +88,7 @@ def lifecycle_state(value: Any) -> Optional[str]:
     raw = None
     try:
         raw = vars(value).get("value")
-    except TypeError:
+    except Exception:
         raw = None
     if raw is None:
         for klass in type(value).__mro__:
@@ -110,7 +110,12 @@ def kernel_name_or_none(value: Any) -> Optional[str]:
     Namespace/reserved/Windows-alias/shadow spellings are a second
     identity beside the bare kernel name, never a kernel name:
     ``agent:audit`` / ``CON`` / fullwidth / case / invisible /
-    encoded / secret shapes refuse.  Cafe/Chinese names keep.
+    encoded / secret shapes refuse.  Edge punctuation and
+    injection characters (``.audit`` / ``(audit)`` / ``audit;rm``
+    / ``audit x``) pose beside the bare name the same way
+    (kernel-check-d); identity shape/edge judgement delegates to
+    principal_names, the charset is letters/digits with internal
+    ``-``/``_`` only.  Cafe/Chinese names keep.
     """
     if type(value) is not str or not value or len(value) > 128 \
             or value != value.strip():
@@ -118,18 +123,52 @@ def kernel_name_or_none(value: Any) -> Optional[str]:
     import unicodedata
 
     from .path_value import _windows_alias_stem, mixed_homoglyph
-    from .principal_names import reserved_principal_identity
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        reserved_principal_identity,
+    )
 
     if unicodedata.normalize("NFKC", value) != value \
             or value.casefold() != value \
             or _unsafe_glyph(value) or mixed_homoglyph(value) \
             or reserved_principal_identity(value) \
             or _windows_alias_stem(value) \
-            or value.endswith(".") or ":" in value \
-            or "/" in value or "\\" in value \
-            or "%" in value or _secret_text(value):
+            or identity_shape_refused(value) \
+            or identity_edge_refused(value) \
+            or not all(ch.isalnum() or ch in "-_" for ch in value) \
+            or not value[0].isalnum() or not value[-1].isalnum() \
+            or _secret_text(value):
         return None
     return value
+
+
+def target_class_name_or_none(target_class: Any) -> Optional[str]:
+    """Judged target class name or None; evil metaclass hooks and
+    secret-shaped class names never echo (kernel-check-d)."""
+    if not isinstance(target_class, type):
+        return None
+    try:
+        name = target_class.__name__
+    except Exception:
+        return None
+    if type(name) is not str or not name or len(name) > 128 \
+            or _unsafe_glyph(name) or _secret_text(name):
+        return None
+    return name
+
+
+def _var_name_ok(value: Any) -> bool:
+    """Private-var name shape: bounded identifier, never a keyword
+    or dunder (resetting ``__dict__`` would corrupt the module),
+    never secret-shaped (kernel-check-d)."""
+    import keyword
+
+    return (
+        type(value) is str and 0 < len(value) <= 128
+        and value.isidentifier() and not keyword.iskeyword(value)
+        and not (value.startswith("__") and value.endswith("__"))
+        and not _secret_text(value)
+    )
 
 
 def entry_fields_ok(name: Any, target_class: Any, module: Any,
@@ -138,10 +177,9 @@ def entry_fields_ok(name: Any, target_class: Any, module: Any,
     """Direct-construction shape for a registry entry."""
     return (
         kernel_name_or_none(name) is not None
-        and isinstance(target_class, type)
+        and target_class_name_or_none(target_class) is not None
         and (module is None or isinstance(module, types.ModuleType))
-        and (var_name is None
-             or (type(var_name) is str and var_name.isidentifier()))
+        and (var_name is None or _var_name_ok(var_name))
         and callable(accessor)
         and _reason_ok(reason)
     )
@@ -162,15 +200,38 @@ def entry_shape_ok(entry: Any, *, need_target: bool = False) -> bool:
             return False
         if not _reason_ok(entry.reason):
             return False
-        if need_target:
-            target_name = entry.target_class.__name__
-            if type(target_name) is not str or not target_name \
-                    or _unsafe_glyph(target_name) \
-                    or _secret_text(target_name):
-                return False
+        if need_target and target_class_name_or_none(
+                entry.target_class) is None:
+            return False
     except Exception:
         return False
     return True
+
+
+def judged_entries(rows: Any, *, need_target: bool = False) -> list:
+    """Bounded judged registry rows, first name wins.
+
+    A tampered registry (duplicate ``audit`` row overwriting the
+    real snapshot row, garbage container, unbounded row list)
+    must not shadow the real kernel or burn the observability
+    surface (kernel-check-d): exact list/tuple only, bounded
+    scan collecting judged rows to a cap, later duplicates of a
+    judged name ignored.
+    """
+    if type(rows) not in (list, tuple):
+        return []
+    judged: list = []
+    seen: set = set()
+    for entry in rows[:4096]:
+        if len(judged) >= 256:
+            break
+        if not entry_shape_ok(entry, need_target=need_target):
+            continue
+        if entry.name in seen:
+            continue
+        seen.add(entry.name)
+        judged.append(entry)
+    return judged
 
 
 def safe_text(value: Any, cap: int = 200) -> str:
@@ -188,10 +249,17 @@ def safe_text(value: Any, cap: int = 200) -> str:
         text = value if type(value) is str else str(value)
     except Exception:
         return "invalid"
-    if type(text) is not str or _secret_text(text[:8192]):
+    if type(text) is not str or len(text) > 1_000_000:
         return "invalid"
     cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
-    return cleaned.strip()[:cap]
+    # Judge the stripped text that can actually echo: a secret
+    # hiding behind 9000 spaces of prefix rode past the old
+    # head-only check once strip pulled it into the cap window
+    # (kernel-check-d).
+    stripped = cleaned.strip()
+    if _secret_text(stripped[:8192]):
+        return "invalid"
+    return stripped[:cap]
 
 
 #: Risk tier values (mirrors RiskTier values; plain strings so this
@@ -200,7 +268,13 @@ RISK_TIER_VALUES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 def action_name_or_none(value: Any) -> Optional[str]:
-    """Exact kernel action name or None; subclasses never hash/eq."""
+    """Exact kernel action name or None; subclasses never hash/eq.
+
+    Edge/empty segments (``.capability.retire`` /
+    ``capability..retire`` / ``capability.-retire``) are a second
+    identity beside the canonical dotted name (kernel-check-d);
+    identity shape/edge judgement delegates to principal_names.
+    """
     if type(value) is not str or not value or len(value) > 128:
         return None
     if value != value.strip():
@@ -209,12 +283,21 @@ def action_name_or_none(value: Any) -> Optional[str]:
         return None
     if not all(ch.isalnum() or ch in "._-" for ch in value):
         return None
-    from .path_value import _windows_alias_stem
-    from .principal_names import reserved_principal_identity
-
-    if _secret_text(value) or reserved_principal_identity(value):
+    segments = value.split(".")
+    if any(not seg or not seg[0].isalnum() or not seg[-1].isalnum()
+           for seg in segments):
         return None
-    if any(_windows_alias_stem(seg) for seg in value.split(".")):
+    from .path_value import _windows_alias_stem
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        reserved_principal_identity,
+    )
+
+    if _secret_text(value) or reserved_principal_identity(value) \
+            or identity_shape_refused(value) \
+            or identity_edge_refused(value):
+        return None
+    if any(_windows_alias_stem(seg) for seg in segments):
         return None
     return value
 
@@ -320,10 +403,6 @@ def judged_enforced_actions(value: Any) -> tuple:
         name = action_name_or_none(entry)
         if name is None or "." not in name:
             continue
-        segments = name.split(".")
-        if any(not seg or seg[0] in "-_" or seg[-1] in "-_"
-               for seg in segments):
-            continue
         if _unsafe_echo_text(name):
             continue
         if name not in seen:
@@ -368,11 +447,15 @@ def spec_echo(spec: Any) -> str:
             return "<invalid>"
         upper = folded.upper()
         if upper in RISK_TIER_VALUES:
-            echoed.append(upper)
+            token_echo = upper
         elif judged_enforced_actions([folded.lower()]):
-            echoed.append(folded.lower())
+            token_echo = folded.lower()
         else:
             return "<invalid>"
+        # Shadow duplicates (HIGH / fullwidth high) echo once,
+        # matching the deduped enforced set (kernel-check-d).
+        if token_echo not in echoed:
+            echoed.append(token_echo)
     return ",".join(echoed)[:512]
 
 

@@ -77,6 +77,25 @@ def _judged_state(kernel: object) -> Optional[str]:
     return lifecycle_state(value)
 
 
+def _lifecycle_echo(kernel: object) -> str:
+    """Bounded lifecycle echo for transition errors.
+
+    Exact enum keeps its historic ``KernelLifecycle.PAUSED``
+    form and ``None`` stays ``None``; a judged string state
+    echoes its canonical value; secret/giant/garbage mutated
+    lifecycle never rides the error text (kernel-check-d).
+    """
+    try:
+        value = getattr(kernel, "lifecycle", None)
+    except Exception:
+        return "invalid"
+    if isinstance(value, KernelLifecycle):
+        return str(value)
+    if value is None:
+        return "None"
+    return _judged_state(kernel) or "invalid"
+
+
 def is_servable(kernel: object) -> bool:
     """该内核此刻是否应当接受受门禁保护的操作。
 
@@ -110,8 +129,15 @@ def assert_servable(kernel: object, operation: str) -> None:
     （标 FAILED）两种正确写法。
     """
     if not is_servable(kernel):
+        # Class name judged like operation text: a secret-shaped
+        # or evil-metaclass class name never echoes
+        # (kernel-check-d).
+        from src.common.kernel_value import target_class_name_or_none
+
+        class_name = target_class_name_or_none(type(kernel)) \
+            or "kernel"
         raise KernelNotServableError(
-            f"{type(kernel).__name__}.{safe_text(operation, 64)} "
+            f"{class_name}.{safe_text(operation, 64)} "
             f"refused: kernel is {_judged_state(kernel) or 'invalid'}"
         )
 
@@ -225,7 +251,7 @@ class Kernel:
              "in_legal_set": in_legal_set})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot pause from {self.lifecycle}")
+                f"cannot pause from {_lifecycle_echo(self)}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def resume(self) -> None:
@@ -252,5 +278,5 @@ class Kernel:
              or _judged_state(self) == "paused"})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot resume from {self.lifecycle}")
+                f"cannot resume from {_lifecycle_echo(self)}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])
