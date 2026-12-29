@@ -6,7 +6,13 @@ judged verdict, shadow duplicate fact keys rode into the IPC
 request, and parse_result_ok accepted shadow duplicate /
 bidi / PUA / secret-shaped keys, -0.0 and unbounded total text).
 
-Residual parse surfaces trusted tampered shapes: the dual-engine
+Residuals parse-check-c 20261228: secret/split/bidi/PUA/
+surrogate string values rode the repair accept face while keys
+were judged, entity/percent/empty-punctuation duplicate keys
+posed a second identity, a 500k-key dict scanned ~35s before
+the node cap (children counted on pop), and missing/extra
+staged facts still built/verdicted.  Residual parse surfaces
+trusted tampered shapes: the dual-engine
 llm-json adapter stringified a container Space (secret included)
 into the IPC envelope, crashed on an unhashable method, echoed an
 unknown method, rode bare/secret params into the request, crashed
@@ -120,6 +126,28 @@ def parse_exact_text_or_none(value: Any,
     return text if len(text) <= limit else None
 
 
+def _key_identity(key: str, squashed_key) -> str:
+    """Decoded squashed identity; empty/punct keys share one."""
+    decoded = key
+    if any(ch in decoded for ch in "%&\\"):
+        import html as _html
+        from urllib.parse import unquote
+
+        for _ in range(3):
+            nxt = _html.unescape(unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+    return squashed_key(decoded) or "\x00empty"
+
+
+def _value_text_ok(text: str, secret_shaped) -> bool:
+    if any(unicodedata.category(ch).startswith("C")
+           and ch not in "\n\t\r\u200c\u200d" for ch in text):
+        return False
+    return not (text and secret_shaped(text))
+
+
 def parse_result_ok(value: Any) -> bool:
     """Bounded finite exact-container JSON result shape.
 
@@ -142,7 +170,9 @@ def parse_result_ok(value: Any) -> bool:
             return False
         kind = type(node)
         if kind is dict:
-            if id(node) in seen:
+            if id(node) in seen or len(node) > MAX_RESULT_NODES \
+                    or nodes + len(stack) + len(node) \
+                    > MAX_RESULT_NODES:
                 return False
             seen.add(id(node))
             squashed_seen = set()
@@ -157,14 +187,15 @@ def parse_result_ok(value: Any) -> bool:
                     return False
                 if key and secret_shaped(key):
                     return False
-                squashed = squashed_key(key)
-                if squashed:
-                    if squashed in squashed_seen:
-                        return False
-                    squashed_seen.add(squashed)
+                squashed = _key_identity(key, squashed_key)
+                if squashed in squashed_seen:
+                    return False
+                squashed_seen.add(squashed)
                 stack.append((item, depth + 1))
         elif kind is list:
-            if id(node) in seen:
+            if id(node) in seen or len(node) > MAX_RESULT_NODES \
+                    or nodes + len(stack) + len(node) \
+                    > MAX_RESULT_NODES:
                 return False
             seen.add(id(node))
             for item in list.__iter__(node):
@@ -174,6 +205,8 @@ def parse_result_ok(value: Any) -> bool:
                 return False
             total_text += len(node)
             if total_text > MAX_RESULT_TOTAL_TEXT:
+                return False
+            if not _value_text_ok(node, secret_shaped):
                 return False
         elif kind is float:
             if not math.isfinite(node):
@@ -325,11 +358,13 @@ _FACT_KEYS = {
 
 
 def parse_params_shadow_ok(method: Any, params: Any) -> bool:
-    """No shadow duplicate of a staged fact key beside the exact.
+    """Exactly the staged fact keys, no shadow/extra/missing.
 
     A fullwidth/camel/separator spelling of a fact key is a second
     fact identity riding into the IPC request (parse-check-b);
-    exact keys and ordinary unknown keys keep.
+    missing facts read as absent and extra keys (a second
+    space_id) rode too (parse-check-c), so the producer fact
+    set is exact.
     """
     if type(method) is not str or type(params) is not dict:
         return False
@@ -338,6 +373,8 @@ def parse_params_shadow_ok(method: Any, params: Any) -> bool:
         return False
     from .catalog_value import shadow_known_key
 
+    if set(dict.keys(params)) != set(known):
+        return False
     return not any(shadow_known_key(key, known)
                    for key in dict.keys(params))
 

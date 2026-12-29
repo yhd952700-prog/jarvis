@@ -130,6 +130,10 @@ def build_request(
         else parse_space_or_none(space_id)
     if judged_space is None:
         raise LlmJsonContractError("llm-json space is invalid")
+    # Raw params exact first: secret-named/unknown extra keys
+    # refuse rather than silently drop (parse-check-c).
+    if not parse_params_shadow_ok(judged_method, params):
+        raise LlmJsonContractError("llm-json params are invalid")
     judged_params = parse_params_or_none(params)
     if judged_params is None or not parse_params_shadow_ok(
             judged_method, judged_params):
@@ -340,6 +344,8 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    if not parse_params_shadow_ok(method, params):
+        raise LlmJsonContractError("llm-json params are invalid")
     judged = parse_params_or_none(params)
     if judged is None:
         raise LlmJsonContractError("llm-json params are invalid")

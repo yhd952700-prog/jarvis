@@ -37,10 +37,17 @@ def test_envelope_build_unwrap_judged():
         contract.build_request("input_gate", {"api_key": SECRET}, {})  # type: ignore[arg-type]
     with pytest.raises(contract.LlmJsonContractError):
         contract.build_request("input_gate", "global_legacy", "abc")  # type: ignore[arg-type]
+    facts = {"isinstance_error": False, "is_str": True,
+             "strip_error": False, "strip_empty": False}
     req = contract.build_request(
-        "input_gate", "global_legacy",
-        {"api_key": SECRET, "is_str": True})
+        "input_gate", "global_legacy", facts)
     assert SECRET not in repr(req)
+    # Extra secret-named key refuses, never silently drops
+    # (parse-check-c exact staged facts).
+    with pytest.raises(contract.LlmJsonContractError):
+        contract.build_request(
+            "input_gate", "global_legacy",
+            {**facts, "api_key": SECRET})
     with pytest.raises(contract.LlmJsonContractError):
         contract.unwrap_response("x")  # type: ignore[arg-type]
     with pytest.raises(contract.LlmJsonContractError):
@@ -74,7 +81,9 @@ def test_client_sidecar_fail_closed_no_echo():
 
     with pytest.raises(contract.SidecarUnavailableError) as ei:
         contract.LlmJsonClient(boom).call(
-            "input_gate", "global_legacy", {})
+            "input_gate", "global_legacy",
+            {"isinstance_error": False, "is_str": True,
+             "strip_error": False, "strip_empty": False})
     assert SECRET not in str(ei.value)
 
     class GarbageOutcome:
@@ -84,7 +93,9 @@ def test_client_sidecar_fail_closed_no_echo():
     with pytest.raises(contract.SidecarUnavailableError):
         contract.sidecar_transport(GarbageOutcome())(
             {"method": "input_gate", "space_id": "global_legacy",
-             "params": {}})
+             "params": {"isinstance_error": False, "is_str": True,
+                        "strip_error": False,
+                        "strip_empty": False}})
 
     class MissingOutcome:
         def call(self, *a, **k):
@@ -93,7 +104,9 @@ def test_client_sidecar_fail_closed_no_echo():
     with pytest.raises(contract.SidecarUnavailableError):
         contract.sidecar_transport(MissingOutcome())(
             {"method": "input_gate", "space_id": "global_legacy",
-             "params": {}})
+             "params": {"isinstance_error": False, "is_str": True,
+                        "strip_error": False,
+                        "strip_empty": False}})
 
     class BoomSidecar:
         def call(self, *a, **k):
@@ -102,7 +115,9 @@ def test_client_sidecar_fail_closed_no_echo():
     with pytest.raises(contract.SidecarUnavailableError) as ei:
         contract.sidecar_transport(BoomSidecar())(
             {"method": "input_gate", "space_id": "global_legacy",
-             "params": {}})
+             "params": {"isinstance_error": False, "is_str": True,
+                        "strip_error": False,
+                        "strip_empty": False}})
     assert SECRET not in str(ei.value)
 
 
