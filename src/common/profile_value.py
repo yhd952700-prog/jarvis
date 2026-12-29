@@ -156,6 +156,8 @@ def _secret_shaped(text: str) -> bool:
     # A bare email is an identity, not a credential (g;
     # principal-check-o keep, context/knowledge/vault same);
     # labelled email still refuses below.
+    if _bare_identifier_shape(text):
+        return False
     if re.fullmatch(
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             text):
@@ -219,6 +221,43 @@ def _labelled_bad_plain(text: str) -> bool:
             _LABELLED_BAD_PLAIN_NEGATIVE_CACHE.add(text)
         return result
     return _labelled_bad_plain_scan(text)
+
+
+_BARE_ID_RE = re.compile(
+    r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}"
+    r"|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+    r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def _bare_identifier_shape(text: str) -> bool:
+    """Bare uuid/hash hex or source path:line ref is an
+    identifier shape, not a labelled secret (ci50: leet-folding
+    a uuid4 hex fabricated a label ~0.1%/id, so audit/account/
+    record ids randomly refused; path.py:225/248/265 read as a
+    labelled value and killed capability rows). Labelled or
+    prose-embedded values never fullmatch these shapes."""
+    stripped = text.strip()
+    if _BARE_ID_RE.fullmatch(stripped):
+        return True
+    # Prefixed system ids (crypto-<ts>-<n>-<hex8>,
+    # backup_<ts>_<hex8>, hold-<hex12>) are identifier shapes;
+    # their digit runs otherwise read as bank-card/phone PII
+    # and ~6% of crypto event ids refused (ci50). Sensitive
+    # label prefixes never exempt.
+    prefixed = re.fullmatch(
+        r"([A-Za-z][A-Za-z0-9]{1,30})[-_]"
+        r"(?:[0-9a-fA-F]{8,64}|\d{9,}(?:[-_][A-Za-z0-9]+)*)",
+        stripped)
+    if prefixed and prefixed.group(1).casefold() not in (
+            "secret", "token", "password", "passwd", "credential",
+            "private", "session", "magic", "invite", "reset",
+            "access", "refresh", "api", "key", "pin", "bank",
+            "account", "credit", "national", "ssh", "sk", "ghp",
+            "gho", "akia", "aiza", "xox", "bearer"):
+        return True
+    return bool(re.fullmatch(
+        r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
+        r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*", stripped))
 
 
 def _labelled_bad_plain_scan(text: str) -> bool:

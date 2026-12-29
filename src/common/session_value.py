@@ -358,6 +358,48 @@ def _secret_shaped(text: str) -> bool:
     from .approval_value import _bare_email
     if _bare_email(text):
         return False
+    # ci50: bare uuid/hash ids and source path:line refs are
+    # identifier shapes, not secrets (leet-folding a uuid hex
+    # fabricated labels; policy.py:225/248/265 killed
+    # capability-map rows). Embedded in prose they are masked
+    # out before judging; a labelled value beside them still
+    # judges on the cleaned text.
+    from .profile_value import _bare_identifier_shape
+    stripped = text.strip().strip("`'\"")
+    if _bare_identifier_shape(stripped):
+        return False
+    if " " in text or "\t" in text or "\n" in text:
+        cleaned = " ".join(
+            "x" if _bare_identifier_shape(
+                token.strip("`'\"(),;，。；：、"))
+            or re.fullmatch(
+                r"[A-Z][A-Z0-9_]{2,63}",
+                token.strip("`'\"(),;，。；：、"))
+            else token
+            for token in re.split(r"[\s、，；]+", text))
+        cleaned = re.sub(
+            r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
+            r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*",
+            "x", cleaned)
+        if cleaned != text:
+            return _secret_shaped(cleaned)
+    elif "/" in stripped and len(stripped) <= 4096:
+        # A filesystem path judges per segment, never compacted
+        # whole (ci50 lease tmp path with a topic segment
+        # naming "token" refused as a secret). A segment that
+        # itself is a secret/labelled value still refuses.
+        from .mascot_value import _labelled_bad_text
+        from .redaction import contains_secret
+        segments = [s for s in stripped.split("/") if s]
+        if segments and not any(
+                s.strip("._-").casefold() in (
+                    "sk", "ghp", "gho", "akia", "aiza", "xox")
+                for s in segments) and all(
+                _bare_identifier_shape(s)
+                or (not contains_secret(s)
+                    and not _labelled_bad_text(s))
+                for s in segments):
+            return False
     # Bank/pin/PII labelled values and dot/slash/leet label
     # spellings (bank_account-<digits> / pin code 1234 /
     # my pin is 1234 / magic.link.<value> / credit.sc0re.750)

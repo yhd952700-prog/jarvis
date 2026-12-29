@@ -501,6 +501,9 @@ def _labelled_bad_text_scan(text: str) -> bool:
     value token keeps its digits, prose (``version 1.2.3`` /
     ``docs/guide`` / ``token count 5``) keeps.
     """
+    from src.common.profile_value import _bare_identifier_shape
+    if _bare_identifier_shape(text):
+        return False
     if _labelled_bad_text_direct(text):
         return True
     separated = re.sub(

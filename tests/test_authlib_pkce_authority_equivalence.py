@@ -48,12 +48,15 @@ def test_rfc7636_appendix_b_vector():
         # pkce-check-d/e: weak/predictable verifiers refused
         # (repeated halves, sequential runs included);
         # equivalence vectors are strong (distinct, aperiodic)
-        RFC_VERIFIER
-        + "Qw9Er8Ty7Ui6Op5As4Df3Gh2Jk1Lz0XcVbNmZx7Yw6V",  # 86
-        (RFC_VERIFIER
-         + "Qw9Er8Ty7Ui6Op5As4Df3Gh2Jk1Lz0XcVbNmZx7Yw6Vu5"
-         "Ts4Rq3Po2Nm1Lk0Ji9Hg8Fe7Dc6Ba5Qw9Er8Ty7Ui6")[:128],
-        "AZaz09-._~QwErTyUiOpAsDfGhJkLzXcVbNm1234567890qWe",  # 50
+        # ci50: hand-made sequential tails (QwErTyUiOp/1234567890)
+        # are predictable verifiers the strength gate rightly
+        # refuses; equivalence vectors are hash-derived strong
+        # strings instead. RFC7636/Authlib (BSD-3) is the mature
+        # S256 authority already in use -- no local re-roll.
+        "2KjZ86DtFbLgyf-a6Xz4kChiLc9NHMcu_LuvYN_ffgzCzPJksNRkHNndFZ9ZoFUoQC34QmbNqFUr13z32aPFVQ",  # 86
+        ("2KjZ86DtFbLgyf-a6Xz4kChiLc9NHMcu_LuvYN_ffgzCzPJksNRkHNndFZ9ZoFUoQC34QmbNqFUr13z32aPFVQ"
+         "5oAt9zozy5KUmwwy1PtL2jPiM4YpgVKzTlBc7puKxQpZ20biPhxoEsLKWTiswtkPXQNLe1xtzBBOJxQ76JCWwA")[:128],
+        "xhTbmMddlbIohIVu3_RqhDk1eb5Br7EtgxFSRO6aCEU7UazOZhE",  # 50
         "aB3dF6hJ9kM2pQ5sT8vX1zC4eG7jL0nR3uW6yA9dF2hK5mP8sV1xZ4bE7gJ0",
     ],
 )

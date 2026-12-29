@@ -55,6 +55,18 @@ def _split_secret(text: str) -> bool:
         return False
     if secret_shaped_text(text):
         return True
+    # ci50: compacting a whole filesystem path across segments
+    # fabricated a labelled secret from benign topic segments
+    # (pytest tmp .../test_wrong_token_does_not_free.../lease
+    # refused as a lease directory). Separator-split secrets
+    # are single tokens; a multi-segment path judges per
+    # segment (callers already do), never compacted whole --
+    # unless a segment itself is a secret-prefix fragment.
+    if "/" in text and not any(
+            segment.strip("._-").casefold() in (
+                "sk", "ghp", "gho", "akia", "aiza", "xox")
+            for segment in text.split("/")):
+        return False
     compact = "".join(
         ch for ch in text
         if ch not in "./|:_@#+=~% \t"

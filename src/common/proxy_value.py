@@ -630,7 +630,6 @@ def forwarded_client_ip(peer_host: Any, forwarded_for: Any,
     return str(parsed[0])
 
 
-
 _HTTPS_TLS_MODES = ("acme_public", "local_ca", "owner_cert")
 
 

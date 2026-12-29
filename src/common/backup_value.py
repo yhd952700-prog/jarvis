@@ -1119,6 +1119,7 @@ def judged_cloud_file_sync(
 def cloud_file_sync_may_run(**kwargs) -> bool:
     return judged_cloud_file_sync(**kwargs) == "run"
 
+
 # --- restic audit 20261229: backup snapshot admission ---
 # restic (BSD-2-Clause) makes encrypted deduplicated
 # snapshots to local/remote repositories with check,
