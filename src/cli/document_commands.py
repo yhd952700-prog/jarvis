@@ -96,6 +96,10 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of vCard (.vcf) contacts to CSV + manifest")
     p_ctocsv.add_argument("--src", required=True, help="source folder")
     p_ctocsv.add_argument("--out", required=True, help="output csv file")
+    p_cmerge = p_contacts_sub.add_parser(
+        "merge", help="merge a folder of vCard (.vcf) contacts into one .vcf + manifest")
+    p_cmerge.add_argument("--src", required=True, help="source folder")
+    p_cmerge.add_argument("--out", required=True, help="output vcf file")
     p_calendar = sub.add_parser("calendar", help="calendar jobs (real export)")
     p_calendar_sub = p_calendar.add_subparsers(dest="calendar_command", required=True)
     p_caltocsv = p_calendar_sub.add_parser(
@@ -398,6 +402,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "contacts", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "contacts" and getattr(args, "contacts_command", None) == "merge":
+        from src.documents.contacts_merge_job import merge_contacts
+
+        try:
+            manifest = merge_contacts(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "contacts", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
