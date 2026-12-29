@@ -340,3 +340,40 @@ def judged_vector_index(index_type: Any, *, metric: Any,
 
 def vector_index_may_search(index_type: Any, **kwargs: Any) -> bool:
     return judged_vector_index(index_type, **kwargs) is not None
+
+# Weaviate audit (20261229, BSD-3 design; wl/ enterprise not taken):
+# hybrid search fuses BM25 keyword and vector scores by alpha --
+# 0 is keyword-only, 1 is vector-only, between is a real fusion
+# needing BOTH sides present. An out-of-range or garbage alpha
+# never guesses a fusion weight, and the tenant/Space filter is
+# mandatory: hybrid recall without it crosses Spaces wider, not
+# narrower, than either side alone.
+def judged_hybrid_alpha(alpha: Any, space_id: Any,
+                        has_keyword: Any,
+                        has_vector: Any) -> Optional[str]:
+    if isinstance(alpha, bool) or not isinstance(alpha, (int, float)):
+        return None
+    weight = float(alpha)
+    if not math.isfinite(weight) or not 0.0 <= weight <= 1.0:
+        return None
+    if not isinstance(has_keyword, bool) \
+            or not isinstance(has_vector, bool):
+        return None
+    if not isinstance(space_id, str) or not space_id:
+        return "refuse_no_space"
+    if weight < 1.0 and not has_keyword:
+        return "refuse_no_keyword"
+    if weight > 0.0 and not has_vector:
+        return "refuse_no_vector"
+    if weight == 0.0:
+        return "keyword_only"
+    if weight == 1.0:
+        return "vector_only"
+    return "hybrid"
+
+
+def hybrid_may_search(alpha: Any, space_id: Any,
+                      has_keyword: Any, has_vector: Any) -> bool:
+    return judged_hybrid_alpha(alpha, space_id, has_keyword,
+                               has_vector) in (
+        "hybrid", "keyword_only", "vector_only")
