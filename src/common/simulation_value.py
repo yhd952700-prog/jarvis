@@ -325,6 +325,17 @@ def _contains_secret_joined(text: str) -> bool:
     # secret sole authority, not a local copy.
     if secret_shaped(text):
         return True
+    # chaos-check-e: hyphen/space synonym labels (magic-link /
+    # magic link / invite-code <value>) rode detail/evidence/
+    # error while the underscore spelling refused; fold the
+    # label separator and delegate compliance joined-secret.
+    import re as _re
+    from .compliance_value import (
+        _contains_secret_joined as _compliance_secret)
+    if _compliance_secret(text) or _compliance_secret(_re.sub(
+            r"(?i)\b(magic|invite|reset|verification|session)"
+            r"[- ](?=(?:link|code|token)\b)", r"\1_", text)):
+        return True
     cleaned = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in unicodedata.normalize("NFD", text)
@@ -655,7 +666,18 @@ def _chaos_text(value: Any, limit: int,
     # chaos-check-b: secret-shaped text content (not just secret
     # key names) never rides detail/evidence into the ledger;
     # contains_secret is the redaction sole authority.
-    if _contains_secret_joined(text):
+    # chaos-check-e: identity text (evidence keys, drill_id)
+    # skips the secret/PII content scan -- a digit-heavy hex
+    # drill_id read as a card/secret; key names judge by the
+    # secret-key tables, drill_id by its exact hex shape.
+    if not identity and _contains_secret_joined(text):
+        return None
+    # chaos-check-e: labelled PII (身份证号/手机号/voter id)
+    # rode detail/evidence text into the ledger while dataset/
+    # job/retention faces refused it; PII judgement delegates
+    # redaction.
+    from .redaction import pii_violations
+    if not identity and pii_violations(text):
         return None
     return text
 
@@ -678,7 +700,10 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # fullwidth-a or a+ZWJ) were two evidence identities.
         import unicodedata as _ud
         canon = _compact_text(
-            _ud.normalize("NFKC", clean_key)).casefold() \
+            _ud.normalize("NFKC", clean_key)).casefold().translate(
+                str.maketrans({"@": "a", "3": "e", "0": "o",
+                               "1": "i", "5": "s", "7": "t",
+                               "$": "s", "4": "a"})) \
             if clean_key is not None else None
         # drill-check-d: edge/encoded/injection evidence keys
         # (``.a`` / ``%61`` / ``%65rror``) posed beside the
@@ -694,8 +719,16 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # the payload secret-key table; synonym judgement
         # delegates event.
         from .event_value import _sensitive_key
+        # chaos-check-e: homoglyph (Cyrillic аuthor) and
+        # synonym-namespace (subject:/login:) evidence keys
+        # posed beside the bare key; homoglyph delegates path,
+        # namespace delegates principal_names.
+        from .path_value import mixed_homoglyph
+        from .principal_names import reserved_principal_identity
         if clean_key is not None and (
-                identity_shape_refused(clean_key)
+                mixed_homoglyph(clean_key)
+                or reserved_principal_identity(clean_key)
+                or identity_shape_refused(clean_key)
                 or identity_edge_refused(clean_key)
                 or any(ch in clean_key for ch in
                        ";|<>?#,。｡․‥…‐‑‒–—―−·・∶꞉／＼．－")):
@@ -785,7 +818,9 @@ def chaos_error_text(value: Any) -> str:
         and not (0xFDD0 <= ord(ch) <= 0xFDEF
                  or ord(ch) & 0xFFFE == 0xFFFE) else " "
         for ch in value[:4096]).strip()
-    if not text or _contains_secret_joined(text[:1024]) or not any(
+    from .redaction import pii_violations
+    if not text or _contains_secret_joined(text[:1024]) \
+            or pii_violations(text[:1024]) or not any(
             unicodedata.category(ch) not in ("Mn", "Me")
             and ch not in ("\u200c", "\u200d") for ch in text):
         return "Error: [redacted]"
@@ -810,7 +845,7 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
                 value.get("isolation"),
                 "temporary directory stand-ins only"):
         return None
-    drill_id = _chaos_text(value.get("drill_id"), 64)
+    drill_id = _chaos_text(value.get("drill_id"), 64, identity=True)
     started = _chaos_text(value.get("started_at"), 64)
     finished = _chaos_text(value.get("finished_at"), 64)
     if drill_id is None or started is None or finished is None:
@@ -852,11 +887,16 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
     scenarios = []
     passed = 0
     for raw, (sid, label) in zip(raw_scenarios, CHAOS_SCENARIOS):
+        # chaos-check-e: wrapped status ([passed]/passed。)
+        # rejected the whole stock report; shadow vocab
+        # delegates retention, garbage still refuses.
+        from .retention_value import shadow_word
+        status = shadow_word(raw.get("status")) \
+            if type(raw.get("status")) is str else None
         if not _exact_keys(raw, _CHAOS_SCENARIO_KEYS) \
                 or not _exact_text_is(raw.get("id"), sid) \
                 or not _exact_text_is(raw.get("label"), label) \
-                or type(raw.get("status")) is not str \
-                or raw.get("status") not in ("passed", "failed"):
+                or status not in ("passed", "failed"):
             return None
         detail = _chaos_text(raw.get("detail"), 512)
         evidence = _chaos_evidence(raw.get("evidence"))
@@ -869,7 +909,7 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
         # emitted shape -- passed carries non-empty evidence and
         # no error, failed carries exactly the error evidence
         # and the fixed failed detail.
-        if raw["status"] == "passed":
+        if status == "passed":
             # chaos-check-c: shadow error keys and a shadow
             # failed detail (joiner insertion) read passed.
             if not evidence or any(
@@ -880,9 +920,9 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
         elif set(evidence) != {"error"} \
                 or detail != "演练未通过，见 evidence.error":
             return None
-        passed += raw["status"] == "passed"
+        passed += status == "passed"
         scenarios.append({
-            "id": sid, "label": label, "status": raw["status"],
+            "id": sid, "label": label, "status": status,
             "detail": detail, "evidence": evidence,
             "duration_ms": duration})
     # drill-check-c: scenarios run sequentially, so their
@@ -895,11 +935,12 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
               "failed": len(scenarios) - passed}
     tier = "ready" if passed == len(scenarios) else "degraded"
     got_counts = value.get("counts")
+    from .retention_value import shadow_word as _shadow_tier
     if not _exact_keys(got_counts, counts) \
             or any(type(v) is not int
                    for v in got_counts.values()) \
             or got_counts != counts \
-            or not _exact_text_is(value.get("tier"), tier):
+            or _shadow_tier(value.get("tier")) != tier:
         return None
     return {
         "schema": "jarvis.chaos-drill/v1", "drill_id": drill_id,
@@ -924,7 +965,10 @@ def judged_chaos_history(value: Any) -> list:
     # simulation-check-d: the last-1000 slice let 1001 garbage
     # suffix rows hide every valid drill; scan backwards,
     # bounded, collecting judged rows to a cap instead.
-    collected = 0
+    # chaos-check-e: 100 stored copies of the newest drill ate
+    # the collected cap and hid every older distinct drill;
+    # the cap counts distinct drill_ids.
+    collected_ids = set()
     # simulation-check-e: the last-100000 window let 100001
     # garbage suffix rows hide every valid drill again; scan
     # the whole stored list backwards, collecting judged rows
@@ -932,12 +976,12 @@ def judged_chaos_history(value: Any) -> list:
     # check first, the list is already loaded whole).
     for offset, row in enumerate(reversed(value)):
         position = len(value) - 1 - offset
-        if collected >= 100:
+        if len(collected_ids) >= 100:
             break
         judged = chaos_report_or_none(row)
         if judged is None:
             continue
-        collected += 1
+        collected_ids.add(judged["drill_id"])
         existing = by_id.get(judged["drill_id"])
         # ci41: equal finished_at ties keep stored order (later
         # position wins the dedupe, sorts last); reversed scan
