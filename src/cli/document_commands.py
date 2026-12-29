@@ -57,6 +57,12 @@ def register_document_commands(sub) -> None:
         "unzip", help="safely extract a ZIP into a folder + manifest")
     p_unzip.add_argument("--src", required=True, help="source zip file")
     p_unzip.add_argument("--out", required=True, help="output folder")
+    p_files = sub.add_parser("files", help="file jobs (real scanning)")
+    p_files_sub = p_files.add_subparsers(dest="files_command", required=True)
+    p_dup = p_files_sub.add_parser(
+        "duplicates", help="scan a folder for duplicate files, report only")
+    p_dup.add_argument("--src", required=True, help="source folder")
+    p_dup.add_argument("--out", required=True, help="output report json file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -182,6 +188,21 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "extracted", "blocked", "failed", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "files" and getattr(args, "files_command", None) == "duplicates":
+        from src.documents.duplicates_job import scan_duplicates
+
+        try:
+            manifest = scan_duplicates(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "scanned", "failed", "duplicate_groups",
+              "duplicate_files", "reclaimable_bytes", "output")},
             ensure_ascii=False,
         ))
         return 0
