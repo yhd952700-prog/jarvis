@@ -893,6 +893,19 @@ _OPENAPI_PARAMETER_KEYS = {
 _TEMPLATE_VAR_RE = re.compile(r"[A-Za-z0-9_]+\Z")
 
 
+def _filler_text(text: str) -> bool:
+    """Invisible filler glyphs (principal authority set)."""
+    from .principal_names import _INVISIBLE_FILLERS
+
+    return any(ch in _INVISIBLE_FILLERS for ch in text)
+
+
+def _decoded_text(text: str) -> str:
+    from .protocol_value import decoded_identity_text
+
+    return decoded_identity_text(text)
+
+
 def openapi_version_or_none(value: Any) -> Optional[str]:
     """Judged OpenAPI 3.x version text, else None.
 
@@ -927,6 +940,18 @@ def _openapi_path_ok(path: str) -> bool:
         return False
     if any(ch not in "/\\" and unicodedata.normalize("NFKC", ch)
            in ("/", "\\") for ch in path):
+        return False
+    # Variant slash/dot, filler glyphs and entity/QP spellings
+    # are a second route beside the bare spelling
+    # (openapi-check-c 20261228).
+    if _filler_text(path) or any(
+            ch in "\u2044\u2215\u29f8\u29f5\uff3c\u3002\uff0e"
+            for ch in path):
+        return False
+    import html as _html
+
+    if _html.unescape(path) != path or re.search(
+            r"=[0-9A-Fa-f]{2}", path):
         return False
     if "//" in path:
         return False
@@ -1024,7 +1049,8 @@ def _openapi_data_ok(value: Any, depth: int = 0,
     if value is None or type(value) is bool:
         return True
     if type(value) is str:
-        return len(value) <= 16384 and not _unsafe_text(value)
+        return len(value) <= 16384 and not _unsafe_text(value) \
+            and not _filler_text(value)
     if type(value) is int:
         return value.bit_length() <= 1024
     if type(value) is float:
@@ -1033,11 +1059,22 @@ def _openapi_data_ok(value: Any, depth: int = 0,
         return len(value) <= 256 and all(
             _openapi_data_ok(item, depth + 1, budget) for item in value)
     if type(value) is dict:
-        return len(value) <= 256 and all(
-            type(key) is str and len(key) <= 512
-            and not _unsafe_text(key)
-            and _openapi_data_ok(item, depth + 1, budget)
-            for key, item in value.items())
+        if len(value) > 256:
+            return False
+        seen = set()
+        for key, item in value.items():
+            if type(key) is not str or len(key) > 512 \
+                    or _unsafe_text(key) or _filler_text(key):
+                return False
+            # Encoded/shadow duplicate keys are one identity
+            # (openapi-check-c 20261228).
+            identity = squashed_key(_decoded_text(key))
+            if identity and identity in seen:
+                return False
+            seen.add(identity)
+            if not _openapi_data_ok(item, depth + 1, budget):
+                return False
+        return True
     return False
 
 
@@ -1060,7 +1097,7 @@ def _openapi_url_ok(url: Any) -> bool:
     """Judged declaration URL (server/externalDocs/contact)."""
     if type(url) is not str or not url or len(url) > 2048 \
             or _unsafe_text(url) \
-            or any(ch in url for ch in ' \t"\\<>`|^') \
+            or any(ch in url for ch in ' \t"\\<>`|^#') \
             or any(unicodedata.category(ch) == "Zs" for ch in url):
         return False
     # Template variables must be balanced judged names.
@@ -1083,8 +1120,16 @@ def _openapi_url_ok(url: Any) -> bool:
         host = authority
         if ":" in authority.rsplit("}", 1)[-1]:
             host, _, port = authority.rpartition(":")
-            if not port.isdigit() or not 1 <= int(port) <= 65535:
+            if not port.isdigit() or not 1 <= int(port) <= 65535 \
+                    or (len(port) > 1 and port.startswith("0")):
                 return False
+        # Numeric host spellings (2130706433 / 0x7f000001 /
+        # 127.1) are a second loopback identity beside the
+        # dotted quad (openapi-check-c 20261228).
+        if "{" not in host and re.match(
+                r"(0[xX][0-9A-Fa-f]+|[0-9]+(\.[0-9]+){0,2})\Z",
+                host):
+            return False
         if "{" not in host and not re.match(
                 r"(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9]"
                 r"([A-Za-z0-9\-]*[A-Za-z0-9])?"
@@ -1092,7 +1137,14 @@ def _openapi_url_ok(url: Any) -> bool:
                 host):
             return False
         return True
-    return url.startswith("/") and not url.startswith("//")
+    if not url.startswith("/") or url.startswith("//"):
+        return False
+    from urllib.parse import unquote
+
+    return all(unquote(segment) not in (".", "..")
+               and not re.search(r"%(2e|2f|5c)", segment,
+                                 re.IGNORECASE)
+               for segment in url.split("/"))
 
 
 def _openapi_schema_data_ok(value: Any, depth: int = 0,
@@ -1115,9 +1167,28 @@ def _openapi_schema_data_ok(value: Any, depth: int = 0,
             if type(key) is not str or len(key) > 512 \
                     or _unsafe_text(key):
                 return False
-            if key in ("title", "description"):
-                if type(item) is not str or len(item) > 16384 \
-                        or _unsafe_prose(item):
+            if key in ("$ref", "$dynamicRef") \
+                    and type(item) is str:
+                # External refs ride into validators that fetch
+                # them (openapi-check-c 20261228); local only.
+                # A property *named* $ref carries a schema dict
+                # and recurses below instead.
+                if not item.startswith("#") \
+                        or _unsafe_text(item) or _filler_text(item):
+                    return False
+            elif key == "pattern" and type(item) is str \
+                    and _catastrophic_pattern(item):
+                return False
+            elif key == "patternProperties" \
+                    and type(item) is dict and any(
+                        _catastrophic_pattern(pat)
+                        for pat in item if type(pat) is str):
+                return False
+            elif key in ("title", "description") \
+                    and type(item) is str:
+                # A property named title/description carries a
+                # schema dict (real contract) and recurses.
+                if len(item) > 16384 or _unsafe_prose(item):
                     return False
             elif not _openapi_schema_data_ok(item, depth + 1, budget):
                 return False
@@ -1127,6 +1198,103 @@ def _openapi_schema_data_ok(value: Any, depth: int = 0,
             _openapi_schema_data_ok(item, depth + 1, budget)
             for item in value)
     return _openapi_data_ok(value, depth, budget)
+
+
+def _openapi_example_ok(value: Any) -> bool:
+    if type(value) is not dict or not _openapi_keys_ok(
+            value, ("summary", "description", "value",
+                    "externalValue")):
+        return False
+    for field in ("summary", "description"):
+        if field in value and (type(value[field]) is not str
+                               or len(value[field]) > 4096
+                               or _unsafe_prose(value[field])):
+            return False
+    if "value" in value and not _openapi_data_ok(value["value"]):
+        return False
+    if "externalValue" in value and not _openapi_url_ok(
+            value["externalValue"]):
+        return False
+    return True
+
+
+def _openapi_examples_ok(value: Any) -> bool:
+    if type(value) is not dict or len(value) > 64:
+        return False
+    return all(
+        type(name) is str and _PARAMETER_NAME_RE.match(name)
+        and _openapi_example_ok(example)
+        for name, example in value.items())
+
+
+def _openapi_header_ok(value: Any) -> bool:
+    """Judged header object (response/component/encoding)."""
+    if type(value) is not dict or not _openapi_keys_ok(
+            value, ("description", "required", "deprecated",
+                    "schema", "example", "examples", "content",
+                    "style", "explode", "allowEmptyValue",
+                    "allowReserved")):
+        return False
+    for flag in ("required", "deprecated", "explode",
+                 "allowEmptyValue", "allowReserved"):
+        if flag in value and type(value[flag]) is not bool:
+            return False
+    if "description" in value and (
+            type(value["description"]) is not str
+            or len(value["description"]) > 4096
+            or _unsafe_prose(value["description"])):
+        return False
+    if "style" in value and value["style"] not in (
+            "matrix", "label", "form", "simple",
+            "spaceDelimited", "pipeDelimited", "deepObject"):
+        return False
+    if "schema" in value and \
+            json_schema_or_none(value["schema"]) is None:
+        return False
+    if "example" in value and not _openapi_data_ok(value["example"]):
+        return False
+    if "examples" in value and not _openapi_examples_ok(
+            value["examples"]):
+        return False
+    if "content" in value and (
+            "schema" in value or not _openapi_media_content_ok(
+                value["content"], single=True)):
+        return False
+    return True
+
+
+def _openapi_link_ok(value: Any) -> bool:
+    """Judged link object: local operation reference only."""
+    if type(value) is not dict or not _openapi_keys_ok(
+            value, ("operationId", "operationRef", "description",
+                    "parameters", "requestBody", "server")):
+        return False
+    if ("operationId" in value) == ("operationRef" in value):
+        return False
+    if "operationId" in value:
+        text = value["operationId"]
+        if type(text) is not str or len(text) > 512 \
+                or _unsafe_text(text) \
+                or not _OPERATION_ID_RE.match(text):
+            return False
+    if "operationRef" in value:
+        text = value["operationRef"]
+        if type(text) is not str or len(text) > 2048 \
+                or not text.startswith("#") or _unsafe_text(text) \
+                or _filler_text(text):
+            return False
+    if "description" in value and (
+            type(value["description"]) is not str
+            or len(value["description"]) > 4096
+            or _unsafe_prose(value["description"])):
+        return False
+    for field in ("parameters", "requestBody"):
+        if field in value and not _openapi_data_ok(value[field]):
+            return False
+    if "server" in value and not _openapi_servers_ok(
+            [value["server"]]):
+        return False
+    return True
 
 
 def _openapi_media_content_ok(value: Any, single: bool = False) -> bool:
@@ -1141,11 +1309,18 @@ def _openapi_media_content_ok(value: Any, single: bool = False) -> bool:
         return False
     if single and len(value) != 1:
         return False
+    seen_media = set()
     for media_type, media in value.items():
         if type(media_type) is not str or len(media_type) > 256 \
                 or not _MEDIA_TYPE_RE.match(media_type) \
                 or _unsafe_text(media_type):
             return False
+        # Parameter dressing is one media identity beside the
+        # bare type (openapi-check-c 20261228).
+        canonical = media_type.split(";", 1)[0].strip().casefold()
+        if canonical in seen_media:
+            return False
+        seen_media.add(canonical)
         if type(media) is not dict or not _openapi_keys_ok(
                 media, ("schema", "example", "examples", "encoding")):
             return False
@@ -1155,35 +1330,44 @@ def _openapi_media_content_ok(value: Any, single: bool = False) -> bool:
             return False
         if "example" in media and not _openapi_data_ok(media["example"]):
             return False
-        if "examples" in media:
-            examples = media["examples"]
-            if type(examples) is not dict or len(examples) > 64:
-                return False
-            for name, example in examples.items():
-                if type(name) is not str \
-                        or not _PARAMETER_NAME_RE.match(name) \
-                        or type(example) is not dict \
-                        or not _openapi_keys_ok(
-                            example, ("summary", "description", "value",
-                                      "externalValue")):
-                    return False
-                if "value" in example and not _openapi_data_ok(
-                        example["value"]):
-                    return False
-                if "externalValue" in example and not _openapi_url_ok(
-                        example["externalValue"]):
-                    return False
+        if "examples" in media and not _openapi_examples_ok(
+                media["examples"]):
+            return False
         if "encoding" in media:
             encoding = media["encoding"]
-            if type(encoding) is not dict or len(encoding) > 64 or any(
-                    type(name) is not str
-                    or not _PARAMETER_NAME_RE.match(name)
-                    or type(item) is not dict
-                    or not _openapi_keys_ok(
-                        item, ("contentType", "headers", "style",
-                               "explode", "allowReserved"))
-                    for name, item in encoding.items()):
+            if type(encoding) is not dict or len(encoding) > 64:
                 return False
+            for name, item in encoding.items():
+                if type(name) is not str \
+                        or not _PARAMETER_NAME_RE.match(name) \
+                        or type(item) is not dict \
+                        or not _openapi_keys_ok(
+                            item, ("contentType", "headers", "style",
+                                   "explode", "allowReserved")):
+                    return False
+                if "contentType" in item and (
+                        type(item["contentType"]) is not str
+                        or len(item["contentType"]) > 256
+                        or not _MEDIA_TYPE_RE.match(
+                            item["contentType"])):
+                    return False
+                if "style" in item and item["style"] not in (
+                        "matrix", "label", "form", "simple",
+                        "spaceDelimited", "pipeDelimited",
+                        "deepObject"):
+                    return False
+                for flag in ("explode", "allowReserved"):
+                    if flag in item and type(item[flag]) is not bool:
+                        return False
+                if "headers" in item:
+                    headers = item["headers"]
+                    if type(headers) is not dict \
+                            or len(headers) > 64 or any(
+                                type(hname) is not str
+                                or not _PARAMETER_NAME_RE.match(hname)
+                                or not _openapi_header_ok(hitem)
+                                for hname, hitem in headers.items()):
+                        return False
     return True
 
 
@@ -1196,7 +1380,22 @@ def _openapi_responses_ok(value: Any) -> bool:
     """
     if type(value) is not dict or not value or len(value) > 64:
         return False
+    seen_codes = set()
     for code, response in value.items():
+        canonical = str(code).casefold()
+        if canonical in seen_codes:
+            return False
+        # A range code beside a specific code in its range is
+        # two answers for one status (openapi-check-c).
+        if canonical.endswith("xx") and any(
+                seen[:1] == canonical[:1] and seen.isdigit()
+                for seen in seen_codes):
+            return False
+        if canonical.isdigit() and any(
+                seen.endswith("xx") and seen[:1] == canonical[:1]
+                for seen in seen_codes):
+            return False
+        seen_codes.add(canonical)
         if type(code) is int:
             if not 100 <= code <= 599:
                 return False
@@ -1214,15 +1413,15 @@ def _openapi_responses_ok(value: Any) -> bool:
         if "content" in response and not _openapi_media_content_ok(
                 response["content"]):
             return False
-        for map_key in ("headers", "links"):
+        for map_key, judge in (("headers", _openapi_header_ok),
+                               ("links", _openapi_link_ok)):
             if map_key in response:
                 entries = response[map_key]
                 if type(entries) is not dict or len(entries) > 64 or any(
                         type(name) is not str
                         or not _PARAMETER_NAME_RE.match(name)
                         or _unsafe_text(name)
-                        or type(item) is not dict
-                        or not _openapi_data_ok(item)
+                        or not judge(item)
                         for name, item in entries.items()):
                     return False
     return True
@@ -1257,8 +1456,15 @@ def _openapi_security_ok(value: Any) -> bool:
                 return False
             if type(scopes) is not list or len(scopes) > 64 or any(
                     type(scope) is not str or len(scope) > 256
-                    or _unsafe_text(scope) for scope in scopes):
+                    or _unsafe_text(scope) or _filler_text(scope)
+                    for scope in scopes):
                 return False
+            seen_scopes = set()
+            for scope in scopes:
+                identity = squashed_key(_decoded_text(scope))
+                if identity in seen_scopes:
+                    return False
+                seen_scopes.add(identity)
     return True
 
 
@@ -1323,7 +1529,7 @@ def _openapi_parameters_ok(value: Any) -> bool:
             return False
         if "example" in entry and not _openapi_data_ok(entry["example"]):
             return False
-        if "examples" in entry and not _openapi_data_ok(
+        if "examples" in entry and not _openapi_examples_ok(
                 entry["examples"]):
             return False
         if "content" in entry and (
@@ -1460,41 +1666,221 @@ def _openapi_operation_ok(value: Dict[str, Any],
     if "externalDocs" in value and not _openapi_external_docs_ok(
             value["externalDocs"]):
         return None
-    if "callbacks" in value:
-        callbacks = value["callbacks"]
-        if not _callbacks or type(callbacks) is not dict \
-                or len(callbacks) > 64:
-            return None
-        for name, expressions in callbacks.items():
-            if type(name) is not str \
-                    or not _PARAMETER_NAME_RE.match(name) \
-                    or _unsafe_text(name) \
-                    or type(expressions) is not dict \
-                    or not expressions or len(expressions) > 64:
-                return None
-            for expression, item in expressions.items():
-                if type(expression) is not str \
-                        or len(expression) > 512 \
-                        or _unsafe_text(expression) \
-                        or type(item) is not dict \
-                        or not _openapi_keys_ok(
-                            item, _OPENAPI_METHODS):
-                    return None
-                for method_op in item.values():
-                    if type(method_op) is not dict or \
-                            _openapi_operation_ok(
-                                method_op, _callbacks=False) is None:
-                        return None
+    if "callbacks" in value and (
+            not _callbacks
+            or not _openapi_callbacks_ok(value["callbacks"])):
+        return None
     return operation_id
+
+
+def _declared_path_params(parameters: Any) -> set:
+    if type(parameters) is not list:
+        return set()
+    return {entry["name"] for entry in parameters
+            if type(entry) is dict and entry.get("in") == "path"
+            and type(entry.get("name")) is str}
+
+
+def _openapi_path_item_ok(item: Any,
+                          path: Optional[str] = None):
+    """Judged path item -> {method: operationId}, else None.
+
+    Webhook/component/callback path items were method-only, so
+    a legit summary refused while garbage operations rode in
+    components (openapi-check-c 20261228).  Template variables
+    must reconcile with declared path parameters when both
+    sides are present; a wholly undeclared template keeps
+    (minimal judged specs / drift input, established shape).
+    """
+    if item is None:
+        item = {}
+    if type(item) is not dict:
+        return None
+    ops: Dict[str, str] = {}
+    item_params = _declared_path_params(item.get("parameters"))
+    template_vars = set(re.findall(r"\{([A-Za-z0-9_]+)\}", path)) \
+        if path else set()
+    for key, value in item.items():
+        if type(key) is not str:
+            return None
+        if key in _OPENAPI_METHODS:
+            if type(value) is not dict:
+                return None
+            operation_id = _openapi_operation_ok(value)
+            if operation_id is None:
+                return None
+            if path is not None:
+                declared = item_params | _declared_path_params(
+                    value.get("parameters"))
+                if declared and template_vars \
+                        and declared != template_vars:
+                    return None
+            ops[key] = operation_id
+        elif key in ("summary", "description"):
+            if type(value) is not str or len(value) > 4096 \
+                    or _unsafe_text(value):
+                return None
+        elif key == "parameters":
+            if not _openapi_parameters_ok(value):
+                return None
+            if path is None and _declared_path_params(value):
+                # No template to reconcile against here; the
+                # declaration itself is still judged above.
+                pass
+        elif key == "servers":
+            if not _openapi_servers_ok(value):
+                return None
+        elif key.startswith("x-"):
+            if not _openapi_keys_ok({key: value}, ()):
+                return None
+        else:
+            return None
+    if path is not None and not ops and item_params \
+            and template_vars and item_params != template_vars:
+        return None
+    return ops
+
+
+def _openapi_callbacks_ok(callbacks: Any) -> bool:
+    if type(callbacks) is not dict or len(callbacks) > 64:
+        return False
+    for name, expressions in callbacks.items():
+        if type(name) is not str \
+                or not _PARAMETER_NAME_RE.match(name) \
+                or _unsafe_text(name) \
+                or type(expressions) is not dict \
+                or not expressions or len(expressions) > 64:
+            return False
+        for expression, item in expressions.items():
+            if type(expression) is not str \
+                    or len(expression) > 512 \
+                    or _unsafe_text(expression) \
+                    or _filler_text(expression) \
+                    or _openapi_path_item_ok(item) is None:
+                return False
+    return True
 
 
 _OPENAPI_TOP_KEYS = ("openapi", "info", "paths", "components",
                      "security", "servers", "tags", "externalDocs",
-                     "webhooks")
+                     "webhooks", "jsonSchemaDialects")
 _OPENAPI_COMPONENT_KEYS = (
     "schemas", "responses", "parameters", "examples",
     "requestBodies", "headers", "securitySchemes", "links",
     "callbacks", "pathItems")
+
+
+def _openapi_security_scheme_ok(entry: Any) -> bool:
+    """Judged security scheme body (openapi-check-c 20261228).
+
+    Only ``type`` was judged: a secret apiKey name, a garbage
+    http scheme and oauth flows pointing at ``javascript:``
+    with non-text scopes rode acceptance.
+    """
+    if type(entry) is not dict:
+        return False
+    kind = entry.get("type")
+    if kind not in ("apiKey", "http", "oauth2",
+                    "openIdConnect", "mutualTLS"):
+        return False
+    allowed = {
+        "apiKey": ("type", "description", "name", "in"),
+        "http": ("type", "description", "scheme", "bearerFormat"),
+        "oauth2": ("type", "description", "flows"),
+        "openIdConnect": ("type", "description", "openIdConnectUrl"),
+        "mutualTLS": ("type", "description"),
+    }[kind]
+    if not _openapi_keys_ok(entry, allowed):
+        return False
+    if "description" in entry and (
+            type(entry["description"]) is not str
+            or len(entry["description"]) > 4096
+            or _unsafe_prose(entry["description"])):
+        return False
+    if kind == "apiKey":
+        name = entry.get("name")
+        return type(name) is str and len(name) <= 128 \
+            and bool(_PARAMETER_NAME_RE.match(name)) \
+            and not _unsafe_text(name) \
+            and entry.get("in") in ("query", "header", "cookie")
+    if kind == "http":
+        scheme = entry.get("scheme")
+        if type(scheme) is not str or not re.match(
+                r"[A-Za-z][A-Za-z0-9!#$&^_.+\-]*\Z", scheme) \
+                or _unsafe_text(scheme):
+            return False
+        return "bearerFormat" not in entry or (
+            type(entry["bearerFormat"]) is str
+            and len(entry["bearerFormat"]) <= 256
+            and not _unsafe_text(entry["bearerFormat"]))
+    if kind == "openIdConnect":
+        return _openapi_url_ok(entry.get("openIdConnectUrl"))
+    if kind == "oauth2":
+        flows = entry.get("flows")
+        if type(flows) is not dict or not flows or len(flows) > 4 \
+                or not _openapi_keys_ok(flows, (
+                    "implicit", "password", "clientCredentials",
+                    "authorizationCode")):
+            return False
+        for flow_name, flow in flows.items():
+            if flow_name.startswith("x-"):
+                continue
+            if type(flow) is not dict or not _openapi_keys_ok(
+                    flow, ("authorizationUrl", "tokenUrl",
+                           "refreshUrl", "scopes")):
+                return False
+            if flow_name in ("implicit", "authorizationCode") \
+                    and not _openapi_url_ok(
+                        flow.get("authorizationUrl")):
+                return False
+            if flow_name != "implicit" and not _openapi_url_ok(
+                    flow.get("tokenUrl")):
+                return False
+            if "refreshUrl" in flow and not _openapi_url_ok(
+                    flow["refreshUrl"]):
+                return False
+            scopes = flow.get("scopes")
+            if type(scopes) is not dict or len(scopes) > 256:
+                return False
+            for scope, text in scopes.items():
+                if type(scope) is not str or not scope \
+                        or len(scope) > 256 or _unsafe_text(scope) \
+                        or _filler_text(scope) \
+                        or type(text) is not str \
+                        or len(text) > 4096 or _unsafe_prose(text):
+                    return False
+    return True
+
+
+def _openapi_component_entry_ok(section: str, entry: Any) -> bool:
+    """Judged component body per section (openapi-check-c).
+
+    Component bodies were shape-only dicts: secret examples,
+    garbage parameters/responses/headers/links/callbacks/
+    pathItems and external schema refs rode acceptance.
+    """
+    if section == "schemas":
+        return type(entry) is dict \
+            and _openapi_schema_data_ok(entry)
+    if section == "responses":
+        return _openapi_responses_ok({"200": entry})
+    if section == "parameters":
+        return _openapi_parameters_ok([entry])
+    if section == "examples":
+        return _openapi_example_ok(entry)
+    if section == "requestBodies":
+        return _openapi_request_body_ok(entry)
+    if section == "headers":
+        return _openapi_header_ok(entry)
+    if section == "links":
+        return _openapi_link_ok(entry)
+    if section == "callbacks":
+        return _openapi_callbacks_ok({"callback": entry})
+    if section == "pathItems":
+        return _openapi_path_item_ok(entry) is not None
+    if section == "securitySchemes":
+        return _openapi_security_scheme_ok(entry)
+    return False
 
 
 def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
@@ -1530,6 +1916,11 @@ def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
             if type(text) is not str or len(text) > 16384 \
                     or _unsafe_prose(text):
                 return False
+        if "summary" in info:
+            text = info["summary"]
+            if type(text) is not str or len(text) > 4096 \
+                    or _unsafe_text(text) or _filler_text(text):
+                return False
         if "termsOfService" in info and not _openapi_url_ok(
                 info["termsOfService"]):
             return False
@@ -1537,6 +1928,13 @@ def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
             contact = info["contact"]
             if type(contact) is not dict or not _openapi_keys_ok(
                     contact, ("name", "url", "email")):
+                return False
+            if "name" in contact and (
+                    type(contact["name"]) is not str
+                    or not contact["name"]
+                    or len(contact["name"]) > 256
+                    or _unsafe_text(contact["name"])
+                    or _filler_text(contact["name"])):
                 return False
             if "url" in contact and not _openapi_url_ok(contact["url"]):
                 return False
@@ -1556,9 +1954,19 @@ def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
             if type(name) is not str or not name or len(name) > 256 \
                     or _unsafe_text(name):
                 return False
+            if "identifier" in license_ and (
+                    type(license_["identifier"]) is not str
+                    or not re.match(
+                        r"[A-Za-z0-9][A-Za-z0-9.\-+]*\Z",
+                        license_["identifier"])
+                    or _unsafe_text(license_["identifier"])):
+                return False
             if "url" in license_ and not _openapi_url_ok(
                     license_["url"]):
                 return False
+    if "jsonSchemaDialects" in spec and not _openapi_url_ok(
+            spec["jsonSchemaDialects"]):
+        return False
     if "servers" in spec and not _openapi_servers_ok(spec["servers"]):
         return False
     if "security" in spec and not _openapi_security_ok(
@@ -1607,24 +2015,9 @@ def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
                         or not re.match(
                             r"[A-Za-z0-9_][A-Za-z0-9_.\-]*\Z", name) \
                         or _unsafe_text(name) \
-                        or type(entry) is not dict:
+                        or not _openapi_component_entry_ok(
+                            section, entry):
                     return False
-                if section == "securitySchemes":
-                    kind = entry.get("type")
-                    if kind not in ("apiKey", "http", "oauth2",
-                                    "openIdConnect", "mutualTLS"):
-                        return False
-                    if kind == "apiKey" and (
-                            type(entry.get("name")) is not str
-                            or entry.get("in") not in (
-                                "query", "header", "cookie")):
-                        return False
-                    if kind == "http" and type(
-                            entry.get("scheme")) is not str:
-                        return False
-                    if kind == "openIdConnect" and not _openapi_url_ok(
-                            entry.get("openIdConnectUrl")):
-                        return False
     if "webhooks" in spec:
         webhooks = spec["webhooks"]
         if type(webhooks) is not dict or len(webhooks) > 256:
@@ -1632,13 +2025,9 @@ def _openapi_top_ok(spec: Dict[str, Any]) -> bool:
         for name, item in webhooks.items():
             if type(name) is not str \
                     or not _PARAMETER_NAME_RE.match(name) \
-                    or _unsafe_text(name) or type(item) is not dict \
-                    or not _openapi_keys_ok(item, _OPENAPI_METHODS):
+                    or _unsafe_text(name) \
+                    or _openapi_path_item_ok(item) is None:
                 return False
-            for method_op in item.values():
-                if type(method_op) is not dict or _openapi_operation_ok(
-                        method_op) is None:
-                    return False
     return True
 
 
@@ -1674,48 +2063,20 @@ def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
         if type(path) is not str or not path or len(path) > 2048 \
                 or not _openapi_path_ok(path):
             return None
-        if item is None:
-            item = {}
-        if type(item) is not dict:
+        ops = _openapi_path_item_ok(item, path)
+        if ops is None:
             return None
-        ops: Dict[str, str] = {}
-        for key, value in item.items():
-            if type(key) is not str:
+        for key, operation_id in ops.items():
+            route = (_canonical_openapi_path(path), key)
+            if route in seen_routes:
                 return None
-            if key in _OPENAPI_METHODS:
-                if type(value) is not dict:
+            seen_routes.add(route)
+            if operation_id:
+                # Shadow spellings are one operation in the
+                # generated client (getUser beside get-user).
+                squashed = squashed_key(operation_id)
+                if not squashed or squashed in seen_ids:
                     return None
-                operation_id = _openapi_operation_ok(value)
-                if operation_id is None:
-                    return None
-                route = (_canonical_openapi_path(path), key)
-                if route in seen_routes:
-                    return None
-                seen_routes.add(route)
-                if operation_id:
-                    # Shadow spellings are one operation in the
-                    # generated client (getUser beside get-user).
-                    squashed = squashed_key(operation_id)
-                    if not squashed or squashed in seen_ids:
-                        return None
-                    seen_ids.add(squashed)
-                ops[key] = operation_id
-            elif key in ("summary", "description"):
-                if type(value) is not str or len(value) > 4096 \
-                        or _unsafe_text(value):
-                    return None
-            elif key == "parameters":
-                if not _openapi_parameters_ok(value):
-                    return None
-            elif key == "servers":
-                if not _openapi_servers_ok(value):
-                    return None
-            elif key.startswith("x-"):
-                if not _openapi_keys_ok({key: value}, ()):
-                    return None
-            else:
-                # $ref (unresolved here), uppercase/unknown methods and
-                # any other key would silently lose operations.
-                return None
+                seen_ids.add(squashed)
         out[path] = ops
     return out
