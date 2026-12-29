@@ -1799,7 +1799,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.headers.get_all("origin") or [],
             self.headers.get_all("host") or [],
             self.headers.get_all("sec-fetch-site") or [],
-            self.headers.get_all("referer") or [])
+            self.headers.get_all("referer") or [],
+            self.headers.get_all("referrer") or [])
 
     def _read_body(self) -> Optional[bytes]:
         """读请求体：长度垃圾/超限抛 ValueError（调用方回 413 并关连接）。"""

@@ -2782,11 +2782,18 @@ def _ws_viewer(websocket: WebSocket):
     standalone 口径，与 HTTP require_account_principal 同源），
     不过返回 None。
     """
-    # origin-check-c: 只剥 OWS，影子空 Origin 不是缺席。
-    origin = str(websocket.headers.get("origin") or "").strip(" \t")
-    if origin and not _origin_same_as_host(
-        origin, str(websocket.headers.get("host") or "")
-    ):
+    # csrf-check-b：握手判定归 websocket_value 唯一权威
+    # （此前只判 Origin 同源，无 Origin + 外站 Referer/
+    # Sec-Fetch cross-site 照握手，与网关闸口径分裂；
+    # 影子空 Origin 不是缺席同判）。
+    from ..common.websocket_value import websocket_handshake_allowed
+
+    if not websocket_handshake_allowed(
+            websocket.headers.get("origin"),
+            str(websocket.headers.get("host") or ""),
+            websocket.headers.get("sec-fetch-site"),
+            referer=websocket.headers.get("referer"),
+            referrer=websocket.headers.get("referrer")):
         return None
     from .policy import _human_claims, require_bearer_payload
 

@@ -35,8 +35,8 @@ metrics_app = MetricsApplication()
 # 走产品网关的鉴权只读面 GET /v1/events，不再留无鉴权订阅全量
 # 事件的坏先例。
 
-_GUARDED_HEADERS = frozenset(
-    {"host", "origin", "referer", "referrer", "sec-fetch-site"})
+_GUARDED_HEADERS = (
+    "host", "origin", "referer", "referrer", "sec-fetch-site")
 
 
 class _LegacyServerGuard:
@@ -46,24 +46,27 @@ class _LegacyServerGuard:
         self.inner = inner
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
+        if type(scope) is not dict or scope.get("type") != "http":
             await self.inner(scope, receive, send)
             return
-        headers: dict[str, str] = {}
-        duplicate = False
-        for raw_name, raw_value in scope.get("headers") or []:
+        # csrf-check-b：头解析/冲突归 http_headers 唯一权威
+        # （此前手写解包畸形头对直接崩 500、头数无界扫描；
+        # 同值重复与网关同口径折叠，异值冲突 fail-closed）。
+        from ..common.http_headers import (
+            HttpHeadersError,
+            headers_from_asgi_scope,
+            scope_header_conflicts,
+        )
+
+        headers = None
+        if not scope_header_conflicts(
+                scope.get("headers"), _GUARDED_HEADERS):
             try:
-                name = raw_name.decode("latin-1").lower()
-                value = raw_value.decode("latin-1")
-            except (AttributeError, UnicodeDecodeError):
-                duplicate = True
-                continue
-            if name in _GUARDED_HEADERS:
-                if name in headers:
-                    duplicate = True
-                headers.setdefault(name, value)
-        raw_host = headers.get("host", "")
-        if duplicate or not legacy_host_allowed(raw_host):
+                headers = headers_from_asgi_scope(scope.get("headers"))
+            except HttpHeadersError:
+                headers = None
+        raw_host = headers.get("host", "") if headers else ""
+        if headers is None or not legacy_host_allowed(raw_host):
             await JSONResponse(
                 {"detail": "host not allowed"}, status_code=400)(
                     scope, receive, send)

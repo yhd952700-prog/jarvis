@@ -1683,7 +1683,8 @@ def local_session_allowed(request: Request) -> bool:
     scope = getattr(request, "scope", None) or {}
     if scope_header_conflicts(
         scope.get("headers"),
-        ("host", "origin", "x-forwarded-for", "forwarded")
+        ("host", "origin", "x-forwarded-for", "forwarded",
+         "referer", "referrer", "sec-fetch-site")
         + FORWARDED_IDENTITY_HEADERS + RELAY_IDENTITY_HEADERS,
     ):
         return False
@@ -1705,6 +1706,19 @@ def local_session_allowed(request: Request) -> bool:
         # 有效端口是 80/443，与 Host 显式端口不一致同样拒绝，
         # 不因「没写端口」绕过端口一致约束。
         if host_port and str(parts.port) != host_port:
+            return False
+    else:
+        # csrf-check-b：无 Origin 时 Referer/Referrer 外站或
+        # Sec-Fetch-Site 明示非同源此前照换主人令牌（网关写
+        # 闸同口径已拒，本面是纵深第二道）；判定归 csrf_value
+        # 唯一权威，不另写解析。
+        from ..common.csrf_value import csrf_write_rejected
+
+        if csrf_write_rejected(
+                "POST", None, request.headers.get("referer"),
+                request.headers.get("sec-fetch-site"),
+                str(request.headers.get("host") or ""),
+                referrer=request.headers.get("referrer")):
             return False
     try:
         from .local_proof import peer_is_same_user

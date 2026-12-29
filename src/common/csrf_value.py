@@ -70,9 +70,12 @@ def csrf_write_rejected(
     Sec-Fetch-Site 明示非同源、或 Referer 在场但非同源
     （含垃圾/userinfo 伪装）即拒绝；无信号本机客户端放行。
     exact 类型：evil 子类钩子不造安全方法/同源。
+    安全方法只认规范拼写（csrf-check-b）：``" GET"``/
+    ``"get"``/NBSP 填充此前 strip/upper 后读安全、带外站
+    信号照放行，下游路由却按 exact 方法匹配——非规范
+    拼写按写请求判信号，无信号本机客户端不受影响。
     """
-    if type(method) is str and method.strip().upper() in _SAFE_METHODS \
-            and len(method) <= 16:
+    if type(method) is str and method in _SAFE_METHODS:
         return False
     if origin is not None and type(origin) is not str:
         return True

@@ -38,7 +38,7 @@ _HOP_BY_HOP = {
 # 鉴权（中继代持会话令牌）、内部证明/签名/冒充面。
 _STRIP_EXACT = _HOP_BY_HOP | set(RELAY_IDENTITY_HEADERS) | set(
     FORWARDED_IDENTITY_HEADERS) | {
-    "forwarded", "authorization", "x-jarvis-token",
+    "forwarded", "authorization", "x-jarvis-token", "referrer",
     "x-jarvis-view-as", "x-jarvis-local-proof", "x-jarvis-reset-proof",
     "x-jarvis-load-shed", "x-jarvis-metrics-token", "x-jarvis-signature",
     "x-jarvis-signer-fingerprint", "x-jarvis-sync-nonce",
@@ -547,14 +547,19 @@ def _one_header(values: Any) -> Optional[str]:
 
 def origin_is_own(origin_values: Any, host_values: Any,
                   sec_fetch_site_values: Any = (),
-                  referer_values: Any = ()) -> bool:
+                  referer_values: Any = (),
+                  referrer_values: Any = ()) -> bool:
     """跨站写判定：Origin/Referer/Sec-Fetch-Site 任一说跨站即拒。
 
     此前无 Origin 一律放行：跨站表单/请求只要不带 Origin，
     哪怕 Sec-Fetch-Site: cross-site 或 Referer 是外站也照写。
+    csrf-check-b：``referrer`` 拼写同判（网关/WS/旧服务
+    referer-check 已修，中继漏读且照转发上游；配对 POST
+    是中继本地面、没有网关兜底）。
     """
     for _values in (origin_values, host_values,
-                    sec_fetch_site_values, referer_values):
+                    sec_fetch_site_values, referer_values,
+                    referrer_values):
         if _values is not None and type(_values) not in (str, list, tuple):
             return False
     fetch_site = _one_header(sec_fetch_site_values) \
@@ -575,7 +580,8 @@ def origin_is_own(origin_values: Any, host_values: Any,
     from src.common.origin_value import http_same_origin_as_host
 
     for values, allow_path in ((origin_values, False),
-                               (referer_values, True)):
+                               (referer_values, True),
+                               (referrer_values, True)):
         if not values:
             continue
         text = _one_header(values)
