@@ -219,3 +219,48 @@ def judged_egress_consent(accepted: Any, current: Any) -> str:
     if accepted_set is None or current_set is None:
         return "ask"
     return "send" if current_set <= accepted_set else "ask"
+
+
+_NODE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_MAX_EVENT_HOPS = 16
+
+
+def judged_event_propagation(event_space: Any, target_space: Any,
+                             hop_count: Any, visited: Any,
+                             target_node: Any) -> Optional[str]:
+    """Event-graph propagation, loop- and Space-safe.
+
+    huginn-audit 20261229 (MIT, huginn/huginn): agents create and
+    consume events propagating along a directed graph.  In Jarvis
+    that graph must never cross a Space boundary, revisit a node
+    (loop), or run past a bounded hop count; garbage shapes read
+    None and never propagate (fail-closed).
+    """
+    for space in (event_space, target_space):
+        if type(space) is not str or not _NODE_RE.fullmatch(space):
+            return None
+    if type(hop_count) is not int or hop_count < 0:
+        return None
+    if type(visited) is not list or len(visited) > 256:
+        return None
+    for node in visited:
+        if type(node) is not str or not _NODE_RE.fullmatch(node):
+            return None
+    if type(target_node) is not str or not _NODE_RE.fullmatch(target_node):
+        return None
+    if event_space != target_space:
+        return "refuse_cross_space"
+    if target_node in visited:
+        return "refuse_loop"
+    if hop_count >= _MAX_EVENT_HOPS:
+        return "refuse_hop_limit"
+    return "propagate"
+
+
+def event_may_propagate(event_space: Any, target_space: Any,
+                        hop_count: Any, visited: Any,
+                        target_node: Any) -> bool:
+    """Only a judged propagate verdict may deliver the event."""
+    return judged_event_propagation(
+        event_space, target_space, hop_count, visited,
+        target_node) == "propagate"
