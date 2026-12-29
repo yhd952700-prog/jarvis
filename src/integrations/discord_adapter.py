@@ -31,6 +31,7 @@ from src.common.discord_value import (
     discord_count_value, discord_embed_list_or_raise,
     discord_error_envelope, discord_extra_clean,
     discord_id_or_raise, discord_id_value, discord_json_loads,
+    discord_name_value,
     discord_options_or_raise, discord_params_or_raise,
     discord_rows, discord_text_or_raise, discord_text_value,
     discord_token_or_raise, discord_webhook_name_or_raise,
@@ -220,7 +221,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                     or discord_error_envelope(user_data):
                 raise self._handle_error("Discord connect shape invalid")
             bot_id = discord_id_value(user_data.get("id"))
-            username = discord_text_value(user_data.get("username"), 128)
+            username = discord_name_value(user_data.get("username"), 128)
             if not bot_id or not username:
                 raise self._handle_error("Discord connect shape invalid")
             self._bot_user_id = bot_id
@@ -257,7 +258,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         # discord-check: tampered fields rode / crashed len().
         return self._build_status({
             "bot_user_id": discord_id_value(self._bot_user_id) or None,
-            "bot_username": discord_text_value(
+            "bot_username": discord_name_value(
                 self._bot_username, 128) or None,
             "application_id": discord_id_value(
                 self._application_id) or None,
@@ -433,7 +434,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                 content=discord_text_value(msg_data.get("content")),
                 message_id=discord_id_value(msg_data.get("id")),
                 author_id=discord_id_value(author.get("id")),
-                author_username=discord_text_value(
+                author_username=discord_name_value(
                     author.get("username"), 128),
                 guild_id=discord_id_value(msg_data.get("guild_id")),
                 timestamp=discord_text_value(
@@ -665,7 +666,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         data = self._api_call("GET", "users/@me/guilds", params=params)
         return [DiscordGuild(
             id=discord_id_value(g.get("id")),
-            name=discord_text_value(g.get("name"), 256),
+            name=discord_name_value(g.get("name"), 256),
             icon=discord_text_value(g.get("icon"), 128),
             owner_id=discord_id_value(g.get("owner_id")),
             approximate_member_count=discord_count_value(
@@ -688,7 +689,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
             raise self._handle_error("Discord guild shape invalid")
         return DiscordGuild(
             id=gid,
-            name=discord_text_value(g.get("name"), 256),
+            name=discord_name_value(g.get("name"), 256),
             icon=discord_text_value(g.get("icon"), 128),
             owner_id=discord_id_value(g.get("owner_id")),
             member_count=discord_count_value(g.get("member_count")),
@@ -724,7 +725,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         cleaned = discord_extra_clean(data)
         cleaned["id"] = uid
         if "username" in cleaned:
-            cleaned["username"] = discord_text_value(
+            cleaned["username"] = discord_name_value(
                 data.get("username"), 128)
         return cleaned
 
