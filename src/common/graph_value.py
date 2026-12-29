@@ -794,3 +794,66 @@ def impact_query_may_run(direction: Any, depth: Any,
                          index_state: Any) -> bool:
     return judged_impact_query(
         direction, depth, index_state) == "run_impact_query"
+
+
+# --- Understand Anything audit 20261229: graph build admission ---
+# Understand Anything (MIT) turns a codebase into an interactive
+# knowledge graph: deterministic tree-sitter extraction plus an
+# LLM semantic layer, graph JSON committed for the team, cloud
+# publish as a paid extra. Its first run sends the whole
+# codebase to the LLM and can burn significant tokens. Jarvis
+# sole authority here, stricter: named Space, owner-approved
+# scope with secrets excluded, LLM egress approved with a
+# bounded spend cap, deterministic extraction required, LLM
+# summaries labelled as such, nodes bounded, publishing the
+# graph needs owner approval. Garbage reads None, never builds.
+CODEBASE_GRAPH_NODE_MAX = 100000
+CODEBASE_GRAPH_SPEND_MAX_USD = 100
+
+
+def judged_codebase_graph_build(space: Any, scope_approved: Any,
+                                secrets_excluded: Any,
+                                llm_egress_approved: Any,
+                                spend_cap_usd: Any,
+                                deterministic_extraction: Any,
+                                summaries_labelled: Any,
+                                node_count: Any,
+                                publish_approved: Any,
+                                publishing: Any) -> Optional[str]:
+    if type(space) is not str or not space:
+        return None
+    for flag in (scope_approved, secrets_excluded,
+                 llm_egress_approved, deterministic_extraction,
+                 summaries_labelled, publish_approved, publishing):
+        if type(flag) is not bool:
+            return None
+    if isinstance(spend_cap_usd, bool) or not isinstance(
+            spend_cap_usd, (int, float)):
+        return None
+    if isinstance(node_count, bool) or not isinstance(
+            node_count, int):
+        return None
+    if space == "*":
+        return "refuse_wildcard_space"
+    if not scope_approved:
+        return "refuse_scope_not_approved"
+    if not secrets_excluded:
+        return "refuse_secrets_in_scope"
+    if not llm_egress_approved:
+        return "refuse_llm_egress"
+    if not 0 < spend_cap_usd <= CODEBASE_GRAPH_SPEND_MAX_USD:
+        return "refuse_spend_unbounded"
+    if not deterministic_extraction:
+        return "refuse_no_deterministic_extraction"
+    if not summaries_labelled:
+        return "refuse_unlabelled_summaries"
+    if not 1 <= node_count <= CODEBASE_GRAPH_NODE_MAX:
+        return "refuse_node_unbounded"
+    if publishing and not publish_approved:
+        return "refuse_publish_not_approved"
+    return "build_codebase_graph"
+
+
+def codebase_graph_may_build(**kwargs: Any) -> bool:
+    return judged_codebase_graph_build(
+        **kwargs) == "build_codebase_graph"
