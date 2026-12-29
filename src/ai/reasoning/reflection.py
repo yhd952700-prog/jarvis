@@ -139,7 +139,8 @@ class SelfCritique:
         """
         from src.common.score_value import critique_fields_judged
 
-        if type(self.scores) not in (list, tuple):
+        if type(self.scores) not in (list, tuple) \
+                or len(self.scores) > 64:
             return None
         triples = []
         for entry in self.scores:
@@ -208,7 +209,7 @@ class SelfCritique:
         return judged is not None and judged["overall_score"] >= 0.7
 
 
-@dataclass
+@dataclass(repr=False)
 class IterationDelta:
     """Tracks improvement between two iterations.
 
@@ -251,8 +252,16 @@ class IterationDelta:
             raise ValueError("invalid iteration delta")
         return judged
 
+    def __repr__(self) -> str:
+        judged = self._judged()
+        if judged is None:
+            return "IterationDelta(<invalid>)"
+        return (f"IterationDelta({judged['from_iteration']!r}->"
+                f"{judged['to_iteration']!r}, "
+                f"{judged['overall_change']!r})")
 
-@dataclass
+
+@dataclass(repr=False)
 class ReflectionEntry:
     """A single entry in the reflection journal.
 
@@ -286,6 +295,12 @@ class ReflectionEntry:
         if self.critique is not None \
                 and type(self.critique) is not SelfCritique:
             return None
+        # Critique only rides observation (engine shape): a
+        # critique on action fabricated the result evidence
+        # without an observation (reflect-check-b).
+        if self.critique is not None \
+                and self.phase is not ReflectionPhase.OBSERVATION:
+            return None
         judged = entry_fields_judged(
             self.entry_id, self.iteration, self.phase.value,
             self.content, self.metadata, self.timestamp,
@@ -310,6 +325,16 @@ class ReflectionEntry:
                 and metadata["score"] != \
                 judged["critique"].overall_score:
             return None
+        # Engine observation content is "Score: X.XX": a
+        # contradicting score line is a second verdict.
+        content = judged["content"]
+        if self.phase is ReflectionPhase.OBSERVATION \
+                and judged["critique"] is not None \
+                and content.startswith("Score:"):
+            expected = (f"Score: "
+                        f"{judged['critique'].overall_score:.2f}")
+            if content != expected:
+                return None
         return judged
 
     def _apply(self, judged: Dict[str, Any]) -> None:
@@ -329,8 +354,16 @@ class ReflectionEntry:
         judged["critique"] = critique.to_dict() if critique else None
         return judged
 
+    def __repr__(self) -> str:
+        judged = self._judged()
+        if judged is None:
+            return "ReflectionEntry(<invalid>)"
+        return (f"ReflectionEntry({judged['entry_id']!r}, "
+                f"iteration={judged['iteration']!r}, "
+                f"phase={judged['phase']!r})")
 
-@dataclass
+
+@dataclass(repr=False)
 class ReflectionResult:
     """Result of a full reflection process.
 
@@ -389,6 +422,11 @@ class ReflectionResult:
             clean = object.__new__(ReflectionEntry)
             clean._apply(entry_judged)
             journal.append(clean)
+        if not journal and improvements:
+            # Delta evidence without a journal fabricated an
+            # improvement (reflect-check-b); empty-journal
+            # summary alone stays the reflect-check contract.
+            return None
         # Evidence attached to a result must match its headline
         # (critique-check-b): journal final_score/iterations
         # and improvement deltas contradicting the journal
@@ -408,6 +446,18 @@ class ReflectionResult:
                 if entry.phase is ReflectionPhase.ACTION)
             if actions != judged["iterations"]:
                 return None
+            # Phase order within an iteration and journal time
+            # only move forward (reflect-check-b).
+            phase_order = {phase: index for index, phase in
+                           enumerate(ReflectionPhase)}
+            sequence = [(entry.iteration,
+                         phase_order[entry.phase])
+                        for entry in journal]
+            if sequence != sorted(sequence):
+                return None
+            stamps = [entry.timestamp for entry in journal]
+            if stamps != sorted(stamps):
+                return None
             critiques = {}
             last_score = None
             for entry in journal:
@@ -415,14 +465,46 @@ class ReflectionResult:
                     critiques[entry.iteration] = entry.critique
                     last_score = entry.critique.overall_score
             if last_score is None:
-                if judged["final_score"] != 0.0:
+                if judged["final_score"] != 0.0 \
+                        or judged["converged"]:
                     return None
             elif judged["final_score"] != last_score:
                 return None
+            # Reserved metadata reconciles with the journal
+            # critiques, not just its own entry: reflection
+            # score 999 / stale previous_score / foreign
+            # suggestions rode the result (reflect-check-b).
+            for entry in journal:
+                metadata = entry.metadata
+                own = critiques.get(entry.iteration)
+                if "score" in metadata and (
+                        own is None
+                        or metadata["score"] != own.overall_score):
+                    return None
+                if "previous_score" in metadata:
+                    previous = critiques.get(entry.iteration - 1)
+                    expected_previous = (
+                        previous.overall_score
+                        if previous is not None else None)
+                    if metadata["previous_score"] \
+                            != expected_previous:
+                        return None
+                if "suggestions" in metadata and (
+                        own is None
+                        or metadata["suggestions"]
+                        != own.suggestions):
+                    return None
             spans = [(delta.from_iteration, delta.to_iteration)
                      for delta in improvements]
-            if len(set(spans)) != len(spans) \
-                    or spans != sorted(spans):
+            # Every consecutive critique pair carries its delta:
+            # two critiques with no delta hid the improvement
+            # evidence (reflect-check-b).
+            critique_iterations = sorted(critiques)
+            expected_spans = [
+                (critique_iterations[index],
+                 critique_iterations[index + 1])
+                for index in range(len(critique_iterations) - 1)]
+            if spans != expected_spans:
                 return None
             for delta in improvements:
                 previous = critiques.get(delta.from_iteration)
@@ -439,9 +521,14 @@ class ReflectionResult:
                 previous_dims = {
                     score.dimension.value: score.score
                     for score in previous.scores}
+                # Dimension changes cover exactly the current
+                # critique dimensions: an empty map hid every
+                # dimension move (reflect-check-b).
+                if set(delta.dimension_changes) != set(current_dims):
+                    return None
                 for dim, change in \
                         delta.dimension_changes.items():
-                    if dim not in current_dims or abs(change - (
+                    if abs(change - (
                             current_dims[dim]
                             - previous_dims.get(dim, 0.0))) > 1e-9:
                         return None
@@ -471,6 +558,17 @@ class ReflectionResult:
             "converged": judged["converged"],
             "total_time_ms": judged["total_time_ms"],
         }
+
+    def __repr__(self) -> str:
+        # final_output never echoes through repr/logs, even
+        # though to_dict returns it untouched by contract.
+        judged = self._judged()
+        if judged is None:
+            return "ReflectionResult(<invalid>)"
+        return (f"ReflectionResult(iterations="
+                f"{judged['iterations']!r}, final_score="
+                f"{judged['final_score']!r}, converged="
+                f"{judged['converged']!r})")
 
 
 def _journal_content(output: Any) -> str:
@@ -717,7 +815,8 @@ class ReflectionEngine:
         """
         scores: List[CritiqueScore] = []
         if dimension_scores is not None:
-            if type(dimension_scores) is not dict:
+            if type(dimension_scores) is not dict \
+                    or len(dimension_scores) > 64:
                 raise ValueError("invalid critique")
             for dim, score in dimension_scores.items():
                 # CritiqueScore judges dim/score; feedback text is

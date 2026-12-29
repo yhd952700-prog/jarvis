@@ -54,6 +54,9 @@ def _identity_refused(text: str) -> bool:
 
     return _named_entity_shadow(text) \
         or any(ch in ";|,?#<>[]()" for ch in text) \
+        or any(ch in "\u3002\uff0e\uff0f\uff3c\u2010\u2011"
+                      "\u2012\u2013\u2014\u2015" for ch in text) \
+        or text.strip() != text \
         or text.startswith(".") or text.endswith(".") \
         or ".." in text
 
@@ -238,6 +241,19 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
                              or _org_split(folded)
                              or _auth_split(folded)):
         return None
+    # Quoted-printable secret (=73k-..., sk=2D...) is the same
+    # secret (reflect-check-b): bounded =XX decode, secret
+    # shape only -- bare a=20b prose keeps.
+    if "=" in value:
+        import re
+
+        qp = re.sub(
+            r"=([0-9A-Fa-f]{2})",
+            lambda m: chr(int(m.group(1), 16)), value[:8192])
+        if qp != value[:8192] and (contains_secret(qp)
+                                   or _org_split(qp)
+                                   or _auth_split(qp)):
+            return None
     return value
 
 
@@ -514,9 +530,40 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
         if fold in seen_keys or _sensitive_key(decoded_key):
             return None
         seen_keys.add(fold)
-        ok, judged_value = _metadata_value_judged(raw)
-        if not ok:
+        # Shadow reserved keys ( score/Score/fullwidth/entity
+        # score) bypassed the entry score/iteration
+        # reconciliation, and structural keys are a second
+        # entry verdict (reflect-check-b).
+        if judged_key.strip() != judged_key \
+                or _identity_refused(judged_key):
             return None
+        reserved = ("score", "iteration", "previous_score",
+                    "suggestions")
+        structural = ("phase", "entry_id", "content",
+                      "timestamp", "critique")
+        if fold in structural or (fold in reserved
+                                  and judged_key != fold):
+            return None
+        if judged_key == "score":
+            judged_value = score_or_none(raw, allow_none=False)
+            if judged_value is False:
+                return None
+        elif judged_key == "previous_score":
+            judged_value = score_or_none(raw)
+            if judged_value is False:
+                return None
+        elif judged_key == "iteration":
+            judged_value = _iteration_or_none(raw)
+            if judged_value is None or judged_value < 1:
+                return None
+        elif judged_key == "suggestions":
+            judged_value = critique_text_list_or_none(raw)
+            if judged_value is None:
+                return None
+        else:
+            ok, judged_value = _metadata_value_judged(raw)
+            if not ok:
+                return None
         judged_metadata[judged_key] = judged_value
     if type(timestamp) not in (int, float):
         return None
