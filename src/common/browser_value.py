@@ -496,3 +496,41 @@ def judged_cdp_bind(host: Any, token: Any) -> Optional[str]:
 def cdp_bind_may_listen(host: Any, token: Any) -> bool:
     """True only when ``judged_cdp_bind`` grants a verdict."""
     return judged_cdp_bind(host, token) is not None
+
+
+
+def judged_snapshot_ref(ref: Any, ref_generation: Any,
+                        current_generation: Any) -> Optional[int]:
+    """Snapshot-ref verdict, learned from agent-browser
+    (vercel-labs/agent-browser, Apache-2.0; design only, no code
+    copied): a ref like ``@e1`` describes the page at snapshot
+    time, and after navigation or a DOM change it is stale and
+    must be re-snapshotted before acting. Only an exact ``@eN``
+    spelling (N >= 1, no leading zero, bounded) whose generation
+    exactly equals the current snapshot generation may act;
+    stale or garbage refs/generations refuse (None), never act
+    on a possibly different element.
+    """
+    if type(ref_generation) is not int or type(current_generation) is not int:
+        return None
+    if ref_generation < 0 or current_generation < 0:
+        return None
+    if ref_generation != current_generation:
+        return None
+    if type(ref) is not str or not 3 <= len(ref) <= 12:
+        return None
+    if not ref.startswith("@e"):
+        return None
+    digits = ref[2:]
+    if not digits.isascii() or not digits.isdigit():
+        return None
+    if digits[0] == "0":
+        return None
+    return int(digits)
+
+
+def snapshot_ref_may_act(ref: Any, ref_generation: Any,
+                         current_generation: Any) -> bool:
+    """True only when ``judged_snapshot_ref`` grants a verdict."""
+    return judged_snapshot_ref(
+        ref, ref_generation, current_generation) is not None
