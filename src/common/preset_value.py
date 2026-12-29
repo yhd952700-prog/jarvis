@@ -57,9 +57,49 @@ def preset_id_or_none(value: Any, *, lower: bool = False) -> Optional[str]:
             or _windows_alias_stem(label) \
             or label.endswith(".") or "::$" in label \
             or label.casefold().endswith(":ads") \
-            or _percent_encoded(label):
+            or _percent_encoded(label) \
+            or _injection_separator(label):
         return None
     return label.lower() if lower else label
+
+
+def _injection_separator(text: str) -> bool:
+    # preset-check-f: alice;bob / alice|bob / comma / ? / #
+    # posed as a second preset/provider/scope/env identity
+    # beside the bare name (principal-check-n injection
+    # separators); AT&T / llama3:8b / mary-ann keep.
+    return any(ch in text for ch in ";|,?#")
+
+
+def _decoded(text: str) -> str:
+    """Entity/percent/escape + QP decoding, one spelling.
+
+    Decoding delegates to the protocol authority; QP is the
+    one encoding it does not cover (preset-check-f encoded
+    vocabulary / sensitive keys read the true word).
+    """
+    from src.common.protocol_value import decoded_identity_text
+    if type(text) is not str or len(text) > 512:
+        return text
+    decoded = decoded_identity_text(text)
+    if "=" in decoded:
+        import re
+        decoded = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+    return decoded
+
+
+def _sensitive_key(key) -> bool:
+    # Sensitive synonym keys (database_url /
+    # connection_string, encoded spellings included) are the
+    # same secret field (preset-check-f); judgement delegates
+    # to the tracing/event authority. Exact api_key handling
+    # stays with each face (crosses for the TS core to refuse
+    # on custom/facts, refused outright on MCP catalog).
+    from src.common.tracing_value import sensitive_key
+    return type(key) is str and (
+        sensitive_key(key) or sensitive_key(_decoded(key)))
 
 
 def _percent_encoded(text: str) -> bool:
@@ -92,8 +132,13 @@ def _unsafe_text(value: str) -> bool:
 
 
 def _secret(text: str) -> bool:
+    # QP secret (=73k-...) rode extra params / hint / facts
+    # model while plain secret refused (preset-check-f);
+    # judgement delegates to the distill authority (QP /
+    # entity / percent / split) and the session authority.
+    from src.common.distill_value import secret_shaped
     from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    return secret_shaped_text(text) or secret_shaped(text)
 
 
 def mcp_preset_or_none(preset: Any) -> Optional[dict]:
@@ -121,7 +166,12 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
     title = label_or_none(preset.get("title"), 128)
     description = _text_or_none(preset.get("description"), 512,
                                 empty_ok=True)
-    transport = label_or_none(preset.get("transport"), 32)
+    # Encoded vocabulary (std&#105;o) reads the true word
+    # (preset-check-f), garbage still refuses below.
+    transport_raw = preset.get("transport")
+    transport = label_or_none(
+        _decoded(transport_raw)
+        if type(transport_raw) is str else transport_raw, 32)
     command = label_or_none(preset.get("command"), 256)
     args_raw = preset.get("args")
     if None in (pid, name, title, description, transport, command):
@@ -152,7 +202,8 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
             # case-shadow env keys (PATH/path) both rode; on
             # Windows env names are case-insensitive, so one
             # silently won at install (preset-check-d).
-            if k is None or v is None or any(
+            if k is None or v is None \
+                    or _injection_separator(k) or any(
                     k.casefold() == seen.casefold() for seen in env):
                 return None
             env[k] = v
@@ -165,7 +216,8 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
                                    empty_ok=True)
     credential_ref = _text_or_none(preset.get("credential_ref"), 256,
                                    empty_ok=True)
-    if credential_env is None or credential_ref is None:
+    if credential_env is None or credential_ref is None \
+            or _injection_separator(credential_env):
         return None
     return {
         "id": pid, "name": name, "title": title,
@@ -202,6 +254,10 @@ def subscription_fields_or_none(*, pid, display_name, status,
     name = label_or_none(display_name, 128)
     if judged_id is None or name is None:
         return None
+    # Encoded vocabulary (official&#95;oauth) reads the true
+    # word (preset-check-f); padded/garbage still refuses.
+    if type(status) is str:
+        status = _decoded(status)
     if type(status) is not str or status not in (
             "official_oauth", "pending_official"):
         return None
@@ -221,8 +277,12 @@ def subscription_fields_or_none(*, pid, display_name, status,
         return None
     judged_scopes = []
     for scope in scopes:
-        judged = label_or_none(scope, 256)
-        if judged is None or any(ch.isspace() for ch in judged):
+        # Encoded scope (open&#105;d) reads the true word and
+        # dedupes with the bare spelling (preset-check-f).
+        judged = label_or_none(
+            _decoded(scope) if type(scope) is str else scope, 256)
+        if judged is None or any(ch.isspace() for ch in judged) \
+                or _injection_separator(judged):
             return None
         if judged.casefold() not in (
                 s.casefold() for s in judged_scopes):
@@ -248,11 +308,14 @@ def subscription_fields_or_none(*, pid, display_name, status,
                 or any(squashed_key(k) == squashed_key(seen)
                        for seen in extra)
                 or _percent_encoded(k)
+                or _sensitive_key(k)
                 or _is_reserved_authorize_key(k)):
             return None
         extra[k] = v
     judged_note = _text_or_none(note, 512, empty_ok=True)
-    judged_protocol = label_or_none(protocol, 64)
+    judged_protocol = label_or_none(
+        _decoded(protocol) if type(protocol) is str else protocol,
+        64)
     if judged_note is None or judged_protocol is None:
         return None
     return {
@@ -275,7 +338,9 @@ def supported_providers_or_none(value: Any) -> Optional[list]:
     """
     if type(value) is str:
         label = label_or_none(value, 64)
-        return [label] if label else None
+        if label is None or _injection_separator(label):
+            return None
+        return [label]
     if type(value) not in (list, tuple, set, frozenset):
         return None
     if len(value) > 256:
@@ -283,7 +348,7 @@ def supported_providers_or_none(value: Any) -> Optional[list]:
     out = []
     for item in value:
         label = label_or_none(item, 64)
-        if label is None:
+        if label is None or _injection_separator(label):
             return None
         if label.casefold() not in (o.casefold() for o in out):
             out.append(label)
@@ -315,7 +380,8 @@ def _fact_keys(preset: dict):
         # api_key still crosses for the core to refuse.
         if shadow_known_key(key, (
                 "id", "label", "base_url", "model", "hint",
-                "api_key")) or any(
+                "api_key")) or (
+                    key != "api_key" and _sensitive_key(key)) or any(
                     type(key) is str and type(seen) is str
                     and squashed_key(key) == squashed_key(seen)
                     for seen in keys):
@@ -396,7 +462,8 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
         # two keys for one field (preset-check-d).
         if shadow_known_key(key, (
                 "id", "label", "base_url", "model", "hint",
-                "api_key")):
+                "api_key")) or (
+                    key != "api_key" and _sensitive_key(key)):
             return None
         folded = squashed_key(key)
         if any(squashed_key(seen) == folded for seen in keys):

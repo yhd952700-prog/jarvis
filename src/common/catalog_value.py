@@ -633,12 +633,27 @@ def shadow_known_key(key: Any, known) -> bool:
     spelling beside the exact keys posed a second row the
     judged output silently dropped (catalog-check-h case
     only; preset-check-e fullwidth/separator/camel).
+    Encoded spellings (``&#97;pi_key`` / ``%61pi_key`` /
+    ``\\u0061pi_key`` / QP ``=61pi_key``) are the same shadow
+    key (preset-check-f); decoding delegates to the protocol
+    authority, QP is the one encoding it does not cover.
     """
     if type(key) is not str or key in known:
         return False
-    squashed = squashed_key(key)
-    return bool(squashed) and squashed in {
-        squashed_key(name) for name in known}
+    known_squashed = {squashed_key(name) for name in known}
+    candidates = [key]
+    if len(key) <= 512:
+        from src.common.protocol_value import decoded_identity_text
+        decoded = decoded_identity_text(key)
+        candidates.append(decoded)
+        if "=" in decoded:
+            import re
+            candidates.append(re.sub(
+                r"=([0-9a-fA-F]{2})",
+                lambda m: chr(int(m.group(1), 16)), decoded))
+    return any(
+        squashed_key(candidate) in known_squashed
+        for candidate in candidates if squashed_key(candidate))
 
 
 def preset_row_or_none(item: Any) -> Optional[dict]:
