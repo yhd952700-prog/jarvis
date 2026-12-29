@@ -303,15 +303,45 @@ def judged_channel_metadata(value: Any) -> None:
     walk(value, 0)
 
 
+def _word_or_none(value: Any, targets: tuple) -> Optional[str]:
+    """Wrapped/leet stock spelling reads the true word
+    (router-check-g: [pinned]/p1nned/pinned。 is pinned,
+    [failed]/f41led is failed); garbage reads None.  Shadow
+    spelling delegates to the retention authority; the leet
+    1=l/i ambiguity is judged by equivalence against the
+    target set, never a second word list."""
+    if type(value) is not str:
+        return None
+    key = _fold(value).lower()
+    if key in targets:
+        return key
+    shadow = _shadow_word(value)
+    if shadow in targets:
+        return shadow
+
+    def canon(word: str) -> str:
+        return "".join(
+            "i" if ch in "1li" else
+            "e" if ch in "3e" else
+            "a" if ch in "4a" else
+            "o" if ch in "0o" else
+            "s" if ch in "5s" else
+            "t" if ch in "7t" else ch
+            for ch in word if ch.isalnum())
+
+    folded = canon(key)
+    for target in targets:
+        if folded and folded == canon(target):
+            return target
+    return None
+
+
 def delivery_status_or_none(value: Any) -> Optional[str]:
     """Delivery state word: exact text, shadow spelling canonical.
 
     Evil str eq-hooks never forge a state; garbage reads None.
     """
-    if type(value) is not str:
-        return None
-    key = _fold(value).lower()
-    return key if key in DELIVERY_STATES else None
+    return _word_or_none(value, DELIVERY_STATES)
 
 
 # --- router-check 续批 c: quality outcome / savings / state path ---
@@ -321,10 +351,9 @@ MAX_SAVINGS_USD = 1e9
 
 def grade(value: Any) -> str:
     """成本路由分级：light/hard/pinned 归一，垃圾拒绝不落 hard 桶。"""
-    if type(value) is str:
-        key = _fold(value).lower()
-        if key in GRADES:
-            return key
+    word = _word_or_none(value, GRADES)
+    if word is not None:
+        return word
     raise ValueError("grade must be light, hard or pinned")
 
 
@@ -376,6 +405,13 @@ def saved_model_record(value: Any) -> Optional[dict]:
         return None
     if "enabled" in value and value.get("enabled") is not True:
         return None
+    # router-check-g: a shadow-spelled enabled=false
+    # ([enabled]/en4bled/enabled•) disables the same record,
+    # never revives it under the missing-exact-key default.
+    for key, item in dict.items(value):
+        if type(key) is str and _shadow_word(key) == "enabled" \
+                and item is not True:
+            return None
     record_id = label_or_none(value.get("id"), MAX_ROUTE_ID)
     if record_id is None:
         return None
@@ -419,13 +455,15 @@ def headers(value: Any, field: str = "headers") -> dict:
             raise ValueError(f"{field} entries must be bounded labels")
         # HTTP header names are case-insensitive: X-Route/x-route
         # with different values is a second routing identity.
-        # Separator spellings (X_Route/X.Route, route-check) are
-        # the same header under proxy normalisation, not a second.
-        folded = cleaned_key.casefold().replace("_", "-") \
-            .replace(".", "-")
+        # Separator/wrapped spellings (X_Route/X.Route/X/Route/
+        # [X-Route], route/router-check-g) are the same header
+        # under proxy normalisation, not a second: one shadow-
+        # squashed identity, first wins on equal values.
+        folded = "".join(ch for ch in _squash_shadow(cleaned_key)
+                         if ch.isalnum())
         for existing in out:
-            if existing.casefold().replace("_", "-") \
-                    .replace(".", "-") == folded:
+            if "".join(ch for ch in _squash_shadow(existing)
+                       if ch.isalnum()) == folded:
                 if out[existing] != cleaned:
                     raise ValueError(
                         f"{field} shadow duplicate key")
@@ -436,8 +474,12 @@ def headers(value: Any, field: str = "headers") -> dict:
 
 
 def scope_or_none(value: Any) -> Optional[str]:
-    """L0-L7 scope 读面：垃圾（含 unhashable）读 None 不崩。"""
-    folded = _fold(value)
+    """L0-L7 scope 读面：垃圾（含 unhashable）读 None 不崩。
+
+    Wrapped/lower stock spellings ([L3]/l3/L3。) read the
+    true scope (router-check-g); L9/garbage still read None.
+    """
+    folded = _fold(value).strip("[]()«»•。 ").upper()
     if folded in {f"L{i}" for i in range(8)}:
         return folded
     return None
@@ -554,6 +596,23 @@ SENSITIVE_MARKS = frozenset({
     "для_служебного_пользования",
     "不得复制", "严禁复制", "禁止打印", "不得打印", "禁止拍照",
     "人事档案", "工资表", "客户名单",
+    # router-check-g: sovereignty/residency, foreign
+    # no-distribution phrases, JP/KR/CJK no-removal/no-copy/
+    # no-screenshot and unpublished/inside-information marks,
+    # SCI/codeword and bare HIPAA/GDPR/CCPA declarations are
+    # the same stay-local declaration.
+    "sovereign_data", "data_sovereignty", "sovereign_cloud_only",
+    "in_country_only", "domestic_only", "data_localization",
+    "localization_required", "diffusion_restreinte",
+    "ne_pas_diffuser", "nicht_weitergeben", "no_distribuir",
+    "non_divulgare", "niet_verspreiden",
+    "厳重注意", "持出禁止", "複写禁止", "転送禁止", "閲覧注意",
+    "반출금지", "복사금지", "전달금지", "사외비",
+    "禁止带出", "不得带出", "禁止外带", "禁止截图", "不得截图",
+    "禁止录屏", "未公开", "未发布", "内幕信息", "内幕消息",
+    "员工名单", "工资单",
+    "sci", "ts_sci", "codeword_protected", "protectively_marked",
+    "hipaa", "gdpr_data", "ccpa_data",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -856,7 +915,10 @@ def _permission_key(key: Any) -> bool:
     if set(tokens) & {"share", "shared", "send", "forward"} and (
             len(tokens) == 1 or set(tokens) & {
                 "can", "may", "allowed", "able", "permitted",
-                "permission", "allow"}):
+                "permission", "allow",
+                # router-check-g: share_data=false denies sharing
+                # the data itself; share_count=0 never matches.
+                "data", "information", "record", "records"}):
         return True
     # route-check: exportable/transferable and qualified
     # remote/offsite/vendor/third-party permission keys;
@@ -990,14 +1052,15 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if token_set & {"local", "device", "machine", "premises",
                     "prem", "offline"} and token_set & {
             "must", "keep", "stay", "only", "retain",
-            "retention", "processing", "never", "leave",
-            "leaves"}:
+            "retention", "processing", "process", "never",
+            "leave", "leaves"}:
         return True
     if token_set & {"send", "share", "sharing", "upload",
                     "export", "distribute", "distribution",
                     "disclose", "disclosure", "forward",
                     "circulate", "circulating", "forwarding",
-                    "copy", "print", "disclosed", "shared",
+                    "copy", "copying", "print", "printing",
+                    "download", "downloads", "disclosed", "shared",
                     "distributed", "circulated", "forwarded",
                     "published", "released", "retain",
                     # classification-check: not_for_circulation /
@@ -1375,6 +1438,17 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 return True
             if _permission_key(k) and _permission_denied(v):
                 return True
+            # router-check-g: residency/jurisdiction *_only values
+            # (data_residency=eu_only, location=in_country_only)
+            # confine routing to that jurisdiction, never a
+            # non-sensitive region label (eu-west never matches).
+            if set(_shadow_tokens(k)) & {
+                    "residency", "location", "jurisdiction",
+                    "sovereignty", "localization", "region"}:
+                value_tokens = _shadow_tokens(v)
+                if len(value_tokens) >= 2 \
+                        and value_tokens[-1] == "only":
+                    return True
             # sensitivity-check-d: dissemination/distribution/
             # circulation = limited/controlled/restricted is a
             # limited-dissemination declaration; bare "limited"
@@ -1455,7 +1529,13 @@ def audit_event(value: Any) -> dict:
                        ("secret", "token", "password", "passwd",
                         "passphrase", "pwd", "apikey", "privatekey",
                         "accesskey", "bearer", "credential",
-                        "authorization", "cookie")):
+                        "authorization", "cookie",
+                        # router-check-g: pin/pass/otp/recovery
+                        # code keys drop like the plain secret key;
+                        # author/country_code never match.
+                        "pincode", "passcode", "otp",
+                        "verificationcode", "recoverycode",
+                        "backupcode", "authcode", "logincode")):
             continue
         # Shadow-duplicate keys (route-check): Route/route and
         # x-route/x_route are one audit identity, first wins.
