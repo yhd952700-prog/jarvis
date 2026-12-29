@@ -587,3 +587,49 @@ def judged_secret_fill(scope: Any, url: Any) -> Optional[str]:
 def secret_fill_may_type(scope: Any, url: Any) -> bool:
     """True only when ``judged_secret_fill`` grants a verdict."""
     return judged_secret_fill(scope, url) is not None
+
+
+
+_SENSITIVE_HEADERS = frozenset({
+    "cookie", "setcookie", "authorization", "proxyauthorization",
+    "xapikey", "apikey", "xauthtoken", "authtoken", "xaccesstoken",
+    "accesstoken", "xsessiontoken", "sessiontoken", "xcsrftoken",
+    "csrftoken", "xpassword", "password",
+})
+
+
+def _fold_header_name(name: str) -> str:
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", name).lower()
+    folded = "".join(ch for ch in folded if ch not in "-_ \t​‌‍﻿")
+    return folded.replace("0", "o").replace("1", "i").replace("3", "e")
+
+
+def judged_network_headers(value: Any) -> Optional[dict]:
+    """Network-header redaction verdict, learned from Chrome
+    DevTools MCP (ChromeDevTools/chrome-devtools-mcp; Apache-2.0
+    to v1.16.0, BSD-3-Clause after the 2026-12-14 move into
+    Chromium devtools-frontend; design only, no code copied):
+    its network tools hand Cookie/Set-Cookie to the model unless
+    redaction is opted in, and default-redaction was declined.
+    Jarvis inverts that: sensitive headers (shadow spellings
+    folded: case, separators, fullwidth, leet) are redacted by
+    default before any model sees them, and garbage structure
+    refuses (None) instead of passing through unredacted.
+    """
+    if type(value) is not dict or len(value) > 500:
+        return None
+    out = {}
+    for name, val in value.items():
+        if type(name) is not str or type(val) is not str:
+            return None
+        if not name or len(name) > 256 or len(val) > 8192:
+            return None
+        if _has_surrogate(name) or _has_surrogate(val):
+            return None
+        if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in name):
+            return None
+        out[name] = ("[redacted]" if _fold_header_name(name)
+                     in _SENSITIVE_HEADERS else val)
+    return out
