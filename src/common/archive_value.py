@@ -54,6 +54,13 @@ coexisted beside the bare key, and a bare-email marker value
 was refused.  Namespace delegates compliance, leet-reserved
 delegates mascot, labelled text delegates mascot.
 
+archive-check-h: pipe/box variant separators and the
+remaining CJK wraps (double angle / tortoise variants) were
+second member/pattern identities, variant/wrapped spellings
+rode marker values/keys beside the member face that refused
+them, and a dotted shadow duplicate marker key (a.uthor
+beside author) coexisted.  Spaced prose separators keep.
+
 archive-check-d: percent-encoded spellings were second member/
 root/pattern/label/marker-key identities, separator-split secrets
 rode member/pattern/marker text and a secret-shaped version,
@@ -128,17 +135,19 @@ def _encoded_or_split_secret(text: str) -> bool:
     # A split secret hiding in one path segment behind an
     # extension (``src/s.k-<token>.txt``) is the same secret.
     for part in re.split(r"[\s/]+", text):
-        variants = [part]
-        if "." in part:
-            variants.append(part.rsplit(".", 1)[0])
+        # Judge the stem behind an extension, not the whole
+        # part: a prose stem (bank-account-explained) must not
+        # read secret-shaped only from its .txt tail (h).
+        variants = [part.rsplit(".", 1)[0] if "." in part
+                    else part]
         if any(_split_secret(v) or secret_shaped_text(v)
                for v in variants if v):
             return True
     return False
 
 
-_WRAP_OPEN = "([{\u00ab\u2039\u300c\u300e\u3008\u3010\u3014"
-_WRAP_CLOSE = ")]}\u00bb\u203a\u300d\u300f\u3009\u3011\u3015"
+_WRAP_OPEN = "([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010\u3014\u3016\u3018\u301a"
+_WRAP_CLOSE = ")]}\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u3015\u3017\u3019\u301b"
 _VARIANT_TAIL = "\u2022\u00b7\u3002\uff0e\u2219\u22c5"
 
 
@@ -155,8 +164,16 @@ def _variant_wrapped_overlay(text: str) -> bool:
 
     if overlay_mark_refused(text):
         return True
+    # Pipe/box variant separators (archive-h): an unspaced
+    # ``alice|bob``-shaped spelling is a second identity;
+    # spaced prose (``a | b``) keeps.
+    if re.search(r"[^\s|\u00a6\u2016\u2502\u2503\u2758]"
+                 r"[|\u00a6\u2016\u2502\u2503\u2758]"
+                 r"[^\s|\u00a6\u2016\u2502\u2503\u2758]",
+                 text):
+        return True
     for part in re.split(r"[/\s]+", text):
-        if not part or part in ("*", "**"):
+        if not part or part in ("*", "**") or len(part) == 1:
             continue
         if _encoded_variant_refused(part):
             return True
@@ -384,7 +401,9 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
         for key, value in pairs:
             # Leet shadow duplicates (4uthor beside author)
             # are one key identity (archive-f).
-            folded = "".join(shadow_fold_text(key).split()).translate(
+            folded = re.sub(
+                r"[^a-z0-9]", "",
+                "".join(shadow_fold_text(key).split())).translate(
                 str.maketrans({"0": "o", "1": "l", "3": "e",
                                "4": "a", "5": "s", "7": "t",
                                "@": "a", "$": "s"}))
@@ -426,6 +445,7 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                     or (not bare_email and (
                         secret_shaped_text(value)
                         or _encoded_or_split_secret(value)
+                        or _variant_wrapped_overlay(value)
                         or _namespace_leet_labelled(value))):
                 return None, False
             return unicodedata.normalize("NFC", value), True
@@ -450,6 +470,7 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                         or not _has_substance(key) \
                         or secret_shaped_text(key) \
                         or _encoded_or_split_secret(key) \
+                        or _variant_wrapped_overlay(key) \
                         or _namespace_leet_labelled(key):
                     return None, False
                 folded_key = shadow_fold_text(key)
