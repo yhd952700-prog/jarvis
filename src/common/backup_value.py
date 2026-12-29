@@ -120,10 +120,27 @@ def _pii_text(text: str) -> bool:
     return bool(pii_violations(text))
 
 
+def _bare_email(text: str) -> bool:
+    import re as _re
+    return _re.fullmatch(
+        r"[^@\s;|<>?#,:]+@[^@\s;|<>?#,:]+\.[^@\s;|<>?#,:]+",
+        text) is not None
+
+
 def _clean_text(value: Any, limit: int = 4096) -> Optional[str]:
     text = _exact_text(value, limit)
-    if text is None or _shadow_text(text) or _secret_text(text) \
-            or _pii_text(text):
+    if text is None or _shadow_text(text):
+        return None
+    # backup-check-k: bare email text read secret-shaped and
+    # refused while id/principal faces keep it; labelled
+    # bank/pin/PII text (bank_account-<digits> / pin code /
+    # magic_link-<value>) rode beside mascot/grant faces
+    # that refused it; labelled judgement delegates mascot.
+    if _bare_email(text):
+        return text
+    from src.common.mascot_value import _labelled_bad_text
+    if _secret_text(text) or _pii_text(text) \
+            or _labelled_bad_text(text):
         return None
     return text
 
@@ -178,11 +195,18 @@ def judged_backup_id(value: Any) -> Optional[str]:
     # backup-check-j: bare email identity read secret-shaped
     # and refused, while principal/restore faces keep it;
     # labelled/namespace forms already refused above.
-    import re as _re2
-    if _re2.fullmatch(
-            r"[^@\s;|<>?#,:]+@[^@\s;|<>?#,:]+\.[^@\s;|<>?#,:]+",
-            text):
+    if _bare_email(text):
         return text
+    # backup-check-k: non-ASCII namespace (human+CJK+alice)
+    # and leet reserved (nu11/gl0bal_legacy) spellings posed
+    # as a second backup beside the bare id; namespace
+    # delegates compliance, leet-reserved mascot.
+    from src.common.compliance_value import _namespace_rest
+    from src.common.mascot_value import _leet_reserved
+    if _namespace_rest(text) is not None or (
+            any(ch.isdigit() for ch in text)
+            and _leet_reserved(text)):
+        return None
     judged = component_or_none(text)
     if judged is None or reserved_principal_identity(judged):
         return None
@@ -399,10 +423,15 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
         # backup-check-j: token_count is a count, not a
         # credential; sensitive judgement dropped it while
         # params/json faces keep it.
+        # backup-check-k: bank_account metadata key rode
+        # while json/params dropped it; bank/pin/ssh key
+        # judgement delegates mascot secret-key authority.
+        from src.common.mascot_value import _secret_key
         if canonical.strip().lower() != "token_count" and (
                 canonical.strip().lower() in _SENSITIVE_KEYS
                 or _sensitive_key(canonical)
-                or _event_key(canonical)):
+                or _event_key(canonical)
+                or _secret_key(canonical, item)):
             continue
         seen.update(identities)
         if folded == "encryptionformat":
@@ -450,6 +479,20 @@ def _clean_path_text(value: Any) -> Optional[str]:
     for part in text.replace("\\", "/").split("/"):
         if len(part) >= 2 and (
                 (part[0], part[-1]) in (
+                    ("[", "]"), ("\u00ab", "\u00bb"),
+                    ("(", ")"))):
+            return None
+        # backup-check-k: namespace/leet-reserved/labelled
+        # segment (human+CJK+alice.txt / nu11.txt /
+        # bank_account-<digits>.txt) and wrapped stem
+        # ([alice].txt) rode backup/manifest paths as a
+        # second identity; segment judgement delegates
+        # archive authority.
+        from src.common.archive_value import (
+            _namespace_leet_labelled)
+        stem = part.rsplit(".", 1)[0] if "." in part else part
+        if _namespace_leet_labelled(part) or (
+                len(stem) >= 2 and (stem[0], stem[-1]) in (
                     ("[", "]"), ("\u00ab", "\u00bb"),
                     ("(", ")"))):
             return None
@@ -600,8 +643,15 @@ def _is_json_value(value: Any, depth: int) -> bool:
                 value.encode("utf-8")
             except UnicodeEncodeError:
                 return False
-            if _shadow_text(value) or _secret_text(value) \
-                    or _pii_text(value):
+            # backup-check-k: labelled bank/pin value rode
+            # the JSON payload; bare email was refused.
+            from src.common.mascot_value import (
+                _labelled_bad_text)
+            if _shadow_text(value) or (
+                    not _bare_email(value) and (
+                        _secret_text(value)
+                        or _pii_text(value)
+                        or _labelled_bad_text(value))):
                 return False
         return True
     if type(value) is int:
