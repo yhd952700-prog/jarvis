@@ -138,6 +138,13 @@ no-Space global, leet shadow/wrapped/variant keys rode office
 layouts, leet reserved placeholders posed as ids/names/owners,
 and a duplicate manifest prefix hid the true file.
 
+department-check-d residuals: labelled PII / synonym-secret
+department values and leet sensitive spellings rode beside
+the tag/filename/layout faces that refused them, synonym
+department keys in a binding row presented a second
+department or read as unset, and colon/comma spacing
+variants split one department into two labels.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -1036,6 +1043,46 @@ def _department_shadow(text: str) -> bool:
                for copy in _nonascii_separator_copies(text))
 
 
+def _department_pii_or_secret(text: str) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive department.
+
+    department-check-d: ``身份证号-<number>`` /
+    ``voter-id-<value>`` / ``magic_link-<value>`` rode
+    bind_bot/registry beside the tag (tag-check-d) and
+    filename (company-check-f) faces that already refused
+    them, and leet ``passw0rd``/``s3cret``/``t0ken`` rode
+    beside the tag/layout faces.  Judgement delegates to the
+    redaction/privacy/retention authorities; bare topic
+    labels (``password manager`` / ``token count`` /
+    ``magic link``) carry no value and keep.
+    """
+    import re as _re
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key, pii_violations
+    from .retention_value import _joined_secret
+    # No colon-folded copy: ``password-manager`` prose keeps
+    # (company-check-f filename precedent); the prefix-token
+    # judgement below still catches labelled values.
+    for copy in {text, text.replace("-", " "),
+                 text.replace("_", " ")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    tokens = [t for t in _re.split(r"[-_ ]+", text) if t]
+    for token in tokens:
+        if _is_plaintext_field(token) and any(
+                ch.isdigit() or ch == "@" for ch in token):
+            return True
+    for cut in range(1, len(tokens)):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if (_is_pii_key(prefix)
+                or _is_plaintext_field(prefix)) \
+                and (any(ch.isdigit() for ch in rest)
+                     or len(rest) >= 12):
+            return True
+    return False
+
+
 def department_or_none(value: Any) -> Optional[str]:
     """Bounded single-line department; empty reads unset ''."""
     if value is None:
@@ -1045,14 +1092,23 @@ def department_or_none(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
+    # department-check-d: colon/comma spacing variants
+    # (``Team : Alpha`` / ``Team:  Alpha`` / ``sales , ops``)
+    # split one department into two labels or refused beside
+    # the registry face that folded double spaces; fold space
+    # runs and space-before-punctuation to the one label.
+    # Tab stays refused by the label face below.
+    import re as _re
+    text = _re.sub(r" +([:,])", r"\1",
+                   _re.sub(r" {2,}", " ", text.strip()))
     judged = _label_judged(text, 128)
     if judged is not None:
-        return None if _department_shadow(judged) else judged
+        return None if _department_shadow(judged) \
+            or _department_pii_or_secret(judged) else judged
     # ci38: a department title "Team: Alpha" is prose, not a
     # namespace identity (team:alpha).  Colon+space with a
     # container head keeps; actor heads (agent: alice) refuse.
-    import re as _re
-    m = _re.fullmatch(r"([A-Za-z][A-Za-z ]{0,30}): (\S.*)", text.strip())
+    m = _re.fullmatch(r"([A-Za-z][A-Za-z ]{0,30}): (\S.*)", text)
     if m and m.group(1).strip().casefold() not in (
             "agent", "human", "bot", "user", "owner", "role",
             "principal", "system", "space", "company", "admin",
@@ -1060,7 +1116,7 @@ def department_or_none(value: Any) -> Optional[str]:
             "employee", "member", "null", "none", "undefined"):
         from .catalog_value import label_or_none as _label
         from .grant_value import _encoded_shadow, _named_entity_shadow
-        judged = _label(text.strip(), 128, allow_reserved=True)
+        judged = _label(text, 128, allow_reserved=True)
         # space-check-e: the colon-prose fallback bypassed
         # secret/entity/filler judgement (QP secret and
         # entity spellings landed as departments).
@@ -1078,6 +1134,8 @@ def department_or_none(value: Any) -> Optional[str]:
                 or _reserved_or_homoglyph(tail) \
                 or _department_shadow(judged) \
                 or _department_shadow(tail) \
+                or _department_pii_or_secret(judged) \
+                or _department_pii_or_secret(tail) \
                 or filler_or_noncharacter(judged) \
                 or _has_invisible(judged):
             return None
@@ -1085,11 +1143,33 @@ def department_or_none(value: Any) -> Optional[str]:
     return None
 
 
+# department-check-d: synonym department keys are the same
+# department declaration beside the canonical key; in a
+# binding row they presented a second department, or read as
+# unset alone beside the ownership-meta face that already
+# refused bare team/division/unit.  Refuse the whole row
+# fail-closed; unrelated keys (note/author/token_count) keep.
+_DEPARTMENT_SYNONYMS = frozenset(
+    {stem + suffix
+     for stem in ("dept", "division", "unit", "team", "group",
+                  "section", "branch", "department")
+     for suffix in ("", "id", "name", "title", "handle",
+                    "urn", "arn", "slug", "ref", "uuid",
+                    "guid", "code", "key")}
+    - {"department"})
+
+
 def binding_row_out(row: Any) -> Optional[Dict[str, Any]]:
     """Canonical bot-binding row or None (garbage skipped)."""
     row = _row_view(row)
     if row is None:
         return None
+    for key in row:
+        if key != "department" and (
+                _shadow_candidates(key)
+                | {_canonical_key(key)}) \
+                & _DEPARTMENT_SYNONYMS:
+            return None
     bot_id = bot_id_or_none(row.get("bot_id"))
     company_id = _canonical_id(row, "company_id")
     space_id = _canonical_id(row, "space_id")
