@@ -900,3 +900,62 @@ def judged_external_agent_session(
 
 def external_agent_may_start(**kwargs) -> bool:
     return judged_external_agent_session(**kwargs) == "start"
+
+
+
+# --- Karpathy-skills audit (queue 136, design learned) ---
+# One short guidelines file, four rules: think before coding,
+# simplicity first, surgical changes, goal-driven execution.
+# Jarvis stricter: assumptions stated, major ambiguity asked,
+# no unrequested features/speculative abstraction, surgical
+# bounded scope, verifiable goal + verification plan.
+
+AMBIGUITY_LEVELS = frozenset({"none", "minor", "major"})
+
+
+def judged_coding_discipline(
+        space_id, assumptions_stated, ambiguity,
+        owner_asked_when_unclear, scope_files,
+        unrequested_features, new_abstractions, surgical,
+        success_criteria, verification_planned, trivial):
+    """Coding-task discipline admission; garbage reads None."""
+    flags = (assumptions_stated, owner_asked_when_unclear,
+             unrequested_features, surgical,
+             verification_planned, trivial)
+    if any(type(f) is not bool for f in flags):
+        return None
+    if type(space_id) is not str or type(ambiguity) is not str \
+            or type(success_criteria) is not str:
+        return None
+    if type(scope_files) is not int \
+            or type(new_abstractions) is not int:
+        return None
+    if ambiguity not in AMBIGUITY_LEVELS:
+        return None
+    if space_id == "*":
+        return "refuse_wildcard_space"
+    if not space_id.strip():
+        return None
+    if not assumptions_stated:
+        return "refuse_assumptions_silent"
+    if ambiguity == "major" and not owner_asked_when_unclear:
+        return "refuse_unclear_not_asked"
+    if unrequested_features:
+        return "refuse_unrequested_features"
+    if new_abstractions < 0 or new_abstractions > 2:
+        return "refuse_speculative_abstraction"
+    if not surgical:
+        return "refuse_collateral_edits"
+    if not 1 <= scope_files <= 200:
+        return "refuse_scope_unbounded"
+    if trivial and scope_files > 5:
+        return "refuse_scope_unbounded"
+    if not success_criteria.strip():
+        return "refuse_no_verifiable_goal"
+    if not verification_planned:
+        return "refuse_no_verification_plan"
+    return "start"
+
+
+def coding_task_may_start(**kwargs) -> bool:
+    return judged_coding_discipline(**kwargs) == "start"
