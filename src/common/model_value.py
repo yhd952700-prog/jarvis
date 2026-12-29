@@ -27,6 +27,17 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     delegate for the cleaned text."""
     if type(v) is not str or len(v) > cap + 1024:
         return None
+    # Bare email identity (model-check-k): alice@example.com
+    # read no identity (secret shape), contradicting the
+    # principal-check-o / model-check-j keep list; a bare
+    # email is PII, not a credential. Labelled email still
+    # refuses below.
+    import re
+    bare = unicodedata.normalize("NFKC", v).strip()
+    if len(bare) <= cap and re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            bare):
+        return bare
     x = label_or_none(v, cap, allow_reserved=allow_reserved)
     if x is None:
         return None
@@ -53,6 +64,13 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
         return None
     if all(unicodedata.category(ch).startswith("M")
            or ch in ("\u200c", "\u200d", " ") for ch in x):
+        return None
+    # Overlay identity (model-check-k): a combining-overlay
+    # spelling rode id/owner/provider/label beside the bare
+    # name; judgement delegates the principal authority.
+    # Combining accents (cafe\u0301) keep.
+    from src.common.principal_names import overlay_mark_refused
+    if overlay_mark_refused(x):
         return None
     return x
 
@@ -117,6 +135,15 @@ def _folded_status(v: Any) -> Optional[str]:
             strip_shadow_glyphs(_decoded(v))).split())
         if folded in REGISTRY_STATUSES:
             return folded
+        # Wrapped/leet status (model-check-k): [disabled] /
+        # disabled。 / dis4bled / d1sabled read unknown and
+        # resurrected ACTIVE; shadow-word judgement delegates
+        # the retention authority (1 reads l there, i here).
+        from src.common.retention_value import shadow_word
+        for cand in (v, v.replace("1", "i")):
+            word = shadow_word(_decoded(cand))
+            if word in REGISTRY_STATUSES:
+                return word
     return None
 
 
@@ -135,9 +162,16 @@ def model_enum_or_none(value: Any, values: Any) -> Optional[str]:
     folded = squashed_key(_decoded(value))
     if not folded:
         return None
+    # Leet enum (model-check-k): 4rchived / pr3mium / v1sion
+    # read unknown (archived resurrected ACTIVE); shadow-word
+    # judgement delegates the retention authority.
+    from src.common.retention_value import shadow_word
+    shadows = {shadow_word(_decoded(value)),
+               shadow_word(_decoded(value.replace("1", "i")))}
     for canonical in values:
-        if type(canonical) is str \
-                and squashed_key(canonical) == folded:
+        if type(canonical) is str and (
+                squashed_key(canonical) == folded
+                or shadow_word(canonical) in shadows):
             return canonical
     return None
 
@@ -230,10 +264,21 @@ def model_cost_or_default(v: Any, default: float) -> float:
     return 0.0 if judged is None else judged
 
 
+def _wrapped_key(text: str) -> bool:
+    """Whole-string wrapped/tail-variant key (model-check-k):
+    [vision] / «mmlu» / vision• posed beside the bare tag or
+    benchmark and won first-wins; display text keeps brackets."""
+    if len(text) >= 2 and (text[0], text[-1]) in (
+            ("[", "]"), ("(", ")"), ("{", "}"),
+            ("\u00ab", "\u00bb"), ("\u300c", "\u300d")):
+        return True
+    return text[-1:] in ("\u2022", "\u3002", "\u00b7")
+
+
 def model_tags_or_empty(v: Any) -> list:
     if type(v) is str:
         x = _label(v, 200)
-        return [x] if x else []
+        return [x] if x and not _wrapped_key(x) else []
     if type(v) not in (list, tuple, set):
         return []
     out, seen = [], set()
@@ -244,6 +289,8 @@ def model_tags_or_empty(v: Any) -> list:
         if len(out) >= 100:
             break
         x = _label(item, 200)
+        if x and _wrapped_key(x):
+            continue
         # Shadow duplicate (model-check-h/j): Vision/VISION
         # and vis-ion each carried a copy; first wins.
         key = squashed_key(x) if x else ""
@@ -262,7 +309,8 @@ def model_benchmarks_or_empty(v: Any) -> dict:
         if len(out) >= 100:
             break
         x = _label(k, 200)
-        if not x or type(i) not in (int, float):
+        if not x or _wrapped_key(x) \
+                or type(i) not in (int, float):
             continue
         if type(i) is int and i.bit_length() > 1024:
             continue
@@ -315,13 +363,65 @@ def judged_model_params(value: Any) -> Optional[dict]:
         if scanned > 10000:
             return None
         if type(node) is dict:
-            folded = [squashed_key(k) for k in node
-                      if type(k) is str and squashed_key(k)]
-            if len(set(folded)) != len(folded):
-                return None
+            # Leet shadow duplicate (model-check-k): 4uthor /
+            # auth0r beside author both rode; both leet
+            # readings (1 as l and as i) judge.
+            seen_keys = set()
+            for k in node:
+                if type(k) is not str or not squashed_key(k):
+                    continue
+                base = squashed_key(k)
+                variants = {
+                    base.translate(str.maketrans(
+                        {"0": "o", "1": "l", "3": "e", "4": "a",
+                         "5": "s", "7": "t", "@": "a", "$": "s"})),
+                    base.translate(str.maketrans(
+                        {"0": "o", "1": "i", "3": "e", "4": "a",
+                         "5": "s", "7": "t", "@": "a", "$": "s"}))}
+                if variants & seen_keys:
+                    return None
+                seen_keys |= variants
             stack.extend(node.values())
         elif type(node) is list:
             stack.extend(node)
+    # Secret value under an innocent key (model-check-k):
+    # failure_params now drops the row, so the whole params
+    # read {} instead of failing closed (model-check-e/f/h/i
+    # guards red on the baseline). Scan the raw shape first;
+    # sensitive-key subtrees are dropped below, not judged.
+    from src.common.privacy_value import _is_plaintext_field
+    raw_stack = [value]
+    while raw_stack:
+        node = raw_stack.pop()
+        if type(node) is dict:
+            raw_stack.extend(
+                val for k, val in node.items()
+                if not (type(k) is str
+                        and _is_plaintext_field(k)))
+        elif type(node) is list:
+            raw_stack.extend(node)
+        elif type(node) is str:
+            separators = " |./:\\u00b7\u2022\u30fb@#_+=~\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+            compact = "".join(
+                ch for ch in node if ch not in separators
+                and unicodedata.category(ch) != "Zs")
+            def _folded(mark: str) -> str:
+                out = []
+                for ch in node:
+                    if ch in separators:
+                        if not out or out[-1] != mark:
+                            out.append(mark)
+                    else:
+                        out.append(ch)
+                return "".join(out)
+
+            from src.common.discovery_value import _secret_shaped
+            if _secret_shaped(node) \
+                    or secret_shaped_text(node) \
+                    or secret_shaped_text(compact) \
+                    or secret_shaped_text(_folded("-")) \
+                    or secret_shaped_text(_folded("_")):
+                return None
     cleaned = failure_params_or_none(value)
     if cleaned is None:
         return None
@@ -370,6 +470,22 @@ def judged_model_params(value: Any) -> Optional[dict]:
             stack.extend(node.values())
         elif type(node) is list:
             stack.extend(node)
+
+    # Synonym/leet sensitive keys (model-check-k): magic_link /
+    # invite_code / passw0rd rode judged params at depth;
+    # judgement delegates the privacy plaintext-field
+    # authority, author/token_count/country_code keep.
+    def _drop_sensitive(node: Any) -> Any:
+        if type(node) is dict:
+            return {k: _drop_sensitive(val)
+                    for k, val in node.items()
+                    if not (type(k) is str
+                            and _is_plaintext_field(k))}
+        if type(node) is list:
+            return [_drop_sensitive(val) for val in node]
+        return node
+
+    cleaned = _drop_sensitive(cleaned)
 
     def _norm(node: Any) -> Any:
         # -0.0 is a second zero on the wire (model-check-g).
