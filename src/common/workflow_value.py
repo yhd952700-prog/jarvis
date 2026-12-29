@@ -1535,3 +1535,57 @@ def workflow_may_resume(status: Any,
         status, definition_version, run_version,
         completed_steps, total_steps)
     return type(verdict) is str and verdict.startswith("resume:")
+DURABLE_HISTORY_CONTINUE_AS_NEW = 10000
+
+
+def judged_durable_resume(history_events: Any,
+                          history_contiguous: Any,
+                          code_version_pinned: Any,
+                          side_effects_recorded: Any,
+                          approval_pending: Any
+                          ) -> Optional[str]:
+    """Durable-resume verdict (Temporal audit 2026-12-29).
+
+    Sole authority for resuming a workflow from recorded
+    history after a crash: ``resume`` only when the
+    history is contiguous, the code version that wrote
+    it is pinned (replay under different code diverges),
+    and completed side effects are recorded so they are
+    never re-run. A gap, an unpinned version, or
+    unrecorded side effects refuse -- guessing a resume
+    repeats real-world actions. A pending approval
+    waits (durable pause, never auto-approve on
+    restart). Oversized history reads
+    ``continue_as_new`` instead of replaying forever.
+    Garbage reads None and never resumes.
+    """
+    if (type(history_events) is not int
+            or history_events < 0
+            or type(history_contiguous) is not bool
+            or type(code_version_pinned) is not bool
+            or type(side_effects_recorded) is not bool
+            or type(approval_pending) is not bool):
+        return None
+    if not history_contiguous:
+        return "refuse_history_gap"
+    if not code_version_pinned:
+        return "refuse_unpinned_version"
+    if not side_effects_recorded:
+        return "refuse_unrecorded_side_effects"
+    if approval_pending:
+        return "wait_approval"
+    if history_events > DURABLE_HISTORY_CONTINUE_AS_NEW:
+        return "continue_as_new"
+    return "resume"
+
+
+def durable_resume_may_run(history_events: Any,
+                           history_contiguous: Any,
+                           code_version_pinned: Any,
+                           side_effects_recorded: Any,
+                           approval_pending: Any) -> bool:
+    """Only an exact resume verdict runs after a crash."""
+    return judged_durable_resume(
+        history_events, history_contiguous,
+        code_version_pinned, side_effects_recorded,
+        approval_pending) == "resume"
