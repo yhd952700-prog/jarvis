@@ -29,6 +29,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -3087,7 +3088,9 @@ def verify_bundle(path: str | Path) -> list[str]:
             infos = archive.infolist()
             if len(infos) > MAX_VERIFY_MEMBERS:
                 return ["诊断包成员过多，超过上限，已拒绝自检"]
-            has_manifest = "manifest.json" in archive.namelist()
+            has_manifest = any(
+                member_key_or_none(info.filename) == "manifest.json"
+                for info in infos)
             seen: set[str] = set()
             total = 0
             for info in infos:
@@ -3113,21 +3116,32 @@ def verify_bundle(path: str | Path) -> list[str]:
                 if total > MAX_VERIFY_TOTAL_BYTES:
                     violations.append("诊断包总大小超过上限")
                     break
-                if not name.endswith(_ALLOWED_SUFFIXES):
+                if not key.endswith(_ALLOWED_SUFFIXES):
                     violations.append(f"{shown}: 成员后缀不在白名单内")
                     continue
-                lowered = name.lower()
+                # Judge sensitive names on the normalised key with
+                # separators squashed: fullwidth / separated
+                # spellings are the same identity, never an evasion.
+                squashed = re.sub(r"[\s._-]+", "", key)
                 for token in _FORBIDDEN_NAME_TOKENS:
-                    if token in lowered:
+                    if token.replace("_", "") in squashed:
                         violations.append(
                             f"{shown}: 成员名含敏感标识 {token!r}")
-                with archive.open(info, "r") as stream:
-                    raw = stream.read(MAX_VERIFY_MEMBER_BYTES + 1)
+                try:
+                    with archive.open(info, "r") as stream:
+                        raw = stream.read(MAX_VERIFY_MEMBER_BYTES + 1)
+                except (OSError, EOFError, RuntimeError,
+                        NotImplementedError, zipfile.BadZipFile,
+                        zipfile.LargeZipFile, zlib.error):
+                    # Encrypted / unknown-method / corrupt members
+                    # are violations, never a verify crash.
+                    violations.append(f"{shown}: 成员无法读取")
+                    continue
                 if len(raw) > MAX_VERIFY_MEMBER_BYTES:
                     violations.append(f"{shown}: 成员过大，超过上限")
                     continue
                 content = raw.decode("utf-8", "replace")
-                if name == "SUMMARY.txt":
+                if key == "summary.txt":
                     # SUMMARY 的两条完整性/泄漏断言由 _verify_summary 专门负责，
                     # 这里只记录内容，避免同一问题报两遍。
                     summary_text = content
@@ -3141,7 +3155,7 @@ def verify_bundle(path: str | Path) -> list[str]:
                         violations.append(
                             f"{shown}: 内容仍含明文凭据（{format_hits(residual)}）"
                         )
-                if name == "diagnosis.json":
+                if key == "diagnosis.json":
                     def _no_dupes(pairs):
                         obj = {}
                         for k, v in pairs:
@@ -3154,7 +3168,9 @@ def verify_bundle(path: str | Path) -> list[str]:
                             content, object_pairs_hook=_no_dupes)
                         if isinstance(parsed, dict):
                             diagnosis_payload = parsed
-    except (OSError, zipfile.BadZipFile) as exc:
+    except (OSError, EOFError, RuntimeError, NotImplementedError,
+            zipfile.BadZipFile, zipfile.LargeZipFile,
+            zlib.error) as exc:
         return [f"无法读取诊断包：{type(exc).__name__}"]
 
     if summary_text is not None:

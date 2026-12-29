@@ -18,6 +18,13 @@ homoglyph/filler/noncharacter/pure-punctuation labels rode into
 filenames, exact text carried filler/noncharacters, and an
 evil ``Path`` subclass hook ran (echoing) in ``open_fresh_file``.
 Shadow judgement delegates ``archive_value`` helpers.
+
+zip-check-d: variant/wrapped labels rode beside the member face
+that already refused them, a file ancestor planned beside its
+descendant crashed extraction mid-write leaving a partial tree,
+and encrypted/unknown-method members were only discovered while
+reading.  Label judgement delegates ``archive_relpath_or_none``;
+the member plan and readable-header judgement live here.
 """
 from __future__ import annotations
 
@@ -48,7 +55,9 @@ __all__ = [
     "declared_size_or_none",
     "exact_text_or_none",
     "member_key_or_none",
+    "member_plan_or_none",
     "open_fresh_file",
+    "zip_member_readable",
 ]
 
 MAX_EXTRACT_MEMBERS = 1024
@@ -100,6 +109,7 @@ def backup_label_or_none(value: Any) -> Optional[str]:
             or label.split(".")[0].rstrip(". ").upper() in _RESERVED
             or any(ch != " " and unicodedata.category(ch) == "Zs"
                    for ch in label)
+            or archive_relpath_or_none(label) is None
             or component_or_none(label) is None):
         return None
     return label
@@ -120,6 +130,62 @@ def member_key_or_none(value: Any) -> Optional[str]:
     if rel is None:
         return None
     return rel.casefold()
+
+
+def member_plan_or_none(pairs: Any) -> Optional[list]:
+    """Judged member keys for a whole archive; collision None.
+
+    ``pairs`` is ``(name, is_dir)`` per member.  Duplicate keys
+    refuse, and so does a file ancestor planned beside its
+    descendant (``a`` + ``a/b.txt``): extraction used to crash
+    mid-write on that shape and leave a partial tree.  An
+    explicit directory ancestor (``a/`` + ``a/b.txt``) is the
+    legitimate spelling and keeps.
+    """
+    if type(pairs) not in (list, tuple):
+        return None
+    keys = []
+    file_keys = []
+    for pair in pairs:
+        if type(pair) not in (list, tuple) or len(pair) != 2 \
+                or type(pair[1]) is not bool:
+            return None
+        key = member_key_or_none(pair[0])
+        if key is None or key in keys:
+            return None
+        keys.append(key)
+        if not pair[1]:
+            file_keys.append(key)
+    for key in file_keys:
+        if any(other != key and other.startswith(key + "/")
+               for other in keys):
+            return None
+    return keys
+
+
+def zip_member_readable(flag_bits: Any, compress_type: Any) -> bool:
+    """Header judgement: unencrypted, supported compression.
+
+    Encrypted and unknown-method members used to surface only
+    while reading (``RuntimeError`` / ``NotImplementedError``
+    mid-extraction or mid-verify); judge the header first.
+    """
+    if type(flag_bits) is not int or type(compress_type) is not int:
+        return False
+    if flag_bits & 0x1:
+        return False
+    supported = {0, 8}  # stored, deflated
+    try:
+        import bz2  # noqa: F401
+        supported.add(12)
+    except ImportError:
+        pass
+    try:
+        import lzma  # noqa: F401
+        supported.add(14)
+    except ImportError:
+        pass
+    return compress_type in supported
 
 
 def open_fresh_file(path: Path) -> BinaryIO:

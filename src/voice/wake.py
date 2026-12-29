@@ -58,7 +58,8 @@ from src.common.engines import EngineUnavailableError, data_dir
 from src.common.rate_value import sample_rate_or_default
 from src.common.zip_value import (
     MAX_EXTRACT_FILE_BYTES, MAX_EXTRACT_MEMBERS,
-    MAX_EXTRACT_TOTAL_BYTES, declared_size_or_none, member_key_or_none)
+    MAX_EXTRACT_TOTAL_BYTES, declared_size_or_none,
+    member_plan_or_none, zip_member_readable)
 from src.common.voice_shape_value import (
     listening_flag,
     recording_bytes_or_raise,
@@ -273,15 +274,18 @@ def _safe_extract_zip(zf: zipfile.ZipFile, dest_dir: Path) -> None:
     infos = zf.infolist()
     if len(infos) > MAX_EXTRACT_MEMBERS:
         raise ValueError("模型包成员过多，已拒绝解压。")
+    keys = member_plan_or_none(
+        [(info.filename, info.is_dir()) for info in infos])
+    if keys is None:
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     planned = []
-    seen = set()
     total = 0
-    for info in infos:
+    for info, key in zip(infos, keys):
         target = _safe_member_target(dest_dir, info.filename)
-        key = member_key_or_none(info.filename)
-        if key is None or key in seen:
+        if not zip_member_readable(
+                getattr(info, "flag_bits", None),
+                getattr(info, "compress_type", None)):
             raise ValueError("模型包成员不合法，已拒绝解压。")
-        seen.add(key)
         size = declared_size_or_none(
             getattr(info, "file_size", None), MAX_EXTRACT_FILE_BYTES)
         if size is None:
@@ -311,15 +315,14 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest_dir: Path) -> None:
     members = tf.getmembers()
     if len(members) > MAX_EXTRACT_MEMBERS:
         raise ValueError("模型包成员过多，已拒绝解压。")
+    keys = member_plan_or_none(
+        [(member.name, member.isdir()) for member in members])
+    if keys is None:
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     planned = []
-    seen = set()
     total = 0
-    for member in members:
+    for member, key in zip(members, keys):
         target = _safe_member_target(dest_dir, member.name)
-        key = member_key_or_none(member.name)
-        if key is None or key in seen:
-            raise ValueError("模型包成员不合法，已拒绝解压。")
-        seen.add(key)
         size = declared_size_or_none(
             getattr(member, "size", None), MAX_EXTRACT_FILE_BYTES)
         if size is None:
