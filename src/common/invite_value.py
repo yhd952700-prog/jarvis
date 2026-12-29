@@ -208,6 +208,18 @@ def code_prefix_or_default(value: Any, default: str = "LH") -> str:
                 folded = folded.upper()
             if _PREFIX_RE.fullmatch(folded):
                 return folded
+            # Invite-check-i: wrapped/dot-slash/leet prefix
+            # (【AC】/A.C/A/C/4C) read the default beside the
+            # fullwidth spelling that folded; shadow-word
+            # judgement delegates to the retention authority.
+            # A genuinely lowercase prefix still reads default.
+            if not any("a" <= ch <= "z" for ch in candidate) \
+                    and not any(ch.isspace()
+                                for ch in candidate.strip()):
+                from src.common.retention_value import shadow_word
+                shadow = shadow_word(candidate).upper()
+                if _PREFIX_RE.fullmatch(shadow):
+                    return shadow
     return "LH"
 
 
@@ -244,6 +256,14 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
     # spellings of the issued code never matched; decoding
     # delegates to protocol, hyphens fold to the issued "-".
     decoded = _decoded(judged)
+    # Invite-check-i: slash separator and Chinese-wrapped
+    # (dot grouping stays garbage, invite-check-e定版)
+    # spellings of the issued code never matched beside the
+    # hyphen spelling; separators fold to the issued "-".
+    if len(decoded) >= 2 and decoded[0] in "【《「『〈〔" \
+            and decoded[-1] in "】》」』〉〕":
+        decoded = decoded[1:-1]
+    decoded = decoded.replace("/", "-")
     for hyphen in ("‐", "‑", "‒", "–", "—", "−", "－"):
         decoded = decoded.replace(hyphen, "-")
     from src.common.principal_names import (
@@ -323,7 +343,20 @@ def activation_status_allowed(value: Any) -> bool:
     string identity only; the literals mirror
     ``_accounts.ACCOUNT_STATUS_PENDING/ACTIVE``.
     """
-    return type(value) is str and value in ("pending_approval", "active")
+    if type(value) is not str:
+        return False
+    if value in ("pending_approval", "active"):
+        return True
+    # Invite-check-i: wrapped/leet/dot status
+    # (【active】/act1ve/a.ctive) read refused beside the
+    # exact spelling; shadow-word judgement delegates to
+    # the retention authority, garbage still refuses.
+    if any(ch.isspace() for ch in value.strip()):
+        return False
+    from src.common.retention_value import shadow_word
+    return shadow_word(value) in ("pendingapproval", "active") \
+        or shadow_word(value.replace("1", "i")) in (
+            "pendingapproval", "active")
 
 
 def activation_attempts_stored(value: Any, cap: int) -> int:
@@ -346,10 +379,32 @@ def invite_row_field_or_none(key: Any, fields: Any) -> Optional[str]:
         return None
     from src.common.principal_names import shadow_fold_text
     text = _decoded(key).strip()
-    if len(text) >= 2 and text[0] in "[«(" and text[-1] in "]»)":
+    if len(text) >= 2 and text[0] in "[«(【《「『〈〔" \
+            and text[-1] in "]»)】》」』〉〕":
         text = text[1:-1].strip()
     folded = shadow_fold_text(text).strip().strip("。｡")
-    return folded if folded in fields else None
+    if folded in fields:
+        return folded
+    # Invite-check-i: synonym/non-ASCII namespace shadow keys
+    # (account:principal / human密principal) beside the exact
+    # field were silently ignored; namespace judgement
+    # delegates to the compliance authority, remainder is
+    # the same field.  Leet/punctuation shadow keys
+    # (pr1ncipal/principal#/@principal) likewise delegate to
+    # the retention shadow-word authority (1 folds to l
+    # there and to i beside it).
+    from src.common.compliance_value import _namespace_rest
+    rest = _namespace_rest(text)
+    if rest is not None:
+        return invite_row_field_or_none(rest.strip(), fields)
+    from src.common.retention_value import shadow_word
+    shadow = shadow_word(text)
+    shadow_i = shadow_word(text.replace("1", "i"))
+    for field in fields:
+        squashed = shadow_word(field)
+        if squashed in (shadow, shadow_i):
+            return field
+    return None
 
 
 def invite_token_or_none(value: Any) -> Optional[str]:

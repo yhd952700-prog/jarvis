@@ -82,7 +82,18 @@ def parse_space_role(value):
         decoded_identity_text(value))
     word = strip_shadow_glyphs(
         shadow_fold_text(decoded)).strip().strip("。｡")
-    return word if word in SPACE_ROLES else None
+    if word in SPACE_ROLES:
+        return word
+    # Invite-check-i: wrapped/leet/dot-slash owner
+    # (【owner】/own3r/o.wner) read unknown beside the
+    # QP/variant-tail spelling that folded true; shadow-word
+    # judgement delegates to the retention authority.
+    if any(ch.isspace() for ch in decoded.strip()) \
+            or any(ch in "%&" for ch in decoded):
+        return None
+    from ..common.retention_value import shadow_word
+    shadow = shadow_word(decoded)
+    return shadow if shadow in SPACE_ROLES else None
 
 
 __all__ = [

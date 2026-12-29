@@ -925,13 +925,16 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     for key, item in value.items():
         if type(key) is not str or len(key) > 64:
             continue
-        # Invite-check-g: folding every garbage key took
+        # Invite-check-i: namespace shadow keys start with the
+        # namespace head, not the field initial; colon/non-ASCII
+        # keys still fold.  Invite-check-g: folding every garbage key took
         # seconds on a 200k-key row; only keys that could
         # spell a field (field initial, encoding, wrapper or
         # non-ASCII shadow) fold, and candidate floods refuse.
         first = key.strip(" \t")[:1]
         if first and first.isascii() and first.isalpha() \
-                and first.lower() not in "prceu":
+                and first.lower() not in "prceu" \
+                and ":" not in key and key.isascii():
             continue
         candidates += 1
         if candidates > 10000:
