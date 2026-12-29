@@ -41,6 +41,7 @@ __all__ = [
     "clean_timestamp", "decision_open", "flag_or_false",
     "identity_or_none", "kind_or_unknown", "preview_or_none",
     "step_or_none", "verdict_flag",
+    "judged_execution_mode", "mode_may_execute",
 ]
 
 
@@ -163,3 +164,25 @@ def judged_shell_outcome(outcome: Any) -> Dict[str, Any]:
         "returncode": code if code is not None
         and -2**31 <= code <= 2**31 - 1 else None,
     }
+
+
+_EXECUTION_MODES = frozenset(
+    {"act", "background", "dry_run", "guide"})
+
+
+def judged_execution_mode(value: Any) -> Optional[str]:
+    """Desktop execution mode, exact spelling only.
+
+    thinkflowlab-audit 20261229: Act/Background execute,
+    Dry run previews and Guide only shows steps.  A garbage or
+    variant spelling must never default to act -- unknown reads
+    None and the caller refuses (fail-closed).
+    """
+    if type(value) is not str:
+        return None
+    return value if value in _EXECUTION_MODES else None
+
+
+def mode_may_execute(value: Any) -> bool:
+    """Only judged act/background may open an executing session."""
+    return judged_execution_mode(value) in ("act", "background")

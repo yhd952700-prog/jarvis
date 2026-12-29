@@ -19,7 +19,8 @@ from .contracts import BackendKind
 from .estop import EmergencyStop, HotkeyRegistration, get_emergency_stop
 from .gate import AutomationGate, GateDecision
 from ..common.automation_value import (
-    clean_detail, clean_label, identity_or_none, verdict_flag)
+    clean_detail, clean_label, identity_or_none,
+    judged_execution_mode, mode_may_execute, verdict_flag)
 from ..computer.guard import Guard
 from .sessions import AutomationSessionRegistry, get_session_registry
 
@@ -112,6 +113,18 @@ def build_automation_tools(
 
     def open_session(backend: str = "", **kwargs: Any) -> str:
         """打开自动化会话（native 真后端；fake 仅测试注入不经此面）。"""
+        # thinkflowlab-audit: a named dry_run/guide mode previews or
+        # shows steps only -- it must never open an executing
+        # session, and a garbage mode never defaults to act.
+        if "mode" in kwargs:
+            mode = judged_execution_mode(kwargs.get("mode"))
+            if mode is None:
+                return _json({"status": "error",
+                              "error": "invalid_mode"})
+            if not mode_may_execute(mode):
+                return _json({"status": "error",
+                              "error": "mode_not_executing",
+                              "mode": mode})
         raw = backend if backend != "" else kwargs.get("backend", "")
         requested = identity_or_none(raw) if raw != "" \
             else decision.backend_kind.value
@@ -202,7 +215,12 @@ def build_automation_tools(
             capability="automation.session.open",
             schema={
                 "type": "object",
-                "properties": {"backend": {"type": "string", "default": "native"}},
+                "properties": {
+                    "backend": {"type": "string", "default": "native"},
+                    "mode": {"type": "string",
+                             "enum": ["act", "background",
+                                      "dry_run", "guide"]},
+                },
             },
             fn=open_session,
             risk="MEDIUM",
