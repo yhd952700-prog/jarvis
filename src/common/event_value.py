@@ -610,3 +610,48 @@ def summary_text_or_empty(raw: Any) -> str:
         "[redacted]" if _secret_text(token) else token
         for token in masked[:MAX_SUMMARY_TEXT * 4].split(" "))
     return redact_text(masked)[:MAX_SUMMARY_TEXT]
+
+
+# AG-UI audit (20261229, MIT, design learned, no code taken):
+# typed agent-to-UI event stream.  One run, exactly one
+# terminal; nothing renders after it; start/content/end pair
+# by id; state deltas only after a snapshot; unknown event
+# types are refused, never render-guessed.
+_AGUI_EVENTS = (
+    "RUN_STARTED", "RUN_FINISHED", "RUN_ERROR",
+    "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT",
+    "TEXT_MESSAGE_END", "TOOL_CALL_START", "TOOL_CALL_ARGS",
+    "TOOL_CALL_END", "TOOL_CALL_RESULT", "STATE_SNAPSHOT",
+    "STATE_DELTA", "MESSAGES_SNAPSHOT", "REASONING_START",
+    "REASONING_MESSAGE_CONTENT", "REASONING_END",
+)
+_AGUI_PAIRED = (
+    "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
+    "TOOL_CALL_ARGS", "TOOL_CALL_END", "TOOL_CALL_RESULT",
+)
+
+
+def judged_agui_event(event, *, run_open, terminal_seen,
+                      open_ids=(), snapshot_seen=False,
+                      event_id=None):
+    if event not in _AGUI_EVENTS:
+        if type(event) is not str or not event.strip():
+            return None
+        return "refuse_unknown_event"
+    if type(run_open) is not bool or type(terminal_seen) is not bool \
+            or type(snapshot_seen) is not bool:
+        return None
+    if terminal_seen:
+        return "refuse_after_terminal"
+    if not run_open and event != "RUN_STARTED":
+        return "refuse_no_open_run"
+    if event == "STATE_DELTA" and not snapshot_seen:
+        return "refuse_delta_without_snapshot"
+    if event in _AGUI_PAIRED and event_id is not None:
+        if type(event_id) is not str or event_id not in tuple(open_ids):
+            return "refuse_unpaired_id"
+    return "emit"
+
+
+def agui_event_may_emit(event, **kwargs):
+    return judged_agui_event(event, **kwargs) == "emit"
