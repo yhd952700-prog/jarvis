@@ -882,6 +882,41 @@ _OPENAPI_VERSION_RE = re.compile(
 _OPERATION_ID_RE = re.compile(
     r"[A-Za-z0-9]([A-Za-z0-9_.\-]*[A-Za-z0-9])?\Z")
 _PARAMETER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*\Z")
+# FastAPI-generated operationIds are long snake_case identifiers
+# (cloud_backup_overview_v1_owner_cloud_backup_get); the labelled
+# secret authority reads label word + long tail as a labelled value
+# and refused the real contract, so generate_api_client.py was
+# fail-closed on HEAD (oldapi proof21/22 20261229).  Only the pure
+# generated shape is exempt, and only on this face: every segment
+# is a bounded alpha word or a v1/a2a/layer0-style marker, no
+# secret-prefix segment, no label segment pair (magic_link /
+# api_key), and the redaction + distill secret authorities still
+# refuse independently (sk_live_/ghp_ never ride).
+_GENERATED_OPERATION_ID_RE = re.compile(
+    r"[a-z]{2,16}(?:_+[a-z]{1,16}|_+(?:v[0-9]|a[0-9][a-z]"
+    r"|layer[0-9]))+\Z")
+_SECRET_PREFIX_SEGMENTS = frozenset(
+    {"sk", "ghp", "gho", "akia", "aiza", "xox"})
+_LABEL_SEGMENT_PAIRS = frozenset({
+    ("magic", "link"), ("api", "key"), ("access", "key"),
+    ("private", "key"), ("secret", "key"), ("invite", "code"),
+    ("reset", "code"), ("tax", "id"), ("ssh", "key")})
+
+
+def _operation_id_unsafe(text: str) -> bool:
+    if not _unsafe_text(text):
+        return False
+    if not _GENERATED_OPERATION_ID_RE.match(text):
+        return True
+    segments = [seg for seg in text.split("_") if seg]
+    if segments[0] in _SECRET_PREFIX_SEGMENTS or any(
+            pair in _LABEL_SEGMENT_PAIRS
+            for pair in zip(segments, segments[1:])):
+        return True
+    from .distill_value import secret_shaped
+    from .redaction import contains_secret
+
+    return contains_secret(text) or secret_shaped(text)
 _OPENAPI_OPERATION_KEYS = {
     "operationId", "summary", "description", "parameters",
     "requestBody", "responses", "tags", "deprecated", "security",
@@ -1615,7 +1650,7 @@ def _openapi_operation_ok(value: Dict[str, Any],
     if operation_id is None:
         operation_id = ""
     if type(operation_id) is not str or len(operation_id) > 512 \
-            or _unsafe_text(operation_id) \
+            or _operation_id_unsafe(operation_id) \
             or (operation_id
                 and not _OPERATION_ID_RE.match(operation_id)):
         return None

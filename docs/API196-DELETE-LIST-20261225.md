@@ -685,3 +685,21 @@ tests/observability/test_oldapi_delete_proof21.py 钉死只许降；
 不手改生成物。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R25 生成客户端判定修复 + 真重生（2026-12-29 线5第二十二批）
+
+认账：判定层真修非真删，证明不算完成不算还账。
+根因实测：R24 的 5 条阻塞路径本身已过（ci50 收窄）；现阻塞为
+7 条路径的 FastAPI 生成式 operationId（长 snake_case）被
+labelled-secret 权威误判 secret 形状，generate_api_client.py
+对 HEAD openapi.yaml fail-closed。修法只动 schema_value 的
+operationId 面：纯生成式 snake id（段全字母或 v1/a2a 类、
+段长有界、无 secret 前缀段/标签段对）且 redaction 与
+distill 双判不拒时放行；sk_live_/ghp_/magic_link_<长尾>/
+password_<值> 等真 secret 形状照拒，不降安全判定。
+真重生 api-client.ts：API_OPERATION_COUNT 1134→1136，
+补回 ops/lock clear-password/set-password 两路径，其余为
+方法排序确定性 diff；旧 6 面仍在位（批前不删）。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
+运行时计数未积累（常驻旧树）如实标注。
