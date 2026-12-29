@@ -557,3 +557,8 @@ declared in pyproject.toml.
 glom (BSD-3-Clause, Copyright (c) 2018, Mahmoud Hashemi):
 nested-data path extraction for `src/common/nested_extract.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+pint (BSD-3-Clause, Copyright (c) 2012 by Hernan E. Grecco and
+contributors): physical-unit conversion for
+`src/common/unit_convert.py`, used unmodified as a library;
+declared in pyproject.toml.
