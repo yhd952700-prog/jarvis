@@ -227,8 +227,8 @@ def judged_release_build(value: Any) -> dict | None:
     """Build-info inputs for release_manifest: exact bounded fields."""
     if type(value) is not dict:
         return None
-    version = exact_text(dict.get(value, "version"), 128)
-    if version is None or not _VERSION_RE.match(version):
+    version = judged_version(dict.get(value, "version"))
+    if version is None:
         return None
     commit = dict.get(value, "commit")
     if commit not in (None, "") and not (
@@ -269,6 +269,96 @@ def judged_release_build(value: Any) -> dict | None:
 
 def judged_acceptance_status(value: Any) -> str | None:
     return value if type(value) is str and value in _ACCEPTANCE else None
+
+
+def judged_version(value: Any) -> str | None:
+    """Exact bounded version text; traversal/dash/labelled never ride
+    into ps1 args or the staging path built from the version."""
+    text = exact_text(value, 128)
+    if text is None or not _VERSION_RE.match(text):
+        return None
+    return text
+
+
+_COMMIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+
+def judged_commit_ref(value: Any) -> str | None:
+    """HEAD, a 7-40 hex sha, or a plain ref name.  Option-shaped
+    (--force), traversal, reflog and range spellings never reach
+    ``git worktree add`` as the commit argument."""
+    text = exact_text(value, 256)
+    if text is None:
+        return None
+    if text == "HEAD" or re.fullmatch(r"[0-9a-f]{7,40}", text):
+        return text
+    if not _COMMIT_REF_RE.match(text):
+        return None
+    if ".." in text or "//" in text or text.endswith(("/", ".", ".lock")):
+        return None
+    if any(part.startswith(".") or part.endswith(".lock")
+           for part in text.split("/")):
+        return None
+    return text
+
+
+def _judged_package_path(value: Any) -> Path | None:
+    if type(value) is str:
+        text = value
+    elif type(value).__name__ in ("Path", "PosixPath", "WindowsPath") \
+            and type(value).__module__ in ("pathlib", "pathlib._local"):
+        text = str(value)
+    else:
+        return None
+    if not text or len(text) > 4096:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        return None
+    return Path(os.path.abspath(text))
+
+
+def _path_overlaps(a: Path, b: Path) -> bool:
+    pa = tuple(part.casefold() for part in a.parts)
+    pb = tuple(part.casefold() for part in b.parts)
+    n = min(len(pa), len(pb))
+    return pa[:n] == pb[:n]
+
+
+def judged_package_request(repo: Any, version: Any, out_root: Any,
+                           commit: Any, staging_root: Any,
+                           dry_run: Any, allow_real: Any,
+                           skip_release_page: Any) -> dict | None:
+    """One judged run_package request, or None fail-closed.
+
+    Flags must be exact bools ("false"/1 never open the real gate or
+    add the skip args); staging must not overlap the repo (cleanup
+    rmtree's it), must not be a filesystem root, and out must not
+    overlap staging or be/cover the repo.
+    """
+    if type(dry_run) is not bool or type(allow_real) is not bool \
+            or type(skip_release_page) is not bool:
+        return None
+    judged_v = judged_version(version)
+    judged_c = judged_commit_ref(commit)
+    repo_p = _judged_package_path(repo)
+    out_p = _judged_package_path(out_root)
+    staging_p = _judged_package_path(staging_root)
+    if None in (judged_v, judged_c, repo_p, out_p, staging_p):
+        return None
+    if staging_p.parent == staging_p:
+        return None
+    if _path_overlaps(staging_p, repo_p):
+        return None
+    if _path_overlaps(out_p, staging_p):
+        return None
+    out_parts = tuple(part.casefold() for part in out_p.parts)
+    repo_parts = tuple(part.casefold() for part in repo_p.parts)
+    if repo_parts[:len(out_parts)] == out_parts:
+        return None  # out is the repo or covers it; inside repo is fine
+    return {"repo": repo_p, "version": judged_v, "out_root": out_p,
+            "commit": judged_c, "staging_root": staging_p,
+            "dry_run": dry_run, "allow_real": allow_real,
+            "skip_release_page": skip_release_page}
 
 
 def read_strict_json_file(path: Path, limit: int = MAX_MANIFEST_BYTES):

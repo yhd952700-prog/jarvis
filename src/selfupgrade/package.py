@@ -12,6 +12,7 @@ from pathlib import Path
 from .gates import resolve_python
 from .install import resolve_pwsh
 from .staging import prepare_staging
+from src.common.packaging_value import judged_package_request
 
 
 def run_package(
@@ -25,11 +26,29 @@ def run_package(
     allow_real: bool = False,
     skip_release_page: bool = True,
 ) -> int:
+    judged = judged_package_request(
+        repo, version, out_root, commit, staging_root,
+        dry_run, allow_real, skip_release_page)
+    if judged is None:
+        raise RuntimeError("出包参数判定拒绝")
+    repo = judged["repo"]
+    version = judged["version"]
+    out_root = judged["out_root"]
+    commit = judged["commit"]
+    staging_root = judged["staging_root"]
+    dry_run = judged["dry_run"]
+    allow_real = judged["allow_real"]
+    skip_release_page = judged["skip_release_page"]
     if not dry_run and not allow_real:
         raise RuntimeError("真实出包需要 allow_real=True（本轮 Boss 未放行）")
+    if staging_root.is_symlink():
+        raise RuntimeError("出包参数判定拒绝")
 
-    staging = prepare_staging(Path(repo), commit, Path(repo) / "release-lock", Path(staging_root))
+    staging = prepare_staging(repo, commit, repo / "release-lock", staging_root)
+    staging = Path(staging)
     script = staging / "scripts" / "release" / "package-frozen.ps1"
+    if script.is_symlink() or not script.is_file():
+        raise RuntimeError("出包脚本判定拒绝")
     args = [
         resolve_pwsh(),
         "-NoProfile",
@@ -57,4 +76,6 @@ def run_package(
             args, cwd=str(staging), capture_output=True, timeout=3600)
     except subprocess.TimeoutExpired:
         return 124
+    except OSError:
+        return 127
     return proc.returncode
