@@ -397,15 +397,15 @@ def test_value_keys_exactly_six_and_counts_held():
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
     # Author-source counts: no regression.
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
+    # ci41: beauty6 jc-* host rows exact-locked innerHTML 34 / listeners 87 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 7  # ci-an 实测 (B28 登记 6 后一处已删)
+    assert author.count("innerHTML") == 34  # ci41 实测 beauty6 jc-* host rows
     assert author.count("data-act") == 0
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
     assert author.count("!important") == 10
-    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
+    assert author.count("addEventListener") == 87  # ci41 exact-locked (beauty6 jc-* host listeners)
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore")

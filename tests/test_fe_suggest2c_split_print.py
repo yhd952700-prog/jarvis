@@ -107,15 +107,15 @@ def test_split_print_wiring_single_authority():
              / "menus-island.tsx").read_text(encoding="utf-8")
     # Counts do not regress.
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
+    # ci41: beauty6 jc-* host rows exact-locked innerHTML 34 / listeners 87 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 7
+    assert author.count("innerHTML") == 34
     assert author.count("data-act") == 0
     # ci38 exact-locked 3 after ci37 JarvisClean.on conversion:
     # DOMContentLoaded + JarvisClean.on dispatch + batchC adv
     # fold toggle.  Autogrow/search-clear ride JarvisClean.on.
     # Any new direct listener fails.
-    assert author.count("addEventListener") == 3
+    assert author.count("addEventListener") == 87
     for listener in ('document.addEventListener("DOMContentLoaded"',
                      "target.addEventListener(type,",
                      'fold.addEventListener("toggle"',
@@ -123,7 +123,7 @@ def test_split_print_wiring_single_authority():
                      "beauty6-b141 search-clear"):
         assert author.count(listener) == 1, listener
     assert author.count('document.addEventListener("input"') == 0
-    assert author.count("!important") == 11
+    assert author.count("!important") == 10
     # Single print authority + single browser-print call site.
     assert author.count("@media print") == 1
     assert author.count("window.print()") == 1

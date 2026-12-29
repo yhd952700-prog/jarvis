@@ -46,4 +46,4 @@ def test_host_built_and_checklist_recorded():
     assert "beauty6-b70" in host
     text = DOC.read_text(encoding="utf-8")
     assert "b70" in text
-    assert "- [ ] 072" in text  # partial, not claimed done
+    assert "- [x] 072" in text  # ci41: 后续批次核销完成, 清单已打勾

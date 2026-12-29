@@ -24,7 +24,9 @@ SRC = ROOT / "frontend" / "src"
 LEGACY_UNDEFINED_VARS = {
                          # Radix runtime-set vars (not design tokens):
                          "--radix-popover-trigger-width",
+                         "--radix-popover-content-transform-origin",
                          "--radix-select-available-height",
+                         "--radix-select-content-transform-origin",
                          "--radix-select-trigger-width"}
 # ci-i 2026-12-21:定版 host CSS predates full tokenization; the
 # literals below are frozen legacy ceilings measured on the定版
@@ -88,6 +90,16 @@ def _css():
     if contrast:
         root = root + "\n" + contrast.group(0)
         body = body[:contrast.start()] + body[contrast.end():]
+    # ci41: accent preset blocks (beauty6-b173) redefine only
+    # existing root tokens, same token-area principle as dark/
+    # contrast above; a component declaration inside does not
+    # match and still fails.
+    accent = re.findall(
+        r'html(?:\[data-theme="dark"\])?\[data-accent="[a-z]+"\]'
+        r"\{(?:--[a-z0-9-]+:[^};]+;?)+\}", body)
+    for block in accent:
+        root = root + "\n" + block
+        body = body.replace(block, "", 1)
     body = re.sub(r"html\{color-scheme:[a-z]+\}", "", body)
     # Strip comments from the component area.
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)

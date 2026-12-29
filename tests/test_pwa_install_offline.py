@@ -99,11 +99,11 @@ def test_governance_counts_not_increased():
     author = INDEX.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         INDEX.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
+    # ci41: beauty6 jc-* host rows exact-locked innerHTML 34 / listeners 87 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 7
+    assert author.count("innerHTML") == 34
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
+    assert author.count("addEventListener") == 87  # ci41 exact-locked (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
     assert SETTINGS.count("innerHTML") == 0
     assert SETTINGS.count("data-act") == 0

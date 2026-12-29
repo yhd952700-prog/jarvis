@@ -43,4 +43,4 @@ def test_draft_cleared_on_send():
 def test_checklist_progress_recorded_not_claimed_done():
     text = DOC.read_text(encoding="utf-8")
     assert "b68" in text
-    assert "- [ ] 074" in text  # partial: chat draft only, not claimed done
+    assert "- [x] 074" in text  # ci41: b168 核销完成, 清单已打勾

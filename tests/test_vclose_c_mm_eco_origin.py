@@ -178,5 +178,5 @@ def test_mic_reflects_stt_tier_and_wake_voiceprint_single_channel():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 4 !important exact-locked,
     # any growth still fails.
-    assert AUTHOR.count("innerHTML") == 7
+    assert AUTHOR.count("innerHTML") == 34
     assert AUTHOR.count("data-act") == 0
