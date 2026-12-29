@@ -109,9 +109,15 @@ def invoice_name_or_none(value: Any) -> Optional[str]:
     """
     from src.common.approval_value import _reserved_identity
     from src.common.catalog_value import label_or_none
+    from src.common.mascot_value import _labelled_bad_text
 
     name = label_or_none(value, MAX_INVOICE_NAME_CHARS)
-    if name is None or _reserved_identity(name):
+    # Labelled PII / bank-pin / leet-sensitive riding the
+    # name line ("甲公司 身份证号-<n>", "pin code 1234")
+    # presented as part of the company name (f); judgement
+    # delegates to the mascot labelled-text authority.
+    if name is None or _reserved_identity(name) \
+            or _labelled_bad_text(name):
         return None
     # A second labelled field riding the same OCR line
     # ("甲公司 税额:100") is not part of the company name,

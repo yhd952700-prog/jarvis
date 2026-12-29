@@ -56,11 +56,20 @@ _MONEY = (r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)"
           r"|(?!(?:CNY|RMB|USD)(?![A-Za-z0-9/]))[A-Za-z]"
           r"|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$)"
           r"|元(?=[0-9角分])|[角分](?=$|[\s，。；;、）)])"
+          # invoice-check-f: variant-separator / spaced-dot
+          # cents truncated ("100•50"/"100 .50"/"100 50"
+          # presented 100 yuan), and a foreign-currency
+          # Chinese suffix rode as CNY ("100.00美元").
+          r"|[•·⁄。](?=\d)|\s+\.\d|\s+\d{1,2}(?=$|[\s，。；;、）)])"
+          r"|\s*(?:美元|欧元|港币|港元|英镑|日元|韩元|新台币"
+          r"|台币|澳元|加元|瑞郎|卢布|泰铢|新加坡元|新西兰元)"
           r"|&(?:#\d+|#x[0-9A-Fa-f]+|\w+);)")
 # invoice-check-d: dash/dot/letter continuations truncated
 # code/number/tax-id tokens to a presented shorter id.
+# invoice-check-f: variant dash/separator continuations
+# ("12345678‐90"/"12345678•90") likewise truncated.
 _ID_TAIL = (r"(?![0-9A-Za-z‰]"
-            r"|[.\-_/ :](?=[0-9A-Za-z])"
+            r"|[.\-_/ :‐‑‒–—−•·⁄。](?=[0-9A-Za-z])"
             r"|&(?:#\d+|#x[0-9A-Fa-f]+|\w+);)")
 _PATTERNS = {
     "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})" + _ID_TAIL,
