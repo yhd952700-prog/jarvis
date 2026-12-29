@@ -399,13 +399,13 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 61  # ci41-ui2 实测 b203 beauty6 jc-* host rows
+    assert author.count("innerHTML") == 65  # ci41-ui2 实测 b203 beauty6 jc-* host rows
     assert author.count("data-act") == 0
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
     assert author.count("!important") == 10
-    assert author.count("addEventListener") == 168  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 180  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore")

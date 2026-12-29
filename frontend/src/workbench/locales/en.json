@@ -8728,5 +8728,9 @@
  "素材管家：已记": "Media steward: logged",
  "绩效管家：已记": "Performance steward: logged",
  "（点我记一次）": "(tap to log once)",
- "话术管家：已记": "Script steward: logged"
+ "话术管家：已记": "Script steward: logged",
+ "值班管家：已记": "Duty steward: logged",
+ "冷启动管家：已记": "Cold-start steward: logged",
+ "派活管家：已记": "Task steward: logged",
+ "试用管家：已记": "Trial steward: logged"
 }
