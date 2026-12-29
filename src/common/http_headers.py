@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 #: RFC 9110 token（头名字符集）。
-_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_TOKEN_RE = re.compile(r"\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
 #: 头值禁 CTL（HTAB \x09 除外）与 DEL。
 _CTL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 #: 有界（header-check）：头数/名长/值长/总量封顶，巨头不整段拷贝。
@@ -80,7 +80,15 @@ def _validate(name: Any, value: Any) -> Tuple[str, str]:
         raise HttpHeadersError("非法头值")
     import unicodedata
 
-    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
+    # C1 控制（\x80-\x9f，ASGI latin-1 obs-text 形）、空白字形
+    # （Hangul/Khmer filler、Braille blank）、非字符/未分配
+    # （Cn）同拒：隐形第二拼写不照骑（header-check-c，空白
+    # 字形集委托 principal 唯一权威）。obs-text é/中文保留。
+    from .principal_names import _INVISIBLE_FILLERS
+
+    if any(c in _INVISIBLE_FILLERS
+           or (c != "\t" and unicodedata.category(c)
+               in ("Cc", "Cf", "Cs", "Cn", "Zl", "Zp"))
            for c in value):
         raise HttpHeadersError("非法头值")
     # OWS 不是字段值的一部分（RFC 9110），判定面统一剥离，
@@ -242,9 +250,9 @@ RELAY_IDENTITY_HEADERS = (
     "x-jarvis-client-ip",
 )
 
-_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
-_DIGITS_RE = re.compile(r"^[0-9]+$")
-_HEX_LABEL_RE = re.compile(r"^0x[0-9a-f]+$")
+_HOST_LABEL_RE = re.compile(r"\A[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?\Z")
+_DIGITS_RE = re.compile(r"\A[0-9]+\Z")
+_HEX_LABEL_RE = re.compile(r"\A0x[0-9a-f]+\Z")
 
 
 def _canonical_reg_name(host: str) -> Optional[str]:
@@ -291,7 +299,23 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
     # （host-check-e）；长度先判，巨头不整段拷贝。
     if type(raw) is not str or len(raw) > 512:
         return None
-    text = raw.strip().lower()
+    # 只剥 OWS（空格/HTAB）：NBSP/表意空格包裹不是 Host 形，
+    # strip() 全 Unicode 空白会把第二拼写读成真主机
+    # （header-check-c）。折叠拼写（全角/上标/圈号/罗马数字
+    # NFKC 折 ASCII、Unicode 句点分隔）与 Origin 同口径拒绝，
+    # 不被 IDNA 折成真回环/真主机；真 IDN 保留。
+    text = raw.strip(" \t")
+    if any(dot in text for dot in ("。", "．", "｡")):
+        return None
+    import unicodedata
+
+    for ch in text:
+        if ord(ch) < 128:
+            continue
+        folded = unicodedata.normalize("NFKC", ch)
+        if folded and folded.isascii():
+            return None
+    text = text.lower()
     if not text or any(c in text for c in " \t\r\n/@#?\\"):
         return None
     port = ""
@@ -376,7 +400,7 @@ def content_type_main(raw: Any) -> str:
     """
     if type(raw) is not str or len(raw) > 8192:
         return ""
-    main = raw.split(";", 1)[0].strip().lower()
+    main = raw.split(";", 1)[0].strip(" \t").lower()  # OWS only (header-check-c)
     if main.count("/") != 1:
         return ""
     type_, _, subtype = main.partition("/")
@@ -397,8 +421,10 @@ def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
             value = getter(name)
         except Exception:  # noqa: BLE001 - 取头失败按不在场，调用方另有对端门
             value = None
-        if type(value) is str and len(value) <= 512 and value.strip():
-            out.append((name, value.strip()))
+        # 超长值在场不漏读（header-check-c）：截断回填，
+        # 调用方 IP 判定对垃圾 fail-closed，不读本机。
+        if type(value) is str and value.strip(" \t"):
+            out.append((name, value.strip(" \t")[:512]))
     return tuple(out)
 
 
@@ -409,7 +435,7 @@ def relay_identity_present(getter: Any) -> bool:
             value = getter(name)
         except Exception:  # noqa: BLE001
             value = None
-        if type(value) is str and len(value) <= 512 and value.strip():
+        if type(value) is str and value.strip(" \t"):
             return True
     return False
 
@@ -425,10 +451,22 @@ def scope_header_conflicts(
     exact 容器/类型（evil lower 钩子不造冲突名，header-check），
     scope 超限 fail-closed 全名单冲突。
     """
-    if type(names) not in (list, tuple) or len(names) > 64:
-        return ()
+    # 名单容器形不静默空（header-check-c）：set/frozenset/
+    # 生成器有界消费（65 封顶），非迭代/超限按已收集名单
+    # fail-closed 查，不因容器形漏冲突。
+    if type(names) in (list, tuple, set, frozenset):
+        name_rows = list(names)[:65]
+    else:
+        try:
+            name_rows = []
+            for row in names:  # type: ignore[union-attr]
+                name_rows.append(row)
+                if len(name_rows) > 64:
+                    break
+        except Exception:  # noqa: BLE001 - 非迭代名单无可查
+            return ()
     wanted = {
-        n.lower() for n in names
+        n.lower() for n in name_rows[:64]
         if type(n) is str and 0 < len(n) <= MAX_HEADER_NAME
         and _TOKEN_RE.match(n)
     }
@@ -453,9 +491,9 @@ def scope_header_conflicts(
         if name not in wanted:
             continue
         if type(raw_value) is bytes and len(raw_value) <= MAX_HEADER_VALUE:
-            value = raw_value.decode("latin-1")
+            value = raw_value.decode("latin-1").strip(" \t")
         elif type(raw_value) is str and len(raw_value) <= MAX_HEADER_VALUE:
-            value = raw_value
+            value = raw_value.strip(" \t")
         else:
             continue
         if name in seen and seen[name] != value and name not in conflicts:
