@@ -66,7 +66,8 @@ def _encoded_variant_refused(text: str) -> bool:
     catalog-check-i: ``caf&eacute;`` / ``alice=20bob`` (QP) /
     ``alice。bob`` / ``alice‐bob`` / ``agent∶alice`` /
     ``alice⦂bob`` (grant-check-o: Z-notation/triangular
-    colon variants missed the table) posed
+    colon variants missed the table; approval-check-n:
+    U+29C2 likewise) posed
     beside the canonical label while entity/percent spellings
     already refused.  Decoding delegates to the protocol
     authority; display phrases with spaces keep their dash /
@@ -87,7 +88,7 @@ def _encoded_variant_refused(text: str) -> bool:
         return True
     for i, ch in enumerate(text):
         if ch in ("。｡‐‑‒–—−·・∶꞉\u16eb\u0701\u2027\u02f8\u02cd"
-                "\u2982\u02d0\u02d1") \
+                "\u2982\u02d0\u02d1\u29c2") \
                 and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]
             if left.isascii() and right.isascii() \

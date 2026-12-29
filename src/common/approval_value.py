@@ -63,6 +63,16 @@ def _secret(text: str) -> bool:
 
     if secret_shaped_text(text):
         return True
+    # approval-check-n: synonym labels (reset_code=...,
+    # magic_link=...), split secrets (s k-...) and variant
+    # colon labels (token<U+2236>...) rode subject/action
+    # past the session scan; payload secret-text is the
+    # authority for those shapes (grant-check-o), prose
+    # (password manager, token_count=5) keeps.
+    from .payload_value import secret_text
+
+    if secret_text(text):
+        return True
     # approval-check-m: encoded / unicode-hyphen secrets
     # (%73k-..., sk&#45;..., sk<U+2010>...) rode subject,
     # action, scope and decision payloads past the raw scan;
@@ -95,10 +105,21 @@ def _entity_or_injection_identity(text: str) -> bool:
 
     if _named_entity_shadow(text):
         return True
+    # approval-check-n: QP (alice=20bob, role=3aadmin) and
+    # variant punctuation (alice<U+2010>bob, agent<U+2236>
+    # alice, alice<U+00B7>bob) second identities rode every
+    # approval face; judgement delegates to the catalog
+    # encoded-variant authority (grant-check-o).  Backslash
+    # is exempted here only so a Windows path target keeps;
+    # identity faces refuse it via the component authority.
+    from .catalog_value import _encoded_variant_refused
+
+    if _encoded_variant_refused(text.replace("\\", "/")):
+        return True
     if any(ch in text for ch in ";,#<>\u3002"):
         return True
-    return text[:1] in (".", "[", "(") \
-        or text[-1:] in (".", "]", ")") \
+    return text[:1] in (".", "[", "(", "\u00ab") \
+        or text[-1:] in (".", "]", ")", "\u00bb") \
         or ".." in text
 
 
@@ -204,15 +225,19 @@ def _shadow_conflict(value: dict, known) -> bool:
     one, so a stored binding/rule carried a second consumed /
     amount_cap claim no reader judged (redteam-check-j).
     """
-    from .principal_names import shadow_fold_text
+    from .catalog_value import decoded_squashed_key
 
     def _fold(text: str) -> str:
         # Separator/camel spellings are the same field
         # (amount-cap/amountCap/amount cap beside amount_cap
         # was a second unjudged claim, redteam-check-o;
         # space-check-d canonical folding precedent).
-        return "".join(ch for ch in shadow_fold_text(text)
-                       if ch.isalnum())
+        # approval-check-n: encoded spellings too
+        # (amount&#95;cap / %61mount_cap / =61mount_cap
+        # beside amount_cap, consum&#101;d beside consumed
+        # reading an unconsumed binding); decoding delegates
+        # to the catalog key authority (guard-check-d).
+        return decoded_squashed_key(text)
 
     folds = {_fold(k): k for k in known}
     seen = set()
@@ -321,11 +346,31 @@ def approval_id_or_none(value: Any) -> Optional[str]:
     return text
 
 
+def _decoded_vocab(value: str) -> str:
+    """Vocabulary word after entity/percent/escape/QP decode.
+
+    approval-check-n: an encoded spelling read unknown --
+    a stored ``reject&#101;d`` fell through to pending in
+    the workflow read (resurrected decision), encoded
+    expired/executed read no terminal status.  Decoding
+    delegates to the protocol authority; QP is the one
+    encoding it does not cover.  Garbage stays garbage.
+    """
+    from .protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(value)
+    if "=" in decoded:
+        decoded = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+    return _canonical_token(decoded)
+
+
 def risk_level_or_none(value: Any) -> Optional[str]:
     """Canonical risk level, or None for unknown/garbage."""
     if _exact_text(value, 64) is None:
         return None
-    level = _canonical_token(value).upper()
+    level = _decoded_vocab(value).upper()
     return level if level in RISK_LEVELS else None
 
 
@@ -342,7 +387,7 @@ def status_or_none(value: Any) -> Optional[str]:
     """Canonical approval status, or None for unknown/garbage."""
     if _exact_text(value, 64) is None:
         return None
-    status = _canonical_token(value).lower()
+    status = _decoded_vocab(value).lower()
     return status if status in STATUSES else None
 
 
@@ -795,6 +840,18 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
                 or _noncharacter(key) \
                 or not _has_substance(key):
             return None
+        # approval-check-n: leet/synonym sensitive keys
+        # (s3cret/t0ken/reset_code/magic_link) rode the
+        # executed payload; judgement delegates to the
+        # event sensitive-key authority, leet folded first
+        # (auth-check-i), token_count/author keep.
+        from .event_value import _sensitive_key as _event_key
+
+        _leet = key.translate(str.maketrans({
+            "@": "a", "0": "o", "1": "l", "3": "e",
+            "4": "a", "5": "s", "7": "t", "$": "s"}))
+        if _event_key(key) or _event_key(_leet):
+            return None
         seen_keys.add(canonical_key)
         # secret-named key: judged_jsonable drops it -- a dropped
         # key refuses the whole建单, never silently executes less.
@@ -925,7 +982,9 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
 
 def workflow_status_or_empty(value: Any) -> str:
     """Canonical workflow approval status, \"\" for garbage."""
-    text = exact_token_or_empty(value, 64).lower()
+    if type(value) is not str or len(value) > 64:
+        return ""
+    text = exact_token_or_empty(_decoded_vocab(value), 64).lower()
     return text if text in WORKFLOW_STATUSES else ""
 
 
