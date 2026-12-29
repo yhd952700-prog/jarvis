@@ -34,8 +34,8 @@ import json
 from typing import Callable, Dict, List, Optional, Tuple
 
 from src.common.chain_value import (
-    judged_alg, judged_bytes, judged_digest, judged_version,
-    record_canonical,
+    judged_alg, judged_bytes, judged_digest, judged_record_keys,
+    judged_version, record_canonical,
 )
 
 # Registry: algorithm identifier -> function returning the hex digest of bytes.
@@ -46,6 +46,7 @@ HASH_ALGORITHMS: Dict[str, Callable[[bytes], str]] = {
 }
 
 DEFAULT_HASH_ALG = "sha256"
+_MISSING = object()
 
 
 def sha256_text(text: str, *, errors: str = "strict") -> str:
@@ -56,7 +57,56 @@ def sha256_text(text: str, *, errors: str = "strict") -> str:
     ``_sha256``。入参必须是 str，bytes 照常抛 AttributeError，
     不擅自兼容两种口径。
     """
-    return hashlib.sha256(text.encode("utf-8", errors=errors)).hexdigest()
+    # An evil str subclass encode() hashed different bytes than
+    # the declared text (chain-check-e); exact text/errors only.
+    if type(text) is not str or errors not in (
+            "strict", "replace", "ignore", "backslashreplace",
+            "xmlcharrefreplace", "surrogateescape",
+            "surrogatepass"):
+        raise ValueError("sha256_text requires exact text")
+    return hashlib.sha256(
+        str.encode(text, "utf-8", errors=errors)).hexdigest()
+
+
+def _judged_canonical(value, default, depth, budget) -> None:
+    """Finite exact JSON only: NaN/Infinity wrote invalid JSON,
+    int/bool/None keys coerced onto string keys (signature
+    collision {1:"a"} == {"1":"a"}), evil containers/strings
+    and unbounded DAGs rode canonical bytes (chain-check-e).
+    A caller-bound default still converts non-JSON leaves, but
+    only to exact bounded text."""
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 100:
+        raise ValueError("canonical value too large")
+    if value is None or type(value) is bool:
+        return
+    if type(value) is int:
+        if value.bit_length() > 8192:
+            raise ValueError("canonical int too large")
+        return
+    if type(value) is float:
+        import math
+        if not math.isfinite(value):
+            raise ValueError("canonical float not finite")
+        return
+    if type(value) is str:
+        budget[0] -= len(value) // 1024
+        if budget[0] < 0:
+            raise ValueError("canonical value too large")
+        return
+    if type(value) in (list, tuple):
+        for item in value:
+            _judged_canonical(item, default, depth + 1, budget)
+        return
+    if type(value) is dict:
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError("canonical keys must be text")
+            _judged_canonical(item, default, depth + 1, budget)
+        return
+    if default is None:
+        raise TypeError("canonical value is not JSON")
+    # Leaf conversion happens in dumps via the wrapper below.
 
 
 def canonical_json_text(value, *, ensure_ascii: bool = False,
@@ -67,8 +117,19 @@ def canonical_json_text(value, *, ensure_ascii: bool = False,
     default=str、其余中文直写）；kernels.audit.hashutil 的哈希链
     口径（ensure_ascii=True）刻意分离，改之失效旧哈希。
     """
+    if type(ensure_ascii) is not bool:
+        raise TypeError("ensure_ascii must be a flag")
+    _judged_canonical(value, default, 0, [1000000])
+    wrapped = None
+    if default is not None:
+        def wrapped(obj):
+            converted = default(obj)
+            if type(converted) is not str or len(converted) > 1048576:
+                raise TypeError("canonical default must return text")
+            return converted
     return json.dumps(value, ensure_ascii=ensure_ascii, sort_keys=True,
-                      separators=(",", ":"), default=default)
+                      separators=(",", ":"), default=wrapped,
+                      allow_nan=False)
 
 
 def canonical_bytes(payload, *, ensure_ascii: bool = True) -> bytes:
@@ -158,29 +219,45 @@ class HashChainStoreMixin:
     _hash_chain: Optional[List[str]]
     _hash_alg: Optional[str]
 
-    def _chain_records(self) -> Dict:
-        return getattr(self, self._hash_chain_records_attr)
+    def _chain_records(self):
+        # Tampered attr name / missing records crashed verify
+        # instead of failing closed (chain-check-e).
+        attr = self.__dict__.get(
+            "_hash_chain_records_attr",
+            type(self)._hash_chain_records_attr)
+        if type(attr) is not str or not attr:
+            return None
+        try:
+            return getattr(self, attr)
+        except Exception:
+            return None
+
+    def _chain_attr(self, name):
+        try:
+            return getattr(self, name)
+        except Exception:
+            return _MISSING
 
     def _build_hash_chain(self, *, persist: bool = True) -> None:
         # P0-8c: refuse to (re)build a chain without a declared algorithm.
         # Defaulting to sha256 is exactly what the containment forbids;
         # the operator must stamp legacy data via the migration script.
-        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
+        alg = judged_alg(self._chain_attr("_hash_alg"),
+                         HASH_ALGORITHMS)
         if alg is None:
             raise ValueError(
                 "cannot build a hash chain without a declared hash_alg; "
                 "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
             )
         records = self._chain_records()
-        if type(records) is not dict or not all(
-                type(key) is str and key for key in records):
+        if not judged_record_keys(records):
             raise ValueError("hash chain records must be a dict")
         chain: List[str] = []
         prev_hash = "genesis"
         for record_id in sorted(records.keys()):
             record = records[record_id]
-            to_dict = getattr(record, "to_dict", None)
             try:
+                to_dict = getattr(record, "to_dict", None)
                 raw = to_dict() if callable(to_dict) else None
             except Exception:
                 raise ValueError(
@@ -191,24 +268,34 @@ class HashChainStoreMixin:
             record_hash = compute_hash(alg, record_data)
             chain.append(record_hash)
             prev_hash = record_hash
+        previous = self._chain_attr("_hash_chain")
         self._hash_chain = chain
-        if persist:
-            self._save()  # type: ignore[attr-defined]
+        if persist is True:
+            try:
+                self._save()  # type: ignore[attr-defined]
+            except Exception:
+                if previous is _MISSING:
+                    self.__dict__.pop("_hash_chain", None)
+                else:
+                    self._hash_chain = previous
+                raise
 
     def verify_integrity(self) -> bool:
         """Verify the hash chain integrity (fail-closed, P0-8c)."""
         records = self._chain_records()
-        if type(records) is not dict or not all(
-                type(key) is str and key for key in records):
+        if not judged_record_keys(records):
             return False
-        chain = self._hash_chain
+        chain = self._chain_attr("_hash_chain")
+        if chain is _MISSING:
+            return False
         if not records:
             # Empty/not loaded is valid only with an empty chain;
             # records deleted beside a surviving chain is tamper,
             # never valid (chain-check-d).
             return chain is None or (
                 type(chain) in (list, tuple) and len(chain) == 0)
-        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
+        alg = judged_alg(self._chain_attr("_hash_alg"),
+                         HASH_ALGORITHMS)
         if alg is None or type(chain) not in (list, tuple):
             return False
         if len(chain) != len(records):
@@ -216,8 +303,8 @@ class HashChainStoreMixin:
         prev_hash = "genesis"
         for i, record_id in enumerate(sorted(records.keys())):
             record = records[record_id]
-            to_dict = getattr(record, "to_dict", None)
             try:
+                to_dict = getattr(record, "to_dict", None)
                 raw = to_dict() if callable(to_dict) else None
             except Exception:
                 return False

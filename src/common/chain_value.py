@@ -18,6 +18,12 @@ repr 落盘、暂停旗标 ``"false"`` 绝不真值读成已暂停。
 session_value.secret_shaped_text，不另立副本；通用旗标
 判定委托 upgrade_value。
 
+续批 e（记录键/容器/cap 残留）：mixin 记录键影子重复/
+secret/隐形/巨键照建链验真，篡改属性崩 verify，evil
+known 容器伪造算法、垃圾 cap 崩文本判定、memoryview
+非字节格式重解释。现记录键判定归本权威、known/cap/
+bytes exact 判定。
+
 续批 d（边缘/编码/垃圾前缀/拆分 secret 残留）：边缘标点/
 穿越/实体/百分编码/ADS/$设备身份在本权威仍是第二身份
 （delegate 层已修、链层未修），标点/实体拆分 secret 照骑
@@ -40,6 +46,7 @@ __all__ = [
     "judged_alg", "judged_bytes", "judged_chain_ids", "judged_digest",
     "judged_id", "judged_paused", "judged_record_dict", "judged_text",
     "judged_version", "record_canonical", "canonical_dict_text",
+    "judged_record_keys",
 ]
 
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
@@ -109,7 +116,14 @@ def judged_alg(value: Any, known: Any) -> Optional[str]:
     # whitespace (NBSP/U+3000/VT/FF/CR/LF) padding is a second
     # spelling beside the declared algorithm (chain-check-d).
     text = text.strip(" \t")
-    return text if text in known else None
+    # The known set itself is declared input: an evil container
+    # __contains__ forged any algorithm, None crashed judgement
+    # (chain-check-e).  Exact containers, bounded exact members.
+    if type(known) not in (dict, set, frozenset, list, tuple):
+        return None
+    from itertools import islice
+    return text if any(type(item) is str and item == text
+                       for item in islice(iter(known), 4096)) else None
 
 
 def judged_version(value: Any, known: Any) -> Optional[str]:
@@ -117,8 +131,15 @@ def judged_version(value: Any, known: Any) -> Optional[str]:
 
 
 def judged_bytes(value: Any) -> Optional[bytes]:
-    if type(value) in (bytes, bytearray, memoryview):
+    if type(value) in (bytes, bytearray):
         return bytes(value)
+    if type(value) is memoryview:
+        # A non-byte format view reinterprets ints as bytes --
+        # a second spelling of the hashed data (chain-check-e).
+        if value.format not in (None, "B", "b", "c") \
+                or not value.c_contiguous:
+            return None
+        return value.tobytes()
     return None
 
 
@@ -174,15 +195,7 @@ def _normalize_record(value: Any, depth: int,
                 return (False, None)
             # Entity/percent decoded spelling is the same key
             # beside the bare key (``a`` + ``&#97;``).
-            decoded = key
-            if any(ch in decoded for ch in "%&\\"):
-                import html as _html
-                from urllib.parse import unquote
-                for _ in range(3):
-                    nxt = _html.unescape(unquote(decoded))
-                    if nxt == decoded:
-                        break
-                    decoded = nxt
+            decoded = _decoded_key(key)
             folded = "".join(shadow_fold_text(decoded).split())
             if folded in seen:
                 return (False, None)
@@ -196,6 +209,39 @@ def _normalize_record(value: Any, depth: int,
             out[key] = normalized
         return (True, out)
     return (False, None)
+
+
+def _decoded_key(key: str) -> str:
+    decoded = key
+    if any(ch in decoded for ch in "%&\\"):
+        import html as _html
+        from urllib.parse import unquote
+        for _ in range(3):
+            nxt = _html.unescape(unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+    return decoded
+
+
+def judged_record_keys(records: Any) -> bool:
+    """Hash-chain record keys are identities: shadow/encoded
+    duplicates beside the bare key, secret/invisible/huge keys
+    built and verified as a valid chain (chain-check-e)."""
+    if type(records) is not dict:
+        return False
+    from src.common.principal_names import shadow_fold_text
+    seen = set()
+    for key in records:
+        if type(key) is not str or not key or len(key) > 4096 \
+                or any(_unsafe(ch) for ch in key) or _secret(key):
+            return False
+        folded = "".join(
+            shadow_fold_text(_decoded_key(key)).split())
+        if not folded or folded in seen:
+            return False
+        seen.add(folded)
+    return True
 
 
 def judged_record_dict(value: Any) -> Optional[dict]:
@@ -261,6 +307,10 @@ def judged_id(value: Any) -> str:
 
 
 def judged_text(value: Any, cap: int = 500) -> str:
+    # Garbage cap crashed judgement / negative cap presented
+    # almost the whole text (chain-check-e).
+    if type(cap) is not int or not 0 <= cap <= 10000000:
+        return ""
     text = _exact_text(value, cap + _RAW_PAD)
     if text is None:
         # 超长正文只呈现 cap 窗口，窗口外不扫描（有界）。
