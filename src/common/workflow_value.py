@@ -1473,3 +1473,65 @@ def workflow_attribution(run: Any) -> Dict[str, Any]:
     if task_id:
         out["task_id"] = task_id
     return out
+
+
+_WORKFLOW_RESUMABLE = frozenset({"failed", "paused", "timed_out"})
+_WORKFLOW_TERMINAL = frozenset({"completed", "cancelled"})
+_WORKFLOW_WAITING = frozenset({"waiting_human", "waiting_timer"})
+
+
+def judged_workflow_resume(status: Any,
+                           definition_version: Any,
+                           run_version: Any,
+                           completed_steps: Any,
+                           total_steps: Any) -> Optional[str]:
+    """Durable-resume verdict (Conductor audit 2026-12-29).
+
+    Sole authority for resuming a workflow run: completed
+    steps are saved and never rerun, so a failed/paused/
+    timed-out run resumes at the first incomplete step
+    (``resume:<completed>``) only on the exact definition
+    version it started with -- resuming a versioned graph
+    on a newer definition reads
+    ``refuse_version_mismatch``. Terminal runs read
+    ``refuse_terminal``, a live run ``refuse_running``
+    (never double-run), and human/timer waits
+    ``hold_wait`` (waits hold no worker and never resume
+    early). Garbage (shadow bool/string version, step
+    counts out of range, unknown status) reads None and
+    never resumes.
+    """
+    if type(status) is not str \
+            or type(definition_version) is not int \
+            or type(run_version) is not int \
+            or type(completed_steps) is not int \
+            or type(total_steps) is not int \
+            or definition_version < 1 or run_version < 1 \
+            or total_steps < 1 \
+            or not 0 <= completed_steps <= total_steps:
+        return None
+    if status in _WORKFLOW_TERMINAL:
+        return "refuse_terminal"
+    if status == "running":
+        return "refuse_running"
+    if status in _WORKFLOW_WAITING:
+        return "hold_wait"
+    if status not in _WORKFLOW_RESUMABLE:
+        return None
+    if completed_steps == total_steps:
+        return "refuse_terminal"
+    if definition_version != run_version:
+        return "refuse_version_mismatch"
+    return f"resume:{completed_steps}"
+
+
+def workflow_may_resume(status: Any,
+                        definition_version: Any,
+                        run_version: Any,
+                        completed_steps: Any,
+                        total_steps: Any) -> bool:
+    """True only for an exact durable-resume verdict."""
+    verdict = judged_workflow_resume(
+        status, definition_version, run_version,
+        completed_steps, total_steps)
+    return type(verdict) is str and verdict.startswith("resume:")
