@@ -32,6 +32,12 @@ def register_document_commands(sub) -> None:
         "merge", help="merge a folder of xlsx/csv into one workbook + manifest")
     p_smerge.add_argument("--src", required=True, help="source folder")
     p_smerge.add_argument("--out", required=True, help="output xlsx file")
+    p_qr = sub.add_parser("qr", help="qr jobs (real batch generation)")
+    p_qr_sub = p_qr.add_subparsers(dest="qr_command", required=True)
+    p_qbatch = p_qr_sub.add_parser(
+        "batch", help="batch-generate QR PNGs from a name,content CSV + manifest")
+    p_qbatch.add_argument("--src", required=True, help="source csv file")
+    p_qbatch.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -88,6 +94,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "merged", "failed", "skipped", "total_rows", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "qr" and getattr(args, "qr_command", None) == "batch":
+        from src.documents.qr_job import batch_qr
+
+        try:
+            manifest = batch_qr(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "generated", "failed", "output_dir")},
             ensure_ascii=False,
         ))
         return 0

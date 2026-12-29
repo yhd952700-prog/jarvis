@@ -506,3 +506,8 @@ Wikipedia MCP Server (wikipedia-mcp, MIT), Calculator MCP Server
 (githejie/mcp-server-calculator, MIT): optional MCP presets
 invoked via uvx on the user's own machine when the owner adds
 and enables them; not bundled or redistributed.
+
+qrcode (BSD-3-Clause, Copyright (c) 2011-2024 Lincoln Loop and
+contributors): QR PNG rendering for the qr batch job
+(`src/documents/qr_job.py`), used unmodified as a library;
+declared in pyproject.toml.
