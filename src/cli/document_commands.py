@@ -176,6 +176,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of RSS/Atom feed files to CSV + manifest")
     p_ftocsv.add_argument("--src", required=True, help="source folder")
     p_ftocsv.add_argument("--out", required=True, help="output csv file")
+    p_subs = sub.add_parser("subtitles", help="subtitle jobs (real export)")
+    p_subs_sub = p_subs.add_subparsers(dest="subtitles_command", required=True)
+    p_stocsv2 = p_subs_sub.add_parser(
+        "to-csv", help="export a folder of subtitle files to CSV + manifest")
+    p_stocsv2.add_argument("--src", required=True, help="source folder")
+    p_stocsv2.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -590,6 +596,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "entries_count", "duplicates", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "subtitles" and getattr(args, "subtitles_command", None) == "to-csv":
+        from src.documents.subtitles_job import export_subtitles_csv
+        try:
+            manifest = export_subtitles_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "cues", "comments", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0

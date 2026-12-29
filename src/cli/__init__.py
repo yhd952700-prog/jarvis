@@ -248,7 +248,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return handle_shell_command(args, ShellSession())
     if args.command == "status":
         return handle_status_command(args)
-    if args.command in ("docs", "images", "pdf", "sheets", "qr", "archive", "files", "contacts", "calendar", "mail", "json", "yaml", "toml", "xml", "ini", "csv", "sqlite", "text", "bookmarks", "feeds"):
+    if args.command in ("docs", "images", "pdf", "sheets", "qr", "archive", "files", "contacts", "calendar", "mail", "json", "yaml", "toml", "xml", "ini", "csv", "sqlite", "text", "bookmarks", "feeds", "subtitles"):
         return handle_document_command(args)
 
     parser.print_help()
