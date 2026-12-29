@@ -562,3 +562,7 @@ pint (BSD-3-Clause, Copyright (c) 2012 by Hernan E. Grecco and
 contributors): physical-unit conversion for
 `src/common/unit_convert.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+deepdiff (MIT, Copyright (c) 2014 - 2026 Sep Dehpour (Seperman) and contributors): structural diff of nested data for
+`src/common/data_diff.py`, used unmodified as a library;
+declared in pyproject.toml.

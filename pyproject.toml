@@ -323,6 +323,11 @@ dependencies = [
     # BSD-3-Clause，LICENSE 原文已读，NOTICE 在册；锁文件再生归
     # 合并协调员，requirements/SBOM 随锁更新）。
     "pint>=0.26.0",
+    # deepdiff：嵌套数据结构差异唯一权威（2026-12-29 线6巡逻
+    # 接管10 真装真跑 9.3.0，src/common/data_diff.py 单出口；
+    # MIT，LICENSE 原文已读，NOTICE 在册；锁文件再生归
+    # 合并协调员，requirements/SBOM 随锁更新）。
+    "deepdiff>=9.3.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
