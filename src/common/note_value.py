@@ -73,3 +73,77 @@ def judged_meeting_capture(
 def meeting_capture_may_start(*args: Any, **kwargs: Any) -> bool:
     return judged_meeting_capture(*args, **kwargs) in (
         "capture_local_private", "capture_cloud_disclosed")
+
+
+# --- obsidian-skills audit 20261229 (queue 142): vault
+# file-format write admission ---
+# obsidianmd/obsidian-skills (MIT, Copyright (c) 2026 Steph
+# Ango; design learned, no skill text copied) teaches agents
+# Obsidian open formats: Markdown wikilinks/embeds/callouts/
+# properties, .base views/filters/formulas, .canvas JSON
+# nodes/edges. The proprietary Obsidian app and the
+# UNLICENSED obsidian-headless package (paid Sync/Publish)
+# are not taken. Jarvis sole authority here, stricter than
+# instructions-only skills: a vault write is admitted only
+# inside a named Space-bound vault, with link targets
+# resolved, frontmatter properties preserved, canvas/bases
+# structure checked, destructive ops owner-approved with a
+# backup point, and external extracted content treated as
+# data, never instructions. Garbage reads None, never
+# writes. (vault_value.py is the secret-vault authority,
+# a different face; no dual-write.)
+VAULT_FORMATS = ("obsidian_markdown", "obsidian_bases",
+                 "json_canvas")
+VAULT_WRITE_OPS = ("create", "edit", "rename", "move",
+                   "delete", "bulk_edit")
+VAULT_DESTRUCTIVE_OPS = ("rename", "move", "delete",
+                         "bulk_edit")
+VAULT_BACKUP_OPS = ("delete", "bulk_edit")
+VAULT_LINK_STATES = ("resolved", "dangling", "unchecked")
+VAULT_SOURCE_KINDS = ("owner", "agent", "web_extract",
+                      "template_render")
+
+
+def judged_vault_file_write(
+        space_bound: Any, format_kind: Any,
+        link_integrity: Any, properties_preserved: Any,
+        structure_checked: Any, op: Any,
+        owner_approved: Any, backup_point: Any,
+        source_kind: Any,
+        external_as_data: Any) -> Optional[str]:
+    if format_kind not in VAULT_FORMATS:
+        return None
+    if op not in VAULT_WRITE_OPS:
+        return None
+    if link_integrity not in VAULT_LINK_STATES:
+        return None
+    if source_kind not in VAULT_SOURCE_KINDS:
+        return None
+    for flag in (space_bound, properties_preserved,
+                 structure_checked, owner_approved,
+                 backup_point, external_as_data):
+        if not isinstance(flag, bool):
+            return None
+    if not space_bound:
+        return "refuse_space_unbound"
+    if link_integrity == "dangling":
+        return "refuse_dangling_link"
+    if link_integrity == "unchecked":
+        return "refuse_links_unchecked"
+    if not properties_preserved:
+        return "refuse_property_loss"
+    if not structure_checked:
+        return "refuse_structure_unchecked"
+    if source_kind in ("web_extract", "template_render") \
+            and not external_as_data:
+        return "refuse_external_content_as_instructions"
+    if op in VAULT_DESTRUCTIVE_OPS and not owner_approved:
+        return "refuse_destructive_needs_approval"
+    if op in VAULT_BACKUP_OPS and not backup_point:
+        return "refuse_no_backup_point"
+    return "write_vault_file"
+
+
+def vault_file_may_write(*args: Any, **kwargs: Any) -> bool:
+    return judged_vault_file_write(
+        *args, **kwargs) == "write_vault_file"
