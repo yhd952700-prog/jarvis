@@ -543,6 +543,17 @@ SENSITIVE_MARKS = frozenset({
     # compounds (customer_service, employee_handbook) never
     # match by exact mark.
     "customer", "client", "patient", "employee",
+    # classification-check-b: gov caveats (NOFORN/ORCON), dual-use
+    # and minimum-necessary, further foreign confidential marks,
+    # CJK no-copy/no-print/no-photo and personnel/payroll/client
+    # roster nouns are the same stay-local declaration.
+    "noforn", "orcon", "dual_use", "minimum_necessary",
+    "tajne", "duverne", "salainen", "hemmeligt", "hemlig",
+    "gradert", "begrenset", "vertrouwelijk", "bizalmas",
+    "zaupno", "povjerljivo", "секретно", "таємно",
+    "для_служебного_пользования",
+    "不得复制", "严禁复制", "禁止打印", "不得打印", "禁止拍照",
+    "人事档案", "工资表", "客户名单",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -622,6 +633,11 @@ _SENSITIVE_TOKENS = frozenset({
     # foreign confidential tokens in compounds.
     "confidentiality", "segreto", "segredo", "gizli",
     "rahsia", "poufne", "fortrolig",
+    # classification-check-b: foreign confidential tokens in
+    # compounds (streng_tajne / strikt_vertrouwelijk etc.).
+    "tajne", "duverne", "salainen", "hemmeligt", "hemlig",
+    "gradert", "begrenset", "vertrouwelijk", "bizalmas",
+    "zaupno", "povjerljivo", "noforn", "orcon",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -646,6 +662,10 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     # restriction/category key tokens.
     "caveat", "dissemination", "release", "restriction",
     "restrictions", "category", "grade", "tier",
+    # classification-check-b: container keys carry the same
+    # declaration (contains/categories/classifications/
+    # markings=[confidential]); bare values still judged.
+    "contains", "categories", "classifications", "markings",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -696,6 +716,26 @@ def _permission_denied(value: Any) -> bool:
     # (never_allowed / prohibited_by_policy / denied_by_admin)
     # are the same denial under longer spellings.
     tokens = _shadow_tokens(value)
+    token_set = set(tokens)
+    # classification-check-b: approval-gated / consent-denied
+    # values deny the same permission until a human approves
+    # (requires_approval / pending_approval / manual_review /
+    # no_consent / restricted_access); bare approved/consent
+    # workflow nouns never match.
+    if "approval" in token_set and token_set & {
+            "requires", "required", "pending", "awaiting",
+            "subject", "only", "manual"}:
+        return True
+    if {"manual", "review"} <= token_set:
+        return True
+    if {"restricted", "access"} <= token_set:
+        return True
+    if token_set & {"consent", "consented"} and token_set & {
+            "no", "not", "without", "never", "withdrawn",
+            "denied", "refused"}:
+        return True
+    if tokens[:3] == ["not", "yet", "approved"]:
+        return True
     return bool(set(tokens) & {
         "denied", "prohibited", "forbidden", "never", "blocked",
         "disallowed", "banned", "refused", "rejected",
@@ -759,6 +799,13 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
             and token_set & {"no", "never", "not", "forbidden",
                              "prohibited", "denied", "blocked"}:
         return True
+    # classification-check-b: no-third-party-processing /
+    # third-party-prohibited bool keys are the same local-only
+    # declaration.
+    if {"third", "party"} <= token_set and token_set & {
+            "no", "never", "not", "prohibited", "forbidden",
+            "denied", "blocked"}:
+        return True
     if token_set & {"leave", "leaves"} and not token_set & {
             "never", "not", "no"}:
         # data_leaves_device=true affirms leaving, never a
@@ -772,6 +819,23 @@ def _permission_key(key: Any) -> bool:
     (redteam-check-p: data_leaves_device=false stays local)."""
     tokens = _judged_tokens(key)
     if set(tokens) & _PERMISSION_KEY_TOKENS:
+        return True
+    # classification-check-b: AI/LLM/model/inference permission
+    # and consent/opt-in denials stay local (llm_allowed=false,
+    # consent_given=false, opt_in=false); bare tutorial/form
+    # nouns are values, never permission keys here.
+    token_set_ai = set(tokens)
+    if token_set_ai & {"ai", "llm", "model", "inference"} and \
+            token_set_ai & {"allowed", "access", "processing",
+                            "permission", "permitted", "use",
+                            "eligible", "ok"}:
+        return True
+    if "consent" in token_set_ai and (
+            len(tokens) == 1 or token_set_ai & {
+                "given", "granted", "user", "subject", "data",
+                "obtained", "received"}):
+        return True
+    if tokens in (["opt", "in"], ["opted", "in"]):
         return True
     # sensitivity-check-e: training/download/copy/print/
     # forwarding/subprocessor/cross-border permission denials
@@ -1123,6 +1187,55 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if {"legal", "privilege"} <= token_set or \
             {"litigation", "hold"} <= token_set:
         return True
+    # classification-check-b residual compounds: gov caveats,
+    # DoD distribution statements B-F (A is unlimited), PAP
+    # red/amber, biometric/genomic/health/credit/court data,
+    # PII expansion, protected-class data, unreleased deal
+    # plans/financials.  Bare research/news/tutorial nouns
+    # never match.
+    if {"originator", "controlled"} <= token_set:
+        return True
+    if "releasable" in token_set and token_set & {
+            "not", "no", "never"}:
+        return True
+    if any(tokens[i:i + 3] == ["need", "to", "know"]
+           for i in range(len(tokens) - 2)):
+        return True
+    if {"distribution", "statement"} <= token_set and \
+            token_set & {"b", "c", "d", "e", "f"}:
+        return True
+    if "pap" in token_set and token_set & {"red", "amber"}:
+        return True
+    if token_set & {"genomic", "dna", "fingerprint",
+                    "voiceprint", "prescription", "diagnosis"} \
+            and token_set & {"data", "information", "record",
+                             "records"}:
+        return True
+    if {"facial", "recognition"} <= token_set:
+        return True
+    if "insurance" in token_set and token_set & {
+            "claim", "claims", "record", "records", "data"}:
+        return True
+    if "credit" in token_set and token_set & {
+            "report", "history", "record", "records"}:
+        return True
+    if token_set & {"criminal", "arrest", "court"} and \
+            token_set & {"history", "record", "records"}:
+        return True
+    if {"personally", "identifiable"} <= token_set:
+        return True
+    if "protected" in token_set and token_set & {
+            "class", "data", "information"}:
+        return True
+    if token_set & {"merger", "acquisition", "layoff"} and \
+            token_set & {"plan", "plans"}:
+        return True
+    if "unreleased" in token_set and token_set & {
+            "financials", "earnings", "results"}:
+        return True
+    if "earnings" in token_set and "before" in token_set and \
+            "release" in token_set:
+        return True
     return False
 
 
@@ -1136,7 +1249,7 @@ def _is_sensitivity_key(key: Any) -> bool:
     # declaration (data_type=customer, record_type=medical);
     # a bare type key alone is not judged here.
     return bool(tokens & {"data", "record", "records"}
-                and "type" in tokens)
+                and tokens & {"type", "types"})
 
 
 MAX_MODELS = 256
