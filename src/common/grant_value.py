@@ -307,6 +307,46 @@ def _encoded_shadow(text: str) -> bool:
         and ":" in decoded
 
 
+def _named_entity_shadow(text: str) -> bool:
+    """Named HTML entity is a second spelling of the identity.
+
+    The principal shape authority lists a handful of entities
+    (``&amp;``/``&copy;``/...), but the full HTML5 set decodes
+    beside the bare name too: ``alice&sol;bob`` /
+    ``alice&colon;ads`` / ``alice&Tab;bob`` / ``caf&eacute;``
+    and legacy no-semicolon ``alice&copybob`` rode consent
+    identity/scope/map while a withdrawal for the bare name
+    never reached them (consent-check-k 20261228).  A bare
+    ampersand in prose (``fish & chips``, ``AT&T``) and an
+    unknown name (``&unknownbob`` decodes to itself) keep.
+    """
+    import re
+    from html.entities import html5
+
+    for match in re.finditer(r"&([A-Za-z][A-Za-z0-9]*)(;?)", text):
+        name, semi = match.groups()
+        if semi and name + ";" in html5:
+            return True
+        # Legacy entities decode without the semicolon, even
+        # glued to following letters (``&copybob`` -> ©bob).
+        if any(name[:cut] in html5
+               for cut in range(2, len(name) + 1)):
+            return True
+    return False
+
+
+def _c1_control(text: str) -> bool:
+    """C1 controls (U+0080-U+009F) are log/terminal injection.
+
+    Audit/evidence judgement refused C0/DEL/bidi but let the
+    whole C1 band ride consent reason/evidence, including
+    NEL (U+0085, a line break) and CSI (U+009B, terminal
+    escape) (consent-check-k 20261228; candidate/excerpt/
+    subtitle authorities already refuse C1).
+    """
+    return any(0x80 <= ord(ch) <= 0x9f for ch in text)
+
+
 def grant_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line grant identity, canonical, or None.
 
@@ -395,10 +435,18 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     if canonical != "*" and (identity_shape_refused(canonical)
                              or identity_edge_refused(canonical)):
         return None
+    # Injection separators split one identity into two in
+    # downstream lists/logs: ``alice;bob`` / ``alice|bob`` /
+    # ``alice,bob`` / ``alice#bob`` rode consent identity
+    # while assignment/protocol authorities already refused
+    # the same set (consent-check-k 20261228).  Email/model
+    # colon/apostrophe/spaced purpose keep.
     if homoglyph or _reserved_identity(canonical) \
             or _invisible(canonical) or _shadow_glyph(canonical) \
             or _leading_mark(canonical) or _colon_shadow(canonical) \
             or _encoded_shadow(canonical) \
+            or _named_entity_shadow(canonical) \
+            or any(ch in ";|<>?#," for ch in canonical) \
             or _windows_alias_stem(canonical) \
             or canonical.endswith(".") \
             or "/" in canonical or "\\" in canonical \
@@ -611,7 +659,7 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
     # or a noncharacter still rode it (consent-check-f).
     judged = audit_text_or_none(value, 2000)
     if judged is None or any(_noncharacter(ch) for ch in judged) \
-            or _leading_mark(judged) \
+            or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
@@ -645,7 +693,7 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     # A space-split secret / noncharacter is garbage evidence too
     # (consent-check-f 20261227).
     if any(_noncharacter(ch) for ch in judged) \
-            or _leading_mark(judged) \
+            or _leading_mark(judged) or _c1_control(judged) \
             or _shadow_glyph(judged) or _split_secret(judged):
         return None
     return judged
