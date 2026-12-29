@@ -46,6 +46,17 @@ Residual shapes (role-check-c 2026-12-28):
   identity keys are the same key; canonical + variant
   duplicates conflict fail-closed.
 
+Residual shapes (role-check-h 2026-12-28):
+- Wrapped/leet/dot-slash role words (【chief】/ch13f/c.hief)
+  read unknown beside the shadow spelling that folded true
+  (a wrapped chief invisible to demotion); shadow-word
+  judgement delegates to the retention authority (1 folds
+  to l there and to i beside it).  Namespace/wrapped/leet
+  shadow keys (account:collaboration_role /
+  【collaboration_role】 / c0llaboration_role) were ignored,
+  so an explicit member let the legacy flag grant chief;
+  namespace judgement delegates to compliance.
+
 Residual shapes (role-check-e 2026-12-28):
 - Encoded spellings are the same role/key too: an entity/
   percent/escape ``chief`` read invalid beside the shadow
@@ -102,7 +113,21 @@ def parse_collaboration_role(
         # (ZWSP and friends) is specified-but-invalid.
         return judged_default if not value.strip() else None
     word = _RETIRED_ROLES.get(word, word)
-    return word if word in COLLABORATION_ROLES else None
+    if word in COLLABORATION_ROLES:
+        return word
+    # Role-check-h: wrapped/leet/dot-slash spellings are the
+    # same role; spaced/encoded-residue text stays invalid.
+    decoded = decoded_identity_text(value)
+    if any(ch.isspace() for ch in decoded.strip()) \
+            or any(ch in "%&" for ch in decoded):
+        return None
+    from .retention_value import shadow_word
+    for shadow in (shadow_word(decoded),
+                   shadow_word(decoded.replace("1", "i"))):
+        shadow = _RETIRED_ROLES.get(shadow, shadow)
+        if shadow in COLLABORATION_ROLES:
+            return shadow
+    return None
 
 
 def collaboration_role_specified(value: Any) -> bool:
@@ -133,11 +158,30 @@ _KNOWN_KEYS = {
 
 
 def _canonical_key(key: str) -> str:
-    folded = shadow_fold_text(decoded_identity_text(key)).strip()
+    decoded = decoded_identity_text(key)
+    folded = shadow_fold_text(decoded).strip()
     squashed = "".join(
         ch for ch in strip_shadow_glyphs(folded)
         if ch not in "-._/\\ \t")
-    return _KNOWN_KEYS.get(squashed, folded)
+    known = _KNOWN_KEYS.get(squashed)
+    if known is not None:
+        return known
+    # Role-check-h: namespace/wrapped/leet shadow spellings
+    # of a known key are the same key (an explicit member
+    # under account:collaboration_role was ignored and the
+    # legacy flag granted chief).  Unknown keys keep their
+    # folded spelling, so unrelated keys never collide.
+    from .compliance_value import _namespace_rest
+    rest = _namespace_rest(decoded.strip())
+    if rest is not None and rest.strip():
+        return _canonical_key(rest.strip())
+    from .retention_value import shadow_word
+    for shadow in (shadow_word(decoded),
+                   shadow_word(decoded.replace("1", "i"))):
+        known = _KNOWN_KEYS.get(shadow)
+        if known is not None:
+            return known
+    return folded
 
 
 def _canonical_fields(mapping: Any) -> Optional[dict]:

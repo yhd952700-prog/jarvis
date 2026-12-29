@@ -92,8 +92,13 @@ def parse_space_role(value):
             or any(ch in "%&" for ch in decoded):
         return None
     from ..common.retention_value import shadow_word
-    shadow = shadow_word(decoded)
-    return shadow if shadow in SPACE_ROLES else None
+    # Role-check-h: 1-as-i leet (adm1n/v13wer) read unknown
+    # beside own3r; shadow_word folds 1 to l, i beside it.
+    for shadow in (shadow_word(decoded),
+                   shadow_word(decoded.replace("1", "i"))):
+        if shadow in SPACE_ROLES:
+            return shadow
+    return None
 
 
 __all__ = [
