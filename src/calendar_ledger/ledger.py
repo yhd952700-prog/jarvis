@@ -91,11 +91,12 @@ _BARE_AMOUNT_RE = re.compile(r"([\d,，]+[.．]\d{2})")
 #: Foreign-currency markers: this ledger is CNY cents, a
 #: dollar/euro amount must not draft as yuan (expense E).
 _FOREIGN_CURRENCY = (
-    "$", "€", "£", "₽", "฿", "₫", "USD", "EUR", "GBP",
-    "HKD", "JPY", "AUD", "CAD", "KRW", "VND", "CHF",
-    "THB", "RUB", "美元", "欧元", "英镑", "港币", "港元",
-    "日元", "円", "韩元", "泰铢", "卢布", "瑞士法郎",
-    "越南盾")
+    "$", "€", "£", "₽", "฿", "₫", "₹", "₺", "USD", "EUR",
+    "GBP", "HKD", "JPY", "AUD", "CAD", "KRW", "VND", "CHF",
+    "THB", "RUB", "INR", "AED", "SGD", "MYR", "IDR", "PHP",
+    "美元", "欧元", "英镑", "港币", "港元", "日元", "円",
+    "韩元", "泰铢", "卢布", "瑞士法郎", "越南盾", "卢比",
+    "里拉", "迪拉姆", "新币", "马币", "印尼盾", "比索")
 
 
 @dataclass(frozen=True)
@@ -184,7 +185,22 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             # space-thousands and a date year are not the
             # expense amount they prefix.
             after2 = raw[m.end(1):m.end(1) + 2]
-            if after and after in "%％_年月日":
+            if after and after in "%％_年月日角分":
+                continue
+            # Continuation truncation (expense check G):
+            # 100<yuan>5<jiao> / 123.45/2 / 123.45:00 /
+            # 123.45,678 drafted the prefix as the amount,
+            # and an entity digit before the candidate
+            # (&#49;23.45) drafted 23.45 beside 123.45.
+            if re.match(r"元\d", raw[m.end(1):m.end(1) + 2]):
+                continue
+            if after in "/:," and after2[1:2].isdigit():
+                continue
+            if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+"
+                         r"|[A-Za-z][A-Za-z0-9]*);$",
+                         raw[max(0, m.start(1) - 12):m.start(1)]):
+                continue
+            if after == ";" and "&" in before_long:
                 continue
             if after in ".．eE" and after2[1:2].isdigit():
                 continue

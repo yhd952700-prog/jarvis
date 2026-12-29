@@ -106,6 +106,12 @@ def _clean_text(value: Any, cap: int) -> Optional[str]:
     # ``null corp`` is a real label and keeps.
     if _unsafe_text(label):
         return None
+    # Named-entity spelling is a second identity/label
+    # (expense check G): alice&ampbob / star&ampbranch rode
+    # beside the bare name; bare & prose (AT&T) keeps.
+    from .grant_value import _named_entity_shadow
+    if _named_entity_shadow(label):
+        return None
     squashed = "".join(label.casefold().split())
     if squashed in ("null", "none", "undefined", "n/a"):
         return None
@@ -273,6 +279,19 @@ def ledger_id_or_none(value: Any) -> Optional[str]:
     # the bare id, unreachable by get/delete/account filter.
     if re.search(r"%[0-9a-fA-F]{2}", label):
         return None
+    # Injection/edge spellings are a second identity
+    # (expense check G): alice;bob / [alice] / .alice /
+    # alice..bob rode beside the bare id, unreachable by
+    # get/delete/account filter.
+    if any(c in label for c in ";|,"):
+        return None
+    from .principal_names import identity_edge_refused
+    # A trailing percent is a legit label (100%, expense
+    # check F), not an edge-punctuation second identity.
+    if identity_edge_refused(label) and not (
+            label.endswith("%") and ".." not in label
+            and label[0].isalnum()):
+        return None
     from .path_value import alias_component_or_none
     return label if alias_component_or_none(label) is not None else None
 
@@ -389,8 +408,10 @@ def ledger_account_ids_or_none(value: Any) -> Optional[list]:
     if type(value) in (list, tuple, set, frozenset):
         ids = []
         seen = set()
-        for item in itertools.islice(
-                value, MAX_LEDGER_ACCOUNT_IDS + 1):
+        # Garbage/duplicate prefix must not hide true ids
+        # (expense check G): bounded wide scan, collect
+        # judged ids to the cap; garbage does not eat it.
+        for item in itertools.islice(value, 100001):
             if item == "":
                 judged = ""
             else:
