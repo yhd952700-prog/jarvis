@@ -533,3 +533,53 @@ def judged_cookieless_visitor_count(
 def visitor_may_be_counted(**kwargs: Any) -> bool:
     return judged_cookieless_visitor_count(
         **kwargs) == "allow_cookieless_count"
+
+# DuckDB audit (queue 108): analytical query admission.
+# DuckDB runs in-process OLAP with file-as-table, remote
+# file reads (S3/HTTP) and installable extensions; Jarvis
+# is stricter -- analytical queries are read-only, bound
+# to one Space, read only owner-approved local paths,
+# remote endpoints refuse by default (outbound needs its
+# own approval), extension installs need explicit owner
+# confirmation, and rows/timeout are bounded.  Garbage
+# shapes read None and never execute.  SQLite stays the
+# transactional storage authority; this judges admission
+# only, it is not a second storage engine.
+MAX_ANALYTICAL_ROWS = 100_000
+MAX_ANALYTICAL_TIMEOUT_SECONDS = 300
+
+
+def judged_analytical_query(
+        *, read_only: Any, space_bound: Any,
+        owner_approved_path: Any, remote_endpoint: Any,
+        extension_install: Any,
+        extension_owner_confirmed: Any,
+        row_limit: Any, timeout_seconds: Any) -> Optional[str]:
+    flags = (read_only, space_bound, owner_approved_path,
+             remote_endpoint, extension_install,
+             extension_owner_confirmed)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(row_limit) is not int \
+            or type(timeout_seconds) is not int:
+        return None
+    if not read_only:
+        return "refuse_write_query"
+    if not space_bound:
+        return "refuse_not_space_bound"
+    if not owner_approved_path:
+        return "refuse_path_not_owner_approved"
+    if remote_endpoint:
+        return "refuse_remote_endpoint"
+    if extension_install and not extension_owner_confirmed:
+        return "refuse_extension_unconfirmed"
+    if not 1 <= row_limit <= MAX_ANALYTICAL_ROWS:
+        return "refuse_unbounded_rows"
+    if not 1 <= timeout_seconds \
+            <= MAX_ANALYTICAL_TIMEOUT_SECONDS:
+        return "refuse_unbounded_timeout"
+    return "allow_query"
+
+
+def analytical_query_may_run(**kwargs: Any) -> bool:
+    return judged_analytical_query(**kwargs) == "allow_query"
