@@ -99,6 +99,28 @@ def _split_secret(text: str) -> bool:
     return secret_shaped_text(text) or _grant_split(text)
 
 
+def _bare_email(text: str) -> bool:
+    """Exact bare email is an identity, not a credential
+    (principal/label定版; alice@example.com was refused by
+    the secret shape while abc@google.com kept)."""
+    import re
+    return bool(re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text))
+
+
+def _labelled_bad(text: str) -> bool:
+    """Labelled PII/secret text delegates to mascot authority
+    (audit-check-k: bank_account-/pin code/magic_link-/
+    credit-score/passw0rd rode text/message/details/export
+    while mascot/grant/gdpr faces already refused them;
+    token count/password manager prose keeps)."""
+    from src.common.mascot_value import _labelled_bad_text
+    if _labelled_bad_text(text):
+        return True
+    return any(_labelled_bad_text(line)
+               for line in text.splitlines() if line.strip())
+
+
 def _shadow_fields(value: Any, known) -> Optional[dict]:
     """Known fields by exact or shadow spelling; conflicts garbage.
 
@@ -228,7 +250,39 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
             or unicodedata.category(char).startswith("S")
             for char in text):
         return None
-    if _shadow_spelling(text) or _split_secret(text):
+    if _shadow_spelling(text) or _labelled_bad(text) \
+            or (not _bare_email(text) and _split_secret(text)):
+        return None
+    # Synonym/non-ASCII namespace, leet reserved and wrapped/
+    # edge spellings are second identities beside the bare
+    # name (audit-check-k: account:/person:/human+CJK+alice/
+    # nu11/[alice]/alice• rode token/principal while grant/
+    # mascot/principal faces already refused them);
+    # read:docs/llama3:8b/café/auth.login keep.  Leet/edge
+    # judgement delegates to mascot/principal authorities.
+    from src.common.mascot_value import _leet_reserved
+    from src.common.principal_names import identity_edge_refused
+    # Exact reserved words are legit audit tokens
+    # (global_legacy space id); only leet spellings refuse.
+    # Path tokens (/api/v1) keep; wrapped/edge spellings refuse.
+    if (any(ch.isdigit() for ch in text)
+            and _leet_reserved(text)) or (
+            text != "*" and not text.startswith("/")
+            and identity_edge_refused(text)):
+        return None
+    import re as _re_ns
+    if _re_ns.match(
+            r"(?i)(?:account|person|identity|contact|operator|"
+            r"sender|author|creator|approver|reviewer|manager|"
+            r"leader|staff|worker|guest|viewer|assistant|"
+            r"subject|login|principal|system|space|owner|bot|"
+            r"session|chief)[:/]", text) or _re_ns.match(
+            r"(?i)(?:role|principal|subject|login|chief|human|"
+            r"agent|bot|space|owner|system|session|guest|"
+            r"viewer|assistant|account|person|identity|contact|"
+            r"operator|sender|author|creator|approver|reviewer|"
+            r"manager|leader|staff|worker)"
+            r"[^\x00-\x7f]+[A-Za-z0-9]", text):
         return None
     # Second identities (audit-check-g): percent-encoded, ADS,
     # principal-namespace, Windows device and edge/traversal
@@ -294,7 +348,8 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     if value.strip() and unicodedata.category(
             value.strip()[0]).startswith("M"):
         return None
-    if _split_secret(value):
+    if _labelled_bad(value) or (not _bare_email(value.strip())
+                                 and _split_secret(value)):
         return None
     # NFC + Zs variants read as plain spaces: one text identity,
     # never an NBSP shadow beside the spaced spelling.
@@ -326,6 +381,8 @@ def message_or_none(value: Any) -> Optional[str]:
     # redact_text alone cannot see it.  Benign messages stay
     # verbatim; secret-shaped ones redact, and a shape redaction
     # cannot mask reads the placeholder, never the credential.
+    if _labelled_bad(value):
+        return "[redacted]"
     if _split_secret(value):
         cleaned = redact_text(value)
         return cleaned if not _split_secret(cleaned) else "[redacted]"
@@ -382,7 +439,15 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
                 # second field beside it; shadow duplicates of
                 # one field are garbage, not last-wins.
                 name = unicodedata.normalize("NFKC", key)
-                if name in out or _shadow_spelling(name):
+                # Leet/case shadow duplicate keys are one field
+                # twice (audit-check-k: 4uthor beside author
+                # rode details as a second author); shadow
+                # judgement delegates to retention shadow_word.
+                from src.common.retention_value import shadow_word
+                fold = shadow_word(name)
+                if name in out or _shadow_spelling(name) or (
+                        fold and any(shadow_word(k) == fold
+                                     for k in out)):
                     return None
                 cleaned = _normalize_json(item, _depth + 1, _seen)
                 if cleaned is None and item is not None:
@@ -408,6 +473,8 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
         # details redact after normalize, so mask here only
         # when the caller is not redacting is impossible to
         # know -- mask to placeholder, evidence shape kept.
+        if _labelled_bad(value):
+            return "[redacted]"
         if _split_secret(value):
             cleaned = redact_text(value)
             return cleaned if not _split_secret(cleaned) \
@@ -435,7 +502,7 @@ def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
         if depth > 32:
             return True
         if type(node) is str:
-            return _split_secret(node)
+            return _split_secret(node) or _labelled_bad(node)
         if type(node) is dict:
             return any(_has_split(k, depth + 1)
                        or _has_split(v, depth + 1)
@@ -501,9 +568,30 @@ _SENSITIVE_SYNONYMS = frozenset(
     {"csrf", "jwt", "signature", "pass_word", "pass-word"})
 
 
-def _sensitive_key(key: str) -> bool:
+_DISPLAY_KEYS = frozenset({"name", "username", "employee_id"})
+
+
+def _sensitive_key(key: str, value: Any = None) -> bool:
     folded = unicodedata.normalize("NFKC", key).casefold()
-    return _is_secret_key(key) or folded in _SENSITIVE_SYNONYMS
+    # A count is not a credential (audit-check-k: token_count
+    # masked by the secret vocabulary while mascot/privacy
+    # faces keep it); string values under a count key still
+    # mask, only a real int count keeps.
+    if folded.endswith("_count") and type(value) is int:
+        return False
+    if _is_secret_key(key) or folded in _SENSITIVE_SYNONYMS:
+        return True
+    # Bank/pin/PII/synonym keys delegate to privacy/redaction
+    # authorities (audit-check-k: bank_account/voter_id/
+    # credit_score/magic_link/passw0rd rode export/projection
+    # in clear while mascot/gdpr faces already dropped them;
+    # author/token_count/country_code and known display keys
+    # name/username/employee_id keep).
+    if folded in _DISPLAY_KEYS:
+        return False
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key
+    return _is_plaintext_field(key) or _is_pii_key(key)
 
 
 _EXPORT_MAX_DEPTH = 32
@@ -530,10 +618,14 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
                     or contains_secret(key):
                 return None
             name = unicodedata.normalize("NFKC", key)
-            if name in seen_names:
+            from src.common.retention_value import shadow_word
+            fold = shadow_word(name)
+            if name in seen_names or (fold and fold in seen_names):
                 return None
             seen_names.add(name)
-            if _sensitive_key(key):
+            if fold:
+                seen_names.add(fold)
+            if _sensitive_key(key, value):
                 out[key] = "[redacted]"
                 continue
             cleaned = export_redact_or_none(value, _depth + 1)
@@ -559,6 +651,8 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
         if len(obj) > 1_000_000 or any(
                 _unsafe(c, body=True) for c in obj):
             return None
+        if _labelled_bad(obj):
+            return "[redacted]"
         cleaned = redact_text(obj)
         # Split/separator secrets survive redact_text; mask whole.
         return "[redacted]" if _split_secret(cleaned) else cleaned
@@ -621,7 +715,7 @@ def trail_details_or_none(details: Any, reserved=(),
         if type(node) is dict:
             return {k: _strip_masked(v, depth + 1)
                     for k, v in node.items()
-                    if not (_sensitive_key(k)
+                    if not (_sensitive_key(k, v)
                             and v == "[redacted]")}
         if type(node) is list:
             return [_strip_masked(v, depth + 1) for v in node]
@@ -659,11 +753,16 @@ def projection_redact(value: Any, *, max_items: int = 20,
         for key, item in items:
             if type(key) is str:
                 folded = unicodedata.normalize("NFKC", key)
-                if folded in seen_names:
+                from src.common.retention_value import shadow_word
+                fold = shadow_word(folded)
+                if folded in seen_names or (fold
+                                             and fold in seen_names):
                     continue
                 seen_names.add(folded)
+                if fold:
+                    seen_names.add(fold)
             name = key if type(key) is str else "[non-string key]"
-            if type(key) is str and _sensitive_key(key):
+            if type(key) is str and _sensitive_key(key, item):
                 result[name] = "[redacted]"
             else:
                 result[name] = projection_redact(
@@ -678,7 +777,8 @@ def projection_redact(value: Any, *, max_items: int = 20,
                 max_depth=max_depth, _depth=_depth + 1)
                 for item in value[:max_items]]
     if type(value) is str:
-        text = redact_text(value)
+        text = "[redacted]" if _labelled_bad(value) \
+            else redact_text(value)
         if _split_secret(text):
             text = "[redacted]"
         if len(text) > max_string:
@@ -699,8 +799,20 @@ _SYNC_LEVELS = ("OFF", "NORMAL", "FULL", "EXTRA")
 
 
 def sync_level_or_none(value: Any) -> Optional[str]:
-    """PRAGMA synchronous 等级只认真文本白名单，容器不回吐。"""
-    return value if type(value) is str and value in _SYNC_LEVELS else None
+    """PRAGMA synchronous 等级只认真文本白名单，容器不回吐。
+
+    Wrapped/leet spellings read the true level, never unknown
+    (audit-check-k: [FULL]/fu11 read None); shadow judgement
+    delegates to retention shadow_word.
+    """
+    if type(value) is str and value in _SYNC_LEVELS:
+        return value
+    if type(value) is str and len(value) <= 512:
+        from src.common.retention_value import shadow_word
+        folded = shadow_word(value.strip()).upper()
+        if folded in _SYNC_LEVELS:
+            return folded
+    return None
 
 
 def busy_timeout_or_none(value: Any) -> Optional[int]:
@@ -739,12 +851,28 @@ def judged_epoch(value: Any) -> Optional[float]:
     return epoch + 0.0 if epoch is not None else None
 
 
+def _vocab_shadow_or_none(value: Any, vocab) -> Optional[str]:
+    judged = vocab_or_none(value, vocab)
+    if judged is not None:
+        return judged
+    # Wrapped/leet vocabulary reads the true word, never
+    # unknown hiding the verdict (audit-check-k:
+    # [approved]/appr0ved read None); shadow judgement
+    # delegates to retention shadow_word.
+    if type(value) is str and len(value) <= 512:
+        from src.common.retention_value import shadow_word
+        folded = shadow_word(value.strip())
+        if folded in vocab:
+            return folded
+    return None
+
+
 def approval_status_or_none(value: Any) -> Optional[str]:
-    return vocab_or_none(value, _APPROVAL_STATUSES)
+    return _vocab_shadow_or_none(value, _APPROVAL_STATUSES)
 
 
 def decision_or_none(value: Any) -> Optional[str]:
-    return vocab_or_none(value, _DECISIONS)
+    return _vocab_shadow_or_none(value, _DECISIONS)
 
 
 def judged_coverage(value: Any) -> Optional[dict]:
@@ -1023,12 +1151,18 @@ def stats_breakdown(value: Any) -> dict:
         num = strict_int(count)
         if num is None or not 0 <= num <= MAX_STATS_COUNT:
             continue
-        if judged_key not in out \
-                and len(out) >= MAX_BREAKDOWN_ENTRIES:
+        # Shadow spellings are one breakdown row; counts add
+        # (audit-check-k: 4lice beside alice was a second row);
+        # first spelling wins, shadow delegates to retention.
+        from src.common.retention_value import shadow_word
+        fold = shadow_word(judged_key)
+        row = next((k for k in out
+                    if shadow_word(k) == fold), None) \
+            if fold else None
+        if row is None and len(out) >= MAX_BREAKDOWN_ENTRIES:
             continue
-        # Shadow spellings are one breakdown row; counts add.
-        out[judged_key] = min(
-            MAX_STATS_COUNT, out.get(judged_key, 0) + num)
+        row = row or judged_key
+        out[row] = min(MAX_STATS_COUNT, out.get(row, 0) + num)
     return out
 
 
@@ -1055,9 +1189,17 @@ def stats_principals(value: Any):
         canonical = principal_or_none(item)
         judged = token_or_none(canonical, MAX_ID) \
             if canonical is not None else None
-        if judged is None or judged in seen:
+        # Leet shadow spellings are one principal
+        # (audit-check-k: 4lice beside alice rode scope as a
+        # second principal); shadow delegates to retention.
+        from src.common.retention_value import shadow_word
+        fold = shadow_word(judged) if judged else ""
+        if judged is None or judged in seen or (fold
+                                                 and fold in seen):
             continue
         seen.add(judged)
+        if fold:
+            seen.add(fold)
         out.append(judged)
     return out
 
