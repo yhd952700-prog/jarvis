@@ -84,6 +84,20 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
     return text
 
 
+def _identity_refused(text: str) -> bool:
+    """Entity/legacy/injection identity spellings (task-check-h).
+
+    ``alice&ampbob``/``alice&copybob``/``alice;bob`` rode task
+    ids, grouping keys and visible owners beside the bare
+    identity while profile/context faces refused them. Named
+    entities delegate to the grant authority; a bare ``&``
+    (AT&T) and unknown entity names keep.
+    """
+    from src.common.grant_value import _named_entity_shadow
+    return _named_entity_shadow(text) \
+        or any(ch in text for ch in ";|<>?#,")
+
+
 def task_id_text(value: Any) -> str:
     """Bounded single-token id text, else empty (NFC-folded).
 
@@ -100,7 +114,8 @@ def task_id_text(value: Any) -> str:
     from src.common.grant_value import _colon_shadow, _encoded_shadow
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
-    if reserved_principal_identity(text) \
+    if _identity_refused(text) \
+            or reserved_principal_identity(text) \
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith(".") or "/" in text or "\\" in text \
             or _colon_shadow(text) or _encoded_shadow(text) \
@@ -120,25 +135,40 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
     return aliased the caller's dict (judged rows could be
     refilled after judgement) (c). Only exact-str keys survive.
     """
-    if type(value) is not dict or len(value) > 10000:
+    if type(value) is not dict:
         return {}
     # Shadow keys (NFD/NBSP spellings, secret/invisible keys)
     # presented twice and nested rows aliased the caller, so a
     # judged row could be refilled after judgement (d).
     # Canonical judged keys, first wins, plain bounded copy.
+    # Garbage-prefix rows hid real keys (task-check-h): a dict
+    # over 10000 raw rows read wholly empty and 10000 secret
+    # list items ate the node budget, so the real key after
+    # them vanished. Raw scanning stays bounded (100000 keys)
+    # and only accepted nodes spend the node budget.
     budget = [10000]
+    scan = [100000]
+
+    def take() -> bool:
+        if budget[0] <= 0:
+            return False
+        budget[0] -= 1
+        return True
 
     def plain(item: Any, depth: int) -> Any:
-        if budget[0] <= 0 or depth > 8:
+        if depth > 8:
             return None
-        budget[0] -= 1
         if item is None or type(item) is bool:
-            return item
+            return item if take() else None
         if type(item) is int:
-            return item if item.bit_length() <= 1024 else None
+            if item.bit_length() > 1024:
+                return None
+            return item if take() else None
         if type(item) is float:
             import math
             if not math.isfinite(item):
+                return None
+            if not take():
                 return None
             return 0.0 if item == 0 else item
         if type(item) is str:
@@ -161,17 +191,29 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             # invisible/unassigned + leading mark drop; café/
             # Chinese/emoji ZWJ/multiline prose keeps.
             from src.common.grant_value import _leading_mark
+            from src.common.principal_names import _INVISIBLE_FILLERS
+            # Blank glyphs (Hangul filler/Braille blank/object
+            # replacement) have visible categories and rode
+            # mapping text while task_text refused them (h);
+            # the filler set delegates to the principal
+            # authority, no second table.
             if _leading_mark(item) or any(
-                    unicodedata.category(ch) in ("Co", "Cn")
+                    ch in _INVISIBLE_FILLERS
+                    or unicodedata.category(ch) in ("Co", "Cn")
                     or (unicodedata.category(ch) == "Cf"
                         and ch not in ("\u200c", "\u200d"))
                     for ch in item):
                 return None
-            return item
+            return item if take() else None
         if type(item) is dict:
+            if not take():
+                return None
             out = {}
             seen = set()
             for k, v in dict.items(item):
+                if scan[0] <= 0 or len(out) >= 10000:
+                    break
+                scan[0] -= 1
                 key = label_or_none(k, 256)
                 if key and key.casefold() not in seen \
                         and not _reserved_key(key) \
@@ -180,12 +222,20 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                     out[key] = plain(v, depth + 1)
             return out
         if type(item) in (list, tuple):
+            if not take():
+                return None
             return [plain(v, depth + 1) for v in item[:10000]]
         return None
 
-    out: dict[str, Any] = {}
+    # Two passes: garbage rows do not count toward the judged
+    # cap, but a genuinely oversized judged mapping still
+    # reads empty whole (task-check-c contract kept).
+    rows: list[tuple[str, Any]] = []
     seen = set()
     for key, item in dict.items(value):
+        if scan[0] <= 0:
+            break
+        scan[0] -= 1
         judged = label_or_none(key, 256)
         # Case-shadow duplicate keys (Vision/VISION) presented
         # twice and csrf/jwt/cookie synonym keys rode values
@@ -195,8 +245,10 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                 and not _reserved_key(judged) \
                 and not _sensitive_key(judged):
             seen.add(judged.casefold())
-            out[judged] = plain(item, 0)
-    return out
+            rows.append((judged, item))
+            if len(rows) > 10000:
+                return {}
+    return {judged: plain(item, 0) for judged, item in rows}
 
 
 def _sensitive_key(key: str) -> bool:
@@ -250,7 +302,8 @@ def owners_list(principal: Any, subtree: Any,
     owners |= principals_or_empty(subtree)
     if type(extra) is str and extra:
         owners |= principals_or_empty(extra)
-    return sorted(owners)
+    # Entity/injection spellings are not visible owners (h).
+    return sorted(o for o in owners if not _identity_refused(o))
 
 
 # ── task-check-b 20261227: dual-engine task contracts ──
@@ -336,6 +389,6 @@ def task_key_text(value: Any, fallback: str) -> str:
     (task-check-e); it reads the fallback instead.
     """
     text = task_text(value, 128)
-    if text and _reserved_key(text):
+    if text and (_reserved_key(text) or _identity_refused(text)):
         text = ""
     return text or task_text(fallback, 128)
