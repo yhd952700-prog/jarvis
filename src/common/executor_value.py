@@ -1287,6 +1287,14 @@ _NEGATION_CANCEL = frozenset({"forget", "fail", "only", "hesitate"})
 _CJK_NEGATIONS = ("不要", "别", "勿", "禁止", "无需", "不用", "不必")
 
 
+_CLAUSE_SEPARATORS = ",;.。；，！？!?\n"
+_PARENTHETICAL_NEGATION = _re.compile(
+    r"(?:\b(?:not|never|no|without|avoid|stop|dont|don't|"
+    r"cannot|can't|cant)\b|不要|别|勿|禁止|无需|不用|不必)"
+    r"\s*[,，][^,，;.。；！？!?\n]{1,60}[,，]\s*$",
+    _re.IGNORECASE)
+
+
 def _occurrence_negated(text: str, start: int) -> bool:
     """True when the keyword occurrence at ``start`` is negated.
 
@@ -1296,13 +1304,34 @@ def _occurrence_negated(text: str, start: int) -> bool:
     forget to search`` / ``not only search``), or a CJK
     negation immediately before it (``不要搜索``).  Anything
     wider would start refusing real instructions.
+
+    Intent-check: a negation is spent on its own clause --
+    ``do not search, plan it`` / ``no plan, just search`` /
+    ``never search but plan`` negated the positive second
+    instruction too, so clause separators and ``but`` reset
+    the window (a parenthetical ``do not, under any
+    circumstances, search`` still negates).  A hyphenated
+    ``no-search`` compound negates its own head and spends
+    the negation there, never on the next keyword.
     """
     prefix = text[:start]
+    if prefix.casefold().endswith(("no-", "non-", "never-")):
+        return True
+    if _PARENTHETICAL_NEGATION.search(prefix):
+        return True
+    cut = max(prefix.rfind(sep) for sep in _CLAUSE_SEPARATORS)
+    clause = prefix[cut + 1:]
+    but = None
+    for match in _re.finditer(r"\bbut\b", clause.casefold()):
+        but = match
+    if but is not None:
+        clause = clause[but.end():]
+    clause_start = start - len(clause)
     for neg in _CJK_NEGATIONS:
-        idx = prefix.rfind(neg)
-        if idx >= 0 and start - (idx + len(neg)) <= 2:
+        idx = clause.rfind(neg)
+        if idx >= 0 and start - (clause_start + idx + len(neg)) <= 2:
             return True
-    tokens = _re.findall(r"[a-z']+", prefix.casefold())
+    tokens = _re.findall(r"[a-z']+(?:-[a-z']+)*", clause.casefold())
     window = tokens[-3:]
     if any(tok in _NEGATION_CANCEL for tok in window):
         return False
@@ -1340,6 +1369,12 @@ def intent_mentions(text: Any, keywords: Any) -> bool:
         for match in _re.finditer(
                 rf"(?<![A-Za-z0-9_])(?:{pattern})(?![A-Za-z0-9_])",
                 text):
+            # Intent-check: ``plan-less`` / ``search-free``
+            # name the absence of the keyword, never the
+            # instruction itself.
+            if _re.match(r"-(?:less|free)(?![A-Za-z0-9_])",
+                         text[match.end():], _re.IGNORECASE):
+                continue
             if not _occurrence_negated(text, match.start()):
                 return True
     return False

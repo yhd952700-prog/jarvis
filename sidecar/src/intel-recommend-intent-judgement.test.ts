@@ -77,6 +77,23 @@ test("intent keyword order and high risk", () => {
     lowered_codepoints: points("hello"),
   });
   assert.equal(unknown.intent, "unknown");
+  // Intent-check: whole words, shadow folds, negation.
+  const gate = (text: string) => call("intent_gate", {
+    phase: "body", method_kind: "intent", stop: null,
+    lowered_codepoints: points(text),
+  }).intent;
+  assert.equal(gate("show the payload"), "read");
+  assert.equal(gate("list the sender"), "read");
+  assert.equal(gate("post tomorrow, show calendar"), "read");
+  assert.equal(gate("do not pay"), "unknown");
+  assert.equal(gate("不要付款"), "unknown");
+  assert.equal(gate("p4y him"), "payment");
+  assert.equal(gate("付 款"), "payment");
+  assert.equal(gate("s3nd it"), "send");
+  assert.equal(gate("publ1sh it"), "publish");
+  assert.equal(gate("transfer  money"), "payment");
+  assert.equal(gate("do not pay, send it instead"), "send");
+  assert.equal(gate("make an account"), "create");
 });
 
 test("emotion bands and queue order", () => {

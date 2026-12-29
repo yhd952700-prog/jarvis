@@ -1168,15 +1168,24 @@ class GoalDecomposer:
         Returns ``None`` when neither shape is present, so a vague goal such as
         "run some code" yields NO compute task rather than a fabricated one.
         """
-        m = cls._CODE_DIRECTIVE.search(text)
-        if m:
-            return {"code": m.group("code").strip()}
+        # Intent-check: negation judgement (sole authority
+        # executor_value.verb_negated) gates compute too --
+        # "do not calculate 2+3" / "never run python: ..."
+        # conjured a Compute task and ran the very code the
+        # goal forbade, because only keyword mentions and
+        # the file verb were negation-aware.
+        for m in cls._CODE_DIRECTIVE.finditer(text):
+            if not _verb_negated(text, m.start()):
+                return {"code": m.group("code").strip()}
 
-        if not cls._COMPUTE_REQUEST.search(text):
+        requests = [m for m in cls._COMPUTE_REQUEST.finditer(text)
+                    if not _verb_negated(text, m.start())]
+        if not requests:
             return None
 
         # "sum of 2 and 3" -> the operator is in the WORDS, not the digits.
-        w = cls._WORD_ARITH.search(text)
+        w = next((m for m in cls._WORD_ARITH.finditer(text)
+                  if not _verb_negated(text, m.start())), None)
         if w:
             verb = w.group(0).lower()
             a, b = w.group("a"), w.group("b")
@@ -1197,7 +1206,13 @@ class GoalDecomposer:
                 expr = f"({a}+{b})"
             return {"expression": expr}
 
-        e = cls._ARITH_EXPR.search(text)
+        # The expression belonging to a positive request wins;
+        # an earlier negated request's expression ("do not
+        # calculate 2+3, calculate 4+5") is never adopted.
+        exprs = list(cls._ARITH_EXPR.finditer(text))
+        e = next((m for m in exprs
+                  if any(r.start() <= m.start() for r in requests)),
+                 exprs[0] if exprs else None)
         if not e:
             return None
         return {"expression": re.sub(r"\s+", "", e.group("expr"))}

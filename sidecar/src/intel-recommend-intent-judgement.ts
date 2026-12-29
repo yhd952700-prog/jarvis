@@ -151,23 +151,6 @@ function compareCodepoints(a: number[], b: number[]): number {
   return a.length - b.length;
 }
 
-function containsCodepoints(
-  haystack: number[],
-  needle: number[],
-): boolean {
-  if (needle.length === 0) return true;
-  for (let i = 0; i + needle.length <= haystack.length; i += 1) {
-    let hit = true;
-    for (let j = 0; j < needle.length; j += 1) {
-      if (haystack[i + j] !== needle[j]) {
-        hit = false;
-        break;
-      }
-    }
-    if (hit) return true;
-  }
-  return false;
-}
 
 function stopVerdict(params: Facts): Verdict | null {
   const stop = params.stop;
@@ -232,15 +215,97 @@ const HIGH_RISK_INTENTS = new Set([
   "payment", "send", "delete", "publish",
 ]);
 
+// Intent-check: substring matching read "payload" /
+// "repayment" as payment, "sender" as send and
+// "post tomorrow" as publish, while shadow spellings
+// (p4y / fullwidth / zero-width / spaced CJK /
+// double-spaced phrases) evaded the high-risk gate
+// entirely and a negated "do not pay" still reported
+// payment.  ASCII keywords now match whole words
+// (verb inflections included) on a judgement fold --
+// NFKD, marks/format stripped, leet respelled (1 as
+// i and as l) -- CJK keywords match on the
+// whitespace-squashed fold, and a negated occurrence
+// in its own clause does not count.
+const INTENT_NEGATIONS = new Set([
+  "not", "never", "no", "without", "avoid", "stop",
+  "dont", "don't", "cannot", "can't", "cant",
+]);
+const INTENT_NEGATION_CANCEL = new Set([
+  "forget", "fail", "only", "hesitate",
+]);
+const INTENT_CJK_NEGATIONS = [
+  "不要", "别", "勿", "禁止", "无需", "不用", "不必",
+];
+
+function intentFold(points: number[]): string[] {
+  const base = String.fromCodePoint(...points)
+    .normalize("NFKD").toLowerCase()
+    .replace(/[\p{M}\p{Cf}]/gu, "");
+  const leet = (one: string) => base.replace(
+    /[013457@$]/g,
+    (ch) => ({ "0": "o", "1": one, "3": "e", "4": "a",
+               "5": "s", "7": "t", "@": "a", "$": "s" }[ch] as string));
+  return [base, leet("i"), leet("l")];
+}
+
+function intentNegated(text: string, start: number): boolean {
+  const prefix = text.slice(0, start);
+  if (/(?:no|non|never)-$/.test(prefix)) return true;
+  const cut = Math.max(
+    ...[...",;.。；，！？!?\n"].map((sep) => prefix.lastIndexOf(sep)));
+  let clause = prefix.slice(cut + 1);
+  const but = clause.lastIndexOf(" but ");
+  if (but >= 0) clause = clause.slice(but + 5);
+  for (const neg of INTENT_CJK_NEGATIONS) {
+    const idx = clause.lastIndexOf(neg);
+    if (idx >= 0 && clause.length - (idx + neg.length) <= 2) {
+      return true;
+    }
+  }
+  const tokens = clause.match(/[a-z']+(?:-[a-z']+)*/g) ?? [];
+  const window = tokens.slice(-3);
+  if (window.some((tok) => INTENT_NEGATION_CANCEL.has(tok))) {
+    return false;
+  }
+  return window.some((tok) => INTENT_NEGATIONS.has(tok));
+}
+
+function intentKeywordHit(text: string, keyword: string): boolean {
+  if (/[^\x00-\x7F]/.test(keyword)) {
+    const squashed = text.replace(/\s+/g, "");
+    let start = 0;
+    for (;;) {
+      const idx = squashed.indexOf(keyword, start);
+      if (idx < 0) return false;
+      if (!intentNegated(squashed, idx)) return true;
+      start = idx + keyword.length;
+    }
+  }
+  const parts = keyword.split(" ");
+  const first = parts[0];
+  const stems = [first, `${first}s`, `${first}es`,
+                 `${first}ing`,
+                 ...(first.endsWith("e")
+                   ? [`${first.slice(0, -1)}ing`] : [])];
+  const rest = parts.slice(1).map((part) =>
+    part === "a" ? "an?" : part === "file" ? "files?" : part);
+  const pattern = new RegExp(
+    `(?<![a-z0-9])(?:${stems.join("|")})` +
+    rest.map((part) => `[\\s-]+${part}`).join("") +
+    `(?![a-z0-9])(?!-(?:less|free)(?![a-z0-9]))`, "g");
+  for (const match of text.matchAll(pattern)) {
+    if (!intentNegated(text, match.index)) return true;
+  }
+  return false;
+}
+
 function intentVerdict(params: Facts): Verdict {
-  const lowered = codepoints(params.lowered_codepoints);
+  const folds = intentFold(codepoints(params.lowered_codepoints));
   let intent = "unknown";
   for (const [name, keywords] of INTENT_RULES) {
     const hit = keywords.some((keyword) =>
-      containsCodepoints(
-        lowered,
-        [...keyword].map((ch) => ch.codePointAt(0) as number),
-      ));
+      folds.some((text) => intentKeywordHit(text, keyword)));
     if (hit) {
       intent = name;
       break;
