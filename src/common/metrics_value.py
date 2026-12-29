@@ -72,6 +72,39 @@ def _shadow_or_split(text: str, *, gated: bool = False) -> bool:
     return _split_secret(text)
 
 
+def _second_identity_or_labelled(text: str) -> bool:
+    """presentation-check-d: space-token namespace/leet
+    (``teacher account:alice`` / ``team nu11``), synonym
+    namespace (``actor:alice``), leet reserved (``nu11``),
+    wrapped (``【alice】``), variant-separator
+    (``alice\u2022bob``) second identities and labelled
+    bank/pin/PII (``credit score 750`` / ``magiclink<value>``)
+    rode label/text/presentation beside the mascot/report
+    faces that already refused them.  Judgement delegates
+    to the mascot authority; prose (``Alice Smith`` /
+    ``token count 5`` / ``bank account explained``), bare
+    email, ``read:docs guide`` and ``llama3:8b`` keep."""
+    import re
+    if text == "unassigned":
+        return False  # producer bucket, not a labelled value
+    if text[:1] in "([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010\u3014\u3016" \
+            or text[-1:] in ")]}" + \
+            "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u3015\u3017":
+        return True
+    if re.search(r"[^\W\d_][\u2022\u2044\u00b7\u0589\u0964"
+                 r"\u2237][^\W\d_]", text):
+        return True
+    from src.common.mascot_value import (
+        _labelled_bad_text, _leet_reserved,
+        _space_token_identity_refused,
+        _synonym_namespace_refused)
+    return (_synonym_namespace_refused(text)
+            or _space_token_identity_refused(text)
+            or (any(ch.isdigit() for ch in text)
+                and _leet_reserved(text))
+            or _labelled_bad_text(text))
+
+
 def _label_text(value: Any, max_len: int) -> Optional[str]:
     if type(value) is not str or len(value) > max_len + 64:
         return None
@@ -90,7 +123,8 @@ def _label_text(value: Any, max_len: int) -> Optional[str]:
                for ch in text):
         return None  # pure combining marks: invisible name
     from src.common.redaction import contains_secret
-    if contains_secret(text) or _shadow_or_split(text):
+    if contains_secret(text) or _shadow_or_split(text) \
+            or _second_identity_or_labelled(text):
         return None
     # metric-check 20261228: namespace/reserved/Windows/
     # ADS/encoded spellings are second label identities
@@ -216,7 +250,9 @@ def text_or_empty(value: Any) -> str:
         return ""
     from src.common.redaction import contains_secret
     if contains_secret(value) \
-            or _shadow_or_split(value, gated=True):
+            or _shadow_or_split(value, gated=True) \
+            or (len(value) <= 20000
+                and _second_identity_or_labelled(value)):
         return ""
     return _canonical(value)
 
@@ -334,8 +370,14 @@ def judged_metric_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def judged_metric_params(value: Any) -> Optional[dict]:
+    # presentation-check-d: shadow/sensitive keys and
+    # labelled values rode params; clean via the report
+    # params authority (first spelling wins).
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    from src.common.report_value import _report_params_clean
+    judged = failure_params_or_none(value)
+    return None if judged is None \
+        else _report_params_clean(judged)
 
 
 def metric_error_parts(error: Any, refused: str) -> dict:
@@ -359,7 +401,8 @@ def metric_error_parts(error: Any, refused: str) -> dict:
         "name": name if name and name.strip() else "Error",
         "message": message,
         "reason": reason if reason and reason.strip() else None,
-        "params": parts.get("params") or {},
+        "params": judged_metric_params(
+            parts.get("params")) or {},
     }
 
 
@@ -398,7 +441,10 @@ def judged_presentation_method(value: Any, methods: Any) -> Optional[str]:
 
 def judged_presentation_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    from src.common.report_value import _report_params_clean
+    judged = failure_params_or_none(value)
+    return None if judged is None \
+        else _report_params_clean(judged)
 
 
 def presentation_error_parts(error: Any) -> dict:
@@ -416,7 +462,8 @@ def presentation_error_parts(error: Any) -> dict:
         and message != "model failure core refused"
         else "forecast presentation core refused",
         "reason": reason if reason and reason.strip() else None,
-        "params": parts.get("params") or {},
+        "params": judged_presentation_params(
+            parts.get("params")) or {},
     }
 
 
@@ -500,7 +547,9 @@ def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
            and ch not in "\n\t" for ch in value):
         return None
     from src.common.redaction import contains_secret
-    if contains_secret(value) or _shadow_or_split(value):
+    if contains_secret(value) or _shadow_or_split(value) \
+            or (len(value) <= 20000
+                and _second_identity_or_labelled(value)):
         return None
     return _canonical(value)
 
