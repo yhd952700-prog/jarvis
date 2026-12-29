@@ -275,6 +275,18 @@ def _labelled_bad_text(text: str) -> bool:
     the profile/department/tag faces that already refused
     them; judgement delegates to the profile authority, bare
     topic/prose and bare email keep."""
+    # Bank/pin labelled shapes (h): bank_account-<digits> /
+    # account_number / national_id / id_number rode id/persist
+    # and ``pin code 1234`` rode detail while pin: already
+    # refused; pin count / bank account explained prose keeps.
+    if re.search(
+            r"(?i)(?:^|[\s\-_])(?:bank[ _\-]?account(?:[ _\-]?number)?"
+            r"|account[ _\-]?number|national[ _\-]?id"
+            r"|id[ _\-]?number|pin[ _\-]?code)"
+            r"[\s\-_:]+[^\s]*\d", text) \
+            or re.search(r"(?i)\bpin\s+(?:code\s+)?(?:is\s+)?\d",
+                         text):
+        return True
     from src.common.profile_value import _labelled_bad_text as judge
     if " " not in text:
         return judge(text)
@@ -473,6 +485,26 @@ def _mascot_text_or_none(
                 for variant in _nonascii_fold_variants(text)
                 if ":" in variant):
             return None
+        # Synonym namespace identity (h): account:/person:/
+        # identity:/contact:/operator:/sender:/author:/
+        # creator:/approver:/reviewer:/manager:/leader:/
+        # staff:/worker:alice posed beside the bare identity
+        # (owner-check-p synonym list; read:docs/llama3:8b
+        # keep, dotted kernel names untouched).
+        synonym_stems = (
+            "account", "person", "identity", "contact",
+            "operator", "sender", "author", "creator",
+            "approver", "reviewer", "manager", "leader",
+            "staff", "worker")
+        lowered = text.casefold()
+        if any(lowered.startswith(stem + ":")
+               for stem in synonym_stems):
+            return None
+        if not text.isascii() and any(
+                variant.casefold().startswith(stem + ":")
+                for variant in _nonascii_fold_variants(text)
+                for stem in synonym_stems):
+            return None
     return text
 
 
@@ -579,11 +611,16 @@ _CHEAP_INVALID_ID = re.compile(
     r"|^\s*(?:human|subject|login|agent|role|chief|bot|space"
     r"|session|user|guest|viewer|assistant|owner|member|team"
     r"|principal|company|system|admin|root|service|group"
-    r"|employee|ceo|jarvis|device)\s*:"
+    r"|employee|ceo|jarvis|device|account|person|identity"
+    r"|contact|operator|sender|author|creator|approver"
+    r"|reviewer|manager|leader|staff|worker)\s*:"
     r"|^\s*(?i:nu11|n0ne|undef1ned|gl0bal_legacy)\s*$"
+    # Passport/bank labelled rows (h): 10001 passport-<digit>
+    # rows hid the real collaborator, 200001 the seen id.
     r"|^(?:身份证号|取件码|信用分|magic_link|invite_code"
     r"|reset_code|voter[-_ ]id|credit[-_ ]score"
-    r"|alarm[-_ ]code)[-_ ][^ ]*\d")
+    r"|alarm[-_ ]code|passport|bank_account|account_number"
+    r"|national_id|id_number|pin_code)[-_ ][^ ]*\d")
 
 
 def _cheap_invalid_id(item: str) -> bool:
@@ -737,7 +774,14 @@ def _secret_key(key: str, value: Any) -> bool:
         "jwt", "signature", "csrf", "dsn", "databaseurl",
         "connectionstring", "backupcode", "accesskey",
         "masterkey", "authcode", "verificationcode",
-        "onetimecode") \
+        "onetimecode",
+        # Bank/pin/ssh keys (h): bank_account/account_number/
+        # national_id/id_number/ssh_key/access_key_id/pin_code
+        # rode payload/detail/params beside passport_number
+        # and pin, which already dropped.
+        "bankaccount", "bankaccountnumber", "accountnumber",
+        "nationalid", "idnumber", "sshkey", "accesskeyid",
+        "pincode") \
         or squashed.endswith(("password", "passphrase", "apikey")) \
         or re.fullmatch(r"apikey[0-9]+", squashed) is not None
 
@@ -812,11 +856,15 @@ def detail_or_empty(value: Any) -> dict:
     from src.common.retention_value import shadow_word
 
     def _shadow_known(key: Any) -> str:
-        raw = shadow_word(key) if type(key) is str else ""
+        # Shadow 1-variant (h): wa1ting_for read unknown beside
+        # waiting_for (1 folds i as well as l, profile parity).
+        raws = {shadow_word(key),
+                shadow_word(key.replace("1", "i"))} \
+            if type(key) is str else {""}
         for known in known_keys:
-            if raw in (known, known.replace("_", "")):
+            if raws & {known, known.replace("_", "")}:
                 return known
-        return raw
+        return shadow_word(key) if type(key) is str else ""
 
     for key, item in islice(value.items(), 1000000):
         # Garbage prefix (g): 100000 unknown rows hid the
@@ -927,9 +975,10 @@ def activity_or_none(value: Any) -> dict | None:
         # read empty beside the stored activity (detail
         # parity); shadow word delegates to retention.
         shadow = shadow_word(key)
+        shadows = {shadow, shadow_word(key.replace("1", "i"))}
         for known in ("type", "collaborators", "task_id", "step"):
-            if folded == known or shadow in (
-                    known, known.replace("_", "")):
+            if folded == known or shadows & {
+                    known, known.replace("_", "")}:
                 if known in view:
                     return None
                 view[known] = item
@@ -941,8 +990,12 @@ def activity_or_none(value: Any) -> dict | None:
     # Wrapped/leet spellings ([collaborating]/coll4borating)
     # read the true word too (g); garbage still refuses.
     from src.common.principal_names import shadow_fold_text
+    # Shadow 1-variant type (h): collaborat1ng read empty
+    # beside coll4borating, which already read true.
     if shadow_fold_text(view["type"]).strip() != "collaborating" \
-            and shadow_word(view["type"]) != "collaborating":
+            and shadow_word(view["type"]) != "collaborating" \
+            and shadow_word(
+                view["type"].replace("1", "i")) != "collaborating":
         return None
     return {
         "type": "collaborating",
@@ -1268,8 +1321,11 @@ def judged_avatar_params(value):
     def _clean(item, depth=0):
         if type(item) is str:
             return None if _labelled_bad_text(item) else item
-        if depth >= 5:
-            return item
+        # Deep nesting (h): labelled PII / pin_code at depth
+        # 6-7 rode params unchecked past the old depth-5
+        # passthrough; judge every level, refuse absurd depth.
+        if depth > 64:
+            return None
         if type(item) is dict:
             cleaned = {}
             for key, sub in item.items():
