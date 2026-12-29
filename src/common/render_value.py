@@ -882,3 +882,65 @@ def judged_data_viz_binding(*, space_id, version,
 
 def data_viz_may_render(**kwargs) -> bool:
     return judged_data_viz_binding(**kwargs) == "render"
+
+
+
+# Leaflet audit (queue 132, 20261229, BSD-2-Clause, design
+# learned, no code taken): ~42KB interactive map library,
+# tile layers from a {z}/{x}/{y} URL template, vector layers,
+# markers, GeoJSON, attribution/layer/scale controls. The
+# library licence does not cover tiles or map data: tile
+# terms require visible attribution and forbid bulk download
+# or prefetch. Jarvis had chart/whiteboard/text-diagram
+# judgements but no map authority. Stricter than upstream:
+# named Space, registered tile source only (no arbitrary
+# tile URL, no CDN map tiles), attribution always shown,
+# zoom and marker count bounded, precise location needs
+# owner approval, bulk prefetch refused, dispose planned,
+# garbage reads None and never renders.
+MAP_TILE_SOURCES = (
+    "meta_maps", "osm_standard", "owner_tile_server",
+    "offline_pack",
+)
+MAP_MAX_ZOOM = 19
+MAP_MAX_MARKERS = 10000
+
+
+def judged_map_layer(*, space_id, tile_source,
+                     attribution_shown, min_zoom, max_zoom,
+                     marker_count, location_precise,
+                     location_approved, bulk_prefetch,
+                     dispose_planned):
+    if type(space_id) is not str or type(tile_source) is not str:
+        return None
+    if type(min_zoom) is not int or type(max_zoom) is not int \
+            or type(marker_count) is not int:
+        return None
+    if marker_count < 0:
+        return None
+    for flag in (attribution_shown, location_precise,
+                 location_approved, bulk_prefetch,
+                 dispose_planned):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if tile_source not in MAP_TILE_SOURCES:
+        return "refuse_unregistered_tile_source"
+    if not attribution_shown:
+        return "refuse_attribution_hidden"
+    if not 0 <= min_zoom <= max_zoom <= MAP_MAX_ZOOM:
+        return "refuse_zoom_out_of_bounds"
+    if marker_count > MAP_MAX_MARKERS:
+        return "refuse_marker_count_out_of_bounds"
+    if location_precise and not location_approved:
+        return "refuse_precise_location_unapproved"
+    if bulk_prefetch:
+        return "refuse_bulk_prefetch"
+    if not dispose_planned:
+        return "refuse_no_dispose_plan"
+    return "render"
+
+
+def map_layer_may_render(**kwargs) -> bool:
+    return judged_map_layer(**kwargs) == "render"
