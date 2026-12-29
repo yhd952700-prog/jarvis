@@ -851,3 +851,58 @@ def judged_ipc_sender(sender: Any, allowed: Any) -> Optional[str]:
 
 def ipc_sender_may_call(sender: Any, allowed: Any) -> bool:
     return judged_ipc_sender(sender, allowed) == "allow_sender"
+
+
+# --- Wails audit (queue 102, 2026-12-29): bound-method exposure ---
+# Wails (MIT design) generates frontend bindings for every
+# exported method on a bound struct/service, reachable from any
+# page or frame in the window: exported == public API surface.
+# Jarvis judgement is stricter: only an explicit allowlist binds,
+# remote-origin content never calls bound methods, and sensitive
+# effects (payment/delete/publish/terminal/outbound) never ride
+# a direct binding -- they go through the approval gate.
+# Garbage reads None and never calls.
+
+_BOUND_METHOD_RE = re.compile(r"[A-Z][A-Za-z0-9]{0,63}")
+_BOUND_EFFECTS = ("read", "write", "sensitive")
+
+
+def judged_bound_method_exposure(method: Any, allowlist: Any,
+                                 origin: Any, effect: Any) \
+        -> Optional[str]:
+    """Named verdict for exposing a native method to the webview.
+
+    Exact exported name, exact bounded duplicate-free allowlist
+    (no wildcards), local/remote origin, read/write/sensitive
+    effect. Anything else -> None (never calls).
+    """
+    if type(method) is not str or not method or len(method) > 64:
+        return None
+    if type(allowlist) is not list or not allowlist \
+            or len(allowlist) > 128:
+        return None
+    for name in allowlist:
+        if type(name) is not str \
+                or not _BOUND_METHOD_RE.fullmatch(name):
+            return None
+    if len(set(allowlist)) != len(allowlist):
+        return None
+    if origin not in _CONTENT_KINDS or effect not in _BOUND_EFFECTS:
+        return None
+    if not _BOUND_METHOD_RE.fullmatch(method):
+        if method[0].islower() and method.isalnum():
+            return "refuse_unexported"
+        return None
+    if origin == "remote":
+        return "refuse_remote_origin"
+    if method not in allowlist:
+        return "refuse_not_bound"
+    if effect == "sensitive":
+        return "refuse_sensitive_needs_approval"
+    return "allow_bound_call"
+
+
+def bound_method_may_call(method: Any, allowlist: Any,
+                          origin: Any, effect: Any) -> bool:
+    return judged_bound_method_exposure(
+        method, allowlist, origin, effect) == "allow_bound_call"
