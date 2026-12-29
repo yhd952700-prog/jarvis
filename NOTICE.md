@@ -570,3 +570,7 @@ declared in pyproject.toml.
 astral (Apache-2.0, Copyright Simon Kennedy and contributors):
 sun/moon position calculations for `src/common/sun_times.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+zstandard (BSD-3-Clause, Copyright (c) 2016, Gregory Szorc):
+zstd frame compression for `src/common/zstd_compress.py`,
+used unmodified as a library; declared in pyproject.toml.
