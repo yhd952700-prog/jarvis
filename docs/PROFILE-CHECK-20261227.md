@@ -175,3 +175,43 @@ ruff F,E9 净；tests 零删除。批内修正：多空格收敛初版
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 f（2026-12-28）
+
+范围：唯一权威 `src/common/profile_value.py` 残留
+实体/编码/注入形状；profile sweep/首批/b/c/d/e、
+context a–f、avatar 已判定面未重做，探针只临时目录
+先实证全中。守卫 `tests/test_profile_check_f_20261228.py`
+先红 4 后绿 4。形状/边缘委托 principal 权威、命名
+实体委托 grant 权威、解码委托 protocol 权威。
+
+1. **实体/编码/注入身份**：`alice&ampbob`/`alice&copybob`/
+   `alice&#97;`/`%61lice`/`alice&sol;bob`/`alice;bob`/
+   `alice|bob`/`alice?bob`/`alice,bob`/`.alice`/`[alice]`/
+   `alice..bob` 照作 Bot name 与 registry id，部门实体
+   标签同。现拒绝（部门只拒实体/编码，`sales, ops`/
+   `R&D` 标签标点保留）；`AT&T`/café/沉稳 😀/
+   `llama3:8b`/`gpt-5.1` 保留。
+2. **编码 secret 照骑**：`%73k-<token>`/`sk&#45;<token>`/
+   `sk&hyphen;<token>`/legacy `sk&hyphen<token>`/
+   Unicode 连字符/双重百分/转义拼写照进 job/prompt/
+   model。现解码+连字符/实体分隔变体同判拒绝；
+   `fish & chips`/`100% coverage` 保留。主人
+   system_prompt 正文 secret 口径不变。
+3. **编码词表读错词**：字段 `%6eame`/`n&#97;me`、shape
+   `bl%6fb`/`bl&#111;b` 此前读未知丢弃显式值。现解码
+   读真字段/真 shape。
+4. **avatar 实体段**：`alice&ampbob`/`alice;bob`/
+   `alice,bob`/`.alice` segment 照过稳定路径。现读空。
+
+验证：守卫 4 passed；窄回归 profile sweep/首批/b/c/d/e/f
++ avatar-f **41 passed**，context-f+department+
+avatar-e/c **21 passed**（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在
+稀疏树未跑如实；tests 零删除。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。部署注意：
+实体/编码/注入/边缘 name 与 registry id、编码 secret、
+实体部门今后拒绝，编码字段/shape 读真词。如实未验：
+CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

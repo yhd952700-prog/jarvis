@@ -30,7 +30,6 @@ import unicodedata
 from types import MappingProxyType
 from typing import Any, Optional
 
-from .principal_names import shadow_fold_text
 from .session_value import secret_shaped_text
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
@@ -156,15 +155,58 @@ def _secret_shaped(text: str) -> bool:
     """
     if secret_shaped_text(text):
         return True
+    # Encoded secret is the same secret (profile-check-f):
+    # percent/entity/escape spellings rode job/prompt/model
+    # faces; decoding delegates to the protocol authority.
+    from .protocol_value import _decoded_fold_key
+    decoded = _decoded_fold_key(text)
+    if decoded != text and secret_shaped_text(decoded):
+        return True
     # Separator-split spellings (avatar-check-f): s_k-/sk@-/
-    # ghp/. fold back to the plain secret.
+    # ghp/. fold back to the plain secret.  Unicode dashes
+    # and entity spellings of the separator are the same
+    # split (f): sk<2010>token / sk&hyphen;token rode.
+    sep = r"[.|_@#+=~%\u00b7/\u2010-\u2015\u2212]+"
     for variant in (
-            re.sub(r"[.|_@#+=~%\u00b7/]+", "", text),
-            re.sub(r"[.|_@#+=~%\u00b7/]+", "-", text),
-            re.sub(r"[.|_@#+=~%\u00b7/]+", "_", text)):
+            re.sub(sep, "", text),
+            re.sub(sep, "-", text),
+            re.sub(sep, "_", text),
+            re.sub(sep, "", decoded),
+            re.sub(sep, "-", decoded),
+            re.sub(r"&[A-Za-z][A-Za-z0-9]*;?", "-", text),
+            re.sub(r"&[A-Za-z][A-Za-z0-9]*;?", "", text),
+            # Legacy entity glued to the token (sk&hyphen<tok>):
+            # the greedy name above eats the token itself.
+            re.sub(r"&(?:hyphen|dash|minus|lowbar|sol|colon"
+                   r"|period|comma|amp|lt|gt|quot|apos|nbsp"
+                   r"|copy|reg|trade|hellip|mdash|ndash);?",
+                   "-", text),
+            re.sub(r"&(?:hyphen|dash|minus|lowbar|sol|colon"
+                   r"|period|comma|amp|lt|gt|quot|apos|nbsp"
+                   r"|copy|reg|trade|hellip|mdash|ndash);?",
+                   "", text)):
         if variant != text and secret_shaped_text(variant):
             return True
     return False
+
+
+def _identity_shape_refused(text: str, *, edge: bool = True) -> bool:
+    """Entity/encoded/injection/edge identity spellings (f).
+
+    ``alice&ampbob`` / ``%61lice`` / ``alice;bob`` / ``.alice``
+    posed beside the bare Bot/registry identity while the
+    context identity face already refused them.  Shape and
+    edge judgement delegate to the principal authority,
+    named entities to the grant authority; a bare ``&``
+    (AT&T) and internal model punctuation (llama3:8b) keep.
+    """
+    from .grant_value import _named_entity_shadow
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return identity_shape_refused(text) \
+        or _named_entity_shadow(text) \
+        or any(ch in text for ch in ";|<>?#,") \
+        or (edge and identity_edge_refused(text))
 
 
 def _reserved_identity(text: str) -> bool:
@@ -236,13 +278,21 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
     return result
 
 
+def _folded_field(field: str) -> str:
+    # Shadow spelling of a known field is that field (e):
+    # fullwidth/ZWSP keys silently dropped explicit values.
+    # Encoded spelling is that field too (f): %6eame /
+    # n&#97;me read unknown and dropped the value; decoding
+    # delegates to the protocol authority.
+    from .protocol_value import _decoded_fold_key
+    return "".join(_decoded_fold_key(field).split())
+
+
 def _field_cap(caps: Any, field: Any) -> int:
     if type(field) is str and len(field) <= 64:
         if field in caps:
             return caps[field]
-        # Shadow spelling of a known field is that field (e):
-        # fullwidth/ZWSP keys silently dropped explicit values.
-        folded = "".join(shadow_fold_text(field).split())
+        folded = _folded_field(field)
         if folded in caps:
             return caps[folded]
     # Neutral: a secret/evil field name never echoes (c).
@@ -254,7 +304,7 @@ def _field_name(caps: Any, field: Any) -> str:
     if type(field) is str and len(field) <= 64:
         if field in caps:
             return field
-        folded = "".join(shadow_fold_text(field).split())
+        folded = _folded_field(field)
         if folded in caps:
             return folded
     raise KeyError("unknown profile field")
@@ -270,11 +320,13 @@ def profile_or_none(field: str, value: Any) -> Optional[str]:
         # Identity face (e): fullwidth spelling is the same
         # Bot, mixed homoglyph / reserved spelling is not a
         # second identity beside the canonical one.
-        if _reserved_identity(judged) or _mixed_homoglyph(judged):
+        if _reserved_identity(judged) or _mixed_homoglyph(judged) \
+                or _identity_shape_refused(judged):
             return None
         judged = unicodedata.normalize("NFKC", judged)
         if len(judged) > _PROFILE_CAPS[name] \
-                or _reserved_identity(judged):
+                or _reserved_identity(judged) \
+                or _identity_shape_refused(judged):
             return None
     return judged
 
@@ -345,8 +397,9 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
     if name == "shape":
         if not judged:
             return judged
-        # Shadow spelling of a known shape is that shape (e).
-        folded = "".join(shadow_fold_text(judged).split())
+        # Shadow spelling of a known shape is that shape (e);
+        # encoded spelling is that shape too (f).
+        folded = _folded_field(judged)
         return folded if folded in AVATAR_SHAPES else None
     if judged and name == "department":
         # Department-check: department was exempt from every
@@ -357,6 +410,14 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
         # canonical spelling.  Judgement delegates to the sole
         # department label authority; the registry cap and the
         # exact-str/raw-padding faces above stay.
+        # Entity/encoded department is a second label beside
+        # the bare one (f); ordinary label punctuation
+        # (sales, ops / R&D) keeps, so no injection/edge face.
+        from .grant_value import _named_entity_shadow
+        from .principal_names import identity_shape_refused
+        if _named_entity_shadow(judged) \
+                or identity_shape_refused(judged):
+            return None
         from .space_value import department_or_none
         canonical = department_or_none(judged)
         if canonical is None \
@@ -365,11 +426,13 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
         return canonical
     if judged:
         # Identity face (e), as the Bot name above.
-        if _reserved_identity(judged) or _mixed_homoglyph(judged):
+        if _reserved_identity(judged) or _mixed_homoglyph(judged) \
+                or _identity_shape_refused(judged):
             return None
         judged = unicodedata.normalize("NFKC", judged)
         if len(judged) > _REGISTRY_CAPS[name] \
-                or _reserved_identity(judged):
+                or _reserved_identity(judged) \
+                or _identity_shape_refused(judged):
             return None
     return judged
 
@@ -482,6 +545,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
                    "\u17b4\u17b5" for ch in segment) \
             or shadow_fold_text(segment) != demarked \
             or _reserved_identity(segment) \
+            or _identity_shape_refused(segment) \
             or any(_unsafe_char(segment, i)
                    for i in range(len(segment))):
         return ""
