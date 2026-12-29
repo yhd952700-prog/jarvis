@@ -105,12 +105,17 @@ def _decoded_spelling(text: str) -> str:
 # split one identity into a second ledger beside the bare name
 # (auth-check-h); slash/colon stay (issuer URLs, read:docs).
 _SHADOW_IDENTITY_CHARS = frozenset(
-    ";|,#?\u3002\uff0e\u2010\u2011\u2012\u2013\u2014\u2015"
-    "\u2212\u00b7\u30fb")
+    ";|,#?\\\u3002\uff0e\u2010\u2011\u2012\u2013\u2014\u2015"
+    "\u2212\u00b7\u30fb\u2044\u2236\u02f8\ua789\u29c2")
 
 
 def _shadow_identity(canonical: str) -> bool:
+    # Variant slash/colon/backslash and parenthesized-letter
+    # spellings are a second identity beside the bare name
+    # (auth-check-i); real "/" and ":" stay (issuer URLs,
+    # read:docs).
     return any(ch in _SHADOW_IDENTITY_CHARS for ch in canonical) \
+        or any("\u249c" <= ch <= "\u24b5" for ch in canonical) \
         or _decoded_spelling(canonical) != canonical
 
 
@@ -153,7 +158,12 @@ def _reserved_identity(canonical: str) -> bool:
     # authority, no second table.
     from src.common.approval_value import _reserved_identity as judge
     folded = "".join(canonical.split()).casefold()
-    return folded in _RESERVED_IDENTITIES or judge(canonical)
+    # Wrapped spellings (\u00abnull\u00bb/[null]/(none)) are the
+    # reserved identity, not a display name (auth-check-i).
+    unwrapped = folded.strip("\u00ab\u00bb[](){}<>\"\'")
+    return folded in _RESERVED_IDENTITIES \
+        or unwrapped in _RESERVED_IDENTITIES \
+        or judge(canonical) or judge(unwrapped)
 
 
 def _alias_identity(canonical: str) -> bool:
@@ -216,6 +226,10 @@ def _canonical_label(value: Any, cap: int,
     label = session_label_or_none(value, cap)
     if not label:
         return None
+    # Parenthesized letters NFKC-expand to "(a)" before the
+    # shadow check, so judge the original spelling too.
+    if any("\u249c" <= ch <= "\u24b5" for ch in label):
+        return None
     # NFKC: fullwidth spellings are the same identity (auth-check-e);
     # joiner suffixes and mixed-script homoglyphs split it, and
     # pure punctuation ("!!!") is not an identity ("*" wildcard
@@ -237,12 +251,11 @@ def _canonical_label(value: Any, cap: int,
     return canonical
 
 
-def _sensitive_key(key: str) -> bool:
+def _sensitive_folded(folded: str) -> bool:
     # Judge the shadow-folded spelling: fullwidth/homoglyph/
     # separated ("pass word", "api key") sensitive keys rode as
     # innocent metadata keys (auth-check-e).  Segment-exact after
     # folding, so "author" stays legitimate.
-    folded = _fold_shadow(_decoded_spelling(key))
     if _SECRET_KEY_RE.search(folded):
         return True
     # database_url/connection_string synonyms judge by the
@@ -258,6 +271,20 @@ def _sensitive_key(key: str) -> bool:
     return squashed in _SENSITIVE_SEGMENTS
 
 
+def _sensitive_key(key: str) -> bool:
+    folded = _fold_shadow(_decoded_spelling(key))
+    if _sensitive_folded(folded):
+        return True
+    # Leet spellings (p@ssword/s3cret/t0ken/api-k3y) are the
+    # sensitive key, not an innocent metadata key
+    # (auth-check-i); segment judgement stays exact after
+    # folding, so author/sha256 stay legitimate.
+    leet = folded.translate(str.maketrans({
+        "@": "a", "0": "o", "1": "l", "3": "e", "4": "a",
+        "5": "s", "7": "t", "$": "s"}))
+    return leet != folded and _sensitive_folded(leet)
+
+
 def _canonical_key(key: str) -> str:
     return unicodedata.normalize("NFKC", "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
@@ -267,8 +294,11 @@ def _canonical_key(key: str) -> str:
 def _reserved_key(key: str) -> bool:
     # Encoded reserved spellings (s&#117;b) are the reserved
     # claim, never an extra beside it (auth-check-h).
+    # Wrapped spellings ([sub]/\u00absub\u00bb) are the reserved
+    # claim beside the real one (auth-check-i).
     return _fold_shadow(
-        _decoded_spelling(key)).strip().lower() in RESERVED_CLAIMS
+        _decoded_spelling(key)).strip().lower().strip(
+            "\u00ab\u00bb[](){}<>\"\'") in RESERVED_CLAIMS
 
 
 def auth_principal_or_none(value: Any) -> Optional[str]:
@@ -278,7 +308,8 @@ def auth_principal_or_none(value: Any) -> Optional[str]:
 def _visible_substance(value: str) -> bool:
     # Invisible-only secrets/passwords (ZWSP padding) read as
     # length-satisfying credentials (auth-check-d).
-    return any(not ch.isspace() and not _invisible(ch)
+    return any(not ch.isspace() and ch not in ("\u200c", "\u200d")
+               and not _invisible(ch)
                and unicodedata.category(ch) != "Mn"
                for ch in value)
 
@@ -385,9 +416,40 @@ def _drop_secret_keys(value: Any) -> Any:
 def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """Bounded JSON-native metadata, secret-named keys dropped
     at any depth."""
-    params = session_params_or_none(value)
+    # Sensitive keys drop, never fatal: session params judgement
+    # now refuses them whole, which broke the auth metadata
+    # drop semantics (auth-check-i regression repair).
+    def _strip_sensitive(item: Any, depth: int = 0) -> Any:
+        if depth > 16:
+            return item
+        if type(item) is dict:
+            return {k: _strip_sensitive(v, depth + 1)
+                    for k, v in item.items()
+                    if not (type(k) is str and _sensitive_key(k))}
+        if type(item) is list:
+            return [_strip_sensitive(v, depth + 1) for v in item]
+        if type(item) is tuple:
+            return tuple(_strip_sensitive(v, depth + 1) for v in item)
+        return item
+    params = session_params_or_none(_strip_sensitive(value))
     if params is None:
         return None
+    # Variant slash/colon/backslash metadata keys are a second
+    # identity beside the bare key (auth-check-i); values keep
+    # prose spellings.
+    key_stack = [params]
+    while key_stack:
+        item = key_stack.pop()
+        if type(item) is dict:
+            for k, v in item.items():
+                if type(k) is str and any(
+                        ch in "\u2044\u2236\u02f8\ua789\u29c2\\"
+                        or "\u249c" <= ch <= "\u24b5"
+                        for ch in _canonical_key(k)):
+                    return None
+                key_stack.append(v)
+        elif type(item) in (list, tuple):
+            key_stack.extend(item)
     cleaned = _drop_secret_keys(params)
     # Separator-split secret / shadow text values rode claims
     # and metadata under innocent keys (auth-check-g); the
@@ -396,7 +458,8 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     while stack:
         item = stack.pop()
         if type(item) is str:
-            if _split_secret(item) or any(
+            if (item.strip() and not _visible_substance(item)) \
+                    or _split_secret(item) or any(
                     _invisible(ch) and not _is_variation_selector(ch)
                     for ch in item):
                 return None
@@ -573,7 +636,8 @@ def auth_text_or_none(value: Any, cap: int) -> Optional[str]:
     if value is None:
         return None
     text = session_text_clean(value, cap)
-    if not text or _split_secret(text) or any(
+    if not text or not _visible_substance(text) \
+            or _split_secret(text) or any(
             _invisible(ch) and not _is_variation_selector(ch)
             for ch in text):
         return None
@@ -630,7 +694,9 @@ def _clean_metadata_value(value: Any, depth: int,
             return _METADATA_BAD
         # Secret-shaped values under innocent keys and invisible/
         # noncharacter text rode into stored metadata (d).
-        if len(value) > 4096 or _split_secret(value) \
+        if len(value) > 4096 \
+                or (value.strip() and not _visible_substance(value)) \
+                or _split_secret(value) \
                 or any(_invisible(ch)
                        and not _is_variation_selector(ch)
                        for ch in value):
