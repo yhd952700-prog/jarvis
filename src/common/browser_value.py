@@ -745,3 +745,44 @@ def judged_origin_access(url: Any, allowed: Any, blocked: Any):
 def origin_may_request(url: Any, allowed: Any, blocked: Any) -> bool:
     """True only when ``judged_origin_access`` says allow."""
     return judged_origin_access(url, allowed, blocked) == "allow"
+
+
+def judged_action_cache(cached_origin: Any, current_url: Any,
+                        selector: Any, age_seconds: Any,
+                        max_age_seconds: Any) -> Optional[str]:
+    """Cached browser-action replay verdict, learned from Stagehand
+    (browserbase/stagehand, MIT Copyright (c) 2024 Browserbase Inc.;
+    design only, no code copied): act/observe/extract results are
+    cached and self-heal when the site changes underneath them.
+    A cached selector may replay only on the exact origin it was
+    observed on (scheme/host/port, default ports normalize) and
+    within its max age; a changed origin or an expired cache reads
+    ``heal`` (re-observe, never replay the stale selector), and
+    garbage origin/URL/selector/age refuses (None), never replays.
+    """
+    cached = _origin_parts(cached_origin, pattern=False)
+    current = _origin_parts(current_url, pattern=False)
+    if cached is None or current is None:
+        return None
+    if type(selector) is not str or not selector.strip() \
+            or len(selector) > MAX_SELECTOR_CHARS \
+            or _has_surrogate(selector) \
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in selector):
+        return None
+    for age in (age_seconds, max_age_seconds):
+        if type(age) not in (int, float) or not math.isfinite(age):
+            return None
+    if age_seconds < 0 or max_age_seconds <= 0:
+        return None
+    if cached != current or age_seconds > max_age_seconds:
+        return "heal"
+    return "replay"
+
+
+def cached_action_may_replay(cached_origin: Any, current_url: Any,
+                             selector: Any, age_seconds: Any,
+                             max_age_seconds: Any) -> bool:
+    """True only when ``judged_action_cache`` says replay."""
+    return judged_action_cache(
+        cached_origin, current_url, selector,
+        age_seconds, max_age_seconds) == "replay"
