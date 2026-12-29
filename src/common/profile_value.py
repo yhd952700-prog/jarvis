@@ -227,11 +227,22 @@ def _labelled_bad_text(text: str) -> bool:
         if _is_plaintext_field(token) and any(
                 ch.isdigit() or ch == "@" for ch in token):
             return True
+    # Bank/pin/ssh labels are labelled values too
+    # (grant-check-q 20261228: bank_account-/account_number-/
+    # national_id-/ssh_key- values rode grant identity beside
+    # the mascot payload keys that already dropped them);
+    # prose tails without digits/short keep ("bank account
+    # explained").
+    labelled = {
+        "bank_account", "bank_account_number", "account_number",
+        "national_id", "id_number", "ssh_key", "access_key_id",
+        "pin_code"}
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
         rest = "".join(tokens[cut:])
         if (_is_pii_key(prefix)
-                or _is_plaintext_field(prefix)) \
+                or _is_plaintext_field(prefix)
+                or prefix.casefold() in labelled) \
                 and (any(ch.isdigit() for ch in rest)
                      or len(rest) >= 12):
             return True

@@ -353,7 +353,7 @@ def _labelled_bad(text: str) -> bool:
     import re as _re_count
 
     if _re_count.fullmatch(
-            r"(?i)(?:token|password|secret|api key|magic link)"
+            r"(?i)(?:token|password|secret|api key|magic link|pin)"
             r" (?:count|total|usage)(?: is)? \d{1,9}", text):
         return False
     # Spaced prose without a value tail keeps ("password
@@ -365,7 +365,13 @@ def _labelled_bad(text: str) -> bool:
             word.isalpha() and len(word) <= 10
             for word in words):
         return False
-    from .profile_value import _labelled_bad_text
+    # Delegate to the mascot labelled wrapper (grant-check-q
+    # 20261228: bank_account-/account_number-/national_id-
+    # values and ``my pin is <digits>`` rode grant identity/
+    # reason/evidence beside the mascot face that already
+    # refused them; the wrapper delegates to the profile
+    # authority, no second table here).
+    from .mascot_value import _labelled_bad_text
 
     return _labelled_bad_text(text)
 
@@ -640,7 +646,22 @@ def _identity_shape_refused(canonical: str) -> bool:
     if _re_ns.match(
             r"(?i)(?:role|principal|subject|login|chief|human|"
             r"agent|bot|space|owner|system|session|guest|"
-            r"viewer|assistant)[^\x00-\x7f]+[A-Za-z0-9]",
+            r"viewer|assistant|account|person|identity|contact|"
+            r"operator|sender|author|creator|approver|reviewer|"
+            r"manager|leader|staff|worker)"
+            r"[^\x00-\x7f]+[A-Za-z0-9]",
+            canonical):
+        return True
+    # Synonym namespace prefixes are the same second identity
+    # (grant-check-q 20261228: account:/person:/identity:/
+    # contact:/operator:/sender:/author:/creator:/approver:/
+    # reviewer:/manager:/leader:/staff:/worker:alice rode
+    # grant identity beside the bare name while mascot/owner
+    # already refused them); read:docs/llama3:8b keep.
+    if _re_ns.match(
+            r"(?i)(?:account|person|identity|contact|operator|"
+            r"sender|author|creator|approver|reviewer|manager|"
+            r"leader|staff|worker):",
             canonical):
         return True
     # Injection separators split one identity into two in
@@ -698,6 +719,33 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     return canonical
 
 
+def _shadow_dup(ident: str, seen_plain: set,
+                seen_shadow: set) -> bool:
+    """Collection identity: case/leet spellings are one grant.
+
+    ``4lice`` beside ``alice`` rode one list/map as two grants
+    and a withdrawal for one spelling never reached the other
+    (grant-check-q 20261228); shadow judgement delegates to
+    the retention ``shadow_word`` authority (1 folds l/i).
+    Separator spellings without leet (mary-ann/maryann) stay
+    distinct grants; first spelling wins.
+    """
+    plain = ident.casefold()
+    if plain in seen_plain or plain in seen_shadow:
+        return True
+    if any(ch in "013457@$" for ch in ident):
+        from .retention_value import shadow_word
+
+        candidates = {shadow_word(ident),
+                      shadow_word(ident.replace("1", "i"))}
+        if candidates & seen_plain \
+                or candidates & seen_shadow:
+            return True
+        seen_shadow |= candidates
+    seen_plain.add(plain)
+    return False
+
+
 def actor_or_none(value: Any) -> Optional[str]:
     """Grant actor: empty allowed, garbage refused (never repr)."""
     if value is None or (type(value) is str and value == ""):
@@ -723,19 +771,16 @@ def grant_ids_or_none(value: Any) -> Optional[List[str]]:
             or len(value) > MAX_GRANT_ITEMS:
         return None
     judged = []
-    seen = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for item in value:
         ident = grant_id_or_none(item)
         if ident is None:
             return None
-        # Case spellings are one grant in a collection
-        # (grant-check-p 20261228: alice/Alice/ALICE rode one
-        # list as three grants, a withdrawal for one spelling
-        # never reached the others); a single identity keeps
-        # its case, first spelling in the list wins.
-        folded = ident.casefold()
-        if folded not in seen:
-            seen.add(folded)
+        # Case/leet spellings are one grant in a collection
+        # (grant-check-p/q); a single identity keeps its
+        # case, first spelling in the list wins.
+        if not _shadow_dup(ident, seen_plain, seen_shadow):
             judged.append(ident)
     return sorted(judged)
 
@@ -889,7 +934,8 @@ def consent_map_or_empty(value: Any) -> dict:
     # actually judged and rows returned stay capped.
     judged_rows = 0
     cache: dict = {}
-    seen_folded: set = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for key, flag in islice(value.items(), MAX_CONSENT_MAP_SCAN):
         if flag is not True or not _cheap_grant_candidate(key):
             continue
@@ -903,11 +949,11 @@ def consent_map_or_empty(value: Any) -> dict:
             judged_rows += 1
             judged = grant_id_or_none(key)
             cache[key] = judged
-        # Case spellings are one consent key (grant-check-p);
-        # first spelling wins, never two opt-outs for one name.
-        if judged is not None \
-                and judged.casefold() not in seen_folded:
-            seen_folded.add(judged.casefold())
+        # Case/leet spellings are one consent key
+        # (grant-check-p/q); first spelling wins, never two
+        # opt-outs for one name.
+        if judged is not None and not _shadow_dup(
+                judged, seen_plain, seen_shadow):
             out[judged] = True
     return out
 
@@ -931,7 +977,8 @@ def stored_grant_ids(value: Any) -> List[str]:
     # Garbage/duplicate prefix rows must not mask real identities
     # after them (grant-check-g); judged rows and output capped.
     judged = []
-    seen = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     judged_rows = 0
     cache: dict = {}
     for item in value:
@@ -947,9 +994,10 @@ def stored_grant_ids(value: Any) -> List[str]:
             judged_rows += 1
             ident = grant_id_or_none(item)
             cache[item] = ident
-        # Case spellings are one stored grant (grant-check-p).
-        if ident is not None and ident.casefold() not in seen:
-            seen.add(ident.casefold())
+        # Case/leet spellings are one stored grant
+        # (grant-check-p/q).
+        if ident is not None and not _shadow_dup(
+                ident, seen_plain, seen_shadow):
             judged.append(ident)
     return judged
 
