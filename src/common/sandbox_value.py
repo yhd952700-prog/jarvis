@@ -397,3 +397,76 @@ def agent_may_run(mode: Any, sandboxed: Any,
                   owner_ack: Any = False) -> bool:
     return judged_agent_backend(mode, sandboxed, owner_ack) in (
         "run_sandboxed", "run_full_access_acknowledged")
+
+
+# --- E2B audit (queue 58): sandbox lifecycle admission ---
+# E2B defaults timeout=5min + onTimeout=kill (state lost) and
+# paused retention indefinite; Jarvis inverts both: wanting to
+# keep state never defaults to kill, retention is always
+# bounded, cloud is never the default (local first, cloud only
+# with the owner's real-True approval), a filesystem-only
+# snapshot never claims memory restore, auto-resume exists
+# only after a pause. Garbage reads None and never runs.
+
+MAX_RETENTION_SECONDS = 30 * 86_400
+_DEFAULT_RETENTION_SECONDS = 7 * 86_400
+_DEFAULT_TIMEOUT_SECONDS = 300
+
+
+def judged_sandbox_lifecycle(spec: Any) -> Optional[dict]:
+    if not isinstance(spec, dict):
+        return None
+    space = spec.get("space")
+    if type(space) is not str or not space.strip():
+        return None
+    backend = spec.get("backend", "local")
+    if backend not in ("local", "cloud"):
+        return None
+    if backend == "cloud" and spec.get("owner_approved") is not True:
+        return None
+    if spec.get("public_port_exposed") is True \
+            and spec.get("owner_approved") is not True:
+        return None
+    if "timeout_seconds" in spec:
+        timeout = bounded_positive_int(
+            spec["timeout_seconds"], high=MAX_TIMEOUT_SECONDS)
+        if timeout is None:
+            return None
+    else:
+        timeout = _DEFAULT_TIMEOUT_SECONDS
+    want_keep = spec.get("want_keep") is True
+    on_timeout = spec.get("on_timeout", "pause")
+    if on_timeout not in ("pause", "kill"):
+        return None
+    if want_keep and on_timeout == "kill":
+        return None
+    auto_resume = spec.get("auto_resume", False)
+    if auto_resume is not True and auto_resume is not False:
+        return None
+    if auto_resume and on_timeout != "pause":
+        return None
+    snapshot = spec.get("snapshot_kind", "memory")
+    if snapshot not in ("memory", "filesystem"):
+        return None
+    if snapshot == "filesystem":
+        if spec.get("resume_memory") is True or auto_resume:
+            return None
+    if "retention_seconds" in spec:
+        retention = bounded_positive_int(
+            spec["retention_seconds"], high=MAX_RETENTION_SECONDS)
+        if retention is None:
+            return None
+    else:
+        retention = _DEFAULT_RETENTION_SECONDS
+    return {
+        "space": space.strip(), "backend": backend,
+        "timeout_seconds": timeout, "on_timeout": on_timeout,
+        "auto_resume": auto_resume, "snapshot_kind": snapshot,
+        "retention_seconds": retention,
+        "resume_restores_memory": snapshot == "memory",
+    }
+
+
+def sandbox_may_resume(spec: Any, state: Any) -> bool:
+    return state == "paused" \
+        and judged_sandbox_lifecycle(spec) is not None
