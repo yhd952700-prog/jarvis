@@ -19171,4 +19171,8 @@ body.mobile .ph-list .roster-empty-note .roster-empty-brand{margin-bottom:var(--
 body.mobile #jcModeBadgeM{margin-top:0!important;padding:0!important}
 @media (prefers-reduced-motion:reduce){body.mobile #jcModeBadgeM{transition:none}}
 </style>
+<style>/*beauty6-b313 jc-badgepad: b312 zeroed the mobile badge padding to align the top bar, which also stripped its horizontal inset so the connect-local label sat 4px from the pill edge (desktop inset is 12px); restore 4px each side, row y/height unchanged, space selector yields the 8px, shape unchanged, no new manager*/
+body.mobile .ph-head #jcModeBadgeM{padding-left:var(--sp-1,4px)!important;padding-right:var(--sp-1,4px)!important}
+@media (prefers-reduced-motion:reduce){body.mobile .ph-head #jcModeBadgeM{transition:none}}
+</style>
 </body></html>
