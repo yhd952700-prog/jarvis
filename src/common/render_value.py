@@ -49,6 +49,8 @@ __all__ = [
     "a2ui_surface_may_apply",
     "judged_3d_backend",
     "scene_may_start",
+    "judged_scene_asset",
+    "scene_asset_may_load",
 ]
 
 MAX_RENDER_CHARS = 20000
@@ -459,3 +461,45 @@ def judged_scene_instance(*, scene, catalog, signals,
 
 def scene_instance_may_mount(**kwargs) -> bool:
     return judged_scene_instance(**kwargs) == "mount"
+# PlayCanvas audit (queue 113, 20261229, MIT engine, design
+# learned, no code taken; hosted editor not taken): its asset
+# registry streams assets async with preload flags so the first
+# screen appears fast and the rest loads on demand, unloadable
+# to keep memory low. Jarvis keeps Three.js as sole engine and
+# that boundary as judgement: only registry assets load (remote
+# URLs and executable script assets refuse by name), preload is
+# size-bounded (large assets must lazy-load), an unload plan is
+# mandatory, garbage reads None and never loads.
+SCENE_ASSET_TYPES = ("container", "texture", "audio",
+                     "animation", "material")
+MAX_SCENE_ASSET_BYTES = 64 * 1024 * 1024
+MAX_SCENE_PRELOAD_BYTES = 16 * 1024 * 1024
+
+
+def judged_scene_asset(*, engine, asset_type, source, preload,
+                       size_bytes, unload_plan):
+    if type(engine) is not str or type(asset_type) is not str \
+            or type(source) is not str:
+        return None
+    if type(preload) is not bool or type(unload_plan) is not bool:
+        return None
+    if type(size_bytes) is not int \
+            or not 1 <= size_bytes <= MAX_SCENE_ASSET_BYTES:
+        return None
+    if engine != "three":
+        return "refuse_second_engine"
+    if asset_type == "script":
+        return "refuse_executable_asset"
+    if asset_type not in SCENE_ASSET_TYPES:
+        return "refuse_unknown_asset_type"
+    if source != "registry":
+        return "refuse_unregistered_source"
+    if not unload_plan:
+        return "refuse_no_unload_plan"
+    if preload and size_bytes > MAX_SCENE_PRELOAD_BYTES:
+        return "refuse_preload_too_large"
+    return "load_preload" if preload else "load_lazy"
+
+
+def scene_asset_may_load(**kwargs) -> bool:
+    return judged_scene_asset(**kwargs) in ("load_preload", "load_lazy")
