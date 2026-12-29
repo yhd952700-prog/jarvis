@@ -267,6 +267,59 @@ def _secret_shaped(text: str) -> bool:
                for candidate in candidates)
 
 
+
+def _labelled_bad_text(text: str) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text (i):
+    ``身份证号-<number>`` / ``magic_link-<value>`` / ``信用分 750``
+    / ``passw0rd`` rode id/event/detail/payload/persist beside
+    the profile/department/tag faces that already refused
+    them; judgement delegates to the profile authority, bare
+    topic/prose and bare email keep."""
+    from src.common.profile_value import _labelled_bad_text as judge
+    if " " not in text:
+        return judge(text)
+    # Spaced prose keeps (h keep list): ``password manager
+    # notes`` / ``token count 5`` are prose, not a labelled
+    # value; spaced labelled PII (``信用分 750`` / ``credit
+    # score 750`` / ``alarm code 1234``) still refuses via
+    # the PII-key prefix, and colon/joined forms via the
+    # redaction/retention authorities.
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key, pii_violations
+    from src.common.retention_value import _joined_secret
+    for copy in {text, text.replace("-", " "),
+                 text.replace("_", " ")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    for token in tokens:
+        if _is_plaintext_field(token) and any(
+                ch.isdigit() or ch == "@" for ch in token):
+            return True
+    for cut in range(1, len(tokens)):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if _is_pii_key(prefix) and (
+                any(ch.isdigit() for ch in rest)
+                or len(rest) >= 12):
+            return True
+    return False
+
+
+def _leet_reserved(text: str) -> bool:
+    """Leet reserved placeholder (i): ``nu11`` / ``n0ne`` /
+    ``undef1ned`` / ``gl0bal_legacy`` posed beside the bare
+    reserved refusal; shadow word delegates to retention
+    (1 folds l/i, profile-check-h shape)."""
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES)
+    from src.common.retention_value import shadow_word
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    return bool({shadow_word(text),
+                 shadow_word(text.replace("1", "i"))} & reserved)
+
+
 def _separator_split_secret(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
     # Separator-split secret (``sk-|<token>``, ``sk-/<token>``)
@@ -371,7 +424,8 @@ def _mascot_text_or_none(
             or _colon_shadow(text)
             or "/" in text or "\\" in text
             or text.endswith(".")
-            or _secret_shaped(text)):
+            or _secret_shaped(text)
+            or _labelled_bad_text(text)):
         return None
     # Reserved/namespace spellings never pose as an
     # agent/avatar id (f): judgement delegates to the one
@@ -408,6 +462,7 @@ def _mascot_text_or_none(
         from src.common.principal_names import (
             reserved_principal_identity)
         if reserved_principal_identity(text) \
+                or _leet_reserved(text) \
                 or _windows_alias_stem(text):
             return None
         # Non-ASCII namespace separator (g): human<CJK>alice /
@@ -486,6 +541,7 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     window = value[:judged_cap + 1024]
     from src.common.redaction import pii_violations
     if pii_violations(window) \
+            or _labelled_bad_text(window) \
             or _shadow_glyph(window) or _secret_shaped(window) \
             or _has_control(
             window.replace("\n", "").replace("\t", "")):
@@ -515,7 +571,19 @@ _CHEAP_INVALID_ID = re.compile(
     r"|^\s*[.\-([{]|[])}]\s*$|\.\s*$"
     r"|(?:human|subject|login|agent|role|chief|bot|space"
     r"|session|user|guest|viewer|assistant|owner|member"
-    r"|team)[^\x00-\x7f]")
+    r"|team)[^\x00-\x7f]"
+    # Namespace-colon / leet-reserved / labelled-digit rows
+    # (i): 10001 human:aliceN rows hid the real collaborator
+    # and 200001 hid the seen id; every shape here is one
+    # mascot_id_or_none already refuses.
+    r"|^\s*(?:human|subject|login|agent|role|chief|bot|space"
+    r"|session|user|guest|viewer|assistant|owner|member|team"
+    r"|principal|company|system|admin|root|service|group"
+    r"|employee|ceo|jarvis|device)\s*:"
+    r"|^\s*(?i:nu11|n0ne|undef1ned|gl0bal_legacy)\s*$"
+    r"|^(?:身份证号|取件码|信用分|magic_link|invite_code"
+    r"|reset_code|voter[-_ ]id|credit[-_ ]score"
+    r"|alarm[-_ ]code)[-_ ][^ ]*\d")
 
 
 def _cheap_invalid_id(item: str) -> bool:
@@ -588,8 +656,16 @@ def _json_value_or_none(value: Any, depth: int,
                 or _shadow_glyph(value)
                 or _has_control(
                     value.replace("\n", "").replace("\t", ""))
-                or _secret_shaped(value)):
+                or _secret_shaped(value)
+                or _labelled_bad_text(value)):
             return None
+        # Bare email value keeps (i; model-check-l params
+        # parity): author=alice@example.com rejected the
+        # whole payload while the id face kept it.  Labelled
+        # email still judges as PII below.
+        if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                        r"\.[A-Za-z]{2,}", value.strip()):
+            return value
         from src.common.redaction import pii_violations
         if pii_violations(value):
             return None
@@ -631,6 +707,14 @@ def _secret_key(key: str, value: Any) -> bool:
     from src.common.privacy_value import _is_plaintext_field
     if _is_plaintext_field(key):
         return True
+    # PII keys (i): voter_id/credit_score/sexual_orientation/
+    # hiv_status/marriage_certificate/alarm_code/交易流水号
+    # rode payload/detail beside the layout face that already
+    # dropped them; judgement delegates to redaction
+    # (author/token_count/country_code keep).
+    from src.common.redaction import _is_pii_key
+    if _is_pii_key(key):
+        return True
     # Non-ASCII separator sensitive key (g): magic<CJK>link
     # rode payload/detail beside magic_link.
     if not key.isascii() and any(
@@ -671,6 +755,9 @@ def _payload_mapping_or_none(value: Any, depth: int,
     seen_keys: set[str] = set()
     from src.common.retention_value import shadow_word
     for key, item in value.items():
+        if type(key) is str and _secret_key(key, item) \
+                and re.fullmatch(r"[A-Za-z0-9_@.\- ]+", key):
+            continue
         judged_key = mascot_id_or_none(key, cap=100)
         # Leet shadow duplicate (h): 4uthor beside author is
         # one key, never a second identity in the payload.
@@ -752,15 +839,27 @@ def detail_or_empty(value: Any) -> dict:
                 and key.casefold() != shadow_known \
                 and shadow_known in value:
             continue
+        if type(key) is str and shadow_known not in known_keys \
+                and _secret_key(key, item) \
+                and re.fullmatch(r"[A-Za-z0-9_@.\- ]+", key):
+            continue
         judged_key = mascot_id_or_none(key, cap=100)
         if judged_key is None and (
                 shadow_known in known_keys
-                or re.fullmatch(r"[a-z][a-z0-9]*",
-                                shadow_known)):
+                or (re.fullmatch(r"[a-z][a-z0-9]*", shadow_known)
+                    and type(key) is str
+                    and key.strip().strip(
+                        "[](){}«»‹›「」『』〈〉《》【】•。·")
+                    .casefold() == shadow_known)):
             # Wrapped unknown key ([author]) reads its true
-            # name (g), never a second identity beside it.
+            # name (g), never a second identity beside it;
+            # noncharacter garbage folding to a letter (i)
+            # never rides as an unknown entry.
             judged_key = shadow_known
-        if judged_key is None or _secret_key(judged_key, item):
+        if judged_key is None or (
+                judged_key.casefold() not in known_keys
+                and shadow_known not in known_keys
+                and _secret_key(judged_key, item)):
             continue
         # Case-variant known key (e): "Prompt" hid the waiting
         # prompt from exact-key readers; canonicalise known
@@ -895,7 +994,8 @@ def persist_path_or_none(value: Any) -> str | None:
             _encoded_variant_refused)
         from src.common.grant_value import _named_entity_shadow
         from src.common.principal_names import (
-            identity_shape_refused, overlay_mark_refused)
+            identity_shape_refused, overlay_mark_refused,
+            reserved_principal_identity)
         if (unicodedata.normalize("NFKC", segment) != segment
                 or _shadow_glyph(segment)
                 or _encoded_shadow(segment)
@@ -914,6 +1014,20 @@ def persist_path_or_none(value: Any) -> str | None:
                 or any(ch in _FILLERS for ch in segment)
                 or not _has_substance(segment)
                 or _homoglyph_shadow(segment)):
+            return None
+        # Labelled/leet-reserved/non-ASCII-namespace segment
+        # (i): 身份证号-<number>.db / magic_link-<value>.db /
+        # nu11.db / human<CJK>alice.db named one db under a
+        # spelling the id face already refused.
+        stem = segment.rsplit(".", 1)[0] if "." in segment \
+            else segment
+        if _labelled_bad_text(segment) \
+                or _labelled_bad_text(stem) \
+                or _leet_reserved(stem) \
+                or (not segment.isascii() and any(
+                    reserved_principal_identity(variant)
+                    for variant in _nonascii_fold_variants(segment)
+                    if ":" in variant)):
             return None
         if alias_component_or_none(segment) is None:
             return None
@@ -1121,9 +1235,17 @@ def presentation_verdict_or_none(
 # avatar-check 2026-12-27: dual-engine avatar adapter envelope
 # judgement delegates failure_value, no second copy.
 def judged_avatar_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
+    """Bounded single-token envelope Space; garbage reads None.
+
+    Wrapped/leet-sentinel spellings (``[alice]`` /
+    ``gl0bal_legacy`` / ``nu11``) rode the envelope beside
+    the bare Space (i); the mascot id judgement refuses
+    them, the ``global_legacy`` sentinel keeps."""
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None or judged == "global_legacy":
+        return judged
+    return judged if mascot_id_or_none(judged) == judged else None
 
 
 def judged_avatar_method(value, methods):
@@ -1132,9 +1254,41 @@ def judged_avatar_method(value, methods):
 
 
 def judged_avatar_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Labelled PII values and PII keys rode envelope params
+    (i; model-check-l params parity): PII/secret keys drop,
+    a labelled value anywhere refuses the whole params,
+    bare email keeps."""
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    judged = failure_params_or_none(value)
+    if judged is None:
+        return None
+
+    def _clean(item, depth=0):
+        if type(item) is str:
+            return None if _labelled_bad_text(item) else item
+        if depth >= 5:
+            return item
+        if type(item) is dict:
+            cleaned = {}
+            for key, sub in item.items():
+                if type(key) is str and _secret_key(key, sub):
+                    continue
+                sub_cleaned = _clean(sub, depth + 1)
+                if sub_cleaned is None and sub is not None:
+                    return None
+                cleaned[key] = sub_cleaned
+            return cleaned
+        if type(item) is list:
+            cleaned = [_clean(sub, depth + 1) for sub in item]
+            if any(sub is None and original is not None
+                   for sub, original in zip(cleaned, item)):
+                return None
+            return cleaned
+        return item
+
+    return _clean(judged)
 
 
 def avatar_error_parts(error, label):
