@@ -24,6 +24,11 @@ from __future__ import annotations
 # space/identity/params/error text rode, an evil method
 # container admitted unknown methods. Exact shapes only;
 # secret shape delegates to session_value (bounded scan).
+# billing-check-f 2026-12-28: entity/injection/edge/unicode-
+# dot Space and model identities, unicode-whitespace wrap
+# reading the true identity, GLOBAL_LEGACY case shadow,
+# params unsafe ints/numbered secret keys/garbage-prefix
+# hiding, negative amounts reading uncapped/priced.
 # billing-check-e 2026-12-28: namespace/Windows/ADS/encoded
 # Space second identities, PUA/unassigned/leading-mark text,
 # case-shadow param/model duplicates, NaN/inf savings priced
@@ -70,6 +75,31 @@ def _secret_shaped(value) -> bool:
     return _split_secret(value)
 
 
+def _identity_refused(name) -> bool:
+    """Entity/injection/edge spelling beside the bare identity.
+
+    Named entities delegate to grant, edge shape to
+    principal; injection separators and the unicode dot are
+    never part of a Space/model identity (AT&T, llama3:8b
+    and meta-llama/Llama-3 keep).
+    """
+    if type(name) is not str:
+        return True
+    from src.common.grant_value import _named_entity_shadow
+    from src.common.principal_names import identity_edge_refused
+    return _named_entity_shadow(name) \
+        or identity_edge_refused(name) \
+        or any(ch in name for ch in ";|<>?#,\u3002\uff0e")
+
+
+def _unicode_wrapped(value) -> bool:
+    """Unicode-whitespace wrap; only OWS may be stripped."""
+    if type(value) is not str:
+        return False
+    stripped = value.strip(" \t\r\n")
+    return stripped != stripped.strip()
+
+
 def _shadow_word(value, vocab):
     """Vocabulary word by exact or shadow spelling, else None."""
     if type(value) is not str or len(value) > 128:
@@ -95,8 +125,12 @@ def _drop_secret_values(value):
         from src.common.principal_names import shadow_fold_text
         out, seen = {}, set()
         for key, item in value.items():
+            if len(out) >= 1000:
+                break
             if _secret_shaped(key) or _unsafe_text(key) \
                     or _secret_shaped(item) or _unsafe_text(item) \
+                    or (type(item) is int
+                        and abs(item) > 9007199254740991) \
                     or (type(item) is float
                         and not abs(item) <= 1e15):
                 continue
@@ -109,11 +143,20 @@ def _drop_secret_values(value):
             out[key] = _drop_secret_values(item)
         return out
     if type(value) is list:
-        return [_drop_secret_values(item) for item in value
-                if not _secret_shaped(item)
-                and not _unsafe_text(item)
-                and not (type(item) is float
-                         and not abs(item) <= 1e15)]
+        # Bounded wide scan, collect judged to the cap:
+        # garbage prefixes never hide the real entries.
+        out = []
+        for item in value[:10000]:
+            if len(out) >= 1000:
+                break
+            if _secret_shaped(item) or _unsafe_text(item) \
+                    or (type(item) is int
+                        and abs(item) > 9007199254740991) \
+                    or (type(item) is float
+                        and not abs(item) <= 1e15):
+                continue
+            out.append(_drop_secret_values(item))
+        return out
     return value
 
 
@@ -148,15 +191,17 @@ def judged_billing_space(value):
     itself is one canonical identity (shadow spellings fold
     to it, never a second invisible bucket).
     """
+    if _unicode_wrapped(value):
+        return None
     if type(value) is str and len(value) <= 512:
         import unicodedata
-        if unicodedata.normalize("NFKC", value).strip() \
-                == "global_legacy":
+        if unicodedata.normalize("NFKC", value).strip(
+                " \t\r\n").casefold() == "global_legacy":
             return "global_legacy"
     from src.common.usage_value import usage_label_or_none
     space = usage_label_or_none(value, 128)
     if not space or " " in space or _secret_shaped(space) \
-            or _unsafe_text(space):
+            or _unsafe_text(space) or _identity_refused(space):
         return None
     # Namespace/Windows/ADS/encoded spellings are a second
     # Space beside the bare one (identity face already
@@ -186,7 +231,9 @@ def judged_billing_method(value, methods):
 def judged_billing_params(value):
     """Real mapping params, secret-named keys dropped; else None."""
     from src.common.failure_value import failure_params_or_none
-    params = failure_params_or_none(value)
+    # Wide scan: garbage prefixes must not hide real params;
+    # _drop_secret_values collects judged entries to 1000.
+    params = failure_params_or_none(value, max_items=10000)
     return None if params is None \
         else _drop_secret_values(params)
 
@@ -214,13 +261,15 @@ def billing_error_parts(error, label: str) -> dict:
 def judged_billing_identity(value):
     """Bot/model identity for a metering write; garbage None."""
     if type(value) is not str or len(value) > 512 \
+            or _unicode_wrapped(value) \
             or _unsafe_text(value) \
             or _secret_shaped(value.strip()):
         return None
     from src.common.usage_value import usage_model_or_none
     name = usage_model_or_none(value)
     return None if name is None or _secret_shaped(name) \
-        or _unsafe_text(name) else name
+        or _unsafe_text(name) or _identity_refused(name) \
+        else name
 
 
 # --- metering-check 2026-12-27: write/read faces ---
@@ -381,8 +430,13 @@ def reconcile_metering_cap(capped, warning, cap, cost,
     """
     ratio = None
     import math
-    if (cap is not None and not math.isfinite(cap)) \
-            or (cost is not None and not math.isfinite(cost)):
+    if (cap is not None and (type(cap) not in (int, float)
+                             or not math.isfinite(cap)
+                             or cap < 0)) \
+            or (cost is not None
+                and (type(cost) not in (int, float)
+                     or not math.isfinite(cost)
+                     or cost < 0)):
         # Garbage amounts never read uncapped/complete.
         return {"capped": True, "warning": False,
                 "usage_ratio": None, "cost_complete": False}
@@ -415,8 +469,11 @@ def reconcile_metering_savings(unknown, actual, baseline,
     import math
     if unknown or actual is None or baseline is None \
             or status != "priced" \
+            or type(actual) not in (int, float) \
+            or type(baseline) not in (int, float) \
             or not math.isfinite(actual) \
-            or not math.isfinite(baseline):
+            or not math.isfinite(baseline) \
+            or actual < 0 or baseline < 0:
         return None, "unknown_price"
     savings = round(baseline - actual, 6)
     return (0.0 if savings == 0 else savings), "priced"

@@ -223,8 +223,12 @@ def _secret_key(key: str, value: Any = None) -> bool:
     if squashed in _SECRET_SQUASHED:
         return True
     numbered = squashed.rstrip("0123456789")
+    # billing-check-f: numbered spellings of every secret
+    # segment/squashed name (jwt0, databaseurl2) rode params
+    # beside the judged bare names.
     if numbered != squashed and numbered in (
-            "apikey", "password", "passwd", "secret", "token"):
+            _SECRET_SEGMENTS | _SECRET_SQUASHED
+            | {"apikey", "token"}):
         return True
     if segments in (["token"], ["auth"]):
         return True
