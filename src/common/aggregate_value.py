@@ -171,7 +171,7 @@ def judged_aggregate_groups(value: Any) -> Optional[list]:
             or len(value) > _MAX_GROUPS:
         return None
     from src.common.report_value import report_text
-    groups, seen = [], set()
+    groups, seen, total = [], set(), 0
     for item in value:
         if type(item) not in (list, tuple) or len(item) != 2:
             return None
@@ -181,6 +181,12 @@ def judged_aggregate_groups(value: Any) -> Optional[list]:
         if not canonical or judged is None \
                 or canonical in seen or _reserved(canonical) \
                 or _identity_shape_bad(canonical):
+            return None
+        # aggregate-check-e: each group was capped but the
+        # total was not -- 200 groups x 100k operands rode
+        # IPC unbounded.  The operand cap is the total.
+        total += len(judged)
+        if total > _MAX_VALUES:
             return None
         seen.add(canonical)
         groups.append((canonical, judged))
@@ -387,11 +393,16 @@ def aggregate_result_rows(value: Any) -> list:
         if fields is None:
             rows.append({})
         else:
+            status = judged_report_vocab(
+                fields.get("status"),
+                ("pending", "assigned", "running",
+                 "completed", "failed", "cancelled"))
             rows.append({
-                "status": judged_report_vocab(
-                    fields.get("status"),
-                    ("pending", "assigned", "running",
-                     "completed", "failed")),
+                # aggregate-check-e: cancelled read absent
+                # from every bucket (kpi-check-d counts it
+                # failed); its error vanished with it.
+                "status": "failed" if status == "cancelled"
+                else status,
                 "result": aggregate_text(fields.get("result")),
                 "error": aggregate_text(fields.get("error")),
                 "latency_ms": aggregate_latency(

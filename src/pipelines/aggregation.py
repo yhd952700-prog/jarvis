@@ -28,6 +28,7 @@ from src.common.aggregation_value import (
     aggregation_enum_or_none,
     aggregation_field_or_none,
     aggregation_key_or_none,
+    aggregation_names_collide,
     aggregation_number_or_none,
     aggregation_optional_field_or_none,
     aggregation_percentiles_or_none,
@@ -189,6 +190,11 @@ class _FieldAggregator(BaseAggregator):
         judged_output = _optional_field(output_field, self._default_name)
         self.output_field = judged_output or \
             f"{self.field}_{self._output_suffix}"
+        if aggregation_names_collide(
+                self.output_field, "count", self.group_by):
+            raise PipelineError(
+                "Output field collides with result keys",
+                stage_name=self._default_name)
 
     def _rejudge(self) -> None:
         """Tampered field/group/output state re-judges at run
@@ -202,6 +208,11 @@ class _FieldAggregator(BaseAggregator):
         self.field, self.group_by = field, group_by
         self.output_field = output or \
             f"{self.field}_{self._output_suffix}"
+        if aggregation_names_collide(
+                self.output_field, "count", self.group_by):
+            raise PipelineError(
+                "Output field collides with result keys",
+                stage_name=self._default_name)
 
 
 class SumAggregator(_FieldAggregator):
@@ -332,12 +343,18 @@ class CountAggregator(BaseAggregator):
         super().__init__(name=name or "CountAggregator", description=description)
         self.group_by = _optional_field(group_by, "CountAggregator")
         self.output_field = _require_field(output_field, "CountAggregator")
+        if aggregation_names_collide(
+                self.output_field, self.group_by):
+            raise PipelineError(
+                "Output field collides with result keys",
+                stage_name="CountAggregator")
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Count records."""
         group_by = aggregation_optional_field_or_none(self.group_by)
         output = aggregation_field_or_none(self.output_field)
-        if group_by == "" or output is None:
+        if group_by == "" or output is None or \
+                aggregation_names_collide(output, group_by):
             raise PipelineError(
                 "Invalid field name", stage_name="CountAggregator")
         self.group_by, self.output_field = group_by, output
@@ -394,12 +411,21 @@ class MinMaxAggregator(BaseAggregator):
         super().__init__(name=name or "MinMaxAggregator", description=description)
         self.field = _require_field(field, "MinMaxAggregator")
         self.group_by = _optional_field(group_by, "MinMaxAggregator")
+        if aggregation_names_collide(
+                self.group_by, f"{self.field}_min",
+                f"{self.field}_max", "count"):
+            raise PipelineError(
+                "Group field collides with result keys",
+                stage_name="MinMaxAggregator")
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute min and max of the field."""
         field = aggregation_field_or_none(self.field)
         group_by = aggregation_optional_field_or_none(self.group_by)
-        if field is None or group_by == "":
+        if field is None or group_by == "" or \
+                aggregation_names_collide(
+                    group_by, f"{field}_min", f"{field}_max",
+                    "count"):
             raise PipelineError(
                 "Invalid field name", stage_name="MinMaxAggregator")
         self.field, self.group_by = field, group_by
@@ -504,7 +530,10 @@ class GroupByAggregator(BaseAggregator):
         else:
             self.group_by = _require_field(group_by, "GroupByAggregator")
         judged = aggregation_aggregations_or_none(aggregations)
-        if judged is None:
+        if judged is None or aggregation_names_collide(
+                "count",
+                group_by if isinstance(group_by, str)
+                else "group_key", *judged):
             raise PipelineError(
                 "Invalid aggregations", stage_name="GroupByAggregator")
         self.aggregations = judged
@@ -545,7 +574,10 @@ class GroupByAggregator(BaseAggregator):
             self.group_by = judged_field
         judged_aggs = aggregation_aggregations_or_none(
             self.aggregations)
-        if judged_aggs is None:
+        if judged_aggs is None or aggregation_names_collide(
+                "count",
+                self.group_by if isinstance(self.group_by, str)
+                else "group_key", *judged_aggs):
             raise PipelineError(
                 "Invalid aggregations", stage_name="GroupByAggregator")
         self.aggregations = judged_aggs
@@ -640,6 +672,12 @@ class PercentileAggregator(BaseAggregator):
                     stage_name="PercentileAggregator")
             self.percentiles = judged
         self.group_by = _optional_field(group_by, "PercentileAggregator")
+        if aggregation_names_collide(
+                self.group_by, "count",
+                *[f"p{p}" for p in self.percentiles]):
+            raise PipelineError(
+                "Group field collides with result keys",
+                stage_name="PercentileAggregator")
 
     # 百分位归 src.common.percentile 单出口（numpy inverted_cdf
     # nearest-rank，与旧 ceil 取秩逐值等价；空集回 0.0，非法
@@ -650,7 +688,10 @@ class PercentileAggregator(BaseAggregator):
         field = aggregation_field_or_none(self.field)
         group_by = aggregation_optional_field_or_none(self.group_by)
         percentiles = aggregation_percentiles_or_none(self.percentiles)
-        if field is None or group_by == "" or percentiles is None:
+        if field is None or group_by == "" or percentiles is None \
+                or aggregation_names_collide(
+                    group_by, "count",
+                    *[f"p{p}" for p in percentiles]):
             raise PipelineError(
                 "Invalid percentiles",
                 stage_name="PercentileAggregator")
@@ -732,6 +773,11 @@ class MovingAverageAggregator(BaseAggregator):
             output_field, "MovingAverageAggregator")
         self.output_field = judged_output or \
             f"{self.field}_ma{self.window_size}"
+        if aggregation_names_collide(
+                self.output_field, self.field):
+            raise PipelineError(
+                "Output field collides with source field",
+                stage_name="MovingAverageAggregator")
         if min_periods is None:
             self.min_periods = self.window_size
         else:
@@ -752,7 +798,10 @@ class MovingAverageAggregator(BaseAggregator):
         output = aggregation_optional_field_or_none(
             self.output_field)
         if field is None or window_size is None \
-                or min_periods is None or output == "":
+                or min_periods is None or output == "" \
+                or aggregation_names_collide(
+                    output or f"{field}_ma{window_size}",
+                    field):
             raise PipelineError(
                 "Invalid window size",
                 stage_name="MovingAverageAggregator")

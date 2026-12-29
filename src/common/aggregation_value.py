@@ -56,6 +56,7 @@ __all__ = [
     "aggregation_record_copy",
     "aggregation_records_or_none",
     "aggregation_result_or_none",
+    "aggregation_names_collide",
     "aggregation_sum_or_none",
 ]
 
@@ -248,8 +249,14 @@ def aggregation_result_or_none(
     if type(value) is float:
         return math.isfinite(value), value + 0.0
     if type(value) is str and len(value) <= _MAX_TEXT_CHARS:
+        from src.common.audit_value import _unsafe
         from src.common.discovery_value import _secret_shaped
-        if _secret_shaped(value):
+        # aggregate-check-e: bidi/invisible text rode output
+        # records while group keys refused it.
+        if _secret_shaped(value) or any(
+                _unsafe(ch, body=True)
+                or unicodedata.category(ch) in ("Zl", "Zp")
+                for ch in value):
             return False, None
         return True, value
     return False, None
@@ -267,10 +274,19 @@ def aggregation_record_copy(record: Dict[str, Any]) -> Dict[str, Any]:
     """
     from src.common.audit_value import _sensitive_key, _unsafe
     from src.common.discovery_value import _secret_shaped
+    from src.common.output_value import _KEEP
+    from src.common.principal_names import shadow_fold_text
     out: Dict[str, Any] = {}
     for key, value in record.items():
         judged_key = aggregation_field_or_none(key)
         if judged_key is None or judged_key in out:
+            continue
+        # aggregate-check-e: a numeric credential field
+        # (api_key=12345) rode the copy; only count-like
+        # names keep numeric values.
+        if _sensitive_key(judged_key) and shadow_fold_text(
+                judged_key) not in _KEEP \
+                and type(value) is not str:
             continue
         if type(value) is str:
             if len(value) > _MAX_TEXT_CHARS \
@@ -288,3 +304,26 @@ def aggregation_record_copy(record: Dict[str, Any]) -> Dict[str, Any]:
         elif type(value) is float and math.isfinite(value):
             out[judged_key] = value + 0.0
     return out
+
+
+def aggregation_names_collide(*names: Any) -> bool:
+    """True when judged output names shadow-collide.
+
+    aggregate-check-e: an output field named ``count`` or
+    the group field silently overwrote the group identity /
+    row count in result records (sum/count/group-by/
+    percentile/min-max/moving-average faces).  Shadow
+    spellings (``Count``, fullwidth) are the same name.
+    """
+    from src.common.principal_names import shadow_fold_text
+    seen = set()
+    for name in names:
+        if name is None:
+            continue
+        if type(name) is not str:
+            return True
+        folded = shadow_fold_text(name)
+        if folded in seen:
+            return True
+        seen.add(folded)
+    return False
