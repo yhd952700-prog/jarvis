@@ -328,3 +328,49 @@ def tool_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
         parts["message"] = tool_text_or_none(fallback, 512) \
             or "tool core refused"
     return parts
+
+
+# --- AgentScope audit (2026-12-29) ------------------------------------
+# Design learned from agentscope-ai/agentscope (Apache-2.0, Copyright
+# 2024 Alibaba): a ReAct loop with batched sequential/concurrent tool
+# acting.  Judgement only; no code copied.  Jarvis previously had no
+# batch-mode authority, so nothing judged when parallel tool calls
+# were safe.  Concurrent only when every call is an exact-spelling
+# read with no in-batch dependency; any write/external effect or
+# dependency forces sequential; garbage refuses instead of guessing.
+# Its permission bypass mode is NOT learned: approval stays on.
+
+_TOOL_BATCH_EFFECTS = ("read", "write", "external")
+_TOOL_BATCH_MAX = 16
+
+
+def judged_tool_batch_mode(calls: Any) -> Optional[str]:
+    """Judge a tool-call batch: "concurrent", "sequential" or None."""
+    if type(calls) is not list or not 1 <= len(calls) <= _TOOL_BATCH_MAX:
+        return None
+    names = []
+    for call in calls:
+        if type(call) is not dict or set(call) != {
+                "name", "effect", "depends_on"}:
+            return None
+        name, effect, deps = call["name"], call["effect"], \
+            call["depends_on"]
+        if type(name) is not str or not name or len(name) > 128 \
+                or name != name.strip() or name in names:
+            return None
+        if type(effect) is not str or effect not in _TOOL_BATCH_EFFECTS:
+            return None
+        if type(deps) is not list or len(deps) > _TOOL_BATCH_MAX \
+                or any(type(d) is not str or not d for d in deps) \
+                or len(set(deps)) != len(deps):
+            return None
+        names.append(name)
+    sequential = False
+    for call in calls:
+        if call["effect"] != "read":
+            sequential = True
+        for dep in call["depends_on"]:
+            if dep == call["name"] or dep not in names:
+                return None
+            sequential = True
+    return "sequential" if sequential else "concurrent"
