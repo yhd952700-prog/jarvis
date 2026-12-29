@@ -244,3 +244,43 @@ host load). Deployment: namespace/ADS/encoded/Windows record ids,
 split-secret/shadow text, encoded/Windows archive segments and
 sensitive extra keys are refused from now on; fullwidth record/
 hash spellings fold to the one identity.
+
+## retention-check-f (2026-12-28)
+
+Probe-proven residual shapes (temp-dir probes, fake values;
+a-e / legalhold a-c judged faces not redone). Judgement stays
+with the sole authority `src/common/retention_value.py` (PII
+delegates redaction `pii_violations`, extra key identity
+delegates catalog `decoded_squashed_key`, variant/homoglyph
+delegate catalog/path; no second copy). Guard
+`tests/test_retention_check_f_20261228.py` red 5 -> green 5.
+
+1. **Labelled PII text**: ID/phone/bank/pickup-code/email/
+   passport labelled values rode hold reason/warnings/extra/
+   origin_hash while dataset/job faces already refused them.
+   Refused; litigation/prose/cafe/Chinese keep. Space-form
+   pickup code stays the pii-h residual (colon/is only).
+2. **Extra shadow-duplicate keys**: `author。` / QP
+   `=61uthor` beside `author` was a second key identity in
+   lifecycle metadata. Refused; distinct keys keep.
+3. **Fullwidth cutoff**: `\d`/strptime accepted
+   `２０２６-01-01` verbatim, so string comparison read a
+   2027 row as before the cutoff. Folds to canonical ASCII;
+   variant hyphen still refused.
+4. **Archive segment variant**: `2026•01` / trailing
+   `2026。` / QP `2026=2d01` / homoglyph `аrchive` were
+   second archive identities. Refused; date/cafe/Chinese keep.
+5. **Hash secret/variant**: a secret-shaped token rode the
+   anchor witness; variant/QP/homoglyph spellings were second
+   hash identities. Refused; plain hex keeps.
+
+Residuals: stored bad rows not rewritten/deleted (Hughes
+approved deletion; backup + list + CI-green round, not done
+here); legal-hold durability residual unchanged; CI terminal /
+full conftest / resident old tree / Windows / real account
+unverified (`--noconftest`, host load; narrow regression
+retention a-f + legalhold a-c + data_retention 65 passed /
+6 sidecar-sparse baseline reds). Deployment: labelled PII
+retention text, shadow-duplicate extra keys, variant archive
+segments and secret/variant hashes are refused from now on;
+fullwidth cutoffs fold canonical.

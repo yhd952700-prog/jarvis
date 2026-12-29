@@ -84,6 +84,18 @@ def _joined_secret(text: str) -> bool:
     return _contains_secret_joined(text)
 
 
+def _pii(text: str) -> bool:
+    """Labelled PII in retention text (retention-check-f).
+
+    ``身份证：…`` / ``手机号 …`` / ``email: …`` rode hold
+    reason/warnings/extra/origin_hash while dataset/job faces
+    already refused them; judgement delegates the redaction
+    PII authority.  Litigation/prose text keeps.
+    """
+    from src.common.redaction import pii_violations
+    return bool(pii_violations(text))
+
+
 _LEET_WORD = str.maketrans({
     "0": "o", "1": "l", "3": "e", "4": "a", "5": "s",
     "7": "t", "@": "a", "$": "s"})
@@ -132,7 +144,7 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     """
     if type(value) is not str or type(cap) is not int \
             or len(value) > cap or _shadow_or_split(value) \
-            or _joined_secret(value):
+            or _joined_secret(value) or _pii(value):
         return None
     text = single_line_text(value, cap)
     if text:
@@ -183,7 +195,11 @@ def cutoff_text_or_none(value: Any) -> Optional[str]:
     """``YYYY-MM-DD`` or ``YYYY-MM-DD HH:MM:SS`` real date, else None."""
     if not isinstance(value, str):
         return None
-    text = value.strip()
+    # Fullwidth digits (retention-check-f): ``\d``/strptime
+    # accepted ``２０２６-01-01`` and returned it verbatim, so
+    # string comparison read a 2027 row as before the cutoff.
+    # Fold to the canonical ASCII spelling judgement returns.
+    text = unicodedata.normalize("NFKC", value.strip())
     fmt = None
     if _DATE_RE.match(text):
         fmt = "%Y-%m-%d"
@@ -249,16 +265,21 @@ def _extra_clean(value: Any) -> bool:
     from src.common.auth_value import _sensitive_key
     if type(value) is str:
         return not _shadow_or_split(value) \
-            and not _joined_secret(value)
+            and not _joined_secret(value) and not _pii(value)
     if type(value) in (list, tuple, set, frozenset):
         return all(_extra_clean(item) for item in value)
     if type(value) is dict:
+        # Shadow-duplicate keys (retention-check-f):
+        # ``author。`` / QP ``=61uthor`` beside ``author`` was a
+        # second key identity; key identity delegates the
+        # catalog decoded-squashed authority.
+        from src.common.catalog_value import decoded_squashed_key
         seen = set()
         for key, item in value.items():
             if type(key) is not str or _sensitive_key(key) \
                     or _shadow_or_split(key):
                 return False
-            folded = unicodedata.normalize("NFKC", key).casefold()
+            folded = decoded_squashed_key(key)
             if folded in seen:
                 return False
             seen.add(folded)
@@ -384,7 +405,15 @@ def hash_text_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value or len(value) > MAX_HASH:
         return None
     text = unicodedata.normalize("NFKC", value)
-    if text != text.strip() or _shadow_or_split(text) or any(
+    # Secret/variant/homoglyph hash (retention-check-f): a
+    # secret-shaped token rode the anchor witness and variant/
+    # QP/homoglyph spellings were second hash identities.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.path_value import mixed_homoglyph
+    if text != text.strip() or _shadow_or_split(text) \
+            or _joined_secret(text) \
+            or _encoded_variant_refused(text) \
+            or mixed_homoglyph(text) or any(
             ch.isspace() or not ch.isprintable() for ch in text):
         return None
     return text
@@ -437,13 +466,23 @@ def archive_segment_or_none(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     text = unicodedata.normalize("NFKC", value)
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.grant_value import _encoded_shadow
-    from src.common.path_value import _windows_alias_stem
+    from src.common.path_value import _windows_alias_stem, mixed_homoglyph
+    # Variant/QP/homoglyph segment (retention-check-f):
+    # ``2026•01`` / trailing ``2026。`` / QP ``2026=2d01`` /
+    # homoglyph ``аrchive`` were second archive identities
+    # beside the canonical segment.  Only plain -._ separators
+    # keep; cafe/Chinese letters keep.
     if (not text or len(text) > 128 or text != text.strip()
             or text.startswith(".") or text.endswith(".")
             or "/" in text or "\\" in text or ":" in text
             or "\x00" in text or _shadow_or_split(text)
             or _encoded_shadow(text) or _windows_alias_stem(text)
+            or _encoded_variant_refused(text)
+            or mixed_homoglyph(text)
+            or any(unicodedata.category(ch).startswith("P")
+                   and ch not in "-._" for ch in text)
             or any(not ch.isprintable() for ch in text)):
         return None
     return text
