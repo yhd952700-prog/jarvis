@@ -308,6 +308,11 @@ dependencies = [
     # Apache-2.0，Copyright 2014-2019 Grant Jenks，NOTICE 在册；
     # 锁文件再生归合并协调员，requirements/SBOM 随锁更新）。
     "sortedcontainers>=2.4.0",
+    # intervaltree：区间重叠查询唯一权威（2026-12-29 线6巡逻
+    # 接管6 真装真跑 3.2.1，src/common/interval_overlap.py 单出口；
+    # Apache-2.0，LICENSE 原文已读，NOTICE 在册；锁文件再生归
+    # 合并协调员，requirements/SBOM 随锁更新）。
+    "intervaltree>=3.2.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

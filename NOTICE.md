@@ -76,6 +76,10 @@ sortedcontainers (Apache License 2.0, Copyright 2014-2019
 Grant Jenks): sorted list/dict containers run through the
 unmodified upstream wheel (src/common/sorted_container.py).
 
+intervaltree (Apache License 2.0): interval overlap queries run
+through the unmodified upstream wheel
+(src/common/interval_overlap.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
