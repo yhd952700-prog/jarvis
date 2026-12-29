@@ -62,14 +62,30 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(judged.encode("utf-8")).hexdigest()
 
 
+_PROOF_MATERIAL_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "0123456789+/=_-")
+
+
+def _proof_material(value: Any) -> bool:
+    # Nonce / X25519 public key are cryptographic material, not
+    # identity labels: the secret-shaped label judgement refused
+    # ~2% of random public keys, so proof intermittently raised
+    # "incomplete" for a well-formed handshake (ci43).  Exact
+    # bounded base64/hex charset only; the HMAC itself is the
+    # authentication judgement.
+    return type(value) is str and 0 < len(value) <= 4096 \
+        and all(ch in _PROOF_MATERIAL_CHARS for ch in value)
+
+
 def _proof_message(method: str, path: str, ts: int, nonce: str,
                    client_pub_b64: str) -> bytes:
     judged_method = label_or_none(method, 16)
     judged_path = path_or_none(path, 2048)
     if judged_method is None or judged_path is None \
             or type(ts) is not int \
-            or label_or_none(nonce, 4096) is None \
-            or label_or_none(client_pub_b64, 4096) is None:
+            or not _proof_material(nonce) \
+            or not _proof_material(client_pub_b64):
         raise TransportError("同步证明不完整")
     return "|".join(
         [judged_method.upper(), judged_path, str(ts), nonce, client_pub_b64]

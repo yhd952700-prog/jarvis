@@ -133,6 +133,13 @@ class Reasoner:
             def assign(value: Any) -> int:
                 # Shadow spellings are one fact; empty/filler/
                 # secret facts never fire (reasoning-check).
+                # A non-str fact is a shape error (TypeError,
+                # the deduce contract), not a judged-text
+                # refusal (ci43).
+                if type(value) is not str:
+                    raise TypeError(
+                        "premises, conditions and conclusions "
+                        "must be str")
                 key = fact_key_or_none(value)
                 if key is None:
                     raise ValueError(
@@ -164,8 +171,11 @@ class Reasoner:
                 if len(conds) > MAX_ITEMS:
                     raise ValueError("conditions exceeds cap")
                 cond_ids = [assign(cond) for cond in conds]
+                # Sorted premise order keeps duplicates: a rule
+                # stated with a repeated condition reports it
+                # repeated (ci43; set-dedup rewrote the rule).
                 sorted_conds = sorted(
-                    {canonical[i] for i in cond_ids})
+                    canonical[i] for i in cond_ids)
                 conclusion_id = assign(conclusion)
                 local_rules.append(
                     (sorted_conds, canonical[conclusion_id]))

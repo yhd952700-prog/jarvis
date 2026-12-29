@@ -250,7 +250,6 @@ def _bare_identity(text: str) -> str:
     return squashed
 
 
-
 def decider_allowed(requester: Any, approver: Any) -> bool:
     """No self-approval: empty/non-string approver never decides;
     approver equal to requester (normalized, case-insensitive)

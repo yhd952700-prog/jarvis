@@ -801,7 +801,7 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     if judged is not None:
         return judged
     for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸",
-                    "∶", "꞉", "／", ";", ",", "?", "#"):
+                "∶", "꞉", "／", ";", ",", "?", "#"):
         head, found, rest = text.partition(sep)
         if found and head.casefold() in _NAMESPACE_PREFIXES:
             return compliance_identity_or_none(rest)

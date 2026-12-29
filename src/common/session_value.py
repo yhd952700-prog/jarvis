@@ -542,9 +542,9 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         # can drop it and desktop can forbid it by name.
         if _filler(value) or _pure_invisible(value) \
                 or any(unicodedata.category(ch)
-               in ("Cc", "Cf", "Cs", "Zl", "Zp")
-               and ch not in ("\n", "\t", "\u200c", "\u200d")
-               for ch in value) \
+                       in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                       and ch not in ("\n", "\t", "\u200c", "\u200d")
+                       for ch in value) \
                 or any(_noncharacter(ch) for ch in value):
             return _INVALID
         if not secret_context and value and _secret_shaped(value):
@@ -618,7 +618,12 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             # name consumers never dropped them; judgement
             # delegates to the tracing/event authority.
             from .tracing_value import sensitive_key
-            if sensitive_key(judged_key) \
+            # Exact bare "key" is the keyboard-key action param
+            # (key="enter"), a descriptive name, not a credential
+            # field (ci43); its value still faces the
+            # secret-shaped check below.  Compound key names
+            # (api_key/private_key/...) keep the full judgement.
+            if judged_key != "key" and sensitive_key(judged_key) \
                     and not _secret_named_key(judged_key):
                 return _INVALID
             budget[1] -= len(judged_key)
@@ -902,7 +907,7 @@ def session_text_clean(value: Any, max_chars: int) -> str:
     text = value.strip()[:cap]
     if _filler(text) or _pure_invisible(text) or any(
             unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-           and ch not in ("\u200c", "\u200d") for ch in text) \
+            and ch not in ("\u200c", "\u200d") for ch in text) \
             or any(_noncharacter(ch) for ch in text):
         return ""
     return "" if text and _secret_shaped(text) else text

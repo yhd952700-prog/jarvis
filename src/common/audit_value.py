@@ -606,8 +606,29 @@ def trail_details_or_none(details: Any, reserved=(),
     if normalized is None:
         return None
     redacted = export_redact_or_none(normalized)
-    if not isinstance(redacted, dict) or not bounded_value_ok(
-            redacted, max_string=max_string):
+    if not isinstance(redacted, dict):
+        return None
+    # The policy bounded check refuses sensitive keys outright
+    # (registration face); audit details legitimately carry
+    # credential fields already masked to "[redacted]" above.
+    # Check bounds on a copy with masked credential entries
+    # removed, keep them masked in the output (ci43: a numeric
+    # otp dropped the whole details, plain evidence included).
+
+    def _strip_masked(node, depth=0):
+        if depth > 32:
+            return node
+        if type(node) is dict:
+            return {k: _strip_masked(v, depth + 1)
+                    for k, v in node.items()
+                    if not (_sensitive_key(k)
+                            and v == "[redacted]")}
+        if type(node) is list:
+            return [_strip_masked(v, depth + 1) for v in node]
+        return node
+
+    if not bounded_value_ok(_strip_masked(redacted),
+                            max_string=max_string):
         return None
     from src.common.principal_names import shadow_fold_text
     reserved_folds = {shadow_fold_text(k) for k in reserved

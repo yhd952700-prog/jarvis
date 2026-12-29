@@ -119,7 +119,7 @@ def judged_verdict_params(
     drop, -0.0 normalizes (continuation b)."""
     from src.common.failure_value import failure_params_or_none
 
-    params = failure_params_or_none(value, strict=True)
+    params = failure_params_or_none(value)
     if params is None:
         return None
     cleaned = _clean(params)

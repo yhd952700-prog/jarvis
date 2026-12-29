@@ -73,14 +73,21 @@ def scope_id_or_none(value: Any) -> Optional[str]:
     """
     from .grant_value import grant_id_or_none
 
+    # Ideographic full stop / ratio-colon spellings are second
+    # buckets beside the dot/colon name (semaphore-check-d):
+    # alice\u3002bob never counted toward alice.bob.  Fold
+    # BEFORE the grant judgement (ci43): the identity authority
+    # refuses the ideographic spellings outright, so folding
+    # after it never ran and the scope read None instead of
+    # the one true bucket.
+    if type(value) is str:
+        value = value.replace("\u3002", ".") \
+            .replace("\uff61", ".") \
+            .replace("\u2236", ":") \
+            .replace("\ua789", ":")
     judged = grant_id_or_none(value)
     if judged is None:
         return None
-    # Ideographic full stop / ratio-colon spellings are second
-    # buckets beside the dot/colon name (semaphore-check-d):
-    # ``alice。bob`` never counted toward ``alice.bob``.
-    judged = judged.replace("\u3002", ".").replace("\uff61", ".") \
-        .replace("\u2236", ":").replace("\ua789", ":")
     # Edge/double-dot segments are shadow spellings beside the
     # bare bucket (``.alice`` / ``a..b``); inner version dots
     # (``fs.read``) keep.

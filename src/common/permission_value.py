@@ -156,7 +156,7 @@ def _shadow_identity(text: str) -> bool:
     # beside the bare identity while principal/owner already
     # refused them).  Bare ``a=b`` (no hex pair) keeps.
     if any(ch in "\u3002\uff61\u2010\u2011\u2012\u2013"
-              "\u2014\u2015\u2212" for ch in text):
+                 "\u2014\u2015\u2212" for ch in text):
         return True
     for pair in re.findall(r"=([0-9A-Fa-f]{2})", text):
         decoded = chr(int(pair, 16))

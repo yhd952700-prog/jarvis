@@ -141,7 +141,7 @@ def _entity_or_injection_identity(text: str) -> bool:
     return text[:1] in (".", "[", "(", "\u00ab",
                         "\u2022", "\u00b7") \
         or text[-1:] in (".", "]", ")", "\u00bb",
-                          "\u2022", "\u00b7") \
+                         "\u2022", "\u00b7") \
         or ".." in text
 
 

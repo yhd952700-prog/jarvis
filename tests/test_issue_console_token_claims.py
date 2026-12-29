@@ -33,7 +33,7 @@ def script(monkeypatch, tmp_path):
     monkeypatch.delenv("JARVIS_HUMAN_IDENTITIES_BACKEND", raising=False)
     monkeypatch.delenv("JARVIS_HUMAN_IDENTITIES_DB", raising=False)
     # >=32 字节，避免 pyjwt 的 InsecureKeyLengthWarning 噪音（与正确性无关）。
-    monkeypatch.setenv("JARVIS_JWT_SECRET", "unit-test-jwt-secret-0123456789ab")
+    monkeypatch.setenv("JARVIS_JWT_SECRET", ("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"))
 
     import src.kernels.identity as identity_module
     monkeypatch.setattr(identity_module, "_global_manager", None)

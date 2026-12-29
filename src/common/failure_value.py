@@ -301,11 +301,12 @@ def failure_params_or_none(
     Only an exact dict crosses: evil mapping hooks never run.
     Content strings/keys cross verbatim (see _params_string_ok).
     ``strict`` fails the whole params closed when any value/key
-    would drop as secret/unsafe/oversize (decision/forecast/
-    model facts never carry one; scanning the cleaned copy for
-    secrets was vacuous once cleaning dropped them, ci33-misc).
-    Secret-named keys drop, and poison strict mode like any
-    other secret drop (audio/verdict params refuse whole). ``scan_secrets=False``
+    would drop as secret/unsafe/oversize (audio/steward facts
+    never carry one and refuse whole, ci33-misc).  Faces whose
+    contract is drop-and-keep-clean-facts (decision/forecast/
+    verdict/model) call without ``strict``: secret-named keys
+    and split-secret values drop, clean facts cross (ci43 --
+    strict there refused every params carrying an api_key). ``scan_secrets=False``
     is for typed fact tables whose strings are hashes/identities
     by design (a sha256 tag hash reads secret-shaped and was
     dropped, breaking html facts, ci33-misc); callers must

@@ -322,7 +322,7 @@ def judged_model_params(value: Any) -> Optional[dict]:
             stack.extend(node.values())
         elif type(node) is list:
             stack.extend(node)
-    cleaned = failure_params_or_none(value, strict=True)
+    cleaned = failure_params_or_none(value)
     if cleaned is None:
         return None
     stack = [cleaned]

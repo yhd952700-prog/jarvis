@@ -88,13 +88,13 @@ def _encoded_variant_refused(text: str) -> bool:
         return True
     for i, ch in enumerate(text):
         if ch in ("。｡‐‑‒–—−·・•∶꞉\u16eb\u0701\u2027\u02f8\u02cd"
-                "\u2982\u02d0\u02d1\u29c2"
-                # principal-check-o: horizontal bar / word
-                # separator / Armenian full stop / danda /
-                # proportion / caret / two-em dash variants
-                # missed the table beside alice-bob/alice.bob.
-                "\u2015\u2e31\u0589\u0964\u2237\u2038"
-                "\u2e3a\u2e3b") \
+                  "\u2982\u02d0\u02d1\u29c2"
+                  # principal-check-o: horizontal bar / word
+                  # separator / Armenian full stop / danda /
+                  # proportion / caret / two-em dash variants
+                  # missed the table beside alice-bob/alice.bob.
+                  "\u2015\u2e31\u0589\u0964\u2237\u2038"
+                  "\u2e3a\u2e3b") \
                 and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]
             if left.isascii() and right.isascii() \
@@ -556,6 +556,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # Canonical percent spelling (catalog-check-i):
     # /%76%31 is /v1, not a second base; unreserved bytes
     # decode, reserved hex uppercases.
+
     def _canon_pct(part: str) -> str:
         out = []
         i = 0

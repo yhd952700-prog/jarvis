@@ -294,6 +294,19 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
     text = label_or_none(value, high)
+    if text is None and type(value) is str \
+            and _unicode_dash_shadow(value):
+        # Display names keep typographic dashes (company-check-e:
+        # "Acme‐Corp"); the identity-label authority refuses them
+        # as second identities, which is the owner/id faces' rule,
+        # not the display face's.  Judge an ASCII-dash twin, keep
+        # the original spelling; every check below still runs on
+        # the preserved text.
+        twin = "".join(
+            "-" if ch in "‐‑‒–—―−﹘﹣" else ch
+            for ch in value)
+        if label_or_none(twin, high) is not None:
+            text = unicodedata.normalize("NFKC", value).strip()
     from .grant_value import (
         _encoded_shadow, _leading_mark, _named_entity_shadow)
     # space-check-e: entity spellings (``alice&ampbob``) and

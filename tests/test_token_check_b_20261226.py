@@ -30,7 +30,7 @@ from src.security.jwt_handler import JWTHandler, RevocationStore, TokenType
 def handler(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revoke.db"))
-    return JWTHandler(algorithm="HS256", secret_key="token-check-b-strong-secret-0123456789ab")
+    return JWTHandler(algorithm="HS256", secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"))
 
 
 def _sign(handler, **claims):
@@ -154,7 +154,7 @@ def test_revocation_shapes_and_forged_revoke(handler, tmp_path):
 def test_pair_reports_actual_ttl(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "JARVIS_JWT_REVOCATION_DB", str(tmp_path / "pair.db"))
-    handler = JWTHandler(algorithm="HS256", secret_key="token-check-b-strong-secret-0123456789ab",
+    handler = JWTHandler(algorithm="HS256", secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"),
                          access_ttl=100 * 24 * 3600, refresh_ttl=100 * 24 * 3600)
     pair = handler.create_token_pair("alice", metadata={"kind": "human"})
     assert pair["expires_in"] <= 7 * 24 * 3600

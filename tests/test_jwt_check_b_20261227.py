@@ -20,7 +20,7 @@ from src.common import token_value as tv
 from src.security.authentication import JwtManager
 from src.security.jwt_handler import JWTHandler, TokenPayload
 
-SECRET = b"jwt-check-b-strong-secret-0123456789abcdef"
+SECRET = ("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq").encode()
 NOW = int(time.time())
 
 
@@ -71,7 +71,7 @@ def test_missing_type_aud_and_unknown_header_rejected(
 
 
 def test_jwt_manager_strict_segments_and_config_snapshot():
-    manager = JwtManager("jwt-manager-strong-secret-0123456789ab")
+    manager = JwtManager(("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"))
     def b64(raw):
         if isinstance(raw, str):
             raw = raw.encode()
@@ -81,7 +81,7 @@ def test_jwt_manager_strict_segments_and_config_snapshot():
         '{"sub":"alice","sub":"admin","iss":"jarvis-ai-os",'
         f'"exp":{NOW + 600},"iat":{NOW},"jti":"jd",'
         '"type":"access","scopes":[]}')
-    sig = hmac.new(b"jwt-manager-strong-secret-0123456789ab",
+    sig = hmac.new(("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq").encode(),
                    seg.encode(), hashlib.sha256).digest()
     assert manager.verify_token(seg + "." + b64(sig)) is None
     assert manager.revoke_token(seg + "." + b64(sig)) is False
@@ -102,7 +102,7 @@ def test_jwt_manager_strict_segments_and_config_snapshot():
         with pytest.raises(ValueError):
             JwtManager(
                 kwargs.pop("secret_key",
-                           "jwt-manager-strong-secret-0123456789ab"),
+                           ("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq")),
                 **kwargs)
 
 

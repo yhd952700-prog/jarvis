@@ -229,8 +229,24 @@ def peer_url_or_raise(value: Any) -> str:
     delegates to the url_parse authority, same rule as
     sync service validation (pairing-check-d).
     """
-    url = _display_text(value, MAX_PEER_URL_CHARS)
-    if url is None or any(ch.isspace() for ch in url):
+    # A URL is not a display label: the label judgement refused
+    # every http(s) address (colon/slash/dotted host), so no
+    # peer could register (ci43).  Exact bounded text, no
+    # whitespace/control/shadow glyphs, no split secret; scheme
+    # and authority judgement stays with url_parse below.
+    import unicodedata
+
+    if type(value) is not str:
+        raise ValueError("peer base_url must be a bounded label")
+    url = value.strip()
+    from .auth_value import _split_secret
+
+    if not url or len(url) > MAX_PEER_URL_CHARS \
+            or any(ch.isspace() or unicodedata.category(ch)
+                   in ("Cc", "Cf", "Cs", "Me", "Co", "Cn")
+                   or "\u20d0" <= ch <= "\u20f0"
+                   or "\ufe20" <= ch <= "\ufe2f" for ch in url) \
+            or _split_secret(url):
         raise ValueError("peer base_url must be a bounded label")
     from .url_parse import UrlParseError, parse_absolute_url
 

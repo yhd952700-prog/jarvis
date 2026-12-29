@@ -403,6 +403,7 @@ def exam_fold(text: str) -> str:
     # inflated total and a wrapped keyword never matched.
     # Leet folds only inside a token carrying at least two
     # letters, so a=20b / 100% / version 101 keep.
+
     def _leet(match: Any) -> str:
         token = match.group(0)
         if sum(ch.isalpha() for ch in token) < 2:

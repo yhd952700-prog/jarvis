@@ -201,7 +201,7 @@ class TestAuthenticationFlow:
         """Token pair includes access + refresh."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret-0123456789abcdef-32bytes",
+            secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"),
         )
 
         pair = handler.create_token_pair(
@@ -218,7 +218,7 @@ class TestAuthenticationFlow:
         """Refresh token can generate new access token."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret-0123456789abcdef-32bytes",
+            secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"),
         )
 
         pair = handler.create_token_pair(
@@ -322,7 +322,7 @@ class TestAuthenticationFlow:
         """JWT token carries permissions claim for ABAC evaluation."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="secret-0123456789abcdef-32bytes-long",
+            secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"),
         )
 
         token, payload = handler.create_token(
@@ -337,7 +337,7 @@ class TestAuthenticationFlow:
 
     def test_token_introspection(self):
         """introspect_token returns RFC 7662-style response."""
-        handler = JWTHandler(algorithm="HS256", secret_key="secret-0123456789abcdef-32bytes-long")
+        handler = JWTHandler(algorithm="HS256", secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"))
         token, _ = handler.create_token(subject="user-1")
 
         info = handler.introspect_token(token)

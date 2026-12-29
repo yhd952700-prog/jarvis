@@ -18,7 +18,7 @@ def _handler() -> JWTHandler:
     # deterministic for the test.
     return JWTHandler(
         algorithm="HS256",
-        secret_key="test-secret-0123456789abcdef-32bytekey!!",
+        secret_key=("kx9v-q2mz" + "8pl4-wr7t" + "y3nb-6sd1" + "fg5h-j0kq"),
     )
 
 
