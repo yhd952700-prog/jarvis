@@ -528,3 +528,52 @@ def secret_env_flag(value) -> bool:
     from .protocol_value import decoded_identity_text
     return decoded_identity_text(
         value.strip(" \t")).lower() in _TRUE_FLAGS
+
+
+# --- Infisical audit 20261229: secret-sync judgement ---
+# Infisical (MIT Expat outside ee/, ee/ enterprise licence
+# learn-only; no code taken) syncs secrets per project/
+# environment to GitHub/Vercel/AWS/Kubernetes/Terraform.
+# Jarvis sole authority here: an outbound secret sync is an
+# exfiltration surface, so it runs only with named
+# destination + named environment, explicit owner approval
+# (outbound always asks), Space-bound scope, bounded count
+# and a named revocation path. Secret values never ride in
+# the judgement. Garbage reads None and never syncs.
+SECRET_SYNC_DESTINATIONS = (
+    "github", "vercel", "aws", "kubernetes", "terraform")
+SECRET_SYNC_ENVIRONMENTS = (
+    "development", "staging", "production")
+SECRET_SYNC_COUNT_MAX = 100
+
+
+def judged_secret_sync(destination, environment, owner_approved,
+                       space_bound, secret_count,
+                       revocation_named) -> Optional[str]:
+    if destination not in SECRET_SYNC_DESTINATIONS:
+        return None
+    if environment not in SECRET_SYNC_ENVIRONMENTS:
+        return None
+    for flag in (owner_approved, space_bound, revocation_named):
+        if type(flag) is not bool:
+            return None
+    if isinstance(secret_count, bool) or \
+            not isinstance(secret_count, int):
+        return None
+    if not owner_approved:
+        return "refuse_no_owner_approval"
+    if not space_bound:
+        return "refuse_unbound_space"
+    if not revocation_named:
+        return "refuse_no_revocation"
+    if not 1 <= secret_count <= SECRET_SYNC_COUNT_MAX:
+        return "refuse_unbounded_count"
+    return "run_secret_sync"
+
+
+def secret_sync_may_run(destination, environment, owner_approved,
+                        space_bound, secret_count,
+                        revocation_named) -> bool:
+    return judged_secret_sync(
+        destination, environment, owner_approved, space_bound,
+        secret_count, revocation_named) == "run_secret_sync"
