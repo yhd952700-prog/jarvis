@@ -28,6 +28,14 @@ _TEXT_CAP = 2000
 
 
 def _secret_shaped(text: str) -> bool:
+    # A bare email is an identity, not a credential
+    # (registry-check-l; principal-check-o keep, vault/context/
+    # knowledge faces already keep it).  Labelled email still
+    # refuses through the secret/PII authorities below.
+    if _re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
     from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
@@ -97,6 +105,12 @@ def _shadow_identity_refused(text: str) -> bool:
     if squashed.startswith(("role:", "principal:", "human:")) \
             or squashed in ("global_legacy", "__unassigned__"):
         return True
+    # Leet reserved spelling (gl0bal_legacy) poses beside the
+    # placeholder the exact spelling refuses (registry-check-l);
+    # judgement delegates to the retention shadow-word authority.
+    from src.common.retention_value import shadow_word
+    if shadow_word(text) in ("globallegacy", "unassigned"):
+        return True
     for token in text.split():
         if not any(ch.isascii() and ch.isalpha() for ch in token):
             continue
@@ -125,9 +139,24 @@ def _identity_shape_refused(text: str) -> bool:
     colon labels (a/b, llama3:8b, docs/guide: intro) and
     dotted system ids keep.
     """
-    from src.common.catalog_value import _label_shape_refused
+    from src.common.catalog_value import (
+        _encoded_variant_refused, _label_shape_refused)
     from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        overlay_mark_refused, reserved_principal_identity)
     if _label_shape_refused(text):
+        return True
+    # Variant/overlay/namespace second identity
+    # (registry-check-l): alice•bob / a̶lice / subject:alice /
+    # human•alice rode registry names beside the bare spelling
+    # while catalog/principal faces already refused them.
+    # Judgement delegates to those authorities; dotted system
+    # ids (system.status, session.open) keep on this registry
+    # face, actor namespaces stay refused.
+    if _encoded_variant_refused(text) \
+            or overlay_mark_refused(text) \
+            or reserved_principal_identity(
+                text, allow_dotted_system=True):
         return True
     if _re.search(r"%[0-9a-fA-F]{2}", text):
         return True
@@ -280,7 +309,26 @@ def http_status_or_none(value: Any) -> Optional[int]:
 def judged_registry_space(value: Any) -> Optional[str]:
     """registry-check-e: bounded single-token envelope Space."""
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None:
+        # A bare email Space identity was refused as a secret
+        # (registry-check-l, principal-check-o keep).
+        if type(value) is str:
+            named = registry_name_or_none(value)
+            if named is not None and "@" in named \
+                    and " " not in named:
+                return named
+        return None
+    if judged == "global_legacy":
+        return judged
+    # Variant/wrapped/overlay/namespace Space spellings pose
+    # beside the bare Space (registry-check-l: [alice] /
+    # alice•bob / subject:alice / gl0bal_legacy rode the
+    # envelope); identity shape judgement is the one above.
+    if _shadow_identity_refused(judged) \
+            or _identity_shape_refused(judged):
+        return None
+    return judged
 
 
 def judged_registry_method(value: Any, methods: Any) -> Optional[str]:
@@ -294,7 +342,39 @@ def judged_registry_params(value: Any,
     from src.common.failure_value import failure_params_or_none
     if type(max_items) is not int or not 1 <= max_items <= 1000000:
         return None
-    return failure_params_or_none(value, max_items=max_items)
+    judged = failure_params_or_none(value, max_items=max_items)
+    if judged is None:
+        return None
+    # Synonym/leet sensitive keys (magic_link / invite_code /
+    # passw0rd / session_token) and shadow duplicate keys
+    # ([author] / 4uthor beside author) rode judged params
+    # (registry-check-l) while other faces already dropped
+    # them.  Plaintext-field judgement delegates to privacy,
+    # key identity to the retention shadow-word authority;
+    # author/token_count/country_code keep, first spelling
+    # wins a shadow duplicate.
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.retention_value import shadow_word
+
+    def clean(node: Any) -> Any:
+        if type(node) is dict:
+            out, seen = {}, set()
+            for key, item in node.items():
+                if type(key) is str:
+                    if _is_plaintext_field(key):
+                        continue
+                    identity = shadow_word(key)
+                    if identity and identity in seen:
+                        continue
+                    if identity:
+                        seen.add(identity)
+                out[key] = clean(item)
+            return out
+        if type(node) is list:
+            return [clean(item) for item in node]
+        return node
+
+    return clean(judged)
 
 
 def registry_error_parts(error: Any) -> dict:
@@ -349,6 +429,11 @@ def egress_host_or_none(value: Any) -> Optional[str]:
                     or not (0 < int(port) <= 65535):
                 return None
         text = text[1:close]
+        if ":" not in text:
+            # Brackets are IPv6 syntax only; [example.com] /
+            # [127.0.0.1] is a wrapped second spelling of the
+            # bare host (registry-check-l).
+            return None
     elif text.count(":") == 1:
         host, _, port = text.partition(":")
         if not port.isascii() or not port.isdigit() \
@@ -365,6 +450,19 @@ def egress_host_or_none(value: Any) -> Optional[str]:
         return str(_ipaddress.ip_address(text))
     except ValueError:
         pass
+    # inet_aton numeric spellings (0x7f000001 / 2130706433 /
+    # 0177.0.0.1 / 127.1) registered beside 127.0.0.1 as a
+    # second host identity (registry-check-l); canonical form
+    # is the dotted quad, judgement delegates to discovery.
+    from src.common.discovery_value import (
+        _aton_address, _numeric_attempt)
+    parts = text.split(".")
+    if parts and all(_numeric_attempt(part) for part in parts):
+        addr = _aton_address(text)
+        if addr is None or (int(addr) == 0 and any(
+                part.strip("0xX") for part in parts)):
+            return None
+        return str(addr)
     # IDN canonical form (registry-check-k): münchen.example
     # was refused while its punycode spelling registered, two
     # identities for one host; both now read the punycode form.
@@ -405,7 +503,37 @@ def egress_text_or_none(value: Any) -> Optional[str]:
     Free-text fields (purpose etc.) are sentences, not
     identities, so the identity shape judgement does not apply.
     """
-    return _identity_text(value, _TEXT_CAP, shape=False)
+    judged = _identity_text(value, _TEXT_CAP, shape=False)
+    if judged is not None or type(value) is not str:
+        return judged
+    # Real egress entries describe fields without values
+    # (registry-check-l baseline: ``Authorization: Bearer`` at
+    # sentence end and ``access/refresh token`` prose read
+    # secret-shaped and 105 real entries stopped constructing).
+    # Mentioning the header/token kind is not a secret; scrub
+    # only the valueless mention and re-judge the remainder, a
+    # value after the label still refuses.
+    scrubbed = _re.sub(
+        r"Authorization:\s*Bearer(?=\s*(?:$|[；;。，,.]))",
+        "Authorization", value)
+    scrubbed = scrubbed.replace(
+        "access/refresh token", "access refresh credential")
+    # Field enumerations (client_id、redirect_uri、code_verifier)
+    # compact into a fabricated credential in the split-secret
+    # scan; enumeration separators are sentence structure, so
+    # the scrubbed copy spaces them (a label+value split by
+    # them still joins and refuses).
+    scrubbed = _re.sub(r"[、；;]", " ", scrubbed)
+    if scrubbed != value and _identity_text(
+            scrubbed, _TEXT_CAP, shape=False) is not None:
+        # Same canonicalisation _identity_text applies; the
+        # scrubbed copy already passed every other judgement.
+        return " ".join(
+            "".join(
+                " " if _unicodedata.category(ch) == "Zs" else ch
+                for ch in _unicodedata.normalize(
+                    "NFKC", value)).split())
+    return None
 
 
 def egress_personal_data_or_none(value: Any) -> Optional[str]:
@@ -448,12 +576,32 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
         # docs/%2e%2e/secret.md, docs/conin$ rode as disclosed
         # paths); shape judgement delegates to the catalog
         # label authority, percent-encoding refuses here.
-        from src.common.catalog_value import _label_shape_refused
+        from src.common.catalog_value import (
+            _encoded_variant_refused, _label_shape_refused)
         if _re.search(r"%[0-9a-fA-F]{2}", text) \
                 or _label_shape_refused(text):
             return None
+        # Variant/wrapped/overlay members and separator-hidden
+        # labelled PII / synonym secret (registry-check-l:
+        # docs/alice•bob.txt, docs/[alice].txt, overlay
+        # segment, 身份证号-<号码>.txt, magic_link-<value>.txt
+        # rode disclosed paths; archive-check-f precedent).
+        # Judgement delegates to catalog/principal/redaction/
+        # retention authorities on a separator-folded copy.
+        from src.common.principal_names import (
+            overlay_mark_refused)
+        from src.common.redaction import pii_violations
+        from src.common.retention_value import _joined_secret
+        folded = _re.sub(r"[-_/.]+", " ", text)
+        if overlay_mark_refused(text) \
+                or any(ch in text for ch in "[]{}<>«»") \
+                or pii_violations(text) \
+                or pii_violations(folded) \
+                or _joined_secret(folded):
+            return None
         segments = text.split("/")
         if any(alias_component_or_none(seg) is None
+               or _encoded_variant_refused(seg)
                for seg in segments):
             return None
         # Case variants are one disclosure on case-insensitive
