@@ -171,7 +171,42 @@ def labelled_bad_text(text: str) -> bool:
     if re.search(r"\bmy[.\-/ _]pin[.\-/ _]is[.\-/ _]\d",
                  text, re.IGNORECASE):
         return True
-    return _labelled_bad(text)
+    if _labelled_bad(text):
+        return True
+    # training-check-g: spaced-leet / dot labelled values
+    # (credit sc0re 750 / magic_1ink <value> / my.pin.is.1234)
+    # rode answer and meta while actor/member faces refused
+    # them; judgement delegates to the mascot labelled
+    # authority, spaced leet folds only label tokens (actor
+    # shape), dot/slash copies judge too. Version/pin-count
+    # prose keeps.
+    from src.common.mascot_value import _labelled_bad_text
+
+    if _labelled_bad_text(text):
+        return True
+    import re as _re2
+
+    _dot = _re2.sub(r"(?<=[A-Za-z])[./]+(?=[A-Za-z])", " ", text)
+    _dot = _re2.sub(r"(?<=[A-Za-z])[./]+(?=\d)", " ", _dot)
+    for copy in {_dot}:
+        if copy != text and (_labelled_bad(copy)
+                             or _labelled_bad_text(copy)):
+            return True
+    tokens = text.split()
+    if len(tokens) >= 2:
+        from src.common.retention_value import _LEET_WORD
+
+        for one in ("l", "i"):
+            folded = [
+                (token.translate(_LEET_WORD).replace("l", one, 1)
+                 if one == "i" else token.translate(_LEET_WORD))
+                if any(ch.isalpha() for ch in token) else token
+                for token in tokens]
+            copy = " ".join(folded)
+            if copy != text and (_labelled_bad(copy)
+                                 or _labelled_bad_text(copy)):
+                return True
+    return False
 
 
 def bare_email_text(text: str) -> bool:
@@ -263,6 +298,20 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
             return None
         if not any(ch.isspace() for ch in text) \
                 and namespace_identity_refused(text):
+            return None
+        # training-check-g: wrapped 【alice】/[alice], variant
+        # alice\u2022bob and spaced teacher account:alice rode
+        # meta/source beside the bare identity; a namespace
+        # token anywhere, or a wrapped/variant single-token
+        # identity, is the second identity. Alice Smith,
+        # seed:teacher-claude, read:docs keep.
+        if any(namespace_identity_refused(token)
+               for token in text.split()):
+            return None
+        if not any(ch.isspace() for ch in text) and (
+                (len(text) >= 2 and text[0] in "[\u300c\u300e\u3010\u00ab({"
+                 and text[-1] in "]\u300d\u300f\u3011\u00bb)}")
+                or any(ch in text for ch in "\u2022\u00b7\u30fb\u2027")):
             return None
         # distill-check-e: labelled PII rode meta labels and
         # the served origin_trace while teacher/source rows
@@ -364,7 +413,10 @@ def level_or_none(value: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        return _re.sub(r"[\s_\-./]+", "", camel.lower())
+        # training-check-g: variant separator top\u2022secret /
+        # top\u3002secret read unknown beside top.secret.
+        return _re.sub(r"[\s_\-./\u2022\u00b7\u30fb\u3002\u2027]+",
+                       "", camel.lower())
 
     squashed = _squash(value.strip().strip(_WRAP_STRIP))
     # distill-check-f: leet compound top s3cret / top-s3cret
@@ -786,7 +838,7 @@ def row_or_none(row: Any, categories: Any, labels: Any,
                 if type(v) is str) \
             or (type(row.get("source_id")) is str
                 and row["source_id"]
-                and namespace_identity_refused(row["source_id"])):
+                and meta_text(row["source_id"]) is None):
         return None
     assumed_raw = row.get("classification_assumed")
     assumed = assumed_raw if type(assumed_raw) is bool else (
@@ -833,7 +885,10 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        return _re.sub(r"[\s_\-./]+", "", camel.lower())
+        # training-check-g: variant separator top\u2022secret /
+        # top\u3002secret read unknown beside top.secret.
+        return _re.sub(r"[\s_\-./\u2022\u00b7\u30fb\u3002\u2027]+",
+                       "", camel.lower())
 
     squashed = _squash(value.strip().strip(_WRAP_STRIP))
     labels = categories if type(categories) is dict else {}
