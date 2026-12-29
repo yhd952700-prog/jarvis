@@ -195,6 +195,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of GeoJSON features to CSV + manifest")
     p_gjtocsv.add_argument("--src", required=True, help="source folder")
     p_gjtocsv.add_argument("--out", required=True, help="output csv file")
+    p_har = sub.add_parser("har", help="har jobs (real export)")
+    p_har_sub = p_har.add_subparsers(dest="har_command", required=True)
+    p_htocsv = p_har_sub.add_parser(
+        "to-csv", help="export a folder of HAR captures to CSV + manifest")
+    p_htocsv.add_argument("--src", required=True, help="source folder")
+    p_htocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -648,6 +654,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "features", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "har" and getattr(args, "har_command", None) == "to-csv":
+        from src.documents.har_job import export_har_csv
+        try:
+            manifest = export_har_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
