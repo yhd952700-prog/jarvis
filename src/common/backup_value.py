@@ -29,6 +29,7 @@ __all__ = [
     "judged_count", "judged_backup_path", "judged_backup_sources",
     "judged_backup_manifest", "judged_passphrase",
     "judged_json_object", "judged_kdf_iterations",
+    "judged_encryption_format",
 ]
 
 _TIMESTAMP_CAP = 4102444800.0  # 2100-01-01 UTC
@@ -38,6 +39,19 @@ _SENSITIVE_KEYS = frozenset({
     "api_key", "apikey", "access_token", "refresh_token",
     "private_key", "credential", "credentials", "authorization",
 })
+
+
+def judged_encryption_format(value: Any) -> Optional[str]:
+    """Known encryption format only (drill-check-e).
+
+    Metadata already refused unknown formats; the drill record
+    read any label (``garbage`` / ``aes-256``) as its format.
+    One authority for the format vocabulary.
+    """
+    if type(value) is not str or len(value) > 64:
+        return None
+    fmt = unicodedata.normalize("NFKC", value).strip().casefold()
+    return fmt if fmt in _ENCRYPTION_FORMATS else None
 
 
 def _exact_text(value: Any, limit: int = 4096) -> Optional[str]:
@@ -335,11 +349,10 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
         seen.add(folded)
         if folded == "encryption_format":
             text = _clean_text(item, 64)
-            if text is not None:
-                fmt = unicodedata.normalize(
-                    "NFKC", text).strip().lower()
-                if fmt in _ENCRYPTION_FORMATS:
-                    out["encryption_format"] = fmt
+            fmt = judged_encryption_format(text) \
+                if text is not None else None
+            if fmt is not None:
+                out["encryption_format"] = fmt
             continue
         cleaned = _clean_value(item, _depth)
         if cleaned is not None or item is None:

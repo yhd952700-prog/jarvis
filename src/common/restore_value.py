@@ -19,7 +19,8 @@ from pathlib import Path as _Path, PosixPath as _PosixPath, WindowsPath as _Wind
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Tuple
 
-from src.common.backup_value import judged_backup_id
+from src.common.backup_value import (
+    judged_backup_id, judged_encryption_format)
 from src.common.upgrade_value import judged_flag
 
 __all__ = [
@@ -348,7 +349,10 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     row = outcome if type(outcome) is dict else {}
     parsed = _parse_stamp(at)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    # drill-check-e: an ancient (year 0001/1999) stamp read as a
+    # passed drill beside the chaos report year>=2000 judgement.
     stamp = at.strip() if parsed is not None \
+        and parsed.year >= 2000 \
         and parsed <= now + timedelta(seconds=300) else ""
 
     def _count(key: str, cap: int) -> Optional[int]:
@@ -382,9 +386,15 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         or type(key) is str and key not in known
         and _vocab(key) in known
         for key in row)
+    # drill-check-e: a sensitive synonym extra key itself
+    # (``api_key`` / ``connection_string`` / ``jwt`` with a plain
+    # value) rode a passing record; only secret-shaped values
+    # were judged.  Sensitive-key judgement delegates event.
+    from src.common.event_value import _sensitive_key
     secret_extra = any(
         type(key) is str and key not in known and (
-            _secret_shaped(key) or _secret_extra(value))
+            _secret_shaped(key) or _sensitive_key(key)
+            or _secret_extra(value))
         for key, value in row.items())
     disk_ok = True
     if "disk_files" in row or "disk_bytes" in row:
@@ -400,7 +410,8 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         "at": stamp,
         "ok": ok,
         "backup_id": backup_id,
-        "encryption_format": _vocab(dict.get(row, "encryption_format"), 64),
+        "encryption_format": judged_encryption_format(
+            _vocab(dict.get(row, "encryption_format"), 64)),
         "restored_files": restored_files,
         "restored_bytes": restored_bytes,
         "message": _display(dict.get(row, "message")) or "",
@@ -452,11 +463,16 @@ def _evidence_plain(value: Any, depth: int = 0,
         if len(value) > 100:
             return False
         seen = set()
+        from src.common.event_value import _sensitive_key
         for key, item in value.items():
             label = _label(key)
-            if label is None or label in seen:
+            # drill-check-e: case-shadow duplicate keys and
+            # sensitive synonym keys (``connection_string``)
+            # rode passing evidence as plain extras.
+            if label is None or label.casefold() in seen \
+                    or _sensitive_key(label):
                 return False
-            seen.add(label)
+            seen.add(label.casefold())
             if not _evidence_plain(item, depth + 1, budget):
                 return False
         return True
@@ -481,38 +497,52 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # check; identity shape/edge delegates principal_names.
         from src.common.principal_names import (
             identity_edge_refused, identity_shape_refused)
-        if label is None or label in seen \
+        if label is None or label.casefold() in seen \
                 or identity_shape_refused(label) \
                 or identity_edge_refused(label) \
                 or any(ch in label for ch in ";|<>?#,"):
             return False
-        seen.add(label)
+        seen.add(label.casefold())
         if type(check) is not dict or check.get("ok") is not True:
             return False
         # restore-check-f: a shadow ``ok``/extra key beside the
         # judged one is a second spelling of the same field.
         check_keys = set()
+        from src.common.event_value import _sensitive_key
         for key in check:
             key_label = _label(key)
-            if key_label is None or key_label in check_keys:
+            # drill-check-e: ``Ok`` beside ``ok`` was a second
+            # verdict spelling; sensitive synonym extra keys
+            # rode the check as plain data.
+            if key_label is None \
+                    or key_label.casefold() in check_keys \
+                    or key != "ok" and _sensitive_key(key_label):
                 return False
-            check_keys.add(key_label)
+            check_keys.add(key_label.casefold())
         if not _evidence_plain(
                 {k: v for k, v in check.items() if k != "ok"}):
             return False
     top_keys = set()
     stamps = {}
+    from src.common.event_value import _sensitive_key
     for key, value in payload.items():
         key_label = _label(key)
-        if key_label is None or key_label in top_keys:
+        if key_label is None or key_label.casefold() in top_keys:
             return False
-        top_keys.add(key_label)
+        top_keys.add(key_label.casefold())
         # A shadow spelling of a known field (fullwidth ``at``)
         # hid a fake stamp from the stamp judgement.
-        if key_label in ("checks", "at", "checked_at",
-                         "finished_at", "started_at", "ok",
-                         "status", "verdict", "result") \
-                and key != key_label:
+        # drill-check-e: case shadow (``Ok`` / ``STATUS``) and
+        # sensitive synonym extra keys rode the same way.
+        if key_label.casefold() in (
+                "checks", "at", "checked_at", "finished_at",
+                "started_at", "ok", "status", "verdict",
+                "result") and key != key_label.casefold():
+            return False
+        if key not in ("checks", "at", "checked_at",
+                       "finished_at", "started_at", "ok",
+                       "status", "verdict", "result") \
+                and _sensitive_key(key_label):
             return False
         if key == "checks":
             continue
@@ -533,7 +563,8 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         if key in ("at", "checked_at", "finished_at", "started_at"):
             stamp = _parse_stamp(value)
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            if stamp is None or stamp > now + timedelta(seconds=300):
+            if stamp is None or stamp.year < 2000 \
+                    or stamp > now + timedelta(seconds=300):
                 return False
             stamps[key] = stamp
         elif not _evidence_plain(value):

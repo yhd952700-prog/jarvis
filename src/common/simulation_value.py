@@ -565,6 +565,12 @@ def _chaos_text(value: Any, limit: int,
         for ch in value.strip()))
     if not text or len(text) > limit:
         return None
+    # drill-check-e: invisible filler glyphs (Hangul/Braille
+    # blank, object replacement) rode detail/evidence text and
+    # keys whole; the filler set delegates principal_names.
+    from .principal_names import _INVISIBLE_FILLERS
+    if any(ch in _INVISIBLE_FILLERS for ch in text):
+        return None
     for ch in text:
         if ch in ("‌", "‍"):
             continue
@@ -616,15 +622,24 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # principal_names.
         from .principal_names import (
             identity_edge_refused, identity_shape_refused)
+        # drill-check-e: variant punctuation (``a。b`` /
+        # ``a‐b`` / ``a·b``) was a second evidence key beside
+        # the ASCII spelling, and sensitive synonym keys
+        # (``connection_string`` / ``database_url``) rode past
+        # the payload secret-key table; synonym judgement
+        # delegates event.
+        from .event_value import _sensitive_key
         if clean_key is not None and (
                 identity_shape_refused(clean_key)
                 or identity_edge_refused(clean_key)
-                or any(ch in clean_key for ch in ";|<>?#,")):
+                or any(ch in clean_key for ch in
+                       ";|<>?#,。｡․‥…‐‑‒–—―−·・∶꞉／＼．－")):
             return None
         if clean_key is None or clean_key in out or canon in seen \
                 or secret_key(clean_key) or secret_key(
                     _compact_text(clean_key).replace(
-                        "_", "").replace("-", "").replace(".", "")):
+                        "_", "").replace("-", "").replace(".", "")) \
+                or _sensitive_key(clean_key):
             return None
         if type(item) is bool or item is None:
             out[clean_key] = item
@@ -653,6 +668,15 @@ def chaos_evidence_or_none(value: Any) -> Optional[dict]:
     return _chaos_evidence(value)
 
 
+def _is_error_key(key: str) -> bool:
+    # drill-check-e: small-caps/fullwidth ``error`` beside the
+    # bare key read as passed evidence; shadow folding
+    # delegates principal_names, the one shadow authority.
+    from .principal_names import shadow_fold_text
+    return _compact_text(
+        shadow_fold_text(key)).casefold() == "error"
+
+
 def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
     """Evidence a passed scene may emit (simulation-check-b).
 
@@ -666,7 +690,7 @@ def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
     # chaos-check-c: shadow error keys ("error\u200d", "Error")
     # bypassed the exact error check on a passed scene.
     if not judged or any(
-            _compact_text(key).lower() == "error" for key in judged):
+            _is_error_key(key) for key in judged):
         return None
     return judged
 
@@ -688,9 +712,11 @@ def chaos_error_text(value: Any) -> str:
     # simulation-check-c: noncharacters and combining-mark-only
     # text survived here then the evidence judge rejected the
     # whole report; strip them, no visible substance redacts.
+    from .principal_names import _INVISIBLE_FILLERS
     text = "".join(
         ch if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
         and ord(ch) != 0x034F
+        and ch not in _INVISIBLE_FILLERS
         and not (0xFDD0 <= ord(ch) <= 0xFDEF
                  or ord(ch) & 0xFFFE == 0xFFFE) else " "
         for ch in value[:4096]).strip()
@@ -782,7 +808,7 @@ def chaos_report_or_none(value: Any) -> Optional[dict]:
             # chaos-check-c: shadow error keys and a shadow
             # failed detail (joiner insertion) read passed.
             if not evidence or any(
-                    _compact_text(key).lower() == "error"
+                    _is_error_key(key)
                     for key in evidence) or _compact_text(detail) \
                     == _compact_text("演练未通过，见 evidence.error"):
                 return None
