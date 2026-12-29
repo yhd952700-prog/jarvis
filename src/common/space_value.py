@@ -97,6 +97,17 @@ uuid/code and pod/cluster/vault ownership keys read as
 no-Space global, entity/injection/edge ids posed as Spaces,
 and the layout dict face scanned unbounded garbage keys.
 
+space-check-e residuals: entity spellings rode Space/company
+names, departments, owners, layout text/keys and file paths
+beside the id face that refused them, Khmer filler glyphs
+rode labels, the department colon-prose fallback bypassed
+secret/entity judgement (QP secret landed), synonym/encoded
+secret keys (``jwt``/``&#97;pi_key``) rode office layouts,
+encoded vocabulary (``r&#101;ady``/``pr&#105;vate``/
+``own&#101;r``) read the wrong word, and punctuation-only
+garbage keys collided on the empty canonical key and hid
+true rows/meta/layouts.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -113,7 +124,6 @@ import time
 import unicodedata
 from typing import Any, Dict, Optional
 
-from ..company_space.roles import SPACE_ROLES
 from .catalog_value import label_or_none
 from .mcp_value import mcp_classify_text
 from .member_value import member_epoch, member_space_id_or_none
@@ -246,9 +256,16 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
     text = label_or_none(value, high)
-    from .grant_value import _encoded_shadow, _leading_mark
+    from .grant_value import (
+        _encoded_shadow, _leading_mark, _named_entity_shadow)
+    # space-check-e: entity spellings (``alice&ampbob``) and
+    # Khmer filler glyphs rode names/departments beside the
+    # id/layout faces that refused them; entity judgement
+    # delegates to grant, filler judgement to path.
     if text is None or _leading_mark(text) \
             or _encoded_shadow(text) \
+            or _named_entity_shadow(text) \
+            or filler_or_noncharacter(text) \
             or _namespace_shadow(text, colon=True) \
             or not _has_substance(text) \
             or _has_invisible(text) \
@@ -283,8 +300,11 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     # (agent.alice/agent%3Aalice/human.alice) minted shadow
     # companies beside the bare owner; encoded judgement
     # delegates to the grant authority.
-    from .grant_value import _encoded_shadow
-    if _encoded_shadow(owner) or _namespace_shadow(owner):
+    from .grant_value import _encoded_shadow, _named_entity_shadow
+    # space-check-e: entity owner (``alice&ampbob``) minted a
+    # second owner beside the id face that refused it.
+    if _encoded_shadow(owner) or _named_entity_shadow(owner) \
+            or _namespace_shadow(owner):
         return None
     # redteam-check-n: Windows-alias/path owners (CON, alice.,
     # a/b) minted shadow companies beside the approval/budget
@@ -419,6 +439,12 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
         if squashed in _OWNERSHIP_SYNONYMS:
             return None
         canonical = _canonical_key(key)
+        # space-check-e: punctuation-only garbage keys collide
+        # on the empty canonical key and hid true ownership;
+        # they carry no identity and are dropped, never eat
+        # the judgement of the real keys beside them.
+        if not canonical:
+            continue
         if canonical in seen:
             return None
         seen.add(canonical)
@@ -532,6 +558,10 @@ def _row_view(row: Any) -> Optional[Dict[str, Any]]:
                 or len(out) >= 1000:
             return None
         canonical = _canonical_key(key)
+        # space-check-e: punctuation-only garbage keys collide
+        # on the empty canonical key and hid the true row.
+        if not canonical:
+            continue
         if canonical in seen:
             return None
         seen.add(canonical)
@@ -667,10 +697,14 @@ def legacy_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     # membership as a second principal while company_owner
     # refused it).
     principal = company_owner_or_none(row.get("principal"))
-    role = row.get("role")
+    # space-check-e: encoded role (``own&#101;r``) read
+    # invalid beside the role authority that folds it true;
+    # judgement delegates to parse_space_role, no raw check.
+    from ..company_space.roles import parse_space_role
+    role = parse_space_role(row.get("role"))
     if space_id is None or principal is None \
             or principal != _exact_copy(row.get("principal")) \
-            or type(role) is not str or role not in SPACE_ROLES:
+            or role is None:
         return None
     return {
         "space_id": space_id,
@@ -748,7 +782,17 @@ def department_or_none(value: Any) -> Optional[str]:
             "root", "session", "device", "jarvis", "ceo",
             "employee", "member", "null", "none", "undefined"):
         from .catalog_value import label_or_none as _label
-        return _label(text.strip(), 128, allow_reserved=True)
+        from .grant_value import _named_entity_shadow
+        judged = _label(text.strip(), 128, allow_reserved=True)
+        # space-check-e: the colon-prose fallback bypassed
+        # secret/entity/filler judgement (QP secret and
+        # entity spellings landed as departments).
+        if judged is None or _secret_variant(judged) \
+                or _named_entity_shadow(judged) \
+                or filler_or_noncharacter(judged) \
+                or _has_invisible(judged):
+            return None
+        return judged
     return None
 
 
@@ -817,9 +861,12 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         # isolation-check-b: filler glyphs rode layout text as
         # invisible shadow twins while name/id/path faces
         # refused them; judgement delegates to path authority.
+        # space-check-e: entity spellings rode layout text too.
+        from .grant_value import _named_entity_shadow
         if budget[1] < 0 or _has_invisible(value) \
                 or filler_or_noncharacter(value) \
                 or _shadow_glyph(value) \
+                or _named_entity_shadow(value) \
                 or _secret_variant(value):
             return None
         return value
@@ -842,6 +889,18 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
                     or _secret_variant(key):
                 return None
             canonical = _canonical_key(key)
+            # space-check-e: punctuation-only garbage keys
+            # collide on the empty canonical key and hid the
+            # true layout; synonym/encoded secret keys
+            # (``jwt``/``&#97;pi_key``) rode layout zones --
+            # sensitive-key judgement delegates to event.
+            if not canonical:
+                continue
+            from .event_value import _sensitive_key
+            from .grant_value import _named_entity_shadow
+            if _sensitive_key(canonical) \
+                    or _named_entity_shadow(key):
+                return None
             if canonical in seen:
                 return None
             seen.add(canonical)
@@ -876,6 +935,10 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
         if type(key) is not str or len(key) > 256:
             return {}
         canonical = _canonical_key(key)
+        # space-check-e: punctuation-only garbage keys hid
+        # the true design keys beside them.
+        if not canonical:
+            continue
         if canonical in seen:
             return {}
         seen.add(canonical)
@@ -886,6 +949,24 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
             return {}
         out[key] = cleaned
     return out
+
+
+def _vocab_word(value: Any) -> str:
+    """Judged vocabulary spelling, '' when garbage.
+
+    space-check-e: encoded vocabulary (``r&#101;ady`` /
+    ``pr&#105;vate``) read the wrong word beside the event
+    authority that decodes it true; decoding delegates to
+    the protocol authority.
+    """
+    text = _exact_text(value)
+    if text is None or len(text) > 256:
+        return ""
+    from .protocol_value import decoded_identity_text
+    return "".join(
+        ch for ch in unicodedata.normalize(
+            "NFKC", decoded_identity_text(text))
+        if not _invisible_char(ch)).strip().casefold()
 
 
 def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
@@ -902,12 +983,7 @@ def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
     attempts = row.get("init_attempts")
     template = _label_judged(row.get("template"), 64)
     scene = _label_judged(row.get("scene_id"), 256)
-    status_raw = _exact_text(row.get("status"))
-    status = ""
-    if status_raw is not None:
-        status = "".join(
-            ch for ch in unicodedata.normalize("NFKC", status_raw)
-            if not _invisible_char(ch)).strip().casefold()
+    status = _vocab_word(row.get("status"))
     created = space_epoch(row.get("created_at"))
     return {
         "office_id": office_id, "company_id": company_id,
@@ -962,6 +1038,11 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     # the path stays a literal filename).
     if text.startswith("~"):
         return None
+    # space-check-e: entity path (``alice&ampbob.txt``) posed
+    # beside the bare file while the id face refused it.
+    from .grant_value import _named_entity_shadow
+    if _named_entity_shadow(text):
+        return None
     parts = text.split("/")
     for part in parts:
         if component_or_none(part) is None \
@@ -1003,12 +1084,7 @@ def manifest_or_none(value: Any) -> Optional[list]:
 
 def area_or_none(value: Any) -> Optional[str]:
     """File-map area vocabulary; shadow spellings read true."""
-    text = _exact_text(value)
-    if text is None:
-        return None
-    folded = "".join(
-        ch for ch in unicodedata.normalize("NFKC", text)
-        if not _invisible_char(ch)).strip().casefold()
+    folded = _vocab_word(value)
     return folded if folded in FILE_MAP_AREAS else None
 
 
