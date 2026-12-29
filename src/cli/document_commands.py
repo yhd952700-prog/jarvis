@@ -47,6 +47,12 @@ def register_document_commands(sub) -> None:
         "batch", help="batch-generate QR PNGs from a name,content CSV + manifest")
     p_qbatch.add_argument("--src", required=True, help="source csv file")
     p_qbatch.add_argument("--out", required=True, help="output folder")
+    p_archive = sub.add_parser("archive", help="archive jobs (real packing)")
+    p_archive_sub = p_archive.add_subparsers(dest="archive_command", required=True)
+    p_zip = p_archive_sub.add_parser(
+        "zip", help="pack a folder into a delivery ZIP + manifest")
+    p_zip.add_argument("--src", required=True, help="source folder")
+    p_zip.add_argument("--out", required=True, help="output zip file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -144,6 +150,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "generated", "failed", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "archive" and getattr(args, "archive_command", None) == "zip":
+        from src.documents.archive_job import zip_folder
+
+        try:
+            manifest = zip_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "archived", "failed", "output", "output_sha256")},
             ensure_ascii=False,
         ))
         return 0
