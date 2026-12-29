@@ -192,13 +192,45 @@ def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
         return True
+    # Encoded secret is the same secret (avatar-check-g):
+    # percent/entity/escape spellings rode detail/id/payload
+    # while profile-check-f already refused them; decoding
+    # delegates to the protocol authority, no second decoder.
+    candidates = [text]
+    if any(ch in text for ch in "&%\\"):
+        from src.common.protocol_value import decoded_identity_text
+        decoded = decoded_identity_text(text)
+        if decoded != text:
+            if secret_shaped_text(decoded):
+                return True
+            candidates.append(decoded)
+    if "&" in text:
+        # Legacy entity separator glued to the token
+        # (sk&hyphen<tok>) decodes to no plain secret either.
+        for variant in (
+                re.sub(r"&(?:hyphen|dash|minus|lowbar|sol|colon"
+                       r"|period|comma|amp|lt|gt|quot|apos|nbsp"
+                       r"|copy|reg|trade|hellip|mdash|ndash);?",
+                       "-", text),
+                re.sub(r"&(?:hyphen|dash|minus|lowbar|sol|colon"
+                       r"|period|comma|amp|lt|gt|quot|apos|nbsp"
+                       r"|copy|reg|trade|hellip|mdash|ndash);?",
+                       "", text)):
+            if variant != text and secret_shaped_text(variant):
+                return True
+    return any(_separator_split_secret(candidate)
+               for candidate in candidates)
+
+
+def _separator_split_secret(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
     # Separator-split secret (``sk-|<token>``, ``sk-/<token>``)
     # compacts back to the plain secret; adjacent-token windows
     # keep the boundary.  Prescreened to secret fragments so
     # benign detail text stays linear (mascot-check-d).
     # Prescreen on the separator-compacted spelling too:
     # s_k-/s.k- carry no contiguous "sk" fragment (f).
-    lowered = re.sub(r"[/|:;,._@#+=~%\u00b7\s]+", "",
+    lowered = re.sub(r"[/|:;,._@#+=~%\u00b7\u2010-\u2015\u2212\s]+", "",
                      text.lower())
     if not any(fragment in lowered for fragment in (
             "sk", "ghp", "gho", "github", "akia", "aiza",
@@ -210,7 +242,8 @@ def _secret_shaped(text: str) -> bool:
     # Separator-split spellings (f): s_k-/sk@-/s.k-/ghp/. compact
     # or fold back to the plain secret; judgement delegates to
     # the session authority on every folded spelling.
-    separators = "/|:;,._@#+=~%\u00b7"
+    separators = ("/|:;,._@#+=~%\u00b7"
+                  "\u2010\u2011\u2012\u2013\u2014\u2015\u2212")
 
     def variants_of(part: str):
         cleaned = "".join(
@@ -301,11 +334,25 @@ def _mascot_text_or_none(
     # Windows alias stems to the path authority (CON/nul/
     # COM1/con.txt beside the bare identity).
     if identity:
+        from src.common.grant_value import _named_entity_shadow
         from src.common.path_value import _windows_alias_stem
         from src.common.principal_names import (
-            reserved_principal_identity)
+            identity_shape_refused, reserved_principal_identity)
+        # Entity/legacy/injection/edge spellings (g):
+        # alice&ampbob / alice&copybob / alice;bob / .alice /
+        # [alice] posed beside the bare agent/avatar identity
+        # while profile/context faces already refused them.
+        # Shape delegates to principal, named entities to
+        # grant; AT&T / 100% / star / llama3:8b keep, and
+        # event types (identity=False) are untouched.
         if reserved_principal_identity(text) \
-                or _windows_alias_stem(text):
+                or _windows_alias_stem(text) \
+                or identity_shape_refused(text) \
+                or _named_entity_shadow(text) \
+                or any(ch in text for ch in ";|<>?#,") \
+                or ".." in text \
+                or text[0] in ".-([{" \
+                or text[-1] in ")]}":
             return None
     return text
 
@@ -398,10 +445,19 @@ def collaborators_or_empty(value: Any) -> list[str]:
         return []
     result: list[str] = []
     seen_folded: set[str] = set()
-    # Prefix masking (e): 1000 garbage rows hid real
-    # collaborators behind them; scan past cheap rows, the
+    # Prefix masking (e/g): garbage rows hid real
+    # collaborators behind them (10000 empty rows in g);
+    # cheap rows never eat the judged-candidate budget, the
     # output cap still bounds the result.
-    for item in value[:10000]:
+    candidates = 0
+    for item in value[:1000000]:
+        if type(item) is not str or not item.strip() \
+                or len(item) > MAX_ID_CHARS + 1024 \
+                or item.casefold() in seen_folded:
+            continue
+        candidates += 1
+        if candidates > 10000:
+            break
         judged = mascot_id_or_none(item)
         # Case-shadow duplicate (e): alice/ALICE are one
         # collaborator, not two load-bearing rows.
@@ -475,11 +531,19 @@ def _secret_key(key: str, value: Any) -> bool:
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(
         ch for ch in shadow_fold_text(key) if ch.isalnum())
+    # Secret synonyms (g): jwt/signature/csrf/dsn/backup_code
+    # rode the journal payload while memory/context faces
+    # already dropped them; country_code/token_count keep.
     return squashed in (
         "password", "passphrase", "passcode", "apikey",
         "clientsecret", "accesstoken", "refreshtoken",
-        "privatekey", "secretkey", "sessionid", "cookie") \
-        or squashed.endswith(("password", "passphrase", "apikey"))
+        "privatekey", "secretkey", "sessionid", "cookie",
+        "jwt", "signature", "csrf", "dsn", "databaseurl",
+        "connectionstring", "backupcode", "accesskey",
+        "masterkey", "authcode", "verificationcode",
+        "onetimecode") \
+        or squashed.endswith(("password", "passphrase", "apikey")) \
+        or re.fullmatch(r"apikey[0-9]+", squashed) is not None
 
 
 def _payload_mapping_or_none(value: Any, depth: int,
@@ -539,7 +603,19 @@ def detail_or_empty(value: Any) -> dict:
     # for the 9 known keys, total stays <=1000); known display
     # keys always judge.
     unknown = 0
-    for key, item in islice(value.items(), 100000):
+    known_keys = ("prompt", "waiting_for", "reason", "waiting_on",
+                  "employee_id", "task_id", "run_id",
+                  "session_id", "seq")
+    for key, item in islice(value.items(), 1000000):
+        # Garbage prefix (g): 100000 unknown rows hid the
+        # known prompt past the old scan cap; once the unknown
+        # cap is full, non-known keys skip cheaply and known
+        # keys still judge wherever they sit.
+        if unknown >= 991 and type(key) is str \
+                and unicodedata.normalize(
+                    "NFKC", key).strip().casefold() \
+                not in known_keys:
+            continue
         judged_key = mascot_id_or_none(key, cap=100)
         if (judged_key is None
                 or judged_key.casefold() in seen_keys
@@ -549,10 +625,7 @@ def detail_or_empty(value: Any) -> dict:
         # Case-variant known key (e): "Prompt" hid the waiting
         # prompt from exact-key readers; canonicalise known
         # display keys, unknown keys keep their spelling.
-        if judged_key.casefold() in (
-                "prompt", "waiting_for", "reason", "waiting_on",
-                "employee_id", "task_id", "run_id", "session_id",
-                "seq"):
+        if judged_key.casefold() in known_keys:
             judged_key = judged_key.casefold()
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
@@ -641,9 +714,17 @@ def persist_path_or_none(value: Any) -> str | None:
         # Shadow segment spellings (e): fullwidth/NFD/homoglyph
         # and filler/pure-punctuation segments name one db
         # under a second visual spelling.
+        # Entity segment (g): alice&ampbob.db is a second
+        # spelling of the db file beside the bare name;
+        # shape delegates to principal, entities to grant.
+        from src.common.grant_value import _named_entity_shadow
+        from src.common.principal_names import (
+            identity_shape_refused)
         if (unicodedata.normalize("NFKC", segment) != segment
                 or _shadow_glyph(segment)
                 or _encoded_shadow(segment)
+                or identity_shape_refused(segment)
+                or _named_entity_shadow(segment)
                 or any(ch in _FILLERS for ch in segment)
                 or not _has_substance(segment)
                 or _homoglyph_shadow(segment)):
@@ -666,9 +747,18 @@ def seen_ids_or_empty(value: Any) -> list[str]:
         return []
     result: list[str] = []
     seen: set[str] = set()
-    # Prefix masking (e): garbage rows past the old scan cap
-    # hid real seen ids; materialised rows are already paid.
-    for item in value[:200000]:
+    # Prefix masking (e/g): garbage rows past the old scan
+    # cap hid real seen ids (200000 empty rows in g); cheap
+    # rows never eat the judged-candidate budget.
+    candidates = 0
+    for item in value[:1000000]:
+        if type(item) is not str or not item.strip() \
+                or len(item) > MAX_ID_CHARS + 1024 \
+                or item.casefold() in seen:
+            continue
+        candidates += 1
+        if candidates > 200000:
+            break
         judged = mascot_id_or_none(item)
         if judged is not None and judged.casefold() not in seen:
             seen.add(judged.casefold())
