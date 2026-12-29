@@ -72,6 +72,27 @@ def _labelled_bad(text: str) -> bool:
     return _labelled_bad_text(text)
 
 
+def _second_identity_text(text: str) -> bool:
+    """schedule-check-l: pipe/box variant (alice│bob) and
+    space-token (teacher account:alice / team nu11) second
+    identity rode label/space/display/params/payload beside
+    the cron/registry faces that already refused them.
+    Judgement delegates the mascot space-token and retention
+    variant authorities; pipe shape follows registry-check-m.
+    Prose (modern • calm / bank account explained) keeps."""
+    import re
+
+    from src.common.mascot_value import (
+        _space_token_identity_refused)
+    from src.common.retention_value import (
+        _variant_or_wrapped_identity)
+
+    return _space_token_identity_refused(text) \
+        or _variant_or_wrapped_identity(text) \
+        or re.search(r"[^\W\d_][|│¦‖┃❘][^\W\d_]",
+                     text) is not None
+
+
 def _is_invisible(ch: str) -> bool:
     import unicodedata
 
@@ -126,7 +147,8 @@ def _clean_display(text: str, limit: int) -> str:
     """Bounded display text: secret-shaped reads empty,
     invisible format chars stripped, window before scan."""
     window = text[:limit + 1024]
-    if _secret_shaped(window) or _labelled_bad(window):
+    if _secret_shaped(window) or _labelled_bad(window) \
+            or _second_identity_text(window):
         return ""
     cleaned = "".join(
         ch for ch in window
@@ -197,7 +219,8 @@ def label_or_empty(value: Any) -> str:
     # mascot synonym authority, read:docs/llama3:8b keep.
     from src.common.mascot_value import _synonym_namespace_refused
 
-    if _synonym_namespace_refused(judged):
+    if _synonym_namespace_refused(judged) \
+            or _second_identity_text(judged):
         return ""
     return _canonical(judged)
 
@@ -400,7 +423,14 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             bare_email = key == "email" and type(item) is str \
                 and "@" in item and not _labelled_bad(item) \
                 and not _secret_shaped(item)
-            if key != "job_key" and not bare_email and (
+            # schedule-check-l: space-token/variant keys are a
+            # second payload identity; exact token_count is
+            # the k keep face (upstream secret-key tightening
+            # dropped it), restored only as a plain count.
+            if _second_identity_text(key):
+                continue
+            if key not in ("job_key", "token_count") \
+                    and not bare_email and (
                     _is_secret_key(key) or _is_secret_key(squashed)
                     or squashed in _SECRET_SYNONYMS
                     or _secret_shaped(key)
@@ -408,7 +438,12 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
                 continue
             if type(item) is int and abs(item) > 2 ** 53 - 1:
                 continue
-            marker = squashed or key
+            # schedule-check-l: leet shadow key (4uthor beside
+            # author) posed as a second payload identity;
+            # shadow fold delegates to retention, first wins.
+            from src.common.retention_value import shadow_word
+
+            marker = shadow_word(key) or squashed or key
             if marker in seen:
                 continue
             seen.add(marker)
@@ -422,7 +457,8 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
     if type(value) is int and abs(value) > 2 ** 53 - 1:
         return None
     if type(value) is str and (_secret_shaped(value)
-                               or _labelled_bad(value)):
+                               or _labelled_bad(value)
+                               or _second_identity_text(value)):
         return None
     return value
 
@@ -643,7 +679,18 @@ def payload_text_or_empty(value: Any) -> str:
 
 def judged_schedule_space(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+
+    judged = failure_space_or_none(value)
+    if judged is None or judged == "global_legacy":
+        return judged
+    # schedule-check-l: variant/pipe Space (alice•bob /
+    # alice│bob) posed beside the bare Space identity.
+    from src.common.mascot_value import _synonym_namespace_refused
+
+    if _synonym_namespace_refused(judged) \
+            or _second_identity_text(judged):
+        return None
+    return judged
 
 
 def judged_schedule_method(value: Any, methods: Any) -> Optional[str]:
@@ -1335,7 +1382,8 @@ def judged_error_text(value: Any, limit: int = 1000) -> str:
     judged_limit = limit if type(limit) is int \
         and 1 <= limit <= 10000 else 1000
     window = value[:8192]
-    if _secret_shaped(window) or _labelled_bad(window):
+    if _secret_shaped(window) or _labelled_bad(window) \
+            or _second_identity_text(window):
         return "error details withheld"
     from src.common.redaction import redact_text
 

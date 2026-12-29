@@ -22,7 +22,9 @@ def test_payload_synonym_encoded_unsafe():
         "dsn": "y", "access_key": "a", "country_code": "HK",
         "token_count": 3, "a": 1, "&#97;": 2, "%62": 3, "b": 4,
         "n": 9007199254740993})
-    assert out == {"country_code": "HK", "a": 1, "b": 4}, out
+    # schedule-check-l: token_count keep face restored
+    assert out == {"country_code": "HK", "token_count": 3,
+                   "a": 1, "b": 4}, out
     assert "9007199254740993" not in sv.judged_result_text(
         {"n": 9007199254740993})
     assert sv.payload_space_ok({"space&#95;id": "other"}, "mine") is False

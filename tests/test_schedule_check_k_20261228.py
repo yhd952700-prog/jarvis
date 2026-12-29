@@ -59,10 +59,11 @@ def test_payload_pii_keys_and_labelled_values_dropped():
         "note2": "my pin is 1234",
         "email": "alice@example.com",
         "nested": {"bank_account": "1", "ok": 2}})
-    # token_count already dropped by the baseline secret-key
-    # shape; bare-email identity keeps.
+    # schedule-check-l: token_count keep face restored
+    # (upstream secret-key shape had dropped it);
+    # bare-email identity keeps.
     assert judged == {
-        "author": "alice",
+        "author": "alice", "token_count": 5,
         "country_code": "HK", "note": None, "note2": None,
         "email": "alice@example.com", "nested": {"ok": 2}}
     assert s.judged_schedule_params(
