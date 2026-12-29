@@ -342,3 +342,17 @@ POST /v1/owner/backup/import、GET /v1/owner/usage 在位。
 +替代面在位防回潮。运行时计数未积累（常驻旧树）如实标注。
 安全批直接删：无。须 Hughes 一次批：批后各删旧装饰器一行 +
 openapi/生成客户端重生 + load_shed 旧路径行清理 + 回归。
+
+### 批 R6 scripts 调用方迁移 + R5 纠正（2026-12-29 线5第三批）
+
+认账：真迁移层非删面。纠正 R5：第二批 sparse 树缺 scripts，
+零调用方守卫 rglob 空转假绿——accounts/backup/import 在
+scripts/acceptance 有真实调用方，R5 零调用方结论作废。
+本批：scripts 8 文件 50 处 accounts/backup/export、backup/import、
+recovery/local 迁 owner 正式面（同 handler 双挂，owner_data.py
+415/502/609），守卫 test_oldapi_delete_proof3 先断言调用方
+目录存在非空再查零旧面，防 sparse 假绿复发。
+剩余旧面调用方：ui2-clean/ui2-workbench 界面线（单负责人迁），
+迁完 + 运行时计数后三旧面入删除批报 Hughes 一次批。
+安全批直接删：无。须 Hughes 批：界面迁移后删三旧装饰器 +
+openapi/生成客户端重生 + load_shed/http_limits 旧路径清理。

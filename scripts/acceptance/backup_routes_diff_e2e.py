@@ -3,7 +3,7 @@
 同一份造数（账号树、员工、目标、记忆、会话、知识库、模型 Key、工作区附件）
 上分别走：
 
-* **界面导出**：``POST /v1/accounts/backup/export``（scope=all）→ 新机导入；
+* **界面导出**：``POST /v1/owner/backup/export``（scope=all）→ 新机导入；
 * **CLI 备份**：``python -m src.cli backup create --encrypt`` → 空目录恢复。
 
 然后逐项比对两份产物里实际装了什么，输出「界面带得走 / CLI 带得走 / 都不带」
@@ -520,7 +520,7 @@ def main() -> int:
         wall = time.perf_counter()
         status, exported = base.request(
             "POST",
-            a.base + "/v1/accounts/backup/export",
+            a.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": PASSWORD},
             token=tokens["root"],
         )
@@ -584,7 +584,7 @@ def main() -> int:
         ui_machine.start()
         status, imported = base.request(
             "POST",
-            ui_machine.base + "/v1/accounts/backup/import",
+            ui_machine.base + "/v1/owner/backup/import",
             {"bundle": exported["bundle"], "passphrase": PASSWORD},
         )
         check("界面导入成功", status == 200, f"{status} {str(imported)[:300]}")

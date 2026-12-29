@@ -393,7 +393,7 @@ def main() -> int:
 
     # 导出回执必须提前说明“密钥不随包”，而不是等恢复完才解释。
     receipt_status, receipt = request(
-        "POST", upgraded.base + "/v1/accounts/backup/export",
+        "POST", upgraded.base + "/v1/owner/backup/export",
         {"scope": "all", "passphrase": "upgrade-pass-123"}, token=token)
     report.check("升级·混合链", "凭据包导出成功", receipt_status, 200,
                  evidence=str(receipt)[:100])

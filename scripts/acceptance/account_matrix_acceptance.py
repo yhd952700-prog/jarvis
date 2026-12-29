@@ -1068,7 +1068,7 @@ def run_export(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> Dict[
     )
 
     status, exported, _ = call(
-        instance, "POST", "/v1/accounts/backup/export",
+        instance, "POST", "/v1/owner/backup/export",
         token=boss_token,
         payload={"scope": "all", "passphrase": BUNDLE_PASSPHRASE},
         headers=proof_headers(instance),
@@ -1082,7 +1082,7 @@ def run_export(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> Dict[
     byte_count = int(manifest.get("bytes") or 0)
     expected_turns = int(state.get("expected_turns") or 0)
     ev.check(
-        "7", "主账号全量导出", "POST /v1/accounts/backup/export (scope=all)",
+        "7", "主账号全量导出", "POST /v1/owner/backup/export (scope=all)",
         f"HTTP 200 且 4 个成员 / 4 条记忆 / {expected_turns} 轮会话 / ≥1 文件 / 字节数>0",
         f"HTTP {status} members={members} memory={memory_entries} turns={conversation_turns} "
         f"files={file_count} bytes={byte_count}",
@@ -1092,7 +1092,7 @@ def run_export(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> Dict[
     )
     ev.check(
         "7", "导出包携带成员 Key 密文、不携带主密钥",
-        "POST /v1/accounts/backup/export 响应",
+        "POST /v1/owner/backup/export 响应",
         "member_keys_included=true 且 key_material_included=false",
         f"member_keys_included={exported.get('member_keys_included')} "
         f"key_material_included={exported.get('key_material_included')}",
@@ -1106,14 +1106,14 @@ def run_export(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> Dict[
     )
 
     status, body, _ = call(
-        instance, "POST", "/v1/accounts/backup/export",
+        instance, "POST", "/v1/owner/backup/export",
         token=worker_a,
         payload={"scope": "all", "passphrase": BUNDLE_PASSPHRASE},
         headers=proof_headers(instance),
     )
     code = error_code(body)
     ev.check(
-        "7", "子账号不能做全量导出", "POST /v1/accounts/backup/export (workerA)",
+        "7", "子账号不能做全量导出", "POST /v1/owner/backup/export (workerA)",
         "HTTP 403 ACCOUNT_SCOPE_DENIED", f"HTTP {status} {code}",
         ok=status == 403, response=body,
     )
@@ -1131,12 +1131,12 @@ def run_item6_and_import(
     boss_token_a: str = state["boss_token"]
 
     status, imported, _ = call(
-        instance_b, "POST", "/v1/accounts/backup/import",
+        instance_b, "POST", "/v1/owner/backup/import",
         payload={"bundle": exported.get("bundle"), "passphrase": BUNDLE_PASSPHRASE},
         headers=proof_headers(instance_b),
     )
     ev.check(
-        "7", "新机导入全量包", "POST /v1/accounts/backup/import (fresh instance B)",
+        "7", "新机导入全量包", "POST /v1/owner/backup/import (fresh instance B)",
         "HTTP 200", f"HTTP {status}", ok=status == 200, response=imported,
     )
     if status != 200:

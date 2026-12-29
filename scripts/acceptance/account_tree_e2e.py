@@ -402,9 +402,9 @@ SCOPE_MATRIX: Tuple[Tuple[str, str, str, Any], ...] = (
     ("GET /v1/accounts", "GET", "/v1/accounts", None),
     ("GET /v1/accounts/tree", "GET", "/v1/accounts/tree", None),
     ("GET /v1/accounts/member1/usage", "GET", "/v1/accounts/member1/usage", None),
-    ("POST /v1/accounts/backup/export all", "POST", "/v1/accounts/backup/export",
+    ("POST /v1/owner/backup/export all", "POST", "/v1/owner/backup/export",
      {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}),
-    ("POST /v1/accounts/backup/export self", "POST", "/v1/accounts/backup/export",
+    ("POST /v1/owner/backup/export self", "POST", "/v1/owner/backup/export",
      {"scope": "self", "passphrase": BUNDLE_PASSPHRASE}),
     ("GET /v1/files", "GET", "/v1/files", None),
     ("GET /v1/chat/sessions", "GET", "/v1/chat/sessions", None),
@@ -979,7 +979,7 @@ def backup_roundtrip(
 ) -> Dict[str, Any]:
     item = "导出导入"
     status, exported = request(
-        "POST", inst.base + "/v1/accounts/backup/export",
+        "POST", inst.base + "/v1/owner/backup/export",
         {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=tokens["root"],
     )
     manifest = exported.get("manifest") or {}
@@ -1012,14 +1012,14 @@ def backup_roundtrip(
                  ("conversation_store.db", True), str(conversation_store))
 
     status, body = request(
-        "POST", inst.base + "/v1/accounts/backup/export",
+        "POST", inst.base + "/v1/owner/backup/export",
         {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=tokens["member"],
     )
     report.check(item, "成员越权全量导出 403", (status, body.get("code")), (403, "ACCOUNT_SCOPE_DENIED"))
     report.check(item, "越权文案中性", neutral(body.get("message")), True, str(body.get("message")))
 
     status, own = request(
-        "POST", inst.base + "/v1/accounts/backup/export",
+        "POST", inst.base + "/v1/owner/backup/export",
         {"scope": "self", "passphrase": BUNDLE_PASSPHRASE}, token=tokens["member"],
     )
     own_manifest = own.get("manifest") or {}
@@ -1073,7 +1073,7 @@ def backup_roundtrip(
         with open(usb_copy, "r", encoding="utf-8") as handle:
             moved = json.load(handle)
         status, imported = request(
-            "POST", second.base + "/v1/accounts/backup/import",
+            "POST", second.base + "/v1/owner/backup/import",
             {"bundle": moved.get("bundle") or {}, "passphrase": BUNDLE_PASSPHRASE},
         )
         report.check(item, "换电脑第3步 按说明导入成功",
@@ -1268,7 +1268,7 @@ def backup_roundtrip(
                      (400, "ACCOUNT_RECOVERY_CODE_INVALID"))
 
         status, replay = request(
-            "POST", second.base + "/v1/accounts/backup/import",
+            "POST", second.base + "/v1/owner/backup/import",
             {"bundle": bundle, "passphrase": BUNDLE_PASSPHRASE},
         )
         report.check(item, "重放被拒 409", (status, replay.get("code")), (409, "ACCOUNT_BACKUP_REPLAYED"))
@@ -1278,7 +1278,7 @@ def backup_roundtrip(
             statuses = []
             for _ in range(6):
                 status, body = request(
-                    "POST", third.base + "/v1/accounts/backup/import",
+                    "POST", third.base + "/v1/owner/backup/import",
                     {"bundle": bundle, "passphrase": "wrong-passphrase"},
                 )
                 statuses.append((status, body.get("code")))
@@ -1583,7 +1583,7 @@ def root_only_surface(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
         report.check(item, f"{subject} 整树读取文案中性", neutral(message), True, message)
 
         status, body = request(
-            "POST", inst.base + "/v1/accounts/backup/export",
+            "POST", inst.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=token,
         )
         report.check(item, f"{subject} 全量导出被拒", (status, body.get("code")),
@@ -1591,12 +1591,12 @@ def root_only_surface(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
 
         # 成员自备份（新 bundle_id）→ 已有账号树的实例必须拒绝认领
         status, exported = request(
-            "POST", inst.base + "/v1/accounts/backup/export",
+            "POST", inst.base + "/v1/owner/backup/export",
             {"scope": "self", "passphrase": BUNDLE_PASSPHRASE}, token=token,
         )
         bundle = exported.get("bundle") or {}
         status, body = request(
-            "POST", inst.base + "/v1/accounts/backup/import",
+            "POST", inst.base + "/v1/owner/backup/import",
             {"bundle": bundle, "passphrase": BUNDLE_PASSPHRASE}, token=token,
         )
         report.check(item, f"{subject} 对已建树实例导入被拒", (status, body.get("code")),
@@ -1637,7 +1637,7 @@ def root_only_surface(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
         report.check(item, f"{subject}(scope=L0) 整树读取仍被拒",
                      (status, body.get("code")), (404, "ACCOUNT_SUBTREE_DENIED"))
         status, body = request(
-            "POST", inst.base + "/v1/accounts/backup/export",
+            "POST", inst.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=forged,
         )
         report.check(item, f"{subject}(scope=L0) 全量导出仍被拒",
@@ -1672,7 +1672,7 @@ def root_only_surface(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
     status, _ = request("GET", inst.base + "/v1/accounts/member1", token=tokens["root"])
     report.check(item, "根读取子树账号详情", status, 200)
     status, _ = request(
-        "POST", inst.base + "/v1/accounts/backup/export",
+        "POST", inst.base + "/v1/owner/backup/export",
         {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=tokens["root"],
     )
     report.check(item, "根全量导出", status, 200)
@@ -1812,7 +1812,7 @@ def self_registration(
         ("改开关", "PATCH", "/v1/accounts/self-registration", {"allow": True}),
         ("跨主体审计", "GET", "/v1/audit/events?principal=root1", None),
         ("子树记忆", "GET", "/v1/memory/entries?scope=subtree", None),
-        ("整树备份", "POST", "/v1/accounts/backup/export",
+        ("整树备份", "POST", "/v1/owner/backup/export",
          {"scope": "all", "passphrase": "wording-passphrase"}),
     ]
     wording_hits: List[Dict[str, str]] = []
@@ -2276,14 +2276,14 @@ def legacy_recovery_migration(report: Report) -> None:
 
         # 回环 + 桌面端一次性证明才允许取码（同机其他账户没有证明）。
         status, body = request(
-            "POST", legacy.base + "/v1/accounts/recovery/local",
+            "POST", legacy.base + "/v1/owner/recovery/local",
             headers=local_proof_headers(legacy.data_dir),
         )
         report.check(item, "本机取用旧码成功", (status, body.get("recovered"), body.get("recovery_code")),
                      (200, True, legacy_code))
         report.check(item, "取用后文件消失", os.path.exists(path), False)
         status, body = request(
-            "POST", legacy.base + "/v1/accounts/recovery/local",
+            "POST", legacy.base + "/v1/owner/recovery/local",
             headers=local_proof_headers(legacy.data_dir),
         )
         report.check(item, "再取用失败", (status, body.get("code")),
@@ -2334,7 +2334,7 @@ def remote_recovery_switch(report: Report) -> None:
         report.check(item, "远程重置后的新密码可登录", status, 200)
 
         status, body = request(
-            "POST", switch.base + "/v1/accounts/recovery/local", headers=forwarded
+            "POST", switch.base + "/v1/owner/recovery/local", headers=forwarded
         )
         report.check(item, "开关打开后取码仍限本机", (status, body.get("code")),
                      (403, "ACCOUNT_RECOVERY_LOCAL_ONLY"))
@@ -2353,7 +2353,7 @@ def recovery_handoff_chain(report: Report, inst: Instance, tokens: Dict[str, Any
 
     # 默认关闭远程：任何带非回环 XFF 的请求都必须被拒，且不能消费掉有效码。
     status, body = request(
-        "POST", inst.base + "/v1/accounts/recovery/local", headers=forwarded
+        "POST", inst.base + "/v1/owner/recovery/local", headers=forwarded
     )
     report.check(item, "默认非本机取码被拒", (status, body.get("code")),
                  (403, "ACCOUNT_RECOVERY_LOCAL_ONLY"))
@@ -2389,7 +2389,7 @@ def recovery_handoff_chain(report: Report, inst: Instance, tokens: Dict[str, Any
 
     # 没有有效码时 /recovery/local 生成新码：走密文写入、取用即焚。
     status, body = request(
-        "POST", inst.base + "/v1/accounts/recovery/local",
+        "POST", inst.base + "/v1/owner/recovery/local",
         headers=local_proof_headers(inst.data_dir),
     )
     raw = json.dumps(body, ensure_ascii=False)
@@ -2404,7 +2404,7 @@ def recovery_handoff_chain(report: Report, inst: Instance, tokens: Dict[str, Any
     report.check(item, "返回新码可用", bool(code1), True, f"len={len(code1)}")
 
     status, body = request(
-        "POST", inst.base + "/v1/accounts/recovery/local",
+        "POST", inst.base + "/v1/owner/recovery/local",
         headers=local_proof_headers(inst.data_dir),
     )
     report.check(item, "再取用失败", (status, body.get("code")),
@@ -2437,14 +2437,14 @@ def recovery_handoff_chain(report: Report, inst: Instance, tokens: Dict[str, Any
     # 现行契约：回环 + 同一 Windows 账户即可自助交接（浏览器直达
     # 修复断层），桌面端令牌不再是唯一入口；给过但失效/重放的令牌
     # 仍明确拒绝（下条）。跨账户由 _require_same_user 拦截。
-    status, body = request("POST", inst.base + "/v1/accounts/recovery/local")
+    status, body = request("POST", inst.base + "/v1/owner/recovery/local")
     report.check(item, "回环同账户无令牌可自助交接", status, 200,
                  f"code={body.get('code')}")
     # 同一枚交接令牌只能用一次（重放被拒）。
     used = local_proof_headers(inst.data_dir)
-    request("POST", inst.base + "/v1/accounts/recovery/local", headers=used)
+    request("POST", inst.base + "/v1/owner/recovery/local", headers=used)
     status, body = request(
-        "POST", inst.base + "/v1/accounts/recovery/local", headers=used
+        "POST", inst.base + "/v1/owner/recovery/local", headers=used
     )
     report.check(item, "交接令牌不可重放", (status, body.get("code")),
                  (403, "ACCOUNT_RECOVERY_PROOF_REQUIRED"))

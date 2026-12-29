@@ -490,12 +490,12 @@ def main() -> int:
               str(tree_principals(a, tokens_a["root"])))
 
         status, exported_all = request(
-            "POST", a.base + "/v1/accounts/backup/export",
+            "POST", a.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": PASSPHRASE}, token=tokens_a["root"],
         )
         check("根 scope=all 导出 200", status == 200, str(exported_all)[:300])
         status, exported_self = request(
-            "POST", a.base + "/v1/accounts/backup/export",
+            "POST", a.base + "/v1/owner/backup/export",
             {"scope": "self", "passphrase": PASSPHRASE}, token=tokens_a["member"],
         )
         check("成员 scope=self 导出 200", status == 200, str(exported_self)[:300])
@@ -544,7 +544,7 @@ def main() -> int:
 
         # ---------------- 失败路径：已有数据 ----------------
         status, body = request(
-            "POST", a.base + "/v1/accounts/backup/import",
+            "POST", a.base + "/v1/owner/backup/import",
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("导入已有数据实例被拒 409", status == 409, f"{status} {body}")
@@ -554,7 +554,7 @@ def main() -> int:
         b = Instance(tmp / "b")
         b.start()
         status, body = request(
-            "POST", b.base + "/v1/accounts/backup/import",
+            "POST", b.base + "/v1/owner/backup/import",
             {"bundle": bundle_all, "passphrase": WRONG},
         )
         check("错误口令被拒 400", status == 400, f"{status} {body}")
@@ -564,7 +564,7 @@ def main() -> int:
         raw[len(raw) // 2] ^= 0x01
         tampered["payload"] = base64.b64encode(bytes(raw)).decode("ascii")
         status, body = request(
-            "POST", b.base + "/v1/accounts/backup/import",
+            "POST", b.base + "/v1/owner/backup/import",
             {"bundle": tampered, "passphrase": PASSPHRASE},
         )
         check("篡改一个字节被拒 400", status == 400, f"{status} {body}")
@@ -572,13 +572,13 @@ def main() -> int:
         corrupt = json.loads(json.dumps(bundle_all))
         corrupt["payload"] = "!!!not-base64!!!"
         status, body = request(
-            "POST", b.base + "/v1/accounts/backup/import",
+            "POST", b.base + "/v1/owner/backup/import",
             {"bundle": corrupt, "passphrase": PASSPHRASE},
         )
         check("损坏包被拒 400", status == 400, f"{status} {body}")
 
         status, imported = request(
-            "POST", b.base + "/v1/accounts/backup/import",
+            "POST", b.base + "/v1/owner/backup/import",
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("全新目录导入 200", status == 200, f"{status} {imported}")
@@ -728,7 +728,7 @@ _sqlite3.connect = connect
         d = Instance(tmp / "d", pythonpath_extra=str(fault_dir))
         d.start()
         status, body = request(
-            "POST", d.base + "/v1/accounts/backup/import",
+            "POST", d.base + "/v1/owner/backup/import",
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("磁盘满导入返回 507", status == 507, f"{status} {body}")
@@ -741,7 +741,7 @@ _sqlite3.connect = connect
               f"login={root_after_fault}")
         (fault_dir / "active").unlink()
         status, retried = request(
-            "POST", d.base + "/v1/accounts/backup/import",
+            "POST", d.base + "/v1/owner/backup/import",
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("清理磁盘后同一包可重试成功", status == 200, f"{status} {retried}")

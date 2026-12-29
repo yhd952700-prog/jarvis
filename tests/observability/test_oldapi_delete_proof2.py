@@ -8,13 +8,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PATTERNS = [r"/v1/accounts/backup/import(?![-\w])",
-            r"/v1/accounts/[^\"' ]+/usage(?![-\w/])"]
+PATTERNS = [r"/v1/accounts/backup/import(?![-\w])"]  # R6纠正: {principal}/usage有scripts成员维度调用方,owner/usage只查自己不可迁,retain
 ALT = ["/v1/owner/backup/import:", "/v1/owner/usage:"]
 CALLER_DIRS = ["ui2-workbench", "ui2-clean", "src/desktop", "sidecar", "scripts"]
 
 
 def test_zero_real_callers_and_alternatives_present():
+    for d in CALLER_DIRS:
+        assert (ROOT / d).is_dir() and any((ROOT / d).rglob("*")), d
     for pat in PATTERNS:
         for d in CALLER_DIRS:
             for p in (ROOT / d).rglob("*"):

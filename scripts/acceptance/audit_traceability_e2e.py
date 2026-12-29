@@ -158,7 +158,7 @@ def do_operations(report: Report, inst: Instance, tokens: Dict[str, str]) -> Dic
         )
 
         status, body = request(
-            "POST", inst.base + "/v1/accounts/backup/export",
+            "POST", inst.base + "/v1/owner/backup/export",
             {"scope": "self", "passphrase": PASSPHRASE}, token=token,
         )
         report.check(item, f"{principal} 导出备份", status, 200)

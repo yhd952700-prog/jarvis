@@ -1124,7 +1124,7 @@ def case_local_proof(report: Report, inst: Instance, token: str) -> None:
     other_token, _other_pid = _helper_token(Path(inst.data_dir))
     status, body = request(
         "POST",
-        inst.base + "/v1/accounts/recovery/local",
+        inst.base + "/v1/owner/recovery/local",
         {},
         headers={HANDOFF_HEADER: other_token},
     )
@@ -1142,7 +1142,7 @@ def case_local_proof(report: Report, inst: Instance, token: str) -> None:
 
     status, body = request(
         "POST",
-        inst.base + "/v1/accounts/recovery/local",
+        inst.base + "/v1/owner/recovery/local",
         {},
         headers={HANDOFF_HEADER: owner_token},
     )
@@ -1157,7 +1157,7 @@ def case_local_proof(report: Report, inst: Instance, token: str) -> None:
 
     status, body = request(
         "POST",
-        inst.base + "/v1/accounts/recovery/local",
+        inst.base + "/v1/owner/recovery/local",
         {},
         headers={HANDOFF_HEADER: owner_token},
     )
@@ -1229,7 +1229,7 @@ def case_backup_no_secrets(report: Report, inst: Instance, token: str) -> None:
     for scope in ("all", "self"):
         status, body = request(
             "POST",
-            inst.base + "/v1/accounts/backup/export",
+            inst.base + "/v1/owner/backup/export",
             {"scope": scope, "passphrase": passphrase},
             token=token,
         )

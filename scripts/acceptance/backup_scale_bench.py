@@ -679,7 +679,7 @@ def main() -> int:
         sampler.start()
         started = time.monotonic()
         status, exported = e2e.request(
-            "POST", a.base + "/v1/accounts/backup/export",
+            "POST", a.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": PASSPHRASE},
             token=tokens["root1"],
             timeout=ACCEPTABLE_SECONDS * 3,
@@ -739,7 +739,7 @@ def main() -> int:
         sampler.start()
         started = time.monotonic()
         status, imported = e2e.request(
-            "POST", b.base + "/v1/accounts/backup/import",
+            "POST", b.base + "/v1/owner/backup/import",
             {"bundle": exported.get("bundle"), "passphrase": PASSPHRASE},
             timeout=ACCEPTABLE_SECONDS * 3,
         )
