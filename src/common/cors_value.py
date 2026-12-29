@@ -48,7 +48,9 @@ _MAX_SCAN = 10000
 # Every character whose NFKC fold contains "*", plus the
 # operator/small asterisk spellings d already judged:
 # cheap substring scan, no per-row normalization.
-_STAR_CHARS = ("*", "﹡", "＊", "∗", "✱")
+_STAR_CHARS = ("*", "﹡", "＊", "∗", "✱", "⁎", "✳",
+               "✴", "❋", "⁂", "✶", "✷", "✸", "✹", "✺",
+               "✻", "✼", "✽", "✾", "❂", "❃", "❊")
 
 
 def _iter_items(value: Any):
@@ -114,15 +116,23 @@ def _secret_shaped(text: str) -> bool:
 
 
 def _wildcard_shaped(item: str) -> bool:
-    # cors-check-c/d/e: any asterisk spelling in an origin
-    # entry is wildcard intent ("**", "*://host",
-    # "https://*example.com", fullwidth/operator asterisk)
-    # -- never admitted, and production startup refusal
-    # must see it, not silently drop it.  A valid origin
-    # never contains an asterisk.  Cheap substring scan
-    # over every row, however long, so junk prefixes and
-    # overlong rows cannot hide it.
-    return any(star in item for star in _STAR_CHARS)
+    # cors-check-c/d/e/f: any asterisk spelling in an
+    # origin entry is wildcard intent ("**", "*://host",
+    # "https://*example.com", fullwidth/operator/low
+    # asterisk, encoded "%2a"/"&#42;"/"&ast;") -- never
+    # admitted, and production startup refusal must see
+    # it, not silently drop it.  A valid origin never
+    # contains an asterisk.  Cheap substring scan over
+    # every row, however long, so junk prefixes and
+    # overlong rows cannot hide it; decoded copies only
+    # when an encoding marker is present.
+    if any(star in item for star in _STAR_CHARS):
+        return True
+    if any(marker in item for marker in ("%", "&", "\\")):
+        return any(star in copy
+                   for copy in _decoded_copies(item)
+                   for star in _STAR_CHARS)
+    return False
 
 
 def _token_shape(item: str, max_len: int) -> Optional[str]:
@@ -135,7 +145,11 @@ def _token_shape(item: str, max_len: int) -> Optional[str]:
     if len(item) > max_len + 64:
         return None
     text = item.strip(" \t")
-    if not text or len(text) > max_len or text == "*":
+    # cors-check-f: percent-encoded token spellings
+    # ("G%45T"/"X-%41") are a second identity that never
+    # matches a browser preflight token.
+    if not text or len(text) > max_len or text == "*" \
+            or "%" in text:
         return None
     if not text[0].isalnum() or not text[-1].isalnum() \
             or ".." in text:
@@ -174,8 +188,18 @@ def _key_matches(existing: Any, target: str) -> bool:
         if squashed_key(skeleton) == target:
             return True
         return "&" in existing or "%" in existing
+    copies = _decoded_copies(existing)
+    # cors-check-f: legacy no-semicolon entity names
+    # ("allow&lowbarorigins") are the same key with the
+    # entity name written into it; removing the entity
+    # sequence reads the shadow spelling.
+    copies.append(re.sub(
+        r"&(?:lowbar|UnderBar|sol|hyphen|dash|period|"
+        r"colon|semi|comma|quest|num|percnt|ast|plus|"
+        r"equals|verbar|excl|commat|grave);?",
+        "", existing))
     return any(squashed_key(copy) == target
-               for copy in _decoded_copies(existing))
+               for copy in copies)
 
 
 def cors_shadow_key_present(cfg: Any, key: str) -> bool:
@@ -278,6 +302,48 @@ def cors_origin_or_none(value: Any) -> Optional[str]:
     return f"{parsed.scheme}://{host}:{parsed.port}"
 
 
+def _origin_prescreen(item: str) -> bool:
+    """Cheap invalid-origin prescreen (cors-check-f).
+
+    Rows that can never be a browser origin (non-http(s)
+    scheme, userinfo, path/query/fragment, empty host
+    label, bad port, secret-shaped) must not eat the
+    judged-row cap and hide a valid origin behind 10001
+    junk rows.  Full judgement stays in origin_value.
+    """
+    scheme, sep, rest = item.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        return False
+    authority, slash, tail = rest.partition("/")
+    if slash and tail:
+        return False
+    if not authority or "@" in authority \
+            or "?" in authority or "#" in authority:
+        return False
+    host = authority
+    if authority.startswith("["):
+        end = authority.find("]")
+        if end < 0:
+            return False
+        host = authority[1:end]
+        port = authority[end + 1:]
+        if port:
+            if not port.startswith(":") \
+                    or not port[1:].isascii() \
+                    or not port[1:].isdigit() \
+                    or not 1 <= int(port[1:]) <= 65535:
+                return False
+    elif ":" in authority:
+        host, _, port = authority.rpartition(":")
+        if not port.isascii() or not port.isdigit() \
+                or not 1 <= int(port) <= 65535:
+            return False
+    if not host or ".." in host or host.startswith(".") \
+            or host.startswith("-"):
+        return False
+    return not _secret_shaped(item)
+
+
 def normalize_cors_origins(value: Any) -> Tuple[List[str], bool]:
     """origin 名单判定：归一、去重、封顶。
 
@@ -299,7 +365,8 @@ def normalize_cors_origins(value: Any) -> Tuple[List[str], bool]:
             wildcard = True
             continue
         if len(origins) >= MAX_CORS_ORIGINS \
-                or len(item) > 8192 or "://" not in item:
+                or len(item) > 8192 \
+                or not _origin_prescreen(item):
             continue
         judged += 1
         if judged > _MAX_SCAN:
@@ -318,8 +385,12 @@ def normalize_cors_methods(value: Any) -> List[str]:
         text = _token_shape(item, 32)
         if text is None:
             continue
+        # cors-check-f: secret-shaped junk must not eat
+        # the judged cap and hide a valid entry.
+        if _secret_shaped(text):
+            continue
         judged += 1
-        if judged > _MAX_SCAN or _secret_shaped(text):
+        if judged > _MAX_SCAN:
             continue
         method = text.upper()
         if method not in methods:
@@ -338,8 +409,10 @@ def normalize_cors_headers(value: Any) -> List[str]:
         text = _token_shape(item, 128)
         if text is None:
             continue
+        if _secret_shaped(text):
+            continue
         judged += 1
-        if judged > _MAX_SCAN or _secret_shaped(text):
+        if judged > _MAX_SCAN:
             continue
         key = text.casefold()
         if key in seen:
@@ -406,17 +479,45 @@ def cors_max_age_or_default(value: Any, default: int = 600) -> int:
         if 0 <= value <= 86400 and value == int(value):
             return int(value)
         return default
+    # cors-check-f: exact Decimal/Fraction zero is the
+    # same typed zero; integral values in range are the
+    # same number, fractional garbage reads default.
+    from decimal import Decimal
+    from fractions import Fraction
+
+    if type(value) in (Decimal, Fraction):
+        if value == 0:
+            return 0
+        if 0 < value <= 86400 and value == int(value):
+            return int(value)
+        return default
     if type(value) is str and len(value) <= 32:
         # cors-check-d/e: shadow digits are the same number
         # -- an explicit fullwidth/superscript/entity zero
         # read the 600 default; non-canonical spellings
         # (+600 / 0600 / 6_00) are not guessed.
         decoded = _decoded_copies(value)[-1]
-        text = "".join(
-            str(unicodedata.digit(ch))
-            if unicodedata.category(ch) in ("Nd", "No")
-            else ch
-            for ch in decoded).strip(" \t")
+
+        def _fold(ch: str) -> str:
+            # cors-check-f: fraction characters (½/⅓) are
+            # category No but have no digit value; the
+            # unguarded digit() call crashed config load.
+            if unicodedata.category(ch) in ("Nd", "No"):
+                try:
+                    return str(unicodedata.digit(ch))
+                except ValueError:
+                    return ch
+            return ch
+
+        text = "".join(_fold(ch) for ch in decoded).strip(
+            " \t\r\n\x0b\x0c")
+        # cors-check-f: explicit zero spellings (000/+0/
+        # -0/00.0, invisible padding) are zero, never the
+        # 600 default widening the preflight cache.
+        if re.fullmatch(
+                r"[+-]?0+(\.0+)?",
+                text.strip("\u200b\ufeff\u2060\u00ad")):
+            return 0
         if re.fullmatch(r"(0|[1-9][0-9]{0,4})(\.0+)?", text):
             number = int(text.split(".")[0])
             return number if number <= 86400 else default
