@@ -1021,3 +1021,85 @@ def judged_connection_state(value: Any) -> Optional[str]:
     if value in _TRANSIENT_CONNECTION_STATES:
         return "transient"
     return None
+
+
+# --- LiteLLM audit (2026-12-29) -------------------------------------
+# Design learned from BerriAI/litellm (MIT outside the commercial
+# litellm/enterprise/ directory, which is not touched): a virtual
+# key carries its own model allowlist, max_budget, expiry and
+# blocked flag, all checked before any provider call, and issuance
+# above an upperbound budget is refused rather than clamped.
+# Judgement only; no code copied.  Jarvis had spend caps but no
+# virtual-key grant authority, so a scoped Bot/task credential
+# could in principle outlive, outspend or out-model its grant
+# without a single judged gate.
+
+_VIRTUAL_KEY_FIELDS = frozenset(
+    ("models", "max_budget", "spent", "expires_at", "blocked"))
+
+
+def _exact_money(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def judged_virtual_key_issue(requested: Any,
+                             upperbound: Any) -> Optional[float]:
+    """Issue only at or under the upperbound; never clamp down."""
+    want = _exact_money(requested)
+    cap = _exact_money(upperbound)
+    if want is None or cap is None or want <= 0 or cap <= 0:
+        return None
+    return want if want <= cap else None
+
+
+def judged_virtual_key_use(grant: Any, model: Any, *,
+                           now_epoch: Any) -> Optional[str]:
+    """Allow/deny a call under a virtual-key grant, before spending.
+
+    Exact grant shape only: garbage reads None (refuse), never
+    allow.  Blocked, expired, off-allowlist and budget-exhausted
+    each deny by name so the caller can report why.
+    """
+    if type(grant) is not dict or set(grant) != _VIRTUAL_KEY_FIELDS:
+        return None
+    if type(now_epoch) is not int or now_epoch < 0:
+        return None
+    if type(model) is not str or not model or model != model.strip() \
+            or len(model) > 128:
+        return None
+    models = grant["models"]
+    if type(models) is not list or not 1 <= len(models) <= 64:
+        return None
+    if any(type(m) is not str or not m or m != m.strip()
+           or len(m) > 128 for m in models):
+        return None
+    if len(set(models)) != len(models):
+        return None
+    max_budget = _exact_money(grant["max_budget"])
+    spent = _exact_money(grant["spent"])
+    if max_budget is None or max_budget <= 0 \
+            or spent is None or spent < 0:
+        return None
+    expires_at = grant["expires_at"]
+    if type(expires_at) is not int or expires_at <= 0:
+        return None
+    if type(grant["blocked"]) is not bool:
+        return None
+    if grant["blocked"]:
+        return "deny_blocked"
+    if now_epoch >= expires_at:
+        return "deny_expired"
+    if model not in models:
+        return "deny_model"
+    if spent >= max_budget:
+        return "deny_budget"
+    return "allow"
+
+
+def virtual_key_may_call(grant: Any, model: Any, *,
+                         now_epoch: Any) -> bool:
+    return judged_virtual_key_use(
+        grant, model, now_epoch=now_epoch) == "allow"
