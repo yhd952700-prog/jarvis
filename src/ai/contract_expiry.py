@@ -121,8 +121,17 @@ def _save(state: dict[str, Any], path: Path | None = None) -> None:
     atomic_write_json(_store_path(path), state)
 
 
+def _row_field(row: Any, field: str) -> Any:
+    # contract-check-f wiring: shadow spellings are the same
+    # ledger field; conflict/missing read None (fail closed).
+    from src.common.contract_value import contract_row_field
+    value = contract_row_field(row, field)
+    return value if type(value) in (str, int, float, bool) \
+        or value is None else None
+
+
 def _row_space_matches(row: Any, space: str) -> bool:
-    return isinstance(row, dict) and _space_value(row.get("space_id")) == space and bool(space)
+    return isinstance(row, dict) and _space_value(_row_field(row, "space_id")) == space and bool(space)
 
 
 def _space_value(space_id: Any) -> str:
@@ -259,16 +268,17 @@ def _find_facts(rows: list[Any], contract_id: str,
                 space: str) -> list[dict[str, Any]]:
     facts = []
     for row in rows:
-        if not isinstance(row, dict) or "id" not in row:
+        if not isinstance(row, dict) \
+                or _row_field(row, "id") is None:
             facts.append({"row_error": True})
             continue
         from src.common.contract_value import contract_id_or_none
 
         judged_id = contract_id_or_none(contract_id)
-        row_id = row["id"]
+        row_id = _row_field(row, "id")
         id_match = (judged_id is not None
                     and contract_id_or_none(row_id) == judged_id)
-        if id_match and "space_id" not in row:
+        if id_match and _row_field(row, "space_id") is None:
             facts.append({"row_error": True})
             continue
         facts.append({
@@ -280,11 +290,13 @@ def _find_facts(rows: list[Any], contract_id: str,
 
 
 def _expiry_lead_facts(row: dict[str, Any]) -> dict[str, Any]:
-    if "expires_on" in row:
-        valid, ordinal, _ = _date_fact(row["expires_on"])
+    expires = _row_field(row, "expires_on")
+    if expires is not None:
+        valid, ordinal, _ = _date_fact(expires)
     else:
         valid, ordinal = False, 0
-    lead_state, lead = _lead_fact(row.get("lead_days"), or_zero=True)
+    lead_state, lead = _lead_fact(
+        _row_field(row, "lead_days"), or_zero=True)
     return {
         "expiry_valid": valid,
         "expiry_ordinal": ordinal,
@@ -360,7 +372,7 @@ def list_contracts(*, space_id: str,
     list_error = None
     try:
         ordered = sorted(matched, key=lambda i: _date_fact(
-            rows[i].get("expires_on"))[1])
+            _row_field(rows[i], "expires_on"))[1])
         ranks = {index: rank for rank, index in enumerate(ordered)}
     except KeyError:
         list_error = "key"
@@ -384,13 +396,13 @@ def list_contracts(*, space_id: str,
 
 def _status_active(row: dict[str, Any]) -> bool:
     from src.common.contract_value import status_is_active
-    return status_is_active(row.get("status"))
+    return status_is_active(_row_field(row, "status"))
 
 
 def _notified_matches(row: dict[str, Any]) -> bool:
     from src.common.contract_value import notified_matches
-    return notified_matches(row.get("notified_for"),
-                            row.get("expires_on"))
+    return notified_matches(_row_field(row, "notified_for"),
+                            _row_field(row, "expires_on"))
 
 
 def _today_fact(today: str | None) -> tuple[bool, int]:

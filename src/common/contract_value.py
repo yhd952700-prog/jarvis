@@ -27,6 +27,32 @@ MAX_LEAD_DAYS = 3650
 MAX_REVIEW_TEXT_CHARS = 2_000_000
 
 
+def _second_identity_text(text: str) -> bool:
+    """Pipe/variant/wrapped second identity (contract-check-f).
+
+    ``alice│bob`` posed beside the bare Space/id and
+    ``alice•bob``/``《alice》`` beside the bare label while
+    archive/registry/retention faces already refused them.
+    Judgement delegates mascot/archive/retention authorities;
+    prose (``modern • calm``) keeps.
+    """
+    from src.common.archive_value import _variant_wrapped_overlay
+    from src.common.retention_value import (
+        _variant_or_wrapped_identity)
+    return _variant_or_wrapped_identity(text) \
+        or _variant_wrapped_overlay(text) \
+        or re.search(r"[^\s][|│¦‖┃❘][^\s]", text) is not None
+
+
+def _bad_label_text(text: str) -> bool:
+    """Labelled/space-token/variant text (mascot authority)."""
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    return _labelled_bad_text(text) \
+        or _space_token_identity_refused(text) \
+        or _second_identity_text(text)
+
+
 def _identity_or_none(value: Any) -> Optional[str]:
     # contract-check-e: fullwidth spelling is the same Space/id,
     # homoglyph/edge/namespace/secret spellings are not a second
@@ -39,7 +65,8 @@ def _identity_or_none(value: Any) -> Optional[str]:
     if judged is None or len(judged) > MAX_SPACE_CHARS \
             or secret_shaped(judged) \
             or identity_shape_refused(judged) \
-            or identity_edge_refused(judged):
+            or identity_edge_refused(judged) \
+            or _second_identity_text(judged):
         return None
     return judged
 
@@ -59,10 +86,11 @@ def label_or_none(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     from src.common.distill_value import secret_shaped
-    if secret_shaped(value):
+    if secret_shaped(value) or _bad_label_text(value):
         return None
     result = single_line_for_prompt(value, MAX_LABEL_CHARS)
-    if result and secret_shaped(result):
+    if result and (secret_shaped(result)
+                   or _bad_label_text(result)):
         return None
     return result
 
@@ -116,7 +144,10 @@ def status_is_active(value: Any) -> bool:
     if type(value) is not str or len(value) > 64:
         return False
     from src.common.principal_names import shadow_fold_text
-    return shadow_fold_text(value).strip() == "active"
+    from src.common.retention_value import shadow_word
+    # contract-check-f: 【active】/a.c.t.i.v.e hid due rows.
+    return shadow_fold_text(value).strip() == "active" \
+        or shadow_word(value.strip()) == "active"
 
 
 def notified_matches(notified: Any, expires: Any) -> bool:
@@ -149,27 +180,78 @@ def store_path_or_none(value: Any) -> Optional[Path]:
     return Path(text)
 
 
+_ROW_MISSING = object()
+_ROW_CONFLICT = object()
+
+
+def contract_row_field(row: Any, field: str) -> Any:
+    """One ledger field under any shadow spelling.
+
+    contract-check-f: ``【space_id】``/``Space_Id`` rows were
+    invisible to list/due/poll and an exact field beside a
+    shadow duplicate was a second dataset silently ignored.
+    Shadow spellings are the same field (retention
+    ``shadow_word``); conflicting duplicates read conflict
+    (fail closed), consistent duplicates keep.
+    """
+    if type(row) is not dict:
+        return _ROW_MISSING
+    from src.common.retention_value import shadow_word
+    wanted = shadow_word(field)
+    values = []
+    for key in dict.keys(row):
+        if type(key) is str and len(key) <= 512 \
+                and shadow_word(key) == wanted:
+            value = dict.get(row, key)
+            if value is None or (type(value) is str
+                                 and value == ""):
+                continue
+            try:
+                duplicate = any(
+                    type(value) is type(seen) and value == seen
+                    for seen in values)
+            except BaseException:  # noqa: BLE001 - evil __eq__
+                return _ROW_CONFLICT
+            if not duplicate:
+                values.append(value)
+    if not values:
+        return _ROW_MISSING
+    return values[0] if len(values) == 1 else _ROW_CONFLICT
+
+
+def _row_value(row: Any, field: str) -> Any:
+    value = contract_row_field(row, field)
+    return None if value is _ROW_MISSING \
+        or value is _ROW_CONFLICT else value
+
+
 def clean_contract_row(row: Any) -> dict[str, Any]:
     """Whitelist read of a stored ledger row; garbage reads empty."""
     if type(row) is not dict:
         return {}
-    expires = row.get("expires_on")
+    expires = _row_value(row, "expires_on")
     valid, _, parsed = date_fact(expires)
-    notified = row.get("notified_for")
+    notified = _row_value(row, "notified_for")
     n_valid, _, n_parsed = date_fact(notified)
-    status = "active" if status_is_active(row.get("status")) \
-        else judge_single_line(row.get("status"), 32)
+    raw_status = _row_value(row, "status")
+    status = "active" if status_is_active(raw_status) \
+        else judge_single_line(raw_status, 32)
     return {
-        "id": contract_id_or_none(row.get("id")) or "",
-        "space_id": space_id_or_empty(row.get("space_id")),
-        "title": label_or_none(row.get("title")) or "",
-        "counterparty": label_or_none(row.get("counterparty")) or "",
+        "id": contract_id_or_none(_row_value(row, "id")) or "",
+        "space_id": space_id_or_empty(
+            _row_value(row, "space_id")),
+        "title": label_or_none(_row_value(row, "title")) or "",
+        "counterparty": label_or_none(
+            _row_value(row, "counterparty")) or "",
         "expires_on": parsed.isoformat() if valid else "",
-        "lead_days": stored_lead_days(row.get("lead_days")),
+        "lead_days": stored_lead_days(
+            _row_value(row, "lead_days")),
         "status": status or "",
         "notified_for": n_parsed.isoformat() if n_valid else None,
-        "created_at": judged_timestamp(row.get("created_at")),
-        "updated_at": judged_timestamp(row.get("updated_at")),
+        "created_at": judged_timestamp(
+            _row_value(row, "created_at")),
+        "updated_at": judged_timestamp(
+            _row_value(row, "updated_at")),
     }
 
 
@@ -182,7 +264,11 @@ def review_text_or_none(value: Any) -> Optional[str]:
         return None
     # contract-check-e: secret/bidi/PUA/C1 text rode review output.
     from src.common.distill_value import secret_shaped
-    if secret_shaped(value):
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    # contract-check-f: labelled/space-token text rode review.
+    if secret_shaped(value) or _labelled_bad_text(value) \
+            or _space_token_identity_refused(value):
         return None
     for ch in value:
         code = ord(ch)
@@ -246,7 +332,10 @@ def contract_error_parts(error: Any, default_message: str) -> dict:
     return {
         "name": failure_text_or_empty(name, 128) or "Error",
         "message": failure_text_or_empty(message) or default_message,
-        "reason": failure_text_or_empty(reason, 128) or None,
+        "reason": (failure_text_or_empty(reason, 128)
+                   if type(reason) is str
+                   and not _bad_label_text(reason)
+                   else None) or None,
         "params": failure_params_or_none(params) or {},
     }
 
