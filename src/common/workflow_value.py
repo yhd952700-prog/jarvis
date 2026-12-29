@@ -1642,3 +1642,68 @@ def flow_trigger_may_run(published, draft, disabled, requested):
     """True only for the enabled published revision."""
     return judged_flow_revision(
         published, draft, disabled, requested) == "run_published"
+
+
+_DAG_PREVIOUS = frozenset(
+    {"none", "success", "failed", "running", "skipped"})
+_DAG_CATCHUP_CAP = 31
+
+
+def judged_dag_schedule(catchup: Any,
+                        missed_intervals: Any,
+                        max_active_runs: Any,
+                        active_runs: Any,
+                        depends_on_past: Any,
+                        previous_status: Any) -> Optional[str]:
+    """DAG schedule verdict (Airflow audit 2026-12-29).
+
+    Sole authority for creating scheduled runs: without
+    catchup only the latest missed interval schedules
+    (``schedule:1``); catchup schedules every missed
+    interval only when bounded (cap 31) -- an unbounded
+    catchup flood reads ``refuse_catchup_unbounded`` and
+    needs an explicit bounded backfill instead. A full
+    ``max_active_runs`` reads ``hold_max_active``;
+    ``depends_on_past`` with a previous run not yet
+    successful reads ``hold_depends_on_past`` (first run
+    ``none`` passes). Nothing missed reads ``none_due``.
+    Garbage (shadow bool counts, string flags, unknown
+    previous status, out-of-range caps) reads None and
+    never schedules.
+    """
+    if type(catchup) is not bool \
+            or type(depends_on_past) is not bool \
+            or type(missed_intervals) is not int \
+            or type(max_active_runs) is not int \
+            or type(active_runs) is not int \
+            or missed_intervals < 0 \
+            or not 1 <= max_active_runs <= 64 \
+            or active_runs < 0 \
+            or previous_status not in _DAG_PREVIOUS:
+        return None
+    if missed_intervals == 0:
+        return "none_due"
+    if depends_on_past and previous_status not in (
+            "none", "success"):
+        return "hold_depends_on_past"
+    if active_runs >= max_active_runs:
+        return "hold_max_active"
+    if not catchup:
+        return "schedule:1"
+    if missed_intervals > _DAG_CATCHUP_CAP:
+        return "refuse_catchup_unbounded"
+    return f"schedule:{missed_intervals}"
+
+
+def dag_may_schedule(catchup: Any,
+                     missed_intervals: Any,
+                     max_active_runs: Any,
+                     active_runs: Any,
+                     depends_on_past: Any,
+                     previous_status: Any) -> bool:
+    """True only for an exact schedule verdict."""
+    verdict = judged_dag_schedule(
+        catchup, missed_intervals, max_active_runs,
+        active_runs, depends_on_past, previous_status)
+    return type(verdict) is str and verdict.startswith(
+        "schedule:")
