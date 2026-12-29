@@ -170,3 +170,54 @@ def judged_page_window(start: Any, count: Any,
         return None
     end = min(start + count - 1, total)
     return (start, end, end + 1 if end < total else None)
+
+
+# --- MarkItDown audit (20261229): markdown conversion route judgement ---
+# Design learned from microsoft/markitdown (MIT, design only, no code
+# copied): per-format converters to Markdown, third-party plugins
+# disabled by default, narrowest convert_* entry preferred, and
+# image captioning / speech transcription / Azure routes are
+# web-hosted. Judgement lives here, the ingest sole authority.
+_MARKDOWN_FORMATS = (
+    "pdf", "docx", "pptx", "xlsx", "xls", "html", "csv", "json",
+    "xml", "epub", "ipynb", "txt", "zip", "image", "audio",
+    "outlook", "youtube",
+)
+_MARKDOWN_SOURCES = ("local", "stream", "url")
+
+
+def judged_markdown_conversion(fmt: Any, source: Any,
+                               plugins_enabled: Any,
+                               plugin_trusted: Any,
+                               cloud_route: Any,
+                               egress_consent: Any) -> Optional[str]:
+    """Exact format/source/flags or None; refusal never downgrades.
+
+    Local/stream conversion of a known format runs locally. A url
+    source fetches out and a cloud route (Azure, captioning,
+    transcription) sends the document out: both need exact egress
+    consent, refused as refuse_no_egress, never silently local.
+    Plugins are off by default; enabling an untrusted plugin is
+    refused. Garbage reads None, never a default route.
+    """
+    if fmt not in _MARKDOWN_FORMATS or source not in _MARKDOWN_SOURCES:
+        return None
+    for flag in (plugins_enabled, plugin_trusted, cloud_route,
+                 egress_consent):
+        if type(flag) is not bool:
+            return None
+    if plugins_enabled and not plugin_trusted:
+        return "refuse_untrusted_plugin"
+    if (cloud_route or source == "url") and not egress_consent:
+        return "refuse_no_egress"
+    return "cloud" if cloud_route else "local"
+
+
+def markdown_conversion_may_run(fmt: Any, source: Any,
+                                plugins_enabled: Any,
+                                plugin_trusted: Any,
+                                cloud_route: Any,
+                                egress_consent: Any) -> bool:
+    return judged_markdown_conversion(
+        fmt, source, plugins_enabled, plugin_trusted, cloud_route,
+        egress_consent) in ("local", "cloud")
