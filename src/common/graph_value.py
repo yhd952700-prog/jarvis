@@ -756,3 +756,40 @@ def code_index_may_answer(index_commit: Any, head_commit: Any,
                           coverage: Any) -> bool:
     return judged_code_index_state(index_commit, head_commit,
                                    coverage) == "fresh"
+
+
+# --- GitNexus audit 20261229: impact-query judgement ---
+# GitNexus (PolyForm Noncommercial 1.0.0, restricted;
+# learn design only, no code taken, commercial use needs
+# a licence from Akon Labs) indexes symbols/calls/flows
+# into a knowledge graph and answers impact (upstream /
+# downstream blast radius), detect_changes and rename
+# preview/apply over MCP. Jarvis sole authority here: an
+# impact answer claims current blast radius only from a
+# fresh index, direction is named, depth is bounded
+# 1..10; a stale or partial index refuses rather than
+# dressing old edges as current. Garbage reads None and
+# never runs.
+IMPACT_DIRECTIONS = ("upstream", "downstream", "both")
+IMPACT_DEPTH_MAX = 10
+
+
+def judged_impact_query(direction: Any, depth: Any,
+                        index_state: Any) -> Optional[str]:
+    if direction not in IMPACT_DIRECTIONS:
+        return None
+    if isinstance(depth, bool) or not isinstance(depth, int):
+        return None
+    if index_state not in ("fresh", "stale", "partial"):
+        return None
+    if not 1 <= depth <= IMPACT_DEPTH_MAX:
+        return "refuse_unbounded_depth"
+    if index_state != "fresh":
+        return "refuse_stale_index"
+    return "run_impact_query"
+
+
+def impact_query_may_run(direction: Any, depth: Any,
+                         index_state: Any) -> bool:
+    return judged_impact_query(
+        direction, depth, index_state) == "run_impact_query"
