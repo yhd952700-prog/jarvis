@@ -328,3 +328,17 @@ knowledgeQuery 迁 search 并改读 hits[].text（界面单负责人，
   scripts/verify_openapi_contract.py --write 重生并对账、
   生成客户端重生、api_usage 前缀随组删减、回归全套；
   任一批红即停该批回报，不叠补丁。
+
+### 批 R5 零调用方删除证明（2 ops，2026-12-29 线5下一批，报批不擅删）
+
+POST /v1/accounts/backup/import、GET /v1/accounts/{principal}/usage。
+认账：证明层非真删。实证（integration 508863cbe 全树扫描）：
+32 deprecated ops 逐 op 查 ui2-workbench/ui2-clean/src/desktop/
+sidecar/scripts 真实调用方，此 2 ops 零调用方（动态拼接片段
+backup/import、auth/*、/usage 复查无命中；auth 五面零字面调用方
+但无替代面属 retain 安全面，不入本批）；owner 正式替代面
+POST /v1/owner/backup/import、GET /v1/owner/usage 在位。
+守卫 tests/observability/test_oldapi_delete_proof2.py 钉死零调用方
++替代面在位防回潮。运行时计数未积累（常驻旧树）如实标注。
+安全批直接删：无。须 Hughes 一次批：批后各删旧装饰器一行 +
+openapi/生成客户端重生 + load_shed 旧路径行清理 + 回归。
