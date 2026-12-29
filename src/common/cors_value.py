@@ -39,23 +39,67 @@ MAX_CORS_HEADERS = 64
 
 _TOKEN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-# cors-check-d: scan bound for config lists -- the shared
-# string_items 1000 cap hid a "*" (and valid entries) behind
-# 1000 junk rows from the production startup refusal.
+# cors-check-d/e: judged-row bound for config lists.  The
+# cap counts only rows passing a cheap shape prescreen
+# (deduplicated), never raw rows: 10001 junk rows hid a "*"
+# (and valid entries) behind the old raw scan cap from the
+# production startup refusal.
 _MAX_SCAN = 10000
+# Every character whose NFKC fold contains "*", plus the
+# operator/small asterisk spellings d already judged:
+# cheap substring scan, no per-row normalization.
+_STAR_CHARS = ("*", "﹡", "＊", "∗", "✱")
 
 
-def _scan_items(value: Any) -> List[str]:
-    """Exact string items, bounded scan, collect judged cap.
+def _iter_items(value: Any):
+    """Exact string items, deduplicated, no raw scan cap.
 
-    Bare string is one entry; evil subclass hooks never run.
+    Bare string is one entry; evil subclass hooks never
+    run.  Callers apply cheap prescreens so junk rows do
+    not eat the judged-row cap; the dedupe set itself is
+    capped so distinct junk cannot grow it without bound.
     """
     if type(value) is str:
-        return [value] if len(value) <= 8192 else []
+        yield value
+        return
     if type(value) in (list, tuple):
-        return [item for item in list(value)[:_MAX_SCAN]
-                if type(item) is str and len(item) <= 8192]
-    return []
+        seen = set()
+        for item in list(value):
+            if type(item) is not str:
+                continue
+            if item in seen:
+                continue
+            if len(seen) < 20000:
+                seen.add(item)
+            yield item
+
+
+def _decoded_copies(text: str) -> List[str]:
+    """Entity/percent/escape-decoded copies, bounded.
+
+    cors-check-e: ``allow&#95;origins`` / ``allow%5forigins``
+    / ``en&#97;bled`` are the same config key written
+    encoded; the shadow judgement only folded the raw
+    spelling and the explicit restriction was ignored.
+    Decoded copies are strictly shorter, so this ends.
+    """
+    import html
+    from urllib.parse import unquote
+
+    copies = [text]
+    decoded = text
+    for _ in range(3):
+        nxt = re.sub(
+            r"\\u([0-9a-fA-F]{4})",
+            lambda m: chr(int(m.group(1), 16)),
+            re.sub(r"\\x([0-9a-fA-F]{2})",
+                   lambda m: chr(int(m.group(1), 16)),
+                   unquote(html.unescape(decoded))))
+        if nxt == decoded or len(nxt) >= len(decoded):
+            break
+        decoded = nxt
+        copies.append(decoded)
+    return copies
 
 
 def _secret_shaped(text: str) -> bool:
@@ -70,32 +114,68 @@ def _secret_shaped(text: str) -> bool:
 
 
 def _wildcard_shaped(item: str) -> bool:
-    # cors-check-c/d: any asterisk spelling in an origin
+    # cors-check-c/d/e: any asterisk spelling in an origin
     # entry is wildcard intent ("**", "*://host",
     # "https://*example.com", fullwidth/operator asterisk)
     # -- never admitted, and production startup refusal
     # must see it, not silently drop it.  A valid origin
-    # never contains an asterisk.
-    folded = unicodedata.normalize("NFKC", item[:8192])
-    folded = folded.replace("∗", "*").replace("✱", "*")
-    return "*" in folded
+    # never contains an asterisk.  Cheap substring scan
+    # over every row, however long, so junk prefixes and
+    # overlong rows cannot hide it.
+    return any(star in item for star in _STAR_CHARS)
 
 
-def _token_or_none(item: str, max_len: int) -> Optional[str]:
+def _token_shape(item: str, max_len: int) -> Optional[str]:
     # cors-check-d: OWS padding only -- shadow-whitespace
     # padding was swallowed by str.strip() and admitted;
     # edge punctuation (".GET", "-POST", "PUT.",
     # ".Authorization") rode the lists and never matches a
-    # browser preflight token.
+    # browser preflight token.  Cheap shape only; the
+    # secret judgement runs on judged rows within cap.
+    if len(item) > max_len + 64:
+        return None
     text = item.strip(" \t")
     if not text or len(text) > max_len or text == "*":
         return None
     if not text[0].isalnum() or not text[-1].isalnum() \
             or ".." in text:
         return None
-    if not _TOKEN.match(text) or _secret_shaped(text):
+    if not _TOKEN.match(text):
         return None
     return text
+
+
+def _token_or_none(item: str, max_len: int) -> Optional[str]:
+    text = _token_shape(item, max_len)
+    if text is None or _secret_shaped(text):
+        return None
+    return text
+
+
+def _key_matches(existing: Any, target: str) -> bool:
+    """One cfg key is a shadow spelling of squashed target.
+
+    cors-check-e: encoded spellings (entity/percent/escape)
+    decode to the same key; overlong separator spellings
+    (``allow___...___origins``) are the same key too -- the
+    old 128-char skip ignored both and widened explicit
+    restrictions back to defaults.
+    """
+    from .catalog_value import squashed_key
+
+    if type(existing) is not str:
+        return False
+    if len(existing) > 8192:
+        # Too long to decode cheaply: judge the ASCII
+        # skeleton; an encoded overlong key cannot be
+        # proven innocent, so it reads as a shadow.
+        skeleton = "".join(re.findall(
+            r"[0-9A-Za-z]+", existing))
+        if squashed_key(skeleton) == target:
+            return True
+        return "&" in existing or "%" in existing
+    return any(squashed_key(copy) == target
+               for copy in _decoded_copies(existing))
 
 
 def cors_shadow_key_present(cfg: Any, key: str) -> bool:
@@ -103,7 +183,9 @@ def cors_shadow_key_present(cfg: Any, key: str) -> bool:
 
     Judgement delegates to the catalog squashed-key
     authority (case / fullwidth / separator / camel are one
-    key); scan bounded, garbage keys never crash.
+    key) over raw and decoded copies; every key is scanned
+    (10001 junk keys hid the shadow behind the old cap),
+    garbage keys never crash.
     """
     if type(cfg) is not dict or type(key) is not str:
         return False
@@ -112,11 +194,44 @@ def cors_shadow_key_present(cfg: Any, key: str) -> bool:
     target = squashed_key(key)
     if not target:
         return False
-    for existing in list(cfg)[:_MAX_SCAN]:
-        if type(existing) is str and existing != key \
-                and len(existing) <= 128 \
-                and squashed_key(existing) == target:
+    for existing in list(cfg):
+        if existing != key and _key_matches(existing, target):
             return True
+    return False
+
+
+#: The closed cors config key set (shipped config uses
+#: exactly these).  A shadow spelling of one is handled
+#: per-entry; anything else is an unknown key.
+CORS_KNOWN_KEYS = frozenset({
+    "enabled", "allow_origins", "allow_methods",
+    "allow_headers", "allow_credentials", "max_age",
+})
+
+
+def cors_unknown_key_present(cfg: Any) -> bool:
+    """Unknown key in the cors section.
+
+    cors-check-e: ``allow_origin`` / ``allow_credential``
+    (singular typo spellings) were silently ignored and
+    the explicit restriction widened back to localhost
+    origins / credentials on.  The section is a closed
+    set; an unknown key fails the section closed in the
+    consumer instead of being dropped.
+    """
+    if type(cfg) is not dict:
+        return False
+    from .catalog_value import squashed_key
+
+    known = {squashed_key(name) for name in CORS_KNOWN_KEYS}
+    for existing in list(cfg):
+        if type(existing) is str \
+                and existing in CORS_KNOWN_KEYS:
+            continue
+        if any(_key_matches(existing, target)
+               for target in known):
+            continue
+        return True
     return False
 
 
@@ -172,14 +287,22 @@ def normalize_cors_origins(value: Any) -> Tuple[List[str], bool]:
     """
     origins: List[str] = []
     wildcard = False
-    # cors-check-c: scan the whole (already bounded) list for
-    # a wildcard -- breaking at the origins cap hid a "*"
-    # after 100 entries from the production startup refusal.
-    for item in _scan_items(value):
+    judged = 0
+    # cors-check-c/e: scan every row for a wildcard --
+    # breaking at the origins cap hid a "*" after 100
+    # entries, and the raw scan cap hid it after 10001
+    # junk rows, from the production startup refusal.
+    # Junk rows (no scheme separator) never eat the
+    # judged-row cap.
+    for item in _iter_items(value):
         if _wildcard_shaped(item):
             wildcard = True
             continue
-        if len(origins) >= MAX_CORS_ORIGINS:
+        if len(origins) >= MAX_CORS_ORIGINS \
+                or len(item) > 8192 or "://" not in item:
+            continue
+        judged += 1
+        if judged > _MAX_SCAN:
             continue
         origin = cors_origin_or_none(item)
         if origin and origin not in origins:
@@ -190,9 +313,13 @@ def normalize_cors_origins(value: Any) -> Tuple[List[str], bool]:
 def normalize_cors_methods(value: Any) -> List[str]:
     """methods 判定：HTTP token 大写归一，通配/垃圾不入。"""
     methods: List[str] = []
-    for item in _scan_items(value):
-        text = _token_or_none(item, 32)
+    judged = 0
+    for item in _iter_items(value):
+        text = _token_shape(item, 32)
         if text is None:
+            continue
+        judged += 1
+        if judged > _MAX_SCAN or _secret_shaped(text):
             continue
         method = text.upper()
         if method not in methods:
@@ -206,9 +333,13 @@ def normalize_cors_headers(value: Any) -> List[str]:
     """headers 判定：HTTP token，通配/垃圾不入，大小写去重。"""
     headers: List[str] = []
     seen = set()
-    for item in _scan_items(value):
-        text = _token_or_none(item, 128)
+    judged = 0
+    for item in _iter_items(value):
+        text = _token_shape(item, 128)
         if text is None:
+            continue
+        judged += 1
+        if judged > _MAX_SCAN or _secret_shaped(text):
             continue
         key = text.casefold()
         if key in seen:
@@ -261,30 +392,46 @@ def cors_max_age_or_default(value: Any, default: int = 600) -> int:
     """
     if type(default) is not int or not 0 <= default <= 86400:
         default = 600
+    # cors-check-e: typed zero shapes are explicit zero --
+    # ``max_age: false`` / ``0.0`` read the 600 default and
+    # widened the preflight cache.  Integral floats are
+    # the same number; fractional garbage reads default.
+    if type(value) is bool:
+        # false is explicit off/zero; true is not a number
+        # shape and keeps the shipped default (b guard).
+        return 0 if value is False else default
     if type(value) is int:
         return value if 0 <= value <= 86400 else default
-    if type(value) is str and len(value) <= 16:
-        # cors-check-d: shadow digits are the same number --
-        # an explicit fullwidth zero read the 600 default and
-        # widened the preflight cache; non-canonical
-        # spellings (+600 / 0600 / 6_00) are not guessed.
+    if type(value) is float:
+        if 0 <= value <= 86400 and value == int(value):
+            return int(value)
+        return default
+    if type(value) is str and len(value) <= 32:
+        # cors-check-d/e: shadow digits are the same number
+        # -- an explicit fullwidth/superscript/entity zero
+        # read the 600 default; non-canonical spellings
+        # (+600 / 0600 / 6_00) are not guessed.
+        decoded = _decoded_copies(value)[-1]
         text = "".join(
-            str(unicodedata.decimal(ch))
-            if unicodedata.category(ch) == "Nd" else ch
-            for ch in value).strip(" \t")
-        if re.fullmatch(r"0|[1-9][0-9]{0,4}", text):
-            number = int(text)
+            str(unicodedata.digit(ch))
+            if unicodedata.category(ch) in ("Nd", "No")
+            else ch
+            for ch in decoded).strip(" \t")
+        if re.fullmatch(r"(0|[1-9][0-9]{0,4})(\.0+)?", text):
+            number = int(text.split(".")[0])
             return number if number <= 86400 else default
     return default
 
 
 __all__ = [
+    "CORS_KNOWN_KEYS",
     "MAX_CORS_HEADERS",
     "MAX_CORS_METHODS",
     "MAX_CORS_ORIGINS",
     "cors_config_entry",
     "cors_flag_or_default",
     "cors_shadow_key_present",
+    "cors_unknown_key_present",
     "cors_max_age_or_default",
     "cors_origin_or_none",
     "normalize_cors_headers",

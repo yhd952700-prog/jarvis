@@ -74,6 +74,7 @@ from ..common.cors_value import (  # noqa: E402
     cors_config_entry as _cors_entry,
     cors_flag_or_default as _cors_flag,
     cors_shadow_key_present as _cors_shadow_key,
+    cors_unknown_key_present as _cors_unknown_key,
     cors_max_age_or_default as _cors_max_age,
     normalize_cors_headers as _normalize_cors_headers,
     normalize_cors_methods as _normalize_cors_methods,
@@ -680,15 +681,24 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     )
     plugins = _normalize_plugins_config(plugins_cfg, sandbox_cfg)
 
-    server_cfg = document.get("server") if isinstance(document.get("server"), dict) else {}
+    server_cfg = document.get("server") if type(document.get("server")) is dict else {}
     # cors-check-b: exact dict only -- evil dict get hooks.
     cors_cfg = server_cfg.get("cors") if type(server_cfg.get("cors")) is dict else {}
-    # cors-check-d: a shadow Server/CORS section was ignored
-    # and the explicit restriction widened back to shipped
-    # defaults (localhost origins, token headers, credentials
-    # on); shadow section reads explicit-empty, fail closed.
+    # cors-check-d/e: a shadow Server/CORS section was
+    # ignored and the explicit restriction widened back to
+    # shipped defaults (localhost origins, token headers,
+    # credentials on); shadow section reads explicit-empty,
+    # fail closed.  An explicit non-dict server/cors
+    # section (``cors: false``) and an unknown key inside
+    # the closed cors set (``allow_origin`` singular) are
+    # the same explicit garbage -- never defaults.
     if _cors_shadow_key(document, "server") or \
-            _cors_shadow_key(server_cfg, "cors"):
+            _cors_shadow_key(server_cfg, "cors") or \
+            ("server" in document
+             and type(document.get("server")) is not dict) or \
+            ("cors" in server_cfg
+             and type(server_cfg.get("cors")) is not dict) or \
+            _cors_unknown_key(cors_cfg):
         cors_cfg = {
             "enabled": False, "allow_origins": [],
             "allow_methods": [], "allow_headers": [],
@@ -714,9 +724,12 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         cors_cfg, "allow_origins")
     cors_origins_explicit = bool(raw_origins) or origins_explicit
     if raw_origins:
+        # cors-check-e: no raw split cap -- 10001 junk
+        # entries hid a trailing "*" from the production
+        # startup refusal; normalize prescreens junk rows.
         raw_origin_items = [
             item.strip(" \t")
-            for item in raw_origins.split(",")[:10000]
+            for item in raw_origins.split(",")
             if item.strip(" \t")]
     else:
         raw_origin_items = origins_value
