@@ -231,6 +231,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of EPUB book metadata to CSV + manifest")
     p_etocsv.add_argument("--src", required=True, help="source folder")
     p_etocsv.add_argument("--out", required=True, help="output csv file")
+    p_wav = sub.add_parser("wav", help="wav jobs (real export)")
+    p_wav_sub = p_wav.add_subparsers(dest="wav_command", required=True)
+    p_wtocsv = p_wav_sub.add_parser(
+        "to-csv", help="export a folder of WAV audio inventory to CSV + manifest")
+    p_wtocsv.add_argument("--src", required=True, help="source folder")
+    p_wtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -749,6 +755,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "books", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "wav" and getattr(args, "wav_command", None) == "to-csv":
+        from src.documents.wav_job import export_wav_csv
+        try:
+            manifest = export_wav_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "tracks", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
