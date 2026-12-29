@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -91,17 +92,56 @@ def _decoded_vocab(text: str) -> str:
     return decoded
 
 
-_WRAP_CHARS = "[](){}<>\u00ab\u00bb\"'`"
+_WRAP_CHARS = "[](){}<>\u00ab\u00bb\u3010\u3011\"'`"
 _VARIANT_DOTS = "\u2022\u00b7\u30fb\u3002\uff0e\u2024"
 
+# Known session vocabulary: wrapped/leet/dot-slash spellings
+# of these words read the true word (q); unknown words keep
+# their spelling (dotted kernel/model names untouched).
+_KNOWN_VOCAB = frozenset({
+    "human", "team", "employee", "agent", "system",
+    "autonomous", "bot", "service", "unknown", "prompt",
+    "cancel", "session_load", "fs_read", "fs_write",
+    "terminal", "background_work", "enabled", "valid",
+    "invalid", "allowed", "title", "clean", "default",
+    "component", "raise", "empty_base", "validate_source",
+    "auto_title_allowed", "next_title", "clean_label",
+    "clean_reason", "safe_component", "action", "source",
+    "segments", "take", "start", "end", "use_session",
+    "needs_digest", "principal"})
 
-def _vocab_word(text: str) -> str:
+
+def _vocab_word(text: str, known: Any = None) -> str:
     # Wrapped/variant-tail vocabulary reads the true word (o):
     # [human] / human。 / [prompt] / [API_KEY] read unknown or
     # invalid while the bare spelling judged, and princip•al
     # hid the stored principal behind a root fallback.
+    # Chinese-bracket/leet/dot-slash spellings (【human】 /
+    # hum4n / h.uman / 【enabled】 / enabl3d) read unknown or
+    # invalid the same way (q); judgement delegates to the
+    # retention shadow-word authority, known words only.
     word = _wrapped_strip(text)
-    return "".join(ch for ch in word if ch not in _VARIANT_DOTS)
+    word = "".join(ch for ch in word if ch not in _VARIANT_DOTS)
+    words = _KNOWN_VOCAB if known is None else known
+    if word in words:
+        return word
+    from .retention_value import shadow_word
+    shadow = shadow_word(word)
+    if not shadow:
+        return word
+    if known is None:
+        if not _KNOWN_SHADOW:
+            _KNOWN_SHADOW.update(
+                {shadow_word(word_): word_
+                 for word_ in _KNOWN_VOCAB})
+        return _KNOWN_SHADOW.get(shadow, word)
+    for candidate in words:
+        if shadow_word(candidate) == shadow:
+            return candidate
+    return word
+
+
+_KNOWN_SHADOW: Dict[str, str] = {}
 
 
 def _wrapped_strip(text: str) -> str:
@@ -232,6 +272,25 @@ def _split_secret(text: str) -> bool:
 
 _PLAIN_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRET_NEGATIVE_CACHE: set = set()
+# The mascot labelled authority reaches back into this
+# judgement through retention/compliance (q); a re-entrant
+# call skips the delegated labelled/namespace section --
+# the outer call is already judging that text.
+_DELEGATED_LOCAL = threading.local()
+_LABELLED_STEMS = (
+    "bank", "pin", "credit", "magic", "voter", "ssh",
+    "account", "national", "alarm", "passw", "secret",
+    "token", "emergency", "contact", "passport", "license",
+    "salary", "birth", "social", "tax", "otp", "totp",
+    "mnemonic", "seed", "credential", "private", "api",
+    "key", "invite", "reset", "verification", "session",
+    "recovery", "backup", "client", "access", "refresh",
+    "mother", "maiden", "ssn", "iban", "routing", "card",
+    "phone", "email", "address", "health", "medical",
+    "biometric", "身份证", "信用分", "手机号")
+_LABELLED_GATE = re.compile(
+    r"(?i)" + "|".join(_LABELLED_STEMS)
+    + r"|p@|s3cret|t0ken|k3y|[_@:\-./]|\d")
 
 
 def _secret_shaped(text: str) -> bool:
@@ -242,7 +301,6 @@ def _secret_shaped(text: str) -> bool:
     # 100k-char params string hung the judgement (g probe):
     # long tokens are windowed (overlap keeps a secret token
     # whole in some window), short-token text scans as-is.
-    from .redaction import contains_secret
     # Hot judgement paths re-judge the same plain ids (space /
     # principal / role) thousands of times; the authority scan
     # is a large regex battery.  Cache only negative results
@@ -250,6 +308,104 @@ def _secret_shaped(text: str) -> bool:
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     if plain and text in _SECRET_NEGATIVE_CACHE:
         return False
+    # Bare email is an identity, not a credential (q;
+    # principal keep list, actor parity); labelled email
+    # text is not a bare fullmatch and still judges below.
+    from .approval_value import _bare_email
+    if _bare_email(text):
+        return False
+    # Bank/pin/PII labelled values and dot/slash/leet label
+    # spellings (bank_account-<digits> / pin code 1234 /
+    # my pin is 1234 / magic.link.<value> / credit.sc0re.750)
+    # rode session id/label/preview/params/command verbatim
+    # while the mascot face already refused them (q);
+    # judgement delegates to that authority.  Spaced leet
+    # labels fold only the label tokens, the value token
+    # keeps its digits; numbered identities (key1) and prose
+    # (pin count is 3 / bank account explained) keep.
+    delegated = not getattr(_DELEGATED_LOCAL, "active", False)
+    if delegated:
+        _DELEGATED_LOCAL.active = True
+    try:
+        return _secret_shaped_delegated(text, plain, delegated)
+    finally:
+        if delegated:
+            _DELEGATED_LOCAL.active = False
+
+
+def _secret_shaped_delegated(text: str, plain: bool,
+                             delegated: bool) -> bool:
+    from .redaction import contains_secret
+    if delegated and not re.fullmatch(r"[A-Za-z]+[0-9]", text):
+        from .mascot_value import _labelled_bad_text
+        # Cheap gate (q): the labelled authority is quadratic
+        # on many-word text; benign word text with no label
+        # stem/digit/punctuation cannot match it.  Long text
+        # judges bounded snippets around gate matches only.
+        gate = _LABELLED_GATE
+        # Pure word/space text with no label stem cannot
+        # match; substring scans stay linear on 400k words.
+        lowered = text.lower() if len(text) > 8192 else ""
+        gate_hit = bool(gate.search(text)) if len(text) <= 8192 \
+            else any(ch in text for ch in "_@:-./") \
+            or any(ch.isdigit() for ch in text) \
+            or any(stem in lowered for stem in _LABELLED_STEMS)
+        if len(text) <= 8192:
+            labelled = gate_hit and _labelled_bad_text(text)
+        else:
+            labelled = False
+            for index, match in enumerate(
+                    gate.finditer(text) if gate_hit else ()):
+                if index >= 128:
+                    break
+                snippet = text[max(0, match.start() - 64):
+                               match.end() + 128]
+                if _labelled_bad_text(snippet):
+                    labelled = True
+                    break
+        if labelled:
+            return True
+        tokens = text.split()
+        if 2 <= len(tokens) <= 64 and gate.search(text):
+            from .retention_value import _LEET_WORD
+            for one in ("l", "i"):
+                folded = [
+                    token.translate(_LEET_WORD).replace(
+                        "l", one, 1)
+                    if one == "i" else token.translate(_LEET_WORD)
+                    for token in tokens[:-1]]
+                copy = " ".join(folded + [tokens[-1]])
+                if copy != text and _labelled_bad_text(copy):
+                    return True
+    # Synonym/non-ASCII namespace and leet-reserved identity
+    # (account:/worker:/4ccount:alice, human<non-ASCII>alice,
+    # nu11/gl0bal_legacy) posed beside the bare session
+    # identity while mascot/grant faces already refused
+    # them (q); judgement delegates to those authorities.
+    # read:docs/llama3:8b/café/alice<non-ASCII>bob keep.
+    if delegated and len(text) <= 512 and not any(
+            ch.isspace() for ch in text):
+        from .mascot_value import (
+            _leet_reserved, _synonym_namespace_refused)
+        # Exact reserved spellings are not secret-shaped:
+        # identity faces refuse them separately and the
+        # exact global_legacy Space bucket must keep (q).
+        if _synonym_namespace_refused(text) \
+                or (text not in _RESERVED_IDS
+                    and _leet_reserved(text)):
+            return True
+        # Non-ASCII namespace only in stem shape (q):
+        # human<non-ASCII>alice is a second identity, an
+        # emoji preview is not.
+        if not text.isascii() and re.match(
+                r"(?i)(?:account|person|identity|contact|"
+                r"operator|sender|author|creator|approver|"
+                r"reviewer|manager|leader|staff|worker|human|"
+                r"role|principal|agent|session|subject|login|"
+                r"chief)[^\x00-\x7f]", text):
+            from .grant_value import _identity_shape_refused
+            if _identity_shape_refused(text):
+                return True
     if _synonym_or_pii(text):
         return True
     # Leet/variant-colon secret label (n): p@ssword <value> and
@@ -283,7 +439,10 @@ def _secret_shaped(text: str) -> bool:
             return True
     if len(text) <= 4096:
         shaped = contains_secret(text)
-        if plain and not shaped:
+        # Only the outer judgement caches negatives (q): a
+        # re-entrant call skipped the delegated section and
+        # its negative would poison the cache.
+        if plain and delegated and not shaped:
             if len(_SECRET_NEGATIVE_CACHE) >= 8192:
                 _SECRET_NEGATIVE_CACHE.clear()
             _SECRET_NEGATIVE_CACHE.add(text)
@@ -410,6 +569,11 @@ def session_id_or_none(value: Any,
             or _windows_alias_id(token) \
             or any(_noncharacter(ch) for ch in token):
         return None
+    # Bare email identity keeps (q, principal parity); the
+    # token shape alone refused it while principal kept it.
+    from .approval_value import _bare_email
+    if _bare_email(token):
+        return token
     return token if _TOKEN_RE.match(token) else None
 
 
@@ -601,10 +765,22 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             folded_key = decoded_squashed_key(judged_key) \
                 or shadow_fold_text(
                     _decoded_vocab(judged_key)).strip(
-                        "[](){}<>\u00ab\u00bb")
-            if folded_key in shadow_keys:
+                        "[](){}<>\u00ab\u00bb\u3010\u3011")
+            # Leet/synonym-namespace shadow duplicate (q):
+            # n4me / account:name / account<non-ASCII>name
+            # beside name double-stored a second param
+            # identity; the namespace declaration itself
+            # refuses, leet identity delegates to the
+            # retention shadow-word authority.
+            from .mascot_value import _synonym_namespace_refused
+            if _synonym_namespace_refused(judged_key):
                 return _INVALID
-            shadow_keys.add(folded_key)
+            from .retention_value import shadow_word
+            identities = {folded_key, shadow_word(judged_key)}
+            identities.discard("")
+            if identities & shadow_keys:
+                return _INVALID
+            shadow_keys.update(identities)
             # Only the exact plain secret-named key stays for
             # drop-by-name consumers (n): wrapped/variant/leet/
             # spaced spellings evade that drop and refuse.
@@ -625,6 +801,19 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             # (api_key/private_key/...) keep the full judgement.
             if judged_key != "key" and sensitive_key(judged_key) \
                     and not _secret_named_key(judged_key):
+                return _INVALID
+            # Plaintext-field keys (q): bank_account /
+            # credit_score / voter_id / account_number rode
+            # params verbatim while drop-by-name consumers
+            # never dropped them; judgement delegates to the
+            # privacy plaintext-field table.  Exact plain
+            # secret-named keys keep the drop-by-name shape.
+            from .privacy_value import _is_plaintext_field
+            if judged_key != "key" \
+                    and _is_plaintext_field(judged_key) \
+                    and not (re.fullmatch(
+                        r"[A-Za-z0-9_-]+", judged_key)
+                        and _secret_named_key(judged_key)):
                 return _INVALID
             budget[1] -= len(judged_key)
             if budget[1] < 0:
@@ -722,6 +911,16 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         # vault name, case variants dedupe (Windows env names
         # are case-insensitive, two spellings were two lookups).
         name = _wrapped_strip(item)
+        # Leet spelling is the same vault name (q): API_K3Y
+        # beside API_KEY was a second lookup; a digit
+        # between letters/underscore respells, trailing
+        # numbered names (KEY1) keep.
+        name = re.sub(
+            r"(?<=[A-Za-z_])[013457](?=[A-Za-z_])",
+            lambda match: match.group().translate(
+                str.maketrans({"0": "O", "1": "L", "3": "E",
+                               "4": "A", "5": "S", "7": "T"})),
+            name)
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
                 or not _SECRET_NAME_RE.match(name):
             return None
@@ -760,12 +959,23 @@ def stored_config_principal(settings: Any) -> Optional[str]:
             continue
         folded = "".join(shadow_fold_text(
             _decoded_vocab(key)).split()).strip(
-                "[](){}<>\u00ab\u00bb")
+                "[](){}<>\u00ab\u00bb\u3010\u3011")
         folded = "".join(
             ch for ch in folded
             if ch not in "\u2044\u2236\u02f8\ua789\u29c2"
             and ch not in _VARIANT_DOTS)
-        if folded == "principal":
+        # Chinese-bracket/leet/synonym-namespace principal
+        # key (q): 【principal】 / princip4l read absent and
+        # the caller fell back to root, account:principal
+        # beside principal rode ignored; the judged
+        # spelling is the same field, conflicts refuse.
+        from .retention_value import shadow_word
+        remainder = re.split(r"[:\u2236]|[^\x00-\x7f]+", key)[-1]
+        from .mascot_value import _synonym_namespace_refused
+        if folded == "principal" \
+                or shadow_word(key) == "principal" \
+                or (_synonym_namespace_refused(key)
+                    and shadow_word(remainder) == "principal"):
             found.append(item)
     if not found or any(item != found[0] for item in found[1:]):
         return None
@@ -828,8 +1038,13 @@ def session_token_set_or_none(
             allowed_set.add(judged.lower())
     tokens = set()
     for item in items:
+        # Leet/wrapped spelling of an allowed token reads
+        # the true token (q), not an unknown capability.
+        known = None if allowed_set is None else \
+            _KNOWN_VOCAB | allowed_set
         token = session_id_or_none(
-            _vocab_word(item) if type(item) is str else item, 64)
+            _vocab_word(item, known) if type(item) is str
+            else item, 64)
         if token is None:
             return None
         token = token.lower()
@@ -933,10 +1148,12 @@ def session_lookup_key_or_none(value: Any,
     value = unicodedata.normalize("NFKC", value)
     if len(value) > cap or _secret_shaped(value) \
             or _reserved_or_homoglyph(value) \
-            or _windows_alias_id(value) \
-            or not _LOOKUP_RE.match(value):
+            or _windows_alias_id(value):
         return None
-    return value
+    from .approval_value import _bare_email
+    if _bare_email(value):
+        return value
+    return value if _LOOKUP_RE.match(value) else None
 
 
 def session_header_text_or_none(value: Any,
@@ -1051,6 +1268,14 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     judged_verdict = {}
     for key, item in verdict.items():
         judged_key = _vocab_word(key)
+        # Synonym-namespace shadow key (q): account:enabled
+        # beside enabled rode ignored; it is the same field
+        # and conflicts refuse below.
+        from .mascot_value import _synonym_namespace_refused
+        if _synonym_namespace_refused(key):
+            remainder = re.split(
+                r"[:\u2236]|[^\x00-\x7f]+", key)[-1]
+            judged_key = _vocab_word(remainder)
         if judged_key in judged_verdict \
                 and judged_verdict[judged_key] != item:
             return None

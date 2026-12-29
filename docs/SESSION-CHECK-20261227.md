@@ -311,3 +311,12 @@ CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
 - params 变体尾影子重复键（name•/name。 旁 name，含嵌套）整份拒绝，键身份委托 catalog decoded_squashed_key。
 - 守卫 tests/test_session_check_o_20261228.py 先红 6 后绿 6；窄回归 session a-o 74 passed / 5 红（b/b2/h 稀疏 sidecar 基线红，h manager 篡改行在 n 基线树同红实证，h 长文本计时高载红；--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
 - 部署注意：同义词 secret/标注 PII 文本、命名空间身份、变体影子重复键今后拒绝，包裹词表今后读真词。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 q（2026-12-28，接管停线 p）
+- 同义词/非 ASCII 命名空间（account:/person:/worker:/4ccount:alice、human密alice）与 leet 保留（nu11/n0ne/undef1ned/gl0bal_legacy）不再作 session/lookup 身份，判定委托 mascot/grant 权威；read:docs/llama3:8b/café/alice密bob/mary-ann/key1 保留。
+- bank/pin 标注文本（bank_account-<数字>/pin code 1234/my pin is 1234/credit-score-750/信用分 750/magic.link.<值>/magic/link/<值>/credit.sc0re.750/magic_1ink-<值>）不再骑 id/label/preview/params/command/text，判定委托 mascot 标注权威（重入守卫防 retention/compliance 回环，负缓存只外层写）；password manager/token count is 3/bank account explained/pin count is 3 散文保留。
+- 裸邮箱 alice@example.com 今后作 id/lookup/label/preview/params 保留（principal 定版，actor 同口径），标注邮箱仍判定。
+- params 明文字段键（bank_account/credit_score/voter_id/account_number/national_id）整份拒绝，判定委托 privacy 明文字段表，exact plain secret 命名键仍留 drop-by-name；leet/同义词影子重复键（n4me/account:name/account密name 旁 name）拒绝，author/token_count/country_code 保留。
+- 中文括号/leet/点斜杠词表读真词：kind 【human】/hum4n/h.uman、token 【prompt】/pr0mpt/p.rompt、secret 名 【API_KEY】/API_K3Y、lifecycle 【enabled】/enabl3d、存量 principal 键 【principal】/princip4l；同义词影子矛盾键（account:enabled/account:principal）冲突拒绝，垃圾仍 unknown/拒绝。
+- 部署注意：上述拼写今后拒绝，裸邮箱身份保留，包裹/leet 词表今后读真词。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+- 守卫 tests/test_session_check_q_20261228.py 先红 6 后绿 6；窄回归 session a-q 78 passed / 7 红（b/b2/h 稀疏 sidecar 基线红同 o 批，c 3 红为 audit-k 基线：其 token 判定拒 exact global_legacy 空间，本批 secret 判定已实证不误伤；--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
