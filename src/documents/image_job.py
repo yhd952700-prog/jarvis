@@ -158,3 +158,92 @@ def resize_images(src_dir: Any, out_dir: Any, max_width: int = 1600) -> Dict[str
     _atomic_write(out / "manifest.json",
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
+
+
+
+def contact_sheet_images(src_dir: Any, out_file: Any, cols: int = 4,
+                         thumb: int = 320) -> Dict[str, Any]:
+    """Tile a folder of images into one contact-sheet PNG + manifest.
+
+    Wiring, not a new codec/renderer: decoding, centre-crop fitting
+    (``ImageOps.fit``) and PNG encoding go directly through Pillow
+    (HPND, declared in pyproject.toml and NOTICE.md; no code copied).
+    Cells are square ``thumb`` x ``thumb`` in deterministic name order;
+    a corrupt image is recorded failed, never aborts the folder and
+    never leaves a fake tile. Non-images are counted skipped. The
+    sidecar manifest records per-file SHA-256/dimensions/cell and the
+    output SHA-256 for verification.
+    """
+    from PIL import Image, ImageOps
+
+    if isinstance(cols, bool) or not isinstance(cols, int) \
+            or not 1 <= cols <= 20:
+        raise ValueError("cols 须为 1-20 整数")
+    if isinstance(thumb, bool) or not isinstance(thumb, int) \
+            or not 16 <= thumb <= 2000:
+        raise ValueError("thumb 须为 16-2000 整数")
+    src = Path(src_dir).resolve()
+    out = Path(out_file).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out.suffix.lower() != ".png":
+        raise ValueError("输出文件须为 .png")
+    if out == src or src in out.parents:
+        raise ValueError("输出文件不能在源文件夹里面")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    tiles = []
+    failed = skipped = 0
+    for path in sorted(p for p in src.iterdir()
+                       if p.is_file() and not p.is_symlink())[:MAX_FILES]:
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            skipped += 1
+            entries.append({"source": path.name, "status": "skipped",
+                            "error": "不支持的后缀"})
+            continue
+        source_bytes = path.read_bytes()
+        entry: Dict[str, Any] = {
+            "source": path.name,
+            "source_sha256": _sha256(source_bytes),
+            "source_bytes": len(source_bytes),
+        }
+        try:
+            with Image.open(io.BytesIO(source_bytes)) as im:
+                im.load()
+                width, height = im.size
+                tile = ImageOps.fit(im.convert("RGB"), (thumb, thumb),
+                                    Image.LANCZOS)
+        except Exception as exc:  # corrupt image: record, never abort
+            failed += 1
+            entry.update(status="failed",
+                         error=f"{type(exc).__name__}: {exc}")
+            entries.append(entry)
+            continue
+        entry.update(status="placed", width=width, height=height,
+                     cell=len(tiles))
+        entries.append(entry)
+        tiles.append(tile)
+
+    rows = (len(tiles) + cols - 1) // cols if tiles else 0
+    sheet = Image.new("RGB", (cols * thumb, max(rows, 1) * thumb),
+                      (255, 255, 255))
+    for index, tile in enumerate(tiles):
+        sheet.paste(tile, ((index % cols) * thumb,
+                           (index // cols) * thumb))
+    buf = io.BytesIO()
+    sheet.save(buf, format="PNG")
+    body = buf.getvalue()
+    _atomic_write(out, body)
+    manifest: Dict[str, Any] = {
+        "job": "images-contact-sheet", "cols": cols, "thumb": thumb,
+        "rows": rows, "source_dir": str(src), "output": str(out),
+        "placed": len(tiles), "failed": failed, "skipped": skipped,
+        "output_width": sheet.width, "output_height": sheet.height,
+        "output_sha256": _sha256(body), "output_bytes": len(body),
+        "files": entries,
+    }
+    _atomic_write(Path(str(out) + ".manifest.json"),
+                  json.dumps(manifest, ensure_ascii=False,
+                             indent=2).encode("utf-8"))
+    return manifest

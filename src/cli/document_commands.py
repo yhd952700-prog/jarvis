@@ -25,6 +25,12 @@ def register_document_commands(sub) -> None:
     p_resize.add_argument("--src", required=True, help="source folder")
     p_resize.add_argument("--out", required=True, help="output folder")
     p_resize.add_argument("--max-width", type=int, default=1600)
+    p_sheet = p_images_sub.add_parser(
+        "contact-sheet", help="tile a folder of images into one PNG + manifest")
+    p_sheet.add_argument("--src", required=True, help="source folder")
+    p_sheet.add_argument("--out", required=True, help="output png file")
+    p_sheet.add_argument("--cols", type=int, default=4)
+    p_sheet.add_argument("--thumb", type=int, default=320)
     p_pdf = sub.add_parser("pdf", help="pdf jobs (real merge)")
     p_pdf_sub = p_pdf.add_subparsers(dest="pdf_command", required=True)
     p_merge = p_pdf_sub.add_parser(
@@ -114,6 +120,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "images" and getattr(args, "images_command", None) == "contact-sheet":
+        from src.documents.image_job import contact_sheet_images
+        try:
+            manifest = contact_sheet_images(args.src, args.out, args.cols, args.thumb)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "placed", "failed", "skipped", "cols", "rows", "output")},
             ensure_ascii=False,
         ))
         return 0
