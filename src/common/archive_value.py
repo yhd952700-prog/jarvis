@@ -38,6 +38,14 @@ sensitive synonyms (authorization/privatekey/clientsecret/
 mnemonic/dsn/plurals) were not sensitive, and leading-zero or
 giant numeric version segments were second version identities.
 
+archive-check-f: variant/wrapped/overlay spellings were second
+member/pattern identities, synonym/leet sensitive marker keys
+(magic_link/passw0rd) rode while token_count was refused, leet
+shadow duplicate marker keys (4uthor beside author) coexisted,
+and labelled PII rode member names.  Variant delegates catalog,
+overlay delegates principal, sensitive keys delegate privacy,
+PII delegates redaction.
+
 archive-check-d: percent-encoded spellings were second member/
 root/pattern/label/marker-key identities, separator-split secrets
 rode member/pattern/marker text and a secret-shaped version,
@@ -121,6 +129,46 @@ def _encoded_or_split_secret(text: str) -> bool:
     return False
 
 
+_WRAP_OPEN = "([{\u00ab\u2039\u300c\u300e\u3008\u3010\u3014"
+_WRAP_CLOSE = ")]}\u00bb\u203a\u300d\u300f\u3009\u3011\u3015"
+_VARIANT_TAIL = "\u2022\u00b7\u3002\uff0e\u2219\u22c5"
+
+
+def _variant_wrapped_overlay(text: str) -> bool:
+    """Variant/wrapped/overlay second spelling (archive-f).
+
+    Variant punctuation delegates the catalog authority,
+    overlay marks delegate principal; a wrapped stem
+    (``[alice].txt``) or variant tail (``a\\u2022.txt``) is the
+    same second identity beside the bare member.
+    """
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
+
+    if overlay_mark_refused(text):
+        return True
+    for part in re.split(r"[/\s]+", text):
+        if not part or part in ("*", "**"):
+            continue
+        if _encoded_variant_refused(part):
+            return True
+        stem = part.split(".", 1)[0]
+        if len(stem) > 2 and stem[0] in _WRAP_OPEN \
+                and stem[-1] in _WRAP_CLOSE:
+            return True
+        if stem and stem[-1] in _VARIANT_TAIL:
+            return True
+    return False
+
+
+def _labelled_pii(text: str) -> bool:
+    from src.common.redaction import pii_violations
+    # Filename separators hide the label colon/space the PII
+    # authority keys on; judge a separator-folded copy too.
+    folded = re.sub(r"[-_/.]+", " ", text)
+    return bool(pii_violations(text) or pii_violations(folded))
+
+
 def _joiner_edge(text: str) -> bool:
     return text[:1] in ("\u200c", "\u200d") \
         or text[-1:] in ("\u200c", "\u200d")
@@ -145,7 +193,9 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
     raw = unicodedata.normalize(
         "NFKC", text).replace("\\", "/").strip()
     if not raw or raw.startswith(("/", "~")) or _CONTROL.search(raw) \
-            or _encoded_or_split_secret(raw):
+            or _encoded_or_split_secret(raw) \
+            or _variant_wrapped_overlay(raw) \
+            or _labelled_pii(raw):
         return None
     parts = []
     for part in raw.split("/"):
@@ -235,7 +285,8 @@ def judged_archive_patterns_or_none(value: Any) -> Optional[Tuple[str, ...]]:
             return None
         pattern = _MULTI_SPACE.sub(
             " ", unicodedata.normalize("NFKC", pattern.strip()))
-        if _encoded_or_split_secret(pattern):
+        if _encoded_or_split_secret(pattern) \
+                or _variant_wrapped_overlay(pattern):
             return None
         if _filler_or_noncharacter(pattern) \
                 or _mixed_homoglyph(pattern) \
@@ -279,7 +330,12 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
         out = {}
         seen = set()
         for key, value in pairs:
-            folded = "".join(shadow_fold_text(key).split())
+            # Leet shadow duplicates (4uthor beside author)
+            # are one key identity (archive-f).
+            folded = "".join(shadow_fold_text(key).split()).translate(
+                str.maketrans({"0": "o", "1": "l", "3": "e",
+                               "4": "a", "5": "s", "7": "t",
+                               "@": "a", "$": "s"}))
             if folded in seen:
                 raise ValueError("duplicate marker key")
             seen.add(folded)
@@ -354,11 +410,22 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                 seg_variants = set()
                 for seg in segments:
                     seg_variants |= _variants(seg)
-                if seg_variants & _SENSITIVE_SEGMENTS \
-                        or _variants(squashed) & _SENSITIVE_SEGMENTS \
-                        or _variants(squashed) & _SENSITIVE_SQUASHED \
-                        or seg_variants & {"authorization", "dsn",
-                                           "mnemonic"}:
+                from src.common.privacy_value import (
+                    _is_plaintext_field,
+                )
+                # Synonym/leet sensitive keys delegate the
+                # privacy authority; token_count is a count,
+                # not a credential (archive-f).
+                if _is_plaintext_field(key) or (
+                        squashed != "tokencount" and (
+                            seg_variants & _SENSITIVE_SEGMENTS
+                            or _variants(squashed)
+                            & _SENSITIVE_SEGMENTS
+                            or _variants(squashed)
+                            & _SENSITIVE_SQUASHED
+                            or seg_variants & {"authorization",
+                                               "dsn",
+                                               "mnemonic"})):
                     return None, False
                 judged, ok = _judged(item, depth + 1)
                 if not ok:
