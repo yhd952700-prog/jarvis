@@ -73,13 +73,31 @@ def scan_json_shape(payload: str) -> None:
     from .catalog_value import squashed_key
 
     total_commas = 0
+    total_elements = 0
     depth = 0
-    #: 每一层容器：[逗号数量, 是否出现过 token, 开括号, 键集, 是否等键]
-    frames: list[list[Any]] = [[0, False, "", set(), False]]
+    #: 每一层容器：[逗号数量, 是否出现过 token, 开括号, 键集, 是否等键,
+    #: 元素数量, 是否等值]。元素按值/成员起点计数（input-check：
+    #: 缺逗号的容器此前绕过元素帽与重复键判定）。
+    frames: list[list[Any]] = [[0, False, "", set(), False, 0, True, False]]
+
+    def count_element(frame: list[Any]) -> None:
+        nonlocal total_elements
+        frame[5] += 1
+        total_elements += 1
+        if frame[5] > MAX_JSON_ELEMENTS:
+            _raise_shape(
+                f"请求中单个容器元素过多，最多允许 {MAX_JSON_ELEMENTS} 个；请分批提交。"
+            )
+        if total_elements > MAX_JSON_TOTAL_ELEMENTS:
+            _raise_shape(
+                f"请求中元素过多，最多允许 {MAX_JSON_TOTAL_ELEMENTS} 个；请分批提交。"
+            )
     length = len(payload)
     index = 0
     while index < length:
         char = payload[index]
+        if char not in "abcdefghijklmnopqrstuvwxyz":
+            frames[-1][7] = False
         if char == '"':
             start = index
             index += 1
@@ -117,7 +135,10 @@ def scan_json_shape(payload: str) -> None:
                 if ord(current) < 0x20:
                     _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
                 index += 1
-            if closed and frames[-1][2] == "{" and frames[-1][4]:
+            if closed and frames[-1][2] == "{" \
+                    and not frames[-1][6]:
+                # Key position, comma or not (input-check:
+                # {"a":1 "a":2} skipped the duplicate check).
                 try:
                     key = json.loads(payload[start:index + 1])
                 except ValueError:
@@ -131,15 +152,27 @@ def scan_json_shape(payload: str) -> None:
                         "请求中存在重复字段，请检查后重试。")
                 frames[-1][3].add(squashed)
                 frames[-1][4] = False
+                count_element(frames[-1])
+            elif frames[-1][2] != "{":
+                # Discrete value token; object members
+                # already counted at the key.
+                count_element(frames[-1])
+                frames[-1][6] = False
+            else:
+                frames[-1][6] = False
             frames[-1][1] = True
         elif char in "{[":
             frames[-1][1] = True
+            if frames[-1][2] != "{":
+                count_element(frames[-1])
+            frames[-1][6] = False
             depth += 1
             if depth > MAX_JSON_DEPTH:
                 _raise_shape(
                     f"请求嵌套层级过深，最多允许 {MAX_JSON_DEPTH} 层；请拆分后再试。"
                 )
-            frames.append([0, False, char, set(), char == "{"])
+            frames.append(
+                [0, False, char, set(), char == "{", 0, char == "[", False])
         elif char in "}]":
             if depth <= 0 or len(frames) <= 1:
                 _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
@@ -169,37 +202,71 @@ def scan_json_shape(payload: str) -> None:
                 )
             if frames[-1][2] == "{":
                 frames[-1][4] = True
+                frames[-1][6] = False
+            else:
+                frames[-1][6] = True
+        elif char == ":":
+            if frames[-1][2] == "{":
+                frames[-1][6] = True
+            frames[-1][1] = True
         elif char in " \t\r\n":
             pass
-        elif char == "-" or char.isdigit():
+        elif char == "-" or char in "0123456789":
+            # ASCII only (input-check): a fullwidth/Arabic
+            # digit satisfied str.isdigit but the ASCII token
+            # scan advanced zero chars — infinite loop in
+            # the gateway pre-parse gate.
             end = index
             while end < length and payload[end] in "+-0123456789.eE":
                 end += 1
             token = payload[index:end]
-            digits = sum(c.isdigit() for c in token)
+            digits = sum(c in "0123456789" for c in token)
+            # Significant digits (input-check): 0.000...1
+            # with 5000 fraction zeros is tiny, not oversized;
+            # only a giant integer / significant mantissa or
+            # a positive exponent overflows downstream.
+            mantissa = token.lstrip("+-").split("e")[0].split("E")[0]
+            significant = len(
+                mantissa.replace(".", "").lstrip("0"))
             exponent = 0
             for marker in ("e", "E"):
                 if marker in token:
                     tail = token.rsplit(marker, 1)[-1]
-                    if tail.lstrip("+-").isdigit() \
-                            and len(tail.lstrip("+-")) <= 6:
-                        exponent = int(tail)
-                    elif tail.lstrip("+-").isdigit():
-                        exponent = 10 ** 7
+                    if tail.lstrip("+-") and all(
+                            c in "0123456789"
+                            for c in tail.lstrip("+-")):
+                        exponent = int(tail) \
+                            if len(tail.lstrip("+-")) <= 6 \
+                            else (10 ** 7 if not tail.startswith("-")
+                                  else -(10 ** 7))
                     break
             overflow = False
-            if digits <= 4300 and any(c in token for c in ".eE"):
+            if significant <= 4300 and any(c in token for c in ".eE"):
                 try:
                     overflow = float(token) in (
                         float("inf"), float("-inf"))
                 except ValueError:
                     overflow = False
-            if digits > 4300 or abs(exponent) > 400 or overflow:
+            if significant > 4300 or exponent > 400 or overflow \
+                    or (digits > 4300
+                        and not any(c in token for c in ".eE")):
                 _raise_shape(
                     "请求中数字过大，请检查后重试。")
+            if frames[-1][2] != "{":
+                count_element(frames[-1])
+            frames[-1][6] = False
             frames[-1][1] = True
             index = end - 1
         else:
+            # Literal letters (true/false/null) count once
+            # per contiguous word; other stray tokens count
+            # each, comma or not.
+            if frames[-1][2] != "{" and not (
+                    char in "abcdefghijklmnopqrstuvwxyz"
+                    and frames[-1][7]):
+                count_element(frames[-1])
+            frames[-1][7] = char in "abcdefghijklmnopqrstuvwxyz"
+            frames[-1][6] = False
             frames[-1][1] = True
         index += 1
 
@@ -613,8 +680,12 @@ def field_label_from_info(info: Any, fallback: str = "") -> str:
             if separator in text:
                 text = text.split(separator)[0]
         text = text.strip()
-        if text and not _payload_is_unsafe_text(text) and not secret_text(text):
-            return text[:64]
+        # Single-line judgement delegates to clean_label
+        # (input-check: a newline/tab title rode error
+        # labels past it as log injection).
+        cleaned = clean_label(text)
+        if cleaned != "该字段" or text == "该字段":
+            return cleaned
     return clean_label(fallback) if type(fallback) is str else "该字段"
 
 
@@ -686,6 +757,7 @@ def translate_validation_error(
         if message.startswith("Value error, "):
             message = message[len("Value error, "):].strip()
         if message and "\n" not in message and "\r" not in message \
+                and "\t" not in message \
                 and not secret_text(message) \
                 and not _payload_is_unsafe_text(message) \
                 and len(message) <= 200:
