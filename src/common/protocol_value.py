@@ -42,6 +42,33 @@ def _fold_key(key: str) -> str:
     return " ".join(shadow_fold_text(key).split())
 
 
+def _decoded_fold_key(key: str) -> str:
+    """Key identity after entity/percent/escape decoding.
+
+    protocol-check-f: ``space%5fid`` / ``space&#95;id`` /
+    ``space&lowbar;id`` beside ``space_id`` rode a frame as a
+    second identity for the same field; the shadow fold alone
+    never decoded them.  Judgement only -- a lone encoded-
+    looking key keeps its spelling, only a decoded duplicate
+    refuses.
+    """
+    if not any(ch in key for ch in "&%\\"):
+        return _fold_key(key)
+    import html
+    import re
+    from urllib.parse import unquote
+    decoded = key
+    for _ in range(3):
+        nxt = unquote(html.unescape(decoded))
+        nxt = re.sub(
+            r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))",
+            lambda m: chr(int(m.group(1) or m.group(2), 16)), nxt)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    return _fold_key(decoded)
+
+
 def _canonical_fields(frame: Dict[str, Any],
                       known: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
     """Reserved fields by exact or shadow spelling, one identity.
@@ -73,6 +100,12 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
     if type(value) is int:
         if value.bit_length() > 8192:
             raise ValueError("integer too large in frame")
+        # protocol-check-f: giant ints are frame text too;
+        # thousands of 2400-digit ints dumpsed megabytes
+        # before the size check ever refused.
+        budget[1] -= value.bit_length() * 30103 // 100000 + 2
+        if budget[1] < 0:
+            raise ValueError("frame text too large")
         return value
     if type(value) is float:
         if not math.isfinite(value):
@@ -108,7 +141,7 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
                    or 0xFDD0 <= ord(ch) <= 0xFDEF
                    or (ord(ch) & 0xFFFE) == 0xFFFE for ch in key):
                 raise ValueError("invisible frame key")
-            fold = _fold_key(key)
+            fold = _decoded_fold_key(key)
             if fold in seen_folds:
                 raise ValueError("shadow duplicate key in frame")
             seen_folds.add(fold)
@@ -129,10 +162,15 @@ def _identity_shape_refused(label: str) -> bool:
     authority; ``ping;rm`` / ``alice|bob`` injection
     characters refuse on this face too.
     """
+    from src.common.grant_value import _named_entity_shadow
     from src.common.principal_names import (
         identity_edge_refused, identity_shape_refused)
+    # protocol-check-f: legacy no-semicolon entities
+    # (``alice&ampbob``) rode method/id; the named-entity
+    # judgement delegates to the grant authority.
     return identity_shape_refused(label) \
         or identity_edge_refused(label) \
+        or _named_entity_shadow(label) \
         or any(ch in label for ch in ";|<>?#,")
 
 
@@ -163,6 +201,10 @@ def _judged_method(value: Any) -> Optional[str]:
     label = usage_label_or_none(value, MAX_METHOD_CHARS)
     if not label or " " in label or label != unicodedata.normalize(
             "NFKC", value) or _identity_shape_refused(label):
+        return None
+    # protocol-check-f: ``rpc.`` is the JSON-RPC reserved
+    # system-extension namespace, never an application method.
+    if label.casefold().startswith("rpc."):
         return None
     return label
 
@@ -292,10 +334,12 @@ def _retained_line(line: str) -> str:
     secret shapes redacted by the redaction authority."""
     from src.common.distill_value import secret_shaped
     from src.common.redaction import redact_text
+    # protocol-check-f: Cc controls (ESC/BEL/C1 CSI) rode the
+    # retained line as terminal escape injection.
     cleaned = "".join(
         ch for ch in line[:MAX_RETAINED_LINE]
         if unicodedata.category(ch) not in
-        ("Cf", "Cs", "Zl", "Zp", "Co", "Cn"))
+        ("Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn"))
     # Split/encoded secret shapes redact_text alone missed;
     # the whole retained line reads as a marker, never rides.
     if secret_shaped(cleaned):
@@ -319,7 +363,11 @@ def parse_ndjson_event_lines(value: Any) -> Tuple[List[Dict[str, Any]], List[str
     unparsed: List[str] = []
     truncated = False
     scanned = 0
-    for line in text.splitlines():
+    # protocol-check-f: splitlines also breaks on U+2028/
+    # U+0085/VT/FF inside JSON string values, losing the
+    # event; NDJSON framing is LF (CRLF tolerated) only.
+    for raw_line in text.split("\n"):
+        line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
         # Blank lines count toward the bounded scan: an
         # unbounded blank prefix scanned without limit, and
         # a garbage prefix hid later real events.  Scan is
