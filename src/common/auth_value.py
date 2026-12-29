@@ -943,3 +943,63 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
         if name not in out:
             out.append(name)
     return out
+
+
+# Keycloak audit (20261229, Apache-2.0, design learned, no code
+# taken): authentication flows carry an assurance level; sensitive
+# applications demand step-up authentication (fresh strong factor:
+# OTP / WebAuthn / passkey) instead of trusting an old session, a
+# realm binds a session to one tenant, and revocation / single
+# logout kills the session everywhere.  Jarvis has no owner login
+# wall (localhost + approval gates), so the judgement is narrower:
+# routine work rides the local session, sensitive actions need a
+# fresh strong factor, critical ones (keys, spending, permission
+# open-all) need a fresher one plus explicit owner confirmation.
+# A password alone never satisfies step-up, a session never crosses
+# Space, and garbage never proceeds.
+STEP_UP_SENSITIVITIES = frozenset({"routine", "sensitive", "critical"})
+STEP_UP_METHODS = frozenset({
+    "local_session", "password", "otp", "webauthn", "passkey",
+    "hardware_key", "recovery_code"})
+STEP_UP_STRONG_METHODS = frozenset({
+    "otp", "webauthn", "passkey", "hardware_key"})
+STEP_UP_MAX_AGE_SECONDS = {"sensitive": 300, "critical": 120}
+
+
+def judged_step_up(*, sensitivity, auth_methods, auth_age_seconds,
+                   space_id, session_space_id, revoked,
+                   owner_confirmed):
+    if type(sensitivity) is not str \
+            or sensitivity not in STEP_UP_SENSITIVITIES:
+        return None
+    if type(auth_methods) is not list or not 1 <= len(auth_methods) <= 8 \
+            or any(type(m) is not str or m not in STEP_UP_METHODS
+                   for m in auth_methods):
+        return None
+    if type(auth_age_seconds) not in (int, float) \
+            or isinstance(auth_age_seconds, bool) \
+            or not math.isfinite(auth_age_seconds) \
+            or auth_age_seconds < 0:
+        return None
+    if type(space_id) is not str or not space_id.strip() \
+            or type(session_space_id) is not str \
+            or not session_space_id.strip():
+        return None
+    if type(revoked) is not bool or type(owner_confirmed) is not bool:
+        return None
+    if revoked:
+        return "refuse_revoked"
+    if session_space_id != space_id:
+        return "refuse_cross_space"
+    if sensitivity == "routine":
+        return "proceed"
+    strong = bool(STEP_UP_STRONG_METHODS.intersection(auth_methods))
+    if not strong or auth_age_seconds > STEP_UP_MAX_AGE_SECONDS[sensitivity]:
+        return "step_up_required"
+    if sensitivity == "critical" and not owner_confirmed:
+        return "refuse_no_owner_confirm"
+    return "proceed"
+
+
+def step_up_may_proceed(outcome) -> bool:
+    return outcome == "proceed"
