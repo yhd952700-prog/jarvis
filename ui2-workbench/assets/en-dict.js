@@ -8727,7 +8727,8 @@ const e = {
   "空间管家：已记": "Space steward: logged",
   "素材管家：已记": "Media steward: logged",
   "绩效管家：已记": "Performance steward: logged",
-  "（点我记一次）": "(tap to log once)"
+  "（点我记一次）": "(tap to log once)",
+  "话术管家：已记": "Script steward: logged"
 }, t = e;
 export {
   t as dict
