@@ -91,9 +91,17 @@ def secret_hash_or_raise(value: Any) -> str:
     generic secret scan (ci36): a sha256 hexdigest starting
     ``00`` matches a vendor-token pattern, so ~1/256 of
     genuine pairing hashes were refused at claim time.
+    Code-check-b: upper/fullwidth/encoded/padded spellings
+    of the same digest canonicalize to the producer spelling
+    instead of never matching at claim/verify time.
     """
-    if type(value) is str and _HEX_DIGEST_RE.fullmatch(value):
-        return value
+    if type(value) is str and len(value) <= 1024:
+        from .invite_value import _decoded
+
+        canonical = unicodedata.normalize(
+            "NFKC", _decoded(value.strip(" \t"))).lower()
+        if _HEX_DIGEST_RE.fullmatch(canonical):
+            return canonical
     if type(value) is not str or not _HASH_RE.fullmatch(value) \
             or any(ch in _BIDI or ord(ch) < 32 or ord(ch) == 127
                    for ch in value) or _shadow_glyph(value) \

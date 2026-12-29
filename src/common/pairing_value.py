@@ -69,14 +69,14 @@ def epoch_or_none(value: Any) -> Optional[float]:
 def presented_pairing_code_or_none(value: Any) -> Optional[str]:
     """Presented pairing code canonical or None.
 
-    Copied grouping folds to the issued code; shadow digits
-    refuse outright on the pairing claim face (pairing-check-b,
-    totp_value ascii_only contract).
+    Shadow digits, copied grouping and encoded spellings
+    fold to the issued code (code-check / code-check-b;
+    supersedes the pairing-check-b shadow reject -- folding
+    digit scripts adds no guessing surface).
     """
     from .totp_value import digit_code_or_none
 
-    return digit_code_or_none(
-        value, min_len=4, max_len=32, ascii_only=True)
+    return digit_code_or_none(value, min_len=4, max_len=32)
 
 
 MAX_PAIR_CODE_ATTEMPTS = 5

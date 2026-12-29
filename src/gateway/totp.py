@@ -262,20 +262,42 @@ def _backup_code_index(hashes: List[str], code: str) -> Optional[int]:
     return None
 
 
+def _judged_backup_hash(stored: Any) -> str:
+    """Stored backup hash canonical or empty.
+
+    Upper/padded/encoded spellings of the same digest are
+    the same code (code-check-b); judgement delegates to
+    the invite stored-hash authority.
+    """
+    from src.common.invite_value import stored_code_hash_or_empty
+
+    return stored_code_hash_or_empty(stored)
+
+
+def _backup_remaining_count(hashes: List[str]) -> int:
+    """Distinct judged backup hashes; garbage never counts."""
+    return len({
+        judged for judged in map(_judged_backup_hash, hashes)
+        if judged})
+
+
 def _backup_code_indices(hashes: List[str], code: str) -> List[int]:
     """Every row carrying this code (code-check 20261228).
 
     Duplicate stock hash rows let one backup code be spent
-    twice; consuming a code burns all its rows.
+    twice; consuming a code burns all its rows, including
+    upper/padded/encoded spellings of the same digest
+    (code-check-b).
     """
     if not _canonical_backup_code(code):
         return []
     target = _hash_backup_code(code)
     return [
         index for index, stored in enumerate(hashes)
-        if type(stored) is str
+        if _judged_backup_hash(stored)
         and hmac.compare_digest(
-            stored.encode("utf-8"), target.encode("utf-8"))
+            _judged_backup_hash(stored).encode("utf-8"),
+            target.encode("utf-8"))
     ]
 
 
@@ -579,8 +601,9 @@ def backup_codes_remaining(principal: str) -> int:
     hashes = record.get("backup_hashes")
     if not isinstance(hashes, list):
         return 0
-    # Duplicate rows are one code, not two (code-check).
-    return len({item for item in hashes if type(item) is str})
+    # Duplicate/spelling-variant rows are one code, and
+    # garbage rows never count (code-check / code-check-b).
+    return _backup_remaining_count(hashes)
 
 
 def verify_login_second_factor(
@@ -665,9 +688,8 @@ def _verify_reserved(
             )
             _put_record(principal, record)
             _clear_failures(principal)
-            return ("backup_code", len({
-                item for item in record["backup_hashes"]
-                if type(item) is str}))
+            return ("backup_code", _backup_remaining_count(
+                record["backup_hashes"]))
         # 预留已计作一次失败，不重复记账。
         raise TotpError("invalid")
 

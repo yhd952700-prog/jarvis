@@ -46,7 +46,11 @@ def test_claim_and_verify_model_shapes():
     from src.gateway.cross_device import DeviceVerify, PairClaim
 
     assert PairClaim(code=" 12345678 ").code == "12345678"
-    for bad in ("١٢٣٤٥٦٧٨", "1234567²", "１２３４", "1234abcd"):
+    # Shadow digits fold to the issued code (code-check /
+    # code-check-b supersede the pairing-check-b reject).
+    assert PairClaim(code="١٢٣٤٥٦٧٨").code == "12345678"
+    assert PairClaim(code="１２３４５６７８").code == "12345678"
+    for bad in ("1234abcd",):
         with pytest.raises(Exception):
             PairClaim(code=bad)
     ok = DeviceVerify(device_id="dev-1", device_secret="example-abcDEF123_-xyz")

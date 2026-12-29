@@ -75,11 +75,14 @@ def test_verify_window_and_replay_step() -> None:
     assert verify_code_at(SECRET, "602287", now=59) == 2
     assert verify_code_at(SECRET, "000000", now=59) is None
     assert verify_totp_code(SECRET, "996 554", now=59) == 1
+    # Shadow digits fold at the presented-code authority
+    # (code-check-b); pyotp still computes the OTP itself.
+    assert verify_code_at(SECRET, "９９６５５４", now=59) == 1
 
 
 @pytest.mark.parametrize(
     "code",
-    ["abc996554xyz", "99655", "9965544", "", "99655a", "９９６５５４"],
+    ["abc996554xyz", "99655", "9965544", "", "99655a"],
 )
 def test_verify_rejects_malformed_code(code: str) -> None:
     assert verify_code_at(SECRET, code, now=59) is None

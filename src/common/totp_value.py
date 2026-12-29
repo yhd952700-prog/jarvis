@@ -125,9 +125,21 @@ def backup_count_or_none(value: Any) -> Optional[int]:
     return value
 
 
+def _decoded(text: str) -> str:
+    """Entity/percent/escape + QP decoding, one spelling.
+
+    Delegates to the invite one-time-code authority (which
+    delegates to protocol): an encoded presented code is
+    the issued code, not a second code that never matches
+    (code-check-b 20261228).
+    """
+    from .invite_value import _decoded as _invite_decoded
+
+    return _invite_decoded(text)
+
+
 def digit_code_or_none(
-        value: Any, *, min_len: int, max_len: int,
-        ascii_only: bool = False) -> Optional[str]:
+        value: Any, *, min_len: int, max_len: int) -> Optional[str]:
     """Presented digit code (TOTP / pairing) canonical or None.
 
     Shadow digits (fullwidth, Arabic-Indic, Devanagari) are
@@ -138,14 +150,15 @@ def digit_code_or_none(
     are tolerated. Anything else -- letters, underscores,
     bidi controls, leading/trailing/doubled separators,
     expansion spellings -- refuses instead of being
-    stripped into a match.  ``ascii_only`` faces (TOTP verify
-    pyotp-equivalence, pairing claim model) refuse shadow
-    digits outright instead of folding them.
+    stripped into a match.  Encoded (entity/percent/QP)
+    spellings decode first, same as the invite face
+    (code-check-b); there is no ascii-only second judgement
+    on the TOTP/pairing verify faces.
     """
     text = _plain(value)
-    if text is None:
+    if text is None or len(text) > 8 * max_len + 16:
         return None
-    text = text.strip()
+    text = _decoded(text).strip()
     if not text or len(text) > 4 * max_len + 8:
         return None
     digits = []
@@ -160,8 +173,6 @@ def digit_code_or_none(
         if "0" <= ch <= "9":
             digits.append(ch)
             continue
-        if ascii_only:
-            return None
         folded = unicodedata.normalize("NFKD", ch)
         if len(folded) == 1 and "0" <= folded <= "9":
             digits.append(folded)
@@ -191,9 +202,10 @@ def backup_code_canonical_or_none(value: Any) -> Optional[str]:
     -- it would mint a spelling that was never issued.
     """
     text = _plain(value)
-    if text is None:
+    if text is None or len(text) > 512:
         return None
-    text = text.strip()
+    # Encoded spellings decode first (code-check-b).
+    text = _decoded(text).strip()
     if not text or any(
             unicodedata.category(ch) in ("Cc", "Cf", "Cs")
             and ch != "\t" for ch in text):

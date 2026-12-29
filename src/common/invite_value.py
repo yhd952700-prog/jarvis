@@ -106,11 +106,13 @@ def stored_code_hash_or_empty(value: Any) -> str:
     account record verbatim.  Invite-check-f: an uppercase-hex
     / ``SHA256:`` / padded spelling of the same digest read as
     no live code; it canonicalizes to the producer spelling.
+    Code-check-b: encoded (entity/percent/QP) colon/hex
+    spellings likewise canonicalize instead of reading dead.
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 1024:
         return ""
     canonical = unicodedata.normalize(
-        "NFKC", value.strip(" \t")).lower()
+        "NFKC", _decoded(value.strip(" \t"))).lower()
     if _HASH_RE.fullmatch(canonical):
         return canonical
     return ""

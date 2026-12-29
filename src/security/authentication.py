@@ -935,7 +935,10 @@ class MfaManager:
         raw_failures = failures_table.get(judged_user, [])
         failures = []
         if type(raw_failures) is list:
-            for stamp in raw_failures[:10000]:
+            # Wide scan, judged stamps only: a garbage prefix
+            # must not hide true failures past a slice
+            # (code-check-b).
+            for stamp in raw_failures[:100000]:
                 if type(stamp) in (int, float) and stamp == stamp \
                         and abs(stamp) != float("inf") \
                         and 0 <= now - stamp < self._ATTEMPT_WINDOW:
@@ -955,7 +958,9 @@ class MfaManager:
         backup_table = self._table("_backup_codes")
         raw_backup = backup_table.get(judged_user, []) \
             if backup_table is not None else []
-        backup_rows = raw_backup[:10000] \
+        # Wide scan: garbage prefix must not hide the true
+        # backup row past a slice (code-check-b).
+        backup_rows = raw_backup[:100000] \
             if type(raw_backup) is list else []
         if canonical is not None:
             # Burn every duplicate row: one code spends once
@@ -1064,7 +1069,7 @@ class MfaManager:
             backup_code_canonical_or_none)
 
         codes = []
-        for row in rows[:10000]:
+        for row in rows[:100000]:
             canonical = backup_code_canonical_or_none(row)
             if canonical is not None and canonical not in codes:
                 codes.append(canonical)
