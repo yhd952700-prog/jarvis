@@ -959,3 +959,54 @@ def judged_message_branch(action, *, role, message_id, parent_id,
 
 def message_branch_may_fork(action, **kwargs) -> bool:
     return judged_message_branch(action, **kwargs) == "fork_branch"
+
+
+
+# Zulip audit (20261229, queue 123, Apache-2.0, design learned,
+# no code taken): topic-based threading binds every message to a
+# named stream + topic so conversations stay findable instead of
+# scattering.  Jarvis had no sole authority naming when a topic
+# message may route; cross-Space mentions and unapproved external
+# sends must never ride a topic.
+MAX_TOPIC_NAME = 128
+
+
+def judged_topic_message_route(*, space_id, topic,
+                               sender_is_member, mentions,
+                               space_members, external, approved,
+                               history_kept):
+    for value in (sender_is_member, external, approved,
+                  history_kept):
+        if type(value) is not bool:
+            return None
+    if type(space_id) is not str or not space_id.strip() \
+            or len(space_id) > MAX_TOPIC_NAME:
+        return None
+    if type(topic) is not str or len(topic) > MAX_TOPIC_NAME:
+        return None
+    if type(mentions) not in (tuple, list) \
+            or type(space_members) not in (tuple, list):
+        return None
+    for group in (mentions, space_members):
+        if any(type(item) is not str or not item.strip()
+               for item in group):
+            return None
+        if len(set(group)) != len(group):
+            return None
+    if not topic.strip():
+        return "refuse_no_topic"
+    if topic.strip() in ("*", "#", "all"):
+        return "refuse_wildcard_topic"
+    if not sender_is_member:
+        return "refuse_sender_not_member"
+    if any(item not in space_members for item in mentions):
+        return "refuse_mention_outside_space"
+    if external and not approved:
+        return "refuse_external_needs_approval"
+    if not history_kept:
+        return "refuse_history_not_kept"
+    return "route_to_topic"
+
+
+def topic_message_may_route(**kwargs) -> bool:
+    return judged_topic_message_route(**kwargs) == "route_to_topic"
