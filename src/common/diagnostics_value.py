@@ -77,6 +77,34 @@ def judged_count(value: Any, cap: int = _COUNT_MAX) -> int:
     return 0
 
 
+def judged_disk_status(free: Any, no_space: Any,
+                       min_free: Any) -> tuple:
+    """Disk-space check category; unknown never folds into clear.
+
+    Layering learned from dsh-purge patch-state/selfcheck (MIT,
+    Copyright (c) 2026 小杨): unreadable/unlocated is its own
+    category and a failed status read must not collapse into
+    "all passed".  Before this, an unknown ``data_free_bytes``
+    (collector failure reads None, tampered/legacy bundles carry
+    str/negative/bool) read clear "剩余空间充足", and ``True``
+    read detected at 0 MB.  Only an exact non-negative int is a
+    reading; a proven no-space write failure is detected even
+    when the reading is unknown; garbage flags fabricate
+    nothing.  Returns ``(status, shown_mb_or_None)`` with
+    status in detected/clear/inconclusive.
+    """
+    reading = free if type(free) is int and free >= 0 else None
+    floor = min_free if type(min_free) is int and min_free > 0 else None
+    shown = reading // (1024 * 1024) if reading is not None else None
+    if no_space is True:
+        return ("detected", shown)
+    if reading is None or floor is None:
+        return ("inconclusive", None)
+    if reading < floor:
+        return ("detected", shown)
+    return ("clear", shown)
+
+
 def clean_scalar(value: Any) -> Any:
     """Exact scalar only; containers/secret shapes read None."""
     if value is None or type(value) is bool:

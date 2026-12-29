@@ -41,9 +41,9 @@ from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.diagnostics_value import (
-    clean_scalar, contained_file, judged_count, judged_path_input,
-    judged_ports, judged_text, sanitize_url as _judged_sanitize_url,
-    tail_bytes)
+    clean_scalar, contained_file, judged_count, judged_disk_status,
+    judged_path_input, judged_ports, judged_text,
+    sanitize_url as _judged_sanitize_url, tail_bytes)
 from ..common.zip_value import (
     MAX_VERIFY_MEMBERS, MAX_VERIFY_MEMBER_BYTES,
     MAX_VERIFY_TOTAL_BYTES, declared_size_or_none,
@@ -2239,33 +2239,29 @@ def _build_diagnosis(
         int(error.get("errno") or 0) == 28 or int(error.get("winerror") or 0) == 112
         for error in probe_errors
     )
-    if no_space or (isinstance(free, int) and 0 <= free < _MIN_FREE_BYTES):
-        shown = f"{free // (1024 * 1024)} MB" if isinstance(free, int) else "未知"
-        checks.insert(
-            0,
-            {
-                "id": "disk_space_low",
-                "title": "磁盘剩余空间不足",
-                "status": "detected",
-                "conclusion": (
-                    f"数据目录所在卷只剩 {shown}（低于 {_MIN_FREE_BYTES // (1024 * 1024)} MB）"
-                    + ("，写入已失败（errno 28 / winerror 112）" if no_space else "")
-                ),
-                "evidence": [_evidence("startup_check.json", "data_free_bytes", free)],
-            },
+    # 未知读数（采集失败 None / 旧包垃圾形）是 inconclusive，
+    # 绝不折叠成 clear「充足」（dsh-purge 分层教训，见权威判定）。
+    disk_status, shown_mb = judged_disk_status(free, no_space, _MIN_FREE_BYTES)
+    if disk_status == "detected":
+        shown = f"{shown_mb} MB" if shown_mb is not None else "未知"
+        conclusion = (
+            f"数据目录所在卷只剩 {shown}（低于 {_MIN_FREE_BYTES // (1024 * 1024)} MB）"
+            + ("，写入已失败（errno 28 / winerror 112）" if no_space else "")
         )
+    elif disk_status == "clear":
+        conclusion = f"数据目录所在卷剩余空间充足（{shown_mb} MB）"
     else:
-        checks.insert(
-            0,
-            {
-                "id": "disk_space_low",
-                "title": "磁盘剩余空间不足",
-                "status": "clear",
-                "conclusion": "数据目录所在卷剩余空间充足"
-                + (f"（{free // (1024 * 1024)} MB）" if isinstance(free, int) else ""),
-                "evidence": [_evidence("startup_check.json", "data_free_bytes", free)],
-            },
-        )
+        conclusion = "无法读取数据目录所在卷的剩余空间，未能判定磁盘状态"
+    checks.insert(
+        0,
+        {
+            "id": "disk_space_low",
+            "title": "磁盘剩余空间不足",
+            "status": disk_status,
+            "conclusion": conclusion,
+            "evidence": [_evidence("startup_check.json", "data_free_bytes", free)],
+        },
+    )
 
     counts = {
         status: sum(1 for check in checks if check["status"] == status)
@@ -2353,12 +2349,12 @@ def _build_summary(
     logs_probe = installation.get("logs_dir_write_probe") or {}
     errors = [probe.get("error") or {} for probe in (data_probe, logs_probe)]
     free = startup_check.get("data_free_bytes")
-    disk_full = (
-        isinstance(free, int) and 0 <= free < _MIN_FREE_BYTES
-    ) or any(
+    no_space = any(
         int(error.get("errno") or 0) == 28 or int(error.get("winerror") or 0) == 112
         for error in errors
     )
+    disk_status, shown_mb = judged_disk_status(free, no_space, _MIN_FREE_BYTES)
+    disk_full = disk_status == "detected"
 
     chosen: dict[str, Any] | None = None
     # 需要额外点名的证据（例如"两个目录各写一次探测的真实结果"）。
@@ -2367,7 +2363,7 @@ def _build_summary(
     extra_actions: list[str] = []
     action = ""
     if disk_full:
-        shown = f"{free // (1024 * 1024)} MB" if isinstance(free, int) else "未知"
+        shown = f"{shown_mb} MB" if shown_mb is not None else "未知"
         failed_write = status("directory_not_writable") == "detected" and any(
             int(error.get("errno") or 0) == 28 or int(error.get("winerror") or 0) == 112
             for error in errors
@@ -2555,7 +2551,7 @@ def _build_summary(
         f"db_open={startup_check.get('db_open')}, "
         f"ui2_index={startup_check.get('ui2_index')}, "
         f"console_index={startup_check.get('console_index')}"
-        + (f", data_free_bytes={free}" if isinstance(free, int) else "")
+        + (f", data_free_bytes={free}" if type(free) is int and free >= 0 else "")
     )
     evidence: list[str] = [first_evidence, *extra_evidence]
     if chosen:
