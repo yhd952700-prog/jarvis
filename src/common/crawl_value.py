@@ -10,6 +10,14 @@ still inside the crawl the owner approved.
 Judgement only, no fetching: fetching stays behind egress/net_guard
 and approval gates. Garbage never widens scope: non-exact depth,
 budget or opt-in values refuse instead of defaulting open.
+
+Extraction strategy judgement (design learned from Crawl4AI,
+Apache-2.0 + added attribution requirement, design only, no code
+copied; audit 2026-12-29): deterministic CSS/XPath/regex extraction
+needs no model, while LLM extraction sends page content to a model,
+so it requires exact owner opt-in, a bounded schema and an
+explicitly chosen model. Garbage never defaults to LLM and a failed
+deterministic rule never silently escalates to a model.
 """
 from __future__ import annotations
 
@@ -21,11 +29,16 @@ __all__ = [
     "MAX_CRAWL_DEPTH",
     "crawl_budget_or_none",
     "crawl_url_may_visit",
+    "extraction_may_run",
     "judged_crawl_url",
+    "judged_extraction_strategy",
 ]
 
 MAX_CRAWL_BUDGET = 10000
 MAX_CRAWL_DEPTH = 10
+MAX_EXTRACTION_RULE_CHARS = 4096
+MAX_EXTRACTION_SCHEMA_FIELDS = 64
+_DETERMINISTIC_STRATEGIES = ("css", "xpath", "regex")
 
 
 def _exact_int(value: Any) -> Optional[int]:
@@ -110,4 +123,53 @@ def crawl_url_may_visit(
 ) -> bool:
     return judged_crawl_url(
         seed, candidate, depth, max_depth, allow_subdomains
+    ) is not None
+
+
+def judged_extraction_strategy(
+    strategy: Any,
+    rule: Any,
+    llm_opt_in: Any = False,
+    model: Any = None,
+) -> Optional[str]:
+    """Strategy name if extraction may run exactly as named, else None.
+
+    Deterministic strategies need a bounded non-empty text rule.
+    LLM extraction needs exact True opt-in (page content leaves for a
+    model), a bounded non-empty schema of text field types, and an
+    explicitly chosen model name; there is no default model and no
+    silent escalation from deterministic to LLM.
+    """
+    if strategy in _DETERMINISTIC_STRATEGIES:
+        if type(rule) is not str or not rule.strip():
+            return None
+        if len(rule) > MAX_EXTRACTION_RULE_CHARS:
+            return None
+        return strategy
+    if strategy != "llm":
+        return None
+    if llm_opt_in is not True:
+        return None
+    if type(model) is not str or not model.strip():
+        return None
+    if type(rule) is not dict or not rule:
+        return None
+    if len(rule) > MAX_EXTRACTION_SCHEMA_FIELDS:
+        return None
+    for field, field_type in rule.items():
+        if type(field) is not str or not field.strip():
+            return None
+        if type(field_type) is not str or not field_type.strip():
+            return None
+    return "llm"
+
+
+def extraction_may_run(
+    strategy: Any,
+    rule: Any,
+    llm_opt_in: Any = False,
+    model: Any = None,
+) -> bool:
+    return judged_extraction_strategy(
+        strategy, rule, llm_opt_in, model
     ) is not None
