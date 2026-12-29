@@ -101,5 +101,7 @@ def test_status_repr_cache_tamper_never_crashes_or_fake():
     from src.integrations.base_adapter import BoundedTtlDict
     a._cached_posts = BoundedTtlDict()
     a._api_call = lambda p, **k: {"data": {}}
-    created = _raw("create_post")(a, MediumPost(title="t", content="c"))
-    assert created.id == "" and "" not in a._cached_posts
+    # medium-check-b: 空应答假成功改抛错，空 id 不进缓存。
+    with pytest.raises(Exception):
+        _raw("create_post")(a, MediumPost(title="t", content="c"))
+    assert "" not in a._cached_posts

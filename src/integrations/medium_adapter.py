@@ -8,8 +8,10 @@ managing publications, uploading images, and post formatting.
 from __future__ import annotations
 
 import json
+import os
+import stat
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
@@ -27,11 +29,13 @@ from .base_adapter import (
 from src.common.checksum_value import judged_md5_hex
 from src.common.path_quote import quote_segment
 from src.common.publish_value import (
-    pub_count, pub_data_dict, pub_data_list, pub_epoch_ms,
-    pub_content_type, pub_extra, pub_id, pub_id_or_raise,
-    pub_image_bytes, pub_image_path, pub_number, pub_tags,
-    pub_tags_or_raise, pub_text, pub_text_or_raise, pub_url,
-    pub_username_or_raise, MAX_IMAGE_BYTES,
+    pub_base_url_or_raise, pub_count, pub_data_dict,
+    pub_data_list, pub_epoch_ms, pub_content_type, pub_extra,
+    pub_id, pub_id_or_raise, pub_image_bytes, pub_image_path,
+    pub_number, pub_retry_after, pub_strict_json, pub_tags,
+    pub_tags_or_raise, pub_text, pub_text_or_raise,
+    pub_token_value, pub_url, pub_username_or_raise,
+    pub_username_value, MAX_IMAGE_BYTES,
 )
 
 _USER_FIELDS = ("id", "username", "name", "url", "imageUrl")
@@ -146,10 +150,13 @@ class MediumAdapter(BaseIntegrationAdapter):
             config: Integration configuration. Must have access_token set
                     for the Medium integration token.
         """
+        if type(config) is not IntegrationConfig:
+            raise ValueError("invalid publish config")
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
-        if not config.base_url:
-            config.base_url = "https://api.medium.com/v1"
+        # 官方主机锁（medium-check-b）：evil/http/metadata
+        # base 此前照收、Bearer 照发任意主机。
+        config.base_url = pub_base_url_or_raise(config.base_url)
         super().__init__(config)
         self._user: Optional[MediumUser] = None
         self._publications: List[MediumPublication] = []
@@ -213,8 +220,8 @@ class MediumAdapter(BaseIntegrationAdapter):
                                    if type(self._publications) is list
                                    else 0),
             "cached_posts": (len(self._cached_posts)
-                             if isinstance(self._cached_posts, dict)
-                             else 0),
+                             if type(self._cached_posts) in
+                             (dict, BoundedTtlDict) else 0),
         })
 
     _probe_args = ('me',)
@@ -231,7 +238,11 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumUser object, or None if not connected.
         """
-        return self._user
+        # 返回副本：调用方改 username 绝不毒化内部身份。
+        if type(self._user) is not MediumUser:
+            return None
+        return replace(self._user, extra=dict(self._user.extra)
+                       if type(self._user.extra) is dict else {})
 
     def get_user_by_username(self, username: str) -> MediumUser:
         """
@@ -246,7 +257,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"users/@{quote_segment(pub_username_or_raise(username))}")
         user = self._parse_user(pub_data_dict(result))
-        if not user.id and not user.username:
+        if not user.id or not user.username:
             raise self._handle_error("Medium user not found")
         return user
 
@@ -254,7 +265,7 @@ class MediumAdapter(BaseIntegrationAdapter):
     def _parse_user(user_data: Dict[str, Any]) -> MediumUser:
         return MediumUser(
             id=pub_id(user_data.get("id")),
-            username=(lambda u: u if u and not any(c.isspace() for c in u) else "")(pub_text(user_data.get("username"), 256)),
+            username=pub_username_value(user_data.get("username")),
             name=pub_text(user_data.get("name"), 512),
             url=pub_url(user_data.get("url")),
             image_url=pub_url(user_data.get("imageUrl")),
@@ -293,15 +304,19 @@ class MediumAdapter(BaseIntegrationAdapter):
         """
         uid = self._judged_uid(user_id)
         result = self._api_call(f"users/{quote_segment(uid)}/publications")
-        publications = [
-            pub for pub in (self._parse_publication(p)
-                            for p in pub_data_list(result))
-            if pub is not None
-        ]
+        publications = []
+        seen = set()
+        for row in pub_data_list(result):
+            pub = self._parse_publication(row)
+            if pub is not None and pub.id not in seen:
+                seen.add(pub.id)
+                publications.append(pub)
+                if len(publications) >= 10000:
+                    break
 
         if user_id is None or uid == pub_id(
                 self._user.id if type(self._user) is MediumUser else ""):
-            self._publications = publications
+            self._publications = list(publications)
 
         return publications
 
@@ -338,13 +353,15 @@ class MediumAdapter(BaseIntegrationAdapter):
             "/contributors"
         )
         rows = []
+        seen = set()
         for row in pub_data_list(result):
-            if type(row) is not dict:
-                continue
             clean = pub_extra(
                 row, ("id", "name", "username", "url", "imageUrl"))
-            if clean.get("id"):
+            if clean.get("id") and clean["id"] not in seen:
+                seen.add(clean["id"])
                 rows.append(clean)
+                if len(rows) >= 10000:
+                    break
         return rows
 
     def _judged_uid(self, user_id: Optional[str]) -> str:
@@ -381,7 +398,10 @@ class MediumAdapter(BaseIntegrationAdapter):
         )
         post_data = pub_data_dict(result)
         created_post = self._parse_post_response(post_data)
-        if created_post.id and isinstance(self._cached_posts, dict):
+        if not created_post.id:
+            raise self._handle_error(
+                "Medium create failed: invalid post identity")
+        if type(self._cached_posts) in (dict, BoundedTtlDict):
             self._cached_posts[created_post.id] = created_post
         return created_post
 
@@ -405,7 +425,10 @@ class MediumAdapter(BaseIntegrationAdapter):
         )
         post_data = pub_data_dict(result)
         created_post = self._parse_post_response(post_data)
-        if created_post.id and isinstance(self._cached_posts, dict):
+        if not created_post.id:
+            raise self._handle_error(
+                "Medium create failed: invalid post identity")
+        if type(self._cached_posts) in (dict, BoundedTtlDict):
             self._cached_posts[created_post.id] = created_post
         return created_post
 
@@ -420,12 +443,17 @@ class MediumAdapter(BaseIntegrationAdapter):
             MediumPost object with details.
         """
         pid = pub_id_or_raise(post_id)
-        if isinstance(self._cached_posts, dict) \
-                and type(self._cached_posts.get(pid)) is MediumPost:
-            return self._cached_posts[pid]
+        if type(self._cached_posts) in (dict, BoundedTtlDict):
+            cached = self._cached_posts.get(pid)
+            if type(cached) is MediumPost and cached.id == pid:
+                return cached
         result = self._api_call(f"posts/{quote_segment(pid)}")
         post = self._parse_post_response(pub_data_dict(result))
-        if isinstance(self._cached_posts, dict):
+        # 空/错 id 应答绝不假成功、绝不毒化缓存（此前
+        # OTHER 顶替 p1 后真帖永远读不到）。
+        if post.id != pid:
+            raise self._handle_error("Medium post not found")
+        if type(self._cached_posts) in (dict, BoundedTtlDict):
             self._cached_posts[pid] = post
         return post
 
@@ -441,7 +469,8 @@ class MediumAdapter(BaseIntegrationAdapter):
         """
         # 写面判定（publish-check）：垃圾形状发送前拒绝，
         # 绝不把容器标题/裸串 tags/字符串开关照发。
-        if type(post.content_format) is not MediumPostFormat \
+        if type(post) is not MediumPost \
+                or type(post.content_format) is not MediumPostFormat \
                 or type(post.publish_status) is not MediumPublishStatus \
                 or type(post.license) is not MediumLicense \
                 or type(post.notify_followers) is not bool:
@@ -486,13 +515,14 @@ class MediumAdapter(BaseIntegrationAdapter):
             title=pub_text(data.get("title"), 1000),
             content=pub_text(data.get("content"), 1000000),
             content_format=(MediumPostFormat(fmt)
-                            if fmt in ("html", "markdown", "plain")
+                            if type(fmt) is str and fmt in
+                            ("html", "markdown", "plain")
                             else MediumPostFormat.MARKDOWN),
             tags=pub_tags(data.get("tags")),
             canonical_url=pub_url(data.get("canonicalUrl")),
             publish_status=(MediumPublishStatus(status)
-                            if status in ("draft", "unlisted",
-                                          "public")
+                            if type(status) is str and status in
+                            ("draft", "unlisted", "public")
                             else MediumPublishStatus.DRAFT),
             license=(MediumLicense(lic) if type(lic) is str
                      and lic in {m.value for m in MediumLicense}
@@ -505,6 +535,21 @@ class MediumAdapter(BaseIntegrationAdapter):
             word_count=pub_count(data.get("wordCount")),
             extra=pub_extra(data, _POST_FIELDS),
         )
+
+    def _judged_headers(self, content_type: str) -> Dict[str, str]:
+        # 发送前复判 base/token：构造后篡改 evil 主机或
+        # CRLF token 绝不发送（medium-check-b）。
+        self.config.base_url = pub_base_url_or_raise(
+            self.config.base_url)
+        token = pub_token_value(self.config.access_token) \
+            or pub_token_value(self.config.api_key)
+        if not token:
+            raise ValueError("invalid publish token")
+        return {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": content_type,
+            "Accept": "application/json",
+        }
 
     # ------------------------------------------------------------------
     # Image upload
@@ -525,14 +570,11 @@ class MediumAdapter(BaseIntegrationAdapter):
         """
         image_data = pub_image_bytes(image_data)
         content_type = pub_content_type(content_type)
+        headers = self._judged_headers(content_type)
         self._check_rate_limit()
         self._mark_request()
 
         url = self._build_url("images")
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": content_type,
-        }
 
         self._log_request("POST", url, headers, f"<binary {len(image_data)} bytes>")
 
@@ -549,20 +591,17 @@ class MediumAdapter(BaseIntegrationAdapter):
             with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
-                response_body = response.read(1024 * 1024).decode(
-                    "utf-8", errors="replace")
+                raw_body = response.read(1024 * 1024)
                 self._log_response(
-                    "POST", url, response.status, response_body
-                )
-                result = json.loads(response_body)
+                    "POST", url, response.status,
+                    raw_body.decode("utf-8", errors="replace"))
+                result = pub_strict_json(raw_body)
 
-                if not isinstance(result, dict) \
-                        or not isinstance(result.get("data"), dict):
+                if type(result) is not dict \
+                        or type(result.get("data")) is not dict:
                     raise self._handle_error(
                         "Image upload failed",
-                        status_code=response.status,
-                        response_body=response_body,
-                    )
+                        status_code=response.status)
 
                 img_data = result["data"]
                 uploaded = MediumUploadedImage(
@@ -595,8 +634,22 @@ class MediumAdapter(BaseIntegrationAdapter):
             MediumUploadedImage with URL and MD5.
         """
         path = pub_image_path(file_path)
-        with open(path, "rb") as f:
-            image_data = f.read(MAX_IMAGE_BYTES + 1)
+        # 只认普通文件：目录崩/FIFO 永久挂死此前照开。
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("invalid publish image path")
+            chunks = []
+            remaining = MAX_IMAGE_BYTES + 1
+            while remaining > 0:
+                chunk = os.read(fd, min(1024 * 1024, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            image_data = b"".join(chunks)
+        finally:
+            os.close(fd)
         return self.upload_image(pub_image_bytes(image_data),
                                  content_type)
 
@@ -670,21 +723,18 @@ class MediumAdapter(BaseIntegrationAdapter):
             IntegrationError: On API errors.
             RateLimitError: On rate limit exceeded.
         """
-        if http_method not in ("GET", "POST", "PUT", "DELETE"):
+        if type(http_method) is not str or http_method not in (
+                "GET", "POST", "PUT", "DELETE"):
             raise ValueError("invalid publish http method")
         if data is not None and type(data) is not dict:
             raise ValueError("invalid publish request data")
+        headers = self._judged_headers(
+            "application/json; charset=utf-8")
         self._check_rate_limit()
         self._mark_request()
 
         url = self._build_url(path)
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": "application/json; charset=utf-8",
-            "Accept": "application/json",
-        }
-
-        body = json.dumps(data) if data else None
+        body = json.dumps(data, allow_nan=False) if data else None
         self._log_request(http_method, url, headers, body)
 
         try:
@@ -701,35 +751,40 @@ class MediumAdapter(BaseIntegrationAdapter):
             with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
-                response_body = response.read(
-                    16 * 1024 * 1024).decode(
-                    "utf-8", errors="replace")
+                raw_body = response.read(16 * 1024 * 1024)
                 self._log_response(
-                    http_method, url, response.status, response_body
-                )
-                return json.loads(response_body)
+                    http_method, url, response.status,
+                    raw_body.decode("utf-8", errors="replace"))
+                result = pub_strict_json(raw_body)
+                if type(result) is not dict:
+                    raise ValueError("invalid publish response")
+                return result
 
         except urllib.error.HTTPError as e:
-            response_body = e.read(65536).decode("utf-8", errors="replace")
-            self._log_response(http_method, url, e.code, response_body)
+            # 错误只报码：reason/body 的 secret 绝不骑行。
+            try:
+                e.read(65536)
+            except Exception:
+                pass
+            self._log_response(http_method, url, e.code, "")
             if e.code == 429:
                 self._rate_limit_hits += 1
+                retry = None
+                try:
+                    retry = e.headers.get("Retry-After")
+                except Exception:
+                    retry = None
                 raise RateLimitError(
                     "Rate limited by Medium",
-                    retry_after=60,
+                    retry_after=pub_retry_after(retry),
                     adapter_name=self.config.name,
                 )
             if e.code == 401:
                 raise self._handle_error(
                     "Authentication failed: invalid Medium token",
-                    status_code=401,
-                    response_body=response_body,
-                )
+                    status_code=401)
             raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=response_body,
-            )
+                f"HTTP error {e.code}", status_code=e.code)
         except (IntegrationError, RateLimitError):
             raise
         except Exception as e:
@@ -738,8 +793,11 @@ class MediumAdapter(BaseIntegrationAdapter):
 
     def __repr__(self) -> str:
         user = self._user if type(self._user) is MediumUser else None
+        status = self._status.value if type(
+            self._status) is ConnectionStatus else "error"
+        name = pub_text(getattr(self.config, "name", ""), 100)
         return (
-            f"<MediumAdapter name={pub_text(self.config.name, 100)} "
-            f"status={self._status.value} "
-            f"user=@{pub_text(user.username, 256) if user else 'unknown'}>"
+            f"<MediumAdapter name={name} "
+            f"status={status} "
+            f"user=@{pub_username_value(user.username) if user else 'unknown'}>"
         )

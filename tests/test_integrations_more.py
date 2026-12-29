@@ -760,7 +760,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_disconnect_sets_status(self):
         """Verify disconnect sets status to DISCONNECTED for all adapters."""
         configs = [
-            (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (MediumAdapter, _make_config(name="m", base_url="https://api.medium.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
@@ -788,7 +788,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_get_status_returns_integration_status(self):
         """Verify get_status returns IntegrationStatus for all adapters."""
         configs = [
-            (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (MediumAdapter, _make_config(name="m", base_url="https://api.medium.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
@@ -816,7 +816,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_test_connection_returns_false_when_disconnected(self):
         """Verify test_connection returns False when not connected."""
         configs = [
-            (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (MediumAdapter, _make_config(name="m", base_url="https://api.medium.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),
@@ -840,7 +840,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_repr(self):
         """Verify __repr__ returns a string containing class name."""
         configs = [
-            (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (MediumAdapter, _make_config(name="m", base_url="https://api.medium.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://api.figma.com/v1", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
             (ClickUpAdapter, _make_config(name="c", base_url="https://a.com", api_key="k")),

@@ -11,9 +11,18 @@ ValueError 在发送前拒绝，绝不把容器标题/裸串 tags/
 """
 from __future__ import annotations
 
+import ipaddress
+import json
 import math
+import re
+import unicodedata
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qsl, urlsplit
 
+from src.common.catalog_value import squashed_key
+from src.common.crm_value import crm_retry_after
+from src.common.distill_value import secret_shaped
+from src.common.integration_value import credential_or_none
 from src.common.social_value import (
     soc_id_value, soc_text_or_raise, soc_text_value,
     soc_url_or_raise,
@@ -21,13 +30,24 @@ from src.common.social_value import (
 from src.common.social_value import soc_id_or_raise
 
 __all__ = [
-    "pub_count", "pub_data_dict", "pub_data_list",
-    "pub_epoch_ms", "pub_extra", "pub_id", "pub_number",
+    "pub_base_url_or_raise", "pub_count", "pub_data_dict",
+    "pub_data_list", "pub_epoch_ms", "pub_extra", "pub_id",
+    "pub_number", "pub_retry_after", "pub_strict_json",
     "pub_tags", "pub_tags_or_raise", "pub_text", "pub_id_or_raise",
-    "pub_username_or_raise", "pub_image_bytes",
+    "pub_token_value", "pub_username_or_raise",
+    "pub_username_value", "pub_image_bytes",
     "pub_content_type", "pub_image_path", "MAX_IMAGE_BYTES",
-    "pub_text_or_raise", "pub_url",
+    "pub_text_or_raise", "pub_url", "MEDIUM_BASE_URL",
 ]
+
+MEDIUM_BASE_URL = "https://api.medium.com/v1"
+_USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
+_CRED_QUERY = frozenset({
+    "accesstoken", "apikey", "token", "secret", "password",
+    "authorization", "clientsecret", "refreshtoken", "jwt",
+    "cookie", "sessionid", "xapikey", "auth", "credential",
+    "credentials", "privatetoken", "idtoken", "csrftoken",
+})
 
 _SECRET_HINTS = ("key", "token", "secret", "password",
                  "credential", "auth")
@@ -42,19 +62,31 @@ def pub_data_dict(result: Any) -> Dict[str, Any]:
 
 
 def pub_data_list(result: Any) -> List[Any]:
+    """行表有界扫真行：垃圾前缀绝不吃光帽藏真行
+    （medium-check-b：10000 垃圾行藏 real 此前读空）。"""
     if type(result) is not dict:
         return []
     data = result.get("data")
-    return data[:10000] if type(data) is list else []
+    if type(data) is not list:
+        return []
+    # 垃圾 dict 行同样不许藏真行：有界扫满 10 万，输出端
+    # 按真身份去重封顶（适配器面）。
+    return [row for row in data[:100000] if type(row) is dict]
 
 
 def pub_text(value: Any, limit: int = 10000) -> str:
-    return soc_text_value(value, limit)
+    text = soc_text_value(value, limit)
+    # secret 形文本绝不骑行读面（name/title 此前照回）。
+    return "" if text and secret_shaped(text) else text
 
 
 def pub_text_or_raise(value: Any, what: str,
                       limit: int = 100000) -> str:
-    return soc_text_or_raise(value, what, limit)
+    text = soc_text_or_raise(value, what, limit)
+    # secret 形标题/正文绝不照发 Medium（写面零调用拒绝）。
+    if secret_shaped(text):
+        raise ValueError(f"invalid publish {what}")
+    return text
 
 
 def pub_id(value: Any) -> str:
@@ -62,10 +94,37 @@ def pub_id(value: Any) -> str:
 
 
 def pub_url(value: Any) -> str:
+    """对外链接：凭据查询参数/secret 形/内网主机绝不骑行
+    （medium-check-b：?access_token= 与 metadata canonical
+    此前照收照发）。"""
     try:
-        return soc_url_or_raise(value)
+        text = soc_url_or_raise(value)
     except ValueError:
         return ""
+    if secret_shaped(text):
+        return ""
+    try:
+        parts = urlsplit(text)
+        host = (parts.hostname or "").lower()
+        query_keys = {squashed_key(k)
+                      for k, _v in parse_qsl(parts.query,
+                                             keep_blank_values=True)}
+    except ValueError:
+        return ""
+    if query_keys & _CRED_QUERY:
+        return ""
+    if host in ("localhost",) or host.endswith(
+            (".localhost", ".local", ".internal", ".intranet")):
+        return ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return text
+    if ip.is_private or ip.is_loopback or ip.is_link_local \
+            or ip.is_reserved or ip.is_multicast \
+            or ip.is_unspecified:
+        return ""
+    return text
 
 
 def pub_tags(value: Any) -> List[str]:
@@ -95,7 +154,7 @@ def pub_count(value: Any) -> int:
 def pub_number(value: Any) -> float:
     if type(value) in (int, float) and math.isfinite(value) \
             and 0 <= value <= 10 ** 9:
-        return float(value)
+        return float(value) + 0.0  # -0.0 归一
     return 0.0
 
 
@@ -116,13 +175,23 @@ def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
             continue
         value = data.get(field)
         if type(value) is str:
-            text = soc_text_value(value, 10000)
+            # 白名单字段值同判：secret 形/url 凭据/username
+            # 第二拼写绝不借 extra 骑行（medium-check-b）。
+            if field in ("url", "imageUrl", "canonicalUrl"):
+                text = pub_url(value)
+            elif field == "username":
+                text = pub_username_value(value)
+            elif field == "id" or field.endswith("Id"):
+                text = pub_id(value)
+            else:
+                text = pub_text(value, 10000)
             if text:
                 out[field] = text
         elif type(value) is int and abs(value) <= 10 ** 15:
             out[field] = value
-        elif type(value) is float and math.isfinite(value):
-            out[field] = value
+        elif type(value) is float and math.isfinite(value) \
+                and abs(value) <= 10 ** 15:
+            out[field] = value + 0.0
         elif type(value) is bool:
             out[field] = value
     return out
@@ -130,8 +199,9 @@ def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
 
 # --- medium-check 20261227 残留面 ---
 
+# svg 可带脚本，绝不照发上传（medium-check-b）。
 _IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif",
-                "image/webp", "image/svg+xml")
+                "image/webp")
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 
@@ -140,14 +210,25 @@ def pub_id_or_raise(value: Any, what: str = "id") -> str:
     return soc_id_or_raise(value, what)
 
 
+def pub_username_value(value: Any) -> str:
+    """读面 username 只认规范形：a/b、@bob 第二拼写读空。"""
+    if type(value) is not str:
+        return ""
+    text = value.strip()
+    if not _USERNAME.fullmatch(text) or ".." in text \
+            or secret_shaped(text):
+        return ""
+    return text
+
+
 def pub_username_or_raise(value: Any) -> str:
     text = soc_text_or_raise(value, "username", 256)
     if text.startswith("@"):
         text = text[1:]
-    if not text or any(c.isspace() for c in text) \
-            or "/" in text or ".." in text:
+    judged = pub_username_value(text)
+    if not judged:
         raise ValueError("invalid publish username")
-    return text
+    return judged
 
 
 def pub_image_bytes(value: Any) -> bytes:
@@ -168,3 +249,71 @@ def pub_image_path(value: Any) -> str:
             or "\x00" in value:
         raise ValueError("invalid publish image path")
     return value
+
+
+# --- medium-check-b 20261228 残留新形状 ---
+
+def pub_base_url_or_raise(value: Any) -> str:
+    """API base 只认 Medium 官方 https，凭据不发任意主机。
+
+    空串读官方默认；evil/http/metadata/仿冒子域此前照收，
+    Authorization 照发（探针实证）。
+    """
+    if value is None or (type(value) is str and not value.strip()):
+        return MEDIUM_BASE_URL
+    if type(value) is not str or len(value) > 2048 \
+            or any(ch.isspace() for ch in value):
+        raise ValueError("invalid publish base_url")
+    try:
+        parts = urlsplit(value.strip())
+        port = parts.port
+    except ValueError:
+        raise ValueError("invalid publish base_url") from None
+    if parts.scheme != "https" \
+            or parts.hostname != "api.medium.com" \
+            or parts.username or parts.password \
+            or port not in (None, 443) \
+            or parts.path not in ("", "/", "/v1", "/v1/") \
+            or parts.query or parts.fragment:
+        raise ValueError("invalid publish base_url")
+    return MEDIUM_BASE_URL
+
+
+def pub_token_value(token: Any) -> str:
+    """凭据发送前复判：篡改 CRLF/空白读空，调用方零发送。"""
+    return credential_or_none(token, space=True) or ""
+
+
+def pub_retry_after(value: Any, default: float = 60.0) -> float:
+    """Retry-After 委托 crm 唯一权威，不另立副本。"""
+    return crm_retry_after(value, default)
+
+
+def pub_strict_json(body: bytes) -> Any:
+    """应答 JSON：重复/影子重复键、NaN/Infinity/溢出拒绝。"""
+    def _no_dupes(pairs: list) -> dict:
+        out, seen = {}, set()
+        for key, item in pairs:
+            folded = unicodedata.normalize("NFKC", key)
+            if key in out or folded in seen:
+                raise ValueError("duplicate json key")
+            seen.add(folded)
+            out[key] = item
+        return out
+
+    def _no_const(name: str) -> Any:
+        raise ValueError(f"invalid json constant {name}")
+
+    def _finite_float(text: str) -> float:
+        number = float(text)
+        if not math.isfinite(number):
+            raise ValueError("invalid json number")
+        return number
+
+    try:
+        return json.loads(body.decode("utf-8"),
+                          object_pairs_hook=_no_dupes,
+                          parse_constant=_no_const,
+                          parse_float=_finite_float)
+    except RecursionError:
+        raise ValueError("json nesting too deep") from None
