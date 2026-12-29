@@ -18919,4 +18919,48 @@ JarvisClean.onReady(paint);
   arm();
 })();
 </script>
+
+<style>/*beauty6-b299 welcome*/
+.jc-welcome{max-width:520px;margin:8vh auto 0;padding:var(--sp-6,24px);border:1px solid var(--line);border-radius:var(--rd-16,16px);background:var(--raised);text-align:center;color:var(--ink)}
+.jc-welcome img{width:96px;height:96px;object-fit:contain}
+.jc-welcome h3{margin:var(--sp-3,12px) 0 var(--sp-2,8px);font-size:var(--fs-20,20px)}
+.jc-welcome p{margin:0 0 var(--sp-4,16px);color:var(--ink2);font-size:var(--fs-15,15px);line-height:var(--lh-relaxed,1.6)}
+.jc-welcome .jc-welcome-acts{display:flex;flex-wrap:wrap;gap:var(--sp-2,8px);justify-content:center}
+.jc-welcome .jc-welcome-acts button{padding:var(--sp-2,8px) var(--sp-4,16px);border:1px solid var(--border-strong);border-radius:var(--rd-pill,999px);background:var(--panel);color:var(--ink);cursor:pointer;font-size:var(--fs-14,14px)}
+.jc-welcome .jc-welcome-acts button:focus-visible{outline:2px solid var(--accent,var(--ink));outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.jc-welcome{transition:none}}
+</style>
+<script>/*beauty6-b299 welcome card: mascot+greeting+real quick entries, no fake data*/
+(function(){
+ function greet(){var h=new Date().getHours();return h<6?"夜深了":h<12?"早上好":h<18?"下午好":"晚上好"}
+ function clickByText(t){var bs=document.querySelectorAll("button");for(var i=0;i<bs.length;i++){if((bs[i].textContent||"").trim()===t&&!bs[i].closest(".jc-welcome")){bs[i].click();return true}}return false}
+ function build(){
+  var d=document.createElement("div");d.className="jc-welcome";d.setAttribute("role","region");d.setAttribute("aria-label","欢迎");
+  var src="";var egg=document.querySelector("img[data-egg]");if(egg)src=egg.currentSrc||egg.src||"";
+  d.innerHTML=(src?'<img alt="贾维斯吉祥物">':"")+"<h3>"+greet()+"，欢迎来到贾维斯</h3><p>第一位员工将成为 CEO，向你汇报。创建员工、连接模型，然后派第一个任务。</p>"+
+   '<div class="jc-welcome-acts"><button type="button" data-jc-w="create">创建员工</button><button type="button" data-jc-w="models">连接模型</button><button type="button" data-jc-w="task">派第一个任务</button></div>';
+  if(src)d.querySelector("img").src=src;
+  d.addEventListener("click",function(e){
+   var b=e.target.closest("[data-jc-w]");if(!b)return;
+   if(b.dataset.jcW==="create"){var c=document.getElementById("createPlusBtn");if(c)c.click()}
+   else if(b.dataset.jcW==="models"){clickByText("连接模型")}
+   else{var inp=document.getElementById("input");if(inp&&inp.offsetParent!==null){inp.focus();inp.scrollIntoView({block:"nearest"})}else{var c2=document.getElementById("createPlusBtn");if(c2)c2.click()}}
+  });
+  return d;
+ }
+ function sync(){
+  var col=document.getElementById("col");if(!col)return;
+  var busy=col.querySelector(".msg,.empty-create,.work-empty,.kindcard");
+  var card=col.querySelector(".jc-welcome");
+  if(busy){if(card)card.remove();return}
+  if(!card)col.appendChild(build());
+ }
+ function start(){
+  var col=document.getElementById("col");if(!col){setTimeout(start,500);return}
+  sync();
+  new MutationObserver(function(){sync()}).observe(col,{childList:true,subtree:true});
+ }
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})();
+</script>
 </body></html>
