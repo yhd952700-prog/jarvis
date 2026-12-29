@@ -29,6 +29,8 @@ __all__ = [
     "frame_change_ratio_or_none",
     "frame_grid_or_none",
     "frame_worth_sending",
+    "grounding_point_to_pixel",
+    "judged_click_point",
     "observation_matches",
     "real_backend_flag",
 ]
@@ -215,3 +217,41 @@ def frame_worth_sending(prev: Any, cur: Any, *,
     if ratio is None:
         return True
     return ratio >= threshold
+
+
+# Grounding coordinates (Agent S audit 2026-12-29, design learned
+# from simular-ai/Agent-S Apache-2.0: a grounding model emits
+# normalized 0..1000 points). Judged here, sole authority: exact
+# ints only, garbage refuses -- never int() coercion turning
+# True/1.9/"5" into a real click point.
+_MAX_SCREEN_DIM = 100000
+
+
+def judged_click_point(x: Any, y: Any) -> Optional[Tuple[int, int]]:
+    """Exact bounded pixel point, or None for anything else."""
+    if type(x) is not int or type(y) is not int:
+        return None
+    if not (0 <= x <= _MAX_SCREEN_DIM and 0 <= y <= _MAX_SCREEN_DIM):
+        return None
+    return x, y
+
+
+def grounding_point_to_pixel(nx: Any, ny: Any, width: Any,
+                             height: Any) -> Optional[Tuple[int, int]]:
+    """Normalized 0..1000 grounding point -> pixel inside the frame.
+
+    1000 is the far edge and lands on the last pixel, never
+    off-screen. Garbage point or dimensions read None.
+    """
+    if type(nx) is not int or type(ny) is not int:
+        return None
+    if not (0 <= nx <= 1000 and 0 <= ny <= 1000):
+        return None
+    if type(width) is not int or type(height) is not int:
+        return None
+    if not (1 <= width <= _MAX_SCREEN_DIM
+            and 1 <= height <= _MAX_SCREEN_DIM):
+        return None
+    px = min(nx * width // 1000, width - 1)
+    py = min(ny * height // 1000, height - 1)
+    return px, py

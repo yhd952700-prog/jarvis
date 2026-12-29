@@ -38,6 +38,7 @@ from src.common.screen_value import (
     element_identity_or_none,
     elements_payload_supported,
     frame_bytes_or_none,
+    judged_click_point,
     observation_matches,
     real_backend_flag,
 )
@@ -381,16 +382,30 @@ class DesktopController:
             "re-observed foreground; not clicking")
 
     def mouse_move(self, x, y):
-        p = {"x": int(x), "y": int(y)}
+        point = judged_click_point(x, y)
+        if point is None:
+            self._fail_verify(
+                "mouse_move", {},
+                "invalid_coordinates: exact bounded ints only; "
+                "not moving")
+        x, y = point
+        p = {"x": x, "y": y}
         self._gate("mouse_move", p)
         self._desktop.mouse_move(x, y)
-        if tuple(self._desktop.mouse_position()) != (int(x), int(y)):
+        if tuple(self._desktop.mouse_position()) != (x, y):
             self._fail_verify("mouse_move", p, f"cursor at {self._desktop.mouse_position()} != {(x, y)}")
         return self._done("mouse_move", p)
 
     def mouse_click(self, x, y, button="left", expected_observation=None,
                     expected_element=None):
-        p = {"x": int(x), "y": int(y), "button": button}
+        point = judged_click_point(x, y)
+        if point is None:
+            self._fail_verify(
+                "mouse_click", {},
+                "invalid_coordinates: exact bounded ints only; "
+                "not clicking")
+        x, y = point
+        p = {"x": x, "y": y, "button": button}
         if type(expected_observation) is dict and \
                 type(expected_observation.get("epoch")) is int:
             # Only a judged epoch rides the audit params; a raw
@@ -405,7 +420,7 @@ class DesktopController:
         epoch = self._observation["epoch"] if self._observation else None
         self._invalidate_observation()
         self._desktop.mouse_click(x, y, button)
-        if tuple(self._desktop.mouse_position()) != (int(x), int(y)):
+        if tuple(self._desktop.mouse_position()) != (x, y):
             self._fail_verify("mouse_click", p, "cursor position mismatch after click")
         after_frame = frame_bytes_or_none(self._desktop.screenshot())
         if after_frame is None:
