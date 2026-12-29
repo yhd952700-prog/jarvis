@@ -75,8 +75,17 @@ def _encoded_variant_refused(text: str) -> bool:
     # Variant punctuation only between ASCII identity
     # characters: CJK sentence punctuation (目录。) and
     # digit ranges are not identity spellings.
+    # Variant slash/backslash separators (label-check-g):
+    # fraction/division/big-solidus/box-drawing slashes and a
+    # bare backslash address beside the slash label in one
+    # token (..\u2044evil traversal, alice\\bob windows
+    # spelling); spaced typography keeps.
+    if any(ch in text for ch in
+           "\u2044\u2215\u29f8\u29f5\u2571\u2572\u2216\\"):
+        return True
     for i, ch in enumerate(text):
-        if ch in "。｡‐‑‒–—−·・∶꞉" and 0 < i < len(text) - 1:
+        if ch in "。｡‐‑‒–—−·・∶꞉\u16eb\u0701\u2027\u02f8\u02cd" \
+                and 0 < i < len(text) - 1:
             left, right = text[i - 1], text[i + 1]
             if left.isascii() and right.isascii() \
                     and left.isalnum() and right.isalnum() \
@@ -123,6 +132,14 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     if not text or len(text) > high:
         return None
     if any(_unsafe(ch) for ch in text):
+        return None
+    # Invisible fillers (label-check-g): Khmer inherent-aq
+    # fillers are combining marks, so the demarked shadow fold
+    # below read alice\u17b4bob as alicebob and kept it beside
+    # the bare label; judgement delegates to the one filler
+    # set the principal/path faces already refuse.
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if any(ch in _INVISIBLE_FILLERS for ch in text):
         return None
     # Canonical identity (catalog-check-f): Zs variants (NBSP /
     # ideographic space) and whitespace runs are one label, not

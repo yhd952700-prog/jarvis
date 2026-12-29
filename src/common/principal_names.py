@@ -273,7 +273,13 @@ def identity_shape_refused(text: str) -> bool:
         return True
     # Punctuation-wrapped reserved identity poses beside the
     # bare placeholder/device the unwrapped spelling refuses.
-    core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
+    # CJK/angle bracket wrapping (label-check-g) poses the
+    # same reserved identity beside the bare placeholder.
+    core = text.strip(
+        " \t()[]{}<>\"'`*_-.,;:!?#~"
+        "\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f"
+        "\u3008\u3009\u300a\u300b\u3010\u3011\u3014\u3015"
+        "\u3016\u3017\u3018\u3019\u301a\u301b")
     return bool(core != text and core and (
         reserved_principal_identity(core)
         or _windows_alias_stem(core.split(":", 1)[0])))
