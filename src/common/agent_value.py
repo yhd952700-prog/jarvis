@@ -48,6 +48,38 @@ def _entity_shadow(text: str) -> bool:
     return _named_entity_shadow(text)
 
 
+def _decoded(text: str) -> str:
+    """Encoded spelling reads the true text (employee-check-b):
+    percent/escape entries rode beside the bare name as a
+    second identity.  Entity spellings still refuse on
+    identity faces (agent-check-c), so only percent/escape
+    decoding normalizes here; outcome words use the full
+    protocol decoder."""
+    if len(text) > 512 or not any(ch in text for ch in "%\\"):
+        return text
+    import re
+    from urllib.parse import unquote
+
+    decoded = text
+    for _ in range(3):
+        nxt = unquote(decoded)
+        nxt = re.sub(
+            r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))",
+            lambda m: chr(int(m.group(1) or m.group(2), 16)), nxt)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    return decoded
+
+
+def _decoded_word(text: str) -> str:
+    if len(text) > 512:
+        return text
+    from src.common.protocol_value import decoded_identity_text
+
+    return decoded_identity_text(text)
+
+
 def _filler(text: str) -> bool:
     from src.common.path_value import filler_or_noncharacter
 
@@ -160,6 +192,9 @@ def entries_or_empty(value: Any) -> List[str]:
         if len(out) >= MAX_ENTRIES:
             break
         judged = judge_single_line(item, MAX_ENTRY_CHARS)
+        if not judged or _entity_shadow(judged):
+            continue
+        judged = judge_single_line(_decoded(judged), MAX_ENTRY_CHARS)
         if not judged or _secret_shaped(judged) \
                 or _identity_refused(judged) or _filler(judged):
             continue
@@ -286,14 +321,26 @@ def epoch_judged(value: Any) -> float:
     return _time.time()
 
 
+OUTCOME_NAMES = ("completed", "failed", "error", "cancelled")
+
+
+def outcome_judged(value: Any) -> str:
+    """Judged last-activity outcome; an encoded spelling reads
+    the true word, garbage reads "" (employee-check-b: a
+    percent outcome rode the record and read phantom idle)."""
+    judged = judge_single_line(value, 64)
+    if not judged:
+        return ""
+    name = _decoded_word(judged).strip().lower()
+    return name if name in OUTCOME_NAMES else ""
+
+
 def last_activity_clean(value: Any) -> dict:
     if type(value) is not dict:
         return {}
     out = {}
     desc = bounded_text(value.get("description"), 500)
-    outcome = judge_single_line(value.get("outcome"), 64)
-    if outcome and _secret_shaped(outcome):
-        outcome = None
+    outcome = outcome_judged(value.get("outcome")) or None
     if desc:
         out["description"] = desc
     if outcome:
@@ -309,10 +356,19 @@ def prompts_clean(value: Any) -> dict:
         return {}
     out = {}
     seen: Set[str] = set()
-    for k, v in list(value.items())[:100000]:
+    for k, v in list(value.items())[:1000000]:
         if len(out) >= MAX_ENTRIES:
             break
+        # Cheap pre-screen + wider bounded scan: 100001 invalid
+        # rows hid the real prompt past the old slice
+        # (employee-check-b).
+        if type(k) is str and any(
+                ch in ";|?#,<>" for ch in k):
+            continue
         key = judge_single_line(k, MAX_ENTRY_CHARS)
+        if not key or _entity_shadow(key):
+            continue
+        key = judge_single_line(_decoded(key), MAX_ENTRY_CHARS)
         if not key or _secret_shaped(key) \
                 or _identity_refused(key):
             continue
@@ -610,3 +666,54 @@ def trace_text_or_none(value: Any, limit: int = 500) -> Optional[str]:
     """Judged trace text; secret/bidi text reads None."""
     judged = bounded_text(value, limit)
     return judged or None
+
+
+# --- employee-check-b residual shapes (20261228) ---
+# Agent.execute returned the provider response raw: a container
+# result rode its secret keys to the caller and secret text
+# rode verbatim, while execute_tasks already cleaned its row.
+# add_tasks read evil list/dict subclasses (hooks crashed with
+# their secret) and unbounded rows.
+
+MAX_TASK_ROWS = 10000
+
+
+def response_clean(value: Any) -> Any:
+    """Judged provider response: text secret/filler/bidi
+    refuses to None, containers clean like a result record,
+    garbage objects never repr-ride."""
+    if type(value) is str:
+        return goal_text_or_none(value)
+    if type(value) is dict:
+        return clean_record(value)
+    if type(value) is list:
+        from src.common.log_value import judged_jsonable
+
+        cleaned = judged_jsonable(value)
+        if not isinstance(cleaned, list) \
+                or _row_split_secret(cleaned):
+            return None
+        return _record_value_clean(cleaned)
+    if type(value) is bool or value is None:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= _MAX_SAFE_INT else None
+    if type(value) is float:
+        return value if _math.isfinite(value) else None
+    return None
+
+
+def judged_task_rows(value: Any) -> List[dict]:
+    """Task rows for add_tasks: exact list/tuple of exact
+    dicts only, bounded scan collecting judged rows to the
+    cap; garbage/evil rows drop, never crash or hide real
+    rows behind a garbage prefix."""
+    if type(value) not in (list, tuple):
+        return []
+    rows = []
+    for item in list(value)[:100000]:
+        if len(rows) >= MAX_TASK_ROWS:
+            break
+        if type(item) is dict:
+            rows.append(item)
+    return rows

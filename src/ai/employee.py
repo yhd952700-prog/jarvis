@@ -15,7 +15,8 @@ from ..common.pool_bounds import bounded_workers
 from ..common.agent_value import (
     agent_count_judged, bounded_text, clean_record, counter_judged,
     employee_name_or_none, entries_or_empty, epoch_judged,
-    id_list_or_empty, last_activity_clean, priority_judged,
+    id_list_or_empty, judged_task_rows, last_activity_clean,
+    outcome_judged, priority_judged, response_clean,
     MAX_POOL_EMPLOYEES, pool_employee_key, pool_employee_name,
     pool_employee_or_none, pool_result_clean,
     pool_task_rows, prompts_clean,
@@ -289,7 +290,9 @@ class Agent:
                 "agent_type": lifecycle_identity_or_none(
                     self.agent_type) or "",
                 "task": task,
-                "result": response,
+                # employee-check-b: provider response judged
+                # like a result record, never raw secret.
+                "result": response_clean(response),
                 "status": "completed",
                 "latency_ms": latency_ms,
             }
@@ -640,11 +643,10 @@ class Employee:
         self, description: str, outcome: str, when: Optional[float] = None
     ) -> None:
         """记录"最后一次做了什么、什么时候、结果如何"（人可读，不含内部 id）。"""
-        from ..common.lifecycle_value import (
-            judged_task_text, outcome_value)
+        from ..common.lifecycle_value import judged_task_text
         self.last_activity = {
             "description": (judged_task_text(description) or "")[:500],
-            "outcome": outcome_value({"outcome": outcome}),
+            "outcome": outcome_judged(outcome),
             "at": epoch_judged(when) if when is not None else time.time(),
         }
 
@@ -810,9 +812,9 @@ class Employee:
     def add_tasks(self, tasks: List[Dict[str, Any]]) -> List[str]:
         """Add multiple tasks at once."""
         task_ids = []
-        for task_data in tasks if isinstance(tasks, (list, tuple)) else []:
-            if not isinstance(task_data, dict):
-                continue
+        # employee-check-b: exact containers, bounded scan;
+        # evil subclasses/garbage rows drop, never crash.
+        for task_data in judged_task_rows(tasks):
             task_id = self.add_task(
                 description=task_data.get("description", ""),
                 task_type=task_data.get("type", "general"),
