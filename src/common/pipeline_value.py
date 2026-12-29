@@ -47,6 +47,15 @@ variables, config param values took giant/NaN/evil shapes, and
 validation issues/reports rode raw (secret message/value,
 unbounded, tampered lists reading valid, fake counts).
 
+Pipeline-check-f (2026-12-28) residual shapes: legacy
+named-entity (``alice&ampbob``) and ``?#,`` injection
+identities rode beside the canonical node, encoded duplicate
+keys (``a`` beside ``&#97;``) rode config/mapping/context/
+records/JSON as a second identity, unknown config top keys
+and an encoded ``type`` param rode as a second payload, a
+garbage prefix ate the validation-issue cap hiding real
+errors, and a generic unknown-index error read valid=total.
+
 Source-check-d (2026-12-28) residual shapes: URL credentials,
 underscore/inet_aton hosts and encoded traversal or split-
 secret paths rode beside the canonical endpoint, percent-
@@ -218,8 +227,9 @@ def _identity_or_none(value: Any) -> Optional[str]:
     # reserved-placeholder (``null``/``global legacy``) and
     # injection-separator (``alice;bob``) spellings rode beside
     # the canonical node (pipeline-check-e).
-    if _ENTITY_REF.search(text) or any(
-            ch in text for ch in ';|<>"`'):
+    from src.common.grant_value import _named_entity_shadow
+    if _ENTITY_REF.search(text) or _named_entity_shadow(text) \
+            or any(ch in text for ch in ';|<>"`?#,'):
         return None
     if pipeline_identity_fold(text) in _RESERVED_FOLDS:
         return None
@@ -365,8 +375,41 @@ def _exact_key_view(value: Any) -> Optional[dict]:
     return out
 
 
+def _encoded_duplicate(keys) -> bool:
+    """Encoded spelling beside its plain twin is one identity.
+
+    ``a`` beside ``&#97;``/``%61`` rode as a second key
+    (pipeline-check-f); plain case-distinct data keys and a
+    lone encoded-looking key keep.  Decoded fold delegates to
+    the protocol authority; no second decode table.
+    """
+    plain_folds, encoded_folds = set(), set()
+    return any(_encoded_conflict(key, plain_folds, encoded_folds)
+               for key in keys)
+
+
+def _encoded_conflict(key, plain_folds, encoded_folds) -> bool:
+    """Incremental encoded-duplicate check (bounded, no O(n^2))."""
+    from src.common.protocol_value import _decoded_fold_key
+    if type(key) is not str:
+        return False
+    if any(ch in key for ch in "&%\\"):
+        fold = _decoded_fold_key(key)
+        if fold in plain_folds or fold in encoded_folds:
+            return True
+        encoded_folds.add(fold)
+    else:
+        fold = pipeline_identity_fold(key)
+        if fold in encoded_folds:
+            return True
+        plain_folds.add(fold)
+    return False
+
+
 def _canonical_keys(view: dict, cap: int) -> Optional[dict]:
     """Canonical label keys; shadow duplicates refuse."""
+    if _encoded_duplicate(view.keys()):
+        return None
     out = {}
     for key, item in view.items():
         judged = _label_or_none(key, cap)
@@ -393,6 +436,8 @@ def _judged_data_value(value: Any, depth: int, budget: list,
     if type(value) is dict:
         if len(value) > 10000:
             raise ValueError("too wide")
+        if _encoded_duplicate(dict.keys(value)):
+            raise ValueError("duplicate key")
         out = {}
         for key in dict.keys(value):
             item = dict.__getitem__(value, key)
@@ -492,8 +537,12 @@ def pipeline_validation_list(value: Any, severity: str) -> list:
         severity, "field", "validation issue", -1, None, "")
     if type(value) not in (list, tuple):
         return [generic]
+    # A garbage prefix ate the cap and hid real errors behind
+    # it (pipeline-check-f): scan bounded, judged issues take
+    # the cap, garbage collapses to one generic issue.
     out = []
-    for item in value[:10000]:
+    garbage = len(value) > 100000
+    for item in value[:100000]:
         judged = None
         if type(item) is dict:
             view = _exact_key_view(item)
@@ -502,7 +551,12 @@ def pipeline_validation_list(value: Any, severity: str) -> list:
                     severity, view.get("field"),
                     view.get("message"), view.get("record_index"),
                     view.get("value"), view.get("validator"))
-        out.append(judged if judged is not None else generic)
+        if judged is None:
+            garbage = True
+        elif len(out) < 10000:
+            out.append(judged)
+    if garbage:
+        out.append(generic)
     return out
 
 
@@ -522,8 +576,17 @@ def pipeline_validation_counts(total: Any, valid: Any,
             if type(item) is dict
             and type(item.get("record_index")) is int
             and 0 <= item["record_index"] < judged_total}
-        judged_valid = min(
-            judged_valid, judged_total - len(bad))
+        # A generic unknown-index error is at least one bad
+        # record; valid never reads total beside it
+        # (pipeline-check-f).
+        unknown = any(
+            type(item) is not dict
+            or type(item.get("record_index")) is not int
+            or not 0 <= item["record_index"] < judged_total
+            for item in errors)
+        judged_valid = max(0, min(
+            judged_valid,
+            judged_total - len(bad) - (1 if unknown else 0)))
     return judged_total, judged_valid
 
 
@@ -539,7 +602,13 @@ def pipeline_config_or_none(value: Any):
     """
     from src.common.audit_value import _shadow_fields
     view = _shadow_fields(value, {"name", "stages"})
-    if view is None or _exact_key_view(value) is None:
+    raw_top = _exact_key_view(value)
+    if view is None or raw_top is None:
+        return None
+    # Unknown/encoded top keys rode as a second payload beside
+    # name/stages (pipeline-check-f); the format is exact.
+    if any(_label_or_none(key, 64) not in ("name", "stages")
+           for key in raw_top):
         return None
     if "name" in view:
         name = pipeline_node_id_or_none(view.get("name"))
@@ -567,6 +636,12 @@ def pipeline_config_or_none(value: Any):
             key: item for key, item in raw.items()
             if _label_or_none(key, 64) != "type"}
         if len(params_raw) != len(raw) - 1:
+            return None
+        # An encoded ``type`` param is a second stage identity
+        # beside the judged one (pipeline-check-f).
+        from src.common.protocol_value import _decoded_fold_key
+        if any(_decoded_fold_key(key) == "type"
+               for key in params_raw):
             return None
         params = _canonical_keys(params_raw, 64)
         if params is None:
@@ -723,7 +798,7 @@ def pipeline_records_or_none(value: Any) -> Optional[list]:
     records = []
     for row in value:
         view = _exact_key_view(row)
-        if view is None:
+        if view is None or _encoded_duplicate(view.keys()):
             return None
         judged = _canonical_keys(view, 1024) \
             if all(type(k) is str for k in view) else None
@@ -931,10 +1006,13 @@ def source_json_loads(text: Any) -> Any:
 
     def _pairs(pairs):
         out = {}
+        plain_folds, encoded_folds = set(), set()
         for key, item in pairs:
-            if key in out:
+            judged = unicodedata.normalize("NFKC", key)
+            if judged in out or _encoded_conflict(
+                    key, plain_folds, encoded_folds):
                 raise ValueError("duplicate key")
-            out[key] = item
+            out[judged] = item
         return out
 
     def _int(raw):
@@ -974,6 +1052,8 @@ def _deep_copy(value: Any, depth: int, budget: list) -> Any:
     if type(value) is dict:
         if len(value) > 10000:
             raise ValueError("too wide")
+        if _encoded_duplicate(dict.keys(value)):
+            raise ValueError("duplicate key")
         out = {}
         for key in dict.keys(value):
             item = dict.__getitem__(value, key)
@@ -1092,10 +1172,13 @@ def pipeline_context_map(value: Any) -> dict:
                 view[key] = dict.__getitem__(value, key)
     out = {}
     seen = set()
+    plain_folds, encoded_folds = set(), set()
     for key, item in view.items():
         judged = _label_or_none(key, 256)
         if judged is not None and \
-                pipeline_identity_fold(judged) not in seen:
+                pipeline_identity_fold(judged) not in seen \
+                and not _encoded_conflict(
+                    key, plain_folds, encoded_folds):
             seen.add(pipeline_identity_fold(judged))
             out[judged] = item
     return out

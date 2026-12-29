@@ -100,7 +100,7 @@ class ValidationReport:
     def _judged(value, severity):
         raw = []
         if type(value) in (list, tuple):
-            for item in value[:10000]:
+            for item in value[:100000]:
                 raw.append(vars(item) if isinstance(
                     item, ValidationIssue) else item)
         else:
