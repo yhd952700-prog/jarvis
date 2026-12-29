@@ -69,7 +69,7 @@ def has_fake_a_label(host: str) -> bool:
     for label in host.lower().split("."):
         if not label.startswith("xn--"):
             continue
-        try:
+        try:  # nosemgrep: jarvis-swallow-exception-return-success -- True=fake label present, caller rejects (fail-closed)
             encoded = idna.encode(label, uts46=True).decode("ascii")
         except (idna.IDNAError, UnicodeError):
             return True
