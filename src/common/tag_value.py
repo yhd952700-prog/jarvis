@@ -24,6 +24,29 @@ _INJECTION = frozenset(";|<>?#,")
 _NAMESPACE_STEMS = frozenset({
     "bot", "agent", "space", "human", "user", "owner",
     "company", "system", "role", "principal"})
+# tag-check-d: role-namespace synonyms (principal-check-n) posed
+# as attribution tags beside the canonical stems; session: is a
+# registry stem, never a canonical tag stem.
+_SYNONYM_STEMS = frozenset({
+    "subject", "login", "chief", "guest", "viewer",
+    "assistant", "session"})
+_WRAP_PAIRS = (("[", "]"), ("«", "»"), ("(", ")"),
+               ("「", "」"), ("『", "』"), ('"', '"'), ("'", "'"))
+_TAIL_VARIANTS = "•·。．"
+
+
+def _wrapped_or_tail(text: str) -> bool:
+    # A whole-token wrapped / tail-variant spelling ([alice],
+    # «alice», alice•, alice。) is a second identity beside the
+    # bare tag (vault/context faces already refuse it); a
+    # phrase tag ([draft] report) is not a wrapped token.
+    if not text or any(ch.isspace() for ch in text):
+        return False
+    if len(text) > 2 and any(
+            text.startswith(open_) and text.endswith(close)
+            for open_, close in _WRAP_PAIRS):
+        return True
+    return len(text) > 1 and text[-1] in _TAIL_VARIANTS
 
 
 def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
@@ -54,6 +77,44 @@ def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
                   or (stem.casefold() in _NAMESPACE_STEMS
                       and ":" in rest)):
         return None
+    if found and stem.casefold() in _SYNONYM_STEMS:
+        return None
+    if _wrapped_or_tail(tag) or (found and _wrapped_or_tail(rest)):
+        return None
+    # Non-ASCII namespace separator (label-check-h shape on the
+    # tag face): human + CJK + alice posed beside human:alice;
+    # allow_namespace skipped the registry-face check, so judge
+    # the folded copies here, delegation to the grant authority.
+    from src.common.grant_value import _nonascii_separator_copies
+    for text in (tag, rest if found else ""):
+        for copy in _nonascii_separator_copies(text):
+            cstem, cfound, crest = copy.casefold().partition(":")
+            if cfound and crest and cstem in (
+                    _NAMESPACE_STEMS | _SYNONYM_STEMS):
+                return None
+    # Labelled PII / synonym-secret value carried by a tag
+    # (身份证号-<number>, 取件码-<code>, magic_link-<value>)
+    # rode stored/exported tag lists; separator-folded copies
+    # delegate to the redaction / joined-secret authorities.
+    # A bare topic tag (magic_link, token_count) carries no
+    # value and keeps.
+    from src.common.redaction import pii_violations
+    from src.common.retention_value import _joined_secret
+    import re as _re
+    _bare_email = _re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", tag)
+    if not _bare_email:
+        for copy in {tag, tag.replace("-", " "),
+                     tag.replace("-", "：")}:
+            if pii_violations(copy) or _joined_secret(copy):
+                return None
+    # Leet sensitive spelling (passw0rd/s3cret/t0ken) is not a
+    # topic label; judgement delegates to the privacy plaintext
+    # field authority, digit/@ marks the leet form.
+    from src.common.privacy_value import _is_plaintext_field
+    if _is_plaintext_field(tag) and any(
+            ch.isdigit() or ch == "@" for ch in tag):
+        return None
     return tag
 
 
@@ -74,14 +135,27 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
     if bare_string and type(value) is str:
         items = [value]
     elif type(value) in containers:
-        items = islice(iter(value), scan)
+        # Cheap garbage rows must not eat the judged scan budget
+        # and hide the real tag (tag-check-d: 20000 injection /
+        # blank / None rows hid real); total iteration stays
+        # bounded, only judged rows count against scan.
+        items = islice(iter(value), 100_000)
     else:
         return []
     out: List[str] = []
     seen_raw: dict = {}
     seen_fold: set = set()
     judged_cache: dict = {}
+    judged = 0
     for item in items:
+        cheap = type(item) is not str or not item.strip() \
+            or len(item) > 4096 \
+            or any(ch in _INJECTION for ch in item) \
+            or item in judged_cache
+        if not cheap:
+            judged += 1
+            if judged > scan:
+                break
         # Garbage/duplicate prefixes must not eat the scan cap
         # and hide the real tag (model/knowledge/publish faces
         # already scan 10000 with dedupe; the authority scanned

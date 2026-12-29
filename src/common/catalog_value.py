@@ -395,6 +395,7 @@ def registry_label_or_none(
             if sep == "@" and "." in rest:
                 continue
             return None
+    import re as _re
     if _label_shape_refused(label) \
             or _encoded_variant_refused(label) \
             or _windows_alias_stem(label) \
@@ -407,7 +408,12 @@ def registry_label_or_none(
             or label in (".", "..") or label.endswith(".") \
             or ":$" in label or label.casefold().endswith(":ads") \
             or _shadow_text(label) or mixed_homoglyph(label) \
-            or _split_secret(label):
+            or (_split_secret(label) and not _re.fullmatch(
+                # Bare email (tag-check-d): the split-secret tail
+                # read alice@example.com as a credential while
+                # label_or_none above keeps it (label-check-h).
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                label)):
         return None
     return label
 
