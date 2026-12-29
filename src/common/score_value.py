@@ -62,10 +62,36 @@ def _identity_refused(text: str) -> bool:
     keep."""
     from src.common.grant_value import (
         _named_entity_shadow, _nonascii_separator_copies)
+    from src.common.path_value import mixed_homoglyph
     from src.common.principal_names import (
-        RESERVED_PRINCIPAL_IDENTITIES, reserved_principal_identity)
+        RESERVED_PRINCIPAL_IDENTITIES, overlay_mark_refused,
+        reserved_principal_identity)
     from src.common.profile_value import _labelled_bad_text
     from src.common.retention_value import shadow_word
+
+    # Shadow spellings beside the bare name (critique-check-c):
+    # mixed-script homoglyph (аlice/hughеs), fullwidth
+    # (ａlice), combining overlay (a\u0336lice) and format
+    # glyphs glued to ASCII (hughes\u200d) rode feedback/entry
+    # ids while the principal authority already refused or
+    # normalized them; judgement delegates there / path, no
+    # copy.  Pure-script names, café, emoji ZWJ sequences and
+    # bare email keep.
+    import unicodedata
+
+    if mixed_homoglyph(text) or overlay_mark_refused(text) \
+            or any(0xFF10 <= ord(ch) <= 0xFF19
+                   or 0xFF21 <= ord(ch) <= 0xFF3A
+                   or 0xFF41 <= ord(ch) <= 0xFF5A
+                   for ch in text) \
+            or any(unicodedata.category(ch) == "Cf" and any(
+                neighbour.isascii() and neighbour.isalnum()
+                for neighbour in (
+                    text[index - 1] if index else "",
+                    text[index + 1]
+                    if index + 1 < len(text) else ""))
+                for index, ch in enumerate(text)):
+        return True
 
     if _named_entity_shadow(text) \
             or any(ch in ";|,?#<>[]()«»•" for ch in text) \
@@ -296,21 +322,96 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
     from src.common.profile_value import _labelled_bad_text
 
     tokens = value.split()
+
+    def _labelled_copies(token):
+        """Separator/leet spellings of one labelled token.
+
+        ``magic.link.<value>`` / ``magic/link/<value>`` and
+        leet labels (``magic_1ink-<value>`` /
+        ``credit_sc0re-750`` / ``bank_acc0unt-<digits>``) rode
+        critique text beside the hyphen/underscore forms
+        already refused (critique-check-c); the leet table
+        delegates to retention, judgement to profile/mascot.
+        Only label segments fold: the value segment keeps its
+        digits so the digit/long-tail gate still applies.
+        """
+        from src.common.retention_value import _LEET_WORD
+
+        copies = {token}
+        # Dot/slash copies only for label-shaped tokens
+        # (``magic.link.<value>``): a decimal in prose
+        # (``(0.85)``) is not a separator spelling.
+        dotted = token.replace(".", "-").replace("/", "-")
+        dotted_segments = dotted.split("-")
+        bases = [token]
+        if len(dotted_segments) >= 3 and any(
+                ch.isalpha() for ch in dotted_segments[0]):
+            bases.append(dotted)
+        for base in bases:
+            copies.add(base)
+            segments = base.replace("_", "-").split("-")
+            if len(segments) > 1:
+                for one in ("l", "i"):
+                    folded = [
+                        segment.translate(_LEET_WORD)
+                        .replace("l", one, 1)
+                        if one == "i" else
+                        segment.translate(_LEET_WORD)
+                        for segment in segments[:-1]]
+                    copies.add("-".join(
+                        folded + [segments[-1]]))
+                    copies.add("_".join(
+                        folded + [segments[-1]]))
+        return copies
+
+    def _token_labelled(token):
+        return any(
+            _labelled_bad_text(copy)
+            or (any(ch.isdigit() for ch in copy)
+                and ("_" in copy or "-" in copy)
+                and _CHEAP_INVALID_ID.search(copy))
+            for copy in _labelled_copies(token))
+
     for token in tokens:
         # Mascot cheap-invalid shapes are id shapes; in prose
         # only the labelled ``bank_account-<digits>`` form
         # applies (``a=20b, fish & chips`` keeps).
-        if _labelled_bad_text(token) \
-                or (any(ch.isdigit() for ch in token)
-                    and ("_" in token or "-" in token)
-                    and _CHEAP_INVALID_ID.search(token)):
+        if _token_labelled(token):
+            return None
+    for first, second in zip(tokens, tokens[1:]):
+        # Spaced label+value (``secret <value>`` / ``token
+        # <value>`` / ``magic_1ink <value>``) is the hyphen
+        # form already refused; prose pairs without a digit
+        # value (``secret recipe``, ``token authentication``)
+        # keep, and only a sensitive label itself pairs
+        # (``based on 3 suggestions`` is engine prose).
+        from src.common.privacy_value import _is_plaintext_field
+        from src.common.redaction import _is_pii_key
+        from src.common.retention_value import _LEET_WORD
+
+        label_forms = {
+            first, first.translate(_LEET_WORD),
+            first.translate(_LEET_WORD).replace("l", "i", 1)}
+        if any(ch.isdigit() for ch in second) \
+                and any(_is_plaintext_field(form)
+                        or _is_pii_key(form)
+                        for form in label_forms) \
+                and _token_labelled(f"{first}-{second}"):
             return None
     for first, second, third in zip(tokens, tokens[1:],
                                     tokens[2:]):
         # ``pin code 1234`` is a labelled credential; a short
         # metric tail (``token count 5``) is prose and keeps.
+        # Leet label segments (``credit sc0re 750``) judge the
+        # same via the token copies.
         if sum(ch.isdigit() for ch in third) >= 4 \
-                and _labelled_bad_text(
+                and _token_labelled(
+                    f"{first}_{second}-{third}"):
+            return None
+        if sum(ch.isdigit() for ch in third) >= 3 \
+                and any(ch.isdigit()
+                        for ch in first + second) \
+                and _token_labelled(
                     f"{first}_{second}-{third}"):
             return None
     return value
@@ -596,10 +697,19 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
         fold = " ".join(shadow_fold_text(decoded_key).split())
         shadow_folds = {fold, shadow_word(decoded_key),
                         shadow_word(decoded_key.replace("1", "i"))}
+        # Bank/pin/ssh keys (critique-check-c): bank_account /
+        # pin_code / ssh_key and separator/case spellings rode
+        # entry metadata beside the PII keys already refused,
+        # while the mascot payload face already dropped them;
+        # judgement delegates to that authority, no copy
+        # (author/token_count/country_code keep).
+        from src.common.mascot_value import _secret_key
+
         if shadow_folds & seen_keys \
                 or _sensitive_key(decoded_key) \
                 or _is_pii_key(decoded_key) \
-                or _is_plaintext_field(decoded_key):
+                or _is_plaintext_field(decoded_key) \
+                or _secret_key(decoded_key, raw):
             return None
         seen_keys.update(shadow_folds)
         # Shadow reserved keys ( score/Score/fullwidth/entity
