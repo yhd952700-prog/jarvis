@@ -19017,9 +19017,10 @@ JarvisClean.onReady(paint);
 @media (max-width:720px){.jc-setlayer{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.jc-setlayer .jc-set-card{transition:none}}
 </style>
-<script>/*beauty6-b302 jc-setlayer*/
+<script>/*beauty6-b302 jc-setlayer beauty6-b303 mobile route via phShow, desktop nav covered by phone*/
 (function(){
  function navTo(label){
+  if(document.body.classList.contains('mobile')&&typeof phShow==='function'){var map={'组织架构':'org','连接模型':'models','设置':'settings','工作':'work-tasks','日历':'calendar'};if(map[label]){phShow(map[label]);return true}}
   var els=[].slice.call(document.querySelectorAll('#nav button,#nav a,.menu-pop button,.menu-pop a')).filter(function(e){return e.textContent.trim()===label});
   if(els.length){els[0].click();return true}
   els=[].slice.call(document.querySelectorAll('button,a')).filter(function(e){return e.offsetParent&&e.textContent.trim()===label});
