@@ -58,7 +58,78 @@ _ID_RE = re.compile(r"[^\s\x00-\x1f\x7f]{1,128}")
 _RAW_SLACK = 1024
 
 
+def _bare_email(text: str) -> bool:
+    """Bare email identity (approval-check-p).
+
+    ``alice@example.com`` read secret/PII-shaped and refused
+    on every approval face while principal/label/space faces
+    keep it as a legitimate identity; a bare email is PII,
+    not a credential.  Labelled email text is not a bare
+    fullmatch and still judges as PII below.
+    """
+    return re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text) is not None
+
+
+def _labelled_value(text: str) -> bool:
+    """Hyphen-labelled PII / synonym-secret / leet-sensitive
+    value (approval-check-p).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``credit-score-750`` / ``passw0rd`` rode subject,
+    identity and target faces past the colon-label PII scan
+    while tag/department/member faces already refused them.
+    Judgement delegates to the redaction/retention/privacy
+    authorities on separator-folded copies (member-check-k
+    shape; importing member_value itself breaks the
+    file-loaded approval authority, its relative imports
+    leave the package); the prefix-token tail check
+    (department-check-d shape)
+    covers ``credit-score-750``, whose folded copies the
+    member authority does not read.  Bare topic words and
+    prose (password manager, credit score explained,
+    token_count) keep.
+    """
+    if _bare_email(text):
+        return False
+    # Prose gate (goal-check-h shape): a spaced title with
+    # no digit/colon tail (password-manager review) is
+    # prose, not a labelled value; identity tokens carry
+    # no space and still judge below.
+    if " " in text and not any(
+            ch.isdigit() or ch in ":\uff1a" for ch in text):
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import pii_violations
+    from .retention_value import _joined_secret
+
+    if _is_plaintext_field(text) and any(
+            ch.isdigit() or ch == "@" for ch in text):
+        return True
+    for copy in {text, text.replace("-", " "),
+                 text.replace("-", "\uff1a")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    from .redaction import _is_pii_key
+
+    # PII prefix only, single-token tail: a plaintext prefix
+    # (password manager review) is prose, and the member
+    # authority above already judges synonym-secret values.
+    for match in re.finditer(r"[-_:\s\uff1a]", text):
+        prefix, suffix = text[:match.start()], text[match.end():]
+        if not prefix or not suffix or " " in suffix:
+            continue
+        if _is_pii_key(prefix) \
+                and (any(ch.isdigit() for ch in suffix)
+                     or len(suffix) >= 12):
+            return True
+    return False
+
+
 def _secret(text: str) -> bool:
+    if _bare_email(text):
+        return False
     from .session_value import secret_shaped_text
 
     if secret_shaped_text(text):
@@ -96,9 +167,11 @@ def _pii_text(text: str) -> bool:
     text rode labelled ID/phone/voter values into audit,
     push titles and executed payloads while sibling text
     authorities already refused them."""
+    if _bare_email(text):
+        return False
     from .redaction import pii_violations
 
-    return bool(pii_violations(text))
+    return bool(pii_violations(text)) or _labelled_value(text)
 
 
 def _entity_or_injection_identity(text: str) -> bool:
@@ -137,6 +210,11 @@ def _entity_or_injection_identity(text: str) -> bool:
     from .principal_names import overlay_mark_refused
 
     if overlay_mark_refused(text):
+        return True
+    # approval-check-p: hyphen-labelled PII/synonym-secret
+    # and leet-sensitive spellings posed as identities
+    # beside the bare name (see _labelled_value).
+    if _labelled_value(text):
         return True
     return text[:1] in (".", "[", "(", "\u00ab",
                         "\u2022", "\u00b7") \
@@ -203,7 +281,21 @@ def _reserved_identity(text: str) -> bool:
     # duplicate table here is deleted, not kept in parallel.
     from .principal_names import reserved_principal_identity
 
-    return reserved_principal_identity(text)
+    if reserved_principal_identity(text):
+        return True
+    # approval-check-p: leet reserved placeholders
+    # (nu11/gl0bal_legacy) and non-ASCII namespace spellings
+    # (human<CJK>alice, role<emoji>alice) posed beside the
+    # bare identity while label/department faces already
+    # refused them; folding delegates to the catalog/grant
+    # authorities, judgement to the principal authority.
+    # alice<CJK>bob and pure CJK identities keep.
+    from .catalog_value import _leet_reserved_refused
+    from .grant_value import _nonascii_separator_copies
+
+    return _leet_reserved_refused(text) or any(
+        reserved_principal_identity(copy)
+        for copy in _nonascii_separator_copies(text))
 
 
 def _component_identity(text: str) -> bool:
@@ -215,6 +307,8 @@ def _component_identity(text: str) -> bool:
     (redteam-check-m); judgement delegates to the path
     authority, café/Chinese identities keep.
     """
+    if _bare_email(text):
+        return True
     from .path_value import component_or_none
 
     return component_or_none(text) is not None
@@ -267,8 +361,27 @@ def _shadow_conflict(value: dict, known) -> bool:
         leet = text.translate(str.maketrans({
             "@": "a", "0": "o", "1": "i", "3": "e",
             "4": "a", "5": "s", "7": "t", "$": "s"}))
-        return {decoded_squashed_key(text),
-                decoded_squashed_key(leet)}
+        folds = {decoded_squashed_key(text),
+                 decoded_squashed_key(leet)}
+        # approval-check-p: namespace-prefixed shadow keys
+        # (human:space_id, human<CJK>space_id, role:agent_id)
+        # carried a second scope/binding claim beside the
+        # exact field; non-ASCII folding delegates to the
+        # grant authority, the namespace tail judges as the
+        # field itself.  Ordinary extra keys (note) keep.
+        from .grant_value import _nonascii_separator_copies
+
+        stems = ("role", "principal", "human", "agent", "bot",
+                 "user", "owner", "space", "company", "system",
+                 "admin", "root", "service", "team", "group",
+                 "member", "employee", "ceo", "jarvis",
+                 "session", "device", "subject", "login",
+                 "chief", "guest", "viewer", "assistant")
+        for copy in [text, *_nonascii_separator_copies(text)]:
+            stem, found, rest = copy.casefold().partition(":")
+            if found and rest and stem in stems:
+                folds.add(decoded_squashed_key(rest))
+        return folds
 
     folds = {}
     for known_key in known:
@@ -847,6 +960,29 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
         return None
     from .log_value import _secret_key, judged_jsonable
 
+    def _sensitive_decision_key(key: str) -> bool:
+        # approval-check-p: nested synonym/leet sensitive and
+        # PII keys ({"x": {"magic_link": ...}}, passw0rd,
+        # voter_id) rode the executed payload while the top
+        # level already refused them; judgement delegates to
+        # the event/redaction authorities, leet folded both
+        # ways (1 respells l and i).  author/name/token_count
+        # keep (auth-check-k metadata precedent).
+        from .event_value import _sensitive_key as _event_key
+        from .redaction import _is_pii_key
+
+        squashed = "".join(
+            ch for ch in key.casefold() if ch.isalnum())
+        if squashed in ("author", "name", "tokencount"):
+            return False
+        variants = {key}
+        for one in ("l", "i"):
+            variants.add(key.translate(str.maketrans({
+                "@": "a", "0": "o", "1": one, "3": "e",
+                "4": "a", "5": "s", "7": "t", "$": "s"})))
+        return any(_event_key(variant) or _is_pii_key(variant)
+                   for variant in variants)
+
     budget = [10000]
 
     def _has_secret(node: Any, depth: int = 0) -> bool:
@@ -870,7 +1006,9 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
             # by judged_jsonable, executing a smaller payload
             # than built; refuse the whole建单 (redteam-o).
             return any(k == "<redacted>"
-                       or (type(k) is str and _secret_key(k, v))
+                       or (type(k) is str and (
+                           _secret_key(k, v)
+                           or _sensitive_decision_key(k)))
                        or _has_secret(k, depth + 1)
                        or _has_secret(v, depth + 1)
                        for k, v in node.items())
@@ -903,17 +1041,12 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
                 or _noncharacter(key) \
                 or not _has_substance(key):
             return None
-        # approval-check-n: leet/synonym sensitive keys
-        # (s3cret/t0ken/reset_code/magic_link) rode the
-        # executed payload; judgement delegates to the
-        # event sensitive-key authority, leet folded first
-        # (auth-check-i), token_count/author keep.
-        from .event_value import _sensitive_key as _event_key
-
-        _leet = key.translate(str.maketrans({
-            "@": "a", "0": "o", "1": "l", "3": "e",
-            "4": "a", "5": "s", "7": "t", "$": "s"}))
-        if _event_key(key) or _event_key(_leet):
+        # approval-check-n/p: leet/synonym sensitive and PII
+        # keys (s3cret/t0ken/reset_code/magic_link/voter_id)
+        # rode the executed payload; one judgement for the
+        # top level and nested keys alike (see
+        # _sensitive_decision_key), token_count/author keep.
+        if _sensitive_decision_key(key):
             return None
         seen_keys.add(canonical_key)
         # secret-named key: judged_jsonable drops it -- a dropped
