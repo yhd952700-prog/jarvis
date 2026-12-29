@@ -103,6 +103,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of email (.eml) messages to CSV + manifest")
     p_mtocsv.add_argument("--src", required=True, help="source folder")
     p_mtocsv.add_argument("--out", required=True, help="output csv file")
+    p_json = sub.add_parser("json", help="json jobs (real export)")
+    p_json_sub = p_json.add_subparsers(dest="json_command", required=True)
+    p_jtocsv = p_json_sub.add_parser(
+        "to-csv", help="export a folder of JSON records (.json/.jsonl) to CSV + manifest")
+    p_jtocsv.add_argument("--src", required=True, help="source folder")
+    p_jtocsv.add_argument("--out", required=True, help="output csv file")
     p_text = sub.add_parser("text", help="text jobs (real merging)")
     p_text_sub = p_text.add_subparsers(dest="text_command", required=True)
     p_tmerge = p_text_sub.add_parser(
@@ -361,6 +367,21 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "messages", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "json" and getattr(args, "json_command", None) == "to-csv":
+        from src.documents.json_job import export_json_csv
+
+        try:
+            manifest = export_json_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "records", "failed", "failed_lines",
+              "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
