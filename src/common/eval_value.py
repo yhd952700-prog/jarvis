@@ -545,3 +545,52 @@ def metric_case_may_pass(score: Any, threshold: Any,
     """Only an explained, direction-correct pass may pass."""
     return judged_metric_verdict(
         score, threshold, direction, explanation) == "pass"
+# Phoenix audit (ELv2, design only): versioned datasets and
+# experiments are comparable only on the same dataset version,
+# the same evaluator set, and the same completed sample count;
+# a newer dataset version never silently compares against an
+# older run, and an incomplete run never compares at all.
+MAX_EVALUATORS = 64
+MAX_EXPERIMENT_SAMPLES = 1_000_000
+
+
+def judged_experiment_run(value: Any) -> Optional[dict]:
+    """Judged completed experiment run, or None; garbage refused."""
+    if type(value) is not dict or set(value) != {
+            "dataset_id", "dataset_version", "evaluators",
+            "status", "sample_count"}:
+        return None
+    if value["status"] != "complete":
+        return None
+    dataset_id = eval_text(value["dataset_id"], 256)
+    version = eval_text(value["dataset_version"], 256)
+    if dataset_id is None or version is None:
+        return None
+    raw = value["evaluators"]
+    if type(raw) is not list or not 1 <= len(raw) <= MAX_EVALUATORS:
+        return None
+    evaluators = []
+    for item in raw:
+        name = eval_text(item, 256)
+        if name is None or name in evaluators:
+            return None
+        evaluators.append(name)
+    count = value["sample_count"]
+    if type(count) is not int \
+            or not 1 <= count <= MAX_EXPERIMENT_SAMPLES:
+        return None
+    return {"dataset_id": dataset_id, "dataset_version": version,
+            "evaluators": evaluators, "status": "complete",
+            "sample_count": count}
+
+
+def experiments_may_compare(left: Any, right: Any) -> bool:
+    """Compare only same dataset version, evaluators, samples."""
+    a = judged_experiment_run(left)
+    b = judged_experiment_run(right)
+    if a is None or b is None:
+        return False
+    return (a["dataset_id"] == b["dataset_id"]
+            and a["dataset_version"] == b["dataset_version"]
+            and sorted(a["evaluators"]) == sorted(b["evaluators"])
+            and a["sample_count"] == b["sample_count"])
