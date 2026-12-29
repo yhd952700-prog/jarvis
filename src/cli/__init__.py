@@ -72,6 +72,10 @@ from src.cli.status_commands import (
     handle_status_command,
     register_status_commands,
 )
+from src.cli.document_commands import (
+    handle_document_command,
+    register_document_commands,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -118,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_solution_commands(sub)
     register_benchmark_commands(sub)
     register_shell_commands(sub)
+    register_document_commands(sub)
     register_status_commands(sub)
 
     return parser
@@ -243,6 +248,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return handle_shell_command(args, ShellSession())
     if args.command == "status":
         return handle_status_command(args)
+    if args.command == "docs":
+        return handle_document_command(args)
 
     parser.print_help()
     return 1
