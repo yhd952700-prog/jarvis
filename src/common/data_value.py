@@ -20,6 +20,8 @@ from collections.abc import Mapping
 from typing import Any, Optional
 from uuid import UUID
 
+from .catalog_value import _encoded_variant_refused
+from .compliance_value import _contains_secret_joined
 from .grant_value import _named_entity_shadow, _split_secret
 from .org_value import _shadow_text
 from .path_value import _windows_alias_stem, filler_or_noncharacter
@@ -94,6 +96,15 @@ def _text_or_none(value: Any, limit: int,
             return _MISSING
         if ch in _INVISIBLE:
             return _MISSING
+        # Other invisible format glyphs rode the same way:
+        # interlinear annotation, tag characters, U+2064,
+        # U+180E (Cf), line/paragraph separators (Zl/Zp) and
+        # CGJ reorder/forge reviewed text (sample-check-c).
+        # ZWNJ/ZWJ keep: Persian text and emoji sequences.
+        if ch not in ("\u200c", "\u200d") and (
+                unicodedata.category(ch) in ("Cf", "Zl", "Zp")
+                or ch == "\u034f"):
+            return _MISSING
     # Secret / separator-split secret must never enter training
     # text or a label; PUA/unassigned/leading-mark shadow
     # glyphs are not reviewable text (org authority).  The
@@ -101,13 +112,18 @@ def _text_or_none(value: Any, limit: int,
     # split spellings): plain ghp_/AKIA/Bearer/private-key
     # shapes rode training text, and fullwidth/homoglyph
     # spellings rode past both scans (sample-check-b).
+    # Leet/synonym/QP secret labels (p@ssword:/reset_code=/
+    # invite_code <v>/=73k-...) likewise rode while the
+    # distill/payload/compliance faces refused them: delegate
+    # to the compliance joined-secret authority (exact + split
+    # + leet/synonym label + spaced synonym value + QP),
+    # keeping the NFKC/shadow-fold scans (sample-check-c).
     if filler_or_noncharacter(value) \
             or _shadow_text(value.strip()) \
-            or contains_secret(value) \
+            or _contains_secret_joined(value) \
             or contains_secret(
                 unicodedata.normalize("NFKC", value)) \
-            or contains_secret(shadow_fold_text(value)) \
-            or _split_secret(value):
+            or contains_secret(shadow_fold_text(value)):
         return _MISSING
     return value
 
@@ -128,8 +144,14 @@ def _label_or_none(value: Any) -> Any:
     # Edge punctuation / double dot split one class into two
     # (``.alice`` / ``alice.`` / ``a..b`` beside ``alice``,
     # sample-check-b); inner single dot (``v1.2``) keeps.
+    # Variant/QP single-token spellings (alice。bob / alice‐bob /
+    # agent∶alice / alice=20bob) split one class beside the
+    # canonical label while entity/percent already refused:
+    # delegate to the catalog encoded-variant authority
+    # (sample-check-c).
     if not folded or any(c in folded for c in ":/\\;|,?#<>") \
             or _named_entity_shadow(folded) \
+            or _encoded_variant_refused(folded) \
             or not folded[0].isalnum() \
             or not folded[-1].isalnum() or ".." in folded \
             or _ENCODED.search(folded) \
