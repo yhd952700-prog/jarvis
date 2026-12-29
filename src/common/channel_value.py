@@ -259,6 +259,111 @@ def telegram_target_or_none(value: Any) -> Optional[str]:
     return text
 
 
+def _labelled(text: str) -> bool:
+    # telegram-check-b: labelled bank/pin/magic/credit text
+    # rode Telegram outbound messages and API error
+    # descriptions while slack/discord already refused it;
+    # judgement delegates to the mascot labelled authority.
+    # Prose (token count 5 / bank account explained) and a
+    # bare email keep.
+    from src.common.mascot_value import _labelled_bad_text
+    return _labelled_bad_text(text)
+
+
+def telegram_id_or_empty(value: Any, *,
+                         allow_negative: bool = False) -> str:
+    """Inbound Telegram id: one numeric identity or empty.
+
+    telegram-check-b: leading-zero (``0123``), decimal
+    (``123.0``), variant-separator (``alice\u2022bob``) and
+    zero ids rode sender/conversation beside the bare
+    numeric id while the outbound target authority already
+    refused them.  Sender/message ids are positive; a chat
+    id may be a negative group id.
+    """
+    text = telegram_target_or_none(value)
+    if text is None or (text.startswith("-") and not allow_negative):
+        return ""
+    return text
+
+
+def telegram_outbound_text_or_none(value: Any) -> Optional[str]:
+    """Outbound Telegram text: channel text, never labelled."""
+    text = channel_text_or_none(value)
+    if text is None or _secret(text) or _labelled(text):
+        return None
+    return text
+
+
+def telegram_error_description_or_none(value: Any) -> Optional[str]:
+    """API error description: same judgement, caller falls back."""
+    return telegram_outbound_text_or_none(value)
+
+
+_APPROVAL_VERBS = {
+    "approve": "approve", "allow": "approve",
+    "reject": "reject", "deny": "reject",
+    "\u5141\u8bb8": "approve", "\u540c\u610f": "approve",
+    "\u62d2\u7edd": "reject", "\u4e0d\u540c\u610f": "reject",
+}
+_VERB_EDGE = "[]()\u3010\u3011\u300a\u300b\u300c\u300d\u300e\u300f\u00ab\u00bb\u2022\u00b7\u3002.,;:"
+
+
+def _approval_verb(token: str) -> Optional[str]:
+    # telegram-check-b: wrapped/leet/dot spellings of the
+    # approval verb (``\u3010approve\u3011`` / ``appr0ve`` /
+    # ``a.pprove`` / ``\u3010\u5141\u8bb8\u3011``) read
+    # unknown, so a real approval click/keyword silently
+    # did nothing; fold delegates to the retention shadow
+    # authority, garbage stays garbage.
+    bare = token.strip(_VERB_EDGE)
+    if bare in _APPROVAL_VERBS:
+        return _APPROVAL_VERBS[bare]
+    from src.common.retention_value import shadow_word
+    for folded in (shadow_word(bare),
+                   shadow_word(bare.replace("1", "i"))):
+        if folded in _APPROVAL_VERBS:
+            return _APPROVAL_VERBS[folded]
+    return None
+
+
+def _approval_action(verb_token: str,
+                     id_token: str) -> Optional[tuple]:
+    verb = _approval_verb(verb_token)
+    if verb is None:
+        return None
+    # A wrapped/variant approval id is a second identity
+    # beside the issued id and never matches it.
+    if not id_token or not id_token[0].isalnum() \
+            or not id_token[-1].isalnum() \
+            or _second_identity(id_token) or _secret(id_token):
+        return None
+    approval_id = approval_id_or_none(id_token)
+    return (verb, approval_id) if approval_id else None
+
+
+def telegram_callback_action_or_none(value: Any) -> Optional[tuple]:
+    """Callback data ``verb:id`` (shadow separator spellings)."""
+    if type(value) is not str or len(value) > 256:
+        return None
+    match = re.fullmatch(r"\s*(\S+?)\s*[:\uff1a/]\s*(\S+)\s*",
+                         value)
+    if match is None:
+        return None
+    return _approval_action(match.group(1), match.group(2))
+
+
+def telegram_keyword_action_or_none(value: Any) -> Optional[tuple]:
+    """Text keyword ``verb id`` (shadow verb spellings)."""
+    if type(value) is not str or len(value) > 256:
+        return None
+    match = re.fullmatch(
+        r"\s*(\S+?)(?:\s+|\s*[:\uff1a/]\s*)(\S+)\s*", value)
+    if match is None:
+        return None
+    return _approval_action(match.group(1), match.group(2))
+
+
 def whatsapp_target_or_none(value: Any) -> Optional[str]:
     return channel_sender_or_none("whatsapp", value)
 
@@ -359,6 +464,11 @@ def _label_or_empty(value: Any) -> str:
     text = callback_label_or_empty(value)
     return text if text and not _secret(text) \
         and not _second_identity(text) else ""
+
+
+def channel_label_or_empty(value: Any) -> str:
+    """Sender label judgement (secret/second identity empty)."""
+    return _label_or_empty(value)
 
 
 def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:

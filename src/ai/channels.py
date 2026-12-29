@@ -39,7 +39,6 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -57,6 +56,7 @@ from src.common.owner_value import channel_sender_or_none
 from src.common.channel_value import (
     approval_card_fields,
     channel_key,
+    channel_label_or_empty,
     channel_text_or_none,
     clean_enabled_save,
     clean_whitelist_map,
@@ -64,13 +64,16 @@ from src.common.channel_value import (
     fetch_params_or_none,
     judge_inbound_fields,
     store_path_or_none,
+    telegram_callback_action_or_none,
+    telegram_error_description_or_none,
+    telegram_id_or_empty,
+    telegram_keyword_action_or_none,
+    telegram_outbound_text_or_none,
     telegram_target_or_none,
     whatsapp_target_or_none,
 )
 from src.common.callback_value import (
-    approval_id_or_none,
     callback_id_or_empty,
-    callback_label_or_empty,
     callback_text_or_none,
     dict_or_empty,
     epoch_or_zero,
@@ -617,22 +620,12 @@ class InboundMessage:
         }
 
 
-_APPROVE_RE = re.compile(r"^(允许|同意|approve|allow)\s+(\S+)\s*$", re.IGNORECASE)
-_REJECT_RE = re.compile(r"^(拒绝|不同意|reject|deny)\s+(\S+)\s*$", re.IGNORECASE)
-
-
 def _parse_approval_keyword(text: str) -> Optional[tuple]:
-    """WhatsApp 文字版审批：“允许 <审批号>”/“拒绝 <审批号>”。"""
-    clean = (text or "").strip() if isinstance(text, str) else ""
-    match = _APPROVE_RE.match(clean)
-    if match:
-        approval_id = approval_id_or_none(match.group(2))
-        return ("approve", approval_id) if approval_id else None
-    match = _REJECT_RE.match(clean)
-    if match:
-        approval_id = approval_id_or_none(match.group(2))
-        return ("reject", approval_id) if approval_id else None
-    return None
+    """文字版审批：“允许 <审批号>”/“拒绝 <审批号>”。
+
+    判定归 channel_value 唯一权威（影子动词拼写读真词）。
+    """
+    return telegram_keyword_action_or_none(text)
 
 
 def _is_telegram_owner(chat_id: Any) -> bool:
@@ -648,36 +641,30 @@ def _is_whatsapp_owner(from_number: str) -> bool:
 def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage]:
     """Telegram webhook 的 update -> 归一化消息；看不懂的 update 返回 None。
 
-    字段判定归 callback_value 唯一权威：嵌套形状垃圾不崩、非字符串
-    正文不 repr、审批 id 单 token 有界、日期有限有界。
+    字段判定归 channel_value/callback_value 唯一权威：嵌套形状
+    垃圾不崩、非字符串正文不 repr、审批 id 单 token 有界、
+    日期有限有界。telegram-check-b：evil dict 子类崩归一化、
+    前导零/小数/变体分隔 id 照骑 sender/conversation、影子
+    审批动词读未知，现 exact dict + Telegram id/动词判定。
     """
-    if not isinstance(update, dict):
+    if type(update) is not dict:
         return None
     callback = dict_or_empty(update.get("callback_query"))
     if callback.get("data"):
-        data = callback.get("data")
-        if not isinstance(data, str):
-            return None
-        data = data.strip()
-        action = None
-        for prefix, verb in (("approve:", "approve"), ("reject:", "reject")):
-            if data.startswith(prefix):
-                approval_id = approval_id_or_none(data[len(prefix):])
-                if approval_id:
-                    action = (verb, approval_id)
-                break
+        action = telegram_callback_action_or_none(callback.get("data"))
         if action is None:
             return None
         chat = dict_or_empty(dict_or_empty(callback.get("message")).get("chat"))
         sender = dict_or_empty(callback.get("from"))
-        sender_id = callback_id_or_empty(sender.get("id"))
+        sender_id = telegram_id_or_empty(sender.get("id"))
         return InboundMessage(
             channel="telegram",
             external_sender_id=sender_id,
-            conversation_id=callback_id_or_empty(chat.get("id")),
+            conversation_id=telegram_id_or_empty(
+                chat.get("id"), allow_negative=True),
             sender_label=(
-                callback_label_or_empty(sender.get("username"))
-                or callback_label_or_empty(sender.get("first_name"))
+                channel_label_or_empty(sender.get("username"))
+                or channel_label_or_empty(sender.get("first_name"))
                 or sender_id),
             text="",
             message_id=callback_id_or_empty(callback.get("id")),
@@ -690,17 +677,18 @@ def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage
         return None
     chat = dict_or_empty(message.get("chat"))
     sender = dict_or_empty(message.get("from"))
-    sender_id = callback_id_or_empty(sender.get("id"))
+    sender_id = telegram_id_or_empty(sender.get("id"))
     return InboundMessage(
         channel="telegram",
         external_sender_id=sender_id,
-        conversation_id=callback_id_or_empty(chat.get("id")),
+        conversation_id=telegram_id_or_empty(
+            chat.get("id"), allow_negative=True),
         sender_label=(
-            callback_label_or_empty(sender.get("username"))
-            or callback_label_or_empty(sender.get("first_name"))
+            channel_label_or_empty(sender.get("username"))
+            or channel_label_or_empty(sender.get("first_name"))
             or sender_id),
         text=text,
-        message_id=callback_id_or_empty(message.get("message_id")),
+        message_id=telegram_id_or_empty(message.get("message_id")),
         is_owner=_is_telegram_owner(sender_id),
         approval_action=_parse_approval_keyword(text),
         received_at=epoch_or_zero(message.get("date")),
@@ -736,13 +724,18 @@ def verify_telegram_webhook(headers: Dict[str, Any], secret: Optional[str] = Non
     # 空白/含空格的配置读未配（callback_value 权威）：绝不让 " "
     # 成为攻击者可猜的密钥。
     expected = telegram_secret_or_none(raw)
-    if expected is None or not isinstance(headers, dict):
+    if expected is None or type(headers) is not dict:
         return False
-    got = ""
-    for key, value in headers.items():
-        if isinstance(key, str) and key.lower() == "x-telegram-bot-api-secret-token":
-            got = value if isinstance(value, str) else ""
-            break
+    # telegram-check-b: evil dict/str subclasses crashed the
+    # check, and a case-variant duplicate secret header let
+    # the first (good) value silently win over a second,
+    # different one.  Exact types only; duplicates refuse.
+    matches = [value for key, value in headers.items()
+               if type(key) is str
+               and key.lower() == "x-telegram-bot-api-secret-token"]
+    if len(matches) != 1 or type(matches[0]) is not str:
+        return False
+    got = matches[0]
     if not got:
         return False
     # compare_digest 对非 ASCII str 抛 TypeError：攻击者带非 ASCII 头
@@ -810,12 +803,12 @@ def fetch_telegram_updates(
         resp = client.post(url, json=payload)
     resp.raise_for_status()
     data = resp.json()
-    if not isinstance(data, dict) or data.get("ok") is not True:
-        description = channel_text_or_none(
-            data.get("description")) if isinstance(data, dict) else None
+    if type(data) is not dict or data.get("ok") is not True:
+        description = telegram_error_description_or_none(
+            data.get("description")) if type(data) is dict else None
         raise RuntimeError(f"Telegram 回错：{description or 'unknown'}")
     result = data.get("result") or []
-    return [r for r in result if isinstance(r, dict)] if isinstance(result, list) else []
+    return [r for r in result if type(r) is dict] if type(result) is list else []
 
 
 # ── OpenClaw 融合接线（默认开、fail-open；渠道本身仍默认关）──────────────────
@@ -1108,15 +1101,15 @@ class TelegramBotSender:
             resp = client.post(url, json=payload)
         resp.raise_for_status()
         data = resp.json()
-        if not isinstance(data, dict) or data.get("ok") is not True:
-            description = channel_text_or_none(
-                data.get("description")) if isinstance(data, dict) else None
+        if type(data) is not dict or data.get("ok") is not True:
+            description = telegram_error_description_or_none(
+                data.get("description")) if type(data) is dict else None
             raise RuntimeError(f"Telegram 回错：{description or 'unknown'}")
         return data
 
     def send_message(self, chat_id: str, text: str) -> Dict[str, Any]:
         target = telegram_target_or_none(chat_id)
-        judged = channel_text_or_none(text)
+        judged = telegram_outbound_text_or_none(text)
         if target is None or judged is None:
             raise ValueError("Telegram 外发目标或正文形状不对。")
         judged = _truncate_for_channel(judged, _TELEGRAM_TEXT_LIMIT)
