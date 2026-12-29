@@ -198,7 +198,12 @@ def _fields(value: Any, known, *,
 
 
 def _word(value: Any, vocab) -> Optional[str]:
-    """Vocabulary word by exact/shadow spelling, else None."""
+    """Vocabulary word by exact/shadow spelling, else None.
+
+    Wrapped/leet stock spellings (``[priced]`` / ``pr1ced`` /
+    ``[ok]``) read the true word (usage-check-g; cost-check-k
+    precedent, retention shadow authority); homoglyph letters
+    are a second spelling, not a wrapped stock word."""
     if type(value) is not str or len(value) > 128:
         return None
     from src.common.principal_names import shadow_fold_text
@@ -207,7 +212,36 @@ def _word(value: Any, vocab) -> Optional[str]:
     for word in vocab:
         if folded == shadow_fold_text(word):
             return word
+    if any(not ch.isascii() and ch.isalpha() for ch in value):
+        return None
+    from src.common.retention_value import shadow_word
+    squashed = {shadow_word(word): word for word in vocab}
+    for candidate in (shadow_word(value),
+                      shadow_word(value.replace("1", "i"))):
+        if candidate in squashed:
+            return squashed[candidate]
     return None
+
+
+def _labelled_bad(label: str) -> bool:
+    """Labelled PII/synonym-secret/leet text (usage-check-g).
+
+    Judgement delegates to the mascot labelled authority,
+    gated as oauth-check-j: a bare numbered identity
+    (key1/ref1) is not a labelled value; without a separator
+    only a leet sensitive word itself (passw0rd) judges, and
+    a digit/long tail must ride."""
+    import re
+    from src.common.mascot_value import _labelled_bad_text
+    from src.common.retention_value import shadow_word
+    tail = re.split(r"[-_:\s\uff1a]", label)[-1]
+    return bool(
+        (re.search(r"[-_:\s\uff1a]", label)
+         or shadow_word(label) in (
+             "password", "secret", "token", "apikey"))
+        and (any(ch.isdigit() for ch in label)
+             or len(tail) >= 12)
+        and _labelled_bad_text(label))
 
 
 _RESERVED_PREFIXES = ("role:", "principal:", "human:")
@@ -238,8 +272,18 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
         return ""
     if unicodedata.category(label[0]).startswith("M"):
         return None  # leading mark has no base character
+    # Bare email is an identity, not a credential
+    # (usage-check-g; principal keep list, approval authority);
+    # labelled PII / synonym-secret / leet-sensitive text rode
+    # the label beside the mascot/profile faces that already
+    # refused it -- judgement delegates to mascot, bare topic
+    # and prose keep.
+    from src.common.approval_value import _bare_email
     if len(label) > cap or _unsafe_label(label) \
-            or _shadow_spelling(label) or _secret_label(label):
+            or _shadow_spelling(label) \
+            or (not _bare_email(label)
+                and _secret_label(label)) \
+            or _labelled_bad(label):
         return None
     if not any(ch.isalnum()
                or unicodedata.category(ch).startswith("S")
@@ -268,10 +312,32 @@ def _usage_identity_or_none(value: Any,
     label = usage_label_or_none(value, cap)
     if not label:
         return label
+    import re
+    from src.common.approval_value import _reserved_identity
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import (
-        reserved_principal_identity)
+        identity_edge_refused, reserved_principal_identity)
     if reserved_principal_identity(label):
+        return None
+    # Synonym/non-ASCII namespace, leet reserved, variant-
+    # separator and wrapped spellings are the same second
+    # identity (usage-check-g: account:/human+CJK/nu11/
+    # alice•bob/[alice] rode model/Space/id beside the bare
+    # name while grant/approval already refused them);
+    # judgement delegates to the approval reserved and
+    # principal/catalog edge authorities, synonym table as
+    # grant-check-q.  ``openai/gpt-4`` / ``docs/guide: intro``
+    # keep (usage-check-f).
+    if _reserved_identity(label) \
+            or _encoded_variant_refused(label) \
+            or any(identity_edge_refused(seg)
+                   for seg in label.replace("\\", "/").split("/")) \
+            or re.match(
+                r"(?i)(?:account|person|identity|contact|"
+                r"operator|sender|author|creator|approver|"
+                r"reviewer|manager|leader|staff|worker):",
+                label):
         return None
     segments = label.replace("\\", "/").split("/")
     if any(seg in (".", "..") for seg in segments) \
@@ -318,15 +384,22 @@ def usage_id_set_or_none(value: Any) -> Optional[list]:
         label = _usage_identity_or_none(value, MAX_USAGE_ID_CHARS)
         return [label] if label else []
     if type(value) in (list, tuple, set, frozenset):
+        from src.common.grant_value import _shadow_dup
         ids: list = []
         seen: set = set()
+        seen_plain: set = set()
+        seen_shadow: set = set()
         for index, item in enumerate(value):
             if index >= 100000 or len(ids) >= MAX_USAGE_IDS:
                 break
             label = _usage_identity_or_none(item, MAX_USAGE_ID_CHARS)
-            # Case-shadow spellings are one id (usage-check-f):
-            # alice/ALICE carried two owner buckets.
-            if label and _squashed(label) not in seen:
+            # Case/leet-shadow spellings are one id
+            # (usage-check-f/g): alice/ALICE/4lice carried
+            # separate owner buckets; separator spellings
+            # without leet stay distinct (grant authority).
+            if label and _squashed(label) not in seen \
+                    and not _shadow_dup(
+                        label, seen_plain, seen_shadow):
                 seen.add(_squashed(label))
                 ids.append(label)
         return ids
@@ -798,8 +871,11 @@ def _summary_text(value: Any) -> Optional[str]:
     # fillers/CGJ/variation selectors, PUA/unassigned/
     # enclosing glyphs and separator-split secrets (s@k-)
     # rode summary text; unsafe/split judgement is the one
-    # label authority above, no second copy.
-    if _unsafe_label(value) or _secret_label(value):
+    # label authority above, no second copy.  Labelled PII /
+    # bank-pin text rode cost_message (usage-check-g);
+    # judgement delegates to the mascot labelled authority.
+    if _unsafe_label(value) or _secret_label(value) \
+            or _labelled_bad(value):
         return None
     return value
 
@@ -1056,8 +1132,11 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
 def _gate_entries(value: Any, key: str) -> Optional[list]:
     if type(value) is not list or len(value) > MAX_SUMMARY_ROWS:
         return None
+    from src.common.grant_value import _shadow_dup
     out = []
     seen: set = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for entry in value:
         entry = _fields(entry, (key, "state", "warnings",
                                 "violations"))
@@ -1066,7 +1145,11 @@ def _gate_entries(value: Any, key: str) -> Optional[list]:
         name = _usage_identity_or_none(entry.get(key), 512)
         state = _word(entry.get("state"),
                       ("ok", "warning", "paused"))
-        if not name or _squashed(name) in seen or state is None:
+        # Leet-shadow employee is one gate bucket
+        # (usage-check-g: alice/4lice two entries).
+        if not name or _squashed(name) in seen \
+                or _shadow_dup(name, seen_plain, seen_shadow) \
+                or state is None:
             return None
         seen.add(_squashed(name))
         cleaned = {key: name, "state": state}
@@ -1100,11 +1183,15 @@ def _gate_entries(value: Any, key: str) -> Optional[list]:
 def _gate_limits(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 20:
         return None
+    from src.common.grant_value import _shadow_dup
     out = {}
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for key, raw in value.items():
         name = _usage_identity_or_none(key, 512)
         if not name or _squashed(name) in {
-                _squashed(k) for k in out}:
+                _squashed(k) for k in out} \
+                or _shadow_dup(name, seen_plain, seen_shadow):
             return None
         if type(raw) is bool:
             out[name] = raw
