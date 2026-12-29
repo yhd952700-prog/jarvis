@@ -386,6 +386,11 @@ def check_boot(image: str, container: str, host_port: int,
         # NOT a credential.
         "-e", "JWT_SECRET_KEY=staging-dev-only-insecure-0123456789",
         "-e", "LOG_LEVEL=INFO",
+        # Cold start: 138 routers register synchronously before bind
+        # (measured import wall 235s), so /v1/ready cannot answer inside
+        # the 180s health window. Lazy routes register health first and
+        # load the rest in background; readiness still gates traffic.
+        "-e", "JARVIS_LAZY_ROUTES=1",
     ]
     cmd = [docker, "run", "-d", "--name", container,
            "-p", f"{host_port}:{container_port}", *env_args, image]

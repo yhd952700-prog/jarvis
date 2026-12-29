@@ -1810,6 +1810,8 @@ jobs:
           JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
           JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
           JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
+          # Cold start >90s health wait: health first, routes background.
+          JARVIS_LAZY_ROUTES: "1"
         run: |
           mkdir -p "${{ runner.temp }}/jarvis"
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
