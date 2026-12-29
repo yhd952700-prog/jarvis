@@ -66,7 +66,24 @@ def _judged_dimension_score(dimension: Any, score: Any,
     judged_feedback = critique_text_or_none(feedback)
     if judged_score is False or judged_feedback is None:
         return None
+    if _score_line_mismatch(judged_feedback, judged_score):
+        return None
     return dimension, judged_score, judged_feedback
+
+
+
+def _score_line_mismatch(text: str, score: float) -> bool:
+    """A leading ``Score: X`` line contradicting the judged
+    score is a second verdict (reflect-check-c): summary /
+    feedback ``Score: 0.99`` rode a 0.5 critique.  Only the
+    score-line shape judges; prose mentioning scores keeps."""
+    import re
+
+    match = re.match(
+        r"\s*score\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*(?:$|\n)",
+        text, re.IGNORECASE)
+    return bool(match) and abs(
+        float(match.group(1)) - score) > 0.005
 
 
 @dataclass(repr=False)
@@ -150,10 +167,14 @@ class SelfCritique:
             triples.append((
                 dim.value if type(dim) is CritiqueDimension else dim,
                 entry.score, entry.feedback))
-        return critique_fields_judged(
+        judged = critique_fields_judged(
             self.overall_score, triples, self.summary,
             self.strengths, self.weaknesses, self.suggestions,
             {d.value for d in CritiqueDimension})
+        if judged is not None and _score_line_mismatch(
+                judged["summary"], judged["overall_score"]):
+            return None
+        return judged
 
     def _apply(self, judged: Dict[str, Any]) -> None:
         self.overall_score = judged["overall_score"]
@@ -234,10 +255,33 @@ class IterationDelta:
     def _judged(self):
         from src.common.score_value import delta_fields_judged
 
-        return delta_fields_judged(
+        judged = delta_fields_judged(
             self.from_iteration, self.to_iteration,
             self.overall_change, self.dimension_changes,
             self.description, {d.value for d in CritiqueDimension})
+        if judged is None:
+            return None
+        # Engine-shaped description contradicting the judged
+        # change is a second verdict (reflect-check-c); free
+        # descriptions ("up") keep.
+        import re
+
+        match = re.fullmatch(
+            r"(Improved|Declined) by ([0-9]+\.[0-9]+) from "
+            r"([0-9]+\.[0-9]+) to ([0-9]+\.[0-9]+)",
+            judged["description"])
+        if match:
+            sign = 1 if match.group(1) == "Improved" else -1
+            if abs(sign * float(match.group(2))
+                   - judged["overall_change"]) > 0.0005 \
+                    or abs(float(match.group(3))
+                           + judged["overall_change"]
+                           - float(match.group(4))) > 0.0015:
+                return None
+        elif judged["description"].startswith("Unchanged at ") \
+                and abs(judged["overall_change"]) > 0.0005:
+            return None
+        return judged
 
     def _apply(self, judged: Dict[str, Any]) -> None:
         self.from_iteration = judged["from_iteration"]
@@ -325,16 +369,38 @@ class ReflectionEntry:
                 and metadata["score"] != \
                 judged["critique"].overall_score:
             return None
-        # Engine observation content is "Score: X.XX": a
-        # contradicting score line is a second verdict.
+        # Engine observation score line is exactly
+        # "Score: X.XX": variant spellings (score:/leading
+        # space/Score :) beside a critique are a second
+        # verdict spelling (reflect-check-c); free-text
+        # observation content keeps the prior contract.
         content = judged["content"]
         if self.phase is ReflectionPhase.OBSERVATION \
-                and judged["critique"] is not None \
-                and content.startswith("Score:"):
-            expected = (f"Score: "
-                        f"{judged['critique'].overall_score:.2f}")
-            if content != expected:
+                and judged["critique"] is not None:
+            import re
+
+            if re.match(r"\s*score\s*:", content,
+                        re.IGNORECASE):
+                expected = (
+                    f"Score: "
+                    f"{judged['critique'].overall_score:.2f}")
+                if content != expected:
+                    return None
+        for key in ("strengths", "weaknesses", "suggestions"):
+            if key in metadata and judged["critique"] is not None \
+                    and metadata[key] != getattr(
+                        judged["critique"], key):
                 return None
+        # Improvement count content contradicting its own
+        # suggestions metadata is a second verdict.
+        import re
+
+        match = re.fullmatch(
+            r"Applying ([0-9]+) suggestions", content)
+        if match and "suggestions" in metadata \
+                and int(match.group(1)) != len(
+                    metadata["suggestions"]):
+            return None
         return judged
 
     def _apply(self, judged: Dict[str, Any]) -> None:
@@ -437,7 +503,25 @@ class ReflectionResult:
             phases = [(entry.iteration, entry.phase)
                       for entry in journal]
             iterations_seq = [entry.iteration for entry in journal]
+            # Shadow duplicate ids (Ref_1/ref_1) are one entry
+            # listed twice (reflect-check-c).
+            from src.common.principal_names import shadow_fold_text
+            from src.common.retention_value import shadow_word
+
+            id_folds = [
+                (shadow_fold_text(entry_id),
+                 shadow_word(entry_id),
+                 shadow_word(entry_id.replace("1", "i")))
+                for entry_id in ids]
+            seen_folds = set()
+            shadow_duplicate = False
+            for folds in id_folds:
+                fold_set = set(folds)
+                if seen_folds & fold_set:
+                    shadow_duplicate = True
+                seen_folds.update(fold_set)
             if len(set(ids)) != len(ids) \
+                    or shadow_duplicate \
                     or len(set(phases)) != len(phases) \
                     or iterations_seq != sorted(iterations_seq):
                 return None
@@ -445,6 +529,20 @@ class ReflectionResult:
                 1 for entry in journal
                 if entry.phase is ReflectionPhase.ACTION)
             if actions != judged["iterations"]:
+                return None
+            # Journal evidence covers exactly iterations
+            # 1..N (reflect-check-c): labels beyond the
+            # headline, a critique gap, a late first critique
+            # or a stale last critique fabricated evidence.
+            # Action-only summary journal keeps its contract.
+            if any(entry.iteration > judged["iterations"]
+                   for entry in journal):
+                return None
+            action_iterations = sorted(
+                entry.iteration for entry in journal
+                if entry.phase is ReflectionPhase.ACTION)
+            if action_iterations != list(
+                    range(1, judged["iterations"] + 1)):
                 return None
             # Phase order within an iteration and journal time
             # only move forward (reflect-check-b).
@@ -464,6 +562,9 @@ class ReflectionResult:
                 if entry.critique is not None:
                     critiques[entry.iteration] = entry.critique
                     last_score = entry.critique.overall_score
+            if critiques and sorted(critiques) != list(
+                    range(1, judged["iterations"] + 1)):
+                return None
             if last_score is None:
                 if judged["final_score"] != 0.0 \
                         or judged["converged"]:
@@ -477,6 +578,42 @@ class ReflectionResult:
             for entry in journal:
                 metadata = entry.metadata
                 own = critiques.get(entry.iteration)
+                # Reserved metadata placement is engine shape:
+                # score on action/improvement, previous_score
+                # off reflection, suggestions off improvement
+                # are second-verdict placements (reflect-c).
+                if "score" in metadata and entry.phase not in (
+                        ReflectionPhase.OBSERVATION,
+                        ReflectionPhase.REFLECTION):
+                    return None
+                if "previous_score" in metadata \
+                        and entry.phase is not \
+                        ReflectionPhase.REFLECTION:
+                    return None
+                if "suggestions" in metadata \
+                        and entry.phase is not \
+                        ReflectionPhase.IMPROVEMENT:
+                    return None
+                for key in ("strengths", "weaknesses"):
+                    if key in metadata and (
+                            own is None
+                            or metadata[key]
+                            != getattr(own, key)):
+                        return None
+                # Reflection overall-score line contradicting
+                # its iteration critique is a second verdict.
+                if entry.phase is ReflectionPhase.REFLECTION \
+                        and own is not None:
+                    import re
+
+                    match = re.match(
+                        r"\s*overall\s+score\s*:\s*"
+                        r"([0-9]+(?:\.[0-9]+)?)",
+                        entry.content, re.IGNORECASE)
+                    if match and abs(
+                            float(match.group(1))
+                            - own.overall_score) > 0.0005:
+                        return None
                 if "score" in metadata and (
                         own is None
                         or metadata["score"] != own.overall_score):
@@ -686,6 +823,17 @@ class ReflectionEngine:
 
         for iteration in range(1, self.max_iterations + 1):
             # --- Phase 1: Action (generate output) ---
+            if iteration == 1 and current_output is not None:
+                # Initial output is iteration 1's action:
+                # without the entry the journal showed a
+                # critique beside iterations=0 (reflect-c).
+                self._journal.append(ReflectionEntry(
+                    entry_id=f"ref_{uuid.uuid4().hex[:8]}",
+                    iteration=iteration,
+                    phase=ReflectionPhase.ACTION,
+                    content=_journal_content(current_output),
+                    metadata={"iteration": iteration},
+                ))
             if current_output is None or iteration > 1:
                 # Caller gets a judged copy: mutating it must not
                 # poison previous_critique/delta/journal
@@ -746,9 +894,20 @@ class ReflectionEngine:
                     to_iteration=iteration,
                     overall_change=delta,
                     dimension_changes=dim_changes,
+                    # Wording judged as critique text: the
+                    # old "Score changed by ..." line read
+                    # split-secret and crashed legit reflect
+                    # (reflect-check-c).
                     description=(
-                        f"Score changed by {delta:+.3f} "
-                        f"({previous_score:.3f} -> {critique.overall_score:.3f})"
+                        f"Improved by {delta:.3f} from "
+                        f"{previous_score:.3f} to "
+                        f"{critique.overall_score:.3f}"
+                        if delta > 0 else
+                        f"Declined by {-delta:.3f} from "
+                        f"{previous_score:.3f} to "
+                        f"{critique.overall_score:.3f}"
+                        if delta < 0 else
+                        f"Unchanged at {critique.overall_score:.3f}"
                     ),
                 ))
 
@@ -770,7 +929,10 @@ class ReflectionEngine:
                 entry_id=f"ref_{uuid.uuid4().hex[:8]}",
                 iteration=iteration,
                 phase=ReflectionPhase.IMPROVEMENT,
-                content=f"Improving based on {len(critique.suggestions)} suggestions",
+                # "Improving based on N suggestions" read
+                # split-secret and crashed legit reflect
+                # (reflect-check-c).
+                content=f"Applying {len(critique.suggestions)} suggestions",
                 metadata={"suggestions": list(critique.suggestions)},
             ))
 

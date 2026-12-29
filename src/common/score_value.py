@@ -720,11 +720,29 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
                 or _identity_refused(judged_key):
             return None
         reserved = ("score", "iteration", "previous_score",
-                    "suggestions")
+                    "suggestions", "strengths", "weaknesses")
         structural = ("phase", "entry_id", "content",
                       "timestamp", "critique")
+        # Verdict keys beside the reserved set (reflect-check-c):
+        # final_score/converged/iterations/overall_score and
+        # delta fields rode metadata as a second headline, and
+        # leet spellings (sc0re/final_sc0re) bypassed the fold
+        # compare; squashed shadow forms judge the same.
+        verdict = structural + (
+            "final_score", "converged", "iterations",
+            "overall_score", "from_iteration", "to_iteration",
+            "overall_change", "dimension_changes",
+            "description")
+        squashed = {
+            "".join(ch for ch in name if ch.isalnum())
+            for name in verdict + reserved}
+        key_forms = {
+            "".join(ch for ch in form if ch.isalnum())
+            for form in shadow_folds}
         if fold in structural or (fold in reserved
-                                  and judged_key != fold):
+                                  and judged_key != fold) \
+                or (key_forms & squashed
+                    and judged_key not in reserved):
             return None
         if judged_key == "score":
             judged_value = score_or_none(raw, allow_none=False)
@@ -738,7 +756,8 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
             judged_value = _iteration_or_none(raw)
             if judged_value is None or judged_value < 1:
                 return None
-        elif judged_key == "suggestions":
+        elif judged_key in ("suggestions", "strengths",
+                            "weaknesses"):
             judged_value = critique_text_list_or_none(raw)
             if judged_value is None:
                 return None
