@@ -669,3 +669,79 @@ def agent_space_may_act(actor: Any, space_owner: Any, space_kind: Any,
     """True only when ``judged_agent_space`` grants a verdict."""
     return judged_agent_space(
         actor, space_owner, space_kind, state, human_hold) is not None
+
+
+def _origin_parts(value: Any, *, pattern: bool):
+    """(scheme, host, port|"*") for an exact http(s) origin, else None."""
+    from urllib.parse import urlsplit
+
+    if type(value) is not str or not value or len(value) > MAX_URL_CHARS:
+        return None
+    if _has_surrogate(value) or any(ord(ch) <= 0x20 for ch in value):
+        return None
+    wildcard_port = pattern and value.rstrip("/").endswith(":*")
+    try:
+        parsed = urlsplit(value[:-2] if wildcard_port else value)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    if pattern and (parsed.path not in ("", "/") or parsed.query
+                    or parsed.fragment):
+        return None
+    host = host.lower().rstrip(".")
+    if not host:
+        return None
+    if wildcard_port:
+        return scheme, host, "*"
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return scheme, host, port
+
+
+def judged_origin_access(url: Any, allowed: Any, blocked: Any):
+    """Browser origin allow/block verdict, learned from Playwright
+    MCP (microsoft/playwright-mcp, Apache-2.0; design only, no code
+    copied): the blocklist is evaluated before the allowlist and a
+    pattern may wildcard the port (``http://localhost:*``). Stronger
+    than upstream, whose lists are documented as not a security
+    boundary: a garbage URL or garbage list entry refuses (None)
+    instead of being silently ignored -- a mistyped block entry must
+    never read as no block at all. Scheme and port match exactly
+    (default ports normalize); userinfo refuses.
+    """
+    target = _origin_parts(url, pattern=False)
+    if target is None:
+        return None
+    verdicts = []
+    for entries in (blocked, allowed):
+        if type(entries) not in (list, tuple) or len(entries) > 1000:
+            return None
+        parsed_entries = []
+        for entry in entries:
+            parts = _origin_parts(entry, pattern=True)
+            if parts is None:
+                return None
+            parsed_entries.append(parts)
+        verdicts.append(parsed_entries)
+    blocked_parts, allowed_parts = verdicts
+
+    def matches(parts) -> bool:
+        return (parts[0] == target[0] and parts[1] == target[1]
+                and (parts[2] == "*" or parts[2] == target[2]))
+
+    if any(matches(parts) for parts in blocked_parts):
+        return "block"
+    if allowed_parts and not any(matches(parts) for parts in allowed_parts):
+        return "block"
+    return "allow"
+
+
+def origin_may_request(url: Any, allowed: Any, blocked: Any) -> bool:
+    """True only when ``judged_origin_access`` says allow."""
+    return judged_origin_access(url, allowed, blocked) == "allow"
