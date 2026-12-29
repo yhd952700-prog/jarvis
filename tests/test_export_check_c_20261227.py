@@ -12,11 +12,11 @@ from src.ai.distill_finetune import (  # noqa: E402
 from src.ai.employee_store import EmployeeStore  # noqa: E402
 
 ROWS = [
-    {"example_id": "a", "category": "c", "question": "q1",
+    {"example_id": "a", "category": "other", "question": "q1",
      "answer": "ans one. two", "classification": "public"},
-    {"example_id": "b", "category": "c", "question": "q2",
+    {"example_id": "b", "category": "other", "question": "q2",
      "answer": "ans", "classification": "internal"},
-    {"example_id": "ab", "category": "c", "question": "q3",
+    {"example_id": "ab", "category": "other", "question": "q3",
      "answer": "ans", "classification": "public"},
 ]
 
@@ -52,7 +52,7 @@ def test_garbage_example_rows_skipped_secret_never_rides():
          "classification": "public"},
         "garbage",
         {"example_id": "e"},
-        {"example_id": {"t": "SECRET3"}, "category": "c",
+        {"example_id": {"t": "SECRET3"}, "category": "other",
          "question": "q", "answer": "a", "classification": "public"},
     ]
     snap = export_dataset(_Store(rows))
@@ -74,10 +74,10 @@ def test_exam_items_garbage_shapes_never_repr_secret():
     assert exam_items_from_heldout("abc") == []
     items = exam_items_from_heldout([
         {"answer": {"k": "SECRET"}, "question": "q",
-         "category": "c", "example_id": "x"},
+         "category": "other", "example_id": "x"},
         "garbage",
         {"answer": "要点一。要点二", "question": "q2",
-         "category": "c", "example_id": "y",
+         "category": "other", "example_id": "y",
          "classification": "public"},
     ])
     assert len(items) == 1

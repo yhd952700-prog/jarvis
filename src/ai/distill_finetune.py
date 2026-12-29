@@ -28,7 +28,6 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from src.ai.context_budget import estimate_tokens
 from src.common.export_value import (
-    judged_example_row,
     judged_heldout_every,
     judged_id_set,
 )
@@ -40,6 +39,7 @@ from src.common.job_value import (
 from src.common.distill_value import (
     EXAM_MAX_GAP_TO_TEACHER as PASS_MAX_GAP_TO_TEACHER,
     EXAM_MIN_STUDENT_RATE as PASS_MIN_STUDENT_RATE,
+    exam_fold, training_example_or_none,
 )
 from src.common.poll_value import clean_poll_result
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
@@ -124,22 +124,26 @@ def _example_line(example: Dict[str, Any]) -> str:
 
 
 def _fold_id(value: str) -> str:
-    """One example identity: fullwidth/case spellings are the
-    same example, never a second copy across the exam wall
-    (training-check)."""
-    import unicodedata
-
-    return unicodedata.normalize("NFKC", value).strip().casefold()
+    """One example identity: fullwidth/case/encoded spellings
+    are the same example, never a second copy across the exam
+    wall (training-check-c; fold delegates to exam_fold)."""
+    return exam_fold(value)
 
 
 def _dedup_examples(rows) -> List[Dict[str, Any]]:
-    seen = set()
+    # training-check-c: the same question under a second id
+    # sat in train while its twin sat the exam -- duplicate
+    # content leaked across the wall dedup-by-id never saw.
+    seen_ids = set()
+    seen_questions = set()
     out = []
     for row in rows:
-        key = _fold_id(row["example_id"])
-        if key in seen:
+        id_key = _fold_id(row["example_id"])
+        q_key = exam_fold(row["question"])
+        if id_key in seen_ids or q_key in seen_questions:
             continue
-        seen.add(key)
+        seen_ids.add(id_key)
+        seen_questions.add(q_key)
         out.append(row)
     return out
 
@@ -154,7 +158,7 @@ def split_train_heldout(
     """
     examples = _dedup_examples(
         [row for row in
-         (judged_example_row(r)
+         (training_example_or_none(r)
           for r in store.list_examples(limit=100000))
          if row is not None])
     examples.sort(key=lambda ex: ex["example_id"])
@@ -176,21 +180,24 @@ def export_dataset(
     excluded = {_fold_id(i) for i in
                 (judged_id_set(exclude_ids, "exclude_ids") or set())}
     seen_ids = set()
+    seen_questions = set()
     lines: List[str] = []
     skipped_level = 0
     skipped_dirty = 0
     skipped_excluded = 0
     for raw in store.list_examples(limit=100000):
-        ex = judged_example_row(raw)
+        ex = training_example_or_none(raw)
         if ex is None:
             skipped_level += 1
             continue
         if _fold_id(ex["example_id"]) in excluded:
             skipped_excluded += 1
             continue
-        if _fold_id(ex["example_id"]) in seen_ids:
+        if _fold_id(ex["example_id"]) in seen_ids \
+                or exam_fold(ex["question"]) in seen_questions:
             continue
         seen_ids.add(_fold_id(ex["example_id"]))
+        seen_questions.add(exam_fold(ex["question"]))
         if ex["classification"] not in (LEVEL_PUBLIC, LEVEL_INTERNAL):
             skipped_level += 1
             continue
@@ -233,7 +240,7 @@ def exam_items_from_heldout(
     for raw in heldout[:100000]:
         if len(items) >= 10000:
             break
-        ex = judged_example_row(raw)
+        ex = training_example_or_none(raw)
         if ex is None:
             continue
         phrases = []
@@ -713,42 +720,51 @@ class FineTuneService:
 
     def poll_job(self, channel: FineTuneChannel, job_id: str) -> Dict[str, Any]:
         judged = job_id_or_none(job_id)
+        channel_name = job_channel_or_none(_safe_attr(channel, "name"))
+        is_stub = _safe_attr(channel, "is_stub")
+        unknown = {"job_id": judged, "status": "unknown",
+                   "output_model": None}
+        if judged is None or channel_name is None \
+                or type(is_stub) is not bool \
+                or (is_stub and not _stub_named(channel_name)) \
+                or (not is_stub and _stub_named(channel_name)):
+            return unknown
+        existing = self._store.get(judged) \
+            if self._store is not None else None
+        if self._store is not None and (
+                existing is None
+                or existing.get("channel") != channel_name
+                or existing.get("is_stub") is not is_stub):
+            # training-check-c: an unregistered or cross-channel
+            # poll read succeeded with a trained output model
+            # the ledger never held; unknown is the only read.
+            return unknown
         try:
-            raw = channel.poll(judged) if judged is not None else None
+            raw = channel.poll(judged)
         except Exception:
             # job-check-c: a raising poll crashed the caller and
             # could echo; unknown is the neutral read.
             raw = None
         # Garbage/container poll results never ride into the store
         # or read as success: whitelist-clean, else unknown.
-        result = clean_poll_result(raw, judged) or {
-            "job_id": judged, "status": "unknown", "output_model": None}
-        channel_name = job_channel_or_none(_safe_attr(channel, "name"))
-        if self._store is not None and judged is not None \
-                and channel_name is not None \
+        result = clean_poll_result(raw, judged) or unknown
+        if result.get("output_model") and job_stub_named(
+                result["output_model"]) is not is_stub:
+            # job-check-e / training-check-c: a stub poll naming
+            # a real output (or the reverse, store or not) is
+            # unknown, never a trained model in the ledger.
+            return unknown
+        if existing is not None \
                 and result.get("status") not in (None, "", "unknown"):
             # job-check-c: an unknown poll never downgrades a
             # stored succeeded job or wipes its output model.
-            existing = self._store.get(judged)
-            # training-check: another channel's poll must never
-            # rewrite this job's status/output in the store.
-            if existing is not None and result.get("output_model") \
-                    and job_stub_named(result["output_model"]) \
-                    is not existing.get("is_stub"):
-                # job-check-e: a stub job's poll naming a real
-                # output model (or the reverse) is unknown,
-                # never a trained model in the ledger.
-                return {"job_id": judged, "status": "unknown",
-                        "output_model": None}
-            if existing is not None \
-                    and existing.get("channel") == channel_name:
-                existing["status"] = result["status"]
-                if result.get("output_model"):
-                    existing["output_model"] = result["output_model"]
-                try:
-                    self._store.record(existing)
-                except ValueError:
-                    pass
+            existing["status"] = result["status"]
+            if result.get("output_model"):
+                existing["output_model"] = result["output_model"]
+            try:
+                self._store.record(existing)
+            except ValueError:
+                pass
         return result
 
 
@@ -782,12 +798,17 @@ def register_student(
                 report.get("status"), max_len=64, allow_empty=True),
         }
     model = job_identity_or_none(output_model)
-    judged_snapshot = job_snapshot_or_none(
-        {**(dataset_snapshot if type(dataset_snapshot) is dict else {}),
-         "version": (dataset_snapshot.get("version", "ds")
-                     if type(dataset_snapshot) is dict else None),
-         "count": (dataset_snapshot.get("count", 0)
-                   if type(dataset_snapshot) is dict else None)})
+    # training-check-c: a missing version was fabricated as
+    # "ds" and an extra api_key rode the snapshot; the exact
+    # snapshot shape registers, nothing invented beside it.
+    judged_snapshot = job_snapshot_or_none(dataset_snapshot) \
+        if type(dataset_snapshot) is dict and all(
+            type(key) is str and key in (
+                "version", "sha256", "count", "jsonl",
+                "skipped_sensitive_or_unknown_level",
+                "skipped_still_dirty_after_rescan",
+                "skipped_excluded_heldout", "exported_at")
+            for key in dataset_snapshot) else None
     evidence = exam_report_or_none(report)
     student_rate = evidence["student_pass_rate"] if evidence else None
     teacher_rate = evidence["teacher_pass_rate"] if evidence else None
@@ -800,7 +821,7 @@ def register_student(
     if model is None or judged_snapshot is None \
             or judged_snapshot["count"] < 1 or student_rate is None \
             or type(is_stub) is not bool \
-            or (stub_named and is_stub is not True) \
+            or stub_named is not is_stub \
             or teacher_rate is None \
             or student_rate < PASS_MIN_STUDENT_RATE \
             or student_rate < teacher_rate - PASS_MAX_GAP_TO_TEACHER \

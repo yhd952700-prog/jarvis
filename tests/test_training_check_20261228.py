@@ -62,7 +62,7 @@ class _Store:
 
 
 def _rows():
-    return [{"example_id": f"ex-{i % 3}", "category": "c",
+    return [{"example_id": f"ex-{i % 3}", "category": "other",
              "question": f"q{i} what is this thing",
              "answer": f"a{i} answer here ok",
              "classification": "public"} for i in range(10)]
@@ -126,7 +126,7 @@ def test_exam_items_exact_bounded_and_split_secret_free():
 
     assert exam_items_from_heldout(EvilList()) == []
     items = exam_items_from_heldout([{
-        "example_id": "e1", "category": "c", "question": "q here ok",
+        "example_id": "e1", "category": "other", "question": "q here ok",
         "answer": "s.k-" + "a" * 30 + "。要点二",
         "classification": "public"}])
     assert items and all("s.k-" not in kw

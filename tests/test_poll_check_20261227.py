@@ -142,7 +142,7 @@ def test_distill_poll_garbage():
     class Store:
         saved = None
         def get(self, jid):
-            return {"job_id": jid, "channel": "bad",
+            return {"job_id": jid, "channel": "bad", "is_stub": False,
                     "status": "submitted", "output_model": ""}
         def record(self, job):
             self.saved = dict(job); return job
@@ -150,8 +150,8 @@ def test_distill_poll_garbage():
     out = FineTuneService(store=store).poll_job(Bad(), "j1")
     assert out == {"job_id": "j1", "status": "unknown",
                    "output_model": None}, out
-    assert store.saved["status"] == "unknown"
-    assert store.saved["output_model"] == ""
+    # training-check-c: an unknown poll never writes the ledger
+    assert store.saved is None
     class Bad2:
         name = "bad"; is_stub = False
         def poll(self, jid): return "succeeded"

@@ -221,12 +221,12 @@ def test_register_student_requires_exam_pass(store, tmp_path):
     assert registry.get_model_by_name("student-x") == []
 
     ok = ft.register_student(
-        registry, output_model="student-x",
+        registry, output_model="stub-student-x",
         exam_report={"passed": True, "status": "evaluated", "total": 10, "student_pass_rate": 0.9, "teacher_pass_rate": 1.0, "student_cost_per_item": 0.1, "teacher_cost_per_item": 1.0, "student_cheaper": True, "results": [{"student_passed": i < 9, "teacher_passed": i < 10, "question": f"q{i}", "source_example_id": f"ex{i}"} for i in range(10)]},
         dataset_snapshot=snap, is_stub=True,
     )
     assert ok["registered"] is True
-    models = registry.get_model_by_name("student-x")
+    models = registry.get_model_by_name("stub-student-x")
     assert len(models) == 1
     assert "route_grade:light" in models[0].tags
     assert "stub" in models[0].tags

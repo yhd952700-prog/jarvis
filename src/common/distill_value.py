@@ -96,7 +96,35 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
 
 
 def body_text(value: Any) -> Optional[str]:
-    return exact_text(value, MAX_BODY)
+    text = exact_text(value, MAX_BODY)
+    if text is None or not exam_fold(text):
+        # training-check-c: filler-only text (Hangul/Braille
+        # blank) stored as a wholly invisible example; a body
+        # that folds to nothing is no body. Mixed prose keeps.
+        return None
+    return text
+
+
+# Data-level classification, sole authority (training-check-c):
+# the store gate and the training faces read one alias table, so
+# a shadow-spelled sensitive row never trains beside the bare
+# spelling the ingest gate refused.
+LEVEL_ALIASES = {
+    "public": "public", "公开": "public", "external": "public",
+    "internal": "internal", "内部": "internal", "内部级": "internal",
+    "confidential": "internal",
+    "sensitive": "sensitive", "敏感": "sensitive",
+    "敏感级": "sensitive", "secret": "sensitive", "机密": "sensitive",
+}
+
+
+def level_or_none(value: Any) -> Optional[str]:
+    if value is None or type(value) is not str or len(value) > 64:
+        return None
+    level = LEVEL_ALIASES.get(value.strip().lower())
+    if level is not None:
+        return level
+    return LEVEL_ALIASES.get(exam_fold(value))
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -205,8 +233,12 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
             or filler_or_noncharacter(text) \
             or secret_shaped(text) or not exam_fold(text):
         return None
-    if identity and any(ch in text for ch in ";|?#,<>"):
-        return None
+    if identity:
+        from src.common.grant_value import _named_entity_shadow
+
+        if _named_entity_shadow(text) or any(
+                ch in text for ch in ";|?#,<>"):
+            return None
     return text
 
 
@@ -290,3 +322,29 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         if type(known) is str and exam_fold(known) == folded:
             return known
     return None
+
+
+def training_example_or_none(row: Any) -> Optional[dict]:
+    """Training-face example row (training-check-c): only
+    public/internal rows with a canonical category, a judged
+    identity and a judged question may train or sit the exam.
+    Sensitive/shadow-sensitive rows, nonsense categories and
+    filler/secret questions rode split/exam beside the store
+    gate that refused them. Answer secret phrases stay the
+    export rescan / keyword filter's judgement, so a split
+    secret phrase never refuses the whole heldout item."""
+    if type(row) is not dict:
+        return None
+    example_id = exam_text_or_none(row.get("example_id"), MAX_ID,
+                                   identity=True)
+    category = category_or_none(row.get("category"), CATEGORY_LABELS)
+    question = exam_text_or_none(row.get("question"))
+    answer = body_text(row.get("answer"))
+    classification = level_or_none(row.get("classification"))
+    if (example_id is None or category is None or question is None
+            or answer is None
+            or classification not in ("public", "internal")):
+        return None
+    return {"example_id": example_id, "category": category,
+            "question": question, "answer": answer,
+            "classification": classification}

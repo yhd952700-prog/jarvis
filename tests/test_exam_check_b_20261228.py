@@ -42,7 +42,7 @@ def test_empty_keywords_never_pass():
         assert report["total"] == 0 and report["passed"] is False
     items = exam_items_from_heldout([{
         "example_id": "e1", "question": "q?", "answer": "x",
-        "category": "general", "classification": "public"}])
+        "category": "other", "classification": "public"}])
     assert items == []
 
 

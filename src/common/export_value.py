@@ -342,12 +342,20 @@ def judged_id_set(value: Any, what: str) -> Optional[set]:
     raw = [value] if type(value) is str else value
     if type(raw) not in (list, tuple, set, frozenset):
         raise ValueError(f"导出范围形状无效：{what}")
+    # training-check-c: the raw cap let 10000 duplicate/junk
+    # entries hide the true heldout id behind them, leaking the
+    # exam set into the export. Scan bounded, collect distinct;
+    # an oversize scope fails closed, never truncates silently.
+    if len(raw) > 100000:
+        raise ValueError(f"导出范围形状无效：{what}")
     out = set()
-    for entry in list(raw)[:10000]:
+    for entry in list(raw):
         judged = judged_principal(entry)
         if not judged:
             raise ValueError(f"导出范围形状无效：{what}")
         out.add(judged)
+        if len(out) > 100000:
+            raise ValueError(f"导出范围形状无效：{what}")
     return out
 
 

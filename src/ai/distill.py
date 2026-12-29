@@ -47,27 +47,12 @@ LEVEL_PUBLIC = "public"
 LEVEL_INTERNAL = "internal"
 LEVEL_SENSITIVE = "sensitive"
 
-_LEVEL_ALIASES = {
-    "public": LEVEL_PUBLIC, "公开": LEVEL_PUBLIC, "external": LEVEL_PUBLIC,
-    "internal": LEVEL_INTERNAL, "内部": LEVEL_INTERNAL, "内部级": LEVEL_INTERNAL,
-    "confidential": LEVEL_INTERNAL,
-    "sensitive": LEVEL_SENSITIVE, "敏感": LEVEL_SENSITIVE, "敏感级": LEVEL_SENSITIVE,
-    "secret": LEVEL_SENSITIVE, "机密": LEVEL_SENSITIVE,
-}
-
-
 def normalize_level(value: Any) -> Optional[str]:
     """分级标记归一；无法识别/缺失返回 None（调用方按内部级处理并留痕）。
 
-    Shadow spelling is the same level (distill-check-b):
-    fullwidth/homoglyph ``sensitive`` used to read unknown and
-    reject as invalid instead of the sensitive gate itself."""
-    if value is None or type(value) is not str or len(value) > 64:
-        return None
-    level = _LEVEL_ALIASES.get(value.strip().lower())
-    if level is not None:
-        return level
-    return _LEVEL_ALIASES.get(_dv.exam_fold(value))
+    Alias table is the distill_value sole authority
+    (training-check-c); shadow spelling is the same level."""
+    return _dv.level_or_none(value)
 
 
 # ── 范例分类（唯一权威 distill_value，exam-check-d；此处只
