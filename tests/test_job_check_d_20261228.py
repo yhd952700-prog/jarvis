@@ -14,7 +14,9 @@ from src.common.job_value import (
     clean_job_row, exam_report_or_none, job_identity_or_none,
     job_snapshot_or_none, judged_job_record)
 
-JSONL = "hello world\n" * 10
+JSONL = "".join(
+    '{"messages":[{"role":"user","content":"q%d"}]}\n' % i
+    for i in range(10))
 SHA = hashlib.sha256(JSONL.encode()).hexdigest()
 SNAP = {"version": "ds-1", "sha256": SHA, "count": 10,
         "jsonl": JSONL}

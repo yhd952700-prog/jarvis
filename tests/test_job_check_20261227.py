@@ -7,9 +7,10 @@ import pytest
 from src.ai import distill_finetune as ft
 
 S = {"api_key": "SECRET123"}
+_JSONL = '{"messages":[]}\n'
 SNAP = {"version": "ds-1",
-        "sha256": hashlib.sha256(b"hello").hexdigest(),
-        "count": 1, "jsonl": "hello"}
+        "sha256": hashlib.sha256(_JSONL.encode()).hexdigest(),
+        "count": 1, "jsonl": _JSONL}
 
 
 def _store(tmp_path):

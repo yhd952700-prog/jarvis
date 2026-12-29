@@ -32,7 +32,8 @@ from src.common.export_value import (
     judged_id_set,
 )
 from src.common.job_value import (
-    _shadow_known_keys, clean_job_row, exam_report_or_none,
+    _decoded_job_word, _shadow_known_keys, clean_job_row,
+    exam_report_or_none,
     job_channel_or_none, job_id_or_none, job_identity_or_none,
     job_snapshot_or_none, job_stub_named, job_text_or_none,
     judged_job_record)
@@ -904,8 +905,10 @@ def distill_savings(
         # never a hidden ledger row.
         for row in by_route[:100000]:
             if type(row) is dict and type(row.get("route_grade")) is str \
-                    and _fold_id(decoded_identity_text(
-                        row["route_grade"])) == "light":
+                    and _fold_id(_decoded_job_word(
+                        decoded_identity_text(
+                            row["route_grade"]))).rstrip(
+                                "。｡·・\u2022\u2027") == "light":
                 light_rows.append(row)
     if not light_rows:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,

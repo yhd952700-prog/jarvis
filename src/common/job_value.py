@@ -21,6 +21,7 @@ claimed rates) before a student may register.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import time
@@ -44,6 +45,26 @@ _JOB_STATUSES = frozenset({
     "", "submitted", "running", "succeeded", "failed", "unknown",
     "cancelled", "canceled", "pending", "queued",
 })
+
+
+def _decoded_job_word(value: Any) -> Any:
+    """Encoded vocabulary spelling reads the true word
+    (job-check-f): ``succ&#101;eded`` read unknown, so a stored
+    terminal job lost terminal protection and downgraded to
+    running; ``op&#101;nai`` read no channel beside the verified
+    name. Decoding delegates to the protocol authority; QP
+    ``=XX`` is the one encoding it does not cover. Judgement
+    only -- identity faces still refuse encoded spellings."""
+    if type(value) is not str or len(value) > 256:
+        return value
+    from src.common.protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(value)
+    if "=" in decoded:
+        decoded = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+    return decoded
 
 
 def job_flag(value: Any) -> bool:
@@ -107,7 +128,8 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
     # while task/profile faces refused them; named entities
     # delegate to the grant authority, bare & (AT&T) keeps.
     if _named_entity_shadow(text) \
-            or any(ch in text for ch in ";|<>?#,") \
+            or any(ch in text for ch in ";|<>?#,\u2022") \
+            or text[-1] in "。｡·・\u2022\u2027" \
             or reserved_principal_identity(text, allow_dotted_system=True) \
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith("."):
@@ -134,7 +156,9 @@ def job_channel_or_none(value: Any) -> Optional[str]:
     """Channel identity folds case (job-check-c): ``OpenAI`` and
     ``openai`` are one channel, never two rows / a verification
     miss beside the verified name."""
-    text = job_identity_or_none(value, max_len=64)
+    text = job_identity_or_none(_decoded_job_word(value), max_len=64)
+    if text is None or any(ch.isspace() for ch in text):
+        return None
     return text.lower() if text else None
 
 
@@ -145,7 +169,7 @@ def job_status_or_none(value: Any, *,
     its terminal protection and a second record downgraded it;
     case/fullwidth spellings are the one status (channel parity).
     """
-    text = job_text_or_none(value, max_len=64,
+    text = job_text_or_none(_decoded_job_word(value), max_len=64,
                             allow_empty=allow_empty)
     if text is None:
         return None
@@ -161,7 +185,11 @@ def job_stub_named(name: Any) -> bool:
     ``stubx`` is not the mark."""
     if type(name) is not str:
         return False
-    return "stub" in re.split(r"[^a-z0-9]+", name.lower())
+    # job-check-f: fullwidth/encoded stub spelling folded to the
+    # stub identity on judged faces but read no mark here.
+    folded = unicodedata.normalize(
+        "NFKC", _decoded_job_word(name)).lower()
+    return "stub" in re.split(r"[^a-z0-9]+", folded)
 
 
 def _shadow_known_keys(mapping: dict, known) -> bool:
@@ -284,6 +312,33 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
                 or hashlib.sha256(
                     jsonl.encode("utf-8")).hexdigest() != sha:
             return None
+        # job-check-f: a non-JSON / secret / duplicated line
+        # submitted to the channel as training data; the export
+        # shape is one messages object per line, deduped and
+        # rescanned, and the snapshot must be that shape.
+        from src.common.redaction import contains_secret
+
+        if len(set(lines)) != len(lines):
+            return None
+        for line in lines:
+            if contains_secret(line):
+                return None
+            try:
+                item = json.loads(
+                    line,
+                    object_pairs_hook=lambda pairs: (
+                        (_ for _ in ()).throw(ValueError)
+                        if len({k for k, _v in pairs}) != len(pairs)
+                        else dict(pairs)))
+            except (ValueError, RecursionError):
+                return None
+            if type(item) is not dict \
+                    or type(item.get("messages")) is not list \
+                    or any(type(m) is not dict
+                           or type(m.get("role")) is not str
+                           or type(m.get("content")) is not str
+                           for m in item["messages"]):
+                return None
     return {"version": version, "sha256": sha, "count": count}
 
 
@@ -411,11 +466,26 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                 != EXAM_MAX_GAP_TO_TEACHER \
                 or len(thresholds) != 2:
             return None
-    if report.get("status") != "evaluated":
+    if _decoded_job_word(report.get("status")) != "evaluated":
+        return None
+    # job-check-f: garbage phase/limit/category beside a passed
+    # report rode evidence the evaluator never emits (phase is
+    # S3-4, limit bounds total, category is a real category).
+    if "phase" in report and report.get("phase") != "S3-4":
+        return None
+    if "limit" in report and (
+            type(report.get("limit")) is not int
+            or not 1 <= report["limit"] <= 10000):
         return None
     total = report.get("total")
-    if type(total) is not int or not 1 <= total <= 10000:
+    if type(total) is not int or not 1 <= total <= 10000 \
+            or ("limit" in report and report["limit"] < total):
         return None
+    if report.get("category") is not None:
+        from src.common.distill_value import CATEGORIES, category_or_none
+
+        if category_or_none(report["category"], CATEGORIES) is None:
+            return None
     student_rate = job_rate_or_none(report.get("student_pass_rate"))
     teacher_rate = job_rate_or_none(report.get("teacher_pass_rate"))
     student_cost = job_cost_or_none(report.get("student_cost_per_item"))
@@ -469,7 +539,9 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
                 raw, cap, identity=field == "source_example_id")
             if judged is None:
                 return None
-            identity = field + "\x00" + exam_fold(judged)
+            identity = field + "\x00" + exam_fold(
+                _decoded_job_word(judged)
+                if len(judged) <= 4096 else judged)
             if identity in seen_items:
                 return None
             seen_items.add(identity)
