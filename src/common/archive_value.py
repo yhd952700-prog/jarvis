@@ -46,6 +46,14 @@ and labelled PII rode member names.  Variant delegates catalog,
 overlay delegates principal, sensitive keys delegate privacy,
 PII delegates redaction.
 
+archive-check-g: non-ASCII namespace (human+CJK+alice) and
+leet-reserved (nu11) spellings were second member/pattern
+identities, bank/pin/ssh labelled values rode member/pattern/
+marker text, synonym-namespace marker keys (account:author)
+coexisted beside the bare key, and a bare-email marker value
+was refused.  Namespace delegates compliance, leet-reserved
+delegates mascot, labelled text delegates mascot.
+
 archive-check-d: percent-encoded spellings were second member/
 root/pattern/label/marker-key identities, separator-split secrets
 rode member/pattern/marker text and a secret-shaped version,
@@ -169,6 +177,48 @@ def _labelled_pii(text: str) -> bool:
     return bool(pii_violations(text) or pii_violations(folded))
 
 
+_BARE_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\Z")
+
+
+def _namespace_leet_labelled(text: str) -> bool:
+    """Namespace/leet-reserved/labelled second identity (g).
+
+    ``human``+CJK+``alice`` / ``nu11`` member and pattern
+    spellings, bank/pin/ssh labelled values
+    (``bank_account-<digits>`` / ``my-pin-is-<digits>`` /
+    dot/leet label copies) rode beside the faces that
+    already refused them; namespace judgement delegates
+    compliance, leet-reserved mascot, labelled text profile.
+    Ordinary names (agent/null/cafe/password-manager) keep.
+    """
+    from src.common.compliance_value import _namespace_rest
+    from src.common.mascot_value import (
+        _labelled_bad_text, _leet_reserved)
+
+    if _labelled_bad_text(text):
+        return True
+    for part in re.split(r"[/\s]+", text):
+        if not part or part in ("*", "**"):
+            continue
+        stem = part.rsplit(".", 1)[0] if "." in part else part
+        for cand in {part, stem}:
+            # Bare reserved stems (null.txt) are ordinary
+            # filenames; only the leet spelling is a second
+            # identity beside them.
+            if _namespace_rest(cand) is not None or (
+                    any(ch.isdigit() for ch in cand)
+                    and _leet_reserved(cand)):
+                return True
+        # Labelled judgement on the stem: an extension tail
+        # must not lengthen a prose tail into a value
+        # (bank-account-explained.txt keeps).
+        if _labelled_bad_text(stem) or _labelled_bad_text(
+                re.sub(r"[-_]+", " ", stem)):
+            return True
+    return False
+
+
 def _joiner_edge(text: str) -> bool:
     return text[:1] in ("\u200c", "\u200d") \
         or text[-1:] in ("\u200c", "\u200d")
@@ -195,6 +245,7 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
     if not raw or raw.startswith(("/", "~")) or _CONTROL.search(raw) \
             or _encoded_or_split_secret(raw) \
             or _variant_wrapped_overlay(raw) \
+            or _namespace_leet_labelled(raw) \
             or _labelled_pii(raw):
         return None
     parts = []
@@ -286,7 +337,8 @@ def judged_archive_patterns_or_none(value: Any) -> Optional[Tuple[str, ...]]:
         pattern = _MULTI_SPACE.sub(
             " ", unicodedata.normalize("NFKC", pattern.strip()))
         if _encoded_or_split_secret(pattern) \
-                or _variant_wrapped_overlay(pattern):
+                or _variant_wrapped_overlay(pattern) \
+                or _namespace_leet_labelled(pattern):
             return None
         if _filler_or_noncharacter(pattern) \
                 or _mixed_homoglyph(pattern) \
@@ -368,10 +420,13 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                 return None, False
             return (0.0 if value == 0 else value), True
         if type(value) is str:
+            bare_email = bool(_BARE_EMAIL.match(value))
             if len(value) > 4096 or _CONTROL.search(value) \
                     or _filler_or_noncharacter(value) \
-                    or secret_shaped_text(value) \
-                    or _encoded_or_split_secret(value):
+                    or (not bare_email and (
+                        secret_shaped_text(value)
+                        or _encoded_or_split_secret(value)
+                        or _namespace_leet_labelled(value))):
                 return None, False
             return unicodedata.normalize("NFC", value), True
         if type(value) is list:
@@ -394,7 +449,8 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
                         or _joiner_edge(key) \
                         or not _has_substance(key) \
                         or secret_shaped_text(key) \
-                        or _encoded_or_split_secret(key):
+                        or _encoded_or_split_secret(key) \
+                        or _namespace_leet_labelled(key):
                     return None, False
                 folded_key = shadow_fold_text(key)
                 segments = {seg for seg in re.split(
