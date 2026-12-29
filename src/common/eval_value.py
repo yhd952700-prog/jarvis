@@ -466,6 +466,8 @@ def assertion_set_may_pass(spec: Any, outcomes: Any) -> bool:
     total = sum(a["weight"] for a in assertions)
     earned = sum(a["weight"] for a, o in zip(assertions, outcomes) if o)
     return earned / total >= judged["threshold"]
+
+
 def judged_online_sample(trace_id: Any, rule_id: Any,
                          rate: Any) -> Optional[bool]:
     """Deterministic online-evaluation sampling verdict (Opik audit).
@@ -502,3 +504,44 @@ def online_sample_may_score(trace_id: Any, rule_id: Any,
                             rate: Any) -> bool:
     """True only when the judged sample includes this trace."""
     return judged_online_sample(trace_id, rule_id, rate) is True
+
+
+# DeepEval audit (2026-12-29, Apache-2.0 design): every metric
+# carries a direction, a threshold and an explanation. Jarvis had
+# unit scores but no direction authority, so a lower-is-better
+# metric (hallucination/toxicity style) read higher-is-better
+# would pass the worst output, and a bare judge score with no
+# explanation could gate a release. Sole authority here.
+_METRIC_DIRECTIONS = ("higher_is_better", "lower_is_better")
+MAX_METRIC_EXPLANATION = 2048
+
+
+def judged_metric_verdict(score: Any, threshold: Any,
+                          direction: Any,
+                          explanation: Any) -> Optional[str]:
+    """pass/fail/refuse_no_explanation, or None on garbage.
+
+    Direction is exact spelling; score and threshold are exact
+    unit numbers (bool/str/NaN/out-of-range read None, never a
+    guessed pass). The boundary is inclusive. A valid score
+    with no bounded explanation refuses: an unexplained judge
+    number never gates anything.
+    """
+    judged_score = eval_unit(score)
+    judged_threshold = eval_unit(threshold)
+    if judged_score is None or judged_threshold is None:
+        return None
+    if direction not in _METRIC_DIRECTIONS:
+        return None
+    if eval_text(explanation, MAX_METRIC_EXPLANATION) is None:
+        return "refuse_no_explanation"
+    if direction == "higher_is_better":
+        return "pass" if judged_score >= judged_threshold else "fail"
+    return "pass" if judged_score <= judged_threshold else "fail"
+
+
+def metric_case_may_pass(score: Any, threshold: Any,
+                         direction: Any, explanation: Any) -> bool:
+    """Only an explained, direction-correct pass may pass."""
+    return judged_metric_verdict(
+        score, threshold, direction, explanation) == "pass"
