@@ -144,6 +144,8 @@ class RetentionManager:
     def get(self, record_id: str) -> Optional[LifecycleMetadata]:
         one = record_id_or_none(record_id)
         meta = self._records.get(one) if one else None
+        if type(meta) is not LifecycleMetadata:
+            return None  # corrupt row: never crash, never echo
         # Copy: the stored metadata is the enforcement truth; a
         # caller mutating the returned object must not reclassify
         # an original or clear its hold ids.
@@ -158,6 +160,16 @@ class RetentionManager:
             raise KeyError(record_id)
         record_id = one
         self.metrics.evaluations += 1
+        if type(meta) is not LifecycleMetadata:
+            # Corrupt stored row (legalhold-check-c): a garbage
+            # row crashed evaluation / could feed a purge.
+            self.metrics.keeps += 1
+            return RetentionDecision(
+                "keep",
+                "invalid_input: stored record shape invalid, "
+                "failing closed as keep",
+                LifecycleState.ACTIVE,
+            )
         if now is not None and epoch_or_none(now) is None:
             decision = RetentionDecision(
                 "keep",
@@ -223,7 +235,12 @@ class RetentionManager:
             # HARD GUARD: originals are never deletable, even if a policy asks for
             # it. Block, count, emit, and rewrite the decision so callers observe
             # the protected outcome (never a deletion of the original).
-            if meta.record_class is RecordClass.IMMUTABLE_ORIGINAL:
+            # Only an exact DERIVATIVE may purge (legalhold-c):
+            # a tampered class ("DERIVATIVE" string / None /
+            # garbage on an original) previously fell past the
+            # original-only guard and purged.
+            if not (type(meta.record_class) is RecordClass
+                    and meta.record_class is RecordClass.DERIVATIVE):
                 self.metrics.immutable_protected += 1
                 self._emit(
                     "immutable_protected",

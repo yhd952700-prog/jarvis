@@ -71,6 +71,40 @@ def _shadow_or_split(text: str) -> bool:
         for ch in text)
 
 
+def _joined_secret(text: str) -> bool:
+    """Synonym/leet/QP secret in retention text (legalhold-c).
+
+    ``magic_link <v>`` / ``invite_code <v>`` / ``reset_code <v>``
+    rode hold reason into snapshots and lifecycle extra while
+    compliance/payload faces already refused them; judgement
+    delegates the compliance joined-secret authority.
+    ``password manager`` / ``token count is 3`` prose keeps.
+    """
+    from src.common.compliance_value import _contains_secret_joined
+    return _contains_secret_joined(text)
+
+
+_LEET_WORD = str.maketrans({
+    "0": "o", "1": "l", "3": "e", "4": "a", "5": "s",
+    "7": "t", "@": "a", "$": "s"})
+
+
+def shadow_word(value: Any) -> str:
+    """Reserved-word judgement spelling (legalhold-check-c).
+
+    Encoded/wrapped/variant/leet spellings of a reserved word
+    (``h=65ld`` / ``[held]`` / ``held。`` / ``h31d`` /
+    ``g1obal`` / ``glob=61l``) read as unknown/record scope and
+    the hold silently narrowed or vanished.  Decoding/squashing
+    delegates to the catalog authority; leet only respells.
+    Judgement only -- stored text is never rewritten by this.
+    """
+    if type(value) is not str or len(value) > 512:
+        return ""
+    from src.common.catalog_value import decoded_squashed_key
+    return decoded_squashed_key(value).translate(_LEET_WORD)
+
+
 def record_id_or_none(value: Any) -> Optional[str]:
     """One bounded record/hold identity, canonical, else None.
 
@@ -97,7 +131,8 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     clean-looking line (retention-check-e); cafe/Chinese keep.
     """
     if type(value) is not str or type(cap) is not int \
-            or len(value) > cap or _shadow_or_split(value):
+            or len(value) > cap or _shadow_or_split(value) \
+            or _joined_secret(value):
         return None
     text = single_line_text(value, cap)
     if text:
@@ -213,7 +248,8 @@ def _extra_clean(value: Any) -> bool:
     """
     from src.common.auth_value import _sensitive_key
     if type(value) is str:
-        return not _shadow_or_split(value)
+        return not _shadow_or_split(value) \
+            and not _joined_secret(value)
     if type(value) in (list, tuple, set, frozenset):
         return all(_extra_clean(item) for item in value)
     if type(value) is dict:
@@ -304,6 +340,13 @@ def hold_scope_or_none(value: Any) -> Optional[str]:
     record actually named e.g. ``Global`` cannot be singled out,
     which fails closed (held) rather than open.
     """
+    # Leet/wrapped/QP global (legalhold-check-c): ``g1obal``
+    # stored as a record scope and protected nothing else --
+    # a global hold that silently narrowed.  A record actually
+    # named e.g. ``g1obal`` cannot be singled out; that fails
+    # closed (held), same as the ``Global`` precedent above.
+    if shadow_word(value) == "global":
+        return "global"
     one = record_id_or_none(value)
     if one is None:
         return None

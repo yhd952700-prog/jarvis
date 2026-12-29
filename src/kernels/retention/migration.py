@@ -9,7 +9,6 @@ evolve without a disruptive migration of historical metadata.
 
 from __future__ import annotations
 
-import unicodedata
 from typing import Any, Dict
 
 from src.common.policy_value import strict_int
@@ -18,6 +17,7 @@ from src.common.retention_value import (
     extra_copy_or_none,
     hold_ids_or_none,
     record_id_or_none,
+    shadow_word,
     text_or_none,
 )
 
@@ -42,7 +42,13 @@ def _coerce_record_class(value: Any) -> RecordClass:
     try:
         return RecordClass(value)
     except (ValueError, TypeError):
-        return RecordClass.IMMUTABLE_ORIGINAL  # safest default for unknown class
+        pass
+    # Encoded class reads its true word (legalhold-check-c);
+    # garbage still reads the safest class.
+    word = shadow_word(value)
+    if word == "derivative":
+        return RecordClass.DERIVATIVE
+    return RecordClass.IMMUTABLE_ORIGINAL  # safest default for unknown class
 
 
 def _coerce_state(value: Any) -> LifecycleState:
@@ -51,10 +57,11 @@ def _coerce_state(value: Any) -> LifecycleState:
     except (ValueError, TypeError):
         pass
     # A shadow spelling of HELD is still a hold (legalhold-
-    # check-b): "held"/padded/fullwidth read ACTIVE and the
-    # hold vanished.  Other shadow states stay ACTIVE (safe).
-    if type(value) is str and unicodedata.normalize(
-            "NFKC", value).strip().casefold() == "held":
+    # check-b/c): "held"/padded/fullwidth and encoded/wrapped/
+    # leet spellings (``h=65ld`` / ``[held]`` / ``h31d``) read
+    # ACTIVE and the hold vanished.  Other shadow states stay
+    # ACTIVE (safe).
+    if shadow_word(value) == "held":
         return LifecycleState.HELD
     return LifecycleState.ACTIVE
 
@@ -70,6 +77,12 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
     """
     if not isinstance(data, dict):
         raise ValueError("lifecycle envelope must be a dict")
+    # Garbage-key flood (legalhold-check-c): 20k unknown keys
+    # were absorbed one by one (~8s) before the extra cap
+    # refused.  Known keys + the extra dict cap (256) bound a
+    # real envelope; refuse before scanning.
+    if len(data) > 266:
+        raise ValueError("lifecycle envelope shape invalid")
     record_id = record_id_or_none(data.get("record_id"))
     created_at = epoch_or_none(data.get("created_at", 0.0))
     archived_raw = data.get("archived_at")
@@ -93,16 +106,17 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
         "legal_hold_ids", "origin_hash", "schema_version", "extra",
         "_retention_meta_version",
     }
-    # Shadow known keys (legalhold-check-b): "legal_hold_ids " /
-    # fullwidth / case / hyphen spellings were absorbed into
-    # extra while the canonical key defaulted empty -- the hold
-    # silently dropped and the record read deletable.
+    # Shadow known keys (legalhold-check-b/c): padded/fullwidth/
+    # case/hyphen and QP/variant/wrapped/camel spellings
+    # (``legal_hold=5fids`` / ``[legal_hold_ids]`` /
+    # ``legal•hold•ids``) were absorbed into extra while the
+    # canonical key defaulted empty -- the hold silently
+    # dropped and the record read deletable.  Judgement
+    # delegates to the catalog shadow-known-key authority.
+    from src.common.catalog_value import shadow_known_key
     for key in data:
-        if type(key) is str and key not in known:
-            folded = unicodedata.normalize("NFKC", key).strip() \
-                .casefold().replace("-", "_").replace(" ", "_")
-            if folded in known:
-                raise ValueError("lifecycle envelope shape invalid")
+        if shadow_known_key(key, known):
+            raise ValueError("lifecycle envelope shape invalid")
     for key, val in data.items():
         if key not in known and key not in extra:
             absorbed = extra_copy_or_none({key: val})
