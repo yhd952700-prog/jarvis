@@ -175,6 +175,14 @@ def judged_backup_id(value: Any) -> Optional[str]:
     from src.common.principal_names import overlay_mark_refused
     if _encoded_variant_refused(text) or overlay_mark_refused(text):
         return None
+    # backup-check-j: bare email identity read secret-shaped
+    # and refused, while principal/restore faces keep it;
+    # labelled/namespace forms already refused above.
+    import re as _re2
+    if _re2.fullmatch(
+            r"[^@\s;|<>?#,:]+@[^@\s;|<>?#,:]+\.[^@\s;|<>?#,:]+",
+            text):
+        return text
     judged = component_or_none(text)
     if judged is None or reserved_principal_identity(judged):
         return None
@@ -380,13 +388,23 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
         # keys beside the bare key were a second metadata
         # identity; key identity delegates catalog authority.
         folded = decoded_squashed_key(canonical)
-        if not canonical or not folded or folded in seen:
+        # backup-check-j: leet shadow key (4uthor beside
+        # author) was a second metadata identity; key
+        # identity dual candidate delegates retention
+        # shadow word (file1 alone keeps).
+        from src.common.retention_value import shadow_word
+        identities = {folded, shadow_word(canonical)} - {""}
+        if not canonical or not folded or identities & seen:
             continue
-        if canonical.strip().lower() in _SENSITIVE_KEYS \
-                or _sensitive_key(canonical) \
-                or _event_key(canonical):
+        # backup-check-j: token_count is a count, not a
+        # credential; sensitive judgement dropped it while
+        # params/json faces keep it.
+        if canonical.strip().lower() != "token_count" and (
+                canonical.strip().lower() in _SENSITIVE_KEYS
+                or _sensitive_key(canonical)
+                or _event_key(canonical)):
             continue
-        seen.add(folded)
+        seen.update(identities)
         if folded == "encryptionformat":
             text = _clean_text(item, 64)
             fmt = judged_encryption_format(text) \
@@ -419,6 +437,22 @@ def _clean_path_text(value: Any) -> Optional[str]:
     from src.common.protocol_value import decoded_identity_text
     if decoded_identity_text(text) != text:
         return None
+    # backup-check-j: wrapped ([a/b]) and overlay
+    # (a\u0336/b) path spellings rode as a second path
+    # identity beside the bare path; overlay delegates
+    # principal authority.
+    from src.common.principal_names import overlay_mark_refused
+    if overlay_mark_refused(text):
+        return None
+    if len(text) >= 2 and (text[0], text[-1]) in (
+            ("[", "]"), ("\u00ab", "\u00bb"), ("(", ")")):
+        return None
+    for part in text.replace("\\", "/").split("/"):
+        if len(part) >= 2 and (
+                (part[0], part[-1]) in (
+                    ("[", "]"), ("\u00ab", "\u00bb"),
+                    ("(", ")"))):
+            return None
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -482,8 +516,13 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
                         and part[3].isascii() and part[3].isdigit())
                     for part in parts)):
             return None
-        folded = unicodedata.normalize(
-            "NFKC", normalized).casefold()
+        # backup-check-j: homoglyph path (Cyrillic a.txt)
+        # beside the bare path was a second manifest
+        # identity; dedup fold delegates principal
+        # shadow fold (pure cafe/Moscow names keep alone).
+        from src.common.principal_names import shadow_fold_text
+        folded = shadow_fold_text(unicodedata.normalize(
+            "NFKC", normalized).casefold())
         if folded in seen or _shadow_text(normalized):
             return None
         # backup-check-i: variant separator/dot parts
@@ -526,19 +565,29 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     if type(value) is not dict or _depth > 100 or len(value) > 10000:
         return None
     from src.common.catalog_value import squashed_key
+    from src.common.privacy_value import _is_plaintext_field
     from src.common.protocol_value import decoded_identity_text
+    from src.common.retention_value import shadow_word
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 4096 \
                 or _shadow_text(key) or _secret_text(key) \
                 or not _is_json_value(item, _depth + 1):
             return None
-        # backup-check-h: entity key beside bare key was a
-        # second payload for the same field.
-        folded = squashed_key(decoded_identity_text(key))
-        if folded and folded in seen:
+        # backup-check-j: synonym/leet sensitive keys
+        # (magic_link/session_token/passw0rd) rode the
+        # JSON payload while metadata dropped them;
+        # judgement delegates privacy plaintext field.
+        if _is_plaintext_field(key):
             return None
-        seen.add(folded)
+        # backup-check-h/j: entity/leet key beside bare
+        # key was a second payload for the same field.
+        identities = {
+            squashed_key(decoded_identity_text(key)),
+            shadow_word(key)} - {""}
+        if identities & seen:
+            return None
+        seen.update(identities)
     return value
 
 
@@ -675,14 +724,31 @@ def judged_backup_params(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 10000:
         return None
     from src.common.catalog_value import shadow_known_key
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.retention_value import shadow_word
     special = {}
     rest = {}
     for key, item in value.items():
         if shadow_known_key(
                 key, ("tree", "is_str", "probe_hits", "max_age")):
             return None
+        # backup-check-j: leet special keys (tr33/is_5tr/
+        # max_ag3) rode params beside the exact typed
+        # facts; shadow word delegates retention.
+        if type(key) is str and key not in (
+                "tree", "is_str", "probe_hits", "max_age") \
+                and (shadow_word(key) in (
+                    "tree", "isstr", "probehits", "maxage")
+                    or shadow_word(key.replace("1", "i")) in (
+                        "tree", "isstr", "probehits",
+                        "maxage")):
+            return None
         if key in ("tree", "is_str", "probe_hits", "max_age"):
             special[key] = item
+        elif type(key) is str and _is_plaintext_field(key):
+            # backup-check-j: synonym sensitive keys rode
+            # params while metadata dropped them.
+            continue
         else:
             rest[key] = item
     cleaned = failure_params_or_none(rest)
