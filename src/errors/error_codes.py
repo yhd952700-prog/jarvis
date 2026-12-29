@@ -25,8 +25,9 @@ from typing import Optional, Dict, Any
 import threading
 
 from src.common.definition_value import (
-    clean_message_params, definition_code_or_none, definition_details,
-    definition_flag, definition_http_status, definition_message,
+    clean_message_params, definition_code_identity,
+    definition_code_or_none, definition_details, definition_flag,
+    definition_http_status, definition_message,
     definition_optional_text, definition_text, judged_enum, registry_rows)
 from src.common.registry_value import (
     error_code_or_none, flag_or_none, http_status_or_none,
@@ -292,6 +293,33 @@ class ErrorCodeRegistry:
         # Tampered store reads empty, never crashes read surfaces.
         return registry_rows(getattr(self, "_definitions", None))
 
+    def _judged_rows(self) -> Dict[str, ErrorDefinition]:
+        # definition-check-b: one identity per code across
+        # case/wrapped spellings; tampered duplicate rows read
+        # as the first judged spelling only.
+        out: Dict[str, ErrorDefinition] = {}
+        seen = set()
+        for code, defn in list(self._rows().items())[:100000]:
+            if error_code_or_none(code) is None:
+                continue
+            if _judged_definition(defn) is None:
+                continue
+            identity = definition_code_identity(code)
+            if not identity or identity in seen:
+                continue
+            seen.add(identity)
+            out[code] = defn
+        return out
+
+    def _lookup(self, code: Any) -> Optional[ErrorDefinition]:
+        identity = definition_code_identity(code)
+        if not identity:
+            return None
+        for stored, defn in self._judged_rows().items():
+            if definition_code_identity(stored) == identity:
+                return defn
+        return None
+
     def register(self, definition: ErrorDefinition) -> None:
         """Register an error code definition.
 
@@ -305,7 +333,9 @@ class ErrorCodeRegistry:
             raise ValueError("invalid error definition")
         with self._guard():
             rows = self._rows()
-            if definition.code in rows:
+            identity = definition_code_identity(definition.code)
+            if any(definition_code_identity(stored) == identity
+                   for stored in list(rows)[:100000]):
                 raise ValueError(
                     f"Error code '{definition.code}' is already registered"
                 )
@@ -326,11 +356,14 @@ class ErrorCodeRegistry:
             if _judged_definition(definition) is None:
                 raise ValueError("invalid error definition")
         codes = [d.code for d in definitions]
-        if len(set(codes)) != len(codes):
+        identities = [definition_code_identity(code) for code in codes]
+        if len(set(identities)) != len(identities):
             raise ValueError("duplicate error code in batch")
         with self._guard():
             rows = self._rows()
-            if any(code in rows for code in codes):
+            existing = {definition_code_identity(stored)
+                        for stored in list(rows)[:100000]}
+            if any(identity in existing for identity in identities):
                 raise ValueError("error code is already registered")
             for definition in definitions:
                 rows[definition.code] = definition
@@ -345,14 +378,16 @@ class ErrorCodeRegistry:
         Returns:
             True if the code was found and removed.
         """
-        if error_code_or_none(code) is None:
+        identity = definition_code_identity(code)
+        if not identity:
             return False
         with self._guard():
             rows = self._rows()
-            if code in rows:
-                del rows[code]
-                self._definitions = rows
-                return True
+            for stored in list(rows)[:100000]:
+                if definition_code_identity(stored) == identity:
+                    del rows[stored]
+                    self._definitions = rows
+                    return True
             return False
 
     def get(self, code: str) -> Optional[ErrorDefinition]:
@@ -364,10 +399,8 @@ class ErrorCodeRegistry:
         Returns:
             ErrorDefinition if found, None otherwise.
         """
-        if error_code_or_none(code) is None:
-            return None
         with self._guard():
-            return _judged_definition(self._rows().get(code))
+            return self._lookup(code)
 
     def has(self, code: str) -> bool:
         """Check if an error code is registered.
@@ -378,11 +411,8 @@ class ErrorCodeRegistry:
         Returns:
             True if the code is registered.
         """
-        if error_code_or_none(code) is None:
-            return False
         with self._guard():
-            return _judged_definition(
-                self._rows().get(code)) is not None
+            return self._lookup(code) is not None
 
     def list_codes(self, category: Optional[ErrorCategory] = None) -> list:
         """List all registered error codes.
@@ -393,15 +423,14 @@ class ErrorCodeRegistry:
         Returns:
             List of error code strings.
         """
-        if category is not None and not isinstance(
-                category, ErrorCategory):
-            return []
+        if category is not None:
+            category = judged_enum(category, ErrorCategory)
+            if category is None:
+                return []
         with self._guard():
             return sorted(
-                code for code, defn in self._rows().items()
-                if error_code_or_none(code) is not None
-                and _judged_definition(defn) is not None
-                and (category is None or defn.category == category))
+                code for code, defn in self._judged_rows().items()
+                if category is None or defn.category == category)
 
     def create_error(
         self,
@@ -434,7 +463,7 @@ class ErrorCodeRegistry:
         )
 
         return JarvisErrorCodeError(
-            error_code=code,
+            error_code=definition.code,
             message=message,
             category=definition.category,
             severity=definition.severity,
@@ -459,9 +488,7 @@ class ErrorCodeRegistry:
                     "retryable": defn.retryable,
                     "description": defn.description,
                 }
-                for code, defn in self._rows().items()
-                if error_code_or_none(code) is not None
-                and _judged_definition(defn) is not None
+                for code, defn in self._judged_rows().items()
             }
 
     @property
@@ -472,10 +499,7 @@ class ErrorCodeRegistry:
             Number of registered error codes.
         """
         with self._guard():
-            return sum(
-                1 for code, defn in self._rows().items()
-                if error_code_or_none(code) is not None
-                and _judged_definition(defn) is not None)
+            return len(self._judged_rows())
 
 
 # ============================================================================

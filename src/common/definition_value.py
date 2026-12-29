@@ -20,11 +20,61 @@ from src.common.registry_value import (
 
 __all__ = [
     "clean_definition_outcome", "clean_message_params",
-    "definition_code_or_none", "definition_details",
-    "definition_flag", "definition_http_status", "definition_message",
-    "definition_optional_text", "definition_text",
+    "definition_code_identity", "definition_code_or_none",
+    "definition_details", "definition_flag", "definition_http_status",
+    "definition_message", "definition_optional_text", "definition_text",
     "judged_enum", "registry_rows",
 ]
+
+
+def _deep_clean(node: Any, _depth: int = 0) -> Any:
+    """Drop synonym/leet sensitive keys + shadow duplicate keys.
+
+    Plaintext-field judgement delegates to privacy, key identity
+    to the retention shadow-word authority (definition-check-b:
+    magic_link/passw0rd/invite_code and 4uthor beside author
+    rode variables/params/details and node/edge/trigger config
+    into storage while other faces already dropped them).
+    author/token_count/country_code keep; first spelling wins.
+    Exact containers only; strings redacted.
+    """
+    if _depth > 12:
+        return None
+    if type(node) is dict:
+        from src.common.privacy_value import _is_plaintext_field
+        from src.common.retention_value import shadow_word
+        out: Dict[str, Any] = {}
+        seen = set()
+        for key, item in list(node.items())[:1000]:
+            if type(key) is str:
+                # Generic key/value are ordinary mapping keys
+                # (memory-check-i exemption), not credentials.
+                if key.casefold() not in ("key", "value") and \
+                        _is_plaintext_field(key):
+                    continue
+                identity = shadow_word(key)
+                if identity and identity in seen:
+                    continue
+                if identity:
+                    seen.add(identity)
+            out[key] = _deep_clean(item, _depth + 1)
+        return out
+    if type(node) is list:
+        return [_deep_clean(item, _depth + 1)
+                for item in node[:1000]]
+    if type(node) is str:
+        return redact_text(node)
+    return node
+
+
+def _clean_mapping(value: Any) -> Dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    cleaned = judged_jsonable(value, redact=redact_text)
+    if type(cleaned) is not dict:
+        return {}
+    deep = _deep_clean(cleaned)
+    return deep if type(deep) is dict else {}
 
 _DEFINITION_KEYS = frozenset({
     "schema_version", "name", "description", "enabled", "variables",
@@ -36,10 +86,21 @@ def clean_definition_outcome(definition: Dict[str, Any],
                              owner: str, creator: str) -> Dict[str, Any]:
     """白名单键 + 变量清洗 + 身份以已判定入参覆盖核心回吐。"""
     out = {k: v for k, v in definition.items() if k in _DEFINITION_KEYS}
-    variables = out.get("variables")
-    if isinstance(variables, dict):
-        cleaned = judged_jsonable(variables, redact=redact_text)
-        out["variables"] = cleaned if isinstance(cleaned, dict) else {}
+    if "variables" in out:
+        out["variables"] = _clean_mapping(out.get("variables"))
+    # definition-check-b: secret keys/text inside nodes/edges/
+    # triggers, secret description and garbage enabled rode the
+    # whitelist into storage; judge them here, shape preserved.
+    for key in ("nodes", "edges", "triggers"):
+        if key in out:
+            cleaned = _deep_clean(out[key])
+            out[key] = cleaned if type(cleaned) is list else []
+    if "name" in out:
+        out["name"] = definition_optional_text(out["name"])
+    if "description" in out:
+        out["description"] = definition_optional_text(out["description"])
+    if "enabled" in out:
+        out["enabled"] = definition_flag(out["enabled"])
     out["owner_account_id"] = owner
     out["created_by"] = creator
     return out
@@ -51,16 +112,42 @@ def judged_enum(value: Any, enum_cls: Type[Enum],
         return value
     if isinstance(value, str):
         text = value.strip()
+        # definition-check-b: wrapped/leet spellings ([HIGH] /
+        # h1gh / HIGH。 / «auth» / 4uth) read phantom and fell
+        # back to defaults; shadow-word judgement delegates to
+        # retention, garbage still reads the default.
+        from src.common.retention_value import shadow_word
+        # 1 is l/i ambiguous (h1gh); second leet candidate, as
+        # on the knowledge face.
+        leet = text.translate(str.maketrans(
+            {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i",
+             "5": "s", "7": "t", "!": "i"}))
+        shadows = {shadow_word(text), shadow_word(leet)} - {""}
         for member in enum_cls:
             if text == member.name or text == str(member.value) or \
                     text.casefold() == member.name.casefold() or \
-                    text.casefold() == str(member.value).casefold():
+                    text.casefold() == str(member.value).casefold() or \
+                    shadows & {shadow_word(member.name),
+                               shadow_word(str(member.value))}:
                 return member
     return default
 
 
 def definition_code_or_none(value: Any) -> Optional[str]:
     return error_code_or_none(value)
+
+
+def definition_code_identity(value: Any) -> str:
+    """One code identity across case/wrapped spellings.
+
+    definition-check-b: A_CODE/a_code registered as two codes
+    and a wrapped lookup ([A_CODE]) missed the stored code.
+    Identity delegates to the retention shadow-word authority.
+    """
+    if type(value) is not str or len(value) > 512:
+        return ""
+    from src.common.retention_value import shadow_word
+    return shadow_word(value)
 
 
 def definition_text(value: Any, default: str) -> str:
@@ -80,11 +167,21 @@ def definition_http_status(value: Any) -> int:
 
 def definition_flag(value: Any) -> bool:
     judged = flag_or_none(value)
-    return judged if judged is not None else False
+    if judged is not None:
+        return judged
+    if type(value) is str:
+        from src.common.retention_value import shadow_word
+        shadow = shadow_word(value)
+        if shadow in ("true", "yes", "on"):
+            return True
+        if shadow in ("false", "no", "off"):
+            return False
+    return False
 
 
 def definition_details(value: Any) -> Dict[str, Any]:
-    return judged_error_extra(value)
+    deep = _deep_clean(judged_error_extra(value))
+    return deep if type(deep) is dict else {}
 
 
 def definition_message(value: Any) -> str:
@@ -92,11 +189,11 @@ def definition_message(value: Any) -> str:
 
 
 def clean_message_params(value: Any) -> Dict[str, Any]:
-    if not isinstance(value, dict):
-        return {}
-    cleaned = judged_jsonable(value, redact=redact_text)
-    return cleaned if isinstance(cleaned, dict) else {}
+    return _clean_mapping(value)
 
 
 def registry_rows(value: Any) -> Dict[str, Any]:
-    return value if isinstance(value, dict) else {}
+    # Exact dict only: an evil dict subclass tampered into the
+    # store crashed count/list/to_dict and threw its secret
+    # (definition-check-b); tampered shapes read empty.
+    return value if type(value) is dict else {}
