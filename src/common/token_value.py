@@ -77,6 +77,21 @@ def _secret_shaped_uncached(text: str) -> bool:
     return compact != text and contains_secret(compact)
 
 
+def _pii_shaped(text: str, *, bare_email: bool = False) -> bool:
+    # Labelled PII (身份证号:/手机号:/voter id:) rode subject,
+    # claims, metadata and params while dataset/job/retention
+    # faces already refused it (token-check-m); judgement
+    # delegates to the redaction PII authority.
+    from src.common.redaction import pii_violations
+    violations = pii_violations(text)
+    # A bare email is a judged subject identity (token-check-l),
+    # not labelled PII riding a label.
+    if bare_email and violations == ["邮箱"] \
+            and " " not in text and "@" in text:
+        return False
+    return bool(violations)
+
+
 def _is_variation_selector(ch: str) -> bool:
     return "\ufe00" <= ch <= "\ufe0f" \
         or "\U000e0100" <= ch <= "\U000e01ef"
@@ -152,7 +167,8 @@ def _single_line(value: Any, cap: int,
             or not 1 <= cap <= 100000 or len(value) > cap + 64:
         return None
     text = _canonical_text(value)
-    if not text or len(text) > cap or _secret_shaped(text):
+    if not text or len(text) > cap or _secret_shaped(text) \
+            or _pii_shaped(text, bare_email=True):
         return None
     if any(_invisible(ch, display=display) for ch in text):
         return None
@@ -170,8 +186,28 @@ def _single_line(value: Any, cap: int,
         # claims).  Shape judgement delegates to the principal
         # authority; single-token injection/variant/QP shapes
         # refuse, prose ("Doe, Jane"), URLs and AT&T/café keep.
-        from src.common.principal_names import identity_shape_refused
-        if identity_shape_refused(text) or identity_shape_refused(value):
+        from src.common.principal_names import (
+            identity_shape_refused, overlay_mark_refused)
+        from src.common.catalog_value import _encoded_variant_refused
+        if identity_shape_refused(text) or identity_shape_refused(value) \
+                or overlay_mark_refused(text) \
+                or _encoded_variant_refused(text) \
+                or _encoded_variant_refused(value):
+            return None
+        # Wrapped/trailing-variant spellings ([alice] / «alice» /
+        # alice•) and namespace synonyms (subject:/agent:/human•/
+        # session:) pose beside the bare identity (token-check-m;
+        # auth/session-check-o rule).  read:docs / role:admin /
+        # svc.* / * keep.
+        if " " not in text and "://" not in text and (
+                text[0] in "([{<\u00ab\u300c\u300e\u3010\u3008\u300a"
+                or text[-1] in ")]}>\u00bb\u300d\u300f\u3011\u3009\u300b"
+                or text[-1] in "\u2022\u2982\u2e31\u0589\u0964\u2237"
+                or _shadow_key(text).startswith((
+                    "subject:", "login:", "chief:", "guest:",
+                    "viewer:", "assistant:", "principal:",
+                    "agent:", "human:", "session:",
+                    "agent\u2022", "human\u2022", "subject\u2022"))):
             return None
         if " " not in text and "://" not in text and (
                 any(ch in text for ch in ";|,?#")
@@ -432,7 +468,7 @@ def _metadata_text_ok(value: str) -> bool:
     if any(ch not in ("\n", "\t", "\r")
            and _invisible(ch, display=True) for ch in value):
         return False
-    return not _secret_shaped(value)
+    return not _secret_shaped(value) and not _pii_shaped(value)
 
 
 _SENSITIVE_METADATA_PARTS = (
@@ -530,10 +566,15 @@ def _canonical_metadata_key(key: Any) -> Optional[str]:
     # (token-check-l: n&#97;me beside name, =61pi_key); shape
     # judgement delegates to the principal authority.
     from src.common.principal_names import identity_shape_refused
+    from src.common.catalog_value import _encoded_variant_refused
     if identity_shape_refused(canonical) \
             or identity_shape_refused(key) or _qp_identity(canonical) \
+            or _encoded_variant_refused(canonical) \
+            or canonical[0] in "([{<\u00ab\u300c\u300e\u3010" \
+            or canonical[-1] in ")]}>\u00bb\u300d\u300f\u3011" \
             or any(ch in canonical for ch in
-                   "。｡‐‑‒–—―·・．∶꞉⁄∕⧸⧵╱∖˸ˍ᛫܁‧"):
+                   "。｡‐‑‒–—―·・．∶꞉⁄∕⧸⧵╱∖˸ˍ᛫܁‧"
+                   "\u2022\u2982\u2e31\u0589\u0964\u2237"):
         return None
     return canonical
 
@@ -679,14 +720,32 @@ def _decoded_vocab(value: Any) -> Optional[str]:
     return decoded if decoded == decoded.strip() else None
 
 
+def _vocab_or_none(value: Any, vocab: Any) -> Optional[str]:
+    """Wrapped/leet vocabulary reads the true word
+    (token-check-m: [access] / acc355 / [HS256] / H5256 read
+    unknown while auth/session faces fold them); shadow
+    spelling delegates to the retention authority, garbage
+    still reads None."""
+    decoded = _decoded_vocab(value)
+    if decoded is None or len(decoded) > 32:
+        return None
+    for word in vocab:
+        if decoded == word or decoded.upper() == word \
+                or decoded.lower() == word:
+            return word
+    from src.common.retention_value import shadow_word
+    shadow = shadow_word(decoded)
+    for word in vocab:
+        if shadow and shadow == shadow_word(word):
+            return word
+    return None
+
+
 def algorithm_or_raise(value: Any) -> str:
     if type(value) is not str:
         raise ValueError("token algorithm must be a string")
-    decoded = _decoded_vocab(value)
-    if decoded is None or len(decoded) > 32:
-        raise ValueError("unsupported token algorithm")
-    algorithm = decoded.upper()
-    if algorithm not in TOKEN_ALGORITHMS:
+    algorithm = _vocab_or_none(value, TOKEN_ALGORITHMS)
+    if algorithm is None:
         # Never echo the presented value: it may be secret-shaped
         # or a hundred kilobytes into logs/exceptions.
         raise ValueError("unsupported token algorithm")
@@ -734,10 +793,10 @@ def audience_or_raise(value: Any) -> Any:
 
 
 def revocation_kind_or_raise(value: Any) -> str:
-    decoded = _decoded_vocab(value)
-    if decoded is None or decoded.lower() not in REVOCATION_KINDS:
+    kind = _vocab_or_none(value, REVOCATION_KINDS)
+    if kind is None:
         raise ValueError("revocation kind must be access or refresh")
-    return decoded.lower()
+    return kind
 
 
 def revocation_expiry(value: Any, *, now: float,
@@ -916,10 +975,7 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
     A garbage scope previously minted a token that validated
     under that same garbage scope name.
     """
-    decoded = _decoded_vocab(value)
-    if decoded is not None and decoded in PROOF_SCOPES:
-        return decoded
-    return None
+    return _vocab_or_none(value, PROOF_SCOPES)
 
 
 def proof_token_or_none(value: Any) -> Optional[str]:
@@ -1043,7 +1099,8 @@ def _token_param_clean(value: Any, depth: int = 0,
         if budget[1] < 0 or any(
                 ch not in ("\n", "\t", "\r")
                 and _invisible(ch, display=True)
-                for ch in value) or _secret_shaped(value):
+                for ch in value) or _secret_shaped(value) \
+                or _pii_shaped(value):
             return None
         return value
     if type(value) in (list, tuple):
