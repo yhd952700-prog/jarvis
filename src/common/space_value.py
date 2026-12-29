@@ -548,11 +548,16 @@ def company_name_key(value: Any) -> str:
     # fold the wrapper/variant spelling onto the bare name
     # for judgement only, stored names never rewritten.
     folded = judged.strip()
-    pairs = {"[": "]", "(": ")", "«": "»", "<": ">"}
+    # company-check-h: CJK wrappers (【Acme】/《Acme》/「Acme」)
+    # and CJK trailing punctuation missed the duplicate key
+    # beside the ASCII wrappers folded above.
+    pairs = {"[": "]", "(": ")", "«": "»", "<": ">",
+             "【": "】", "《": "》", "「": "」", "〔": "〕",
+             "〈": "〉", "『": "』", "﹝": "﹞"}
     while len(folded) > 2 and folded[0] in pairs \
             and folded[-1] == pairs[folded[0]]:
         folded = folded[1:-1].strip()
-    folded = folded.rstrip("•·。")
+    folded = folded.rstrip("•·。、:;：；")
     for variant in "•·⁄⧵⧸∕":
         folded = folded.replace(variant, ".")
     return " ".join(mcp_classify_text(folded).split())
@@ -703,6 +708,36 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
                       "code", "key", "name", "title", "handle",
                       "urn", "arn")}
     | {"x" + stem + "id" for stem in _COMPANY_STEMS})
+
+# company-check-h: identity stems (principal/member/employee/
+# person/human/actor/worker/admin/chief/ceo/founder/...) and
+# org-form stems (association/society/union/federation/
+# alliance/consortium/trust/foundation/charity/nonprofit/
+# cooperative/institution/agency/...) are the same ownership
+# declaration beside owner/user/agent and the company stems;
+# bare and id/slug/name spellings read as no-Space global.
+# Refuse the whole meta fail-closed.
+_IDENTITY_ORG_STEMS = (
+    "principal", "member", "employee", "staff", "person",
+    "human", "identity", "subject", "actor", "worker",
+    "operator", "admin", "manager", "chief", "ceo",
+    "founder", "director", "executive", "supervisor",
+    "controller", "proprietor", "shareholder",
+    "stakeholder", "trustee", "nominee", "representative",
+    "delegate", "proxy", "association", "society", "union",
+    "guild", "chamber", "federation", "confederation",
+    "alliance", "coalition", "consortium", "syndicate",
+    "cartel", "trust", "foundation", "charity", "nonprofit",
+    "cooperative", "collective", "institution", "agency",
+    "bureau", "ministry", "authority", "government")
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    set(_IDENTITY_ORG_STEMS)
+    | {stem + suffix
+       for stem in _IDENTITY_ORG_STEMS
+       for suffix in ("id", "slug", "ref", "uuid", "guid",
+                      "code", "key", "name", "title", "handle",
+                      "urn", "arn")}
+    | {"x" + stem + "id" for stem in _IDENTITY_ORG_STEMS})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -1537,6 +1572,19 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         for cut in range(1, len(tokens)):
             prefix = "_".join(tokens[:cut])
             rest = "".join(tokens[cut:])
+            if (_is_pii_key(prefix)
+                    or _is_plaintext_field(prefix)) \
+                    and (any(ch.isdigit() for ch in rest)
+                         or len(rest) >= 12):
+                return None
+        # company-check-h: glued labels (信用分750 /
+        # 银行卡<号码> / magiclink<value> / voterid<value>)
+        # rode beside the separated spellings refused above;
+        # judge squashed-stem label prefixes the same way,
+        # delegating to redaction / privacy.
+        squashed = _re.sub(r"[-_]+", "", stem)
+        for cut in range(2, len(squashed)):
+            prefix, rest = squashed[:cut], squashed[cut:]
             if (_is_pii_key(prefix)
                     or _is_plaintext_field(prefix)) \
                     and (any(ch.isdigit() for ch in rest)
