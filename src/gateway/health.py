@@ -591,10 +591,12 @@ async def liveness_probe(request: Request) -> JSONResponse:
     }
     routes_loading = bool(
         getattr(request.app.state, "routes_loading", False))
+    routes_failed = bool(
+        getattr(request.app.state, "routes_failed", False))
     health_status = (
         "degraded"
         if (missing_deps or dependency_unknown or sidecar_hard_down
-            or routes_loading)
+            or routes_loading or routes_failed)
         else "ok"
     )
 
@@ -611,6 +613,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
             # 拒绝复用驻留的旧版网关，避免把用户送进旧登录页。
             "default_entry": getattr(request.app.state, "default_entry", None),
             "routes_loading": routes_loading,
+            "routes_failed": routes_failed,
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
             "dependencies": {
@@ -639,6 +642,8 @@ async def liveness_probe(request: Request) -> JSONResponse:
                 else "服务正在运行，但双引擎判定服务不可用，"
                 "建员工/成员判定等能力已暂停；到设置 → 系统健康重启双引擎"
                 if sidecar_hard_down
+                else "路由补齐失败，部分功能不可用，请查看启动日志后重启"
+                if routes_failed
                 else "服务正在启动，路由还在补齐"
                 if routes_loading
                 else "服务正在运行，可以接收请求"

@@ -2452,28 +2452,58 @@ async def lifespan(app: FastAPI):
     # so the late install block was intentionally removed. See the UBX-005 block
     # near the top of this lifespan.
 
-    # OB-closed-loop: wire REAL execution-failure events to the REAL alert
-    # subsystem. Without this, execution failures never produced alerts (the
-    # alert engine existed but was never driven). Idempotent and fail-safe;
-    # a failure must be loud but must not crash boot.
-    try:
-        from ..observability.alerts.execution_binding import (
-            install_execution_alert_binding,
-        )
+    # health159根因(2026-12-29真测): 执行→告警绑定10.2s+生产告警规则26.5s
+    # 同步堵在lifespan yield前, health等全跑完才活(159s@load8-10)。两段均
+    # 幂等fail-safe不门禁就绪, lazy开时后台线程, 默认关同步不变。
+    def _install_alert_wiring() -> None:
+        # OB-closed-loop: wire REAL execution-failure events to the REAL alert
+        # subsystem. Without this, execution failures never produced alerts (the
+        # alert engine existed but was never driven). Idempotent and fail-safe;
+        # a failure must be loud but must not crash boot.
+        try:
+            from ..observability.alerts.execution_binding import (
+                install_execution_alert_binding,
+            )
 
-        install_execution_alert_binding()
-        logger.info(
-            "Execution->alert binding installed (real dispatch to store + console)"
-        )
-    except Exception as _alert_exc:  # noqa: BLE001 - loud, never crash boot
-        logger.error(
-            "EXECUTION->ALERT BINDING FAILED -- execution failures will NOT "
-            "produce alerts (observability closed loop broken): %s",
-            _alert_exc,
-            exc_info=True,
-        )
+            install_execution_alert_binding()
+            logger.info(
+                "Execution->alert binding installed (real dispatch to store + console)"
+            )
+        except Exception as _alert_exc:  # noqa: BLE001 - loud, never crash boot
+            logger.error(
+                "EXECUTION->ALERT BINDING FAILED -- execution failures will NOT "
+                "produce alerts (observability closed loop broken): %s",
+                _alert_exc,
+                exc_info=True,
+            )
 
-    _startup_mark("执行→告警绑定完成")
+        _startup_mark("执行→告警绑定完成")
+        # Register the production alert RULES into the store at boot. The rules are
+        # all enabled=False (their metric emitters are not wired yet) -- this makes
+        # their honest status visible via GET /v1/alerts/rules instead of leaving
+        # the registry empty. Idempotent and fail-safe.
+        try:
+            from ..observability.alerts import install_production_rules
+            install_production_rules()
+            logger.info("Production alert rules registered (enabled=True; real metric emitters now wired)")
+        except Exception as _rules_exc:  # noqa: BLE001 - loud, never crash boot
+            from ..common.atomic_write import StorageWriteError
+
+            if isinstance(_rules_exc, StorageWriteError):
+                # 磁盘满/只读/无权限是**预期内的环境故障**：给中文可行动提示，
+                # 不打印英文堆栈；启动继续，对话等其它能力不受影响。
+                logger.error(
+                    "生产告警规则未能保存，/v1/alerts/rules 将为空（不影响对话）：%s",
+                    _rules_exc,
+                )
+            else:
+                logger.error(
+                    "INSTALL PRODUCTION ALERT RULES FAILED -- /v1/alerts/rules will be empty: %s",
+                    _rules_exc,
+                    exc_info=True,
+                )
+        _startup_mark("生产告警规则注册完成")
+
 
     # C2 audit-chain checkpointer: start the ONLY producer of verification
     # checkpoints. Without this, `verify_incremental` / `verify_rolling` have no
@@ -2554,31 +2584,11 @@ async def lifespan(app: FastAPI):
                 )
     _startup_mark("审计 checkpointer 启动完成")
 
-    # Register the production alert RULES into the store at boot. The rules are
-    # all enabled=False (their metric emitters are not wired yet) -- this makes
-    # their honest status visible via GET /v1/alerts/rules instead of leaving
-    # the registry empty. Idempotent and fail-safe.
-    try:
-        from ..observability.alerts import install_production_rules
-        install_production_rules()
-        logger.info("Production alert rules registered (enabled=True; real metric emitters now wired)")
-    except Exception as _rules_exc:  # noqa: BLE001 - loud, never crash boot
-        from ..common.atomic_write import StorageWriteError
-
-        if isinstance(_rules_exc, StorageWriteError):
-            # 磁盘满/只读/无权限是**预期内的环境故障**：给中文可行动提示，
-            # 不打印英文堆栈；启动继续，对话等其它能力不受影响。
-            logger.error(
-                "生产告警规则未能保存，/v1/alerts/rules 将为空（不影响对话）：%s",
-                _rules_exc,
-            )
-        else:
-            logger.error(
-                "INSTALL PRODUCTION ALERT RULES FAILED -- /v1/alerts/rules will be empty: %s",
-                _rules_exc,
-                exc_info=True,
-            )
-    _startup_mark("生产告警规则注册完成")
+    if _lazy_routes_enabled():
+        threading.Thread(target=_install_alert_wiring,
+                         name="jarvis-lazy-alerts", daemon=True).start()
+    else:
+        _install_alert_wiring()
 
     # Plugin loader (Top-3 #2): register the built-in, loadable plugins so that
     # GET /v1/plugins and the Apps surface have at least one real, activatable
@@ -5077,12 +5087,14 @@ def get_app() -> FastAPI:
     if _lazy_routes:
         app.include_router(health_router)
         app.state.routes_loading = True
+        app.state.routes_failed = False
 
         def _deferred_routes() -> None:
             try:
                 _register_all_routes()
             except Exception:  # noqa: BLE001 - 路由补齐失败必须响亮
                 logger.exception("deferred route registration failed")
+                app.state.routes_failed = True
             finally:
                 app.state.routes_loading = False
                 _startup_mark("延后路由注册完成（JARVIS_LAZY_ROUTES）")
