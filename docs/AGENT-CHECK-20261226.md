@@ -14,3 +14,9 @@
 ## 续批 20261227 员工本体面
 Employee 构造/任务/目标计数残留（20261226 绑定/注册表面未重做）：容器 name 成员工、agent_count 串崩/bool/0/负数照收、裸串 agent_types/capabilities 逐字拆、model/owner 容器 str() 骑行 secret、last_activity list 崩、record_activity 容器描述骑行+NaN 时刻、add_task 容器描述/串 priority/裸串 depends、目标完成重复计数、容器 goal_id 照收、add_tasks/distribute 垃圾行崩。现判定扩唯一权威 agent_value（name/count/text/activity/priority/epoch/prompts），垃圾 name 拒绝、其余清洗/钳位、目标终态只计一次。
 验证：守卫先红5后绿6；回归 ai_employee+agent-check 双批 15 passed（--noconftest 高载标注，CI终局）；ruff F,E9 净。
+
+## 续批 b 20261228 运行时残留面
+agent 绑定/员工本体已判定面未重做；本批 agent_value 残留 + AgentRuntime 入口/重规划/学习阻断/trace/observer/record/persist。判定仍归唯一权威 `src/common/agent_value.py`（身份委托 principal、Space 委托 space_value、secret 委托 distill，不另立副本）。24 家嘲讽常开到变态真狠。
+真缺陷：影子/边缘/secret agent 与 Space 第二身份、entries/registry 影子双份与垃圾前缀藏真行、secret/bidi 文本照骑 prompts/activity/record、拆分 secret 照骑 clean_record、容器 space_id str 化 repr Space、enable_model_planning "false" 读开、垃圾 max_replans 崩/无界、list goal_id 崩调用方、容器/secret 目标照执行落记忆、persist "false" 照落盘、replan 字符串计数/界崩、学习指令 list 崩/裸串 tags 子串误阻/secret 指令回吐、needs_replan "false" 读真、trace 篡改崩与 secret error 照骑、observer list 载荷丢事件与容器 id 照骑、record 容器/secret 冒充谁做的。
+现全判定 fail-closed：影子一身份、边缘/secret 拒绝、垃圾前缀有界扫收集、secret 文本不骑、exact True 开关/旗标、replan 界钳 0..10 垃圾界禁止、垃圾目标/标识诚实 FAILED 不执行、学习指令 exact 容器与不回吐 secret。
+验证：守卫先红 7 后绿 7；agent 三批 19 passed、employee/lifecycle-d/pool-c/bindings 27 passed、cancel+runtime_scope 15+1 红（AUDIT_DB_PATH 环境，带临时路径复跑 runtime_scope 10 passed）（--noconftest 高载标注，CI 终态为准）；ruff F,E9 净；tests 零删除。存量坏行不回写不删。部署注意：secret 形目标拒绝执行、影子 scope 读 L1 不放大、容器 space_id 构造拒绝、垃圾 replan 界禁止重跑。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/provider。

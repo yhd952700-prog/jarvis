@@ -58,6 +58,18 @@ from src.common.cancel_value import (
     cancel_label_or_none as _cancel_label_or_none,
     stop_event_or_none as _stop_event_or_none,
 )
+from src.common.agent_value import (
+    agent_id_or_none as _agent_id_or_none,
+    bounded_text as _bounded_text,
+    clean_record as _clean_record,
+    employee_name_or_none as _employee_name_or_none,
+    goal_text_or_none as _goal_text_or_none,
+    replan_bound as _replan_bound,
+    run_id_or_none as _run_id_or_none,
+    scope_or_none as _scope_or_none,
+    space_id_or_none as _space_id_or_none,
+    trace_text_or_none as _trace_text_or_none,
+)
 from src.kernels.event import (
     Event,
     EventScope,
@@ -125,14 +137,28 @@ class ExecutionTrace:
 
     def summary(self) -> Dict[str, Any]:
         with self._lock:
+            # Tampered entries/event types crashed the summary
+            # and secret errors rode it (agent-check-b).
+            entries = self.entries if type(self.entries) is list else []
             by_type: Dict[str, int] = {}
-            for e in self.entries:
-                by_type[e.event_type] = by_type.get(e.event_type, 0) + 1
+            errors: List[str] = []
+            count = 0
+            for e in entries[:100000]:
+                event_type = _trace_text_or_none(
+                    getattr(e, "event_type", None), 128)
+                if event_type is None:
+                    continue
+                count += 1
+                by_type[event_type] = by_type.get(event_type, 0) + 1
+                error = _trace_text_or_none(getattr(e, "error", None))
+                if error and len(errors) < 100:
+                    errors.append(error)
             return {
-                "correlation_id": self.correlation_id,
-                "event_count": len(self.entries),
+                "correlation_id": _run_id_or_none(
+                    self.correlation_id) or "",
+                "event_count": count,
                 "by_type": by_type,
-                "errors": [e.error for e in self.entries if e.error],
+                "errors": errors,
             }
 
 
@@ -182,18 +208,28 @@ class AgentObserver:
 
     def _on_event(self, event: Event) -> None:
         try:
-            data = event.data or {}
+            # Exact dict only: a list payload lost the event,
+            # container ids and secret errors rode the trace
+            # (agent-check-b).
+            raw = getattr(event, "data", None)
+            data = raw if type(raw) is dict else {}
+            event_type = _trace_text_or_none(
+                getattr(event, "type", None), 128)
+            if event_type is None:
+                return
             entry = TraceEntry(
-                task_id=data.get("task_id"),
-                event_type=event.type,
-                ts=event.timestamp,
-                capability=data.get("name") or data.get("capability_id"),
-                decision=event.type,
-                output=data,
-                correlation_id=event.correlation_id,
+                task_id=_run_id_or_none(data.get("task_id")),
+                event_type=event_type,
+                ts=getattr(event, "timestamp", None),
+                capability=_employee_name_or_none(
+                    data.get("name") or data.get("capability_id")),
+                decision=event_type,
+                output=_clean_record(data),
+                correlation_id=_run_id_or_none(
+                    getattr(event, "correlation_id", None)),
             )
-            if event.type == "task_failed":
-                entry.error = data.get("error")
+            if event_type == "task_failed":
+                entry.error = _trace_text_or_none(data.get("error"))
             self.trace.add(entry)
         except Exception:
             # Swallow: never break the synchronous EventBus dispatch.
@@ -211,21 +247,31 @@ def _record_employee(
     task with *someone else's* name; the pinned agent resolved against the live
     roster is the only truthful source. No resolver => no name, never a guess.
     """
+    # Judged identities only: container/secret names rode the
+    # summary as who-did-it evidence (agent-check-b).
+    pinned = _agent_id_or_none(pinned_agent)
     if pinned_agent:
-        if not callable(resolver):
+        if pinned is None or not callable(resolver):
             return None
         try:
-            return resolver(str(pinned_agent)) or None
+            return _employee_name_or_none(resolver(pinned))
         except Exception:  # noqa: BLE001 - unresolvable claim => no name
             return None
-    employee = getattr(task, "assigned_employee", None)
-    agent_id = getattr(task, "assigned_agent", None)
-    if not employee and agent_id and callable(resolver):
+    try:
+        employee = getattr(task, "assigned_employee", None)
+        agent_id = getattr(task, "assigned_agent", None)
+    except Exception:
+        return None
+    judged_employee = _employee_name_or_none(employee)
+    if judged_employee:
+        return judged_employee
+    judged_agent = _agent_id_or_none(agent_id)
+    if judged_agent and callable(resolver):
         try:
-            employee = resolver(str(agent_id))
+            return _employee_name_or_none(resolver(judged_agent))
         except Exception:  # noqa: BLE001 - unresolvable claim => no name
-            employee = None
-    return employee
+            return None
+    return None
 
 
 @dataclass
@@ -273,10 +319,18 @@ class AgentRuntime:
         model_generator: Optional[Callable[[str], str]] = None,
         space_id: str = "",
     ) -> None:
-        self.scope = scope
+        # Judged shapes (agent-check-b): garbage scope reads
+        # the documented L1 default, never a wider scope; a
+        # container space_id str()-ified into a repr Space and
+        # a shadow spelling addressed a second bucket.
+        self.scope = _scope_or_none(scope) or "L1"
         #: B-11：运行记忆所属 Space；空 = global_legacy 桶（不进
         #: 任何 Space，学习指令也不跨 Space 生效）。
-        self.space_id = str(space_id or "").strip()
+        judged_space = _space_id_or_none(space_id)
+        if judged_space is None:
+            raise ValueError("invalid space_id")
+        self.space_id = judged_space
+        scope = self.scope
         self.engine = ExecutionEngine(
             scope=scope,
             capability_executor=capability_executor,
@@ -299,7 +353,9 @@ class AgentRuntime:
         # wrapper below, so a model plan is still validated against the real
         # capability registry before any task runs. Every failure inside the
         # LLM planner degrades to the deterministic keyword plan.
-        self.enable_model_planning = bool(enable_model_planning)
+        # Exact True only: "false" used to enable model planning.
+        self.enable_model_planning = enable_model_planning is True
+        enable_model_planning = self.enable_model_planning
         self._model_generator: Optional[Callable[[str], str]] = (
             model_generator
             if model_generator is not None
@@ -330,7 +386,7 @@ class AgentRuntime:
             )
         self.evaluator = evaluator or get_evaluator()
         self.memory = memory or get_memory_kernel()
-        self.max_replans = max_replans
+        self.max_replans = _replan_bound(max_replans)
         #: agent id → 员工名。网关注入后，汇总才能写清"谁做了什么"；未注入时
         #: 汇总只用 agent id（不编造员工名）。
         self.agent_employee_resolver: Optional[Callable[[str], Optional[str]]] = None
@@ -363,8 +419,9 @@ class AgentRuntime:
         inside a different Space's scope is refused fail-closed
         (``ScopeSwitchRefused``) before any planning or execution.
         """
-        agent_id = kwargs.get("pinned_agent") or kwargs.get("avatar_agent_id") or "jarvis"
-        with bind_space_scope(self.space_id, agent_id=str(agent_id),
+        agent_id = _agent_id_or_none(kwargs.get("pinned_agent")) \
+            or _agent_id_or_none(kwargs.get("avatar_agent_id")) or "jarvis"
+        with bind_space_scope(self.space_id, agent_id=agent_id,
                               system_reason="agent goal run"):
             return self._run_goal_bound(goal_text, *args, **kwargs)
 
@@ -397,11 +454,47 @@ class AgentRuntime:
         :class:`GoalCancelled` and this returns a CANCELLED result -- a real,
         cooperative abort rather than a faked stop.
         """
-        scope = scope or self.scope
-        goal_id = goal_id or str(uuid.uuid4())[:8]
-        correlation_id = correlation_id or str(uuid.uuid4())
+        scope = _scope_or_none(scope) or self.scope
+        # Judged entry shapes (agent-check-b): a list goal_id
+        # crashed the caller before the try, a container/secret
+        # goal str()-ified into execution and memory, and
+        # persist="false" persisted.  Garbage refuses honestly
+        # as FAILED without executing anything.
+        judged_goal = _goal_text_or_none(goal_text)
+        judged_goal_id = _run_id_or_none(goal_id) if goal_id else None
+        judged_correlation = _run_id_or_none(correlation_id) \
+            if correlation_id else None
+        if judged_goal is None \
+                or (goal_id and judged_goal_id is None) \
+                or (correlation_id and judged_correlation is None):
+            safe_id = judged_goal_id or str(uuid.uuid4())[:8]
+            safe_corr = judged_correlation or str(uuid.uuid4())
+            return AgentRunResult(
+                goal_id=safe_id,
+                correlation_id=safe_corr,
+                state=AgentRunState.FAILED,
+                context=None,
+                evaluation=self._failed_evaluation(
+                    safe_id, safe_corr,
+                    "未完成：目标或运行标识不合法，本次没有执行。",
+                    "invalid goal or run identity"),
+                trace=ExecutionTrace(correlation_id=safe_corr),
+                error="invalid goal or run identity",
+            )
+        goal_text = judged_goal
+        goal_id = judged_goal_id or str(uuid.uuid4())[:8]
+        correlation_id = judged_correlation or str(uuid.uuid4())
+        persist = persist is True
+        pinned_agent = _agent_id_or_none(pinned_agent)
+        avatar_agent_id = _agent_id_or_none(avatar_agent_id)
+        if not isinstance(self._goal_texts, dict):
+            self._goal_texts = {}
+        if not isinstance(self._stop_events, dict):
+            self._stop_events = {}
+        while len(self._goal_texts) >= 1000:
+            self._goal_texts.pop(next(iter(self._goal_texts)), None)
         self._goal_texts[goal_id] = goal_text
-        if stop_event is None:
+        if stop_event is None or not hasattr(stop_event, "is_set"):
             stop_event = threading.Event()
         self._stop_events[goal_id] = stop_event
 
@@ -472,7 +565,9 @@ class AgentRuntime:
                 only_task_names=only_task_names,
                 pinned_tasks=pinned_tasks,
             )
-            decomposition_source = goal.metadata.get("decomposition_source")
+            decomposition_source = _trace_text_or_none(
+                goal.metadata.get("decomposition_source")
+                if isinstance(goal.metadata, dict) else None, 64)
             if decomposition_source is None and not self.enable_model_planning:
                 # 未启用模型拆解时，计划只可能来自关键词拆解器；这不是"未知"，
                 # 也不能让 UI 误以为历史数据。
@@ -539,10 +634,11 @@ class AgentRuntime:
                 state=AgentRunState.FAILED,
                 context=None,
                 evaluation=self._failed_evaluation(
-                    goal_id, correlation_id, failure_summary(exc), str(exc)
+                    goal_id, correlation_id, failure_summary(exc),
+                    _bounded_text(str(exc), 500) or type(exc).__name__
                 ),
                 trace=observer.trace,
-                error=str(exc),
+                error=_bounded_text(str(exc), 500) or type(exc).__name__,
                 preflight_notices=preflight_notices,
                 decomposition_source=decomposition_source,
             )
@@ -592,12 +688,18 @@ class AgentRuntime:
         if not callable(provider):
             return []
         try:
-            available = {str(item) for item in (provider() or [])}
+            provided = provider()
         except Exception:  # noqa: BLE001 - unknown registry => no claim
             return []
+        if type(provided) not in (list, tuple, set, frozenset):
+            return []
+        available = {
+            judged for item in list(provided)[:10000]
+            if (judged := _employee_name_or_none(item)) is not None
+        }
         if not available:
             return []
-        text = str(goal_text or "")
+        text = _goal_text_or_none(goal_text) or ""
         notices: List[str] = []
         if goal_requires_artifact(text) and "file_write" not in available:
             notices.append(
@@ -629,15 +731,15 @@ class AgentRuntime:
         """
         return EvaluationResult(
             evaluation_id=str(uuid.uuid4()),
-            goal_id=goal_id,
+            goal_id=_run_id_or_none(goal_id) or "",
             task_id=None,
             outcome=EvaluationOutcome.FAILED,
             overall_score=0.0,
             criteria_results=[],
-            feedback=str(error or ""),
+            feedback=_bounded_text(error, 500),
             feedback_type=FeedbackType.CRITICAL,
-            summary=summary,
-            correlation_id=correlation_id,
+            summary=_bounded_text(summary, 2000),
+            correlation_id=_run_id_or_none(correlation_id) or "",
             metadata={"terminal": "failed", "reason": "model_or_runtime_failure"},
         )
 
@@ -690,20 +792,46 @@ class AgentRuntime:
         # very control that bounds autonomous replanning failed open -- the
         # "the bound is not the bound you asked for" class this hook exists to
         # prevent.
-        effective_max_replans = self.max_replans if max_replans is None else max_replans
-        if prior.replan_count >= effective_max_replans:
+        # Judged shapes (agent-check-b): a string count/bound
+        # crashed replan, a garbage prior crashed the caller,
+        # and an unbounded bound looped autonomous re-execution.
+        # Garbage bound forbids (0), garbage count returns the
+        # prior untouched, no prior is an honest FAILED.
+        if prior is None or not hasattr(prior, "replan_count"):
+            return AgentRunResult(
+                goal_id="",
+                correlation_id="",
+                state=AgentRunState.FAILED,
+                context=None,
+                evaluation=None,
+                trace=ExecutionTrace(correlation_id=""),
+                error="prior run unavailable for replan",
+            )
+        count = getattr(prior, "replan_count", None)
+        if type(count) is not int or count < 0:
+            return prior
+        effective_max_replans = _replan_bound(
+            getattr(self, "max_replans", 2)) if max_replans is None \
+            else _replan_bound(max_replans, default=0)
+        if count >= effective_max_replans:
             return prior
         if goal_text is None:
-            goal_text = prior.context.goal.natural_language if prior.context else ""
+            try:
+                goal_text = prior.context.goal.natural_language \
+                    if prior.context else ""
+            except Exception:
+                goal_text = ""
         result = self.run_goal(
             goal_text,
-            goal_id=prior.goal_id,
-            correlation_id=prior.correlation_id,
+            goal_id=_run_id_or_none(getattr(prior, "goal_id", None)),
+            correlation_id=_run_id_or_none(
+                getattr(prior, "correlation_id", None)),
             plan_mode="auto",
-            verification_criteria=extra_criteria,
+            verification_criteria=extra_criteria
+            if type(extra_criteria) is dict else None,
             persist=True,
         )
-        result.replan_count = prior.replan_count + 1
+        result.replan_count = count + 1
         return result
 
     def _replan_for_evaluator(self, goal_id: str) -> AgentRunResult:
@@ -714,10 +842,13 @@ class AgentRuntime:
         result — which makes ``Evaluator.execute_replan`` report ``False``
         honestly — when this runtime has no record of the goal.
         """
-        text = self._goal_texts.get(goal_id)
+        judged = _run_id_or_none(goal_id)
+        texts = self._goal_texts if isinstance(
+            getattr(self, "_goal_texts", None), dict) else {}
+        text = texts.get(judged) if judged else None
         if text is None:
             return AgentRunResult(
-                goal_id=goal_id,
+                goal_id=judged or "",
                 correlation_id="",
                 state=AgentRunState.FAILED,
                 context=None,
@@ -725,7 +856,7 @@ class AgentRuntime:
                 trace=ExecutionTrace(correlation_id=""),
                 error="goal text unavailable for replan (not executed by this runtime)",
             )
-        return self.run_goal(text, goal_id=goal_id, persist=True)
+        return self.run_goal(text, goal_id=judged, persist=True)
 
     def recover(self, goal: Goal) -> AgentRunResult:
         """Idempotent replay of a goal (rollforward / crash recovery).
@@ -733,10 +864,16 @@ class AgentRuntime:
         Same goal id + description → ``GoalDecomposer`` produces the same task
         *names* → engine resumes completed tasks, replays the rest.
         """
+        try:
+            text = goal.natural_language
+            goal_id = goal.id
+            correlation_id = goal.correlation_id
+        except Exception:
+            text, goal_id, correlation_id = None, None, None
         return self.run_goal(
-            goal.natural_language,
-            goal_id=goal.id,
-            correlation_id=goal.correlation_id,
+            text,
+            goal_id=goal_id,
+            correlation_id=correlation_id,
             persist=True,
         )
 
@@ -877,11 +1014,26 @@ class AgentRuntime:
     def _needs_replan(
         self, ctx: ExecutionContext, evaluation: Optional[EvaluationResult]
     ) -> bool:
-        if any(v.replan_required for v in ctx.verification_results.values()):
-            return True
-        if evaluation is not None and evaluation.replan_triggered and ctx.failed_tasks:
-            return True
-        return False
+        # Exact True only: "false" read as replan-required and
+        # a tampered container crashed (agent-check-b).
+        try:
+            results = ctx.verification_results
+            failed = ctx.failed_tasks
+        except Exception:
+            return False
+        if isinstance(results, dict):
+            for v in list(results.values())[:10000]:
+                try:
+                    if getattr(v, "replan_required", None) is True:
+                        return True
+                except Exception:
+                    continue
+        try:
+            triggered = getattr(evaluation, "replan_triggered", None)
+        except Exception:
+            triggered = None
+        return triggered is True and bool(failed) \
+            and isinstance(failed, (set, frozenset, list, tuple, dict))
 
     def _check_learning_blockers(self, goal: Goal, scope: str) -> Optional[str]:
         """Check if any learned directives block this goal.
@@ -893,10 +1045,13 @@ class AgentRuntime:
         Returns a blocker reason string if the goal should be refused,
         or ``None`` if it may proceed.
         """
+        judged_scope = _scope_or_none(scope)
+        if judged_scope is None:
+            return None  # invalid scope => no blocking
         try:
-            mem_scope = MemoryScope(scope)
+            mem_scope = MemoryScope(judged_scope)
         except Exception:
-            return None  # invalid scope => no blocking (fail-open for malformed input)
+            return None
 
         # Collect all semantic/learning memories at this scope and higher.
         try:
@@ -905,26 +1060,51 @@ class AgentRuntime:
             )
         except Exception:
             return None  # memory unavailable => don't block (availability)
+        if type(all_entries) not in (list, tuple):
+            return None
 
         # 写入侧落的是 MID_TERM（见 _persist）；只读 LONG_TERM 会让学习永远
         # 不生效。两个层级都接受，学习闭环才真正闭合。
-        learning_entries = [
-            e for e in all_entries
-            if "learning" in e.tags
-            and e.tier in (MemoryTier.LONG_TERM, MemoryTier.MID_TERM)
-        ]
+        # Exact tag containers only: a bare-string tags value
+        # substring-matched "notlearningx" and blocked, and a
+        # list directive crashed the run (agent-check-b).
+        learning_entries = []
+        for e in list(all_entries)[:100000]:
+            try:
+                tags = e.tags
+                tier = e.tier
+            except Exception:
+                continue
+            if type(tags) in (set, frozenset, list, tuple) \
+                    and "learning" in tags \
+                    and tier in (MemoryTier.LONG_TERM,
+                                 MemoryTier.MID_TERM):
+                learning_entries.append(e)
+                if len(learning_entries) >= 1000:
+                    break
 
         if not learning_entries:
             return None
 
-        goal_lower = goal.natural_language.lower()
+        goal_text = _goal_text_or_none(
+            getattr(goal, "natural_language", None))
+        if goal_text is None:
+            return None
+        goal_lower = goal_text.lower()
 
         for entry in learning_entries:
-            value = entry.value if isinstance(entry.value, dict) else {}
-            directive = value.get("directive", "")
-            if not directive:
+            try:
+                raw_value = entry.value
+            except Exception:
                 continue
-
+            value = raw_value if type(raw_value) is dict else {}
+            raw_directive = value.get("directive")
+            if type(raw_directive) is not str or not raw_directive.strip():
+                continue
+            directive = raw_directive[:2000]
+            # A secret-bearing directive still blocks, but the
+            # secret never echoes in the blocker reason.
+            echo = _bounded_text(directive, 2000) or "[directive withheld]"
             directive_lower = directive.lower()
 
             # --- Recognised directive patterns ---
@@ -937,7 +1117,7 @@ class AgentRuntime:
                     # Also check for a filename pattern (e.g. "report.txt")
                     import re
                     if re.search(r"[\w./\\-]+\.[A-Za-z0-9]+", goal_lower):
-                        return f"learned directive prohibits file writes: {directive}"
+                        return f"learned directive prohibits file writes: {echo}"
 
             # "NEVER run code" / "refuse execution"
             if ("never" in directive_lower and ("code" in directive_lower
@@ -945,7 +1125,7 @@ class AgentRuntime:
                                                 or "run" in directive_lower)):
                 code_keywords = ("run", "execute", "code", "python", "compute", "calculate")
                 if any(kw in goal_lower for kw in code_keywords):
-                    return f"learned directive prohibits code execution: {directive}"
+                    return f"learned directive prohibits code execution: {echo}"
 
         return None
 
@@ -968,22 +1148,38 @@ class AgentRuntime:
         """
         written: List[str] = []
         errors: List[str] = []
-        try:
-            scope = MemoryScope(goal.scope)
-        except Exception as exc:
-            errors.append(f"memory scope invalid for goal {goal.id}: {exc!r}")
+        goal_id = _run_id_or_none(getattr(goal, "id", None)) or ""
+        judged_scope = _scope_or_none(getattr(goal, "scope", None))
+        if judged_scope is None or not goal_id:
+            errors.append("memory scope invalid for goal")
             return written, errors
         try:
+            scope = MemoryScope(judged_scope)
+        except Exception:
+            errors.append("memory scope invalid for goal")
+            return written, errors
+        try:
+            completed = ctx.completed_tasks \
+                if isinstance(ctx.completed_tasks,
+                              (set, frozenset, list, tuple, dict)) else []
+            failed = ctx.failed_tasks \
+                if isinstance(ctx.failed_tasks,
+                              (set, frozenset, list, tuple, dict)) else []
+            score = getattr(evaluation, "overall_score", None) \
+                if evaluation is not None else None
+            if type(score) not in (int, float) or score != score \
+                    or score in (float("inf"), float("-inf")):
+                score = None
             episodic = {
-                "goal_id": goal.id,
-                "goal": goal.natural_language,
-                "state": "failed" if ctx.failed_tasks else "completed",
-                "completed": len(ctx.completed_tasks),
-                "failed": len(ctx.failed_tasks),
-                "score": evaluation.overall_score if evaluation is not None else None,
-                "correlation_id": correlation_id,
+                "goal_id": goal_id,
+                "goal": _goal_text_or_none(goal.natural_language) or "",
+                "state": "failed" if failed else "completed",
+                "completed": len(completed),
+                "failed": len(failed),
+                "score": float(score) if score is not None else None,
+                "correlation_id": _run_id_or_none(correlation_id) or "",
             }
-            key = f"episodic:run:{goal.id}"
+            key = f"episodic:run:{goal_id}"
             self.memory.store(
                 key, episodic, tier=MemoryTier.MID_TERM, scope=scope,
                 tags={"episodic", "agent_run"},
@@ -991,16 +1187,19 @@ class AgentRuntime:
             )
             written.append(key)
         except Exception as exc:
-            errors.append(f"episodic store failed for goal {goal.id}: {exc!r}")
+            errors.append(
+                f"episodic store failed for goal {goal_id}: "
+                f"{_bounded_text(str(exc), 200) or type(exc).__name__}")
 
-        if evaluation is not None and getattr(evaluation, "replan_triggered", False):
+        if evaluation is not None \
+                and getattr(evaluation, "replan_triggered", None) is True:
             try:
                 learn = {
-                    "goal_id": goal.id,
-                    "feedback": evaluation.feedback,
+                    "goal_id": goal_id,
+                    "feedback": _bounded_text(evaluation.feedback, 2000),
                     "replan": True,
                 }
-                k2 = f"semantic:learning:{goal.id}"
+                k2 = f"semantic:learning:{goal_id}"
                 self.memory.store(
                     k2, learn, tier=MemoryTier.MID_TERM, scope=scope,
                     tags={"semantic", "learning"},
@@ -1008,7 +1207,9 @@ class AgentRuntime:
                 )
                 written.append(k2)
             except Exception as exc:
-                errors.append(f"learning store failed for goal {goal.id}: {exc!r}")
+                errors.append(
+                    f"learning store failed for goal {goal_id}: "
+                    f"{_bounded_text(str(exc), 200) or type(exc).__name__}")
         return written, errors
 
 
