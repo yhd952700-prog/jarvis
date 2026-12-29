@@ -48,6 +48,10 @@ babel (BSD-3-Clause, Copyright (c) 2013-2026 by the Babel Team):
 localized date/currency/decimal display formatting runs through
 the unmodified upstream wheel (src/common/locale_format.py).
 
+parse (MIT, Copyright (c) 2012-2019 Richard Jones): reverse-format
+template field extraction runs through the unmodified upstream
+wheel (src/common/template_parse.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
