@@ -246,8 +246,15 @@ def _secret_extra(value: Any, depth: int = 0,
         # beside the judged shape; PII judgement delegates
         # the redaction authority.
         from src.common.redaction import pii_violations
+        # drill-check-h: a bare email identity was refused
+        # as PII in extra metadata while drill evidence
+        # kept it (principal keep list); labelled email
+        # still refuses through the authorities.
+        bare_email = re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            value) is not None
         return _secret_shaped(value) \
-            or bool(pii_violations(value)) \
+            or bool(pii_violations(value)) and not bare_email \
             or _labelled_bad(value)
     # restore-check-l: a secret nested past depth 4 and one
     # hiding behind a 1000-item garbage prefix rode extra

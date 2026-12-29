@@ -706,7 +706,13 @@ def _chaos_text(value: Any, limit: int,
     # job/retention faces refused it; PII judgement delegates
     # redaction.
     from .redaction import pii_violations
-    if not identity and pii_violations(text):
+    # drill-check-h: a bare email identity was refused as
+    # PII while drill evidence kept it (principal keep
+    # list); labelled email still refuses above.
+    import re as _re
+    if not identity and pii_violations(text) and not _re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
         return None
     return text
 
@@ -771,8 +777,15 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # namespace shape delegates grant.
         from .mascot_value import (
             _leet_reserved, _synonym_namespace_refused)
+        # drill-check-h: a space-token namespace/leet key
+        # (``teacher account:alice`` / ``team nu11``) and a
+        # labelled key (``magic link <value>``) rode chaos
+        # evidence while the drill record already refused
+        # them; extra-identity judgement delegates restore.
+        from .restore_value import _extra_identity_refused
         namespace_refused = clean_key is not None and (
-            _synonym_namespace_refused(clean_key)
+            _extra_identity_refused(clean_key)
+            or _synonym_namespace_refused(clean_key)
             or any(ch in "013457@$!" for ch in clean_key)
             and _leet_reserved(clean_key))
         if clean_key is not None and not namespace_refused \
