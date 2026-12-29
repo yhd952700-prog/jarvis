@@ -128,7 +128,16 @@ from typing import Any, Dict, List, Tuple
 #: sort/visa/green card/student/employee/medical/policy/claim/
 #: maiden name/place of birth/card expiry，艾特点邮箱、幺洞中文数字
 #: 电话此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "29"
+#: v30（2026-12-28 pii-check-i）：报名/献血/出生医学证明/户口本户号/
+#: 无犯罪/征信报告/水电燃气表/物业停车/无人机/烟草医疗器械药品食品
+#: 排污取水探矿施工预售网签/银行交易流水单号、家属姓名/籍贯曾用名/
+#: 鞋码三围近视手术疫苗掌纹笔迹/花呗借呗信用分、门锁保险柜密码自检，
+#: 英文出生结婚死亡归化外侨保险箱/报警门禁车库储物柜/常旅客酒店
+#: 图书馆健身工会/税务留置 VA 军役背景调查/401k IRA 健康储蓄药房
+#: 忠诚征兵收养信托驾照车辆登记车牌社保健康卡学贷房贷支票储蓄
+#: 经纪退休账号、性取向性别认同孕期心理 HIV 基因生物识别 DNA
+#: 安全审查信用分此前漏遮且自检假干净；升版触发旧日志重扫一轮。
+REDACTION_VERSION = "30"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -2092,6 +2101,73 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"(?i)(arrest\s*record)\s*[:：]\s*"
         r"([A-Za-z0-9]+(?: [A-Za-z0-9]+){0,3})"
         r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    # pii-check-i 残留：标注证件/许可/表号/流水/家属/健康/信用/英文
+    # 账号与敏感属性值（须冒号/是分隔，说明类散文无冒号值不判）。
+    (re.compile(
+        r"(报名|献血证|出生医学证明|户口本|户口簿|无犯罪记录证明"
+        r"|征信报告|电表|水表|燃气表|物业|停车月卡|无人机实名登记"
+        r"|烟草专卖许可证|医疗器械注册证|药品批准文|食品生产许可证"
+        r"|排污许可证|取水许可证|探矿权证|建筑施工许可证|预售许可证"
+        r"|网签备案|银行流水|交易流水|转账单|退款单|提现单|充值单)"
+        r"(?:号码|号|编号|户号|单号)?\s*(?:[:：]|是)\s*"
+        r"(?=[A-Za-z0-9\-]*\d)([A-Za-z0-9][A-Za-z0-9\-]{3,23})"
+        r"(?![A-Za-z0-9\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(配偶姓名|子女姓名|父母姓名|监护人姓名|紧急联系人姓名"
+        r"|担保人姓名|曾用名)\s*[:：]\s*([一-龥·]{2,6}"
+        r"|[A-Za-z][A-Za-z0-9\-]{2,23})"
+        r"(?=$|[\s，。；;、,）)])"), NAME_PLACEHOLDER),
+    (re.compile(
+        r"(担保人电话)\s*[:：]\s*(\+?\d(?:[ \-]?\d){6,14}"
+        r"|[A-Za-z][A-Za-z0-9\-]{3,23})"
+        r"(?![0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(籍贯|鞋码|三围|近视度数|手术史|疫苗接种记录|掌纹特征"
+        r"|笔迹特征)\s*[:：]\s*"
+        r"([一-龥A-Za-z0-9][一-龥A-Za-z0-9./\-]{0,19})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(花呗额度|借呗额度|信用卡账单|征信评分|信用分|芝麻信用分)"
+        r"\s*[:：]\s*(\d[\d,]*(?:\.\d+)?\s*(?:元|万元|万|分)?"
+        r"|[A-Za-z][A-Za-z0-9\-]{2,23})(?![0-9A-Za-z\-])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(birth\s*certificate\s*number"
+        r"|marriage\s*certificate\s*number"
+        r"|death\s*certificate\s*number"
+        r"|naturalization\s*certificate\s*number"
+        r"|alien\s*registration\s*number|safe\s*deposit\s*box\s*number"
+        r"|alarm\s*code|gate\s*code|garage\s*code|locker\s*combination"
+        r"|frequent\s*flyer\s*number|hotel\s*rewards\s*number"
+        r"|library\s*card\s*number|gym\s*membership\s*number"
+        r"|union\s*membership\s*number|tax\s*lien\s*number"
+        r"|va\s*file\s*number|military\s*service\s*number"
+        r"|background\s*check\s*report\s*number"
+        r"|401k\s*account\s*number|ira\s*account\s*number"
+        r"|health\s*savings\s*account\s*number"
+        r"|pharmacy\s*account\s*number|loyalty\s*number"
+        r"|draft\s*registration\s*number|adoption\s*record\s*number"
+        r"|trust\s*account\s*number|drivers?\s*license\s*number"
+        r"|vehicle\s*registration\s*number|license\s*plate\s*number"
+        r"|social\s*insurance\s*number|health\s*card\s*number"
+        r"|student\s*loan\s*number|mortgage\s*account\s*number"
+        r"|checking\s*account\s*number|savings\s*account\s*number"
+        r"|brokerage\s*account\s*number|retirement\s*account\s*number)"
+        r"\s*[:：]\s*(?=[A-Za-z0-9\-.:/ ]*\d)"
+        r"([A-Za-z0-9](?:[A-Za-z0-9\-.:/]|[ ](?=[A-Za-z0-9])){2,23})"
+        r"(?![A-Za-z0-9\-.:/])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(sexual\s*orientation|gender\s*identity"
+        r"|pregnancy\s*status|mental\s*health\s*diagnosis|hiv\s*status"
+        r"|genetic\s*test\s*result|biometric\s*template"
+        r"|face\s*recognition\s*id|voiceprint\s*id|dna\s*profile"
+        r"|security\s*clearance\s*level)\s*[:：]\s*"
+        r"([A-Za-z0-9]+(?: [A-Za-z0-9]+){0,3})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(credit\s*score)\s*[:：]\s*(\d{2,4}"
+        r"|[A-Za-z][A-Za-z0-9\-]{2,23})(?![0-9A-Za-z\-])"),
+     LABELLED_PLACEHOLDER),
 )
 # 美式街道地址：门牌+大写街名+后缀（或带城市/州/邮编全链）。
 _US_ADDRESS_RE = re.compile(
@@ -2499,7 +2575,60 @@ def pii_violations(text: str) -> List[str]:
             r"|account\s*holder)\s*[:：]\s*[A-Z][a-z]+"
             r"(?:[- ][A-Z][a-z]+){1,2}"
             r"|(?i:blood\s*pressure)\s*[:：]\s*\d{2,3}/\d{2,3}"
-            r"|(?i:arrest\s*record)\s*[:：]\s*[A-Za-z0-9]+",
+            r"|(?i:arrest\s*record)\s*[:：]\s*[A-Za-z0-9]+"
+            # pii-check-i 镜像：新标注证件/家属/健康/信用/英文同判。
+            r"|(?:报名|献血证|出生医学证明|户口本|户口簿"
+            r"|无犯罪记录证明|征信报告|电表|水表|燃气表|物业"
+            r"|停车月卡|无人机实名登记|烟草专卖许可证|医疗器械注册证"
+            r"|药品批准文|食品生产许可证|排污许可证|取水许可证"
+            r"|探矿权证|建筑施工许可证|预售许可证|网签备案|银行流水"
+            r"|交易流水|转账单|退款单|提现单|充值单)"
+            r"(?:号码|号|编号|户号|单号)?\s*(?:[:：]|是)\s*"
+            r"(?=[A-Za-z0-9\-]*\d)[A-Za-z0-9][A-Za-z0-9\-]{3,23}"
+            r"|(?:配偶姓名|子女姓名|父母姓名|监护人姓名"
+            r"|紧急联系人姓名|担保人姓名|曾用名)\s*[:：]\s*"
+            r"(?:[一-龥·]{2,6}|[A-Za-z][A-Za-z0-9\-]{2,23})"
+            r"|担保人电话\s*[:：]\s*(?:\+?\d(?:[ \-]?\d){6,14}"
+            r"|[A-Za-z][A-Za-z0-9\-]{3,23})"
+            r"|(?:籍贯|鞋码|三围|近视度数|手术史|疫苗接种记录"
+            r"|掌纹特征|笔迹特征)\s*[:：]\s*"
+            r"[一-龥A-Za-z0-9][一-龥A-Za-z0-9./\-]{0,19}"
+            r"|(?:花呗额度|借呗额度|信用卡账单|征信评分|信用分"
+            r"|芝麻信用分)\s*[:：]\s*(?:\d[\d,]*(?:\.\d+)?"
+            r"|[A-Za-z][A-Za-z0-9\-]{2,23})"
+            r"|(?:门锁密码|保险柜密码)\s*[:：]\s*\S+"
+            r"|(?i:birth\s*certificate\s*number"
+            r"|marriage\s*certificate\s*number"
+            r"|death\s*certificate\s*number"
+            r"|naturalization\s*certificate\s*number"
+            r"|alien\s*registration\s*number"
+            r"|safe\s*deposit\s*box\s*number|alarm\s*code|gate\s*code"
+            r"|garage\s*code|locker\s*combination"
+            r"|frequent\s*flyer\s*number|hotel\s*rewards\s*number"
+            r"|library\s*card\s*number|gym\s*membership\s*number"
+            r"|union\s*membership\s*number|tax\s*lien\s*number"
+            r"|va\s*file\s*number|military\s*service\s*number"
+            r"|background\s*check\s*report\s*number"
+            r"|401k\s*account\s*number|ira\s*account\s*number"
+            r"|health\s*savings\s*account\s*number"
+            r"|pharmacy\s*account\s*number|loyalty\s*number"
+            r"|draft\s*registration\s*number|adoption\s*record\s*number"
+            r"|trust\s*account\s*number|drivers?\s*license\s*number"
+            r"|vehicle\s*registration\s*number"
+            r"|license\s*plate\s*number|social\s*insurance\s*number"
+            r"|health\s*card\s*number|student\s*loan\s*number"
+            r"|mortgage\s*account\s*number|checking\s*account\s*number"
+            r"|savings\s*account\s*number|brokerage\s*account\s*number"
+            r"|retirement\s*account\s*number)\s*[:：]\s*"
+            r"(?=[A-Za-z0-9\-.:/ ]*\d)[A-Za-z0-9]"
+            r"(?:[A-Za-z0-9\-.:/]|[ ](?=[A-Za-z0-9])){2,23}"
+            r"|(?i:sexual\s*orientation|gender\s*identity"
+            r"|pregnancy\s*status|mental\s*health\s*diagnosis"
+            r"|hiv\s*status|genetic\s*test\s*result|biometric\s*template"
+            r"|face\s*recognition\s*id|voiceprint\s*id|dna\s*profile"
+            r"|security\s*clearance\s*level)\s*[:：]\s*[A-Za-z0-9]+"
+            r"|(?i:credit\s*score)\s*[:：]\s*(?:\d{2,4}"
+            r"|[A-Za-z][A-Za-z0-9\-]{2,23})",
             text):
         found.append("证件")
     if re.search(
@@ -2575,7 +2704,9 @@ _PII_KEY_TOKENS = frozenset({
     "gender", "age", "school", "securities", "paypal", "maiden",
     "routing", "tracking", "waybill", "voter", "medicare", "medicaid",
     "aadhaar", "beneficiary", "prescription", "ein", "itin", "inmate",
-    "docket", "subscriber",
+    "docket", "subscriber", "alarm", "locker", "loyalty", "hiv", "dna",
+    "biometric", "voiceprint", "mortgage", "pharmacy", "adoption",
+    "probate", "alien", "naturalization",
 })
 _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
                "护照", "地址", "住址", "姓名", "邮箱", "车牌", "微信",
@@ -2606,7 +2737,15 @@ _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话
                "护士执业证", "健康证", "专利号", "商标注册", "血压",
                "血糖", "视力", "基因检测", "心理咨询", "伤残等级",
                "残疾等级", "低保", "燃气户号", "水费户号", "供暖户号",
-               "饭卡", "校园卡", "借书证", "车位号")
+               "饭卡", "校园卡", "借书证", "车位号",
+               "报名号", "献血证", "出生医学证明", "户口本户号",
+               "无犯罪记录", "征信报告", "电表号", "水表号", "燃气表号",
+               "物业户号", "停车月卡", "无人机", "烟草专卖",
+               "医疗器械注册", "药品批准文号", "食品生产许可证",
+               "排污许可证", "取水许可证", "探矿权", "施工许可证",
+               "预售许可证", "网签", "曾用名", "鞋码", "三围", "近视",
+               "手术史", "疫苗接种", "掌纹", "笔迹", "担保人", "花呗",
+               "借呗", "信用分", "流水号", "门锁密码", "保险柜密码")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",
@@ -2641,7 +2780,25 @@ def _is_pii_key(key: str) -> bool:
                 ("medical", "record"), ("national", "insurance"),
                 ("case", "number"), ("group", "number"),
                 ("member", "id"), ("health", "insurance"),
-                ("green", "card")}:
+                ("green", "card"), ("birth", "certificate"),
+                ("marriage", "certificate"), ("death", "certificate"),
+                ("safe", "deposit"), ("frequent", "flyer"),
+                ("gym", "membership"), ("union", "membership"),
+                ("sexual", "orientation"), ("gender", "identity"),
+                ("pregnancy", "status"), ("mental", "health"),
+                ("hiv", "status"), ("genetic", "test"),
+                ("face", "recognition"), ("dna", "profile"),
+                ("credit", "score"), ("tax", "lien"), ("va", "file"),
+                ("military", "service"), ("security", "clearance"),
+                ("background", "check"), ("health", "savings"),
+                ("student", "loan"), ("vehicle", "registration"),
+                ("social", "insurance"), ("mortgage", "account"),
+                ("checking", "account"), ("savings", "account"),
+                ("brokerage", "account"), ("retirement", "account"),
+                ("trust", "account"), ("alarm", "code"),
+                ("gate", "code"), ("garage", "code"),
+                ("locker", "combination"), ("hotel", "rewards"),
+                ("draft", "registration"), ("adoption", "record")}:
         return True
     return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
 
