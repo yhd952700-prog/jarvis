@@ -3210,18 +3210,37 @@ async def lifespan(app: FastAPI):
     # 改由 LocalScheduler 的 jarvis.routine.fire 作业逐条到点触发（持久
     # 队列、重试/死信、单跑者锁）。轮询线程已删除；开机错过例程汇总
     # （R4 F-9061）改在启动段直调一次，去重在 routines 侧落盘认领。
-    try:
-        from src.tasks.routines import send_missed_routines_digest
+    def _send_missed_digest() -> None:
+        try:
+            from src.tasks.routines import send_missed_routines_digest
 
-        _missed_digest = send_missed_routines_digest()
-        if _missed_digest.get("status") == "digested":
-            logger.info(
-                "开机错过例程汇总已发送：%s 条（occurrence=%s）",
-                _missed_digest.get("count"),
-                _missed_digest.get("occurrence"),
-            )
-    except Exception:  # noqa: BLE001 - 汇总失败不能阻断网关启动
-        logger.exception("missed routines digest failed")
+            _missed_digest = send_missed_routines_digest()
+            if _missed_digest.get("status") == "digested":
+                logger.info(
+                    "开机错过例程汇总已发送：%s 条（occurrence=%s）",
+                    _missed_digest.get("count"),
+                    _missed_digest.get("occurrence"),
+                )
+        except Exception:  # noqa: BLE001 - 汇总失败不能阻断网关启动
+            logger.exception("missed routines digest failed")
+
+    if _lazy_routes_enabled():
+        # health-next7：汇总只是通知（去重认领落盘、发送失败撤回认领
+        # 下次开机重试），fail-safe 非门禁，同步导入+扫库却堵 yield
+        # 前 health。lazy 开时等就绪事件后后台跑；默认关同步不变。
+        def _deferred_missed_digest() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _send_missed_digest()
+            _startup_mark("开机错过例程汇总完成")
+
+        threading.Thread(
+            target=_deferred_missed_digest,
+            name="jarvis-lazy-missed-digest", daemon=True).start()
+        _startup_mark("开机错过例程汇总延后后台（lazy）")
+    else:
+        _send_missed_digest()
 
     _spec = startup_thread("chat_stack_warmup")
     _warm_thread = threading.Thread(
