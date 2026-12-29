@@ -198,16 +198,25 @@ def _secret_shaped(text: str) -> bool:
     from src.common.approval_value import _labelled_value
     from src.common.retention_value import shadow_word
     stripped = text.strip()
-    tail = re.split(r"[-_:\s\uff1a]", stripped)[-1]
+    tail = re.split(r"[-_:\s\uff1a./]", stripped)[-1]
     # A bare numbered identity (key1/ref1) is not a labelled
     # value; without a separator only a leet sensitive word
     # itself (passw0rd/s3cret/t0ken) judges here.
-    if (re.search(r"[-_:\s\uff1a]", stripped)
+    # oauth-check-k: dot/slash labelled values
+    # (magic.link.<value> / magic/link/<value> /
+    # credit.sc0re.750 / my.pin.is.1234) rode identity,
+    # extra-param, scope and error faces past the hyphen
+    # gate while approval/actor faces already refused them;
+    # the separator-folded copy re-enters the same approval
+    # judgement, version/docs prose keeps.
+    if (re.search(r"[-_:\s\uff1a./]", stripped)
             or shadow_word(stripped) in (
                 "password", "secret", "token", "apikey")) \
             and (any(ch.isdigit() for ch in text)
                  or len(tail) >= 12) \
-            and _labelled_value(stripped):
+            and (_labelled_value(stripped)
+                 or _labelled_value(
+                     re.sub(r"[./]", " ", stripped))):
         return True
     if any(secret_shaped_text(token)
            for token in re.split(r"(?==)|[?&#\s]+", text)
@@ -358,6 +367,18 @@ def _identity_or_none(text: str) -> Optional[str]:
             shadow_word(canonical.replace("1", "i"))}
     if leet & squashed_reserved:
         return None
+    # oauth-check-k: synonym namespace spellings
+    # (account:/person:/worker:/4ccount:alice and the
+    # segment form connctr/account:alice) rode beside the
+    # bare identity while permission/actor/secret faces
+    # already refused them; stem judgement delegates to
+    # the mascot authority per slash segment.  oauth:,
+    # read:docs, llama3:8b, URN and bare-email keep.
+    from src.common.mascot_value import (
+        _synonym_namespace_refused)
+    if any(_synonym_namespace_refused(segment)
+           for segment in canonical.split("/")):
+        return None
     return canonical
 
 
@@ -373,9 +394,17 @@ def _sensitive_key(key: str) -> bool:
     known identity fields are the caller's exact set and are
     judged by the caller, never here.
     """
+    from src.common.mascot_value import (
+        _synonym_namespace_refused)
     from src.common.privacy_value import _is_plaintext_field
     from src.common.redaction import _is_pii_key
-    return _is_pii_key(key) or _is_plaintext_field(key)
+    # oauth-check-k: synonym-namespace shadow keys
+    # (account:author / account<sep>author beside author)
+    # rode extra/known/discovery dicts and pending custom
+    # while drill/approval faces already refused them;
+    # stem judgement delegates to the mascot authority.
+    return _is_pii_key(key) or _is_plaintext_field(key) \
+        or _synonym_namespace_refused(key)
 
 
 def _leet_shadow_known(key: str, known) -> bool:
@@ -689,10 +718,19 @@ def declared_list_or_none(value: Any) -> Optional[list]:
             known_vocab = {
                 "code", "token", "idtoken", "none", "plain",
                 "s256", "formpost", "query", "fragment"}
-            if (len(judged) > 2 and judged[0] in "[«(「『\"'"
-                    and judged[-1] in "]»)」』\"'") \
+            # oauth-check-k: chinese-bracket wrapped and
+            # dot/slash declaration vocabulary (【code】 /
+            # c.ode / co/de / 【S256】 / form.post /
+            # id.token) read as a phantom declaration beside
+            # code/S256 while approval enum faces already
+            # read the wrapped/dot forms as the true word.
+            if (len(judged) > 2
+                    and judged[0] in "[«(「『【\"'"
+                    and judged[-1] in "]»)」』】\"'") \
                     or (len(judged) > 1
                         and judged[-1] in "•·。．") \
+                    or (squashed in known_vocab
+                        and re.search(r"[./]", judged)) \
                     or (squashed not in known_vocab
                         and shadow_word(judged) in known_vocab):
                 return None
@@ -795,7 +833,7 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     # oauth-check-i: a variant-dot/hyphen host
     # (vault。example.com) is a second endpoint identity
     # beside the spelled host; refuse, never rewrite.
-    if any(ch in host for ch in "。｡‐‑‒–—−"):
+    if any(ch in host for ch in "。｡‐‑‒–—−【】"):
         return None
     # oauth-check-j: a bracket-wrapped non-IP host
     # ([alice].example.com) and wrapped path segments are a
@@ -811,10 +849,18 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
             return None
     path = authority[authority.find("/"):] if "/" in authority else ""
     for segment in path.split("/"):
-        if len(segment) > 2 and segment[0] in "[«(" \
-                and segment[-1] in "]»)" \
+        # oauth-check-k: chinese-bracket wrapped segments
+        # (【alice】) and labelled segments
+        # (bank_account-<digits> / pin-code-1234, whose
+        # whole-URL labelled gate the URL shape hid) rode
+        # the endpoint beside the spelled path; segment
+        # judgement is the same secret-shape authority,
+        # password-manager segments keep.
+        if len(segment) > 2 and segment[0] in "[«(【「『" \
+                and segment[-1] in "]»)】」』" \
                 or (len(segment) > 1
-                    and segment[-1] in "•·。．"):
+                    and segment[-1] in "•·。．") \
+                or (segment and _secret_shaped(segment)):
             return None
         judged = segment
         for _ in range(3):
@@ -879,10 +925,23 @@ def _plain_copy_or_none(value: Any, budget: list) -> Optional[Any]:
         if len(value) > 256:
             return None
         out_dict: dict = {}
+        seen_keys: set = set()
         for key, item in value.items():
             if type(key) is not str or len(key) > 256 \
                     or _has_control(key) or _secret_shaped(key):
                 return None
+            # oauth-check-k: sensitive keys (bank_account /
+            # pin_code, nested too), synonym-namespace keys
+            # and leet shadow duplicates (4uthor beside
+            # author) rode pending custom/ownership into
+            # provider creation while extra/known dicts
+            # already refused them; key judgement delegates
+            # to the same sensitive/shadow authorities.
+            # author/token_count keep.
+            if _sensitive_key(key) \
+                    or _shadow_key_identity(key) in seen_keys:
+                return None
+            seen_keys.add(_shadow_key_identity(key))
             # oauth-check-e: punctuation keys canonicalize too,
             # so !!! and its fullwidth spelling are one key.
             canonical = _canonical_identity(key) \
