@@ -93,9 +93,15 @@ def begin_run() -> int:
 def enable_from_env() -> None:
     """按 ``JARVIS_STARTUP_PROFILE`` 决定是否打印阶段表。"""
     global _ENABLED
-    # flag-check: switch judgement sole authority env_flag.
-    from src.common.env_parse import env_flag
-    if env_flag("JARVIS_STARTUP_PROFILE", default=False):
+    # health-next9(2026-12-29真测): 本函数在包导入期被调用, 此前走
+    # env_flag -> bool_value sidecar 判定, 隔离实测单次调用墙钟
+    # 2.44s(load~4), 诊断打印开关在 uvicorn 导入前先等双引擎
+    # sidecar。同 _lazy_routes_enabled 先例直读环境变量精确词表
+    # (模块头文档口径 1/true/yes/on); fail-closed 默认关, 影子/
+    # 垃圾拼写读关不读开——只是阶段表打印, 不是安全开关。
+    if os.environ.get(
+            "JARVIS_STARTUP_PROFILE", "").strip().lower() in (
+            "1", "true", "yes", "on"):
         _ENABLED = True
 
 
