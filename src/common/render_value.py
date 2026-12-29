@@ -944,3 +944,69 @@ def judged_map_layer(*, space_id, tile_source,
 
 def map_layer_may_render(**kwargs) -> bool:
     return judged_map_layer(**kwargs) == "render"
+
+
+# HyperFrames audit (queue 140, Apache-2.0 design learned):
+# HTML/CSS/media plus seekable animation rendered frame by
+# frame in headless Chrome and encoded with FFmpeg, same
+# input same MP4. Stricter than upstream: named Space,
+# registered animation runtime only, seekable and
+# deterministic required, duration/fps/resolution bounded,
+# remote assets and publishing need owner approval,
+# renderer sandboxed with no network, garbage reads None
+# and never renders.
+HTML_VIDEO_RUNTIMES = (
+    "gsap", "css", "lottie", "three", "anime", "waapi",
+)
+HTML_VIDEO_MAX_SECONDS = 600
+HTML_VIDEO_MAX_FPS = 60
+HTML_VIDEO_MAX_WIDTH = 3840
+HTML_VIDEO_MAX_HEIGHT = 2160
+
+
+def judged_html_video_render(*, space_id, runtime, seekable,
+                             deterministic, duration_seconds,
+                             fps, width, height, remote_assets,
+                             remote_approved, sandboxed,
+                             network_allowed, publish,
+                             publish_approved):
+    if type(space_id) is not str or type(runtime) is not str:
+        return None
+    if type(duration_seconds) is not int or type(fps) is not int \
+            or type(width) is not int or type(height) is not int:
+        return None
+    if width < 0 or height < 0:
+        return None
+    for flag in (seekable, deterministic, remote_assets,
+                 remote_approved, sandboxed, network_allowed,
+                 publish, publish_approved):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if runtime not in HTML_VIDEO_RUNTIMES:
+        return "refuse_unregistered_runtime"
+    if not seekable:
+        return "refuse_not_seekable"
+    if not deterministic:
+        return "refuse_not_deterministic"
+    if not 1 <= duration_seconds <= HTML_VIDEO_MAX_SECONDS:
+        return "refuse_duration_out_of_bounds"
+    if not 1 <= fps <= HTML_VIDEO_MAX_FPS:
+        return "refuse_fps_out_of_bounds"
+    if not 1 <= width <= HTML_VIDEO_MAX_WIDTH \
+            or not 1 <= height <= HTML_VIDEO_MAX_HEIGHT:
+        return "refuse_resolution_out_of_bounds"
+    if remote_assets and not remote_approved:
+        return "refuse_remote_assets_unapproved"
+    if not sandboxed:
+        return "refuse_not_sandboxed"
+    if network_allowed:
+        return "refuse_network_allowed"
+    if publish and not publish_approved:
+        return "refuse_publish_unapproved"
+    return "render"
+
+
+def html_video_may_render(**kwargs) -> bool:
+    return judged_html_video_render(**kwargs) == "render"
