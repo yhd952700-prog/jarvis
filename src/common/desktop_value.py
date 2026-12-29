@@ -906,3 +906,80 @@ def bound_method_may_call(method: Any, allowlist: Any,
                           origin: Any, effect: Any) -> bool:
     return judged_bound_method_exposure(
         method, allowlist, origin, effect) == "allow_bound_call"
+# --- Flutter audit (queue 103, 2026-12-29): channel + build mode ---
+# Flutter (BSD-3-Clause design): platform channels carry a unique
+# reverse-domain prefix so plugins cannot collide or impersonate,
+# hot reload and assertions are debug-only, the debug banner never
+# ships in release, and --obfuscate is only valid together with
+# --split-debug-info. Defaults are not a verdict: every build
+# feature must be stated explicitly; garbage reads None.
+
+_CHANNEL_RE = re.compile(
+    r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+/[a-z][a-z0-9_.\-]{0,63}")
+_METHOD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+_CHANNEL_MAX = 256
+_BUILD_MODES = ("debug", "profile", "release")
+_BUILD_FEATURES = ("hot_reload", "debug_banner", "assertions",
+                   "obfuscate", "split_debug_info")
+
+
+def judged_platform_channel(channel: Any, method: Any,
+                            allowed: Any) -> Optional[str]:
+    """Named verdict for a platform-channel call.
+
+    Channel must be reverse-domain namespaced (prefix/name) and on
+    the exact allowlist; wildcard/empty/garbage allowlists and
+    malformed methods read None and never call.
+    """
+    if type(channel) is not str or not channel \
+            or len(channel) > _CHANNEL_MAX:
+        return None
+    if type(method) is not str or not _METHOD_RE.fullmatch(method):
+        return None
+    if type(allowed) is not list or not allowed or len(allowed) > 64:
+        return None
+    for name in allowed:
+        if type(name) is not str or not name \
+                or len(name) > _CHANNEL_MAX or "*" in name:
+            return None
+    if not _CHANNEL_RE.fullmatch(channel):
+        return "refuse_unnamespaced_channel"
+    if channel not in allowed:
+        return "refuse_unregistered_channel"
+    return "allow_channel_call"
+
+
+def channel_may_call(channel: Any, method: Any, allowed: Any) -> bool:
+    return judged_platform_channel(
+        channel, method, allowed) == "allow_channel_call"
+
+
+def judged_build_mode(mode: Any, features: Any) -> Optional[str]:
+    """Named verdict for a cross-platform build configuration.
+
+    Exact feature set, exact bool types, debug/profile/release
+    only. Missing feature -> refuse_unstated_build_features;
+    mode violations -> their named refusals; garbage -> None.
+    """
+    if mode not in _BUILD_MODES or type(features) is not dict:
+        return None
+    if set(features) - set(_BUILD_FEATURES):
+        return None
+    if set(features) != set(_BUILD_FEATURES):
+        return "refuse_unstated_build_features"
+    for name in _BUILD_FEATURES:
+        if type(features[name]) is not bool:
+            return None
+    if features["hot_reload"] and mode != "debug":
+        return "refuse_hot_reload_non_debug"
+    if features["assertions"] and mode != "debug":
+        return "refuse_assertions_non_debug"
+    if features["debug_banner"] and mode == "release":
+        return "refuse_debug_banner_release"
+    if features["obfuscate"] and not features["split_debug_info"]:
+        return "refuse_obfuscate_without_split_debug_info"
+    return "allow_build"
+
+
+def build_may_ship(mode: Any, features: Any) -> bool:
+    return judged_build_mode(mode, features) == "allow_build"
