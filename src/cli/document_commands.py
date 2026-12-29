@@ -120,6 +120,12 @@ def register_document_commands(sub) -> None:
         "to-json", help="convert a folder of YAML (.yaml/.yml) to JSON + manifest")
     p_ytojson.add_argument("--src", required=True, help="source folder")
     p_ytojson.add_argument("--out", required=True, help="output folder")
+    p_toml = sub.add_parser("toml", help="toml jobs (real conversion)")
+    p_toml_sub = p_toml.add_subparsers(dest="toml_command", required=True)
+    p_ttojson = p_toml_sub.add_parser(
+        "to-json", help="convert a folder of TOML (.toml) to JSON + manifest")
+    p_ttojson.add_argument("--src", required=True, help="source folder")
+    p_ttojson.add_argument("--out", required=True, help="output folder")
     p_text = sub.add_parser("text", help="text jobs (real merging)")
     p_text_sub = p_text.add_subparsers(dest="text_command", required=True)
     p_tmerge = p_text_sub.add_parser(
@@ -428,6 +434,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.yaml_job import convert_yaml_folder
         try:
             manifest = convert_yaml_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "toml" and getattr(args, "toml_command", None) == "to-json":
+        from src.documents.toml_job import convert_toml_folder
+        try:
+            manifest = convert_toml_folder(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
