@@ -1103,3 +1103,99 @@ def virtual_key_may_call(grant: Any, model: Any, *,
                          now_epoch: Any) -> bool:
     return judged_virtual_key_use(
         grant, model, now_epoch=now_epoch) == "allow"
+
+
+# --- Cherry Studio audit (2026-12-29) -------------------------------
+# Design learned from CherryHQ/cherry-studio (Community Edition
+# AGPL-3.0: learn only, no code taken, Enterprise not touched):
+# one question asked of several models side by side in one
+# session.  Judgement only.  Jarvis had no authority naming when
+# a compare may fan out, so a default preselection, an unbounded
+# fan-out, a missing per-model cap or a silent substitute for a
+# failed model could each slip through unjudged.
+
+_COMPARE_FIELDS = frozenset(
+    ("model", "provider", "spend_cap", "owner_selected"))
+_COMPARE_MAX_MODELS = 4
+
+
+def _compare_name(value: Any) -> bool:
+    return type(value) is str and bool(value) \
+        and value == value.strip() and len(value) <= 128
+
+
+def judged_model_compare(entries: Any) -> Optional[str]:
+    """Allow/refuse a multi-model compare fan-out, before spending.
+
+    Every model is explicitly owner-selected (no default
+    preselection), the fan-out is bounded, and each model carries
+    its own provider and spend cap.  Exact entry shape only:
+    garbage reads None (refuse), never allow.
+    """
+    if type(entries) is not list:
+        return None
+    if not entries:
+        return "refuse_empty"
+    if len(entries) == 1:
+        return "refuse_single"
+    if len(entries) > _COMPARE_MAX_MODELS:
+        return "refuse_too_many"
+    for entry in entries:
+        if type(entry) is not dict or set(entry) != _COMPARE_FIELDS:
+            return None
+        if type(entry["owner_selected"]) is not bool:
+            return None
+        if not _compare_name(entry["model"]):
+            return None
+        if type(entry["provider"]) is not str:
+            return None
+        cap = entry["spend_cap"]
+        if type(cap) not in (int, float) \
+                or not math.isfinite(float(cap)):
+            return None
+    models = [entry["model"] for entry in entries]
+    if len(set(models)) != len(models):
+        return "refuse_duplicate_model"
+    if any(not entry["owner_selected"] for entry in entries):
+        return "refuse_not_owner_selected"
+    if any(not _compare_name(entry["provider"])
+           for entry in entries):
+        return "refuse_missing_provider"
+    if any(float(entry["spend_cap"]) <= 0 for entry in entries):
+        return "refuse_missing_cap"
+    return "allow_compare"
+
+
+def model_compare_may_run(entries: Any) -> bool:
+    return judged_model_compare(entries) == "allow_compare"
+
+
+def judged_model_compare_results(entries: Any,
+                                 results: Any) -> Optional[str]:
+    """Results stay labelled per model; failure is never swapped.
+
+    Each result names one of the compared models exactly once,
+    in entry order, with status ok/failed.  A model outside the
+    compare set is a silent substitute and is refused by name;
+    garbage reads None.
+    """
+    if judged_model_compare(entries) != "allow_compare":
+        return None
+    if type(results) is not list:
+        return None
+    for result in results:
+        if type(result) is not dict \
+                or set(result) != {"model", "status"}:
+            return None
+        if not _compare_name(result["model"]):
+            return None
+        if result["status"] not in ("ok", "failed"):
+            return None
+    if len(results) != len(entries):
+        return "refuse_unlabelled_results"
+    models = [entry["model"] for entry in entries]
+    if any(result["model"] not in models for result in results):
+        return "refuse_substitute_model"
+    if [result["model"] for result in results] != models:
+        return "refuse_unlabelled_results"
+    return "allow_labelled_results"
