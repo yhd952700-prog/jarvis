@@ -337,7 +337,14 @@ _WEAK_SECRET_WORDS = (
     "dragon", "football", "princess", "superman", "whatever",
     "freedom", "computer", "shadow", "master", "killer",
     "jordan", "michael", "starwars", "hello", "login",
-    "guest", "jarvis")
+    "guest", "jarvis",
+    # Top common passwords padded with digits met the floor
+    # ("baseball12345678" / "pokemon123456789" / season+year
+    # "summer2024abcdxx" passed, bearer-check-h).
+    "baseball", "soccer", "hockey", "charlie", "thomas",
+    "jessica", "pepper", "ginger", "marlboro", "diamond",
+    "pokemon", "naruto", "summer", "winter", "spring",
+    "autumn")
 
 
 def _placeholder_secret(token: str) -> bool:
@@ -378,7 +385,18 @@ def _placeholder_secret(token: str) -> bool:
                         ("qwertyuiop", 10), ("asdfghjkl", 9),
                         ("zxcvbnm", 7),
                         ("1qaz2wsx3edc4rfv5tgb6yhn7ujm", 12),
-                        ("qazwsxedcrfvtgbyhnujm", 12)):
+                        ("qazwsxedcrfvtgbyhnujm", 12),
+                        # Numpad / diagonal walks and skip-letter
+                        # sequences are the same placeholder
+                        # ("7418529637418529" / "1qazxsw23edcvfr4"
+                        # / "acegikmoqsuwy135" passed,
+                        # bearer-check-h).
+                        ("741852963", 9), ("147258369", 9),
+                        ("789456123", 9), ("123654789", 9),
+                        ("1qazxsw23edcvfr45tgb", 12),
+                        ("zaq1xsw2cde3vfr4bgt5", 12),
+                        ("acegikmoqsuwy", 10),
+                        ("bdfhjlnprtvxz", 10)):
         # Reversed runs are the same placeholder
         # ("zyxwvutsrqponmlk" / "9876543210987654" /
         # "poiuytrewq..." passed, bearer-check-g).
@@ -418,6 +436,14 @@ def _placeholder_secret(token: str) -> bool:
         if any(word in core and len(core) <= len(word) + 4
                for word in spellings if word.isalpha()):
             return True
+    # Weak word + year is the classic padded password even with
+    # a junk tail ("summer2024abcdxx" passed, bearer-check-h);
+    # a long passphrase merely mentioning a season keeps.
+    if len(squashed) <= 24 and any(
+            word + year in squashed or year + word in squashed
+            for word in spellings if word.isalpha()
+            for year in (str(y) for y in range(1970, 2040))):
+        return True
     return False
 
 
