@@ -64,7 +64,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from jsonschema import Draft202012Validator, validators
+# jsonschema imported lazily in _contract_validator() (cold-start
+# 2026-12-29 line3): top-level import dragged jsonschema+specifications
+# (~0.6s cumulative importtime) into gateway startup via judgement
+# modules, though no envelope is validated during startup.
 
 PROTOCOL_VERSION = 1
 SIDECAR_VERSION = "1.0.0"
@@ -758,14 +761,22 @@ def _is_finite_number(_checker: Any, value: Any) -> bool:
     return isinstance(value, int) or math.isfinite(value)
 
 
-_CONTRACT_VALIDATOR = validators.extend(
-    Draft202012Validator,
-    type_checker=Draft202012Validator.TYPE_CHECKER.redefine_many({
-        "integer": lambda _checker, value: isinstance(value, int)
-        and not isinstance(value, bool),
-        "number": _is_finite_number,
-    }),
-)
+_CONTRACT_VALIDATOR = None
+
+
+def _contract_validator():
+    global _CONTRACT_VALIDATOR
+    if _CONTRACT_VALIDATOR is None:
+        from jsonschema import Draft202012Validator, validators
+        _CONTRACT_VALIDATOR = validators.extend(
+            Draft202012Validator,
+            type_checker=Draft202012Validator.TYPE_CHECKER.redefine_many({
+                "integer": lambda _checker, value: isinstance(value, int)
+                and not isinstance(value, bool),
+                "number": _is_finite_number,
+            }),
+        )
+    return _CONTRACT_VALIDATOR
 
 
 def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
@@ -787,7 +798,7 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
             ErrorCode.CONTRACT_INVALID, f"{path}: invalid schema"
         )
     try:
-        errors = list(_CONTRACT_VALIDATOR(judged).iter_errors(value))
+        errors = list(_contract_validator()(judged).iter_errors(value))
     except Exception:
         # A bogus type/pattern/$ref or garbage keyword shape fails
         # closed, never leaks the library exception to the caller.
