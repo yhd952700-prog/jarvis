@@ -344,7 +344,10 @@ _WEAK_SECRET_WORDS = (
     "baseball", "soccer", "hockey", "charlie", "thomas",
     "jessica", "pepper", "ginger", "marlboro", "diamond",
     "pokemon", "naruto", "summer", "winter", "spring",
-    "autumn")
+    "autumn",
+    # Top common passwords met the new-passphrase floor
+    # ("trustno1" / "donald123" / "qazwsx123", secret-check-j).
+    "trustno", "donald", "qazwsx")
 
 
 def _placeholder_secret(token: str) -> bool:

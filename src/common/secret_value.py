@@ -98,6 +98,7 @@ def _identity_text(value, cap: int) -> Optional[str]:
     # Judgement delegates to those authorities, no local copy.
     from .catalog_value import _leet_reserved_refused
     from .grant_value import _nonascii_separator_copies
+    from .mascot_value import _synonym_namespace_refused
     from .principal_names import overlay_mark_refused
     from .tag_value import (
         _NAMESPACE_STEMS, _SYNONYM_STEMS, _wrapped_or_tail)
@@ -105,6 +106,20 @@ def _identity_text(value, cap: int) -> Optional[str]:
             or _leet_reserved_refused(value) \
             or _labelled_identity(value):
         return None
+    # Chinese-bracket wrapped spelling and a synonym-namespace
+    # segment (connctr/account:alice) were a second identity
+    # beside the bare name while permission/org faces already
+    # refused them (secret-check-j); stem judgement delegates
+    # to the mascot authority.  model_hub:account:<id> and
+    # read:docs keep: their head is no synonym stem.
+    for segment in value.split("/"):
+        if _wrapped_or_tail(segment) \
+                or _leet_reserved_refused(segment) \
+                or _synonym_namespace_refused(segment) \
+                or (len(segment) > 2
+                    and segment.startswith("【")
+                    and segment.endswith("】")):
+            return None
     for segment in value.replace(":", "/").split("/"):
         if _wrapped_or_tail(segment) \
                 or _leet_reserved_refused(segment):
@@ -126,6 +141,19 @@ def _labelled_identity(value: str) -> bool:
     from .member_value import _bare_email
     if _bare_email(value):
         return False
+    # Dot/slash/leet labelled spellings (magic.link.<value>,
+    # credit.sc0re.750, magic_1ink-<value>, my.pin.is.1234)
+    # rode name/Space while mascot/approval faces already
+    # refused them (secret-check-j); judgement delegates to
+    # the mascot labelled authority, and the dot/slash-folded
+    # copy re-enters this same judgement.  connctr/github,
+    # db/password and vault.db fold to no labelled shape.
+    from .mascot_value import _labelled_bad_text
+    if _labelled_bad_text(value):
+        return True
+    folded = value.replace(".", "-").replace("/", "-")
+    if folded != value and _labelled_identity(folded):
+        return True
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key, pii_violations
     from .retention_value import _joined_secret
@@ -288,21 +316,53 @@ def secret_path(value) -> Optional[str]:
     # labelled segment, ADS colon, trailing dot/space and
     # Windows device alias are a second spelling of the vault
     # path on Windows while manifest/company faces refuse them.
+    from .catalog_value import _leet_reserved_refused
+    from .grant_value import _nonascii_separator_copies
+    from .mascot_value import _synonym_namespace_refused
     from .path_value import _windows_alias_stem
     from .principal_names import overlay_mark_refused
-    from .tag_value import _wrapped_or_tail
+    from .tag_value import (
+        _NAMESPACE_STEMS, _SYNONYM_STEMS, _wrapped_or_tail)
     for segment in value.replace("\\", "/").split("/"):
         if segment in ("", ".", "..") or (
                 len(segment) == 2 and segment[1] == ":"
                 and segment[0].isalpha()):
             continue
         stem = segment.rsplit(".", 1)[0]
-        if segment.endswith((".", " ")) or ":" in segment \
+        # Leet-reserved / non-ASCII-namespace / chinese-bracket
+        # / variant-separator segment (nu11.txt,
+        # human\u5bc6alice.txt, \u3010alice\u3011.txt,
+        # alice\u00b7bob.txt) was a second spelling of the
+        # vault path while manifest/company faces refuse them
+        # (secret-check-j); judgement delegates to
+        # catalog/grant/tag/mascot.  null.txt, cafe and
+        # account-alice.txt keep.
+        # Plain reserved filename (null.txt) keeps; only the
+        # leet respelling is the shadow.
+        shadow = (stem.casefold() not in (
+                "null", "none", "undefined", "global_legacy",
+                "unassigned")
+            and (_leet_reserved_refused(segment)
+                 or _leet_reserved_refused(stem))) \
+            or _synonym_namespace_refused(segment) \
+            or _synonym_namespace_refused(stem) \
+            or (len(stem) > 2 and stem.startswith("\u3010")
+                and stem.endswith("\u3011"))
+        if not shadow:
+            for copy in _nonascii_separator_copies(stem):
+                cstem, found, rest = \
+                    copy.casefold().partition(":")
+                if found and rest and cstem in (
+                        _NAMESPACE_STEMS | _SYNONYM_STEMS):
+                    shadow = True
+                    break
+        if shadow or segment.endswith((".", " ")) \
+                or ":" in segment \
                 or _windows_alias_stem(segment) \
                 or _wrapped_or_tail(segment) \
                 or _wrapped_or_tail(stem) \
                 or overlay_mark_refused(segment) \
-                or any(ch in segment for ch in "\u2022\u2044") \
+                or any(ch in segment for ch in "\u2022\u2044\u00b7") \
                 or _labelled_identity(segment) \
                 or _labelled_identity(stem):
             return None
@@ -420,6 +480,17 @@ def _weak_new_passphrase(value: str) -> bool:
                  "q1w2e3r4t5y6u7i8o9p0"):
         if len(compact) >= 8 and (compact in walk
                                   or compact in walk[::-1]):
+            return True
+    # Short letter frame around a digit sequence met the floor
+    # (aa1234567 / lol12345 / 123456789a, secret-check-j): a
+    # monotonic digit run is a sequence, not substance.
+    match = re.fullmatch(r"([a-z]{1,3})([0-9]{5,})", compact) \
+        or re.fullmatch(r"([0-9]{5,})([a-z]{1,3})", compact)
+    if match:
+        digits = match.group(2) if match.group(1).isalpha() \
+            else match.group(1)
+        if digits in "0123456789" * 2 \
+                or digits in "9876543210" * 2:
             return True
     return False
 
