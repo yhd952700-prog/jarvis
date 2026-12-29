@@ -1246,3 +1246,165 @@ def capability_label_or_none(value: Any) -> Optional[str]:
 def capability_label_or_empty(value: Any) -> str:
     """Read-surface capability label: garbage reads empty."""
     return capability_label_or_none(value) or ""
+
+
+def agent_pool_or_empty(value: Any) -> list:
+    """Injected agent pool judgement.
+
+    Execution-check-c: a bare string pool iterated characters
+    (``"alice"`` claimed agent ``"a"``) and namespace/leet/
+    wrapped/garbage pool ids were assigned with
+    ``agent_claimed=True`` beside the bare identity, because
+    assignment after Task construction bypassed its shape
+    judgement.  Only an exact list/tuple of judged labels is
+    a pool; duplicates are one agent, never two distinct
+    claims.  An empty judged pool reads as no pool (synthetic
+    unclaimed fallback), never as a claim.
+    """
+    if type(value) not in (list, tuple):
+        return []
+    out: list = []
+    seen = set()
+    for item in list(value)[:MAX_SCAN]:
+        label = executor_label_or_none(item)
+        if label is None:
+            continue
+        fold = shadow_fold_text(label).casefold()
+        if fold in seen:
+            continue
+        seen.add(fold)
+        out.append(label)
+        if len(out) >= MAX_ENTRIES:
+            break
+    return out
+
+
+_NEGATION_TOKENS = frozenset({
+    "not", "never", "no", "without", "avoid", "stop",
+    "dont", "don't", "cannot", "can't", "cant",
+})
+_NEGATION_CANCEL = frozenset({"forget", "fail", "only", "hesitate"})
+_CJK_NEGATIONS = ("不要", "别", "勿", "禁止", "无需", "不用", "不必")
+
+
+def _occurrence_negated(text: str, start: int) -> bool:
+    """True when the keyword occurrence at ``start`` is negated.
+
+    Narrow on purpose: an English negation within the three
+    tokens before the keyword (``do not search`` / ``never
+    write``), unless a cancelling word intervenes (``do not
+    forget to search`` / ``not only search``), or a CJK
+    negation immediately before it (``不要搜索``).  Anything
+    wider would start refusing real instructions.
+    """
+    prefix = text[:start]
+    for neg in _CJK_NEGATIONS:
+        idx = prefix.rfind(neg)
+        if idx >= 0 and start - (idx + len(neg)) <= 2:
+            return True
+    tokens = _re.findall(r"[a-z']+", prefix.casefold())
+    window = tokens[-3:]
+    if any(tok in _NEGATION_CANCEL for tok in window):
+        return False
+    return any(tok in _NEGATION_TOKENS for tok in window)
+
+
+def intent_mentions(text: Any, keywords: Any) -> bool:
+    """Whole-word keyword mention that is not negated.
+
+    Execution-check-c: ``do not search for anything`` conjured
+    a Search task and ``never write a file`` wrote the file --
+    the decomposer read the keyword and ignored the negation,
+    the same intent drift the whole-word rule fixed for
+    substrings.  ASCII keywords match on word boundaries, CJK
+    keywords keep substring semantics; a negated occurrence
+    does not count, a later positive one still does.
+    """
+    if type(text) is not str or not text:
+        return False
+    for kw in keywords or ():
+        if type(kw) is not str or not kw:
+            continue
+        if any(ord(ch) > 0x7F for ch in kw):
+            start = 0
+            while True:
+                idx = text.find(kw, start)
+                if idx < 0:
+                    break
+                if not _occurrence_negated(text, idx):
+                    return True
+                start = idx + len(kw)
+            continue
+        pattern = r"\s+".join(
+            _re.escape(part) for part in kw.split())
+        for match in _re.finditer(
+                rf"(?<![A-Za-z0-9_])(?:{pattern})(?![A-Za-z0-9_])",
+                text):
+            if not _occurrence_negated(text, match.start()):
+                return True
+    return False
+
+
+def verb_negated(text: Any, start: int) -> bool:
+    """Negation judgement for an extracted verb at ``start``."""
+    return type(text) is str and _occurrence_negated(text, start)
+
+
+PINNED_SPEC_FIELDS = (
+    "id", "name", "description", "capability_id", "capability",
+    "dependencies", "inputs", "max_retries", "timeout_seconds",
+)
+
+
+def spec_fields_or_none(spec: Any) -> Optional[Dict[str, Any]]:
+    """Pinned-plan spec fields, shadow spellings same field.
+
+    Execution-check-c: an evil dict spec crashed recovery
+    with its ``get`` hook and a non-dict spec raised
+    AttributeError, while a shadow ``【capability_id】`` was
+    silently ignored and the task was lost.  Exact dicts
+    only; shadow/namespace/leet spellings fold to the true
+    field (verifier-c parity), conflicting duplicates refuse
+    the whole spec (None), unknown keys never ride.
+    """
+    if type(spec) is not dict:
+        return None
+    out: Dict[str, Any] = {}
+    for key in list(dict.keys(spec))[:MAX_SCAN]:
+        if type(key) is not str or not key or len(key) > MAX_LABEL:
+            return None
+        fold = _output_shadow_fold(key)
+        field = None
+        for candidate in PINNED_SPEC_FIELDS:
+            if fold == _output_shadow_fold(candidate):
+                field = candidate
+                break
+        if field is None:
+            continue
+        value = dict.__getitem__(spec, key)
+        if field in out and out[field] != value:
+            return None
+        out[field] = value
+    return out
+
+
+def task_name_or_none(value: Any) -> Optional[str]:
+    """Pinned task name judgement (journal matching key).
+
+    A namespace/wrapped/spaced-token name (``tenant:alice``)
+    read back redacted or as a second identity beside the
+    bare name, so journal completion could adopt the wrong
+    task.  Display names with spaces (``Memory Store``) and
+    CJK names keep; identity-shaped respellings refuse.
+    """
+    if type(value) is not str:
+        return None
+    name = bounded_text_or_empty(value, MAX_NAME).strip()
+    if not name or name != value.strip():
+        return None
+    if _wrapped_text(name) or _spaced_identity_refused(name) \
+            or _namespace_rest_shadow(name) is not None \
+            or reserved_principal_identity(name) \
+            or _shadow_text(name) or _split_secret(name):
+        return None
+    return name

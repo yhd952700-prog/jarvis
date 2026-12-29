@@ -69,6 +69,11 @@ from src.common.executor_value import (
     scope_or_none as _scope_or_none,
     score_or_zero as _score_or_zero,
     success_verdict as _success_verdict,
+    agent_pool_or_empty as _agent_pool_or_empty,
+    intent_mentions as _intent_mentions,
+    spec_fields_or_none as _spec_fields_or_none,
+    task_name_or_none as _task_name_or_none,
+    verb_negated as _verb_negated,
 )
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -1084,11 +1089,13 @@ class GoalDecomposer:
     def _extract_file_write(cls, text: str) -> Optional[Dict[str, str]]:
         """Return ``{"path": ..., "content": ...}`` for an explicit file-write
         goal, else ``None`` (no file task is invented)."""
+        # Execution-check-c: "never write a file named x.txt"
+        # wrote the file -- a negated verb is not an instruction.
         m = cls._FILE_WRITE_B.search(text)
-        if m:
+        if m and not _verb_negated(text, m.start()):
             return {"path": m.group("path"), "content": m.group("content")}
         m = cls._FILE_WRITE_A.search(text)
-        if m:
+        if m and not _verb_negated(text, m.start()):
             content = m.group("quoted")
             if content is None:
                 content = m.group("bare") or ""
@@ -1137,8 +1144,14 @@ class GoalDecomposer:
         r"计算|求和|差|积|商|算|数学)",
         re.IGNORECASE,
     )
+    # Execution-check-c: "explain what python: means" ran
+    # "means in a sentence" as code.  A directive is anchored
+    # at the start / a sentence boundary / an explicit run
+    # verb; prose mentioning the word is not a directive.
     _CODE_DIRECTIVE = re.compile(
-        r"(?:python|code)\s*:\s*(?P<code>.+)", re.IGNORECASE | re.DOTALL
+        r"(?:^|[\n;。；]\s*|\b(?:run|execute)\s+)"
+        r"(?:python|code)\s*:\s*(?P<code>.+)",
+        re.IGNORECASE | re.DOTALL | re.MULTILINE,
     )
 
     @classmethod
@@ -1220,22 +1233,38 @@ class GoalDecomposer:
         boundaries, so they keep substring semantics (Chinese has no spaces);
         multi-word ASCII keywords are matched as the whole phrase.
         """
-        for kw in keywords:
-            if not kw:
-                continue
-            # CJK (and any other non-ASCII) keyword: substring is the best
-            # available test, since \b is defined against [a-zA-Z0-9_] only.
-            if any(ord(ch) > 0x7F for ch in kw):
-                if kw in text:
-                    return True
-                continue
-            pattern = "|".join(
-                re.escape(part)
-                for part in kw.split()
-            )
-            if re.search(rf"(?<![A-Za-z0-9_])(?:{pattern})(?![A-Za-z0-9_])", text):
-                return True
-        return False
+        # Execution-check-c: negation judgement joins the
+        # whole-word rule in the sole authority -- "do not
+        # search" is not a Search instruction.
+        return _intent_mentions(text, keywords)
+
+    _QUOTED_SPAN = re.compile(
+        r"(?<![A-Za-z0-9])'[^'\n]{1,2000}'(?![A-Za-z0-9])"
+        r'|(?<![A-Za-z0-9])"[^"\n]{1,2000}"(?![A-Za-z0-9])'
+        r"|「[^」\n]{1,2000}」|『[^』\n]{1,2000}』"
+        r"|“[^”\n]{1,2000}”"
+    )
+
+    @classmethod
+    def _mask_arguments(cls, text: str, file_write_inputs) -> str:
+        """Mask literal arguments before keyword matching.
+
+        Execution-check-c: quoted file content conjured the
+        tasks it merely mentioned -- "write a file named
+        a.txt containing 'search the web, plan it, remember
+        this, calculate 2+3'" decomposed to Search + Plan +
+        Memory + Compute + WriteFile.  Content (quoted or
+        bare) and quoted speech are arguments, not
+        instructions, exactly like the file path.
+        """
+        masked = cls._QUOTED_SPAN.sub(" ", text)
+        if file_write_inputs:
+            for key in ("path", "content"):
+                value = file_write_inputs.get(key) or ""
+                if value:
+                    masked = masked.replace(value, " ")
+                    masked = masked.replace(value.lower(), " ")
+        return masked
 
     def decompose(self, goal: Goal) -> List[Task]:
         """Decompose goal into tasks using capability registry."""
@@ -1244,15 +1273,14 @@ class GoalDecomposer:
 
         # Analyze goal for keywords to determine required capabilities.
         # Lower-cased for matching only; the original text is what tasks carry.
-        goal_lower = goal.natural_language.lower()
         # A file path in the goal is a literal ARGUMENT, not an instruction.
         # "write a file named plan.txt" asks for a file, not for a plan, so the
         # path is masked out before keyword matching -- otherwise the filename
         # alone would conjure a Plan task the user never mentioned.
         file_write_inputs = self._extract_file_write(goal.natural_language)
-        search_text = goal_lower
-        if file_write_inputs and file_write_inputs.get("path"):
-            search_text = goal_lower.replace(file_write_inputs["path"].lower(), " ")
+        masked_text = self._mask_arguments(
+            goal.natural_language, file_write_inputs)
+        search_text = masked_text.lower()
         mentions = lambda kws: self._mentions(search_text, kws)  # noqa: E731
 
         # Example decomposition patterns
@@ -1347,9 +1375,17 @@ class GoalDecomposer:
         # Such a task keeps the previous `{"goal": ...}` shape and therefore
         # still fails honestly at the tool, which is the correct outcome: better
         # a visible, explained failure than a silent mis-route.
-        compute_inputs = self._extract_compute(goal.natural_language)
+        # An anchored code directive is the instruction itself;
+        # anything else is judged on the argument-masked text so
+        # quoted/content arithmetic conjures no Compute task.
+        compute_inputs = self._extract_compute(
+            goal.natural_language
+            if self._CODE_DIRECTIVE.search(goal.natural_language)
+            else masked_text)
         if compute_inputs is not None or mentions((
-            "compute", "calculate", "calc", "transform", "run code", "python",
+            "compute", "calculate", "calc", "transform", "run code",
+            "run python", "execute python", "python code",
+            "python script",
             "evaluate", "sum", "total", "difference", "product",
             "执行代码", "数学", "计算", "求和", "算", "差", "积", "商",
         )):
@@ -1452,10 +1488,16 @@ class GoalDecomposer:
         # the work. The synthetic fallback is a placeholder and makes no claim,
         # so it is not fail-closed -- otherwise every unpooled run would be
         # flagged, which would say nothing true about agent causality.
-        if self.agent_ids:
+        # Execution-check-c: the pool is judged before it can
+        # claim -- a bare string pool iterated characters and
+        # namespace/leet/garbage ids claimed work beside the
+        # bare identity.  A pool that judges empty makes no
+        # claim and falls back to synthetic ids.
+        pool = _agent_pool_or_empty(self.agent_ids)
+        if pool:
             for i, t in enumerate(tasks):
                 if t.assigned_agent is None:
-                    t.assigned_agent = self.agent_ids[i % len(self.agent_ids)]
+                    t.assigned_agent = pool[i % len(pool)]
                     t.agent_claimed = True
         else:
             for i, t in enumerate(tasks):
@@ -3210,25 +3252,51 @@ class ExecutionEngine(Kernel):
         保留原 ``id`` 与 ``dependencies``，让日志/产物里完成的任务仍能按名
         被采纳；``status`` 一律回到 PENDING，完成度由 journal 决定。
         """
+        # Execution-check-c: recovery specs are a read surface.
+        # An evil/non-dict spec crashed with its own hook, a
+        # bare-string dependency iterated characters, duplicate
+        # names both adopted one journal completion (the second
+        # task never ran), and namespace/leet name/capability
+        # spellings rode beside the bare identity.  Shadow keys
+        # are the same field; conflicts refuse the snapshot.
+        if type(specs) not in (list, tuple):
+            raise ValueError("重试计划快照缺少任务名或能力 id")
         tasks: List[Task] = []
-        for spec in specs:
-            name = str(spec.get("name") or "").strip()
-            capability = str(
-                spec.get("capability_id") or spec.get("capability") or ""
-            ).strip()
+        seen_names = set()
+        for spec in list(specs)[:10000]:
+            fields = _spec_fields_or_none(spec)
+            if fields is None:
+                raise ValueError("重试计划快照缺少任务名或能力 id")
+            name = _task_name_or_none(fields.get("name"))
+            capability_raw = fields.get("capability_id")
+            alias = fields.get("capability")
+            if capability_raw is not None and alias is not None \
+                    and capability_raw != alias:
+                raise ValueError("重试计划快照缺少任务名或能力 id")
+            capability = _capability_label_or_empty(
+                capability_raw if capability_raw is not None else alias)
             if not name or not capability:
                 raise ValueError("重试计划快照缺少任务名或能力 id")
+            if name.casefold() in seen_names:
+                raise ValueError("重试计划快照任务名重复")
+            seen_names.add(name.casefold())
+            description = fields.get("description")
             tasks.append(Task(
-                id=str(spec.get("id") or uuid.uuid4()),
+                id=_executor_label_or_empty(fields.get("id"))
+                or str(uuid.uuid4()),
                 goal_id=goal.id,
                 name=name,
-                description=str(spec.get("description") or name),
+                description=description
+                if type(description) is str and description else name,
                 capability_id=capability,
-                dependencies=[str(d) for d in (spec.get("dependencies") or [])],
-                inputs=_json_safe_inputs(spec.get("inputs")),
+                dependencies=_label_list_or_empty(
+                    fields.get("dependencies")),
+                inputs=_json_safe_inputs(fields.get("inputs")),
                 scope=goal.scope,
-                max_retries=_max_retries_or_default(spec.get("max_retries")),
-                timeout_seconds=_timeout_or_default(spec.get("timeout_seconds")),
+                max_retries=_max_retries_or_default(
+                    fields.get("max_retries")),
+                timeout_seconds=_timeout_or_default(
+                    fields.get("timeout_seconds")),
             ))
         return tasks
 
@@ -3242,24 +3310,39 @@ class ExecutionEngine(Kernel):
         JSON-safe here (datetimes stringified, results truncated) because this
         list is written to disk by the caller while execution continues.
         """
+        # Execution-check-c: direct assignment after Task
+        # construction bypassed its shape judgement, so a
+        # labelled error and a namespace assigned_agent rode
+        # the snapshot written to disk.  Read surfaces judge
+        # again, through the same authority.
         out: List[Dict[str, Any]] = []
-        for t in getattr(plan, "tasks", None) or []:
+        tasks = getattr(plan, "tasks", None)
+        for t in list(tasks)[:10000] if isinstance(
+                tasks, (list, tuple)) else []:
+            if not isinstance(t, Task):
+                continue
+            assigned = _optional_label_or_none(t.assigned_agent)
             out.append({
-                "id": t.id,
-                "name": t.name,
-                "description": t.description,
-                "status": t.status.value if hasattr(t.status, "value") else str(t.status),
-                "capability_id": t.capability_id,
-                "assigned_agent": t.assigned_agent,
+                "id": _executor_label_or_empty(t.id),
+                "name": _bounded_text_or_empty(t.name, _MAX_NAME),
+                "description": _bounded_text_or_empty(
+                    t.description, _MAX_DESCRIPTION),
+                "status": _enum_or_default(
+                    t.status, TaskStatus, TaskStatus.PENDING).value,
+                "capability_id": _capability_label_or_empty(
+                    t.capability_id),
+                "assigned_agent": assigned if assigned else None,
                 "inputs": _json_safe_inputs(t.inputs),
-                "dependencies": list(t.dependencies or []),
-                "max_retries": t.max_retries,
+                "dependencies": _label_list_or_empty(t.dependencies),
+                "max_retries": _max_retries_or_default(t.max_retries),
                 "attempt_count": _retry_count_or_zero(getattr(t, "attempt_count", 0)),
-                "error_code": getattr(t, "error_code", None),
-                "retryable": getattr(t, "retryable", None),
-                "timeout_seconds": t.timeout_seconds,
+                "error_code": _error_code_or_none(
+                    getattr(t, "error_code", None)),
+                "retryable": _retryable_or_none(
+                    getattr(t, "retryable", None)),
+                "timeout_seconds": _timeout_or_default(t.timeout_seconds),
                 "result": task_result_text(t.result)[:500] if t.result else None,
-                "error": t.error,
+                "error": _redacted_text_or_empty(t.error) or None,
                 "started_at": str(t.started_at) if t.started_at else None,
                 "completed_at": str(t.completed_at) if t.completed_at else None,
             })
@@ -3289,22 +3372,38 @@ class ExecutionEngine(Kernel):
         (so retries and snapshots stay stable; executors that ignore extra keys
         keep working).
         """
-        inputs: Dict[str, Any] = dict(task.inputs or {})
-        if not task.dependencies:
+        # Execution-check-c: a shadow "Upstream" input rode
+        # beside the real upstream, duplicate dependencies
+        # duplicated entries, and labelled/bank output rode
+        # downstream verbatim.  Judged inputs, one entry per
+        # dependency, cleaned output.
+        judged = _inputs_or_none(task.inputs) or {}
+        inputs: Dict[str, Any] = {
+            key: value for key, value in judged.items()
+            if not (type(key) is str
+                    and key.strip().casefold() == "upstream")
+        }
+        dependencies = _label_list_or_empty(task.dependencies)
+        if not dependencies:
             return inputs
         upstream: List[Dict[str, Any]] = []
-        for dependency_id in task.dependencies:
+        for dependency_id in dependencies:
             dependency = ctx.plan.get_task(dependency_id)
             if dependency is None:
                 continue
             result = ctx.task_results.get(dependency_id)
             if result is None or not result.success:
                 continue
+            output = result.output
             upstream.append(
                 {
-                    "task": dependency.name,
-                    "capability": dependency.capability_id,
-                    "output": result.output,
+                    "task": _bounded_text_or_empty(
+                        dependency.name, _MAX_NAME),
+                    "capability": _capability_label_or_empty(
+                        dependency.capability_id),
+                    "output": _clean_mapping_or_empty(output)
+                    if isinstance(output, dict)
+                    else _clean_value_or_none(output),
                 }
             )
         if upstream:
@@ -3675,15 +3774,71 @@ class ExecutionEngine(Kernel):
     @kernel_action("execution.create_checkpoint")
     def create_checkpoint(self, ctx: ExecutionContext) -> Dict[str, Any]:
         """Create execution checkpoint for rollback."""
+        # Execution-check-c: raw __dict__ serialization rode
+        # labelled/bank output and feedback into the checkpoint
+        # verbatim.  Judged shapes only, same authority as the
+        # snapshot read surface.
+        def _result_row(v: Any) -> Dict[str, Any]:
+            output = getattr(v, "output", None)
+            return {
+                "action_id": _executor_label_or_empty(
+                    getattr(v, "action_id", None)),
+                "success": _flag_or_false(getattr(v, "success", None)),
+                "output": _clean_mapping_or_empty(output)
+                if isinstance(output, dict)
+                else _clean_value_or_none(output),
+                "error": _error_text_or_none(getattr(v, "error", None)),
+                "duration_ms": _non_negative_int_or_zero(
+                    getattr(v, "duration_ms", 0)),
+                "retry_count": _non_negative_int_or_zero(
+                    getattr(v, "retry_count", 0)),
+                "error_code": _error_code_or_none(
+                    getattr(v, "error_code", None)),
+                "retryable": _retryable_or_none(
+                    getattr(v, "retryable", None)),
+                "timed_out": _flag_or_false(
+                    getattr(v, "timed_out", None)),
+                "replayed": _flag_or_false(
+                    getattr(v, "replayed", None)),
+            }
+
+        def _verification_row(v: Any) -> Dict[str, Any]:
+            return {
+                "task_id": _executor_label_or_empty(
+                    getattr(v, "task_id", None)),
+                "result": _enum_or_default(
+                    getattr(v, "result", None), VerifyResult,
+                    VerifyResult.UNVERIFIED).value,
+                "score": _score_or_zero(getattr(v, "score", 0)),
+                "details": _clean_mapping_or_empty(
+                    getattr(v, "details", None)),
+                "feedback": _redacted_text_or_empty(
+                    getattr(v, "feedback", None)),
+                "replan_required": _flag_or_false(
+                    getattr(v, "replan_required", None)),
+                "escalation_required": _flag_or_false(
+                    getattr(v, "escalation_required", None)),
+            }
+
         checkpoint = {
             "id": str(uuid.uuid4())[:8],
             "timestamp": utc_now().isoformat(),
-            "goal_id": ctx.goal.id,
-            "plan_id": ctx.plan.id,
-            "completed_tasks": list(ctx.completed_tasks),
-            "failed_tasks": list(ctx.failed_tasks),
-            "task_results": {k: v.__dict__ for k, v in ctx.task_results.items()},
-            "verification_results": {k: v.__dict__ for k, v in ctx.verification_results.items()},
+            "goal_id": _executor_label_or_empty(ctx.goal.id),
+            "plan_id": _executor_label_or_empty(ctx.plan.id),
+            "completed_tasks": _label_list_or_empty(
+                ctx.completed_tasks),
+            "failed_tasks": _label_list_or_empty(ctx.failed_tasks),
+            "task_results": {
+                label: _result_row(v)
+                for k, v in list(ctx.task_results.items())[:10000]
+                if (label := _executor_label_or_none(k)) is not None
+                and isinstance(v, ActionResult)},
+            "verification_results": {
+                label: _verification_row(v)
+                for k, v in list(
+                    ctx.verification_results.items())[:10000]
+                if (label := _executor_label_or_none(k)) is not None
+                and isinstance(v, VerificationResult)},
         }
         ctx.checkpoints.append(checkpoint)
         return checkpoint
