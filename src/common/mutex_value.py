@@ -29,11 +29,45 @@ _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 
 
 def _secret_shaped(text: str) -> bool:
-    """Exact or separator-split secret (grant authority judges splits)."""
-    from .grant_value import _split_secret
-    from .redaction import contains_secret
+    """Exact/split/encoded secret (distill authority judges all).
 
-    return contains_secret(text) or _split_secret(text)
+    mutex-check-d: a quoted-printable secret (``=73k-...``)
+    rode verbatim into the lease lock filename and the session
+    composite key while entity/percent spellings refused; the
+    distill secret authority already judges QP/decoded copies,
+    delegate instead of carrying a narrower copy here.
+    """
+    from .distill_value import secret_shaped
+
+    return secret_shaped(text)
+
+
+# Variant punctuation spellings of the ASCII separators lock
+# identities are built from (mutex-check-d): ideographic dot,
+# unicode hyphen/minus, ratio/modifier colon and middle dots
+# minted a second lock/lease/session beside the ASCII spelling
+# (semaphore/pool scope folds already read them as one).
+_VARIANT_PUNCT = str.maketrans({
+    "\u3002": ".", "\uff61": ".", "\u00b7": ".", "\u30fb": ".",
+    "\u2010": "-", "\u2011": "-", "\u2212": "-",
+    "\u2236": ":", "\ua789": ":",
+})
+
+
+def _fold_variants(text: str) -> str:
+    return text.translate(_VARIANT_PUNCT)
+
+
+def _entity_shaped(text: str) -> bool:
+    """Named-entity identity spelling (grant authority judges).
+
+    mutex-check-d: ``alice&ampbob`` / ``alice&copybob`` rode
+    the lease name and session key beside bare ``alice`` while
+    every identity face refused them; bare ``AT&T`` prose keeps.
+    """
+    from .grant_value import _named_entity_shadow
+
+    return _named_entity_shadow(text)
 
 
 def _shadow_shaped(text: str) -> bool:
@@ -58,6 +92,12 @@ def mutex_key_or_none(value: Any) -> Optional[str]:
     """
     from .grant_value import grant_id_or_none
 
+    # Fold variant punctuation BEFORE grant judgement so a
+    # ratio-colon namespace (``agent∶alice``) cannot smuggle
+    # past the reserved-namespace refusal, while ``human∶alice``
+    # and ``alice。bob`` read the one ASCII identity.
+    if type(value) is str:
+        value = _fold_variants(value)
     judged = grant_id_or_none(value)
     if judged is None or ".." in judged:
         return None
@@ -90,8 +130,16 @@ def mutex_name_stem(name: Any) -> Optional[str]:
     """
     if type(name) is not str or len(name) > 4096 or not name.strip():
         return None
-    name = unicodedata.normalize("NFKC", name)
-    if _secret_shaped(name) or _shadow_shaped(name):
+    # One lease, one stem: variant punctuation, padding and
+    # repeated whitespace spellings folded before digesting
+    # (mutex-check-d); QP/entity secret and entity identity
+    # spellings refuse instead of riding the lock filename.
+    name = " ".join(_fold_variants(
+        unicodedata.normalize("NFKC", name)).split())
+    if not name:
+        return None
+    if _secret_shaped(name) or _shadow_shaped(name) \
+            or _entity_shaped(name):
         return None
     try:
         digest = hashlib.sha1(
@@ -131,13 +179,15 @@ def clean_key_part(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 1024 or "\x00" in value:
         return None
-    judged = " ".join(unicodedata.normalize("NFKC", value).split())
+    judged = " ".join(_fold_variants(
+        unicodedata.normalize("NFKC", value)).split())
     if not judged:
         # An absent part is garbage (mutex-check-c): callers
         # fail closed on falsy either way, and "" minted a
         # bare-separator composite key segment.
         return None
-    if _secret_shaped(judged) or _shadow_shaped(judged):
+    if _secret_shaped(judged) or _shadow_shaped(judged) \
+            or _entity_shaped(judged):
         return None
     return judged
 
@@ -151,11 +201,17 @@ def mutex_path_key_or_none(value: Any) -> Optional[str]:
     truncated into collisions.  Canonical absolute normpath,
     normcase for the host filesystem, bounded, never truncated.
     """
-    if type(value) is not str or not value.strip() \
-            or len(value) > 4096 or "\x00" in value:
+    if type(value) is not str or len(value) > 4096 \
+            or "\x00" in value:
+        return None
+    # Only OWS padding folds (mutex-check-d): strip() also ate
+    # NBSP/ideographic-space edges, merging a distinct
+    # whitespace-edged file into the plain file's write lock.
+    stripped = value.strip(" \t")
+    if not stripped:
         return None
     try:
-        canonical = os.path.abspath(os.path.expanduser(value.strip()))
+        canonical = os.path.abspath(os.path.expanduser(stripped))
     except (OSError, ValueError):
         return None
     return os.path.normcase(canonical)
@@ -177,9 +233,20 @@ def mutex_instance_digest(value: Any) -> Optional[str]:
         text = value
     else:
         return None
-    text = text.strip().replace("\\", "/")
+    # Only OWS padding folds: an NBSP-edged directory is a
+    # different directory (mutex-check-d).  Fullwidth separator
+    # / colon spellings and ideographic dot segments are the
+    # same Windows data directory, one digest.
+    text = text.strip(" \t").replace("\\", "/") \
+        .replace("\uff3c", "/").replace("\uff0f", "/") \
+        .replace("\uff1a", ":")
     if not text or len(text) > 4096 or "\x00" in text:
         return None
+    text = text.replace("/\u3002/", "/./").replace("/\uff61/", "/./")
+    if text.endswith(("/\u3002", "/\uff61")):
+        text = text[:-1] + "."
+    if text.startswith(("\u3002/", "\uff61/")):
+        text = "./" + text[2:]
     canonical = posixpath.normpath(text).casefold()
     return hashlib.sha1(
         canonical.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
