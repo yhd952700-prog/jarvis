@@ -294,3 +294,49 @@ def search_hit_row(item: Any, account: Any) -> Optional[dict]:
         "account": _clean_text(
             account, MAX_SEARCH_IDENTITY, identity=True) or "",
     }
+
+
+# Vespa audit (20261229, Apache-2.0 design): ranking runs in
+# phases -- a cheap first phase over every match, a costly
+# rerank over a bounded top set, then a global phase over the
+# merged best.  Jarvis had hybrid fusion judgement but no phase
+# authority: an unbounded rerank_count runs the expensive model
+# over the whole corpus, and a rerank/global count larger than
+# the phase before it scores hits that phase never produced.
+# Counts are exact ints; garbage never guesses a plan, and the
+# Space filter is mandatory in every phase.
+MAX_RERANK_COUNT = 1000
+
+
+def _phase_count(value: Any) -> Optional[int]:
+    if type(value) is not int or value < 0:
+        return None
+    return value
+
+
+def judged_phased_ranking(*, candidates: Any, rerank_count: Any,
+                          global_count: Any,
+                          space_id: Any) -> Optional[str]:
+    counts = [_phase_count(v) for v in
+              (candidates, rerank_count, global_count)]
+    if any(c is None for c in counts):
+        return None
+    total, rerank, global_hits = counts
+    if not isinstance(space_id, str) or not space_id:
+        return "refuse_no_space"
+    if total == 0:
+        return "refuse_no_candidates"
+    if rerank == 0 and global_hits == 0:
+        return "first_phase_only"
+    if rerank > total:
+        return "refuse_rerank_exceeds"
+    if rerank > MAX_RERANK_COUNT:
+        return "refuse_rerank_unbounded"
+    if global_hits > rerank:
+        return "refuse_global_exceeds"
+    return "phased"
+
+
+def phased_ranking_may_run(**kwargs: Any) -> bool:
+    return judged_phased_ranking(**kwargs) in (
+        "phased", "first_phase_only")
