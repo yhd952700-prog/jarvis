@@ -409,7 +409,9 @@ def _raise_if_global_estop_after_start(supervisor: Any) -> None:
         _raise_if_global_estop()
 
 
-def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
+def ensure_default_supervisor(
+        *, cancel_event: Any = None,
+        wait_for_warmup: bool = False) -> Any:
     """Running default supervisor via the supervisor's one recovery
    判定 (ensure_running): lazy first start only, waits out crash
     recovery (RESTARTING), and after an explicit/emergency stop or
@@ -448,8 +450,29 @@ def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
             threading.Thread(
                 target=_warm, name="jarvis-sidecar-warmup",
                 daemon=True).start()
-        raise SidecarUnavailableError(
-            "sidecar warming up (lazy routes)")
+        # health-next5(2026-12-29真测): 状态变更判定(内核
+        # initialize)若是首个judged调用, 快速fail-closed直接崩
+        # lifespan启动。wait_for_warmup调用方有界等预热收尾再走
+        # 正常ensure(判定不伪造); 导入期判定读默认仍快速拒。
+        if wait_for_warmup:
+            _deadline = time.monotonic() + 180.0
+            while time.monotonic() < _deadline:
+                with _sidecar_warmup_lock:
+                    if id(supervisor) not in _sidecar_warming:
+                        break
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                time.sleep(0.1)
+            else:
+                raise SidecarUnavailableError(
+                    "sidecar warming up (lazy routes)")
+            if cancel_event is not None and cancel_event.is_set():
+                from src.dual_engine.client import SidecarCancelled
+
+                raise SidecarCancelled()
+        else:
+            raise SidecarUnavailableError(
+                "sidecar warming up (lazy routes)")
     try:
         # ever_started is the supervisor's own truth (no second flag
         # beside it): a failed first start is FAILED and refuses

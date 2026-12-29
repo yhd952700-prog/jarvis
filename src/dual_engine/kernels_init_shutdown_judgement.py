@@ -190,7 +190,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.computer import ensure_default_supervisor
 
-    return sidecar_transport(ensure_default_supervisor())(request)
+    # health-next5: 状态变更判定有界等lazy预热, 不崩lifespan、
+    # 不伪造裁定; 导入期判定读默认仍快速fail-closed。
+    return sidecar_transport(
+        ensure_default_supervisor(wait_for_warmup=True))(request)
 
 
 _default_client: KernelsInitShutdownClient | None = None
