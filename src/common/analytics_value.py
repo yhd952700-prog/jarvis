@@ -482,3 +482,54 @@ def judged_session_replay_capture(
 def session_replay_may_capture(**kwargs: Any) -> bool:
     return judged_session_replay_capture(
         **kwargs) == "allow_masked_replay"
+
+
+# Umami audit (queue 107): cookieless visitor counting.
+# Umami counts visitors with a rotating hash of site id, IP
+# and user agent and stores no cookie and no raw IP; Jarvis
+# is stricter -- counting is off unless the owner explicitly
+# opts in, fingerprinting and cross-site tracking are named
+# refusals, the salt must rotate (a fixed salt is a permanent
+# identifier), Do Not Track is honoured, the count stays
+# bound to one Space, and retention is bounded.  Garbage
+# shapes read None and never count.
+MAX_VISITOR_RETENTION_DAYS = 365
+
+
+def judged_cookieless_visitor_count(
+        *, owner_opt_in: Any, cookies: Any,
+        raw_ip_stored: Any, fingerprinting: Any,
+        cross_site_tracking: Any, salt_rotates: Any,
+        do_not_track_respected: Any, space_bound: Any,
+        retention_days: Any) -> Optional[str]:
+    flags = (owner_opt_in, cookies, raw_ip_stored,
+             fingerprinting, cross_site_tracking, salt_rotates,
+             do_not_track_respected, space_bound)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(retention_days) is not int:
+        return None
+    if not owner_opt_in:
+        return "refuse_no_owner_opt_in"
+    if cookies:
+        return "refuse_cookies"
+    if raw_ip_stored:
+        return "refuse_raw_ip_stored"
+    if fingerprinting:
+        return "refuse_fingerprinting"
+    if cross_site_tracking:
+        return "refuse_cross_site_tracking"
+    if not salt_rotates:
+        return "refuse_salt_never_rotates"
+    if not do_not_track_respected:
+        return "refuse_do_not_track_ignored"
+    if not space_bound:
+        return "refuse_not_space_bound"
+    if not 1 <= retention_days <= MAX_VISITOR_RETENTION_DAYS:
+        return "refuse_retention_unbounded"
+    return "allow_cookieless_count"
+
+
+def visitor_may_be_counted(**kwargs: Any) -> bool:
+    return judged_cookieless_visitor_count(
+        **kwargs) == "allow_cookieless_count"
