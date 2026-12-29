@@ -57,6 +57,14 @@ vocabulary read the wrong word, a garbage prefix hid real
 profile entries past the raw slice, backup/access/master
 key and code synonyms rode, and percent/entity-encoded
 secrets rode the system prompt.
+
+Context-check-g 2026-12-28: variant/overlay/namespace
+identity spellings stored beside the bare principal/key/
+device, a bare email identity was refused as a secret,
+wrapped/leet channel/source vocabulary read the wrong
+word, synonym/leet sensitive keys rode profile values
+while token_count dropped, a garbage list prefix hid
+real entries, and case-duplicate profile keys coexisted.
 """
 from __future__ import annotations
 
@@ -122,11 +130,12 @@ def _squashed_shadow(text: str) -> str:
 
 
 def _reserved_identity(text: str) -> bool:
-    # Shadow spellings are the reserved identity (e):
-    # fullwidth ``role:``/``global_legacy`` posed beside it.
-    squashed = _squashed_shadow(text)
-    return squashed in ("global_legacy", "__unassigned__") \
-        or squashed.startswith(("role:", "principal:", "human:"))
+    # Shadow/namespace spellings are the reserved identity
+    # (e/g): subject:/login:/human\u2022 beside the bare name
+    # is a second principal; judgement delegates to the
+    # principal authority, no local prefix copy.
+    from .principal_names import reserved_principal_identity
+    return reserved_principal_identity(text)
 
 
 def _mixed_homoglyph(text: str) -> bool:
@@ -159,12 +168,16 @@ def _identity_shape_refused(text: str) -> bool:
     # spellings pose beside the bare identity (f); shape
     # and edge judgement delegate to the principal
     # authority, named entities to the grant authority.
+    from .catalog_value import _encoded_variant_refused
     from .grant_value import _named_entity_shadow
     from .principal_names import (
-        identity_edge_refused, identity_shape_refused)
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused)
     return identity_shape_refused(text) \
         or identity_edge_refused(text) \
         or _named_entity_shadow(text) \
+        or overlay_mark_refused(text) \
+        or _encoded_variant_refused(text) \
         or any(ch in text for ch in ";|<>?#,")
 
 
@@ -188,6 +201,13 @@ def _decoded_text(text: str) -> str:
 
 
 def _secret_shaped(text: str) -> bool:
+    # A bare email is an identity, not a credential (g;
+    # principal-check-o keep); labelled email still refuses
+    # through the secret authority below.
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
     if secret_shaped_text(text):
         return True
     # Percent/entity-encoded secret is the same secret (f).
@@ -274,8 +294,10 @@ def judged_source(value: Any, default: str = "explicit") -> str:
     judged = judged_text_or_none(value, 64)
     if judged is None:
         return fallback
-    # Encoded shadow vocabulary reads the true source (f).
-    folded = _squashed_shadow(_decoded_text(judged))
+    # Encoded/wrapped/leet shadow vocabulary reads the
+    # true source (f/g); judgement delegates to retention.
+    from .retention_value import shadow_word
+    folded = shadow_word(judged)
     return folded if folded in _SOURCES else fallback
 
 
@@ -294,7 +316,16 @@ def judged_principal_id(value: Any) -> str:
     text = str.__str__(value)
     if type(text) is not str or len(text) > 4096:
         return ""
-    from .principal_names import normalize_principal
+    # Variant/overlay namespace spellings refuse before
+    # normalisation folds human\u2022alice to alice (g);
+    # the colon human: spelling keeps its canonical fold.
+    from .catalog_value import _encoded_variant_refused
+    from .principal_names import (
+        normalize_principal, overlay_mark_refused)
+    if overlay_mark_refused(text) \
+            or _encoded_variant_refused(
+                _canonical_identity(text)):
+        return ""
     canonical = _canonical_identity(normalize_principal(text))
     if not canonical or len(canonical) > MAX_PRINCIPAL_CHARS:
         return ""
@@ -326,9 +357,11 @@ def judged_channel(value: Any) -> str:
     text = str.__str__(value)
     if type(text) is not str or len(text) > 64:
         return "local"
-    # Encoded shadow vocabulary reads the true channel,
-    # never silently the other one (f).
-    folded = _squashed_shadow(_decoded_text(text))
+    # Encoded/wrapped/leet shadow vocabulary reads the
+    # true channel, never silently the other one (f/g);
+    # judgement delegates to retention shadow_word.
+    from .retention_value import shadow_word
+    folded = shadow_word(text)
     return folded if folded in _CHANNELS else "local"
 
 
@@ -375,6 +408,15 @@ _PROFILE_SENSITIVE_SEGMENTS = frozenset({
 
 
 def _profile_sensitive_key(key: str) -> bool:
+    # Synonym/leet plaintext fields (magic_link/invite_code/
+    # passw0rd) are that field (g); judgement delegates to
+    # the privacy authority. token_count is a count, kept.
+    from .privacy_value import _is_plaintext_field
+    if _is_plaintext_field(key):
+        return True
+    if _canonical_identity(key).casefold() in (
+            "token_count", "tokencount"):
+        return False
     # Shadow-fold first: fullwidth/homoglyph/separated
     # spellings of a sensitive key are that key (e).
     folded = _canonical_identity(key)
@@ -406,6 +448,7 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
         return value
     if type(value) is dict:
         out = {}
+        seen_folded = set()
         # Scan past a garbage/sensitive/duplicate prefix to
         # the output cap; the raw slice hid real entries (f).
         for key, item in list(dict.items(value))[:10000]:
@@ -416,7 +459,10 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
             if type(key) is not str:
                 continue
             canonical = _canonical_identity(str.__str__(key))
+            # Case-duplicate keys are one identity (g):
+            # Author/author coexisted as two rows.
             if not canonical or canonical in out \
+                    or canonical.casefold() in seen_folded \
                     or _invisible_identity(canonical) \
                     or _mixed_homoglyph(canonical):
                 continue
@@ -427,11 +473,27 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
             from .journal_value import log_field_key_or_none
             if log_field_key_or_none(canonical) is None:
                 continue
+            seen_folded.add(canonical.casefold())
             out[canonical] = _profile_pre_clean(item, depth + 1)
         return out
     if type(value) in (list, tuple):
-        return [_profile_pre_clean(item, depth + 1)
-                for item in value[:1000]]
+        # Scan past a garbage prefix to the output cap (g):
+        # 1000 pure-punctuation strings hid the real entry.
+        # Judged-empty strings do not eat the cap; other
+        # shapes (None/numbers/containers) keep position.
+        out = []
+        for item in value[:10000]:
+            if len(out) >= 1000:
+                break
+            cleaned = _profile_pre_clean(item, depth + 1)
+            if type(item) is str and (
+                    not isinstance(cleaned, str)
+                    or not _has_substance(
+                        _canonical_identity(cleaned))
+                    or _secret_shaped(cleaned)):
+                continue
+            out.append(cleaned)
+        return out
     if isinstance(value, float) and not isinstance(value, bool):
         # -0.0 is not a second zero; unbounded floats rode
         # rendering as real facts (e).
