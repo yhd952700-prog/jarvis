@@ -79,6 +79,7 @@ _HOMOGLYPHS = {
     # lookalike letter inside an ASCII name is a second
     # principal beside the bare spelling.
     "\u1d00": "a", "\u0299": "b", "\u1d04": "c",
+    "\ua730": "f", "\ua731": "s", "\u01eb": "q",
     "\u1d05": "d", "\u1d07": "e", "\u0493": "f",
     "\u0262": "g", "\u029c": "h", "\u026a": "i",
     "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",

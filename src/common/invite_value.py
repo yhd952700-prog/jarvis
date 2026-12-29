@@ -66,6 +66,42 @@ def _decoded(text: str) -> str:
     return _qp_decoded(decoded_identity_text(text))
 
 
+#: Parenthesised/digit-dot glyphs are the issued letter or
+#: digit wearing a circle of punctuation (code-check-d):
+#: circled letters/digits already fold via shadow/NFKD, the
+#: parenthesised spelling refused on every presented face.
+#: Literal "(A)" is not in the map and still refuses.
+_PARENTHESISED_GLYPHS = {
+    **{chr(0x249C + i): chr(ord("a") + i) for i in range(26)},
+    **{chr(0x2474 + i): str(i + 1) for i in range(9)},
+    **{chr(0x2488 + i): str(i + 1) for i in range(9)},
+}
+
+
+def _glyph_folded(text: str) -> str:
+    """Parenthesised glyphs fold to the issued character."""
+    return "".join(
+        _PARENTHESISED_GLYPHS.get(ch, ch) for ch in text)
+
+
+#: Invisible inserts a copied stored hash can carry: filler,
+#: variation selectors, zero-width space, soft hyphen and
+#: word joiner (code-check-d). Presented faces already strip
+#: filler/VS inserts; the same insert in a stored sha256
+#: read dead (invite) or verbatim-never-matching (device).
+#: Bidi controls are not here and still refuse.
+_HASH_INSERTS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
+    "\u200b\u00ad\u2060")
+
+
+def _hash_insert_stripped(text: str) -> str:
+    return "".join(
+        ch for ch in text
+        if ch not in _HASH_INSERTS
+        and not "\ufe00" <= ch <= "\ufe0f")
+
+
 def invite_identity_or_none(value: Any) -> Optional[str]:
     """Judged invite principal/creator, or None when garbage.
 
@@ -127,7 +163,7 @@ def stored_code_hash_or_empty(value: Any) -> str:
     # digest read as no live code. Code-check-c: NBSP/newline
     # padding is the same padding as space/tab, not a dead
     # code; internal whitespace still refuses below.
-    text = value.strip()
+    text = _hash_insert_stripped(value.strip())
     for colon in ("∶", "꞉", "⦂", "˸"):
         text = text.replace(colon, ":")
     canonical = unicodedata.normalize(
@@ -218,6 +254,7 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
         ch for ch in decoded
         if ch not in _INVISIBLE_FILLERS
         and not "\ufe00" <= ch <= "\ufe0f")
+    decoded = _glyph_folded(decoded)
     folded = strip_shadow_glyphs(shadow_fold_text(decoded)).upper()
     # Casefold expansion (ß -> SS) must not mint a code spelling
     # that was never issued; shadow folds never grow the text.

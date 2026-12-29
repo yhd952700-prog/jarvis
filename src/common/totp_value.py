@@ -146,6 +146,7 @@ def _grouping_folded(text: str) -> str:
     selector inserts (invite-check-f/g); the digit/backup
     faces refused the same copied code (code-check-c).
     """
+    from .invite_value import _glyph_folded
     from .principal_names import _INVISIBLE_FILLERS
 
     text = "".join(
@@ -154,7 +155,18 @@ def _grouping_folded(text: str) -> str:
         and not "\ufe00" <= ch <= "\ufe0f")
     for hyphen in ("‐", "‑", "‒", "–", "—", "−", "－"):
         text = text.replace(hyphen, "-")
-    return text
+    # Line-wrap whitespace is the same copied grouping as
+    # space/tab (code-check-d): a code wrapped in mail/chat
+    # refused while tab/Zs grouping matched, and U+2028
+    # silently vanished in shadow fold even doubled or
+    # beside a hyphen. Fold every whitespace spelling to
+    # one space so single-separator judgement decides;
+    # CRLF is one line break, not a doubled separator.
+    text = text.replace("\r\n", " ")
+    text = "".join(
+        " " if ch.isspace() and ch not in " \t" else ch
+        for ch in text)
+    return _glyph_folded(text)
 
 
 def digit_code_or_none(
@@ -187,6 +199,14 @@ def digit_code_or_none(
             if not digits or separator:
                 return None
             separator = True
+            continue
+        if digits and not separator \
+                and unicodedata.category(ch).startswith("M"):
+            # Enclosing/keycap/combining marks ride the digit
+            # they decorate (code-check-d); circled and
+            # superscript digits already fold, the keycap
+            # spelling of the same code refused. A leading
+            # mark has no digit and falls through to refuse.
             continue
         separator = False
         if "0" <= ch <= "9":

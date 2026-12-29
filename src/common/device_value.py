@@ -134,10 +134,14 @@ def secret_hash_or_raise(value: Any) -> str:
     Code-check-c: NBSP/newline padding is the same padding.
     """
     if type(value) is str and len(value) <= 1024:
-        from .invite_value import _decoded
+        from .invite_value import _decoded, _hash_insert_stripped
 
+        # Filler/VS/zero-width inserts in the stored digest
+        # canonicalize like the invite face (code-check-d);
+        # verbatim return never matched the producer digest.
         canonical = unicodedata.normalize(
-            "NFKC", _decoded(value.strip())).lower()
+            "NFKC",
+            _hash_insert_stripped(_decoded(value.strip()))).lower()
         if _HEX_DIGEST_RE.fullmatch(canonical):
             return canonical
     if type(value) is not str or not _HASH_RE.fullmatch(value) \
