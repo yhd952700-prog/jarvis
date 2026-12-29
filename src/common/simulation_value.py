@@ -34,11 +34,24 @@ def _identity_refused(value: str) -> bool:
     principal_names, secret shape delegates distill.
     """
     import unicodedata
+    from .catalog_value import _encoded_variant_refused
     from .distill_value import secret_shaped
+    from .path_value import mixed_homoglyph
     from .principal_names import (
-        identity_edge_refused, identity_shape_refused)
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused, reserved_principal_identity)
+    # simulation-check-f: variant punctuation (alice•bob /
+    # alice⁄bob), homoglyph/IPA mixed ASCII, combining overlay
+    # and synonym-namespace (subject:/human•) spellings posed
+    # beside the bare identity on name/Space faces; variant
+    # delegates catalog, homoglyph path, overlay/namespace
+    # principal_names.
     return (identity_shape_refused(value)
             or identity_edge_refused(value)
+            or _encoded_variant_refused(value)
+            or mixed_homoglyph(value)
+            or overlay_mark_refused(value)
+            or reserved_principal_identity(value)
             or unicodedata.normalize("NFKC", value) != value
             or any(ch in value for ch in
                    ";|<>?#,。｡․‥…‐‑‒–—―−·・∶꞉／＼．－")
@@ -216,7 +229,10 @@ def judged_simulation_space(value: Any) -> Optional[str]:
     judged = failure_space_or_none(value)
     # simulation-check-e: entity/injection/variant/QP Space
     # spellings posed beside the bare Space identity.
-    if judged is None or _identity_refused(judged):
+    # simulation-check-f: the global_legacy sentinel itself
+    # (the TS judge's GLOBAL_SPACE) is not a namespace pose.
+    if judged is None or (judged != "global_legacy"
+                          and _identity_refused(judged)):
         return None
     return judged
 
@@ -237,16 +253,26 @@ def _scrub_qp_secret(value: Any) -> Any:
     distill, the split-secret sole authority.
     """
     from .distill_value import secret_shaped
+    from .privacy_value import _is_plaintext_field
+    # simulation-check-f: synonym secret keys (magic_link /
+    # invite_code / session_token) rode params whole while
+    # plain secret-named keys dropped, and a variant-separator
+    # synonym secret value rode beside them; key judgement
+    # delegates privacy (token_count stays), value judgement
+    # the joined-secret scan below.
+    def _drop(item):
+        return type(item) is str and (
+            secret_shaped(item) or _contains_secret_joined(item))
     if type(value) is dict:
         return {key: _scrub_qp_secret(item)
                 for key, item in value.items()
-                if not (type(key) is str and secret_shaped(key))
-                and not (type(item) is str
-                         and secret_shaped(item))}
+                if not (type(key) is str and (
+                    secret_shaped(key)
+                    or _is_plaintext_field(key)))
+                and not _drop(item)}
     if type(value) is list:
         return [_scrub_qp_secret(item) for item in value
-                if not (type(item) is str
-                        and secret_shaped(item))]
+                if not _drop(item)]
     return value
 
 
@@ -325,6 +351,8 @@ def _contains_secret_joined(text: str) -> bool:
     # secret sole authority, not a local copy.
     if secret_shaped(text):
         return True
+    # simulation-check-f: variant-separator synonym labels
+    # (magic•link / magic/link) rode the same faces.
     # chaos-check-e: hyphen/space synonym labels (magic-link /
     # magic link / invite-code <value>) rode detail/evidence/
     # error while the underscore spelling refused; fold the
@@ -334,7 +362,8 @@ def _contains_secret_joined(text: str) -> bool:
         _contains_secret_joined as _compliance_secret)
     if _compliance_secret(text) or _compliance_secret(_re.sub(
             r"(?i)\b(magic|invite|reset|verification|session)"
-            r"[- ](?=(?:link|code|token)\b)", r"\1_", text)):
+            r"[- \u2022\u2044\u29f5\u29c2\u2237\u02f8/]"
+            r"(?=(?:link|code|token)\b)", r"\1_", text)):
         return True
     cleaned = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
@@ -723,10 +752,16 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # synonym-namespace (subject:/login:) evidence keys
         # posed beside the bare key; homoglyph delegates path,
         # namespace delegates principal_names.
+        from .catalog_value import _encoded_variant_refused
         from .path_value import mixed_homoglyph
-        from .principal_names import reserved_principal_identity
+        from .principal_names import (
+            overlay_mark_refused, reserved_principal_identity)
+        # simulation-check-f: variant punctuation / overlay
+        # evidence keys posed beside the bare key.
         if clean_key is not None and (
                 mixed_homoglyph(clean_key)
+                or _encoded_variant_refused(clean_key)
+                or overlay_mark_refused(clean_key)
                 or reserved_principal_identity(clean_key)
                 or identity_shape_refused(clean_key)
                 or identity_edge_refused(clean_key)
@@ -771,8 +806,13 @@ def _is_error_key(key: str) -> bool:
     # bare key read as passed evidence; shadow folding
     # delegates principal_names, the one shadow authority.
     from .principal_names import shadow_fold_text
+    # simulation-check-f: leet error keys (3rror / err0r) read
+    # as passed evidence beside the bare key.
     return _compact_text(
-        shadow_fold_text(key)).casefold() == "error"
+        shadow_fold_text(key)).casefold().translate(
+            str.maketrans({"3": "e", "0": "o", "1": "i",
+                           "4": "a", "5": "s", "7": "t",
+                           "@": "a", "$": "s"})) == "error"
 
 
 def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
