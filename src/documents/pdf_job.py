@@ -83,3 +83,78 @@ def merge_pdfs(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     _atomic_write(out.parent / "manifest.json",
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
+
+
+def split_pdfs(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
+    """Split every PDF in ``src_dir`` into single-page PDFs in ``out_dir``.
+
+    Name order; outputs are ``<stem>_p001.pdf`` ... beside a
+    ``manifest.json`` recording per-page SHA-256. A corrupt or
+    encrypted PDF is recorded failed; it never aborts the folder
+    and never produces a fake page.
+    """
+    from pypdf import PdfReader, PdfWriter
+
+    src = Path(src_dir).resolve()
+    out = Path(out_dir).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out == src or src in out.parents:
+        raise ValueError("输出文件夹不能在源文件夹里面")
+    out.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    split = failed = skipped = total_pages = 0
+    for path in sorted(p for p in src.iterdir() if p.is_file())[:MAX_FILES]:
+        if path.suffix.lower() != ".pdf":
+            skipped += 1
+            entries.append({"source": path.name, "status": "skipped",
+                            "error": "不支持的后缀"})
+            continue
+        source_bytes = path.read_bytes()
+        entry: Dict[str, Any] = {
+            "source": path.name,
+            "source_sha256": _sha256(source_bytes),
+            "source_bytes": len(source_bytes),
+        }
+        try:
+            reader = PdfReader(io.BytesIO(source_bytes))
+            if reader.is_encrypted:
+                raise ValueError("加密 PDF 不拆分")
+            pages = len(reader.pages)
+            if pages == 0:
+                raise ValueError("PDF 没有页面")
+            outputs = []
+            for index, page in enumerate(reader.pages, start=1):
+                writer = PdfWriter()
+                writer.add_page(page)
+                buf = io.BytesIO()
+                writer.write(buf)
+                body = buf.getvalue()
+                name = f"{path.stem}_p{index:03d}.pdf"
+                _atomic_write(out / name, body)
+                outputs.append({"output": name, "page": index,
+                                "output_sha256": _sha256(body),
+                                "output_bytes": len(body)})
+        except Exception as exc:  # corrupt PDF: record, never abort folder
+            failed += 1
+            entry.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+            entries.append(entry)
+            continue
+        split += 1
+        total_pages += pages
+        entry.update(status="split", pages=pages, outputs=outputs)
+        entries.append(entry)
+
+    if split == 0:
+        raise ValueError("没有可拆分的 PDF")
+    manifest: Dict[str, Any] = {
+        "job": "pdf-split",
+        "source_dir": str(src), "output_dir": str(out),
+        "split": split, "failed": failed, "skipped": skipped,
+        "total_pages": total_pages,
+        "files": entries,
+    }
+    _atomic_write(out / "manifest.json",
+                  json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return manifest

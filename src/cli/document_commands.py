@@ -26,6 +26,10 @@ def register_document_commands(sub) -> None:
         "merge", help="merge a folder of PDFs into one PDF + manifest")
     p_merge.add_argument("--src", required=True, help="source folder")
     p_merge.add_argument("--out", required=True, help="output pdf file")
+    p_split = p_pdf_sub.add_parser(
+        "split", help="split a folder of PDFs into single-page PDFs + manifest")
+    p_split.add_argument("--src", required=True, help="source folder")
+    p_split.add_argument("--out", required=True, help="output folder")
     p_sheets = sub.add_parser("sheets", help="spreadsheet jobs (real merge)")
     p_sheets_sub = p_sheets.add_subparsers(dest="sheets_command", required=True)
     p_smerge = p_sheets_sub.add_parser(
@@ -80,6 +84,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "merged", "failed", "skipped", "total_pages", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "pdf" and getattr(args, "pdf_command", None) == "split":
+        from src.documents.pdf_job import split_pdfs
+
+        try:
+            manifest = split_pdfs(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "split", "failed", "skipped", "total_pages", "output_dir")},
             ensure_ascii=False,
         ))
         return 0
