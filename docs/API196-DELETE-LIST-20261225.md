@@ -840,3 +840,19 @@ tests/observability/test_oldapi_delete_proof29.py 先红 4
 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R33 删除门 dropped 恢复补落（2026-12-29 线5第三十批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：R32 只在 _note_dropped 当下尝试落盘，
+账本当时不可建（目录被占/盘未就绪）落盘失败后，账本恢复、
+start 成功也不补落；再重启 dropped 归零，candidate/legacy
+gate 重新有效、零调用清单照列 6 面，丢写证据被洗白。
+本批 src/observability/api_usage.py：_connect 成功后内存
+dropped 高于账本持久值即补落 meta dropped_writes，补落
+失败 fail-closed 不缓存连接；重启读回 gate 仍无效且零调用/
+pre_epoch/legacy 清单清空，干净重启照常有效。守卫
+tests/observability/test_oldapi_delete_proof30.py 先红 1
+后绿 4。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。

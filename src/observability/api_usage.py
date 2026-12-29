@@ -335,6 +335,7 @@ class ApiUsageStore:
             dropped_row = conn.execute(
                 "SELECT value FROM api_usage_meta"
                 " WHERE key = 'dropped_writes'").fetchone()
+            persisted_dropped = 0
             if dropped_row is not None:
                 text = dropped_row[0]
                 if type(text) is not str or not text.isascii() \
@@ -343,9 +344,27 @@ class ApiUsageStore:
                         or len(text) > 13 or int(text) > 10 ** 12:
                     conn.close()
                     raise ValueError("api_usage dropped_writes invalid")
-                self._dropped = max(self._dropped, int(text))
-                if int(text) >= 1:
+                persisted_dropped = int(text)
+                self._dropped = max(self._dropped, persisted_dropped)
+                if persisted_dropped >= 1:
                     self._dropped_persisted = True
+            if self._dropped > persisted_dropped:
+                # 丢写补落（第三十批）：丢写发生在账本不可建时，
+                # _note_dropped 当下落盘失败；账本恢复后首次成功
+                # 连接若不补落，重启 dropped 归零、gate 重新有效，
+                # 丢写证据被洗白。补落失败 fail-closed 不缓存连接，
+                # 绝不把未落盘的丢写读成零调用。
+                try:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO api_usage_meta(key, value)"
+                        " VALUES ('dropped_writes', ?)",
+                        (str(self._dropped),),
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.close()
+                    raise
+                self._dropped_persisted = True
             self._conn = conn
         return self._conn
 
