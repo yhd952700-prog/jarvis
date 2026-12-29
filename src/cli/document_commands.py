@@ -182,6 +182,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of subtitle files to CSV + manifest")
     p_stocsv2.add_argument("--src", required=True, help="source folder")
     p_stocsv2.add_argument("--out", required=True, help="output csv file")
+    p_gpx = sub.add_parser("gpx", help="gpx jobs (real export)")
+    p_gpx_sub = p_gpx.add_subparsers(dest="gpx_command", required=True)
+    p_gtocsv = p_gpx_sub.add_parser(
+        "to-csv", help="export a folder of GPX tracks to CSV + manifest")
+    p_gtocsv.add_argument("--src", required=True, help="source folder")
+    p_gtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -609,6 +615,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "cues", "comments", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "gpx" and getattr(args, "gpx_command", None) == "to-csv":
+        from src.documents.gpx_job import export_gpx_csv
+        try:
+            manifest = export_gpx_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "points", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
