@@ -5335,7 +5335,8 @@ def apply_structured_output(provider_name: str, schema: dict, response_text: str
     """
     raw = _vv.raw_response_or_empty(response_text)
     provider = _vv.required_text_or_none(provider_name)
-    properties = _vv.schema_properties_or_none(schema)
+    judged_schema = _vv.schema_judged_or_none(schema)
+    properties = None if judged_schema is None else judged_schema[0]
     if provider is None or properties is None:
         return {"raw_response": raw,
                 "error": "invalid provider or schema shape"}
@@ -5343,6 +5344,10 @@ def apply_structured_output(provider_name: str, schema: dict, response_text: str
     if parsed is None:
         return {"raw_response": raw,
                 "error": "response is not a strict JSON object"}
+    if not judged_schema[1] and any(
+            key not in properties for key in parsed):
+        return {"raw_response": raw,
+                "error": "additional properties not allowed"}
     for prop_name, prop_schema in properties.items():
         if prop_name not in parsed:
             return {"raw_response": raw,
