@@ -1003,3 +1003,55 @@ def judged_step_up(*, sensitivity, auth_methods, auth_age_seconds,
 
 def step_up_may_proceed(outcome) -> bool:
     return outcome == "proceed"
+
+
+# authentik audit (20261229, MIT core design learned, enterprise/
+# directory not taken, no code copied): login is a flow of stages
+# (identification, password, MFA, consent, prompt) and policies
+# bound to a stage are evaluated right before it is presented; a
+# policy may skip the stage (e.g. no MFA on the office network).
+# Jarvis has no owner login wall, so the judgement guards the
+# analogous approval/verification stages: a bound, evaluated,
+# enforcing policy may skip a non-critical stage only with an
+# audit record, and a critical stage (password / MFA / consent)
+# additionally needs explicit owner approval -- a policy alone,
+# however trusted, never silently drops a critical check, and a
+# dry-run policy never skips anything.  Garbage never skips.
+FLOW_STAGE_KINDS = frozenset({
+    "identification", "password", "mfa", "consent", "prompt",
+    "captcha", "terms"})
+FLOW_STAGE_CRITICAL = frozenset({"password", "mfa", "consent"})
+FLOW_POLICY_RESULTS = frozenset({"skip", "run"})
+FLOW_POLICY_MODES = frozenset({"enforce", "dry_run"})
+
+
+def judged_flow_stage(*, stage_kind, policy_bound, policy_evaluated,
+                      policy_result, policy_mode, owner_approved,
+                      audit_recorded):
+    if type(stage_kind) is not str or stage_kind not in FLOW_STAGE_KINDS:
+        return None
+    if type(policy_bound) is not bool \
+            or type(policy_evaluated) is not bool \
+            or type(owner_approved) is not bool \
+            or type(audit_recorded) is not bool:
+        return None
+    if type(policy_result) is not str \
+            or policy_result not in FLOW_POLICY_RESULTS:
+        return None
+    if type(policy_mode) is not str \
+            or policy_mode not in FLOW_POLICY_MODES:
+        return None
+    if not policy_bound or not policy_evaluated \
+            or policy_result != "skip":
+        return "run_stage"
+    if policy_mode == "dry_run":
+        return "run_stage_dry_run"
+    if stage_kind in FLOW_STAGE_CRITICAL and not owner_approved:
+        return "refuse_no_owner_approval"
+    if not audit_recorded:
+        return "refuse_no_audit"
+    return "skip_stage"
+
+
+def flow_stage_may_skip(outcome) -> bool:
+    return outcome == "skip_stage"
