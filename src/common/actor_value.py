@@ -33,6 +33,15 @@ refused them.  Judgement delegates to those authorities
 (catalog variant, path homoglyph, principal edge/overlay/
 reserved, compliance joined-secret, privacy plaintext
 field); no second copy of those tables here.
+
+Residual f (takeover of stopped e): synonym/non-ASCII
+namespace and leet-reserved spellings posed as second
+actors, bank/pin/PII labelled values rode judged actor and
+usage identity text, and a bare email identity was refused
+as secret-shaped while mascot/grant/principal faces already
+judged all three.  Judgement delegates to the mascot
+labelled/namespace/leet-reserved, grant identity-shape and
+approval bare-email authorities; no second copy here.
 """
 from __future__ import annotations
 
@@ -60,11 +69,42 @@ def _decoded_copies(text: str) -> list:
 
 
 def _secret_shaped(text: str) -> bool:
+    from .approval_value import _bare_email
     from .compliance_value import _contains_secret_joined
     from .distill_value import secret_shaped
     from .grant_value import _split_secret
+    from .mascot_value import _labelled_bad_text
     from .privacy_value import _is_plaintext_field
     from .redaction import contains_secret
+
+    # Bare email is an identity, not a credential
+    # (actor-check-f; principal keep list, mascot parity);
+    # labelled email still judges below.
+    if _bare_email(text):
+        return False
+    # Bank/pin/PII labelled values and dot/slash/leet label
+    # spellings (bank_account-<digits> / my pin is 1234 /
+    # magic.link.<value> / passw0rd) rode judged actor and
+    # usage identity text while the mascot face already
+    # refused them; judgement delegates to that authority.
+    # Spaced leet labels (magic_1ink <value> / credit sc0re
+    # 750) fold only the label tokens, the value token keeps
+    # its digits (member-check-l shape); numbered identities
+    # (key1) and prose (pin count is 3) keep.
+    if not re.fullmatch(r"[A-Za-z]+[0-9]", text):
+        if _labelled_bad_text(text):
+            return True
+        tokens = text.split()
+        if len(tokens) >= 2:
+            from .retention_value import _LEET_WORD
+            for one in ("l", "i"):
+                folded = [
+                    token.translate(_LEET_WORD).replace("l", one, 1)
+                    if one == "i" else token.translate(_LEET_WORD)
+                    for token in tokens[:-1]]
+                copy = " ".join(folded + [tokens[-1]])
+                if copy != text and _labelled_bad_text(copy):
+                    return True
 
     # distill authority also judges the quoted-printable
     # spelling (=73k-... / sk=2D...) that rode actor faces
@@ -81,7 +121,13 @@ def _secret_shaped(text: str) -> bool:
         return True
     words = [word.strip(":=,;[]()<>\"'`") for word in text.split()]
     for i in range(len(words) - 1):
-        if len(words[i + 1]) < 4:
+        # A labelled value carries a digit; topic prose
+        # (bank account explained / credit score explained)
+        # is not a credential (actor-check-f).
+        if len(words[i + 1]) < 4 or not any(
+                ch.isdigit() for ch in words[i + 1]) and not (
+                i + 2 < len(words)
+                and any(ch.isdigit() for ch in words[i + 2])):
             continue
         joined = words[i].replace("-", "_")
         if ("_" in joined and _is_plaintext_field(joined)) \
@@ -125,6 +171,21 @@ def _shadow_text(text: str) -> bool:
             or _encoded_variant_refused(text) \
             or mixed_homoglyph(text) or overlay_mark_refused(text):
         return True
+    # Synonym namespace (account:/worker:/4ccount:alice),
+    # non-ASCII namespace (human/role + CJK/emoji + alice)
+    # and leet reserved (nu11/gl0bal_legacy) spellings posed
+    # beside the bare actor while mascot/grant faces already
+    # refused them (actor-check-f); judgement delegates to
+    # those authorities.  read:docs/llama3:8b/café and
+    # ordinary non-ASCII names (alice + CJK + bob) keep.
+    from .mascot_value import (
+        _leet_reserved, _synonym_namespace_refused)
+    if _synonym_namespace_refused(text) or _leet_reserved(text):
+        return True
+    if not text.isascii():
+        from .grant_value import _identity_shape_refused
+        if _identity_shape_refused(text):
+            return True
     if " " not in text and (identity_edge_refused(text)
                             or reserved_principal_identity(text)):
         return True

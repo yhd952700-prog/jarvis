@@ -86,6 +86,12 @@ def _secret_shaped(text: str) -> bool:
     # spellings are the same secret (identity-check-i;
     # =73k-... rode display/metadata/issuer beside the exact
     # spelling session judgement already refused).
+    # Bare email is an identity, not a credential
+    # (actor-check-f配套; principal keep list, mascot
+    # parity); labelled email still judges below.
+    from src.common.approval_value import _bare_email
+    if _bare_email(text):
+        return False
     from src.common.distill_value import secret_shaped
     if secret_shaped(text):
         return True
@@ -102,7 +108,13 @@ def _secret_shaped(text: str) -> bool:
     from src.common.privacy_value import _is_plaintext_field
     words = [word.strip(":=,;[]()<>\"'`") for word in text.split()]
     for i in range(len(words) - 1):
-        if len(words[i + 1]) < 4:
+        # A labelled value carries a digit; topic prose
+        # (bank account explained) is not a credential
+        # (actor-check-f配套).
+        if len(words[i + 1]) < 4 or not any(
+                ch.isdigit() for ch in words[i + 1]) and not (
+                i + 2 < len(words)
+                and any(ch.isdigit() for ch in words[i + 2])):
             continue
         joined = words[i].replace("-", "_")
         if ("_" in joined and _is_plaintext_field(joined)) \
