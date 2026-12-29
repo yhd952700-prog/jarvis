@@ -358,3 +358,42 @@ def judged_sandbox_readiness(runtime_state: Any,
         if probe is not True:
             return "inconclusive"
     return "ready"
+
+
+# --- openhands-audit 20261229: agent backend placement judgement ---
+# Learned from OpenHands/OpenHands (MIT, design only, no code
+# copied): agents run on local/Docker/VM/cloud backends, and
+# "without a sandbox" the agent-server runs directly on the
+# machine with full filesystem access. Jarvis had sandbox
+# readiness but no placement authority, so an unsandboxed
+# local coding agent could start as if it were contained.
+# Sole authority here: sandboxed backends run; unsandboxed
+# local runs only with the owner's explicit real-True ack of
+# full access; unsandboxed remote never runs (ack cannot
+# contain someone else's machine); garbage never runs.
+
+_AGENT_BACKENDS = ("local", "docker", "vm", "cloud")
+
+
+def judged_agent_backend(mode: Any, sandboxed: Any,
+                         owner_ack: Any = False) -> Optional[str]:
+    """run_sandboxed / run_full_access_acknowledged /
+    refuse_unsandboxed_local / refuse_unsandboxed_remote /
+    None for garbage."""
+    if type(mode) is not str or mode not in _AGENT_BACKENDS:
+        return None
+    if sandboxed is True:
+        return "run_sandboxed"
+    if sandboxed is not False:
+        return None
+    if mode != "local":
+        return "refuse_unsandboxed_remote"
+    if owner_ack is True:
+        return "run_full_access_acknowledged"
+    return "refuse_unsandboxed_local"
+
+
+def agent_may_run(mode: Any, sandboxed: Any,
+                  owner_ack: Any = False) -> bool:
+    return judged_agent_backend(mode, sandboxed, owner_ack) in (
+        "run_sandboxed", "run_full_access_acknowledged")
