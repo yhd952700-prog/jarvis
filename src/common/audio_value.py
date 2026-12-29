@@ -484,26 +484,47 @@ def playlist_error_parts(error: Any) -> dict:
     return parts
 
 
+def _exact_envelope_keys(value: dict, expected: frozenset) -> bool:
+    # envelope-check-c: set(value) ran evil str-subclass
+    # eq hooks; exact str keys first, hooks never run.
+    keys = list(dict.keys(value))
+    return all(type(k) is str for k in keys) \
+        and set(keys) == expected
+
+
 def playlist_envelope_or_none(value: Any) -> dict | None:
-    """Exact response envelope; evil mapping hooks never run."""
+    """Exact response envelope; evil mapping hooks never run.
+
+    envelope-check-c: the result/error was a live alias the
+    caller could refill after judgement; bounded plain copy
+    delegates to the audit envelope authority.
+    """
     if type(value) is not dict:
         return None
-    if dict.get(value, "ok") is True:
-        if set(value) != {"ok", "result"}:
+    from src.common.audit_value import _plain_copy_or_none
+    # exact keys before any dict.get: a hash-colliding evil
+    # key would run its eq hook on lookup.
+    if _exact_envelope_keys(value, frozenset({"ok", "result"})):
+        if dict.get(value, "ok") is not True:
             return None
-        return {"ok": True, "result": dict.get(value, "result")}
-    if dict.get(value, "ok") is False:
-        if set(value) != {"ok", "error"}:
+        ok, result = _plain_copy_or_none(dict.get(value, "result"))
+        return {"ok": True, "result": result} if ok else None
+    if _exact_envelope_keys(value, frozenset({"ok", "error"})):
+        if dict.get(value, "ok") is not False:
             return None
-        return {"ok": False, "error": dict.get(value, "error")}
+        ok, error = _plain_copy_or_none(dict.get(value, "error"))
+        return {"ok": False, "error": error} if ok else None
     return None
 
 
 def playlist_outcome_or_none(value: Any) -> dict | None:
     """Exact sidecar outcome envelope; hooks never run."""
-    if type(value) is not dict or set(value) != {"outcome"}:
+    if type(value) is not dict or not _exact_envelope_keys(
+            value, frozenset({"outcome"})):
         return None
-    return {"outcome": dict.get(value, "outcome")}
+    from src.common.audit_value import _plain_copy_or_none
+    ok, outcome = _plain_copy_or_none(dict.get(value, "outcome"))
+    return {"outcome": outcome} if ok else None
 
 
 def playlist_exception_name(exc: Any) -> str:

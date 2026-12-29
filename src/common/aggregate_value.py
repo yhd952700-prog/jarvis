@@ -219,13 +219,14 @@ def judged_aggregate_envelope(value: Any) -> Optional[dict]:
     """Whitelist IPC envelope fields by exact/shadow spelling;
     an ``ok`` beside a present error is malformed, never a
     success hiding the refusal (aggregate-check-c)."""
-    if type(value) is not dict:
+    from src.common.audit_value import judged_envelope_fields
+    fields = judged_envelope_fields(value, ("ok", "result", "error"))
+    if fields is None or type(fields.get("ok")) is not bool:
         return None
-    from src.common.report_value import _fields
-    fields = _fields(value, ("ok", "result", "error"))
-    if fields is None:
-        return None
-    if fields.get("ok") is True and fields.get("error"):
+    if fields["ok"] is True:
+        if "result" not in fields or fields.get("error"):
+            return None
+    elif "error" not in fields:
         return None
     return fields
 

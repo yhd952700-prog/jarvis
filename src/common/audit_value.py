@@ -125,6 +125,86 @@ def _shadow_fields(value: Any, known) -> Optional[dict]:
     return out
 
 
+def _plain_copy_or_none(value: Any) -> Any:
+    """Bounded exact-JSON copy; alias refill after judgement
+    never changes the accepted envelope (envelope-check-c).
+    Returns (True, copy) or (False, None)."""
+    import math
+    budget = [100_000]
+
+    def copy(item: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 64:
+            raise ValueError
+        kind = type(item)
+        if kind is dict:
+            out = {}
+            for key, sub in dict.items(item):
+                if type(key) is not str or len(key) > 4096:
+                    raise ValueError
+                out[key] = copy(sub, depth + 1)
+            return out
+        if kind is list:
+            return [copy(sub, depth + 1) for sub in item]
+        if kind is str:
+            if len(item) > 1_000_000:
+                raise ValueError
+            return item
+        if kind is float:
+            if not math.isfinite(item):
+                raise ValueError
+            return item + 0.0
+        if kind is int:
+            if item.bit_length() > 8192:
+                raise ValueError
+            return item
+        if item is None or kind is bool:
+            return item
+        raise ValueError
+
+    try:
+        return True, copy(value, 0)
+    except (ValueError, RecursionError):
+        return False, None
+
+
+def judged_envelope_fields(value: Any, known) -> Optional[dict]:
+    """Producer envelope fields, one identity per field.
+
+    envelope-check-c: an encoded ``%65rror`` beside ``ok``
+    was dropped as unknown, so success hid the refusal;
+    unknown keys rode as a second payload, a missing
+    ``ok``/``result`` read as an empty success, and the
+    result was a live alias refillable after judgement.
+    Shadow spellings still read as their field; encoded
+    spellings and unknown keys refuse. Values are bounded
+    plain copies.
+    """
+    view = _exact_view(value)
+    if view is None:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import _decoded_fold_key
+    folds = {shadow_fold_text(k): k for k in known}
+    out = {}
+    for key, item in view.items():
+        if len(key) > 4096:
+            return None
+        name = key if key in known else folds.get(
+            shadow_fold_text(key))
+        if name is None:
+            return None
+        if _decoded_fold_key(key) != shadow_fold_text(name):
+            return None
+        if name in out:
+            return None
+        ok, copied = _plain_copy_or_none(item)
+        if not ok:
+            return None
+        out[name] = copied
+    return out
+
+
 def _exact_int(value: Any) -> Optional[int]:
     return value if type(value) is int else None
 

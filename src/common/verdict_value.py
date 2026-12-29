@@ -130,14 +130,17 @@ def judged_verdict_envelope(response: Any) -> Optional[dict]:
     """Envelope fields by exact/shadow spelling; conflict garbage.
 
     ok beside a present error is malformed, never success."""
-    from src.common.audit_value import _shadow_fields
+    from src.common.audit_value import judged_envelope_fields
 
-    fields = _shadow_fields(response, ("ok", "result", "error"))
-    if fields is None:
+    fields = judged_envelope_fields(
+        response, ("ok", "result", "error"))
+    if fields is None or type(fields.get("ok")) is not bool:
         return None
-    if "ok" in fields and type(fields["ok"]) is not bool:
-        return None
-    if fields.get("ok") is True and fields.get("error") is not None:
+    if fields["ok"] is True:
+        if "result" not in fields \
+                or fields.get("error") is not None:
+            return None
+    elif "error" not in fields:
         return None
     return fields
 

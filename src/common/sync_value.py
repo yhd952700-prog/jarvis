@@ -289,13 +289,22 @@ def envelope_parts(value: Any, version: int):
     """
     if type(value) is not dict:
         return None
-    judged_v = value.get("v")
-    if type(judged_v) is not int or judged_v != version:
+    # envelope-check-c: unknown/shadow/encoded fields rode as
+    # a second payload beside the judged envelope and garbage
+    # non-base64 ct passed shape judgement; the producer
+    # emits exactly {v, pub, ct} with base64 ct.
+    keys = list(dict.keys(value))
+    if not all(type(k) is str for k in keys) \
+            or set(keys) != {"v", "pub", "ct"}:
         return None
-    pub = label_or_none(value.get("pub"), 4096)
-    ct = value.get("ct")
+    judged_v = dict.get(value, "v")
+    if type(judged_v) is not int or type(version) is not int \
+            or judged_v != version:
+        return None
+    pub = label_or_none(dict.get(value, "pub"), 4096)
+    ct = dict.get(value, "ct")
     if pub is None or type(ct) is not str or not ct \
-            or len(ct) > MAX_CT_B64:
+            or len(ct) > MAX_CT_B64 or not crdt_b64_ok(ct):
         return None
     return pub, ct
 
