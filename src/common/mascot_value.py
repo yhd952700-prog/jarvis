@@ -188,6 +188,23 @@ def _colon_shadow(text: str) -> bool:
         text.split(":", 1)[0])
 
 
+def _nonascii_fold_variants(text: str) -> list[str]:
+    """Non-ASCII separator folds (g): a CJK/emoji/currency run
+    between ASCII halves split a secret/label/namespace the
+    ASCII spelling already refused (consent-check-l parity).
+    Whole-run and last-char folds keep a CJK PII label intact
+    (label + separator + number)."""
+    if text.isascii():
+        return []
+    variants = []
+    for fold in ("", " ", "_", ":"):
+        variants.append(re.sub(r"[^\x00-\x7f]+", fold, text))
+        variants.append(re.sub(
+            r"([^\x00-\x7f])[^\x00-\x7f](?=[\x00-\x7f])",
+            r"\1" + fold, text))
+    return [v for v in dict.fromkeys(variants) if v != text]
+
+
 def _secret_shaped(text: str) -> bool:
     # Bare email is an identity, not a credential (h;
     # principal-check-o keep list, profile/vault parity).
@@ -198,6 +215,17 @@ def _secret_shaped(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
         return True
+    # Non-ASCII separator split secret / labelled PII (g):
+    # sk-<CJK>token, magic<CJK>link, CJK label<CJK>number rode
+    # detail/payload; folded spellings delegate to the session
+    # secret and redaction PII authorities.  Benign CJK prose
+    # and cafe spellings fold to no secret/PII and keep.
+    if not text.isascii():
+        from src.common.redaction import pii_violations
+        for variant in _nonascii_fold_variants(text):
+            if secret_shaped_text(variant) \
+                    or pii_violations(variant):
+                return True
     # Variant-separator synonym secret (h): magic\u2022link /
     # invite\u2044code <value> rode detail/payload while the
     # spaced spelling already refused.
@@ -382,6 +410,14 @@ def _mascot_text_or_none(
         if reserved_principal_identity(text) \
                 or _windows_alias_stem(text):
             return None
+        # Non-ASCII namespace separator (g): human<CJK>alice /
+        # role<emoji>alice posed beside the bare identity;
+        # alice<CJK>bob and pure-CJK names keep.
+        if not text.isascii() and any(
+                reserved_principal_identity(variant)
+                for variant in _nonascii_fold_variants(text)
+                if ":" in variant):
+            return None
     return text
 
 
@@ -476,7 +512,10 @@ _CHEAP_INVALID_ID = re.compile(
     r"|&(?:[A-Za-z][A-Za-z0-9]+;|amp|copy|sol|lowbar|hyphen"
     r"|colon|period|comma|lt|gt|quot|apos|nbsp|reg|trade"
     r"|hellip|mdash|ndash|dash|minus)(?![A-Za-z])"
-    r"|^\s*[.\-([{]|[])}]\s*$|\.\s*$")
+    r"|^\s*[.\-([{]|[])}]\s*$|\.\s*$"
+    r"|(?:human|subject|login|agent|role|chief|bot|space"
+    r"|session|user|guest|viewer|assistant|owner|member"
+    r"|team)[^\x00-\x7f]")
 
 
 def _cheap_invalid_id(item: str) -> bool:
@@ -592,6 +631,12 @@ def _secret_key(key: str, value: Any) -> bool:
     from src.common.privacy_value import _is_plaintext_field
     if _is_plaintext_field(key):
         return True
+    # Non-ASCII separator sensitive key (g): magic<CJK>link
+    # rode payload/detail beside magic_link.
+    if not key.isascii() and any(
+            _is_plaintext_field(variant)
+            for variant in _nonascii_fold_variants(key)):
+        return True
     # Shadow secret key names (``pass word``, ``api key``) carried
     # plaintext past the segment judge (mascot-check-d);
     # typed-fact keys (tokens_in, author) keep.
@@ -677,34 +722,46 @@ def detail_or_empty(value: Any) -> dict:
     known_keys = ("prompt", "waiting_for", "reason", "waiting_on",
                   "employee_id", "task_id", "run_id",
                   "session_id", "seq")
+    from src.common.retention_value import shadow_word
+
+    def _shadow_known(key: Any) -> str:
+        raw = shadow_word(key) if type(key) is str else ""
+        for known in known_keys:
+            if raw in (known, known.replace("_", "")):
+                return known
+        return raw
+
     for key, item in islice(value.items(), 1000000):
         # Garbage prefix (g): 100000 unknown rows hid the
         # known prompt past the old scan cap; once the unknown
         # cap is full, non-known keys skip cheaply and known
-        # keys still judge wherever they sit.
+        # keys still judge wherever they sit.  Shadow known
+        # spellings ([prompt]/pr0mpt) judge too (g): the cheap
+        # skip read them unknown and hid the stored prompt.
         if unknown >= 991 and type(key) is str \
                 and unicodedata.normalize(
                     "NFKC", key).strip().casefold() \
-                not in known_keys:
+                not in known_keys \
+                and _shadow_known(key) not in known_keys:
             continue
         # Shadow known key (h): [prompt]/prompt\u3002/pr0mpt
         # read empty/unknown beside the stored prompt; the
         # shadow word delegates to retention, exact key wins.
-        from src.common.retention_value import shadow_word
-        shadow_known = shadow_word(key) \
-            if type(key) is str else ""
+        shadow_known = _shadow_known(key)
         if shadow_known in known_keys \
                 and key.casefold() != shadow_known \
                 and shadow_known in value:
             continue
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None and shadow_known in known_keys:
+        if judged_key is None and (
+                shadow_known in known_keys
+                or re.fullmatch(r"[a-z][a-z0-9]*",
+                                shadow_known)):
+            # Wrapped unknown key ([author]) reads its true
+            # name (g), never a second identity beside it.
             judged_key = shadow_known
-        if (judged_key is None
-                or judged_key.casefold() in seen_keys
-                or _secret_key(judged_key, item)):
+        if judged_key is None or _secret_key(judged_key, item):
             continue
-        seen_keys.add(judged_key.casefold())
         # Case-variant known key (e): "Prompt" hid the waiting
         # prompt from exact-key readers; canonicalise known
         # display keys, unknown keys keep their spelling.
@@ -712,6 +769,13 @@ def detail_or_empty(value: Any) -> dict:
             judged_key = judged_key.casefold()
         elif shadow_known in known_keys:
             judged_key = shadow_known
+        # Leet/wrapped duplicate (g): 4uthor beside author is
+        # one key in detail too (payload parity), first wins.
+        folded_key = shadow_word(judged_key) \
+            or judged_key.casefold()
+        if folded_key in seen_keys:
+            continue
+        seen_keys.add(folded_key)
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
         elif judged_key in ("employee_id", "task_id", "run_id",
@@ -756,19 +820,30 @@ def activity_or_none(value: Any) -> dict | None:
     # the stored one (detail known-key parity).  Duplicate
     # folded keys fail closed, never pick a spelling.
     view: dict[str, Any] = {}
+    from src.common.retention_value import shadow_word
     for key, item in raw_view.items():
         folded = unicodedata.normalize(
             "NFKC", key).strip().casefold()
-        if folded in ("type", "collaborators", "task_id", "step"):
-            if folded in view:
-                return None
-            view[folded] = item
+        # Wrapped/leet shadow keys (g): [type]/typ3/[task_id]
+        # read empty beside the stored activity (detail
+        # parity); shadow word delegates to retention.
+        shadow = shadow_word(key)
+        for known in ("type", "collaborators", "task_id", "step"):
+            if folded == known or shadow in (
+                    known, known.replace("_", "")):
+                if known in view:
+                    return None
+                view[known] = item
+                break
     if type(view.get("type")) is not str:
         return None
     # Shadow type spelling reads the true activity (e): a
     # ZWSP/fullwidth "collaborating" hid real collaboration.
+    # Wrapped/leet spellings ([collaborating]/coll4borating)
+    # read the true word too (g); garbage still refuses.
     from src.common.principal_names import shadow_fold_text
-    if shadow_fold_text(view["type"]).strip() != "collaborating":
+    if shadow_fold_text(view["type"]).strip() != "collaborating" \
+            and shadow_word(view["type"]) != "collaborating":
         return None
     return {
         "type": "collaborating",
@@ -827,6 +902,13 @@ def persist_path_or_none(value: Any) -> str | None:
                 or _encoded_variant_refused(segment)
                 or overlay_mark_refused(segment)
                 or segment[0] in "([{\u00ab"
+                # Wrapped segment (g): alice].db / alice\u00bb.db
+                # named one db under a second spelling while
+                # the leading-wrap spelling already refused.
+                or any(ch in segment for ch in
+                       "[](){}\u00ab\u00bb\u2039\u203a"
+                       "\u300c\u300d\u300e\u300f"
+                       "\u3008\u3009\u300a\u300b\u3010\u3011")
                 or identity_shape_refused(segment)
                 or _named_entity_shadow(segment)
                 or any(ch in _FILLERS for ch in segment)
