@@ -117,8 +117,42 @@ def invoice_name_or_none(value: Any) -> Optional[str]:
     # ("甲公司 税额:100") is not part of the company name,
     # and the truncation/other-number sentinel never rides
     # a presented name (invoice-check-d).
-    if "‰" in name or "%" in name or re.search(
+    if "‰" in name or "%" in name or "�" in name \
+            or ";" in name or "|" in name or re.search(
             r"(?:发票代码|发票号码|购买方|销售方|纳税人识别号"
-            r"|不含税金额|价税合计|税额|税率)\s*[:：]", name):
+            r"|不含税金额|价税合计|税额|税率|地址|电话|开户行"
+            r"|银行账号|账号|联系方式)\s*[:：]"
+            r"|(?:发票代码|发票号码|纳税人识别号|不含税金额"
+            r"|价税合计|税额|税率)\s*\d", name):
         return None
     return name
+
+
+def invoice_id_or_none(value: Any) -> Optional[str]:
+    """Invoice code/number/tax-id, else None (e).
+
+    An all-zero id is a placeholder template value, not
+    a real invoice identity; presenting it beside the
+    missing-number warning path hid that no real number
+    was read.
+    """
+    if type(value) is not str or not value \
+            or not value.isalnum() or set(value) == {"0"}:
+        return None
+    return value
+
+
+def invoice_single_value_or_none(values: Any) -> Any:
+    """The one judged value, else None (e).
+
+    The same labelled field repeated with two different
+    judged values (a shadow/garbage first total beside
+    the real one) silently presented the first; a
+    conflict refuses the field, an exact repeat (OCR
+    header/footer) keeps.
+    """
+    distinct = []
+    for value in values or []:
+        if value is not None and value not in distinct:
+            distinct.append(value)
+    return distinct[0] if len(distinct) == 1 else None

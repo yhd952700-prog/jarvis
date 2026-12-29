@@ -38,8 +38,9 @@ import re
 from typing import Any
 
 from src.common.invoice_value import (
-    invoice_money_cents_or_none, invoice_name_or_none,
-    invoice_rate_text_or_none, normalize_invoice_text)
+    invoice_id_or_none, invoice_money_cents_or_none,
+    invoice_name_or_none, invoice_rate_text_or_none,
+    invoice_single_value_or_none, normalize_invoice_text)
 
 from . import OfficeError
 
@@ -51,12 +52,16 @@ from . import OfficeError
 # ("1e3" presented 100 cents, "100.00-" presented positive);
 # a bare currency code suffix (CNY/RMB/USD) keeps.
 _MONEY = (r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)"
-          r"(?![\d._%‰/+\-−–—~*=:]"
-          r"|(?!(?:CNY|RMB|USD)(?![A-Za-z]))[A-Za-z]"
-          r"|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$))")
+          r"(?![\d._%‰/+\-−–—~*=:;|]"
+          r"|(?!(?:CNY|RMB|USD)(?![A-Za-z0-9/]))[A-Za-z]"
+          r"|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$)"
+          r"|元(?=[0-9角分])|[角分](?=$|[\s，。；;、）)])"
+          r"|&(?:#\d+|#x[0-9A-Fa-f]+|\w+);)")
 # invoice-check-d: dash/dot/letter continuations truncated
 # code/number/tax-id tokens to a presented shorter id.
-_ID_TAIL = r"(?![0-9A-Za-z‰]|[.\-](?=[0-9A-Za-z]))"
+_ID_TAIL = (r"(?![0-9A-Za-z‰]"
+            r"|[.\-_/ :](?=[0-9A-Za-z])"
+            r"|&(?:#\d+|#x[0-9A-Fa-f]+|\w+);)")
 _PATTERNS = {
     "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})" + _ID_TAIL,
     "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})" + _ID_TAIL,
@@ -128,6 +133,24 @@ def parse_invoice_fields(text) -> dict:
                 # (invoice-check-c); the marker-truncation
                 # quirk below keeps its established path.
                 value = invoice_name_or_none(value)
+            # invoice-check-e: a repeated label with a
+            # different judged value (shadow first total/
+            # number/name) refuses the field instead of
+            # silently presenting the first; an exact
+            # repeat keeps. All-zero ids are placeholders.
+            if key in ("invoice_code", "invoice_number",
+                       "buyer_tax_id", "seller_tax_id"):
+                judged = [invoice_id_or_none(
+                    m.group(1).strip().upper())
+                    for m in re.finditer(pattern, raw)]
+                value = invoice_single_value_or_none(judged)
+            elif key in ("buyer_name", "seller_name"):
+                judged = [invoice_name_or_none(
+                    m.group(1).strip())
+                    for m in re.finditer(pattern, raw)
+                    if "纳税人识别号" not in m.group(1)]
+                if len({v for v in judged if v}) > 1:
+                    value = None
             values[key] = value
             contains = bool(
                 value and "纳税人识别号" in value)
@@ -151,18 +174,21 @@ def parse_invoice_fields(text) -> dict:
             })
         for key, pattern in _MONEY_PATTERNS.items():
             match = re.search(pattern, raw)
-            cents[key] = _cents(match.group(1)) if match else None
+            cents[key] = invoice_single_value_or_none(
+                [_cents(m.group(1))
+                 for m in re.finditer(pattern, raw)])
             facts["money"].append({
                 "matched": match is not None,
                 "cents_present": cents[key] is not None,
             })
         # invoice-check-d: "13%-17%"/"13%%" presented 13;
         # canonical rate text judges in the authority.
-        rate = re.search(
+        rates = re.findall(
             r"税率[:：\s]*([\d.]+)\s*%(?![%\dA-Za-z\-−~])", raw)
-        facts["rate"]["matched"] = rate is not None
-        if rate:
-            rate_value = invoice_rate_text_or_none(rate.group(1))
+        facts["rate"]["matched"] = bool(rates)
+        if rates:
+            rate_value = invoice_single_value_or_none(
+                [invoice_rate_text_or_none(r) for r in rates])
             if rate_value is not None:
                 facts["rate"]["parse_ok"] = True
         subtotal = cents["subtotal_cents"]
