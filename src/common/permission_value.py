@@ -70,7 +70,23 @@ def _secret_shaped(text: str) -> bool:
     # ``sk-/``/``sk-#`` spellings rode title/detail/name past
     # the exact scan); judgement delegates to the grant
     # authority, no second separator table.
-    return secret_shaped_text(text) or _split_secret(text)
+    # Synonym/leet secret and labelled PII are the same
+    # credential on every permission face (permission-check-k
+    # 20261228: ``magic_link <v>`` / labelled ID number rode
+    # title/detail/name/actor while compliance/redaction
+    # already refused them); judgement delegates there.
+    from src.common.compliance_value import _contains_secret_joined
+
+    return secret_shaped_text(text) or _split_secret(text) \
+        or _contains_secret_joined(text)
+
+
+def _pii_text(text: str) -> bool:
+    """Labelled PII on permission text faces only; a bare
+    email id keeps (permission-check-k/g)."""
+    from src.common.redaction import pii_violations
+
+    return bool(pii_violations(text))
 
 
 _UNICODE_SLASHES = "\u2044\u2215\u29f8\u29f5\u2571"
@@ -155,6 +171,18 @@ def _shadow_identity(text: str) -> bool:
     # wrapped ordinary display words keep.
     if identity_shape_refused(text):
         return True
+    # Variant-punctuation / overlay second identity
+    # (permission-check-k: ``alice\u2022bob`` /
+    # ``alice\u2982bob`` / combining-overlay ``a\u0336lice``
+    # rode id/actor/name/tool/operation beside the bare
+    # identity while catalog/principal already refused
+    # them); judgement delegates there, no local table.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
+
+    if _encoded_variant_refused(text) \
+            or overlay_mark_refused(text):
+        return True
     # ADS stream suffix on any head (owner-check-l: alice:ads
     # is alice on Windows, never a second identity).
     if shadow_fold_text(text).endswith((":ads", ":$data")):
@@ -169,6 +197,40 @@ def _shadow_identity(text: str) -> bool:
     # Separator-namespace judgement (agent.alice etc.) lives
     # in principal_names.reserved_principal_identity, the one
     # authority (grant-check-k); callers judge it beside this.
+    return False
+
+
+_LEET_FOLD = str.maketrans(
+    {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s",
+     "7": "t", "@": "a", "$": "s"})
+_NAMESPACE_STEMS = ("subject", "login", "chief", "guest",
+                    "viewer", "human")
+
+
+def _shadow_word(text: str) -> str:
+    """Wrapped/variant-tail/leet spelling of a plain word.
+
+    ``[deny]`` / ``deny\u3002`` / ``d3ny`` / ``[delete]``
+    lost the protective rule and ``paym3nt`` hid the
+    declaration (permission-check-k); judgement only --
+    protective faces fold it, permissive faces never do.
+    """
+    core = shadow_fold_text(text.strip())
+    core = core.strip("[]\u00ab\u00bb()<>")
+    core = core.rstrip(
+        "\u3002\uff61\u2022\u00b7\u30fb\u2982\u2236.")
+    return core.translate(_LEET_FOLD)
+
+
+def _namespace_synonym(text: str) -> bool:
+    """``subject:alice`` tool/operation second identity;
+    ``file:read`` resource shapes keep (permission-check-k).
+    """
+    folded = shadow_fold_text(text)
+    for stem in _NAMESPACE_STEMS:
+        if folded.startswith(stem) and len(folded) > len(stem) \
+                and not folded[len(stem)].isalnum():
+            return True
     return False
 
 
@@ -190,10 +252,16 @@ def name_or_none(value: Any) -> Optional[str]:
     # A mixed-script homoglyph profile/policy name is a second
     # identity beside the bare name (permission-check-e);
     # pure-script names (anna in Cyrillic, cafe) keep.
+    # Wrapped/variant-tail name is a second identity beside
+    # the bare name (permission-check-k: ``[alice]`` /
+    # guillemet-wrapped / ``alice\u2022``); spaced display
+    # names keep.
     if not judged or _homoglyph_shadow(judged) \
             or _reserved_or_invisible(judged) \
             or _shadow_identity(judged) \
-            or _secret_shaped(judged):
+            or _secret_shaped(judged) or _pii_text(judged) \
+            or (" " not in judged
+                and _shadow_word(judged) != shadow_fold_text(judged)):
         return None
     return judged
 
@@ -220,7 +288,7 @@ def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
     from src.common.grant_value import _leading_mark
 
     if _invisible(text, body=True) or _leading_mark(text) \
-            or _secret_shaped(text):
+            or _secret_shaped(text) or _pii_text(text):
         return None
     return text
 
@@ -237,7 +305,7 @@ def title_or_none(value: Any) -> Optional[str]:
     from src.common.grant_value import _leading_mark
 
     if not judged or _invisible(judged) or _leading_mark(judged) \
-            or _secret_shaped(judged):
+            or _secret_shaped(judged) or _pii_text(judged):
         return None
     return judged
 
@@ -318,7 +386,9 @@ def actor_or_none(value: Any) -> Optional[str]:
             or _reserved_or_invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded) \
-            or _alias_identity(folded):
+            or _alias_identity(folded) \
+            or (_pii_text(folded) and not re.fullmatch(
+                r"[^@\s:]+@[^@\s:]+", folded)):
         return None
     return folded
 
@@ -330,6 +400,10 @@ def operation_or_none(value: Any) -> Optional[str]:
     # Shadow spellings judge as the operation itself: a stored
     # fullwidth/homoglyph "delete: deny" never matched the real
     # delete lookup, so the deny was lost (grant-check-h).
+    # Overlay/variant raw spelling judges before the fold
+    # erases it into the bare operation (permission-check-k).
+    if _shadow_identity(value.strip()):
+        return None
     op = shadow_fold_text(value.strip())
     if len(op) > MAX_OPERATION_CHARS or not _OPERATION_RE.match(op):
         return None
@@ -340,6 +414,7 @@ def operation_or_none(value: Any) -> Optional[str]:
     from src.common.approval_value import _invisible
 
     if identity_edge_refused(op) or identity_shape_refused(op) \
+            or _namespace_synonym(op) \
             or _shadow_identity(op) \
             or _invisible(op) or _secret_shaped(op) \
             or not any(ch.isalnum() for ch in op) \
@@ -392,9 +467,13 @@ def grants_or_empty(grants: Any,
         # ``file: granted`` was skipped whole and the grant
         # stood); an encoded spelling never grants.
         decoded_cat = _decode_encoded(cat.strip())
-        if shadow_fold_text(decoded_cat) not in out:
+        # Wrapped/leet category still denies beside the exact
+        # grant, never grants itself (permission-check-k:
+        # ``[file]: denied`` beside ``file: granted`` was
+        # skipped whole).
+        if _shadow_word(decoded_cat) not in out:
             continue
-        judged_cat = operation_or_none(decoded_cat)
+        judged_cat = operation_or_none(_shadow_word(decoded_cat))
         if judged_cat not in out:
             continue
         for act, state in acts.items():
@@ -402,15 +481,18 @@ def grants_or_empty(grants: Any,
                     or len(act) > MAX_OPERATION_CHARS * 4:
                 continue
             decoded_act = _decode_encoded(act.strip())
-            if shadow_fold_text(decoded_act) \
+            if _shadow_word(decoded_act) \
                     not in out[judged_cat]:
                 continue
-            judged_act = operation_or_none(decoded_act)
+            judged_act = operation_or_none(
+                _shadow_word(decoded_act))
             if judged_act not in out[judged_cat]:
                 continue
             key = (judged_cat, judged_act)
             granted = decoded_cat == cat.strip() \
                 and decoded_act == act.strip() \
+                and _shadow_word(cat) == shadow_fold_text(cat.strip()) \
+                and _shadow_word(act) == shadow_fold_text(act.strip()) \
                 and type(state) is str \
                 and not _reserved_or_invisible(state.strip()) \
                 and shadow_fold_text(state.strip()) == "granted" \
@@ -481,6 +563,15 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
         entity_decision = decoded_text != text
         text = decoded_text
         folded = shadow_fold_text(text)
+        # Wrapped/variant-tail/leet protective decision folds
+        # to itself; the same spelling of auto never
+        # permissively rides (permission-check-k, entity-auto
+        # precedent).
+        shadow_decision = _shadow_word(text)
+        if folded not in ("deny", "ask", "auto") \
+                and shadow_decision in ("deny", "ask"):
+            folded = shadow_decision
+            entity_decision = True
         if folded in ("deny", "ask"):
             # Garbage/duplicate protective filler must not eat
             # the cap and mask a real deny (grant-m pattern):
@@ -494,7 +585,13 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
                     or op in seen_ops:
                 continue
             seen_ops.add(op)
-            if len(protective) < 4096:
+            # A protective rule for a known reserved/sensitive
+            # operation cannot be masked by garbage protective
+            # filler eating the cap (permission-check-k).
+            known_op = _shadow_word(op) in judged_reserved \
+                or _shadow_word(op) in judged_sensitive \
+                or _shadow_word(op) in judged_aliases
+            if known_op or len(protective) < 4096:
                 protective.append((op, decision, folded))
         elif folded == "auto" and not entity_decision \
                 and len(permissive) < 256:
@@ -512,6 +609,13 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
                 if judged == "auto":
                     continue
                 op = decoded_op
+            # Wrapped/variant-tail/leet protective key folds
+            # to the real operation; shadow auto key drops
+            # (permission-check-k).
+            if _shadow_word(op) != shadow_fold_text(op.strip()):
+                if judged == "auto":
+                    continue
+                op = _shadow_word(op)
         nop = operation_or_none(op)
         if nop is None:
             continue
@@ -582,7 +686,7 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
             if item in cache:
                 judged = cache[item]
             else:
-                if judged_rows >= 10000:
+                if judged_rows >= 100000:
                     break
                 judged_rows += 1
                 judged = id_or_none(item)
@@ -610,7 +714,7 @@ def claim_ids_or_empty(value: Any) -> List[str]:
             if item in cache:
                 judged = cache[item]
             else:
-                if judged_rows >= 10000:
+                if judged_rows >= 100000:
                     break
                 judged_rows += 1
                 judged = id_or_none(item)
@@ -654,6 +758,7 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     if len(folded) > MAX_TOOL_NAME_CHARS:
         return None
     if identity_edge_refused(folded) \
+            or _namespace_synonym(folded) \
             or _homoglyph_shadow(folded) or _invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded) \
@@ -704,9 +809,19 @@ def declared_operation_texts(value: Any) -> List[str]:
             decoded = _decode_encoded(item.strip())
             if decoded != item.strip() \
                     and decoded not in seen_texts \
-                    and len(out) < 1024:
+                    and len(out) < 8192:
                 seen_texts.add(decoded)
                 out.append(decoded)
+            # Wrapped/variant-tail/leet declaration is the
+            # same declaration (permission-check-k:
+            # ``paym3nt`` / ``[payment]`` scanned as no
+            # reserved op); upgrade-only scan decides.
+            shadow = _shadow_word(item.strip())
+            if shadow != shadow_fold_text(item.strip()) \
+                    and shadow not in seen_texts \
+                    and len(out) < 8192:
+                seen_texts.add(shadow)
+                out.append(shadow)
 
     # Exact containers only: subclass hooks fabricated a
     # declared operation (grant-check-i2). Nested containers
@@ -721,7 +836,7 @@ def declared_operation_texts(value: Any) -> List[str]:
     # enough that filler cannot mask the declaration, and
     # never copy a huge container whole to cap it.
     def _walk(item: Any, depth: int) -> None:
-        if len(out) >= 1024 or depth > 8:
+        if len(out) >= 8192 or depth > 8:
             return
         if type(item) is str:
             _add(item)
@@ -736,15 +851,15 @@ def declared_operation_texts(value: Any) -> List[str]:
             if raw:
                 _add(raw.decode("utf-8", "ignore"))
         elif type(item) in (list, tuple, set, frozenset):
-            for sub in islice(iter(item), 4096):
+            for sub in islice(iter(item), 20000):
                 _walk(sub, depth + 1)
         elif type(item) is dict:
-            for key, sub in islice(dict.items(item), 4096):
+            for key, sub in islice(dict.items(item), 20000):
                 _walk(key, depth + 1)
                 _walk(sub, depth + 1)
 
     _walk(value, 0)
-    return out[:1024]
+    return out[:8192]
 
 
 _EVALUATION_FLAGS = (
@@ -784,7 +899,7 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
     if any(type(key) is str
            and (_named_entity_shadow(key) or "&#" in key)
-           for key in islice(value.keys(), 1000)):
+           for key in value.keys()):
         return None
     # Percent/QP/escape flag key beside the exact one is
     # the same second claim (permission-check-j).
@@ -795,7 +910,14 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if any(type(key) is str
            and _decode_encoded(key) != key
            and shadow_fold_text(_decode_encoded(key)) in known
-           for key in islice(value.keys(), 1000)):
+           for key in value.keys()):
+        return None
+    # Wrapped/leet flag key beside the exact one is the same
+    # second claim (permission-check-k: ``allow3d: false``
+    # beside ``allowed: true`` read allowed).
+    if any(type(key) is str and key not in known
+           and _shadow_word(key) in known
+           for key in value.keys()):
         return None
     out: Dict[str, Any] = {
         flag: flag_is_true(value.get(flag))
