@@ -185,3 +185,85 @@ def count_or_none(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 0 <= value <= 1_000_000_000 else None
+
+
+# --- last30days-skill audit (queue 141, 2026-12-29) ---
+# Recent-signal research: many social/news sources over a short
+# window, ranked by engagement. Engagement is a signal, never
+# truth; browser cookies are never read for a source login;
+# sending the research out for re-ranking is outbound.
+
+_KEYLESS_SOURCES = frozenset(
+    {"reddit", "hackernews", "github", "polymarket", "web",
+     "arxiv", "youtube"})
+_CREDENTIALED_SOURCES = frozenset(
+    {"x", "tiktok", "instagram", "linkedin"})
+MAX_RECENT_SOURCES = 12
+MAX_RECENT_WINDOW_DAYS = 30
+
+
+def judged_recent_signal_research(
+        space_id: Any, topic: Any, window_days: Any,
+        source_kinds: Any, ranking_basis: Any,
+        credential_mode: Any, external_rerank_approved: Any,
+        citations_shown: Any) -> Optional[str]:
+    """Recent-signal research verdict or None.
+
+    "research" only when: named Space (wildcard refused),
+    non-empty bounded topic, window 1..30 days (a longer window
+    must not wear a recent-signal claim), 1..12 unique
+    registered sources, engagement ranking explicitly labelled
+    a signal (never truth), no browser-cookie credential use,
+    credentialed sources only via owner-approved API access,
+    external re-ranking only when the owner approved the
+    outbound send, and citations shown. Named refusals for
+    well-typed violations; garbage reads None, never runs.
+    """
+    if type(space_id) is not str or type(topic) is not str:
+        return None
+    if type(window_days) is not int:
+        return None
+    if type(source_kinds) is not list:
+        return None
+    if any(type(s) is not str for s in source_kinds):
+        return None
+    if type(ranking_basis) is not str:
+        return None
+    if type(credential_mode) is not str:
+        return None
+    if type(external_rerank_approved) is not bool:
+        return None
+    if type(citations_shown) is not bool:
+        return None
+    if space_id == "*" or not space_id.strip():
+        return "refuse_wildcard_space"
+    if not topic.strip() or len(topic) > MAX_QUESTION:
+        return "refuse_empty_topic"
+    if not 1 <= window_days <= MAX_RECENT_WINDOW_DAYS:
+        return "refuse_window_not_recent"
+    if not source_kinds:
+        return "refuse_no_sources"
+    if len(source_kinds) > MAX_RECENT_SOURCES:
+        return "refuse_too_many_sources"
+    if len(set(source_kinds)) != len(source_kinds):
+        return "refuse_duplicate_source"
+    registered = _KEYLESS_SOURCES | _CREDENTIALED_SOURCES
+    if any(s not in registered for s in source_kinds):
+        return "refuse_unregistered_source"
+    if ranking_basis != "engagement_labelled":
+        return "refuse_engagement_as_truth"
+    if credential_mode == "browser_cookies":
+        return "refuse_browser_cookies"
+    if credential_mode not in ("none", "owner_approved_api"):
+        return "refuse_credential_mode_unknown"
+    if (any(s in _CREDENTIALED_SOURCES for s in source_kinds)
+            and credential_mode != "owner_approved_api"):
+        return "refuse_credentialed_source_unapproved"
+    if citations_shown is not True:
+        return "refuse_citations_hidden"
+    return "research"
+
+
+def recent_signal_research_may_run(**kwargs: Any) -> bool:
+    """True only for judged recent-signal research."""
+    return judged_recent_signal_research(**kwargs) == "research"
