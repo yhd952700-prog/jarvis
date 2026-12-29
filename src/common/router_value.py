@@ -668,6 +668,26 @@ SENSITIVE_MARKS = frozenset({
     "仅限授权人员", "授权人员专用", "指定人员可见",
     "不得拍照", "严禁拍照", "禁止录音",
     "不得截屏", "禁止截屏",
+    # classification-check-c: ATOMAL/Special Access Program/
+    # codeword compartment marks, bare controlled/
+    # regulated classification values (bare limited stays
+    # non-sensitive per sensitivity-d定版), FERPA/IBAN, further
+    # foreign confidential marks and CJK no-forward/no-leak/
+    # burn-after-reading/no-removal/no-copy/no-photo marks are
+    # the same stay-local declaration.  Exact marks only:
+    # limited_edition/controlled_experiment/regulated_industry/
+    # secreto_tutorial never match.
+    "atomal", "special_access_program", "codeword",
+    "controlled", "regulated", "ferpa", "iban",
+    "sigiloso", "secreto", "nur_fur_den_dienstgebrauch",
+    "riservatissimo", "staatsgeheim", "hemligstamplad",
+    "fortroligt", "salassa_pidettava", "απόρρητο",
+    "rahasia", "kumpidensyal",
+    "请勿转发", "切勿外传", "严禁转发", "不得泄露",
+    "禁止泄露", "严禁泄露", "防泄密", "阅后即焚",
+    "阅后销毁", "不得带离", "禁止带离", "不得复印",
+    "禁止复印", "不得翻拍", "禁止翻拍", "不得录像",
+    "禁止录像", "不得录屏",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -780,6 +800,12 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     # declaration (contains/categories/classifications/
     # markings=[confidential]); bare values still judged.
     "contains", "categories", "classifications", "markings",
+    # classification-check-c: field/element/attribute/
+    # component/payload container keys carry the same
+    # declaration (fields/data_elements=[confidential]);
+    # public/water values still judged non-sensitive.
+    "fields", "contents", "elements", "attributes",
+    "components", "payload",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -851,6 +877,28 @@ def _permission_denied(value: Any) -> bool:
             "denied", "refused"}:
         return True
     if tokens[:3] == ["not", "yet", "approved"]:
+        return True
+    # classification-check-c: ask-first / permission-, consent-,
+    # review- or authorisation-required, prior-approval,
+    # case-by-case/conditional and restricted/limited/internal
+    # use values deny the same permission until a human gates
+    # it; bare approved/consent_form/ask_me_anything never match.
+    if "ask" in token_set and token_set & {"first", "before"}:
+        return True
+    if token_set & {"required", "needed"} and token_set & {
+            "permission", "consent", "approval", "review",
+            "authorisation", "authorization", "opt"}:
+        return True
+    if "prior" in token_set and token_set & {
+            "approval", "consent", "permission",
+            "authorisation", "authorization"}:
+        return True
+    if tokens == ["case", "by", "case"]:
+        return True
+    if _squash_shadow(value) == "conditional":
+        return True
+    if token_set & {"restricted", "limited", "internal"} and \
+            token_set & {"use", "access"}:
         return True
     return bool(set(tokens) & {
         "denied", "prohibited", "forbidden", "never", "blocked",
@@ -936,6 +984,15 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
             "no", "never", "not", "prohibited", "forbidden",
             "denied", "blocked"}:
         return True
+    # classification-check-c: consent/approval/permission/
+    # review-required bool keys affirm the same human gate
+    # (consent_required=true); a false value never reaches
+    # here (truthy gate above).
+    if token_set & {"required", "requires", "needed"} and \
+            token_set & {"consent", "approval", "permission",
+                         "review", "authorisation",
+                         "authorization"}:
+        return True
     if token_set & {"leave", "leaves"} and not token_set & {
             "never", "not", "no"}:
         # data_leaves_device=true affirms leaving, never a
@@ -1012,6 +1069,25 @@ def _permission_key(key: Any) -> bool:
             "can", "may", "allowed", "able", "permitted",
             "permission", "allow", "eligible", "processing",
             "access", "ok"})
+    # classification-check-c: publication/release/disclose/
+    # circulation/screenshot/record/photograph permission
+    # denials and subcontractor/processor/offshore/overseas/
+    # foreign access/processing denials stay local; bare
+    # counts (publication_count=0, offshore_count=0) never match.
+    if token_set & {"publication", "publish", "release",
+                    "disclose", "circulation", "screenshot",
+                    "screenshots", "record", "photograph",
+                    "photography", "recording"} and token_set & {
+            "can", "may", "allowed", "able", "permitted",
+            "permission", "allow", "eligible", "ok"}:
+        return True
+    if token_set & {"subcontractor", "subcontractors",
+                    "processor", "processors", "offshore",
+                    "overseas", "foreign"} and token_set & {
+            "can", "may", "allowed", "able", "permitted",
+            "permission", "allow", "eligible", "processing",
+            "access", "ok"}:
+        return True
     if "leaves" in tokens or "leave" in tokens:
         return True
     return "off" in tokens and bool(
@@ -1138,7 +1214,15 @@ def _compound_mark_sensitive(value: Any) -> bool:
                     "disclose", "disclosure", "forward",
                     "circulate", "circulating", "forwarding",
                     "copy", "copying", "print", "printing",
-                    "download", "downloads", "disclosed", "shared",
+                    "download", "downloads", "downloading",
+                    # classification-check-c: photography/
+                    # recording/screenshot/publication
+                    # prohibitions are the same declaration;
+                    # bare club/studio/schedule nouns (no
+                    # negation) never match.
+                    "photography", "recording", "screenshot",
+                    "screenshots", "publication", "publish",
+                    "disclosed", "shared",
                     "distributed", "circulated", "forwarded",
                     "published", "released", "retain",
                     # classification-check: not_for_circulation /
@@ -1253,7 +1337,17 @@ def _compound_mark_sensitive(value: Any) -> bool:
             # board_game/executive_summary never match.
             "executives", "executive", "board", "management",
             "leadership", "recipient", "recipients",
-            "individuals", "named"}:
+            "individuals", "named",
+            # classification-check-c: addressee/originator/
+            # owner/admin/supervisor/manager/organization/
+            # company/firm/codeword-only audiences; bare
+            # manual/guide/training/chart/news nouns (no
+            # only) never match.
+            "addressee", "addressees", "originator", "owner",
+            "admin", "administrator", "administrators",
+            "supervisor", "supervisors", "manager",
+            "managers", "organization", "organisation",
+            "company", "firm", "codeword"}:
         return True
     if {"limited", "access"} <= token_set:
         return True
@@ -1406,6 +1500,99 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if {"use", "only"} <= token_set and token_set & {
             "government", "federal", "agency", "official",
             "law", "enforcement"}:
+        return True
+    # classification-check-c residual compounds: CUI category
+    # markings, regulated person-data nouns (student/child/
+    # education records, substance-use/HIV/lab, account/routing
+    # numbers, contact/location details, tax/national-insurance
+    # numbers, therapy/counselling, protected identities,
+    # legal-advice/solicitor-client/doctor-patient),
+    # credential and biometric compounds, strictly-limited /
+    # limited-use, commercial-confidence and destroy/shred-
+    # after-reading.  Bare life/news/book/menu/coat/manager/
+    # guide/tutorial/shop/decor/form/club/studio/tool/manual/
+    # chart/offer/edition/experiment/industry/schedule/button/
+    # theory/time/union/funding/plan/device nouns never match.
+    if "cui" in token_set and token_set & {
+            "basic", "specified", "controlled", "privacy",
+            "sp", "prvcy", "marking", "information", "data"}:
+        return True
+    if {"swift", "code"} <= token_set:
+        return True
+    if token_set & {"student", "students", "education",
+                    "school", "child", "children", "kids",
+                    "pupil", "pupils", "youth", "ferpa"} \
+            and token_set & {"data", "information", "record",
+                             "records"}:
+        return True
+    if {"substance", "use"} <= token_set:
+        return True
+    if "hiv" in token_set and token_set & {
+            "status", "data", "record", "records"}:
+        return True
+    if "lab" in token_set and token_set & {"result", "results"}:
+        return True
+    if {"social", "security"} <= token_set:
+        return True
+    if token_set & {"account", "routing"} and \
+            "number" in token_set:
+        return True
+    if token_set & {"email", "phone", "home", "residential"} \
+            and token_set & {"address", "number"}:
+        return True
+    if "gps" in token_set and token_set & {
+            "coordinate", "coordinates", "data", "location"}:
+        return True
+    if "geolocation" in token_set and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if "contact" in token_set and token_set & {
+            "detail", "details", "information"}:
+        return True
+    if "tax" in token_set and "id" in token_set:
+        return True
+    if {"national", "insurance"} <= token_set:
+        return True
+    if token_set & {"therapist", "counselling",
+                    "counseling"} and token_set & {
+            "record", "records", "notes", "data"}:
+        return True
+    if token_set & {"whistleblower", "source",
+                    "informant"} and "identity" in token_set:
+        return True
+    if {"witness", "protection"} <= token_set:
+        return True
+    # Exact pairs only: legal_advice_column (sensitivity-e
+    #定版 negative) never matches.
+    if tokens in (["legal", "advice"], ["solicitor", "client"],
+                  ["doctor", "patient"]):
+        return True
+    if "token" in token_set and token_set & {
+            "access", "auth", "session", "bearer"}:
+        return True
+    if "key" in token_set and token_set & {
+            "api", "encryption", "signing"}:
+        return True
+    if {"key", "material"} <= token_set:
+        return True
+    if "phrase" in token_set and token_set & {
+            "seed", "recovery", "mnemonic"}:
+        return True
+    if "scan" in token_set and token_set & {"retina", "iris"}:
+        return True
+    if {"face", "template"} <= token_set:
+        return True
+    if "gait" in token_set and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if {"strictly", "limited"} <= token_set or \
+            {"limited", "use"} <= token_set:
+        return True
+    if "confidence" in token_set and token_set & {
+            "commercial", "cabinet", "security"}:
+        return True
+    if token_set & {"destroy", "shred"} and \
+            {"after", "reading"} <= token_set:
         return True
     return False
 
