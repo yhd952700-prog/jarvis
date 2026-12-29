@@ -206,6 +206,37 @@ def _nonascii_fold_variants(text: str) -> list[str]:
 
 
 
+# Synonym namespace stems (h/i, metric-check-d): attribution /
+# org-form / tenant / workspace stems and their CJK spellings
+# pose beside the bare identity (tenant:alice / 租户:alice
+# beside alice) while account:/actor: already refused.  One
+# authority: member/metrics faces delegate here, no copy.
+_SYNONYM_NAMESPACE_STEMS = frozenset((
+    "account", "person", "identity", "contact",
+    "operator", "sender", "author", "creator",
+    "approver", "reviewer", "manager", "leader",
+    "staff", "worker", "actor", "delegate", "proxy",
+    "representative", "nominee", "trustee", "shareholder",
+    "founder", "director", "controller", "proprietor",
+    "stakeholder", "association", "society", "union",
+    "guild", "chamber", "federation", "confederation",
+    "alliance", "coalition", "consortium", "syndicate",
+    "cartel", "trust", "foundation", "charity",
+    "nonprofit", "cooperative", "collective",
+    "institution", "agency", "bureau", "ministry",
+    "authority", "government",
+    "org", "workspace", "department", "project",
+    "customer", "client", "vendor", "supplier",
+    "tenant", "tenancy", "lessee", "renter", "occupant",
+    "resident", "subtenant", "cotenant", "multitenant",
+    "lease", "lessor", "landlord", "organisation",
+    "organization", "division", "unit", "crew", "squad",
+    "chapter", "branch", "office",
+    "租户", "空间", "公司", "工作空间", "组织", "账户",
+    "所有者", "主人", "成员", "员工", "企业", "团队",
+    "部门", "项目", "客户"))
+
+
 def _synonym_namespace_refused(text: str) -> bool:
     """Synonym namespace identity (h, member-check-l): account:/
     person:/identity:/contact:/operator:/sender:/author:/
@@ -216,33 +247,7 @@ def _synonym_namespace_refused(text: str) -> bool:
     dotted kernel names untouched).  One authority: the
     member face delegates here instead of copying the stems.
     """
-    # Attribution / org-form stems (i, company-check-h):
-    # actor:/delegate:/proxy:/.../government:alice posed
-    # beside the bare identity while account:/person: and
-    # the reserved principal stems already refused.
-    synonym_stems = (
-        "account", "person", "identity", "contact",
-        "operator", "sender", "author", "creator",
-        "approver", "reviewer", "manager", "leader",
-        "staff", "worker", "actor", "delegate", "proxy",
-        "representative", "nominee", "trustee", "shareholder",
-        "founder", "director", "controller", "proprietor",
-        "stakeholder", "association", "society", "union",
-        "guild", "chamber", "federation", "confederation",
-        "alliance", "coalition", "consortium", "syndicate",
-        "cartel", "trust", "foundation", "charity",
-        "nonprofit", "cooperative", "collective",
-        "institution", "agency", "bureau", "ministry",
-        "authority", "government",
-        # Tenant/org-form stems (critique-check-d): tenant:/
-        # org:/workspace:/department:alice posed beside the
-        # bare identity while space:/company:/team: already
-        # refused; read:docs/llama3:8b keep.
-        "tenant", "tenancy", "lessee", "renter", "occupant",
-        "resident", "subtenant", "cotenant", "multitenant",
-        "lease", "lessor", "landlord", "org", "organisation",
-        "organization", "workspace", "department", "division",
-        "unit", "crew", "squad", "chapter", "branch", "office")
+    synonym_stems = _SYNONYM_NAMESPACE_STEMS
     from src.common.retention_value import _LEET_WORD
     for candidate in [text, *_nonascii_fold_variants(text)]:
         head = candidate.split(":", 1)[0] if ":" in candidate \

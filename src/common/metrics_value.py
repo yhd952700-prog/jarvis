@@ -94,15 +94,79 @@ def _second_identity_or_labelled(text: str) -> bool:
     if re.search(r"[^\W\d_][\u2022\u2044\u00b7\u0589\u0964"
                  r"\u2237][^\W\d_]", text):
         return True
+    # metric-check-d: slash/dot namespace spellings
+    # (tenant/alice, tenant.alice, 租户/alice) posed beside
+    # the colon spelling; stems delegate to the mascot
+    # authority, read/docs and docs/guide keep.
     from src.common.mascot_value import (
-        _labelled_bad_text, _leet_reserved,
-        _space_token_identity_refused,
+        _SYNONYM_NAMESPACE_STEMS, _labelled_bad_text,
+        _leet_reserved, _space_token_identity_refused,
         _synonym_namespace_refused)
+    from src.common.retention_value import _LEET_WORD
+    for token in text.split():
+        parts = re.split(r"[/.:]", token.strip(
+            "[](){}\u00ab\u00bb"), maxsplit=1)
+        if len(parts) == 2 and parts[1]:
+            head = parts[0].casefold()
+            folded = head.translate(_LEET_WORD)
+            if head in _SYNONYM_NAMESPACE_STEMS \
+                    or folded in _SYNONYM_NAMESPACE_STEMS \
+                    or folded.replace("l", "i", 1) \
+                    in _SYNONYM_NAMESPACE_STEMS:
+                return True
     return (_synonym_namespace_refused(text)
             or _space_token_identity_refused(text)
             or (any(ch.isdigit() for ch in text)
                 and _leet_reserved(text))
             or _labelled_bad_text(text))
+
+
+# metric-check-d: labelled/namespace hints for long text.
+# The full judgement on megabyte prose is superlinear, so
+# past 20000 chars only hint tokens judge, in a local
+# window; clean long prose keeps without the full scan.
+_LONG_TEXT_HINTS = (
+    "pin", "bank", "credit", "magic", "tax", "ssh",
+    "invite", "reset", "passw", "secret", "code",
+    "passport", "license", "voter", "social", "driver",
+    "national", "birth", "salary", "medical",
+    "身份证", "信用", "银行", "密码", "验证码", "账户",
+    "租户", "空间", "公司", "nu11", "n0ne", "gl0bal",
+    "undef1ned")
+
+
+def _second_identity_text(text: str) -> bool:
+    """Second-identity/labelled judgement for body text:
+    full judgement to 20000 chars, hint-window judgement
+    beyond (a labelled value past a garbage/prose prefix
+    rode text/presentation verbatim)."""
+    if len(text) <= 20000:
+        return _second_identity_or_labelled(text)
+    import re
+    if text[:1] in "([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010\u3014\u3016" \
+            or text[-1:] in ")]}" + \
+            "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u3015\u3017":
+        return True
+    for match in re.finditer(r"\S+", text):
+        token = match.group()
+        lowered = token.casefold()
+        suspicious = (
+            ":" in token
+            or any(ch in token for ch in
+                   "\u2022\u2044\u00b7\u0589\u0964\u2237"
+                   "【《「『〈〔〖】》」』〉〕〗")
+            or any(hint in lowered
+                   for hint in _LONG_TEXT_HINTS)
+            or (not token.isascii()
+                and any(ch.isascii() and ch.isalpha()
+                        for ch in token)))
+        if not suspicious:
+            continue
+        snippet = text[max(0, match.start() - 80):
+                       match.end() + 80]
+        if _second_identity_or_labelled(snippet):
+            return True
+    return False
 
 
 def _label_text(value: Any, max_len: int) -> Optional[str]:
@@ -229,13 +293,29 @@ def status_code_or_none(value: Any) -> Optional[int]:
 
 def audit_health(value: Any) -> tuple[float, float]:
     """(lag_seconds, failing) from an audit-health mapping; a
-    non-dict/garbage age reads no-lag and only real True is failing."""
+    non-dict/garbage age reads no-lag and only real True is failing.
+    metric-check-d: shadow spellings (【failing】/f4iling/
+    account:failing) read healthy beside the exact key; a
+    shadow key judges as the same field, conflict fails
+    closed (any True failing, largest judged lag)."""
     if type(value) is not dict:
         return 0.0, 0.0
-    age = duration_or_none(
-        dict.get(value, "oldest_inflight_age_seconds"))
-    return (age or 0.0), (1.0 if flag(dict.get(value, "failing"))
-                          else 0.0)
+    from src.common.retention_value import shadow_word
+    lag = 0.0
+    failing = 0.0
+    for key, item in value.items():
+        if type(key) is not str:
+            continue
+        tail = key.replace("/", ":").replace(".", ":") \
+            .rsplit(":", 1)[-1]
+        judged_key = shadow_word(tail)
+        if judged_key == "failing" and flag(item):
+            failing = 1.0
+        elif judged_key == "oldestinflightageseconds":
+            age = duration_or_none(item)
+            if age is not None and age > lag:
+                lag = age
+    return lag, failing
 
 
 def text_or_empty(value: Any) -> str:
@@ -251,8 +331,7 @@ def text_or_empty(value: Any) -> str:
     from src.common.redaction import contains_secret
     if contains_secret(value) \
             or _shadow_or_split(value, gated=True) \
-            or (len(value) <= 20000
-                and _second_identity_or_labelled(value)):
+            or _second_identity_text(value):
         return ""
     return _canonical(value)
 
@@ -272,7 +351,26 @@ def groups_or_empty(value: Any) -> list[str]:
     from src.common.principal_names import shadow_fold_text
     seen: set[str] = set()
     groups = []
-    for item in value[:MAX_GROUPS]:
+    # metric-check-d: exact repeats / wrapped garbage are
+    # cheap and never eat the scan budget (1000 duplicates
+    # hid the true group behind them); scan until
+    # MAX_GROUPS distinct judged groups, bounded examined.
+    raw_seen: set[str] = set()
+    judged_count = 0
+    for item in value[:1000000]:
+        if len(groups) >= MAX_GROUPS:
+            break
+        if type(item) is str:
+            if item in raw_seen:
+                continue
+            raw_seen.add(item)
+            if item[:1] in "([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010\u3014\u3016" \
+                    or item[-1:] in ")]}" + \
+                    "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u3015\u3017":
+                continue
+        judged_count += 1
+        if judged_count > 10000:
+            break
         judged = label(item, default="")
         key = shadow_fold_text(judged) if judged else ""
         if judged and key not in seen:
@@ -348,7 +446,14 @@ def mapping_or_empty(value: Any) -> dict:
         return {}
     from src.common.experiment_value import bounded_clean
     cleaned = bounded_clean(value)
-    return cleaned if type(cleaned) is dict else {}
+    if type(cleaned) is not dict:
+        return {}
+    # metric-check-d: shadow/sensitive keys and labelled
+    # values rode details/metadata beside the params face
+    # that already dropped them; clean via the report
+    # params authority (first spelling wins).
+    from src.common.report_value import _report_params_clean
+    return _report_params_clean(cleaned)
 
 
 # -- metric-check-c 20261227: dual-engine metric contracts --
@@ -485,11 +590,24 @@ def presentation_name_or(value: Any, default: str) -> str:
                r"(\.[A-Za-z_][A-Za-z0-9_]*)*")
     from src.common.redaction import contains_secret
 
+    from src.common.principal_names import (
+        reserved_principal_identity)
+
     def _ok(candidate: Any) -> bool:
+        # metric-check-d: glued labelled / leet-reserved
+        # identifiers (magiclink<value>, nu11,
+        # global_legacy) rode IPC facts as type/module
+        # names; judge the whole name and each segment.
         return type(candidate) is str \
             and len(candidate) <= 256 \
             and re.fullmatch(pattern, candidate) is not None \
-            and not contains_secret(candidate)
+            and not contains_secret(candidate) \
+            and not reserved_principal_identity(candidate) \
+            and not _second_identity_or_labelled(candidate) \
+            and not any(
+                reserved_principal_identity(segment)
+                or _second_identity_or_labelled(segment)
+                for segment in candidate.split("."))
 
     if _ok(value):
         return value
@@ -548,8 +666,7 @@ def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
         return None
     from src.common.redaction import contains_secret
     if contains_secret(value) or _shadow_or_split(value) \
-            or (len(value) <= 20000
-                and _second_identity_or_labelled(value)):
+            or _second_identity_text(value):
         return None
     return _canonical(value)
 
@@ -635,6 +752,13 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
                   else _presentation_decimal(
                       confidence_raw, digits=4))
     if confidence_raw is not None and confidence is None:
+        return None
+    # metric-check-d: confidence is a 0..1 forecast score
+    # (forecast authority); 999/nan/inf/-0.1 fabricated
+    # verdicts rode beside the range-checked faces.
+    if confidence is not None and not (
+            math.isfinite(confidence)
+            and 0.0 <= confidence <= 1.0):
         return None
     historical = _presentation_decimal(value.get("historical_avg"))
     if historical is None:

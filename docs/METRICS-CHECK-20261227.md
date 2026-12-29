@@ -271,3 +271,67 @@ Deploy note: namespace/reserved/device/encoded metric
 labels now fold to the unknown bucket. Unverified: CI
 terminal, full conftest, resident old tree, Windows real
 machine, real sidecar/accounts.
+
+## metric-check-d residual 2026-12-28
+
+Residual new shapes (metrics a-f + metric-c + metric
+20261228 + presentation a-d judged faces not redone; probe
+temp-only first, all hit). Judgement stays sole authority
+`src/common/metrics_value.py`, namespace stems in the mascot
+authority, params cleaning in the report authority, shadow
+keys in the retention authority, no second copy. 24-house
+mockery stays on until they mock us as perversely ruthless;
+this batch repays: tenant namespace label second identity,
+labelled value past a long prose prefix, shadow audit key
+read healthy, mapping shadow keys rode.
+
+1. Tenant/org/workspace/CJK namespace labels
+   (`tenant:alice`, `org:alice`, `租户:alice`,
+   `tenant/alice`, `tenant.alice`) rode as second label
+   series beside account:/actor: already refused. Stems
+   added to the mascot synonym authority; slash/dot
+   spellings judge in metrics; `read/docs`, `docs/guide`,
+   bare `tenant`/`租户`, prose keep.
+2. Labelled/namespace text past 20000 chars rode
+   `text_or_empty`/presentation refill verbatim (the full
+   judgement is superlinear on megabyte prose, so it was
+   gated off). Hint tokens now judge in a local window;
+   clean long prose (`bank account explained`,
+   `token count 5`) keeps.
+3. `audit_health` shadow keys (`【failing】`, `f4iling`,
+   `account:failing`, shadow lag key) read healthy/no-lag
+   beside the exact key. Shadow key judges as the same
+   field, conflict fails closed.
+4. `mapping_or_empty` shadow/sensitive keys and labelled
+   values (`4uthor`, `bank_account`, nested `ssh_key`,
+   `credit score 750` note) rode details/metadata beside
+   the params face that already dropped them; cleaned via
+   the report params authority, first spelling wins.
+5. `presentation_name_or` glued labelled/leet-reserved
+   identifiers (`magiclink<value>`, `taxid<digits>`,
+   `nu11`, `global_legacy`, dotted segment spellings)
+   rode IPC facts as type/module names; now refused.
+6. `groups_or_empty` exact-repeat/wrapped garbage prefix
+   ate the 1000 scan budget and hid the true group;
+   cheap garbage never eats the budget, scan to 1000
+   distinct judged groups (bounded examined/judged).
+7. Presentation verdict confidence `999`/`nan`/`inf`/
+   `-0.1` fabricated scores rode beside the range-checked
+   forecast face; confidence is finite 0..1 only.
+
+Guard `tests/test_metric_check_d_20261228.py` red 7 ->
+green 7; narrow regression metric/metrics/presentation
+all batches + dual-engine contracts 71 passed / 17 red
+(sparse sidecar missing + upstream Space-required +
+collector/text/transport baseline reds, same class as
+presentation-check-d; `--noconftest`, high load; CI
+terminal decides), mascot i/h + member m/l 14 passed /
+1 red (password-manager upstream secret baseline); ruff
+F,E9 clean; premerge script absent from sparse tree, not
+run; tests zero deletion. Stored bad rows not
+rewritten/deleted (Hughes approved deletion, backup+list+
+CI-green round). Deploy note: tenant/org/CJK namespace
+metric labels now fold to the unknown bucket, long
+labelled text reads empty, mapping sensitive keys drop.
+Unverified: CI terminal, full conftest, resident old
+tree, Windows real machine, real sidecar/accounts.
