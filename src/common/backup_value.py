@@ -201,6 +201,17 @@ def judged_backup_id(value: Any) -> Optional[str]:
     # and leet reserved (nu11/gl0bal_legacy) spellings posed
     # as a second backup beside the bare id; namespace
     # delegates compliance, leet-reserved mascot.
+    # backup-check-l: space namespace/leet identity
+    # (lead human+CJK+alice / team nu11) rode beside the
+    # bare id while the joined spelling already refused;
+    # each whitespace token judges by grant authority
+    # (report-check-l pattern, symbol tokens keep).
+    from src.common.grant_value import (
+        _identity_shape_refused as _grant_shape_refused)
+    if any(any(ch.isalnum() for ch in token)
+           and _grant_shape_refused(token)
+           for token in text.split()):
+        return None
     from src.common.compliance_value import _namespace_rest
     from src.common.mascot_value import _leet_reserved
     if _namespace_rest(text) is not None or (
@@ -473,14 +484,23 @@ def _clean_path_text(value: Any) -> Optional[str]:
     from src.common.principal_names import overlay_mark_refused
     if overlay_mark_refused(text):
         return None
-    if len(text) >= 2 and (text[0], text[-1]) in (
-            ("[", "]"), ("\u00ab", "\u00bb"), ("(", ")")):
+    _wrap_pairs = (
+        ("[", "]"), ("\u00ab", "\u00bb"), ("(", ")"),
+        ("\u3010", "\u3011"), ("\u300a", "\u300b"),
+        ("\u300c", "\u300d"), ("\u300e", "\u300f"),
+        ("\u3014", "\u3015"), ("\u3008", "\u3009"))
+    if len(text) >= 2 and (text[0], text[-1]) in _wrap_pairs:
+        return None
+    # backup-check-l: fullwidth separator segment
+    # (alice\uff1abob.txt / alice\uff0fbob.txt) rode backup/
+    # manifest paths as a second identity beside the
+    # ASCII spelling; pure CJK names keep.
+    if any(ch in text for ch in
+           "\uff1a\uff0f\uff3c\uff0d\uff3f\uff0e"):
         return None
     for part in text.replace("\\", "/").split("/"):
         if len(part) >= 2 and (
-                (part[0], part[-1]) in (
-                    ("[", "]"), ("\u00ab", "\u00bb"),
-                    ("(", ")"))):
+                (part[0], part[-1]) in _wrap_pairs):
             return None
         # backup-check-k: namespace/leet-reserved/labelled
         # segment (human+CJK+alice.txt / nu11.txt /
@@ -492,9 +512,8 @@ def _clean_path_text(value: Any) -> Optional[str]:
             _namespace_leet_labelled)
         stem = part.rsplit(".", 1)[0] if "." in part else part
         if _namespace_leet_labelled(part) or (
-                len(stem) >= 2 and (stem[0], stem[-1]) in (
-                    ("[", "]"), ("\u00ab", "\u00bb"),
-                    ("(", ")"))):
+                len(stem) >= 2
+                and (stem[0], stem[-1]) in _wrap_pairs):
             return None
     try:
         text.encode("utf-8")
