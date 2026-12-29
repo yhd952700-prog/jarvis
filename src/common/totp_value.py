@@ -138,6 +138,25 @@ def _decoded(text: str) -> str:
     return _invite_decoded(text)
 
 
+def _grouping_folded(text: str) -> str:
+    """Variant-hyphen grouping + filler inserts, one spelling.
+
+    The invite one-time face already folds Unicode hyphens to
+    the issued "-" and strips invisible filler/variation-
+    selector inserts (invite-check-f/g); the digit/backup
+    faces refused the same copied code (code-check-c).
+    """
+    from .principal_names import _INVISIBLE_FILLERS
+
+    text = "".join(
+        ch for ch in text
+        if ch not in _INVISIBLE_FILLERS
+        and not "\ufe00" <= ch <= "\ufe0f")
+    for hyphen in ("‐", "‑", "‒", "–", "—", "−", "－"):
+        text = text.replace(hyphen, "-")
+    return text
+
+
 def digit_code_or_none(
         value: Any, *, min_len: int, max_len: int) -> Optional[str]:
     """Presented digit code (TOTP / pairing) canonical or None.
@@ -158,7 +177,7 @@ def digit_code_or_none(
     text = _plain(value)
     if text is None or len(text) > 8 * max_len + 16:
         return None
-    text = _decoded(text).strip()
+    text = _grouping_folded(_decoded(text)).strip()
     if not text or len(text) > 4 * max_len + 8:
         return None
     digits = []
@@ -204,8 +223,9 @@ def backup_code_canonical_or_none(value: Any) -> Optional[str]:
     text = _plain(value)
     if text is None or len(text) > 512:
         return None
-    # Encoded spellings decode first (code-check-b).
-    text = _decoded(text).strip()
+    # Encoded spellings decode first (code-check-b);
+    # variant-hyphen grouping folds (code-check-c).
+    text = _grouping_folded(_decoded(text)).strip()
     if not text or any(
             unicodedata.category(ch) in ("Cc", "Cf", "Cs")
             and ch != "\t" for ch in text):
@@ -215,6 +235,18 @@ def backup_code_canonical_or_none(value: Any) -> Optional[str]:
     folded = strip_shadow_glyphs(shadow_fold_text(text)).upper()
     if len(folded) > len(text) \
             or not _BACKUP_WIRE_RE.fullmatch(folded):
+        return None
+    # Doubled/edge grouping refuses, same as the digit face
+    # (code-check-c); single grouping separators only.
+    separator = True
+    for ch in folded:
+        if ch in " \t-" or unicodedata.category(ch) == "Zs":
+            if separator:
+                return None
+            separator = True
+        else:
+            separator = False
+    if separator:
         return None
     canonical = folded.replace("-", "").replace(" ", "") \
         .replace("\t", "")

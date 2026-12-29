@@ -94,12 +94,13 @@ def secret_hash_or_raise(value: Any) -> str:
     Code-check-b: upper/fullwidth/encoded/padded spellings
     of the same digest canonicalize to the producer spelling
     instead of never matching at claim/verify time.
+    Code-check-c: NBSP/newline padding is the same padding.
     """
     if type(value) is str and len(value) <= 1024:
         from .invite_value import _decoded
 
         canonical = unicodedata.normalize(
-            "NFKC", _decoded(value.strip(" \t"))).lower()
+            "NFKC", _decoded(value.strip())).lower()
         if _HEX_DIGEST_RE.fullmatch(canonical):
             return canonical
     if type(value) is not str or not _HASH_RE.fullmatch(value) \

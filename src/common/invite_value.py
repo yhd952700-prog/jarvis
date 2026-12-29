@@ -87,6 +87,13 @@ def invite_identity_or_none(value: Any) -> Optional[str]:
             or any(ch in ";|?#,<>。" for ch in value):
         return None
     decoded = _decoded(value)
+    # Code-check-c: a bare email principal the principal
+    # authority keeps was refused by the secret-shape scan
+    # (redaction email shape is PII, not a credential);
+    # labelled/secret local parts still judge below.
+    from src.common.principal_names import principal_or_none
+    bare_email = "@" in decoded \
+        and principal_or_none(decoded) == decoded
     # Invite-check-g: variant bullet/Z-notation/backslash
     # spellings rode beside the bare name; the catalog
     # encoded-variant authority already refuses them.
@@ -96,9 +103,9 @@ def invite_identity_or_none(value: Any) -> Optional[str]:
             or _encoded_variant_refused(decoded) \
             or any(ch in ";|?#,<>。" for ch in decoded) \
             or identity_edge_refused(decoded) \
-            or secret_shaped_text(decoded) \
-            or secret_shaped_text(decoded.replace("‐", "-")
-                                  .replace("‑", "-")):
+            or (not bare_email and secret_shaped_text(decoded)) \
+            or (not bare_email and secret_shaped_text(
+                decoded.replace("‐", "-").replace("‑", "-"))):
         return None
     return decoded
 
@@ -117,8 +124,10 @@ def stored_code_hash_or_empty(value: Any) -> str:
     if type(value) is not str or len(value) > 1024:
         return ""
     # Invite-check-g: a variant-colon spelling of the same
-    # digest read as no live code.
-    text = value.strip(" \t")
+    # digest read as no live code. Code-check-c: NBSP/newline
+    # padding is the same padding as space/tab, not a dead
+    # code; internal whitespace still refuses below.
+    text = value.strip()
     for colon in ("∶", "꞉", "⦂", "˸"):
         text = text.replace(colon, ":")
     canonical = unicodedata.normalize(
