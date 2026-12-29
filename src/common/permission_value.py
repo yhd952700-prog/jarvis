@@ -62,6 +62,21 @@ def _reserved_or_invisible(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Bare email is an identity, not a credential
+    # (permission-check-l: alice@example.com id/actor read
+    # empty while principal/mascot keep it; labelled email
+    # still judges below via the labelled authority).
+    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                    r"\.[A-Za-z]{2,}", text.strip()):
+        return False
+    # Labelled bank/pin/PII is the same credential on every
+    # permission face (permission-check-l: bank_account-<d> /
+    # my pin is <d> / magic.link.<v> rode title/detail/actor
+    # while mascot already refused them); delegate there.
+    from src.common.mascot_value import _labelled_bad_text
+
+    if _labelled_bad_text(text):
+        return True
     from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
 
@@ -86,6 +101,9 @@ def _pii_text(text: str) -> bool:
     email id keeps (permission-check-k/g)."""
     from src.common.redaction import pii_violations
 
+    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                    r"\.[A-Za-z]{2,}", text.strip()):
+        return False
     return bool(pii_violations(text))
 
 
@@ -204,7 +222,8 @@ _LEET_FOLD = str.maketrans(
     {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s",
      "7": "t", "@": "a", "$": "s"})
 _NAMESPACE_STEMS = ("subject", "login", "chief", "guest",
-                    "viewer", "human")
+                    "viewer", "human", "role", "agent", "user",
+                    "admin", "device", "team")
 
 
 def _shadow_word(text: str) -> str:
@@ -216,22 +235,72 @@ def _shadow_word(text: str) -> str:
     protective faces fold it, permissive faces never do.
     """
     core = shadow_fold_text(text.strip())
-    core = core.strip("[]\u00ab\u00bb()<>")
+    core = core.strip("[]\u00ab\u00bb()<>\u3010\u3011")
     core = core.rstrip(
         "\u3002\uff61\u2022\u00b7\u30fb\u2982\u2236.")
     return core.translate(_LEET_FOLD)
 
 
+def _protective_word(text: str) -> str:
+    """Dot/slash-split protective spelling (permission-check-l:
+    ``d.eny`` / ``d.elete`` / ``pay.ment`` lost the protective
+    rule/declaration); protective faces fold it, permissive
+    faces never do."""
+    return re.sub(r"(?<=[a-z0-9])[./](?=[a-z0-9])", "",
+                  _shadow_word(text))
+
+
 def _namespace_synonym(text: str) -> bool:
     """``subject:alice`` tool/operation second identity;
     ``file:read`` resource shapes keep (permission-check-k).
-    """
+    Synonym stems (account:/person:/worker:alice, the
+    non-ASCII separator and leet-stem spellings) delegate to
+    the mascot stem authority (permission-check-l: they rode
+    every permission face beside the bare identity)."""
+    from src.common.mascot_value import (
+        _synonym_namespace_refused)
+
+    if _synonym_namespace_refused(text):
+        return True
     folded = shadow_fold_text(text)
     for stem in _NAMESPACE_STEMS:
+        # Dashed/underscored natural ids keep (agent-alice,
+        # permission-check-g); colon/dot/non-ASCII separators
+        # are the namespace second identity.
         if folded.startswith(stem) and len(folded) > len(stem) \
-                and not folded[len(stem)].isalnum():
+                and folded[len(stem)] not in "-_" \
+                and not (folded[len(stem)].isascii()
+                         and folded[len(stem)].isalnum()):
             return True
     return False
+
+
+def _leet_reserved(text: str) -> bool:
+    """Leet spelling of a reserved word (nu11 beside null;
+    1 folds to i in one table and l in the other)."""
+    folded = shadow_fold_text(text)
+    shadow = _shadow_word(text)
+    variants = {shadow, shadow.replace("i", "l")}
+    return bool(variants & {"null", "none", "undefined",
+                            "global_legacy"}) \
+        and folded not in ("null", "none", "undefined",
+                           "global_legacy")
+
+
+def _namespace_tail(text: str) -> str:
+    """Tail of a synonym-namespace spelling, for protective
+    shadow-row judgement only (permission-check-l:
+    ``account:file`` denied beside ``file`` granted and
+    ``account:allowed`` beside ``allowed`` were skipped)."""
+    if _namespace_synonym(text):
+        for sep in (":",):
+            if sep in text:
+                return text.split(sep, 1)[1]
+        match = re.match(r"^[A-Za-z0-9]+[^\x00-\x7f]+(.*)$",
+                         text, re.DOTALL)
+        if match:
+            return match.group(1)
+    return text
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -261,7 +330,9 @@ def name_or_none(value: Any) -> Optional[str]:
             or _shadow_identity(judged) \
             or _secret_shaped(judged) or _pii_text(judged) \
             or (" " not in judged
-                and _shadow_word(judged) != shadow_fold_text(judged)):
+                and (_namespace_synonym(judged)
+                     or _shadow_word(judged)
+                     != shadow_fold_text(judged))):
         return None
     return judged
 
@@ -337,6 +408,7 @@ def id_or_none(value: Any) -> Optional[str]:
             or _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _shadow_identity(folded) \
+            or _namespace_synonym(folded) \
             or _secret_shaped(folded):
         return None
     # Windows device stems / trailing-dot / traversal spellings
@@ -385,6 +457,7 @@ def actor_or_none(value: Any) -> Optional[str]:
             or _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _shadow_identity(folded) \
+            or _namespace_synonym(folded) \
             or _secret_shaped(folded) \
             or _alias_identity(folded) \
             or (_pii_text(folded) and not re.fullmatch(
@@ -415,6 +488,7 @@ def operation_or_none(value: Any) -> Optional[str]:
 
     if identity_edge_refused(op) or identity_shape_refused(op) \
             or _namespace_synonym(op) \
+            or _leet_reserved(op) \
             or _shadow_identity(op) \
             or _invisible(op) or _secret_shaped(op) \
             or not any(ch.isalnum() for ch in op) \
@@ -466,7 +540,8 @@ def grants_or_empty(grants: Any,
         # (permission-check-j: ``fil%65: denied`` beside
         # ``file: granted`` was skipped whole and the grant
         # stood); an encoded spelling never grants.
-        decoded_cat = _decode_encoded(cat.strip())
+        decoded_cat = _namespace_tail(
+            _decode_encoded(cat.strip()))
         # Wrapped/leet category still denies beside the exact
         # grant, never grants itself (permission-check-k:
         # ``[file]: denied`` beside ``file: granted`` was
@@ -480,7 +555,8 @@ def grants_or_empty(grants: Any,
             if type(act) is not str \
                     or len(act) > MAX_OPERATION_CHARS * 4:
                 continue
-            decoded_act = _decode_encoded(act.strip())
+            decoded_act = _namespace_tail(
+                _decode_encoded(act.strip()))
             if _shadow_word(decoded_act) \
                     not in out[judged_cat]:
                 continue
@@ -567,7 +643,7 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
         # to itself; the same spelling of auto never
         # permissively rides (permission-check-k, entity-auto
         # precedent).
-        shadow_decision = _shadow_word(text)
+        shadow_decision = _protective_word(text)
         if folded not in ("deny", "ask", "auto") \
                 and shadow_decision in ("deny", "ask"):
             folded = shadow_decision
@@ -588,9 +664,9 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
             # A protective rule for a known reserved/sensitive
             # operation cannot be masked by garbage protective
             # filler eating the cap (permission-check-k).
-            known_op = _shadow_word(op) in judged_reserved \
-                or _shadow_word(op) in judged_sensitive \
-                or _shadow_word(op) in judged_aliases
+            known_op = _protective_word(op) in judged_reserved \
+                or _protective_word(op) in judged_sensitive \
+                or _protective_word(op) in judged_aliases
             if known_op or len(protective) < 4096:
                 protective.append((op, decision, folded))
         elif folded == "auto" and not entity_decision \
@@ -612,10 +688,10 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
             # Wrapped/variant-tail/leet protective key folds
             # to the real operation; shadow auto key drops
             # (permission-check-k).
-            if _shadow_word(op) != shadow_fold_text(op.strip()):
+            if _protective_word(op) != shadow_fold_text(op.strip()):
                 if judged == "auto":
                     continue
-                op = _shadow_word(op)
+                op = _protective_word(op)
         nop = operation_or_none(op)
         if nop is None:
             continue
@@ -759,6 +835,7 @@ def tool_name_or_none(value: Any) -> Optional[str]:
         return None
     if identity_edge_refused(folded) \
             or _namespace_synonym(folded) \
+            or _leet_reserved(folded) \
             or _homoglyph_shadow(folded) or _invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded) \
@@ -816,7 +893,7 @@ def declared_operation_texts(value: Any) -> List[str]:
             # same declaration (permission-check-k:
             # ``paym3nt`` / ``[payment]`` scanned as no
             # reserved op); upgrade-only scan decides.
-            shadow = _shadow_word(item.strip())
+            shadow = _protective_word(item.strip())
             if shadow != shadow_fold_text(item.strip()) \
                     and shadow not in seen_texts \
                     and len(out) < 8192:
@@ -916,7 +993,7 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     # second claim (permission-check-k: ``allow3d: false``
     # beside ``allowed: true`` read allowed).
     if any(type(key) is str and key not in known
-           and _shadow_word(key) in known
+           and _shadow_word(_namespace_tail(key)) in known
            for key in value.keys()):
         return None
     out: Dict[str, Any] = {
