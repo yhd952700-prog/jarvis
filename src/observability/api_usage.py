@@ -88,8 +88,8 @@ CANDIDATE_PREFIXES: Tuple[str, ...] = (
     "/v1/auth",
     # 非 196 deprecated 单列面（2026-12-29 线5删旧）：精确路由，
     # _under 只命中 query 本身，正式面 /v1/knowledge/search 不计数。
-    # 前端唯一真实调用方 ui2-workbench knowledgeQuery 待界面线迁
-    # search 后，本面走加速门报 Hughes 一次批删除。
+    # 调用方已全迁 search（界面 R17/测试 R20），本面与旧 5 面
+    # 同批走加速门报 Hughes 一次批删除，批删后观察行同步撤。
     "/v1/knowledge/query",
 )
 
@@ -126,6 +126,22 @@ _KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {}
 #: epoch 后调用（last_seen >= epoch），epoch 前调用如实单列
 #: pre_epoch_ops 不隐藏。epoch 后仍有调用照常使 gate 无效。
 SURFACE_EPOCHS: Dict[str, float] = {}
+
+#: candidate196 迁完面观察 epoch（2026-12-29 线5删旧第二十四批）：
+#: 旧 6 面调用方已全迁正式面（界面 R17 12:54 PST + 测试 R20
+#: 13:10 PST，取整 13:11 America/Tijuana = 1798578660）。
+#: 迁移前预期流量永久计入会使零调用清单永远归不了零，故与
+#: legacy SURFACE_EPOCHS 同口径：zero_call 只计 epoch 后调用
+#: （last_seen >= epoch），epoch 前调用单列 pre_epoch 不隐藏；
+#: epoch 后仍有调用照常使零调用不成立。retain 面不登记 epoch。
+CANDIDATE_OP_EPOCHS: Dict[Tuple[str, str], float] = {
+    ("POST", "/v1/accounts/backup/export"): 1798578660.0,
+    ("POST", "/v1/accounts/backup/import"): 1798578660.0,
+    ("POST", "/v1/accounts/delete-my-data"): 1798578660.0,
+    ("POST", "/v1/accounts/export/all"): 1798578660.0,
+    ("POST", "/v1/accounts/recovery/local"): 1798578660.0,
+    ("POST", "/v1/knowledge/query"): 1798578660.0,
+}
 
 #: legacy 协作空间读面观察种类（任务统一第五期删面前证据）：
 #: HTTP 计数（/v1/spaces）分不清权威视图与 legacy 视图，故在
@@ -617,7 +633,23 @@ class ApiUsageStore:
                 "total_calls": sum(
                     e["count"] for e in ops.values()
                     if e["group"] == "candidate196"),
-                "zero_call_ops": _zero(candidate_registered),
+                "zero_call_ops": (
+                    [] if ledger_error is not None else [
+                        {"method": m, "template": t}
+                        for m, t in sorted(set(candidate_registered))
+                        if (m, t) not in ops
+                        or ops[(m, t)]["last_seen"]
+                        < CANDIDATE_OP_EPOCHS.get((m, t), 0.0)
+                    ]),
+                # epoch 前被调过的迁完面如实单列，不隐藏不污染归零。
+                "pre_epoch_called_ops": (
+                    [] if ledger_error is not None else [
+                        {"method": m, "template": t}
+                        for m, t in sorted(CANDIDATE_OP_EPOCHS)
+                        if (m, t) in ops
+                        and ops[(m, t)]["last_seen"]
+                        < CANDIDATE_OP_EPOCHS[(m, t)]
+                    ]),
             },
             "legacy_surfaces": surfaces,
             # legacy 读面专属计数：与 /v1/spaces HTTP 计数分开，

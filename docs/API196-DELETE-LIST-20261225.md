@@ -725,3 +725,21 @@ openapi 重生 fail-closed；改述为「API 密钥」「账号标识/令牌」
 安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
 待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R27 candidate 迁完 6 面观察 epoch 真接线（2026-12-29 线5第二十四批）
+
+认账：运行时观察 epoch 真接线层，非真删，证明不算完成
+不算还账。真发现：candidate196 零调用清单按全时 called
+计算，旧 6 面调用方已全迁（界面 R17/测试 R20），迁移前
+预期流量若曾落账将永久污染零调用清单、删除门永远归不了
+零；legacy 面已有 SURFACE_EPOCHS 先例，candidate 面缺同
+口径。本批 src/observability/api_usage.py 登记
+CANDIDATE_OP_EPOCHS（迁完 6 面，epoch 2026-12-29 13:11
+America/Tijuana）：zero_call 只计 epoch 后调用，epoch 前
+调用单列 pre_epoch_called_ops 不隐藏，epoch 后调用照常
+使零调用不成立，retain 面无 epoch 不受影响；账本不可读
+时两清单同清空 fail-closed。守卫
+tests/observability/test_oldapi_delete_proof24.py 先红 4
+后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。
