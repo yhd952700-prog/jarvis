@@ -501,3 +501,91 @@ def translate_result_or_none(value: Any) -> Optional[dict]:
         "confidence": float(confidence) + 0.0,
         "from_cache": from_cache,
     }
+
+
+# --- DeepSeek Harness audit (queue 135, MIT design learned) ---
+# dsh: everything-is-a-plugin on Cordis; a profile is a named
+# composition of ordered bundles, patch layers replace whole
+# rows by id (later wins), sandbox and approval are independent
+# knobs, external plugins execute trusted host code, developer
+# preview with breaking changes. Jarvis stricter: composition
+# bound to a named Space, registered bundles with base first,
+# patches can never remove the approval/sandbox/spend core
+# rows, external install is code deployment (owner approval,
+# exact pin, licence checked), full access never pairs with
+# approval-never, garbage reads None and never boots.
+
+CORE_ROWS = frozenset({"approval", "sandbox", "spend-cap"})
+SANDBOX_MODES = frozenset({
+    "read-only", "workspace-write", "danger-full-access",
+})
+APPROVAL_POLICIES = frozenset({"ask", "never"})
+_PINNED_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+
+
+def judged_plugin_composition(
+        profile, space_id, bundles, patch_targets,
+        patch_removes, external_plugins,
+        owner_approved_external, sandbox_mode,
+        approval_policy):
+    """Plugin composition admission; garbage reads None."""
+    if type(owner_approved_external) is not bool:
+        return None
+    if type(profile) is not str or type(space_id) is not str \
+            or type(sandbox_mode) is not str \
+            or type(approval_policy) is not str:
+        return None
+    for rows in (bundles, patch_targets, patch_removes,
+                 external_plugins):
+        if type(rows) not in (list, tuple):
+            return None
+    if any(type(b) is not str for b in bundles):
+        return None
+    if any(type(t) is not str
+           for t in list(patch_targets) + list(patch_removes)):
+        return None
+    if any(type(e) is not dict for e in external_plugins):
+        return None
+    if not profile.strip() or not space_id.strip():
+        return None
+    if space_id == "*":
+        return "refuse_wildcard_space"
+    if not bundles:
+        return "refuse_no_bundles"
+    if len(bundles) > 32:
+        return "refuse_too_many_bundles"
+    if bundles[0] != "base":
+        return "refuse_base_not_first"
+    if len(set(bundles)) != len(bundles):
+        return "refuse_duplicate_bundle"
+    if any(not b.strip() or b == "*" for b in bundles):
+        return "refuse_unregistered_bundle"
+    touched = set(patch_targets) | set(patch_removes)
+    if touched & CORE_ROWS:
+        return "refuse_patch_removes_core"
+    if external_plugins and not owner_approved_external:
+        return "refuse_external_not_approved"
+    for ext in external_plugins:
+        name = ext.get("name")
+        version = ext.get("version")
+        licence = ext.get("licence_checked")
+        if type(name) is not str or not name.strip() \
+                or type(version) is not str \
+                or type(licence) is not bool:
+            return None
+        if not _PINNED_VERSION.match(version):
+            return "refuse_unpinned_external"
+        if not licence:
+            return "refuse_licence_unchecked"
+    if sandbox_mode not in SANDBOX_MODES:
+        return "refuse_unknown_sandbox"
+    if approval_policy not in APPROVAL_POLICIES:
+        return "refuse_unknown_approval"
+    if sandbox_mode == "danger-full-access" \
+            and approval_policy == "never":
+        return "refuse_full_access_no_approval"
+    return "boot"
+
+
+def plugin_composition_may_boot(**kwargs) -> bool:
+    return judged_plugin_composition(**kwargs) == "boot"
