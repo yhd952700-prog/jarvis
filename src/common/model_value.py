@@ -73,6 +73,12 @@ def _identity(v: Any) -> Optional[str]:
     if squashed in _RESERVED_IDENTITIES or squashed.startswith(
             ("role:", "principal:")):
         return None
+    # Injection separators (model-check-j): alice;bob /
+    # alice|bob / comma / ? / # posed beside the bare
+    # identity (principal-check-n); email, llama3:8b and
+    # openai/gpt-4 keep.
+    if any(ch in x for ch in ";|,?#"):
+        return None
     # Traversal identity (model-check-h): ../alice, a\\b and
     # a//b posed beside the bare id while provider/model
     # slash ids (openai/gpt-4) are legitimate single segments.
@@ -107,8 +113,8 @@ def _folded_status(v: Any) -> Optional[str]:
         # the one principal shadow fold.
         from src.common.principal_names import (
             shadow_fold_text, strip_shadow_glyphs)
-        folded = "".join(
-            shadow_fold_text(strip_shadow_glyphs(v)).split())
+        folded = "".join(shadow_fold_text(
+            strip_shadow_glyphs(_decoded(v))).split())
         if folded in REGISTRY_STATUSES:
             return folded
     return None
@@ -126,7 +132,7 @@ def model_enum_or_none(value: Any, values: Any) -> Optional[str]:
     from src.common.catalog_value import squashed_key
     if type(value) is not str or len(value) > 200:
         return None
-    folded = squashed_key(value)
+    folded = squashed_key(_decoded(value))
     if not folded:
         return None
     for canonical in values:
@@ -155,8 +161,38 @@ def model_owner_or_none(v: Any) -> Optional[str]:
     return _identity(v)
 
 
+def model_provider_or_none(v: Any) -> Optional[str]:
+    # Provider is an identity, not free text (model-check-j):
+    # alice;bob / null rode both registries under label/text
+    # judgement; Azure OpenAI / AT&T keep.
+    return _identity(v)
+
+
+def _decoded(text: str) -> str:
+    """Entity/percent/escape + QP decoding, one spelling.
+
+    Decoding delegates to the protocol authority; QP is the
+    one encoding it does not cover (model-check-j encoded
+    vocabulary reads the true word, never resurrects active).
+    """
+    from src.common.protocol_value import decoded_identity_text
+    if type(text) is not str or len(text) > 512:
+        return text
+    decoded = decoded_identity_text(text)
+    if "=" in decoded:
+        import re
+        decoded = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+    return decoded
+
+
 def model_version_or_default(v: Any) -> str:
-    return _label(v, 100) or "1.0.0"
+    # Version is an identity (model-check-j): 1.0;evil / null
+    # rode as a version; 1.0.0-beta+build keeps.
+    if type(v) is not str or len(v) > 100:
+        return "1.0.0"
+    return _identity(v) or "1.0.0"
 
 
 def model_datetime_or_none(v: Any) -> Optional[datetime]:
@@ -201,16 +237,18 @@ def model_tags_or_empty(v: Any) -> list:
     if type(v) not in (list, tuple, set):
         return []
     out, seen = [], set()
-    # Garbage prefix (model-check-i): 100 junk rows hid the
-    # real tag; bounded scan, capped collection.
-    for item in islice(iter(v), 10000):
+    # Garbage prefix (model-check-i/j): junk rows hid the
+    # real tag; wide bounded scan, capped collection.
+    from src.common.catalog_value import squashed_key
+    for item in islice(iter(v), 100000):
         if len(out) >= 100:
             break
         x = _label(item, 200)
-        # Case-shadow duplicate (model-check-h): Vision/VISION
-        # each carried a copy; first spelling wins.
-        if x and x.casefold() not in seen:
-            seen.add(x.casefold())
+        # Shadow duplicate (model-check-h/j): Vision/VISION
+        # and vis-ion each carried a copy; first wins.
+        key = squashed_key(x) if x else ""
+        if x and key not in seen:
+            seen.add(key)
             out.append(x)
     return out
 
@@ -219,7 +257,8 @@ def model_benchmarks_or_empty(v: Any) -> dict:
     if type(v) is not dict:
         return {}
     out, seen = {}, set()
-    for k, i in islice(iter(v.items()), 10000):
+    from src.common.catalog_value import squashed_key
+    for k, i in islice(iter(v.items()), 100000):
         if len(out) >= 100:
             break
         x = _label(k, 200)
@@ -232,8 +271,8 @@ def model_benchmarks_or_empty(v: Any) -> dict:
         # and bounded (model-check-g: -0.0 normalized, an
         # astronomical score must not win best-model forever).
         if math.isfinite(i) and 0 <= i <= 10 ** 12 \
-                and x.casefold() not in seen:
-            seen.add(x.casefold())
+                and squashed_key(x) not in seen:
+            seen.add(squashed_key(x))
             out[x] = float(i) + 0.0
     return out
 

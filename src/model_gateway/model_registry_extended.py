@@ -24,6 +24,8 @@ from src.common.model_value import (
     model_enum_or_none,
     model_id_or_none,
     model_label_or_none,
+    model_owner_or_none,
+    model_provider_or_none,
     model_tags_or_empty,
     model_text_or_empty,
     model_version_or_default,
@@ -55,7 +57,7 @@ def _capabilities_or_empty(value):
     # Garbage prefix (model-check-i): 100 junk rows hid the
     # real capability; bounded scan, capped collection.
     from itertools import islice
-    for item in islice(iter(value), 10000):
+    for item in islice(iter(value), 100000):
         cap = _enum_or_none(Capability, item)
         if cap is not None:
             out.add(cap)
@@ -258,7 +260,7 @@ class RegisteredModelExtended:
         """Judge direct construction like from_dict (registry-check-g)."""
         model_id = model_id_or_none(self.model_id)
         model_name = model_label_or_none(self.model_name)
-        provider = model_label_or_none(self.provider)
+        provider = model_provider_or_none(self.provider)
         if model_id is None or model_name is None or provider is None:
             raise ValueError("model identity shape invalid")
         self.model_id = model_id
@@ -306,7 +308,7 @@ class RegisteredModelExtended:
         versions = []
         if type(self.versions) in (list, tuple):
             from itertools import islice
-            for item in islice(iter(self.versions), 10000):
+            for item in islice(iter(self.versions), 100000):
                 if len(versions) >= 100:
                     break
                 if isinstance(item, ModelVersion):
@@ -334,7 +336,7 @@ class RegisteredModelExtended:
                 self.feature_flags.experimental_features))
         self.description = model_text_or_empty(self.description)
         self.tags = model_tags_or_empty(self.tags)
-        self.owner = model_text_or_empty(self.owner)
+        self.owner = model_owner_or_none(self.owner) or ""
         # Timestamps judged (model-check-i): garbage/future/
         # entity-secret created_at rode to_dict as free text
         # while the base registry judged the same field.
@@ -388,6 +390,16 @@ class RegisteredModelExtended:
         return self.status is GatewayModelStatus.ACTIVE \
             and getattr(flags, "enabled", False) is True
 
+    def __repr__(self) -> str:
+        # Tampered metadata secret leaked via dataclass repr
+        # (model-check-j); judged fields only, like base row.
+        cleaned = self._cleaned()
+        if cleaned is None:
+            return "RegisteredModelExtended(invalid)"
+        return (f"RegisteredModelExtended(model_id={cleaned.model_id}, "
+                f"provider={cleaned.provider}, "
+                f"status={cleaned.status.value})")
+
     def has_capability(self, capability: Capability) -> bool:
         """Check if the model has a specific capability."""
         cap = _enum_or_none(Capability, capability)
@@ -413,7 +425,10 @@ class RegisteredModelExtended:
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> float:
         """Estimate the cost for a given token count."""
         def _tokens(v):
-            return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") and v > 0 else 0
+            # Giant int crashed float conversion (model-check-j);
+            # token counts are bounded like pick facts.
+            return v if type(v) in (int, float) and v == v \
+                and abs(v) != float("inf") and 0 < v <= 10 ** 12 else 0
         return (_tokens(input_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_input, 0.0)
                 + _tokens(output_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_output, 0.0))
 
@@ -450,7 +465,7 @@ class RegisteredModelExtended:
             raise ValueError("model row shape invalid")
         model_id = model_id_or_none(data.get("model_id"))
         model_name = model_label_or_none(data.get("model_name"))
-        provider = model_label_or_none(data.get("provider"))
+        provider = model_provider_or_none(data.get("provider"))
         if model_id is None or model_name is None or provider is None:
             raise ValueError("model identity shape invalid")
 
@@ -471,7 +486,7 @@ class RegisteredModelExtended:
             current_version=model_version_or_default(data.get("current_version")),
             description=model_text_or_empty(data.get("description")),
             tags=model_tags_or_empty(data.get("tags")),
-            owner=model_text_or_empty(data.get("owner")),
+            owner=model_owner_or_none(data.get("owner")) or "",
             created_at=data.get("created_at"),
             updated_at=data.get("updated_at"),
         )
@@ -492,7 +507,7 @@ class ModelDictMixin:
         if type(getattr(self, "_models", None)) is not dict:
             return []
         out = []
-        for key, model in list(self._models.items())[:10000]:
+        for key, model in list(self._models.items())[:100000]:
             if not isinstance(model, RegisteredModelExtended):
                 continue
             cleaned = model._cleaned()

@@ -29,6 +29,7 @@ from src.common.model_value import (
     model_id_or_none,
     model_label_or_none,
     model_owner_or_none,
+    model_provider_or_none,
     model_status_or_active,
     model_status_or_none,
     model_version_or_default,
@@ -133,7 +134,7 @@ class GatewayRegisteredModel:
         # registry-check-g: direct construction judged like from_dict;
         # garbage identity refuses, other garbage normalises neutrally.
         judged_id = model_id_or_none(model_id)
-        judged_provider = model_label_or_none(provider)
+        judged_provider = model_provider_or_none(provider)
         judged_name = model_label_or_none(model_name)
         if judged_id is None or judged_provider is None \
                 or judged_name is None:
@@ -153,7 +154,7 @@ class GatewayRegisteredModel:
     def _cleaned(self) -> Optional[Dict[str, Any]]:
         """Judged row dict, or None for a tampered/invalid row."""
         model_id = model_id_or_none(getattr(self, "model_id", None))
-        provider = model_label_or_none(getattr(self, "provider", None))
+        provider = model_provider_or_none(getattr(self, "provider", None))
         model_name = model_label_or_none(
             getattr(self, "model_name", None))
         if model_id is None or provider is None or model_name is None:
@@ -231,7 +232,7 @@ class GatewayRegisteredModel:
         if not isinstance(data, dict):
             raise ValueError("model row shape invalid")
         model_id = model_id_or_none(data.get("model_id"))
-        provider = model_label_or_none(data.get("provider"))
+        provider = model_provider_or_none(data.get("provider"))
         model_name = model_label_or_none(data.get("model_name"))
         if model_id is None or provider is None or model_name is None:
             raise ValueError("model identity shape invalid")
@@ -384,7 +385,7 @@ class GatewayModelRegistry:
         self, provider: str
     ) -> List[GatewayRegisteredModel]:
         """Get all models from a specific provider."""
-        judged = model_label_or_none(provider)
+        judged = model_provider_or_none(provider)
         model_ids = self._by_provider.get(judged, []) if judged else []
         return self._select_index(model_ids)
 
