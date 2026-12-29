@@ -163,6 +163,10 @@ _SENSITIVE_KEYS = frozenset({
     # and payload verbatim beside the judged names.
     "jwt", "dsn", "databaseurl", "connectionstring", "accesskey",
     "authcode", "verificationcode", "onetimecode",
+    # Guard-check-d: reset/magic/invite/activation/license
+    # spellings rode the error echo beside the judged names.
+    "resetcode", "magiclink", "invitecode", "activationcode",
+    "license", "licensekey",
 })
 
 

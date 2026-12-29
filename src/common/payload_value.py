@@ -24,8 +24,11 @@ _INVISIBLE = frozenset({
     0x206C, 0x206D, 0x206E, 0x206F, 0xE0001,
     # Blank fillers (payload-check-c): Hangul/braille/Khmer
     # fillers and U+2065 posed as a visible name.
+    # Guard-check-d: object-replacement U+FFFC is in the one
+    # principal filler set but was missing here, so it rode
+    # guard paths/URLs and name/description/label faces.
     0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800,
-    0x3164, 0xFFA0,
+    0x3164, 0xFFA0, 0xFFFC,
 })
 _SECRET_KEY = re.compile(
     r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id|credential|private[_-]?key)",
@@ -119,8 +122,6 @@ def strict_json_ok(value: Any) -> bool:
     set; shared sub-objects judge once via the done set.
     -0.0, giant ints and shadow-duplicate keys refuse.
     """
-    from .catalog_value import squashed_key
-
     stack: list[tuple[Any, int, bool]] = [(value, 1, False)]
     active: set[int] = set()
     done: set[int] = set()
@@ -171,7 +172,10 @@ def strict_json_ok(value: Any) -> bool:
                 # Blank/shadow-blank keys are one identity
                 # (payload-check-c; scan face fixed in
                 # guard-check-c, strict face still passed).
-                squashed = squashed_key(key) or "\x00blank"
+                # Guard-check-d: entity/percent/QP shadow keys
+                # beside the exact key are one identity too.
+                from .catalog_value import decoded_squashed_key
+                squashed = decoded_squashed_key(key) or "\x00blank"
                 if squashed in seen_keys:
                     return False
                 seen_keys.add(squashed)
@@ -213,9 +217,14 @@ def secret_key(key: Any) -> bool:
     # delegate to the redaction authority (payload-check-c:
     # its token table already judged them, this face missed
     # them and secret values rode the echo unmasked).
+    # Guard-check-d: connection_string/database_url and the
+    # reset/magic/invite/recovery/license spellings are
+    # judged by the event sensitive-key authority; delegate
+    # there too instead of a local synonym copy.
+    from .event_value import _sensitive_key
     from .redaction import _is_secret_key
 
-    return _is_secret_key(key)
+    return _is_secret_key(key) or _sensitive_key(key)
 
 
 def secret_text(value: Any) -> bool:

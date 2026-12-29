@@ -626,6 +626,30 @@ def squashed_key(text: str) -> str:
                    if ch.isascii() and ch.isalnum())
 
 
+def decoded_squashed_key(text: str) -> str:
+    """Key identity after entity/percent/escape/QP decoding.
+
+    Guard-check-d: ``&#97;`` / ``%61`` / ``=61`` beside the
+    exact ``a`` (and ``api&#95;key`` beside ``api_key``)
+    passed duplicate-key judgement in scan/strict/echo as
+    a second identity. Decoding delegates to the protocol
+    authority; QP is the one encoding it does not cover
+    (same contract as shadow_known_key). Judgement only.
+    """
+    if type(text) is not str:
+        return ""
+    decoded = text
+    if len(decoded) <= 4096:
+        from src.common.protocol_value import decoded_identity_text
+        decoded = decoded_identity_text(decoded)
+        if "=" in decoded:
+            import re
+            decoded = re.sub(
+                r"=([0-9a-fA-F]{2})",
+                lambda m: chr(int(m.group(1), 16)), decoded)
+    return squashed_key(decoded)
+
+
 def shadow_known_key(key: Any, known) -> bool:
     """True for a non-exact spelling of a known key.
 

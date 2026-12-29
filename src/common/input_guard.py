@@ -78,7 +78,7 @@ def scan_json_shape(payload: str) -> None:
             or len(payload) > MAX_JSON_SCAN_CHARS:
         _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
                      invalid=True)
-    from .catalog_value import squashed_key
+    from .catalog_value import decoded_squashed_key
 
     total_commas = 0
     total_elements = 0
@@ -156,7 +156,7 @@ def scan_json_shape(payload: str) -> None:
                 # Blank/shadow-blank keys squash to empty and
                 # slipped the duplicate check (guard-check-c:
                 # {"":1," ":2} last-wins); one blank identity.
-                squashed = squashed_key(key) or "\x00blank"
+                squashed = decoded_squashed_key(key) or "\x00blank"
                 if squashed in frames[-1][3]:
                     _raise_shape(
                         "请求中存在重复字段，请检查后重试。", invalid=True)
@@ -481,6 +481,13 @@ def normalize_required_name(
     # as "password manager" keeps.
     if secret_text(value):
         raise UnsafeTextError(f"{field_label}不能包含密钥内容，请检查后重试。")
+    # Guard-check-d: single-token encoded/variant spellings
+    # (alice⁄bob, agent˸alice, alice&ampbob, alice=20bob)
+    # posed beside the bare name; judgement delegates to
+    # the catalog label authority, display phrases keep.
+    from .catalog_value import _encoded_variant_refused
+    if _encoded_variant_refused(value.strip()):
+        raise UnsafeTextError(f"{field_label}格式不符合要求，请检查后重试。")
     for char in value:
         if char in ("\n", "\r", "\t"):
             raise UnsafeTextError(f"{field_label}不能包含换行或制表符，请检查后重试。")
@@ -568,7 +575,7 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
         # cap key length, one shadow identity per echo.
         from itertools import islice
 
-        from .catalog_value import squashed_key
+        from .catalog_value import decoded_squashed_key
 
         out: dict[str, Any] = {}
         placeholders: list[tuple[str, Any]] = []
@@ -585,7 +592,7 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
             clean_key = type(key) is str and len(key) <= 64 \
                 and not _payload_is_unsafe_text(key) \
                 and not secret_text(key)
-            squashed = squashed_key(key) or "\x00blank" \
+            squashed = decoded_squashed_key(key) or "\x00blank" \
                 if clean_key else ""
             if clean_key and squashed not in seen_keys:
                 seen_keys.add(squashed)
@@ -846,7 +853,12 @@ def normalize_optional_space_id(space_id: Any) -> str | None:
     from .space_value import space_id_or_none
 
     judged = space_id_or_none(space_id)
+    # Guard-check-d: variant-colon namespace spelling
+    # (agent˸alice) passed beside the refused agent:alice;
+    # encoded/variant judgement delegates to catalog.
+    from .catalog_value import _encoded_variant_refused
     if judged is None \
+            or _encoded_variant_refused(judged) \
             or identity_shape_refused(judged) \
             or identity_edge_refused(judged) \
             or reserved_principal_identity(judged):

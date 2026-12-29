@@ -51,6 +51,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "pin", "dsn", "csrf", "xsrf", "csrftoken", "xsrftoken",
     # redirect-check-d：pass/sig/cred/authenticate 同义词段。
     "pass", "sig", "cred", "authenticate",
+    # guard-check-d: license/activation credential segments.
+    "license", "activation",
     # 粘连拼写（无分隔符/camelCase 的整段形）。
     "authtoken", "accesstoken", "refreshtoken", "idtoken",
     "sessionid", "sessionkey", "secretkey", "privatekey",
@@ -64,6 +66,10 @@ _CREDENTIAL_PAIRS = frozenset({
     ("recovery", "code"), ("backup", "code"),
     ("verification", "code"), ("one", "time"), ("time", "code"),
     ("invite", "code"), ("seed", "phrase"),
+    # guard-check-d: connection-string/database-url and
+    # reset-code/magic-link credential pairs.
+    ("connection", "string"), ("database", "url"),
+    ("reset", "code"), ("magic", "link"),
 })
 #: 整名命中（段判定覆盖不到的）。
 _CREDENTIAL_NAMES = frozenset({
@@ -120,6 +126,14 @@ def _header_segments(name) -> list:
         return []
     import re
 
+    # Guard-check-d: QP-encoded header names (X-Api=2DKey,
+    # Refer=65r) evaded credential/origin-bound judgement;
+    # decode =XX for classification only, never rewrite
+    # the sent name.
+    if "=" in name:
+        name = re.sub(
+            r"=([0-9a-fA-F]{2})",
+            lambda m: chr(int(m.group(1), 16)), name)
     spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", "-", name)
     folded = shadow_fold_text(spaced)
     segments = []
