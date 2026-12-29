@@ -904,3 +904,46 @@ def browser_task_may_complete(error_code: Any, stop_codes: Any,
     """True only when ``judged_browser_task_outcome`` validates."""
     return judged_browser_task_outcome(
         error_code, stop_codes, validation_state) == "validated"
+
+_LIGHT_TASKS = frozenset({
+    "extract_text", "extract_dom", "extract_markdown",
+    "structured_data", "click", "fill_form",
+})
+_VISUAL_TASKS = frozenset({
+    "screenshot", "visual_qa", "layout_check", "print_pdf",
+})
+
+
+def judged_browser_engine(engine: Any, task: Any,
+                          obey_robots: Any,
+                          telemetry_off: Any) -> Optional[str]:
+    """Headless engine capability verdict, learned from Lightpanda
+    (lightpanda-io/browser, AGPL-3.0; design only, no code copied):
+    a from-scratch Zig headless browser with no graphical rendering
+    pipeline serves extraction/automation far lighter than Chromium,
+    and its png/pdf dump is a text-only rendering, not visual truth.
+    A lightweight engine may serve non-visual tasks only; visual
+    evidence (screenshot/visual QA/layout/print) reads
+    ``needs_full`` so a text rendering never fakes a screenshot.
+    Stronger than upstream defaults (robots is an opt-in flag and
+    telemetry is on by default there): automated fetch reads
+    ``refuse`` unless obeying robots and telemetry-off are both
+    exact True. Garbage engine/task spelling refuses (None).
+    """
+    if type(engine) is not str or engine not in ("lightweight", "full"):
+        return None
+    if type(task) is not str or task not in _LIGHT_TASKS | _VISUAL_TASKS:
+        return None
+    if obey_robots is not True or telemetry_off is not True:
+        return "refuse"
+    if engine == "lightweight" and task in _VISUAL_TASKS:
+        return "needs_full"
+    return "serve"
+
+
+def browser_engine_may_serve(engine: Any, task: Any,
+                             obey_robots: Any,
+                             telemetry_off: Any) -> bool:
+    """True only when ``judged_browser_engine`` says serve."""
+    return judged_browser_engine(
+        engine, task, obey_robots, telemetry_off) == "serve"
