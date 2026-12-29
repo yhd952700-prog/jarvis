@@ -17,7 +17,7 @@ def test_b161_chart_labels_both_index():
         # 读数行预留一行,悬停换读数不跳版
         assert '.usage-note{min-height:1.5em}' in seg, rel
         # 条轨边界清,浅色下看得见轨道
-        assert '.bar-track{box-shadow:inset 0 0 0 1px var(--line)}' in seg, rel
+        assert '.bar-track{box-shadow:var(--shadow-ring-inset)}' in seg, rel
 def test_b161_no_height_growth():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         seg=_seg(rel)

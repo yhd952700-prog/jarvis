@@ -18,7 +18,7 @@ def test_ci26_tokenized_literals_exact():
     assert "padding:0 calc(var(--sp-6) + var(--sp-1))" in INDEX
     assert "padding:var(--sp-1) var(--sp-6) 0" in INDEX
     assert ".face{background:var(--surface-selected);" \
-        "box-shadow:0 0 0 1px var(--line)}" in INDEX
+        "box-shadow:var(--shadow-ring)}" in INDEX
 
 
 def test_ci26_restored_copy():

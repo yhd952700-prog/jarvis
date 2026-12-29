@@ -1,6 +1,6 @@
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-RULE='/*beauty6-b152 invalid-red*/html body [aria-invalid="true"][aria-invalid="true"]{border-color:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 18%,transparent)}[aria-invalid="true"]:focus-visible{outline:2px solid var(--red);outline-offset:1px}'
+RULE='/*beauty6-b152 invalid-red*/html body [aria-invalid="true"][aria-invalid="true"]{border-color:var(--red);box-shadow:var(--shadow-invalid)}[aria-invalid="true"]:focus-visible{outline:2px solid var(--red);outline-offset:1px}'
 def test_b152_invalid_input_red_border():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8')

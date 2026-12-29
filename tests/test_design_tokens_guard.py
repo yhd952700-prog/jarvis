@@ -100,6 +100,16 @@ def _css():
     for block in accent:
         root = root + "\n" + block
         body = body.replace(block, "", 1)
+    # ci41-ui2: scoped token-definition rules (season/accent-swatch/
+    # img-viewer/body shadow tokens) redefine only custom
+    # properties, same token-area principle as dark/contrast/accent
+    # above; a rule with any component declaration does not match
+    # and its literals still fail below.
+    scoped = re.findall(
+        r"[^{}]+\{(?:--[a-z0-9-]+:[^};]+;?)+\}", body)
+    for block in scoped:
+        root = root + "\n" + block
+        body = body.replace(block, "", 1)
     body = re.sub(r"html\{color-scheme:[a-z]+\}", "", body)
     # Strip comments from the component area.
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)

@@ -69,6 +69,12 @@ def test_dead_token_deleted_and_spx6_closed():
 def test_no_undefined_var_uses():
     root, dark = _blocks()
     defined = set(root) | set(dark)
+    # ci41-ui2: scoped token definitions (season/accent-swatch/
+    # img-viewer/body shadow) live outside :root/dark; a var is
+    # undefined only if defined nowhere in the host CSS.
+    css = INDEX.read_text(encoding="utf-8").split("<style>", 1)[1] \
+        .split("</style>", 1)[0]
+    defined |= set(re.findall(r"(--[a-z0-9-]+)\s*:", css))
     files = [INDEX] + sorted(SRC.rglob("*.tsx")) + sorted(SRC.rglob("*.ts")) \
         + sorted(SRC.rglob("*.js"))
     used = set()

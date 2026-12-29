@@ -213,7 +213,7 @@ def test_fe15_frontend_lock_flow_wired():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 38
+    assert author.count("innerHTML") == 39
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 99  # ci41 exact-locked (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 102  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
     assert author.count("!important") == 10

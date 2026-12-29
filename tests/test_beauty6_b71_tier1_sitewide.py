@@ -48,7 +48,7 @@ def test_font_card_capsule_avatar_scrollbar():
     assert ".set-state-badge" in css and ".state-badge" in css
     assert "border-radius:var(--rd-pill)" in css
     # avatar base/outline + online dot
-    assert ".face" in css and "box-shadow:0 0 0 1px var(--line)" in css
+    assert ".face" in css and "box-shadow:var(--shadow-ring)" in css
     # thin scrollbar
     assert "scrollbar-width:thin" in css
     assert "::-webkit-scrollbar{width:6px" in css

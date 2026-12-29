@@ -25,7 +25,7 @@ def test_b104_roster_today():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert 'body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note p{display:none}' in g, rel
-        assert '.jc-cal .fc-day-today{box-shadow:inset 0 0 0 2px var(--amber-strong)}' in g, rel
+        assert '.jc-cal .fc-day-today{box-shadow:var(--shadow-ring-strong)}' in g, rel
 def test_b104_dual_identical():
     import hashlib
     a=(ROOT/'ui2-clean/index.html').read_bytes(); b=(ROOT/'ui2-workbench/index.html').read_bytes()

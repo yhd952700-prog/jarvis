@@ -8696,7 +8696,9 @@ const e = {
   "（点我记一次打回）": "(tap to record a send-back)",
   "（点我记一次沉淀）": "(tap to record a capture)",
   "多渠道收消息：已收消息": "Multi-channel inbox: messages received",
-  "（点我记一次收消息）": "(tap to record receiving messages)"
+  "（点我记一次收消息）": "(tap to record receiving messages)",
+  "自动回复：已自动回复": "Auto-reply: auto-replied",
+  "（点我记一次自动回复）": "(tap to record an auto-reply)"
 }, t = e;
 export {
   t as dict

@@ -10,7 +10,7 @@ def test_b167_press_guard_both_index():
         s=(ROOT/rel).read_text(encoding='utf-8')
         seg=_seg(rel)
         # 忙碌态:按下立刻看得见在执行,期间点不中第二次
-        assert 'button[data-jc-press="1"]{opacity:.72;cursor:progress;pointer-events:none;transition:opacity .16s ease-out}' in seg, rel
+        assert 'button[data-jc-press="1"]{opacity:.72;cursor:progress;pointer-events:none;transition:opacity .16s var(--ease-out)}' in seg, rel
         assert '!important' not in seg, rel
         assert 'forced-colors:active' in seg and 'GrayText' in seg, rel
         # 防双击:捕获阶段委托,动作钮700ms内第二次点击吞掉
