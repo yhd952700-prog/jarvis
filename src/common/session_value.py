@@ -62,6 +62,16 @@ def _filler(text: str) -> bool:
     return filler_or_noncharacter(text)
 
 
+def _pure_invisible(text: str) -> bool:
+    # Pure variation-selector/ZWJ/combining-mark text has no
+    # visible substance yet rode preview/header/params/command
+    # as a judged value (n); emoji/cafe text keeps its base.
+    return bool(text) and all(
+        unicodedata.category(ch).startswith("M")
+        or unicodedata.category(ch) == "Cf"
+        for ch in text)
+
+
 def _decoded_vocab(text: str) -> str:
     # Encoded vocabulary reads the true word (m): entity/percent/
     # escape via the protocol authority, QP bounded like the
@@ -163,6 +173,19 @@ def _secret_shaped(text: str) -> bool:
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     if plain and text in _SECRET_NEGATIVE_CACHE:
         return False
+    # Leet/variant-colon secret label (n): p@ssword <value> and
+    # token\u2236 <value> rode label/preview/command while the
+    # plain labelled shape refused; prose ("password manager",
+    # "token count is 3") keeps spelling -- a leet substitution
+    # or variant colon plus a value token is required.
+    if re.search(
+            r"(?i)(?:p[@a]ssw[o0]rd|s[3e]cret|t[0o]ken|"
+            r"api[-_]?k[3e]y|passw0rd)"
+            r"(?:\s*[:=\u2236\u02f8\ua789\u29c2]\s*\S+"
+            r"|\s+\S{8,})", text) and re.search(
+            r"(?i)p@|w0|t0|s3|k3|\u2236|\u02f8|\ua789|\u29c2",
+            text):
+        return True
     if _split_secret(text):
         return True
     # QP/entity/percent-encoded secret is the same secret (m):
@@ -375,7 +398,8 @@ def session_preview_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > PREVIEW_MAX_CHARS:
         return None
     body = draft_body_or_none(value)
-    if not body or _filler(body) or _secret_shaped(body) \
+    if not body or _filler(body) or _pure_invisible(body) \
+            or _secret_shaped(body) \
             or any(_noncharacter(ch)
                    or unicodedata.category(ch) in ("Zl", "Zp")
                    for ch in body):
@@ -401,9 +425,12 @@ def _shadow_secret_key(key: str) -> bool:
     # Squashed shadow spelling (i): "pass word" / fullwidth /
     # mark-split secret keys evaded drop-by-name consumers while
     # the short password value rode params verbatim.
-    squashed = "".join(
-        ch for ch in unicodedata.normalize("NFKD", key).casefold()
-        if ch.isalnum())
+    # Leet spelling (n): p@ssword/s3cret/t0ken/api-k3y evaded
+    # drop-by-name exactly like the wrapped/variant spellings.
+    leet = unicodedata.normalize("NFKD", key).casefold().translate(
+        str.maketrans({"@": "a", "0": "o", "1": "l", "3": "e",
+                       "4": "a", "5": "s", "7": "t", "$": "s"}))
+    squashed = "".join(ch for ch in leet if ch.isalnum())
     return bool(_SECRET_KEY_RE.search(squashed))
 
 
@@ -428,7 +455,8 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         # benign key rode fingerprint/audit/preview (g).  Under
         # a secret-named key the shape stays so auth metadata
         # can drop it and desktop can forbid it by name.
-        if _filler(value) or any(unicodedata.category(ch)
+        if _filler(value) or _pure_invisible(value) \
+                or any(unicodedata.category(ch)
                in ("Cc", "Cf", "Cs", "Zl", "Zp")
                and ch not in ("\n", "\t", "\u200c", "\u200d")
                for ch in value) \
@@ -478,13 +506,21 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             # Homoglyph/case shadow duplicate (k): аlice beside
             # alice double-stored two param identities; judgement
             # delegates to the principal shadow-fold authority.
+            # Wrapped spelling (n): [name]/\u00abname\u00bb beside
+            # name double-stored a second param identity.
             folded_key = shadow_fold_text(
-                _decoded_vocab(judged_key))
+                _decoded_vocab(judged_key)).strip(
+                    "[](){}<>\u00ab\u00bb")
             if folded_key in shadow_keys:
                 return _INVALID
             shadow_keys.add(folded_key)
+            # Only the exact plain secret-named key stays for
+            # drop-by-name consumers (n): wrapped/variant/leet/
+            # spaced spellings evade that drop and refuse.
             if _shadow_secret_key(_decoded_vocab(judged_key)) \
-                    and not _secret_named_key(judged_key):
+                    and not (re.fullmatch(
+                        r"[A-Za-z0-9_-]+", judged_key)
+                        and _secret_named_key(judged_key)):
                 return _INVALID
             # Sensitive synonym keys (m): connection_string /
             # database_url rode params verbatim while drop-by-
@@ -618,14 +654,21 @@ def stored_config_principal(settings: Any) -> Optional[str]:
     # Encoded/shadow principal key (m): princip&#97;l / Principal
     # read absent and the caller fell back to the root account;
     # the judged spelling is the same field, conflicts refuse.
+    # Garbage prefix (n): 100001 junk keys hid the true
+    # principal and the caller fell back to the root account;
+    # the mapping is already materialised, scan it whole
+    # collecting only judged principal rows.  Wrapped/variant
+    # spellings are the same field, conflicts refuse.
     found = []
-    for index, (key, item) in enumerate(settings.items()):
-        if index >= 100000:
-            break
+    for key, item in settings.items():
         if type(key) is not str or len(key) > 128:
             continue
         folded = "".join(shadow_fold_text(
-            _decoded_vocab(key)).split())
+            _decoded_vocab(key)).split()).strip(
+                "[](){}<>\u00ab\u00bb")
+        folded = "".join(
+            ch for ch in folded
+            if ch not in "\u2044\u2236\u02f8\ua789\u29c2")
         if folded == "principal":
             found.append(item)
     if not found or any(item != found[0] for item in found[1:]):
@@ -733,7 +776,7 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
     argv = []
     for item in value:
         if type(item) is not str or not item.strip() \
-                or _filler(item) \
+                or _filler(item) or _pure_invisible(item) \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
                 or any(unicodedata.category(ch)
                        in ("Cc", "Cf", "Cs", "Zl", "Zp")
@@ -766,7 +809,7 @@ def session_text_clean(value: Any, max_chars: int) -> str:
     if cap is None or type(value) is not str or len(value) > 65536:
         return ""
     text = value.strip()[:cap]
-    if _filler(text) or any(
+    if _filler(text) or _pure_invisible(text) or any(
             unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in text) \
             or any(_noncharacter(ch) for ch in text):
@@ -902,8 +945,22 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
         return None
     # Exact-key view (i): an evil str subclass key ran its eq
     # hook on dict.get and could impersonate a judged field.
-    if any(type(key) is not str for key in verdict):
+    if any(type(key) is not str for key in verdict) \
+            or len(verdict) > 64:
         return None
+    # Encoded/shadow keys (n): enabl&#101;d read absent beside
+    # the exact field and a contradictory shadow row rode
+    # ignored; the decoded spelling is the same field and
+    # conflicts refuse.
+    judged_verdict = {}
+    for key, item in verdict.items():
+        judged_key = unicodedata.normalize(
+            "NFKC", _decoded_vocab(key))
+        if judged_key in judged_verdict \
+                and judged_verdict[judged_key] != item:
+            return None
+        judged_verdict[judged_key] = item
+    verdict = judged_verdict
     action = verdict.get("action")
     if type(action) is not str:
         return None

@@ -293,3 +293,12 @@ CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
 - 编码词表读真词：principal kind、token set、lifecycle phase/action/source、secret names 的实体/百分/QP 拼写今后读真词，垃圾仍拒绝/unknown。
 - 存量 relay 配置编码/影子 principal 键（princip&#97;l/Principal）读真 principal 不再回落 root，冲突拒绝；token-set 读面垃圾前缀宽扫收集真 token 至帽。
 - 部署注意：填充文本、编码 secret、编码影子/敏感 params 键今后拒绝。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 n（2026-12-28）
+- params leet/包裹/变体/空格敏感键（p@ssword/s3cret/t0ken/api-k3y/[password]/«password»/token∶/my password）整份拒绝，逃 drop-by-name 不再照骑；只有 exact plain secret 命名键（api_key）留给 drop-by-name 消费者，token_count/author/sha256 保留。包裹影子重复键（[name] 旁 name）整份拒绝。
+- 纯隐形文本（变体选择符/ZWJ/组合符-only）不再骑 preview/header/text/params 值/command 参数；emoji、café、空字符串保留。
+- 存量 relay 配置垃圾前缀宽扫全表收集真 principal（100001 垃圾键不再藏真行回落 root），包裹/变体 principal 键读真字段，冲突拒绝。
+- lifecycle 编码键读真字段（enabl&#101;d/acti&#111;n），编码影子矛盾键整份拒绝，verdict 超 64 键拒绝。
+- leet/变体冒号 secret 标签（p@ssword <value>、token∶ <value>）不再骑 label/preview/command；password manager、token count is 3 散文保留。
+- 守卫 tests/test_session_check_n_20261228.py 先红 6 后绿 6；窄回归 session a-n 69 passed / 4 红为 b/b2/h 稀疏树 sidecar 基线红（m 批同红，--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；tests 零删除。
+- 部署注意：leet/包裹/变体敏感 params 键、纯隐形文本、编码影子矛盾 lifecycle verdict 今后拒绝。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
