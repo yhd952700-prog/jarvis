@@ -236,13 +236,31 @@ class ReActAgent:
             ReActResult with the full trace and final answer.
         """
         from src.common.reasoning_value import (
-            judged_tools, reasoning_text_or_none, tool_name_or_none)
+            judged_reasoning_mapping, judged_tools,
+            reasoning_text_or_none, tool_name_or_none)
         if context is not None and type(context) is not dict:
             raise TypeError("context must be a dict")
         start_time = time.time()
         self._steps.clear()
         tools = judged_tools(available_tools)
-        ctx = dict(context or {})
+        # reasoning-check-b: question/context never ride raw
+        # to the thinker; a refused question fails closed
+        # before any think/act call.
+        judged_question = reasoning_text_or_none(
+            question, required=True)
+        if judged_question is None:
+            self._add_step(
+                ReActStepType.THOUGHT,
+                "Error: question missing or refused")
+            return ReActResult(
+                steps=list(self._steps), final_answer=None,
+                stop_reason=StopReason.ERROR,
+                total_steps=len(self._steps), actions_taken=0,
+                duration_ms=round(
+                    (time.time() - start_time) * 1000, 2),
+                success=False)
+        question = judged_question
+        ctx = judged_reasoning_mapping(context or {})
 
         action_count = 0
         no_progress_count = 0
@@ -328,8 +346,14 @@ class ReActAgent:
                     break
                 continue
 
+            # reasoning-check-b: sensitive/shadow/labelled
+            # action input never rides raw to the actor or
+            # the step record.
+            cleaned_input = judged_reasoning_mapping(
+                decision.action_input or {})
+
             # Detect repeated actions (no progress)
-            action_key = f"{action_name}:{_stable_hash(decision.action_input)}"
+            action_key = f"{action_name}:{_stable_hash(cleaned_input)}"
             if action_key == last_action_key:
                 no_progress_count += 1
             else:
@@ -345,7 +369,7 @@ class ReActAgent:
                 ReActStepType.ACTION,
                 content=f"Executing {action_name}",
                 action_name=action_name,
-                action_input=decision.action_input,
+                action_input=cleaned_input,
             )
             action_count += 1
 
@@ -353,7 +377,7 @@ class ReActAgent:
             try:
                 result = act_fn(
                     tool_name=action_name,
-                    tool_input=decision.action_input or {},
+                    tool_input=cleaned_input,
                 )
             except Exception as e:
                 result = ReactToolResult(

@@ -100,6 +100,12 @@ def failure_text_or_empty(value: Any,
 
 def failure_space_or_none(value: Any) -> Optional[str]:
     """Canonical single-token Space id; shadow shapes read None."""
+    # reasoning-check-b: the exact global_legacy sentinel is
+    # the dual-engine global envelope; upstream token
+    # tightening refused it, failing every CoT/deductive
+    # sidecar op closed.  Shadow spellings still refuse.
+    if value == "global_legacy":
+        return "global_legacy"
     from src.common.audit_value import token_or_none
     return token_or_none(value, _MAX_SPACE_CHARS)
 

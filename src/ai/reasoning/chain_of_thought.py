@@ -272,6 +272,19 @@ _QUANTIFIER_PAIRS = [
 ]
 
 
+def _judged_strategy(value: Any) -> ReasoningStrategy:
+    """Exact enum keeps; wrapped/leet spellings read the true
+    word, garbage refuses (reasoning-check-b)."""
+    if type(value) is ReasoningStrategy:
+        return value
+    from src.common.reasoning_value import shadow_enum_value_or_none
+    judged = shadow_enum_value_or_none(
+        value, [s.value for s in ReasoningStrategy])
+    if judged is None:
+        raise ValueError("strategy must be a reasoning strategy")
+    return ReasoningStrategy(judged)
+
+
 class ChainOfThought:
     """Chain-of-Thought reasoning engine.
 
@@ -304,7 +317,7 @@ class ChainOfThought:
             strategy: The default reasoning strategy.
             min_confidence: Minimum confidence to consider a step valid.
         """
-        self.strategy = strategy
+        self.strategy = _judged_strategy(strategy)
         if type(min_confidence) not in (int, float) or \
                 min_confidence != min_confidence or \
                 min_confidence in (float("inf"), float("-inf")):
@@ -380,8 +393,8 @@ class ChainOfThought:
         verdict = _judge("inference_strategy", facts)
         if verdict.get("pick") == "raise_probe":
             raise probe_error  # type: ignore[misc]
-        resolved = strategy if verdict["pick"] == "given" \
-            else self.strategy
+        resolved = _judged_strategy(strategy) \
+            if verdict["pick"] == "given" else self.strategy
         step = self._create_step(
             step_type=StepType.INFERENCE,
             content=content,
@@ -498,6 +511,18 @@ class ChainOfThought:
         if any(s.step_type is StepType.FINAL_CONCLUSION
                for s in self._steps):
             raise ValueError("chain already finalized")
+        # reasoning-check-b: overall confidence override
+        # rode raw (2.0/-1.0/nan/inf/True) beside the clamped
+        # step/to_dict faces.  Finite clamps like the step
+        # face; bool/non-finite refuse before finalizing.
+        if confidence is not None and (
+                type(confidence) is bool
+                or (type(confidence) is float
+                    and confidence != confidence)
+                or confidence in (float("inf"), float("-inf"))):
+            raise ValueError("confidence must be finite")
+        if type(confidence) in (int, float):
+            confidence = max(0.0, min(1.0, float(confidence)))
         if premises is not None:
             self._validate_premises(premises)
             premises = list(dict.fromkeys(premises))
@@ -604,7 +629,30 @@ class ChainOfThought:
                     if type(lowered) is not str:
                         raise TypeError(
                             "step content must lower to str")
-                    contents.append((s.step_id, lowered))
+                    # reasoning-check-b: shadow spellings
+                    # (fullwidth, double space, isn't, leet
+                    # fa1se) are the same claim; fold before
+                    # the phrase probe, severity stays TS.
+                    import unicodedata
+
+                    from src.common.retention_value import (
+                        shadow_word)
+                    folded = " ".join(unicodedata.normalize(
+                        "NFKC", lowered).split())
+                    folded = folded.replace(
+                        "isn't true", "is false").replace(
+                        "isnt true", "is false").replace(
+                        "is not true", "is false").replace(
+                        "aren't true", "are false").replace(
+                        "arent true", "are false").replace(
+                        "are not true", "are false").replace(
+                        "is not correct", "is incorrect")
+                    folded = " ".join(
+                        shadow_word(token)
+                        if any(ch.isdigit() for ch in token)
+                        else token
+                        for token in folded.split(" "))
+                    contents.append((s.step_id, folded))
         except Exception as exc:
             probe_error = exc
         if probe_error is not None:

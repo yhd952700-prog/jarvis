@@ -28,6 +28,50 @@ MAX_ITEMS = 1000
 MAX_TEXT_CHARS = 20000
 
 
+def _second_identity_refused(text: str) -> bool:
+    """Space-token/synonym-namespace/wrapped/variant/leet
+    second identity (reasoning-check-b): ``teacher
+    account:alice`` / ``lead human<CJK>alice`` / ``team
+    nu11`` / ``【alice】`` / ``alice\\u2022bob`` /
+    ``tenant:alice`` rode reasoning text, deductive facts
+    and tool names beside the bare identity while the
+    mascot/member/agent faces already refused them.
+    Judgement delegates to the mascot/compliance/principal
+    authorities; prose (``the null hypothesis is true`` /
+    ``read:docs guide`` / ``modern \\u2022 calm``), bare
+    email and model names keep."""
+    import re
+
+    from .compliance_value import _namespace_rest
+    from .mascot_value import (
+        _leet_reserved, _space_token_identity_refused,
+        _synonym_namespace_refused)
+    from .principal_names import identity_edge_refused
+    if _space_token_identity_refused(text) \
+            or _synonym_namespace_refused(text):
+        return True
+    # Edge judgement is single-identity shaped; prose
+    # sentences keep their terminal punctuation, a wrapped
+    # token anywhere still refuses.
+    if text and not any(ch.isspace() for ch in text) \
+            and identity_edge_refused(text) \
+            and not (text[0].isascii() and text[-1].isascii()):
+        return True
+    if any(len(token) > 2
+           and token[:1] in "«‹「『〈《【〔〖"
+           and token[-1:] in "»›」』〉》】〕〗"
+           for token in text.split()):
+        return True
+    if re.search(r"[^\W\d_][\u2022\u2044\u00b7\u0589"
+                 r"\u0964\u2237][^\W\d_]", text):
+        return True
+    if any(_namespace_rest(token) is not None
+           for token in text.split()):
+        return True
+    return any(ch.isdigit() for ch in text) \
+        and _leet_reserved(text)
+
+
 def reasoning_text_or_none(value: Any,
                            required: bool = False) -> Optional[str]:
     """One reasoning text: trace-judged, no filler/secret;
@@ -37,6 +81,8 @@ def reasoning_text_or_none(value: Any,
     if type(value) is not str or len(value) > MAX_TEXT_CHARS:
         return None
     if filler_or_noncharacter(value):
+        return None
+    if _second_identity_refused(value):
         return None
     judged = judged_text_or_none(value)
     if judged is None:
@@ -71,7 +117,29 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     from .path_value import filler_or_noncharacter
     if filler_or_noncharacter(folded):
         return None
+    if _second_identity_refused(folded):
+        return None
     return folded
+
+
+def shadow_enum_value_or_none(value: Any,
+                              values: Any) -> Optional[str]:
+    """One enum vocabulary word (reasoning-check-b): wrapped/
+    leet/fullwidth spellings (``【analytical】`` /
+    ``cr3ative``) read the true word beside the bare
+    spelling, garbage reads None.  Shadow folding delegates
+    to retention; exact values keep."""
+    if type(value) is not str or len(value) > 200:
+        return None
+    from .retention_value import shadow_word
+    folded = shadow_word(unicodedata.normalize(
+        "NFKC", value).strip().strip(
+            "[](){}«»‹›「」『』〈〉《》【】〔〕〖〗"))
+    for candidate in values:
+        if type(candidate) is str \
+                and shadow_word(candidate) == folded:
+            return candidate
+    return None
 
 
 def judged_tools(value: Any) -> list:
@@ -106,6 +174,33 @@ def judged_context(value: Any) -> list:
             raise ValueError("context entries must be judged text")
         out.append(text)
     return out
+
+
+def judged_reasoning_mapping(value: Any) -> dict:
+    """ReAct context/action-input mapping (reasoning-check-b):
+    sensitive/shadow keys and labelled values delegate to the
+    report params authority (first spelling wins); entries
+    whose string values are second-identity/labelled
+    reasoning text drop instead of riding raw to the
+    thinker/actor.  Ordinary keys/values keep."""
+    from .report_value import judged_report_params
+    cleaned = judged_report_params(value)
+    if not cleaned:
+        return {}
+
+    def keep(item: Any, depth: int = 0) -> bool:
+        if depth > 8:
+            return False
+        if type(item) is str:
+            return reasoning_text_or_none(item) is not None
+        if type(item) is dict:
+            return all(keep(v, depth + 1) for v in item.values())
+        if type(item) in (list, tuple):
+            return all(keep(v, depth + 1) for v in item)
+        return True
+
+    return {key: item for key, item in cleaned.items()
+            if keep(item)}
 
 
 def action_key(value: Any) -> str:
