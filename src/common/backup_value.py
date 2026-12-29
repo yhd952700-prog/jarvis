@@ -1113,3 +1113,69 @@ def judged_cloud_file_sync(
 
 def cloud_file_sync_may_run(**kwargs) -> bool:
     return judged_cloud_file_sync(**kwargs) == "run"
+
+# --- restic audit 20261229: backup snapshot admission ---
+# restic (BSD-2-Clause) makes encrypted deduplicated
+# snapshots to local/remote repositories with check,
+# forget/prune retention and append-only REST. Jarvis sole
+# authority here, stricter: named Space, registered source
+# and repository, encryption on with owner-held key
+# (plaintext refused), retention bounded, prune and remote
+# backends need owner approval, restore drill proven and
+# integrity check planned (an undrilled backup is a hope),
+# append-only against ransomware deletion. Garbage reads
+# None, never runs.
+BACKUP_RETENTION_MAX_DAYS = 3650
+BACKUP_BACKENDS = frozenset({
+    "local", "sftp", "s3", "b2", "azure", "gcs", "rest",
+    "rclone"})
+BACKUP_REMOTE_BACKENDS = BACKUP_BACKENDS - {"local"}
+
+
+def judged_backup_snapshot(space: Any, source_id: Any,
+                           repository_id: Any, backend: Any,
+                           encryption_on: Any,
+                           owner_holds_key: Any,
+                           retention_days: Any,
+                           prune_planned: Any,
+                           prune_approved: Any,
+                           remote_approved: Any,
+                           restore_drill_proven: Any,
+                           check_planned: Any,
+                           append_only: Any) -> Optional[str]:
+    for text in (space, source_id, repository_id):
+        if type(text) is not str or not text:
+            return None
+    if type(backend) is not str or backend not in BACKUP_BACKENDS:
+        return None
+    for flag in (encryption_on, owner_holds_key, prune_planned,
+                 prune_approved, remote_approved,
+                 restore_drill_proven, check_planned,
+                 append_only):
+        if type(flag) is not bool:
+            return None
+    if type(retention_days) is not int:
+        return None
+    if space == "*":
+        return "refuse_wildcard_space"
+    if not encryption_on:
+        return "refuse_plaintext_repository"
+    if not owner_holds_key:
+        return "refuse_key_not_owner_held"
+    if backend in BACKUP_REMOTE_BACKENDS and not remote_approved:
+        return "refuse_remote_not_approved"
+    if prune_planned and not prune_approved:
+        return "refuse_prune_not_approved"
+    if not 1 <= retention_days <= BACKUP_RETENTION_MAX_DAYS:
+        return "refuse_retention_unbounded"
+    if not restore_drill_proven:
+        return "refuse_restore_undrilled"
+    if not check_planned:
+        return "refuse_check_not_planned"
+    if not append_only:
+        return "refuse_not_append_only"
+    return "backup_snapshot"
+
+
+def backup_may_run(**kwargs: Any) -> bool:
+    return judged_backup_snapshot(**kwargs) == "backup_snapshot"
