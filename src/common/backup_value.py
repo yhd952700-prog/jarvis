@@ -51,7 +51,18 @@ def judged_encryption_format(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 64:
         return None
     fmt = unicodedata.normalize("NFKC", value).strip().casefold()
-    return fmt if fmt in _ENCRYPTION_FORMATS else None
+    if fmt in _ENCRYPTION_FORMATS:
+        return fmt
+    # backup-check-i: wrapped/variant/leet format ([age] /
+    # age。 / 4ge) read unknown phantom while stock rows
+    # carried it; shadow word delegates retention authority.
+    from src.common.catalog_value import squashed_key
+    from src.common.retention_value import shadow_word
+    word = shadow_word(value)
+    for known in _ENCRYPTION_FORMATS:
+        if word and word == squashed_key(known):
+            return known
+    return None
 
 
 def _exact_text(value: Any, limit: int = 4096) -> Optional[str]:
@@ -101,9 +112,18 @@ def _secret_text(text: str) -> bool:
     return secret_shaped_text(compact)
 
 
+def _pii_text(text: str) -> bool:
+    # backup-check-i: labelled PII rode backup text/metadata/
+    # json/path while dataset/job/retention faces refused it;
+    # judgement delegates redaction PII authority.
+    from src.common.redaction import pii_violations
+    return bool(pii_violations(text))
+
+
 def _clean_text(value: Any, limit: int = 4096) -> Optional[str]:
     text = _exact_text(value, limit)
-    if text is None or _shadow_text(text) or _secret_text(text):
+    if text is None or _shadow_text(text) or _secret_text(text) \
+            or _pii_text(text):
         return None
     return text
 
@@ -147,6 +167,13 @@ def judged_backup_id(value: Any) -> Optional[str]:
     if identity_shape_refused(text) \
             or identity_edge_refused(text) \
             or any(ch in text for ch in ";|<>?#,"):
+        return None
+    # backup-check-i: variant-dot (alice•bob) and overlay
+    # (a̶lice) spellings posed as a second backup beside the
+    # bare id; variant delegates catalog, overlay principal.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
+    if _encoded_variant_refused(text) or overlay_mark_refused(text):
         return None
     judged = component_or_none(text)
     if judged is None or reserved_principal_identity(judged):
@@ -237,7 +264,18 @@ def judged_enum(value: Any, enum_cls: type) -> Optional[Enum]:
         try:
             return enum_cls(decoded)
         except ValueError:
-            return None
+            pass
+    # backup-check-i: wrapped/variant/leet enum ([local] /
+    # local。 / l0cal) read unknown phantom source; shadow
+    # word delegates retention, key squash delegates catalog.
+    from src.common.catalog_value import squashed_key
+    from src.common.retention_value import shadow_word
+    word = shadow_word(text.strip())
+    if word:
+        matches = [member for member in enum_cls
+                   if squashed_key(str(member.value)) == word]
+        if len(matches) == 1:
+            return matches[0]
     return None
 
 
@@ -321,8 +359,8 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
     auth_value, first shadow spelling wins, caps fail-closed.
     """
     from src.common.auth_value import _sensitive_key
+    from src.common.catalog_value import decoded_squashed_key
     from src.common.event_value import _sensitive_key as _event_key
-    from src.common.principal_names import shadow_fold_text
     if type(value) is not dict:
         return {}
     out: dict = {}
@@ -337,17 +375,19 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
                 or _shadow_text(key) or _secret_text(key):
             continue
         canonical = unicodedata.normalize("NFKC", key).strip()
-        # backup-check-h: small-caps shadow key beside the
-        # bare key was a second metadata identity.
-        folded = shadow_fold_text(canonical).casefold()
-        if not canonical or folded in seen:
+        # backup-check-h/i: small-caps, wrapped ([author]),
+        # variant-tail (author。) and QP (=61uthor) shadow
+        # keys beside the bare key were a second metadata
+        # identity; key identity delegates catalog authority.
+        folded = decoded_squashed_key(canonical)
+        if not canonical or not folded or folded in seen:
             continue
         if canonical.strip().lower() in _SENSITIVE_KEYS \
                 or _sensitive_key(canonical) \
                 or _event_key(canonical):
             continue
         seen.add(folded)
-        if folded == "encryption_format":
+        if folded == "encryptionformat":
             text = _clean_text(item, 64)
             fmt = judged_encryption_format(text) \
                 if text is not None else None
@@ -369,7 +409,7 @@ def _clean_path_text(value: Any) -> Optional[str]:
     text = _exact_text(value, 4096)
     if text is None or not text.strip() or "\x00" in text \
             or text != text.strip() or _shadow_text(text) \
-            or _secret_text(text) or any(
+            or _secret_text(text) or _pii_text(text) or any(
                 unicodedata.category(ch) == "Zs" and ch != " "
                 for ch in text):
         return None
@@ -446,6 +486,13 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
             "NFKC", normalized).casefold()
         if folded in seen or _shadow_text(normalized):
             return None
+        # backup-check-i: variant separator/dot parts
+        # (a⧸b.txt / a•b.txt) posed as a second manifest
+        # path beside the canonical spelling; variant
+        # judgement delegates catalog authority per part.
+        from src.common.catalog_value import _encoded_variant_refused
+        if any(_encoded_variant_refused(part) for part in parts):
+            return None
         seen.add(folded)
         hashed = _exact_text(digest, 128)
         if (hashed is None or len(hashed) != 64
@@ -504,7 +551,8 @@ def _is_json_value(value: Any, depth: int) -> bool:
                 value.encode("utf-8")
             except UnicodeEncodeError:
                 return False
-            if _shadow_text(value) or _secret_text(value):
+            if _shadow_text(value) or _secret_text(value) \
+                    or _pii_text(value):
                 return False
         return True
     if type(value) is int:
