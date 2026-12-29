@@ -148,3 +148,46 @@ def judged_ocr_pipeline(*, model_pinned_local, auto_download,
 
 def ocr_pipeline_may_run(**kwargs) -> bool:
     return judged_ocr_pipeline(**kwargs) == "run"
+# Tesseract audit (queue 116): OCR engine admission judgement.
+# Design learned from tesseract-ocr/tesseract (Apache-2.0): engine and
+# per-language .traineddata are separate installs, OEM selects the
+# recogniser, PSM selects page segmentation, dpi drives accuracy.
+# Jarvis is stricter: one OCR engine authority, traineddata only from
+# the local registry (a remote fetch is an outbound download needing
+# owner approval), language codes named explicitly, modes bounded,
+# and a confidence floor so low-confidence text is never trusted raw.
+_OCR_LANGUAGE_RE = None
+
+
+def judged_ocr_engine_run(engine, language, traineddata_source, oem, psm,
+                          dpi, min_confidence):
+    """Return a named verdict, or None for garbage that must never run."""
+    global _OCR_LANGUAGE_RE
+    if not all(isinstance(v, str) for v in (engine, language,
+                                            traineddata_source)):
+        return None
+    if any(type(v) is not int for v in (oem, psm, dpi, min_confidence)):
+        return None
+    if engine != "tesseract":
+        return "refuse_second_engine"
+    if _OCR_LANGUAGE_RE is None:
+        import re
+        _OCR_LANGUAGE_RE = re.compile(
+            r"^[a-z]{3}(_[a-z]+)?(\+[a-z]{3}(_[a-z]+)?)*$")
+    if not _OCR_LANGUAGE_RE.match(language):
+        return "refuse_unregistered_language"
+    if traineddata_source != "registry":
+        return "refuse_remote_traineddata"
+    if oem not in (0, 1, 2, 3):
+        return "refuse_unknown_oem"
+    if not 0 <= psm <= 13:
+        return "refuse_unknown_psm"
+    if not 72 <= dpi <= 600:
+        return "refuse_dpi_out_of_range"
+    if not 1 <= min_confidence <= 100:
+        return "refuse_no_confidence_floor"
+    return "run_local"
+
+
+def ocr_engine_may_run(**kwargs) -> bool:
+    return judged_ocr_engine_run(**kwargs) == "run_local"
