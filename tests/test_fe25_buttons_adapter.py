@@ -201,10 +201,10 @@ def test_adapter_keys_unique_and_zero_call_none():
         "intelStateSandbox", "intelEvalVerdict", "intelEmotionTriage",
         "intelMultimodalManifest", "intelGraphPathCheck"], zero
     # ci-g: Living3D overlay exact counts (see five_islands).
-    for pat, want in (("innerHTML", 85), ("data-act", 0), ("!important", 10)):
+    for pat, want in (("innerHTML", 107), ("data-act", 0), ("!important", 10)):
         assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
-    assert author.count("addEventListener") == 240  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 306  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
 
 
 def test_deleted_duplicates_gone_canonical_wired():

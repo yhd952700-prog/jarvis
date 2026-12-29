@@ -110,6 +110,35 @@ _MARKER_OPS = {"==", "!=", "<", "<=", ">", ">=", "~=", "==="}
 _TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|\S+")
 
 
+_SLUG_NAME = re.compile(
+    r"^@?[a-z][a-z0-9]*(?:[/._-][a-z][a-z0-9]*)+$")
+_SECRET_LABEL_SEGMENTS = {
+    "password", "passwd", "secret", "token", "apikey", "api",
+    "key", "credential", "credentials", "private", "auth",
+    "bearer", "session", "cookie", "sk"}
+
+
+def _slug_name(text: str) -> bool:
+    """Word-segment component slug (ci46-frontend).
+
+    Registered ported-module names such as
+    ``paperclip/email-rules-judgement`` read as a labelled secret
+    to the generic secret judgement (``email``/``name`` segment +
+    value segments), so the committed SBOM failed its own
+    ``malformed SBOM component`` gate on Windows while matching a
+    fresh generation byte for byte.  A pure lowercase word slug
+    (short alphabetic segments, no secret-label segment, bounded
+    length) carries no credential entropy; anything with a long
+    random-looking segment or a secret label keeps the full
+    secret judgement below.
+    """
+    if len(text) > 80 or not _SLUG_NAME.fullmatch(text):
+        return False
+    segments = re.split(r"[/._-]", text.lstrip("@"))
+    return all(len(seg) <= 16 for seg in segments) and not (
+        set(segments) & _SECRET_LABEL_SEGMENTS)
+
+
 def _text(value: Any) -> str | None:
     # Raw length first: a megabyte of padding must not be stripped
     # (scanned) before the bound applies (sbom-check-b).
@@ -145,6 +174,8 @@ def _text_cached(value: str) -> str | None:
                for ch in text):
         # Pure marks/punctuation ("!!!") have no visible identity.
         return None
+    if _slug_name(text):
+        return text
     if secret_shaped_text(text):
         return None
     # A space- or combining-mark-split secret ("sk- <token>",

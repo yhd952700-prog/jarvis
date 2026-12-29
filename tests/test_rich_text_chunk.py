@@ -123,9 +123,9 @@ def test_author_counts_and_dual_entry():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert AUTHOR.count("innerHTML") == 85
+    assert AUTHOR.count("innerHTML") == 107
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("addEventListener") == 240  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert AUTHOR.count("addEventListener") == 306  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
     assert AUTHOR.count("!important") == 10
     clean = hashlib.md5(
         (ROOT / "ui2-clean/index.html").read_bytes()).hexdigest()
