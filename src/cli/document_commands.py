@@ -20,6 +20,12 @@ def register_document_commands(sub) -> None:
     p_webp.add_argument("--src", required=True, help="source folder")
     p_webp.add_argument("--out", required=True, help="output folder")
     p_webp.add_argument("--quality", type=int, default=85)
+    p_pdf = sub.add_parser("pdf", help="pdf jobs (real merge)")
+    p_pdf_sub = p_pdf.add_subparsers(dest="pdf_command", required=True)
+    p_merge = p_pdf_sub.add_parser(
+        "merge", help="merge a folder of PDFs into one PDF + manifest")
+    p_merge.add_argument("--src", required=True, help="source folder")
+    p_merge.add_argument("--out", required=True, help="output pdf file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -48,6 +54,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "pdf" and getattr(args, "pdf_command", None) == "merge":
+        from src.documents.pdf_job import merge_pdfs
+
+        try:
+            manifest = merge_pdfs(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "merged", "failed", "skipped", "total_pages", "output")},
             ensure_ascii=False,
         ))
         return 0
