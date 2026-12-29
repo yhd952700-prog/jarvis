@@ -803,3 +803,82 @@ def judged_canvas_chart(*, space_id, chart_type, dataset_count,
 
 def canvas_chart_may_draw(**kwargs) -> bool:
     return judged_canvas_chart(**kwargs) == "draw"
+# D3 audit (queue 130, ISC design learned, no code copied):
+# D3 binds data to DOM/SVG/Canvas marks through scales, axes,
+# shapes and transitions across ~30 micro-modules. It is a
+# low-level toolkit: accessibility, provenance and DOM cost
+# are the host app's job. Jarvis had 3D/whiteboard judgements
+# but no data-viz binding authority. Stricter than upstream:
+# exact pinned local bundle (CDN refused), registered modules
+# only, named Space, labelled source, SVG mark budget with
+# Canvas above it, text alternative required, colour never
+# the sole encoding, bounded transitions honouring reduced
+# motion, garbage reads None and never renders.
+DATA_VIZ_MODULES = (
+    "d3-array", "d3-axis", "d3-brush", "d3-chord", "d3-color",
+    "d3-contour", "d3-delaunay", "d3-dispatch", "d3-drag",
+    "d3-dsv", "d3-ease", "d3-fetch", "d3-force", "d3-format",
+    "d3-geo", "d3-hierarchy", "d3-interpolate", "d3-path",
+    "d3-polygon", "d3-quadtree", "d3-random", "d3-scale",
+    "d3-scale-chromatic", "d3-selection", "d3-shape",
+    "d3-time", "d3-time-format", "d3-timer", "d3-transition",
+    "d3-zoom",
+)
+DATA_VIZ_SVG_MAX_MARKS = 10000
+DATA_VIZ_MAX_TRANSITION_MS = 2000
+
+
+def judged_data_viz_binding(*, space_id, version,
+                            bundle_source, modules,
+                            mark_count, renderer,
+                            source_labelled,
+                            text_alternative,
+                            colour_sole_encoding,
+                            transition_ms,
+                            reduced_motion_respected):
+    if type(space_id) is not str or type(version) is not str:
+        return None
+    if bundle_source not in ("local", "cdn"):
+        return None
+    if type(modules) not in (tuple, list) or any(
+            type(m) is not str for m in modules):
+        return None
+    if type(mark_count) is not int or mark_count < 1:
+        return None
+    if renderer not in ("svg", "canvas"):
+        return None
+    for flag in (source_labelled, text_alternative,
+                 colour_sole_encoding,
+                 reduced_motion_respected):
+        if type(flag) is not bool:
+            return None
+    if type(transition_ms) is not int or transition_ms < 0:
+        return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    parts = version.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return "refuse_unpinned_version"
+    if bundle_source != "local":
+        return "refuse_remote_bundle"
+    if not modules or any(
+            m not in DATA_VIZ_MODULES for m in modules):
+        return "refuse_unregistered_module"
+    if renderer == "svg" and \
+            mark_count > DATA_VIZ_SVG_MAX_MARKS:
+        return "refuse_svg_mark_budget"
+    if not source_labelled:
+        return "refuse_unlabelled_source"
+    if not text_alternative:
+        return "refuse_no_text_alternative"
+    if colour_sole_encoding:
+        return "refuse_colour_sole_encoding"
+    if transition_ms > DATA_VIZ_MAX_TRANSITION_MS:
+        return "refuse_transition_unbounded"
+    if transition_ms > 0 and not reduced_motion_respected:
+        return "refuse_reduced_motion_ignored"
+    return "render"
+
+
+def data_viz_may_render(**kwargs) -> bool:
+    return judged_data_viz_binding(**kwargs) == "render"
