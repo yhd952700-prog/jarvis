@@ -14,7 +14,7 @@ from typing import Any, Optional
 import unicodedata as _unicodedata
 
 _MAX_ENTRIES = 1000
-_MAX_SCAN = 10000
+_MAX_SCAN = 100000
 _MAX_TEXT = 4096
 _JS_SAFE = 9007199254740991
 
@@ -34,6 +34,15 @@ def _secret_shaped(text: str) -> bool:
     prose (``fish & chips``, ``100% coverage``) keeps."""
     from .session_value import secret_shaped_text
     if secret_shaped_text(text):
+        return True
+    # Synonym/leet/QP secret (policy-check-k): ``magic_link <v>``
+    # / ``reset_code <v>`` / ``verification_code 123456`` rode
+    # text/exact/single/bounded verbatim while compliance and
+    # payload faces already refused them; judgement delegates
+    # the compliance joined-secret authority, no local copy.
+    # ``password manager`` / ``token count is 3`` keep.
+    from .compliance_value import _contains_secret_joined
+    if _contains_secret_joined(text):
         return True
     folded = "".join(
         "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
@@ -60,12 +69,33 @@ def _identity_refused(text: str) -> bool:
     scope sets as a second ledger beside the bare name.  Named
     entities delegate the grant authority; ``AT&T``/café and
     ``read:write``/``svc.*``/``*`` keep."""
+    from .catalog_value import _encoded_variant_refused
     from .grant_value import _named_entity_shadow
+    from .path_value import mixed_homoglyph
+    from .principal_names import overlay_mark_refused
     stripped = text.strip()
+    # Variant/QP/homoglyph second ledger (policy-check-k):
+    # ``alice\u2022bob`` / ``agent\u2236alice`` / ``alice=20bob``
+    # / homoglyph-mixed spellings rode claim and scope sets
+    # beside the bare name while catalog/principal faces
+    # already refused them; judgement delegates those
+    # authorities.  Wrapped/edge variant punctuation
+    # (``\u00abalice\u00bb`` / ``alice\u3002``) poses the same
+    # second identity beside ``alice``.  ``read:write`` /
+    # ``svc.*`` / ``*`` / ``AT&T`` / café keep.
+    edge = ("\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f"
+            "\u3008\u3009\u300a\u300b\u3010\u3011\u3014\u3015"
+            "\u3016\u3017\u3018\u3019\u301a\u301b"
+            "\u3002\uff61\u00b7\u30fb\u2022\u2236\ua789")
     return _named_entity_shadow(text) or _filler(text) \
+        or _encoded_variant_refused(stripped) \
+        or mixed_homoglyph(stripped) \
+        or overlay_mark_refused(stripped) \
         or any(ch in stripped for ch in ";|?#,<>[]()") \
         or stripped.startswith(".") or stripped.endswith(".") \
-        or ".." in stripped
+        or ".." in stripped \
+        or (stripped and (stripped[0] in edge
+                          or stripped[-1] in edge))
 
 
 def _judged_cap(cap: Any, maximum: int = 1000000):
@@ -156,7 +186,10 @@ def claim_set(value: Any) -> set:
         if type(item) is str and len(item) <= 256 and item.strip() \
                 and not _unsafe_text(item) and not _secret_shaped(item) \
                 and not _identity_refused(item):
-            out.add(item.strip().lower())
+            # Fullwidth spelling is the same claim, not a
+            # second ledger entry (policy-check-k).
+            out.add(_unicodedata.normalize(
+                "NFKC", item.strip()).casefold())
             if len(out) >= _MAX_ENTRIES:
                 break
     return out
@@ -221,16 +254,25 @@ def bounded_value_ok(value: Any, _depth: int = 0, _budget=None,
         # second identity; sensitive synonym keys (jwt, api_key,
         # numbered variants) never register -- delegate the event
         # authority, token_count/country_code keep.
+        from .catalog_value import decoded_squashed_key
         from .event_value import _sensitive_key
-        from .protocol_value import decoded_identity_text
+        from .privacy_value import _is_plaintext_field
         seen = set()
         for k, v in value.items():
+            # Leet plaintext keys (``p@ssword``) ride beside the
+            # synonym keys already refused (policy-check-k);
+            # judgement delegates the privacy authority,
+            # token_count/country_code keep.
             if type(k) is not str or len(k) > 256 \
                     or _unsafe_text(k) or _filler(k) \
-                    or _secret_shaped(k) or _sensitive_key(k):
+                    or _secret_shaped(k) or _sensitive_key(k) \
+                    or _is_plaintext_field(k):
                 return False
-            fold = _unicodedata.normalize(
-                "NFKC", decoded_identity_text(k)).strip().casefold()
+            # Variant/wrapped/QP shadow keys (``enabled\u3002``
+            # / ``[enabled]`` / ``enabl=65d`` / ``=61`` beside
+            # ``a``) are a second identity (policy-check-k);
+            # key identity delegates the catalog authority.
+            fold = decoded_squashed_key(k) or k.strip().casefold()
             if fold in seen:
                 return False
             seen.add(fold)
@@ -269,10 +311,22 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
     # Unicode dot/fullwidth slash, entity/percent encoding and
     # Unicode-whitespace wrapping read as a different prefix
     # beside the bare path; only OWS wrapping keeps.
+    from .catalog_value import _encoded_variant_refused
     from .grant_value import _named_entity_shadow
+    # Variant slash/dot/colon separators and QP spelling
+    # (policy-check-k): ``src\u29f8security`` /
+    # ``src\u2024security`` / ``C\u2236windows`` /
+    # ``src=2fsecurity`` read as a different prefix beside
+    # ``src/security``; encoded/variant judgement delegates
+    # the catalog authority.
     if _named_entity_shadow(value) \
+            or _encoded_variant_refused(value.strip(" \t")) \
             or any(ch in value for ch in
-                   "\u3002\uff0e\uff61\uff0f\uff3c\u2215\u2044") \
+                   "\u3002\uff0e\uff61\uff0f\uff3c\u2215\u2044"
+                   "\u29f5\u29f6\u29f7\u29f8\u29f9\u29fa"
+                   "\u29fb\u29fc\u29fd\u29fe\u29ff\u2572"
+                   "\u2024\u2236\ua789\u2982\u30fb\u00b7"
+                   "\u2022\u22c5") \
             or value[0].isspace() and value[0] not in " \t" \
             or value[-1].isspace() and value[-1] not in " \t":
         return None
@@ -305,10 +359,13 @@ def path_key(rel: str) -> str:
     if type(rel) is not str or len(rel) > _MAX_TEXT:
         return ""
     folded = _unicodedata.normalize("NFKC", rel)
-    for ch in "\u3002\uff61":
+    for ch in "\u3002\uff61\u2024":
         folded = folded.replace(ch, ".")
-    return folded.replace("\u2215", "/").replace("\u2044", "/") \
-        .replace("\\", "/").lower()
+    for ch in ("\u2215\u2044\u29f8\u29f5\u2572"):
+        folded = folded.replace(ch, "/")
+    for ch in "\u2236\ua789\u2982":
+        folded = folded.replace(ch, ":")
+    return folded.replace("\\", "/").casefold()
 
 
 def prefix_entries(value: Any) -> tuple:
@@ -354,7 +411,9 @@ def scope_set(value: Any) -> set:
                 and not _unsafe_text(item) \
                 and not _secret_shaped(item) \
                 and not _identity_refused(item):
-            out.add(item.strip())
+            # Fullwidth spelling is the same scope, not a
+            # second ledger entry (policy-check-k); case keeps.
+            out.add(_unicodedata.normalize("NFKC", item.strip()))
             if len(out) >= _MAX_ENTRIES:
                 break
     return out
