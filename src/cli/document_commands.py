@@ -13,14 +13,35 @@ def register_document_commands(sub) -> None:
     )
     p_convert.add_argument("--src", required=True, help="source folder")
     p_convert.add_argument("--out", required=True, help="output folder")
+    p_images = sub.add_parser("images", help="image jobs (real conversion)")
+    p_images_sub = p_images.add_subparsers(dest="images_command", required=True)
+    p_webp = p_images_sub.add_parser(
+        "webp", help="convert a folder of images to WebP + manifest")
+    p_webp.add_argument("--src", required=True, help="source folder")
+    p_webp.add_argument("--out", required=True, help="output folder")
+    p_webp.add_argument("--quality", type=int, default=85)
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
-    if args.docs_command == "convert":
+    if getattr(args, "docs_command", None) == "convert":
         from src.documents.convert_job import convert_folder
 
         try:
             manifest = convert_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "images" and getattr(args, "images_command", None) == "webp":
+        from src.documents.image_job import convert_images_webp
+
+        try:
+            manifest = convert_images_webp(args.src, args.out, args.quality)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

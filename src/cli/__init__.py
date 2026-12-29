@@ -248,7 +248,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return handle_shell_command(args, ShellSession())
     if args.command == "status":
         return handle_status_command(args)
-    if args.command == "docs":
+    if args.command in ("docs", "images"):
         return handle_document_command(args)
 
     parser.print_help()
