@@ -40,7 +40,8 @@ _SENSITIVE_SEGMENTS = frozenset({
     "seed", "mnemonic", "private", "apikey", "authkey",
     "sessionkey", "passw0rd", "pwd", "cvv", "authorization",
     "signature", "csrf", "xsrf", "recovery", "key", "dsn",
-    "backupcode", "recoverycode"})
+    "backupcode", "recoverycode", "databaseurl",
+    "connectionstring", "clientassertion"})
 # Reserved placeholder / namespace-prefix identities (auth-check-f):
 # "null"/"global_legacy"/"role:admin" rode as scope/issuer/aud/jti/
 # hash beside the real identities principal judgement refuses.
@@ -72,8 +73,45 @@ def _fold_shadow(text: str) -> str:
 def _mixed_confusable(text: str) -> bool:
     has_latin = any("a" <= ch.lower() <= "z" and ch.isascii()
                     for ch in text)
-    has_lookalike = any(ord(ch) in _CONFUSABLES for ch in text)
-    return has_latin and has_lookalike
+    if not has_latin:
+        return False
+    if any(ord(ch) in _CONFUSABLES for ch in text):
+        return True
+    # Small-caps/regional/Cherokee/Lisu lookalikes mixed into an
+    # ASCII identity are the same second identity (auth-check-h);
+    # the table is the principal authority's, not a copy.
+    from src.common.principal_names import _HOMOGLYPHS
+    return any(ch in _HOMOGLYPHS for ch in text)
+
+
+def _decoded_spelling(text: str) -> str:
+    """Entity/percent/escape/QP decoding for judgement only."""
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    if re.search(r"=[0-9A-Fa-f]{2}", decoded):
+        import quopri
+        try:
+            qp = quopri.decodestring(
+                decoded.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
+        except Exception:
+            qp = ""
+        if qp:
+            decoded = qp
+    return decoded
+
+
+# Injection separators and Unicode dot/hyphen/middot spellings
+# split one identity into a second ledger beside the bare name
+# (auth-check-h); slash/colon stay (issuer URLs, read:docs).
+_SHADOW_IDENTITY_CHARS = frozenset(
+    ";|,#?\u3002\uff0e\u2010\u2011\u2012\u2013\u2014\u2015"
+    "\u2212\u00b7\u30fb")
+
+
+def _shadow_identity(canonical: str) -> bool:
+    return any(ch in _SHADOW_IDENTITY_CHARS for ch in canonical) \
+        or _decoded_spelling(canonical) != canonical
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -96,6 +134,13 @@ def _invisible(ch: str, *, identity: bool = False) -> bool:
     # Enclosing marks (Me), private-use (Co) and unassigned (Cn)
     # suffixes split one visual identity/text into shadows that
     # rode issuer/text/metadata verbatim (auth-check-g).
+    # Invisible fillers (Hangul/Braille blank, object
+    # replacement, Khmer) have visible categories yet split
+    # identities/text and satisfied credential length
+    # (auth-check-h); set delegates to principal authority.
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if ch in _INVISIBLE_FILLERS:
+        return True
     return unicodedata.category(ch) in (
         "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn")
 
@@ -133,6 +178,11 @@ def _split_secret(text: str) -> bool:
     spellings judge by the session secret authority.
     """
     if secret_shaped_text(text):
+        return True
+    # QP/entity/percent-encoded secrets are the same secret
+    # (auth-check-h); judgement delegates to distill authority.
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(text):
         return True
     compact = "".join(
         ch for ch in text
@@ -179,6 +229,7 @@ def _canonical_label(value: Any, cap: int,
             or not (canonical == "*"
                     or any(unicodedata.category(ch)[0] in "LN"
                            for ch in canonical)) \
+            or _shadow_identity(canonical) \
             or (identity and (_reserved_identity(canonical)
                               or _alias_identity(canonical))) \
             or _split_secret(canonical):
@@ -191,8 +242,13 @@ def _sensitive_key(key: str) -> bool:
     # separated ("pass word", "api key") sensitive keys rode as
     # innocent metadata keys (auth-check-e).  Segment-exact after
     # folding, so "author" stays legitimate.
-    folded = _fold_shadow(key)
+    folded = _fold_shadow(_decoded_spelling(key))
     if _SECRET_KEY_RE.search(folded):
+        return True
+    # database_url/connection_string synonyms judge by the
+    # event authority too (auth-check-h).
+    from src.common.event_value import _sensitive_key as event_sensitive
+    if event_sensitive(folded):
         return True
     segments = [seg.lower().rstrip("0123456789") for seg in re.split(
         r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", folded) if seg]
@@ -209,7 +265,10 @@ def _canonical_key(key: str) -> str:
 
 
 def _reserved_key(key: str) -> bool:
-    return _fold_shadow(key).strip().lower() in RESERVED_CLAIMS
+    # Encoded reserved spellings (s&#117;b) are the reserved
+    # claim, never an extra beside it (auth-check-h).
+    return _fold_shadow(
+        _decoded_spelling(key)).strip().lower() in RESERVED_CLAIMS
 
 
 def auth_principal_or_none(value: Any) -> Optional[str]:
@@ -397,6 +456,10 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
     if sub is None:
         return None
     token_type = dict.get(payload, "type")
+    # Encoded token-type spellings read the true word, never a
+    # phantom type (auth-check-h).
+    if type(token_type) is str:
+        token_type = _decoded_spelling(token_type)
     if type(token_type) is not str or token_type not in TOKEN_TYPES:
         return None
     out: Dict[str, Any] = {"sub": sub, "type": token_type}
