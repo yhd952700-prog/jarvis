@@ -50,6 +50,11 @@ def test_visual_baseline_registered_and_scenes_dual():
     register = (ROOT / "frontend/gates/visual-baseline/REGISTER.md") \
         .read_text(encoding="utf-8")
     assert "原因" in register
+    # ci51-frontend (CI 52620869453): baseline follows b308-b317
+    # approved shape from the CI artifact; threshold stays 0.001.
+    assert manifest["threshold"] == 0.001
+    assert "ci51-frontend" in register
+    assert "52620869453" in register
 
 
 def test_old_scattered_diff_tool_deleted():
