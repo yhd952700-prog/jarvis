@@ -136,6 +136,64 @@ def _filler(text: str) -> bool:
     return filler_or_noncharacter(text)
 
 
+_LABELLED_HINTS = (
+    "pin", "bank", "credit", "magic", "tax", "ssh", "invite",
+    "reset", "account", "score", "code", "link", "secret",
+    "password", "token", "身份证", "信用", "手机", "银行卡")
+
+
+def _space_or_labelled(text: str) -> bool:
+    """Space-token / labelled second identity (workflow-i).
+
+    ``teacher account:alice`` / ``team nu11`` /
+    ``lead human<CJK>alice`` rode label/name/text/payload
+    beside the bare identity while report/member/executor
+    faces already refused them; judgement delegates to the
+    mascot authority, prose (``token count 5`` / ``bank
+    account explained`` / ``password manager notes``) keeps.
+    Hint prescreen keeps long body text linear.
+    """
+    if " " not in text and not any(
+            hint in text.casefold() for hint in _LABELLED_HINTS):
+        return False
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    if " " in text and _space_token_identity_refused(text):
+        return True
+    return any(hint in text.casefold()
+               for hint in _LABELLED_HINTS) \
+        and _labelled_bad_text(text)
+
+
+def _namespace_identity(text: str) -> bool:
+    """Namespace/reserved identity (workflow-i): ``account:`` /
+    ``tenant:`` / ``human:alice`` posed beside the bare id on
+    id/label/space/owner/attribution/receipt while member/
+    metrics faces already refused them; ``read:docs`` /
+    ``llama3:8b`` keep.  Delegates to mascot/principal."""
+    if ":" not in text:
+        return False
+    from src.common.mascot_value import _synonym_namespace_refused
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    return _synonym_namespace_refused(text) \
+        or reserved_principal_identity(text)
+
+
+def _sensitive_key(key: str) -> bool:
+    """Sensitive payload key (workflow-i): bank_account /
+    pin_code / nested ssh_key / magic_link / credit_score
+    rode inputs/variables/node config beside the secret
+    values already refused; judgement delegates to the
+    privacy plaintext-field authority, author/token_count/
+    country_code keep."""
+    if key == "token":
+        return False  # g/h定版: {"token": "t"} keeps
+    from src.common.privacy_value import _is_plaintext_field
+    return _is_plaintext_field(key) \
+        or _namespace_identity(key) or _space_or_labelled(key)
+
+
 _VARIANT_PUNCT = {
     "\u3002": ".", "\uff0e": ".", "\u2024": ".", "\u00b7": ".",
     "\u2022": ".", "\u2219": ".", "\u22c5": ".",
@@ -203,7 +261,9 @@ def _judged_label(
     if not text.strip():
         return ""
     judged = _catalog_label(text, 500)
-    if judged is None or _entity_shadow(judged):
+    if judged is None or _entity_shadow(judged) \
+            or _space_or_labelled(judged) \
+            or _namespace_identity(judged):
         return None
     if not descriptive and judged:
         from src.common.principal_names import identity_edge_refused
@@ -225,7 +285,9 @@ def workflow_id_or_none(value: Any) -> Optional[str]:
     if text is None or len(text) > 200 + 1024:
         return None
     judged = _catalog_label(text, 200)
-    if not judged or " " in judged or _entity_shadow(judged):
+    if not judged or " " in judged or _entity_shadow(judged) \
+            or _namespace_identity(judged) \
+            or _space_or_labelled(judged):
         return None
     from src.common.principal_names import identity_edge_refused
     if any(char in ";|?#,<>[]{}()" for char in judged) \
@@ -273,6 +335,8 @@ def workflow_text_or_none(value: Any) -> Optional[str]:
     # posed as a visible description/error (workflow-check-g;
     # judgement delegates to the path authority).
     if _filler(text):
+        return None
+    if _space_or_labelled(text):
         return None
     if _secret_shaped(text):
         return None
@@ -373,7 +437,7 @@ def _payload_key_or_none(key: Any) -> Optional[str]:
         return None
     if not _has_visible_base(canonical):
         return None
-    if _secret_shaped(canonical):
+    if _secret_shaped(canonical) or _sensitive_key(canonical):
         return None
     return canonical
 
@@ -389,6 +453,8 @@ def _payload_string_or_none(value: str) -> Optional[str]:
         if _is_invisible_identity(char):
             return None
     if _filler(text):
+        return None
+    if _space_or_labelled(text):
         return None
     # Secret-shaped payload values (workflow-check-h): inputs /
     # variables / definition node labels stored the secret
@@ -474,9 +540,18 @@ def workflow_payload_or_none(
                 # delegates to the catalog authority.  Pure
                 # punctuation keys keep their exact identity.
                 fold = decoded_squashed_key(canonical) or canonical
-                if fold in seen_folds:
+                # Leet shadow duplicate key (workflow-i):
+                # "4uthor" beside "author" / "en4bled" beside
+                # "enabled" was a second identity the decoded
+                # fold never saw; folding delegates to the
+                # retention shadow authority.
+                from src.common.retention_value import shadow_word
+                shadow = shadow_word(canonical)
+                if fold in seen_folds or shadow in seen_folds:
                     return False, None
                 seen_folds.add(fold)
+                if shadow:
+                    seen_folds.add(shadow)
                 budget["chars"] += len(canonical)
                 if budget["chars"] > WORKFLOW_PAYLOAD_MAX_CHARS:
                     return False, None
@@ -690,6 +765,44 @@ def _clean_dict(item: Dict[str, Any], key: str) -> None:
     item[key] = judged if judged is not None else {}
 
 
+def _clean_unknown_value(value: Any, depth: int = 0) -> Any:
+    if depth > 16:
+        return None
+    if type(value) is str:
+        return workflow_text_or_none(value) or ""
+    if type(value) is dict:
+        judged = workflow_payload_or_none(value)
+        return judged if judged is not None else {}
+    if type(value) in (list, tuple):
+        return [_clean_unknown_value(item, depth + 1)
+                for item in value[:1000]]
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 9007199254740991 else None
+    if type(value) is float:
+        return value + 0.0 if math.isfinite(value) else None
+    return None
+
+
+def _clean_unknown(item: Dict[str, Any], known: Any) -> None:
+    """Unknown stored keys never ride out verbatim (workflow-i).
+
+    ``evil={"note": "my pin is 1234"}`` / ``bank_account`` /
+    ``note="teacher account:alice"`` rode definition/run/
+    trigger/graph/goal presentation beside the cleaned known
+    fields; sensitive keys drop, other values clean by the
+    same text/payload judgement, clean facts keep.
+    """
+    for key in list(item):
+        if key in known:
+            continue
+        if type(key) is not str or _sensitive_key(key):
+            del item[key]
+        else:
+            item[key] = _clean_unknown_value(item[key])
+
+
 def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
     """Clean one stored workflow_defs row; never rewrites."""
     item = dict(row) if type(row) is dict else {}
@@ -709,6 +822,10 @@ def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
             and item.get("updated_at") is not None \
             and item["updated_at"] < item["created_at"]:
         item["updated_at"] = None
+    _clean_unknown(item, {
+        "enabled", "version", "definition", "def_id", "name",
+        "owner_account_id", "created_by", "description",
+        "created_at", "updated_at"})
     return item
 
 
@@ -764,6 +881,14 @@ def workflow_run_out(row: Dict[str, Any]) -> Dict[str, Any]:
             and item.get("finished_at") is not None \
             and item["finished_at"] < item["started_at"]:
         item["finished_at"] = None
+    _clean_unknown(item, {
+        "definition", "inputs", "variables", "trigger_payload",
+        "def_version", "durable_segment", "run_id", "def_id",
+        "durable_segment_start", "name", "owner_account_id",
+        "submitted_by", "outcome", "status", "trigger_type",
+        "durable_state", "space_id", "current_node_id", "error",
+        "error_code", "created_at", "started_at", "finished_at",
+        "updated_at"})
     return item
 
 
@@ -785,6 +910,10 @@ def workflow_trigger_out(row: Dict[str, Any]) -> Dict[str, Any]:
         future_seconds=WORKFLOW_INTERVAL_MAX_SECONDS
         + WORKFLOW_FUTURE_TOLERANCE_SECONDS)
     _clean_epoch(item, "updated_at")
+    _clean_unknown(item, {
+        "config", "definition", "enabled", "def_enabled",
+        "trigger_key", "def_id", "trigger_type", "last_fired_at",
+        "next_due_at", "updated_at"})
     return item
 
 
@@ -860,6 +989,9 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             if text_key in node:
                 node[text_key] = workflow_text_or_none(
                     node.get(text_key)) or ""
+        _clean_unknown(node, {
+            "id", "type", "label", "name", "description",
+            "title"})
         if judged_id and node["type"]:
             if len(valid_nodes) < WORKFLOW_NODES_MAX:
                 valid_nodes.append(node)
@@ -883,6 +1015,8 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             if text_key in edge:
                 edge[text_key] = workflow_text_or_none(
                     edge.get(text_key)) or ""
+        _clean_unknown(edge, {
+            "from", "to", "label", "name", "condition"})
         marker = json.dumps(
             edge, ensure_ascii=False, sort_keys=True, default=str)
         if marker in seen_edges:
@@ -906,6 +1040,9 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
                 trigger.get("config"))
             trigger["config"] = judged_config \
                 if judged_config is not None else {}
+        _clean_unknown(trigger, {
+            "type", "label", "name", "description", "event",
+            "config"})
         marker = json.dumps(
             trigger, ensure_ascii=False, sort_keys=True, default=str)
         if marker in seen_triggers:
@@ -1290,7 +1427,9 @@ def workflow_goal_outcome(
             elif type(item) is dict:
                 cleaned = clean_export_value(item)
                 if type(cleaned) is dict and cleaned:
-                    clean_artifacts.append(cleaned)
+                    _clean_unknown(cleaned, set())
+                    if any(cleaned.values()):
+                        clean_artifacts.append(cleaned)
     tasks = result.get("tasks")
     return {
         "goal_id": goal_id, "state": state,

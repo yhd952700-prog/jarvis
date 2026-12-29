@@ -379,3 +379,46 @@ secret 正文与 payload 值、QP/变体影子重复键今后拒绝，
 QP/变体/leet status/trigger type 今后读真词。未验：CI
 终态、全量 conftest、常驻旧树、真账号/真执行层、
 Windows 真机。
+
+## 续批 i（2026-12-28）
+
+范围：工作流残留新形状；首批-h 已判定面不重做，探针只
+临时目录先实证。判定仍归唯一权威 `workflow_value`
+（空格 token/标注/命名空间委托 mascot、敏感键委托
+privacy、影子键委托 retention，不另立副本）。
+
+真缺陷与修复：
+
+1. **空格 token/命名空间第二身份照骑**：
+   `teacher account:alice` / `team nu11` /
+   `lead human密alice` 照骑 label/name/text/payload/owner，
+   `account:alice` / `tenant:alice` / `human:alice` 照作
+   id/space/attribution/receipt 第二身份。现委托 mascot/
+   principal 权威拒绝；Alice Smith / `read:docs` /
+   `llama3:8b` / `docs/guide` / token count / bank account
+   explained / password manager notes 保留。
+2. **敏感/leet 影子 payload 键照骑**：`bank_account` /
+   `pin_code` / 嵌套 `ssh_key` / `magic_link` /
+   `credit_score` 照进 inputs/variables/节点 config，
+   `author` 旁 `4uthor`、`enabled` 旁 `en4bled` 第二键。
+   现敏感键委托 privacy 权威、影子键委托 retention
+   shadow 折叠，整份拒绝；author/token_count/
+   country_code 保留。
+3. **未知键标注照骑读面**：definition/run/trigger/graph/
+   goal 的未知键 `evil={"note":"my pin is 1234"}` /
+   `bank_account` / `note="teacher account:alice"` 原样
+   回吐 beside 已清洗已知字段。现敏感键删、未知值走同一
+   text/payload 判定清洗，干净事实保留。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。部署注意：上述拼写/键
+今后拒绝，存量未知键读面清洗。未验：CI 终态、全量
+conftest、常驻旧树、真账号/真执行层、Windows 真机。
+
+验证：守卫 `tests/test_workflow_check_i_20261228.py` 先红 3
+后绿 3；窄回归 g/h/i 13 passed（`--noconftest` 高载标注，
+终态以 CI 为准；首批-f 高载 300s 超时无红未跑完如实，
+engine_authority 2 红为稀疏树缺 MAPPING.md 基线）；
+ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；
+tests 零删除。途中配套误伤 `{"token":"t"}`（g/h 定版
+保留）已收窄复绿。
