@@ -19008,4 +19008,52 @@ JarvisClean.onReady(paint);
 #orgWrap .org-sizer,#phOrgWrap .org-sizer{margin-inline:auto}
 @media (prefers-reduced-motion:reduce){#orgWrap .org-empty-guide{transition:none}}
 </style>
+<style>/*beauty6-b302 jc-setlayer settings real layering: usage/permission/model status on top, honest unconnected state, no fake numbers, no new manager*/
+.jc-setlayer{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3,12px);margin-bottom:var(--sp-4,16px);box-sizing:border-box}
+.jc-setlayer .jc-set-card{border:1px solid var(--line);border-radius:var(--rd-12,12px);background:var(--panel);padding:var(--sp-4,16px);display:flex;flex-direction:column;gap:var(--sp-2,8px);box-sizing:border-box;min-width:0}
+.jc-setlayer .jc-set-card b{font-size:var(--fs-15,15px)}
+.jc-setlayer .jc-set-card p{margin:0;font-size:var(--fs-13,13px);opacity:.78;line-height:1.55;flex:1}
+.jc-setlayer .jc-set-card .chip{align-self:flex-start}
+@media (max-width:720px){.jc-setlayer{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.jc-setlayer .jc-set-card{transition:none}}
+</style>
+<script>/*beauty6-b302 jc-setlayer*/
+(function(){
+ function navTo(label){
+  var els=[].slice.call(document.querySelectorAll('#nav button,#nav a,.menu-pop button,.menu-pop a')).filter(function(e){return e.textContent.trim()===label});
+  if(els.length){els[0].click();return true}
+  els=[].slice.call(document.querySelectorAll('button,a')).filter(function(e){return e.offsetParent&&e.textContent.trim()===label});
+  if(els.length){els[0].click();return true}
+  return false;
+ }
+ function retry(){
+  var els=[].slice.call(document.querySelectorAll('button')).filter(function(e){return e.offsetParent&&e.textContent.trim()==='重试连接'});
+  if(els.length)els[0].click();
+ }
+ function card(title,body,btn,fn){
+  var d=document.createElement('div');d.className='jc-set-card';
+  var b=document.createElement('b');b.textContent=title;
+  var p=document.createElement('p');p.textContent=body;
+  var c=document.createElement('button');c.type='button';c.className='chip';c.textContent=btn;
+  c.addEventListener('click',fn);
+  d.appendChild(b);d.appendChild(p);d.appendChild(c);return d;
+ }
+ function build(){
+  var d=document.createElement('div');d.className='jc-setlayer';d.setAttribute('aria-label','设置总览');
+  d.appendChild(card('用量','还没连接后端，连接后在这里看每个员工花了多少、花在哪。不显示假数字。','重试连接',retry));
+  d.appendChild(card('权限','对外发送、发布、花钱都要你点头才行；每个员工有花费上限，超了自动停。','看组织架构',function(){navTo('组织架构')}));
+  d.appendChild(card('模型状态','还没连接模型。你选了才算数，不替你预选默认模型。','连接模型',function(){navTo('连接模型')}));
+  return d;
+ }
+ function syncOne(id){
+  var w=document.getElementById(id);if(!w)return;
+  var layer=w.querySelector(':scope > .jc-setlayer');
+  if(!layer){layer=build();w.insertBefore(layer,w.firstChild)}
+  else if(w.firstChild!==layer){w.insertBefore(layer,w.firstChild)}
+ }
+ function sync(){syncOne('settingsWrap');syncOne('phSettingsWrap')}
+ function start(){sync();setInterval(sync,800)}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
 </body></html>
