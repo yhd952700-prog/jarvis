@@ -91,18 +91,93 @@ MIN_EPOCH_SECONDS = 0.0
 MAX_EPOCH_SECONDS = 4102444800.0
 
 
-def cron_expr_or_none(value: Any) -> Optional[str]:
-    """Bounded cron expression text, or None.
+_MONTH_NAMES = {name: i + 1 for i, name in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun",
+     "jul", "aug", "sep", "oct", "nov", "dec"))}
+_DOW_NAMES = {name: i for i, name in enumerate(
+    ("sun", "mon", "tue", "wed", "thu", "fri", "sat"))}
+_FIELD_BOUNDS = ((0, 59, {}), (0, 23, {}), (1, 31, {}),
+                 (1, 12, _MONTH_NAMES), (0, 7, _DOW_NAMES))
+_MONTH_MAX_DAY = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
-    Shape only: 5-field/validity judgement stays with croniter in
-    ``CronSchedule``. Whitespace is collapsed to the canonical
-    single-space form that gets stored.
+
+def _field_value(token: str, lo: int, hi: int,
+                 names: dict) -> Optional[int]:
+    if token.lower() in names:
+        return names[token.lower()]
+    if not token.isascii() or not token.isdigit() or len(token) > 2:
+        return None
+    number = int(token)
+    return number if lo <= number <= hi else None
+
+
+def _field_values(field: str, lo: int, hi: int,
+                  names: dict) -> Optional[set]:
+    """Values a cron field can take, or None when malformed.
+
+    cron-check-i: range/step/name judgement was missing, so
+    ``99 99 99 99 99`` / ``*/0`` / ``jan2`` preset verdicts and
+    stored schedules rode through as canonical. Wrap ranges
+    (``fri-sun``, ``10-1``) keep the croniter contract.
+    """
+    values: set = set()
+    for item in field.split(","):
+        if not item:
+            return None
+        base, slash, step_text = item.partition("/")
+        step = 1
+        if slash:
+            if not step_text.isascii() or not step_text.isdigit() \
+                    or len(step_text) > 4 or int(step_text) < 1:
+                return None
+            step = int(step_text)
+        if base == "*":
+            start, end = lo, hi
+        elif "-" in base:
+            first, _, last = base.partition("-")
+            start = _field_value(first, lo, hi, names)
+            end = _field_value(last, lo, hi, names)
+            if start is None or end is None:
+                return None
+        else:
+            start = _field_value(base, lo, hi, names)
+            if start is None:
+                return None
+            end = hi if slash else start
+        span = list(range(start, end + 1)) if start <= end else \
+            list(range(start, hi + 1)) + list(range(lo, end + 1))
+        values.update(span[::step])
+    return values or None
+
+
+def cron_expr_or_none(value: Any) -> Optional[str]:
+    """Canonical 5-field cron expression text, or None.
+
+    Whitespace is collapsed to the single-space stored form.
+    Field ranges/steps/names and impossible month days are
+    judged here (cron-check-i); calendar matching stays with
+    croniter in ``CronSchedule``.
     """
     if _clean_text(value) is None:
         return None
     expr = " ".join(value.split())
     if not expr or len(expr) > MAX_CRON_EXPR_CHARS:
         return None
+    fields = expr.split()
+    if len(fields) != 5:
+        return None
+    judged = [_field_values(field, lo, hi, names)
+              for field, (lo, hi, names)
+              in zip(fields, _FIELD_BOUNDS)]
+    if any(values is None for values in judged):
+        return None
+    # Impossible date (Feb 30 / Apr 31) with unrestricted
+    # weekday can never fire; with a weekday restriction the
+    # weekday side still fires (cron OR semantics).
+    if fields[4] == "*" and fields[2] != "*" and fields[3] != "*":
+        if not any(day <= _MONTH_MAX_DAY[month - 1]
+                   for day in judged[2] for month in judged[3]):
+            return None
     return expr
 
 
@@ -184,6 +259,7 @@ __all__ = [
     "judged_cron_space",
     "judged_classify_schedule",
     "judged_epoch_ms",
+    "judged_cron_format_text",
     "judged_execution_window",
     "judged_missed_decision",
     "judged_preset_cron",
@@ -544,28 +620,8 @@ def judged_preset_cron(verdict: Any) -> Optional[str]:
     if text == "@once":
         return text
     judged = cron_expr_or_none(text)
-    if judged is None or judged != text \
-            or len(text.split()) != 5:
+    if judged is None or judged != text:
         return None
-    # Field charset / name shape (same product contract as
-    # CronSchedule; croniter validity stays with croniter).
-    names = {"jan", "feb", "mar", "apr", "may", "jun", "jul",
-             "aug", "sep", "oct", "nov", "dec", "sun", "mon",
-             "tue", "wed", "thu", "fri", "sat"}
-    for field in text.split():
-        if any(char not in
-               "0123456789abcdefghijklmnopqrstuvwxyz"
-               "ABCDEFGHIJKLMNOPQRSTUVWXYZ*,/-"
-               for char in field):
-            return None
-        letters = ""
-        for char in field + " ":
-            if char.isalpha():
-                letters += char.lower()
-                continue
-            if letters and letters not in names:
-                return None
-            letters = ""
     return text
 
 
@@ -584,6 +640,8 @@ def judged_classify_schedule(verdict: Any,
         return None
     if one_shot and mixed:
         return None
+    if uneven is not None and (one_shot or mixed):
+        return None
     if one_shot and cron_count != 1:
         return None
     if mixed and cron_count <= 1:
@@ -597,9 +655,15 @@ def judged_classify_schedule(verdict: Any,
                 or uneven["unit"] not in limits \
                 or type(uneven["n"]) is not int \
                 or not 1 <= uneven["n"] <= limits[uneven["unit"]] \
-                or _clean_text(uneven["time"]) is None \
-                or not uneven["time"] \
-                or len(uneven["time"]) > 32 \
+                or type(uneven["time"]) is not str \
+                or len(uneven["time"]) != 5 \
+                or uneven["time"][2] != ":" \
+                or not uneven["time"][:2].isascii() \
+                or not uneven["time"][:2].isdigit() \
+                or not uneven["time"][3:].isascii() \
+                or not uneven["time"][3:].isdigit() \
+                or int(uneven["time"][:2]) > 23 \
+                or int(uneven["time"][3:]) > 59 \
                 or (uneven["cron"] != ""
                     and judged_preset_cron(
                         {"cron": uneven["cron"]}) is None):
@@ -607,3 +671,19 @@ def judged_classify_schedule(verdict: Any,
         uneven = dict(uneven)
     return {"one_shot": one_shot, "mixed_one_shot": mixed,
             "uneven": uneven}
+
+
+def judged_cron_format_text(verdict: Any) -> Optional[str]:
+    """Exact format_cron verdict text, else None.
+
+    cron-check-i: any bounded text rode through, including
+    injection-shaped ``alice;bob <script>`` descriptions.
+    """
+    if _exact_verdict(verdict, {"text"}) is None:
+        return None
+    text = verdict["text"]
+    if _clean_text(text) is None or not text.strip() \
+            or len(text) > 500 or text != text.strip() \
+            or any(char in "<>;|&`$\\" for char in text):
+        return None
+    return text

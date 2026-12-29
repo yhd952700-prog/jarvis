@@ -48,8 +48,8 @@ from typing import Any
 
 from src.common.cron_value import (
     cron_error_parts,
-    cron_verdict_text,
     judged_classify_schedule,
+    judged_cron_format_text,
     judged_cron_method,
     judged_cron_params,
     judged_cron_space,
@@ -257,7 +257,8 @@ class RoutinesScheduleClient:
 
     def format_cron(self, space_id: str, cron: str) -> str:
         result = self.call("format_cron", space_id, {"cron": cron})
-        text = cron_verdict_text(result, "text")
+        # cron-check-i: exact judged description text only.
+        text = judged_cron_format_text(result)
         if not text:
             raise ComputerContractError(
                 "routines schedule core refused: malformed verdict")
@@ -377,9 +378,11 @@ class RoutinesScheduleClient:
         result = self.call("condition_allows", space_id, {
             "condition": condition, "timezone": timezone_name,
             "moment_ms": moment})
-        # Only a real True allows; "false"/container read not allowed.
-        return isinstance(result, Mapping) \
-            and result.get("allowed") is True
+        # cron-check-i: exact verdict only -- an extra error /
+        # shadow key beside allowed=True is tampered, fail closed.
+        return type(result) is dict \
+            and set(result) == {"allowed"} \
+            and result["allowed"] is True
 
 
 def default_client() -> RoutinesScheduleClient:
