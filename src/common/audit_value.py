@@ -24,6 +24,7 @@ from __future__ import annotations
 from .enum_value import canonical_enum_or_none, enum_raw_or_none
 
 import copy
+import re
 import unicodedata
 from enum import Enum
 from typing import Any, Optional
@@ -108,7 +109,31 @@ def _bare_email(text: str) -> bool:
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text))
 
 
+# Hot audit path re-judges the same plain ids (action /
+# principal / outcome / rule) on every event; cache only
+# negative results for plain tokens, following the session
+# authority precedent -- labelled/secret text is never
+# retained (ci48: policy.evaluate ~1.38s in CI).
+_PLAIN_TOKEN_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_LABELLED_NEGATIVE_CACHE: set = set()
+
+
 def _labelled_bad(text: str) -> bool:
+    plain = _PLAIN_TOKEN_RE.match(text) is not None
+    if plain and text in _LABELLED_NEGATIVE_CACHE:
+        return False
+    from src.common.redaction import memoised_judgement
+    result = memoised_judgement(
+        "audit.labelled", text, _labelled_bad_uncached)
+    if plain and not result:
+        if len(_LABELLED_NEGATIVE_CACHE) >= 8192:
+            _LABELLED_NEGATIVE_CACHE.clear()
+        _LABELLED_NEGATIVE_CACHE.add(text)
+    return result
+
+
+def _labelled_bad_uncached(text: str) -> bool:
     """Labelled PII/secret text delegates to mascot authority
     (audit-check-k: bank_account-/pin code/magic_link-/
     credit-score/passw0rd rode text/message/details/export
@@ -768,6 +793,15 @@ def flag_true(value: Any) -> bool:
 
 def trail_details_or_none(details: Any, reserved=(),
                           max_string: int = 4096) -> Optional[dict]:
+    from src.common.redaction import judgement_scope
+    with judgement_scope():
+        return _trail_details_or_none_scoped(
+            details, reserved=reserved, max_string=max_string)
+
+
+def _trail_details_or_none_scoped(
+        details: Any, reserved=(),
+        max_string: int = 4096) -> Optional[dict]:
     """Bounded JSON details copy for a trail write, else None.
 
     Reserved keys are dropped (the writer's own action/module/layer

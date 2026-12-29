@@ -13,8 +13,8 @@ function call(params: Record<string, unknown>) {
 
 const text = (value: string) => ({ kind: "text", text: value });
 const other = { kind: "other" };
-const int = (value: number) => ({ value, integer: true });
-const float = (value: number) => ({ value, integer: false });
+const int = (value: number) => ({ number: value, integer: true });
+const float = (value: number) => ({ number: value, integer: false });
 const entry = (
   status: unknown,
   backupType: unknown,

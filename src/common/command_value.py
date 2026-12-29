@@ -289,13 +289,14 @@ def sensitive_description(text: str) -> Optional[str]:
     return None
 
 
-
 # ------------------------------------------------------- hard-deny tier
 # gstack careful HIGH tier (MIT, garrytan/gstack audit 2026-12-29):
 # denied, not asked -- recursive delete of root/home/system or
 # personal credential dirs, force-push to the default branch, disk
 # wipe.  Jarvis danger layer only asked for these.  Scratch and
 # project deletes stay ask-tier; --force-with-lease is never HIGH.
+
+
 _CATASTROPHE_TARGET = (
     r"(?:/|/\*|~|~/\*|\$home|\$\{home\}"
     r"|/(?:etc|usr|var|home|root|boot|bin|sbin|lib|sys|proc)(?:/\*)?"

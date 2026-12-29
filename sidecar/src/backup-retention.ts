@@ -112,7 +112,7 @@ interface NumFact {
   other: boolean;
 }
 
-// Numeric fact: {value: finite number, integer}, {special:
+// Numeric fact: {number: finite number, integer}, {special:
 // "nan" | "inf" | "-inf", integer}, {bool: bool} (Python
 // bool is int 1/0) or {other: true} (any non-numeric
 // Python value, content never crosses). The integer flag
@@ -127,8 +127,8 @@ function numFact(raw: unknown): NumFact {
     return { value: 0, integer: false, other: true };
   }
   const integer = fact.integer === true;
-  if (typeof fact.value === "number" && Number.isFinite(fact.value)) {
-    return { value: fact.value, integer, other: false };
+  if (typeof fact.number === "number" && Number.isFinite(fact.number)) {
+    return { value: fact.number, integer, other: false };
   }
   if (fact.special === "nan") {
     return { value: Number.NaN, integer, other: false };

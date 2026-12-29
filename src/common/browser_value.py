@@ -452,7 +452,6 @@ def pages_password_env_or_none(value: Any) -> Optional[str]:
     return value if value == "JARVIS_PAGES_PASSWORD" else None
 
 
-
 def judged_cdp_bind(host: Any, token: Any) -> Optional[str]:
     """Browser-control (CDP/MCP) bind verdict, learned from
     Obscura (h4ckf0r0day/obscura, Apache-2.0; design only, no
@@ -498,7 +497,6 @@ def cdp_bind_may_listen(host: Any, token: Any) -> bool:
     return judged_cdp_bind(host, token) is not None
 
 
-
 def judged_snapshot_ref(ref: Any, ref_generation: Any,
                         current_generation: Any) -> Optional[int]:
     """Snapshot-ref verdict, learned from agent-browser
@@ -534,6 +532,8 @@ def snapshot_ref_may_act(ref: Any, ref_generation: Any,
     """True only when ``judged_snapshot_ref`` grants a verdict."""
     return judged_snapshot_ref(
         ref, ref_generation, current_generation) is not None
+
+
 def judged_secret_fill(scope: Any, url: Any) -> Optional[str]:
     """Domain-scoped secret-fill verdict, learned from Browser Use
     (browser-use/browser-use, MIT; design only, no code copied,
@@ -589,7 +589,6 @@ def secret_fill_may_type(scope: Any, url: Any) -> bool:
     return judged_secret_fill(scope, url) is not None
 
 
-
 _SENSITIVE_HEADERS = frozenset({
     "cookie", "setcookie", "authorization", "proxyauthorization",
     "xapikey", "apikey", "xauthtoken", "authtoken", "xaccesstoken",
@@ -633,6 +632,7 @@ def judged_network_headers(value: Any) -> Optional[dict]:
         out[name] = ("[redacted]" if _fold_header_name(name)
                      in _SENSITIVE_HEADERS else val)
     return out
+
 
 def judged_agent_space(actor: Any, space_owner: Any, space_kind: Any,
                        state: Any, human_hold: Any) -> Optional[str]:
@@ -904,6 +904,7 @@ def browser_task_may_complete(error_code: Any, stop_codes: Any,
     """True only when ``judged_browser_task_outcome`` validates."""
     return judged_browser_task_outcome(
         error_code, stop_codes, validation_state) == "validated"
+
 
 _LIGHT_TASKS = frozenset({
     "extract_text", "extract_dom", "extract_markdown",

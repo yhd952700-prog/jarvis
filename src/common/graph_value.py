@@ -728,6 +728,7 @@ def edge_may_present_as_fact(value: Any) -> bool:
 # from a code graph. Sole authority: a stale or partial index never
 # answers as current; garbage never reads fresh.
 
+
 def _exact_commit(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) != 40:
         return None

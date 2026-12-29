@@ -5048,7 +5048,6 @@ def get_app() -> FastAPI:
         except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
             logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
 
-
     # 不用 env_flag：其 bool 判定走 dual-engine sidecar，sidecar 未起/
     # 缺席时 fail-closed 读默认，lazy 永不生效（本线实测 =true 仍 False）。
     # 冷启动开关必须在 sidecar 之前可判，故直读环境变量显式词表。

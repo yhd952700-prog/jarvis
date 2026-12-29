@@ -1535,6 +1535,8 @@ def workflow_may_resume(status: Any,
         status, definition_version, run_version,
         completed_steps, total_steps)
     return type(verdict) is str and verdict.startswith("resume:")
+
+
 DURABLE_HISTORY_CONTINUE_AS_NEW = 10000
 
 

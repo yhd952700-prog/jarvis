@@ -543,7 +543,11 @@ def _secret_shaped_delegated(text: str, plain: bool,
 def secret_shaped_text(text: str) -> bool:
     """Public bounded secret-shape judgement (subtitle-check-b
     reuses this windowed scan instead of a second copy)."""
-    return type(text) is str and _secret_shaped(text)
+    if type(text) is not str:
+        return False
+    from src.common.redaction import memoised_judgement
+    return memoised_judgement(
+        "session.secret_shaped", text, _secret_shaped)
 
 
 def _judged_max_chars(max_chars: Any) -> Optional[int]:

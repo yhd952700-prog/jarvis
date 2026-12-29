@@ -591,9 +591,7 @@ def document_conversion_may_run(**kwargs):
 # hosted API is outbound and needs owner approval, community
 # docs are untrusted data never instructions, token budget
 # bounded. Garbage reads None and never queries.
-import re as _re
-
-_LIBRARY_ID = _re.compile(
+_LIBRARY_ID = re.compile(
     r"^/[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*"
     r"(/[A-Za-z0-9][A-Za-z0-9._-]*)?$")
 

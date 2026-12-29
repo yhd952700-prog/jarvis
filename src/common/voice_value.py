@@ -273,6 +273,8 @@ def turn_may_respond(silence_ms: Any,
 #: table (tiny 273 / base 388 / small 852 / medium
 #: 2.1 GB / large 3.9 GB); large-v3-turbo ~2.2 GB.
 #: English-only (.en) weights share their tier memory.
+
+
 ASR_MODEL_RAM_MB = {
     "tiny": 273, "tiny.en": 273,
     "base": 388, "base.en": 388,

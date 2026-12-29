@@ -784,7 +784,6 @@ def judged_recall_tags(value: Any) -> Optional[set]:
     return folded
 
 
-
 def judged_observation(text: Any, evidence: Any,
                        confidence: Any) -> Optional[dict]:
     """Evidence-backed belief (Hindsight audit 20261229, MIT design).
@@ -823,6 +822,8 @@ def observation_may_inject(value: Any) -> bool:
     return judged_observation(value.get("text"),
                               value.get("evidence"),
                               value.get("confidence")) is not None
+
+
 _PRIVATE_OPEN = "<private>"
 _PRIVATE_CLOSE = "</private>"
 
@@ -863,7 +864,6 @@ def strip_private_blocks(value: Any) -> Optional[str]:
                 depth -= 1
                 pos = nxt_close + len(_PRIVATE_CLOSE)
     return "".join(out)
-
 
 
 _MEMORY_OPS = ("remember", "recall", "improve", "forget")

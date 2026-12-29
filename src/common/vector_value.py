@@ -139,12 +139,13 @@ def token_limit_or_raise(value: Any) -> int:
     return value
 
 
-
 # Qdrant audit (20261229, Apache-2.0 design): payload filtering is
 # part of search, not a post-filter -- and tenant isolation only
 # counts as an exact must clause on space_id. A space mentioned in
 # should/must_not, a missing space, or garbage clause shapes never
 # authorise a search that could cross Spaces.
+
+
 MAX_FILTER_CONDITIONS = 64
 _FILTER_CLAUSES = ("must", "should", "must_not")
 
@@ -288,6 +289,8 @@ def collection_may_query(**kwargs: Any) -> bool:
 # product wearing a cosine label). The index itself has no tenant
 # filter, so search also requires the Space filter pinned exactly
 # (Qdrant batch) -- an unpinned index search could cross Spaces.
+
+
 INDEX_TYPES = ("flat", "ivf_flat", "ivf_pq", "pq", "hnsw")
 INDEX_METRICS = ("l2", "ip", "cosine")
 MAX_NLIST = 1_000_000
@@ -348,6 +351,8 @@ def vector_index_may_search(index_type: Any, **kwargs: Any) -> bool:
 # never guesses a fusion weight, and the tenant/Space filter is
 # mandatory: hybrid recall without it crosses Spaces wider, not
 # narrower, than either side alone.
+
+
 def judged_hybrid_alpha(alpha: Any, space_id: Any,
                         has_keyword: Any,
                         has_vector: Any) -> Optional[str]:
@@ -426,6 +431,8 @@ def table_version_may_read(requested: Any, **kwargs: Any) -> bool:
 # empty table cannot build one; HNSW needs no training. sparsevec
 # has no IVFFlat. Space filter stays pinned exactly (Qdrant batch):
 # a shared table without it could cross Spaces.
+
+
 PGVECTOR_STORAGE_MAX = {"vector": 16000, "halfvec": 16000,
                         "bit": 64000, "sparsevec": 16000}
 PGVECTOR_INDEX_MAX = {"vector": 2000, "halfvec": 4000,

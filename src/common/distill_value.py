@@ -47,6 +47,12 @@ def exact_text(value: Any, max_len: int = MAX_META,
 
 
 def secret_shaped(text: str) -> bool:
+    from src.common.redaction import memoised_judgement
+    return memoised_judgement(
+        'distill.secret_shaped', text, _secret_shaped_uncached)
+
+
+def _secret_shaped_uncached(text: str) -> bool:
     """Exact, separator/entity/percent-split secret is the same
     secret (distill-check-b): ``s,k-...`` / ``&#115;k-...`` /
     ``%73k-...`` rode sanitize/meta/rows into the store and

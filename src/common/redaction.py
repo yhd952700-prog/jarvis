@@ -25,7 +25,9 @@ from __future__ import annotations
 import getpass
 import hashlib
 import os
+import contextlib
 import re
+import threading
 import unicodedata
 from typing import Any, Dict, List, Tuple
 
@@ -1611,6 +1613,74 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 # only clean (empty) results for exact short strings are cached;
 # text that trips a leak category is never retained.
 _LEAK_CLEAN_CACHE: set = set()
+# --- judgement memo (ci48) -------------------------------------------
+# The secret/labelled judgement authorities delegate to each
+# other in a ring (audit -> mascot -> profile -> retention ->
+# compliance -> session -> mascot ...), so one audit details
+# string was re-judged hundreds of times through the whole
+# battery (measured: 820 _joined_secret calls for one
+# timestamp, policy.evaluate ~1.38s in CI, the P4 escape
+# refusal masked by its 120s timeout).  These judgements are
+# pure functions of the text and monotone OR delegations, so
+# memoising completed results for the duration of ONE
+# outermost judgement tree is exact: a re-entrant call for
+# the same (kind, text) reads False (least fixpoint -- the
+# outer instance still runs every branch), and the memo is
+# cleared when the outermost call returns, so judged text
+# (secret-shaped or not) is never retained across calls.
+_JUDGE_LOCAL = threading.local()
+
+
+def memoised_judgement(kind, text, judge):
+    """Run ``judge(text)`` memoised within one judgement tree."""
+    if type(text) is not str or len(text) > 8192:
+        return judge(text)
+    memo = getattr(_JUDGE_LOCAL, "memo", None)
+    if memo is None:
+        memo = _JUDGE_LOCAL.memo = {}
+    if len(memo) >= 8192:
+        return judge(text)
+    key = (kind, text)
+    if key in memo:
+        return memo[key]
+    outermost = not memo and not getattr(
+        _JUDGE_LOCAL, "scope_depth", 0)
+    memo[key] = False  # in-progress: cycle reads least fixpoint
+    try:
+        result = bool(judge(text))
+    except BaseException:
+        if outermost:
+            memo.clear()
+        else:
+            memo.pop(key, None)
+        raise
+    if outermost:
+        memo.clear()
+    else:
+        memo[key] = result
+    return result
+
+
+@contextlib.contextmanager
+def judgement_scope():
+    """Keep the judgement memo across one whole redact pass.
+
+    A details dict is judged in several passes (normalize,
+    export-redact, bounded check); without a scope the same
+    string re-runs the whole ring per pass.  The memo still
+    clears when the outermost scope exits -- nothing is
+    retained across calls.
+    """
+    depth = getattr(_JUDGE_LOCAL, "scope_depth", 0)
+    _JUDGE_LOCAL.scope_depth = depth + 1
+    try:
+        yield
+    finally:
+        _JUDGE_LOCAL.scope_depth = depth
+        if depth == 0:
+            memo = getattr(_JUDGE_LOCAL, "memo", None)
+            if memo is not None:
+                memo.clear()
 
 
 def leak_violations(text: str) -> List[str]:
@@ -1646,6 +1716,11 @@ def _leak_violations_scan(text: str) -> List[str]:
 
 def contains_secret(text: str) -> bool:
     """兼容旧接口：文本里是否仍有疑似密钥形态（不可扫描同样读有）。"""
+    return memoised_judgement(
+        "redaction.contains_secret", text, _contains_secret_uncached)
+
+
+def _contains_secret_uncached(text: str) -> bool:
     return any(
         label in ("密钥或令牌", "不可扫描") for label in leak_violations(text)
     )

@@ -349,6 +349,8 @@ def phased_ranking_may_run(**kwargs: Any) -> bool:
 # length, num_typos is capped at 2, prefix applies to the last
 # token only (search-as-you-type), and the Space filter must stay
 # pinned exactly (Qdrant batch) or the search never runs.
+
+
 MAX_TYPO_TOKENS = 16
 MAX_TYPO_TOKEN_LEN = 64
 MAX_NUM_TYPOS = 2
@@ -399,6 +401,8 @@ def typo_search_may_run(tokens: Any, **kwargs: Any) -> bool:
 # on write acknowledgement alone lies to the owner, and a write
 # that asked wait_for/immediate refresh but never refreshed must
 # never read as searchable.  Garbage refresh modes read None.
+
+
 _REFRESH_MODES = ("wait_for", "immediate", "deferred")
 
 
@@ -478,6 +482,8 @@ def deep_paging_may_run(**kwargs: Any) -> bool:
 # terms never expand, and digit-bearing terms (model numbers,
 # SKUs) never expand unless explicitly allowed: a typo there is a
 # different product, not a correction. Garbage reads None.
+
+
 MAX_TYPO_TERM = 64
 TYPO_ONE_MIN_LEN = 5
 TYPO_TWO_MIN_LEN = 9
@@ -528,6 +534,8 @@ def typo_expansion_may_run(term: Any, **kwargs: Any) -> bool:
 # Only a completed hard commit may claim durable; soft may claim
 # searchable only, and a soft commit that opened no searcher did
 # nothing.  Garbage modes/flags read None, never a claim.
+
+
 _COMMIT_MODES = ("hard", "soft", "none")
 
 
@@ -571,6 +579,8 @@ def commit_may_claim_searchable(mode: Any, **kwargs: Any) -> bool:
 # for prefix search, synonym expansion at query time) may run,
 # and only when declared verbatim for that exact pair. The
 # Space filter must stay pinned exactly; garbage reads None.
+
+
 _KNOWN_ASYMMETRIES = ("edge_ngram->standard", "standard->synonym")
 
 

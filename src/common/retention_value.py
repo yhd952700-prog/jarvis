@@ -591,6 +591,13 @@ def judged_retention_space(value: Any) -> Optional[str]:
     included) into the IPC envelope and accepted astronomic space.
     Delegates to failure_value, no second copy.
     """
+    # Exact global_legacy sentinel keeps (envelope bucket
+    # 定版, failure_value precedent): the labelled check
+    # refuses it as a reserved spelling, which broke every
+    # backup-retention call travelling under the bucket
+    # (startup migration backup failed, ci48).
+    if type(value) is str and value == "global_legacy":
+        return "global_legacy"
     if type(value) is str and _space_or_labelled(value):
         return None
     from src.common.failure_value import failure_space_or_none

@@ -254,6 +254,14 @@ def secret_key(key: Any) -> bool:
 
 
 def secret_text(value: Any) -> bool:
+    if type(value) is not str:
+        return False
+    from src.common.redaction import memoised_judgement
+    return memoised_judgement(
+        'payload.secret_text', value, _secret_text_uncached)
+
+
+def _secret_text_uncached(value: Any) -> bool:
     """Secret label or secret-shaped text, shadow spellings too.
 
     Plain/split/entity-encoded secret rode error echoes,

@@ -94,7 +94,11 @@ def numeric_fact(value: Any) -> dict[str, Any]:
                 "special": "inf" if number > 0 else "-inf",
                 "integer": integer,
             }
-        return {"value": number, "integer": integer}
+        # Key is "number", not "value": judged_retention_params
+        # delegates to the report params authority, which drops
+        # a bare "value" key as a plaintext field and broke every
+        # retention call (ci48 startup-migration backup failure).
+        return {"number": number, "integer": integer}
     return {"other": True}
 
 
