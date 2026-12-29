@@ -21,7 +21,10 @@ from typing import Any, Optional
 from uuid import UUID
 
 from .catalog_value import _encoded_variant_refused
-from .compliance_value import _contains_secret_joined
+from .compliance_value import _contains_secret_joined, _namespace_rest
+from .mascot_value import (
+    _labelled_bad_text, _leet_reserved,
+    _synonym_namespace_refused)
 from .grant_value import _named_entity_shadow, _split_secret
 from .org_value import _shadow_text
 from .path_value import (
@@ -131,9 +134,23 @@ def _text_or_none(value: Any, limit: int,
     # same secret any downstream decoder recovers; the
     # encoded-blob views live in the threat authority
     # (data-check-b).
+    # Labelled bank/pin/PII text (bank_account-<digits> /
+    # pin code 1234 / my pin is 1234 / credit-score-750 /
+    # magic.link.<value>) rode training text while sibling
+    # text faces refused it; judgement delegates to the
+    # mascot labelled-text authority, prose keeps
+    # (sample-check-d).  Format prose (the phone number
+    # format is 11 digits, dataset-check-d keep) is about
+    # the shape, not a labelled value: the marker gate
+    # keeps it while every other scan below still runs.
+    labelled = _labelled_bad_text(value) and not (
+        " " in value and any(
+            marker in value.casefold() for marker in
+            ("format", "explained", "格式", "说明")))
     from .threat_value import threat_evasion_fold
     if filler_or_noncharacter(value) \
             or _shadow_text(value.strip()) \
+            or labelled \
             or pii_violations(value) \
             or _contains_secret_joined(value) \
             or contains_secret(
@@ -181,7 +198,15 @@ def _label_or_none(value: Any) -> Any:
            and folded[i + 1].isalnum()
            for i, c in enumerate(folded)):
         return _MISSING
+    # Synonym/non-ASCII namespace labels (account<non-ascii>
+    # alice / human<non-ascii>alice) split one class beside
+    # the bare label while identity faces refused them;
+    # judgement delegates to the compliance namespace and
+    # mascot synonym authorities, alice<non-ascii>bob and
+    # café keep (sample-check-d).
     if not folded or any(c in folded for c in ":/\\;|,?#<>") \
+            or _namespace_rest(folded) is not None \
+            or _synonym_namespace_refused(folded) \
             or _named_entity_shadow(folded) \
             or _encoded_variant_refused(folded) \
             or not folded[0].isalnum() \
@@ -359,12 +384,30 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
         if value is None and name != "feedback_id":
             continue
         judged = _text_or_none(value, 500, True)
+        # Bare email feedback id (sample-check-d): the text
+        # face reads alice@example.com PII-shaped and refused
+        # the identity whole, contrary to the house keep
+        # (email is PII, not a credential); only the exact
+        # bare shape re-judges, labelled email still refuses.
+        if judged is _MISSING and type(value) is str \
+                and re.fullmatch(
+                    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                    r"\.[A-Za-z]{2,}", value):
+            judged = value
         # Wrapped reserved («null») and namespace-synonym
         # (subject:/login:/chief:/human:/bot:) ids pose beside
         # the bare identity; judgement delegates to the
-        # principal authority (data-check-b).
+        # principal authority (data-check-b).  Synonym/
+        # non-ASCII namespace (account:/human<non-ascii>alice)
+        # and leet reserved (nu11/gl0bal_legacy) ids likewise
+        # rode conversion; judgement delegates to the
+        # compliance namespace and mascot authorities,
+        # read:docs/llama3:8b keep (sample-check-d).
         if judged is None or judged is _MISSING \
                 or judged != judged.strip() \
+                or _namespace_rest(judged) is not None \
+                or _synonym_namespace_refused(judged) \
+                or _leet_reserved(judged) \
                 or _named_entity_shadow(judged) \
                 or _encoded_variant_refused(judged) \
                 or identity_shape_refused(judged) \
