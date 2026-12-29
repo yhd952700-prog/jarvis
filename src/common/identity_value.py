@@ -87,7 +87,30 @@ def _secret_shaped(text: str) -> bool:
     # =73k-... rode display/metadata/issuer beside the exact
     # spelling session judgement already refused).
     from src.common.distill_value import secret_shaped
-    return secret_shaped(text)
+    if secret_shaped(text):
+        return True
+    # Synonym/leet secret labels (magic_link/invite_code/
+    # reset_code/verification_code) rode identity/display/
+    # permission/metadata beside the exact spelling compliance
+    # already refused (j); delegate that authority.
+    from src.common.compliance_value import _contains_secret_joined
+    if _contains_secret_joined(text):
+        return True
+    # Hyphen/spaced label spellings (magic-link / magic link
+    # <value>) judge via the privacy plaintext-field
+    # authority, as on the principal/actor faces (j).
+    from src.common.privacy_value import _is_plaintext_field
+    words = [word.strip(":=,;[]()<>\"'`") for word in text.split()]
+    for i in range(len(words) - 1):
+        if len(words[i + 1]) < 4:
+            continue
+        joined = words[i].replace("-", "_")
+        if ("_" in joined and _is_plaintext_field(joined)) \
+                or (i + 2 < len(words) and len(words[i + 2]) >= 4
+                    and _is_plaintext_field(
+                        words[i] + "_" + words[i + 1])):
+            return True
+    return False
 
 
 def _filler_glyph(text: str) -> bool:
@@ -98,7 +121,7 @@ def _filler_glyph(text: str) -> bool:
     return any(ch in _INVISIBLE_FILLERS for ch in text)
 
 
-def _identity_shape_bad(text: str) -> bool:
+def _identity_shape_bad(text: str, namespace: bool = True) -> bool:
     """Entity/injection/unicode-dot-hyphen/QP second identity.
 
     ``alice&ampbob`` / ``alice;bob`` / ``alice\u3002bob`` /
@@ -107,9 +130,22 @@ def _identity_shape_bad(text: str) -> bool:
     principal-check-n shape).  Entity/encoded judgement
     delegates to the principal authority; AT&T, café,
     alice.bob, alice-bob and email spellings keep."""
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.principal_names import (
-        _HOMOGLYPHS, identity_shape_refused)
-    if identity_shape_refused(text):
+        _HOMOGLYPHS, identity_shape_refused, overlay_mark_refused,
+        reserved_principal_identity)
+    # Variant punctuation (alice•bob/agent∶alice), overlay
+    # marks (a̶lice), synonym namespaces (subject:/login:/
+    # chief:/human•) and whole-text wraps ([alice]/«alice»)
+    # posed beside the bare name while principal/actor faces
+    # already refused them (j).
+    if identity_shape_refused(text) \
+            or _encoded_variant_refused(text) \
+            or overlay_mark_refused(text) \
+            or (namespace and reserved_principal_identity(text)) \
+            or (len(text) > 2 and text[0] + text[-1]
+                in ("[]", "«»")) \
+            or text[:1] in "•·・" or text[-1:] in "•·・":
         return True
     if any(ch in text for ch in ";|,?#") \
             or any(ch in text for ch in
@@ -132,10 +168,16 @@ def _identity_shape_bad(text: str) -> bool:
 def _display_shape_bad(text: str) -> bool:
     # Display names keep ordinary punctuation (Doe, Jane);
     # entity/QP/lookalike shadow spellings still refuse (i).
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.principal_names import (
-        _HOMOGLYPHS, identity_shape_refused)
+        _HOMOGLYPHS, identity_shape_refused, overlay_mark_refused)
     import re
     return identity_shape_refused(text) \
+        or _encoded_variant_refused(text) \
+        or overlay_mark_refused(text) \
+        or (len(text) > 2 and text[0] + text[-1]
+            in ("[]", "«»")) \
+        or text[:1] in "•·・" or text[-1:] in "•·・" \
         or bool(re.search(r"=[0-9a-fA-F]{2}", text)) \
         or (any(ch in _HOMOGLYPHS for ch in text) and any(
             ch.isascii() and ch.isalpha() for ch in text))
@@ -183,7 +225,7 @@ def permission_or_none(value: Any) -> Optional[str]:
     # widen a shadow spelling into capability (e).
     if not judged or _fold_shadow(judged) != judged \
             or _enclosing_mark(judged) or _secret_shaped(judged) \
-            or _identity_shape_bad(judged) \
+            or _identity_shape_bad(judged, namespace=False) \
             or judged.casefold() in _RESERVED_IDENTITIES:
         return None
     return judged
@@ -253,7 +295,18 @@ def scope_name_or_none(value: Any) -> Optional[str]:
     # decoding delegated to the protocol authority plus
     # bounded quoted-printable; garbage still reads None.
     from src.common.protocol_value import decoded_identity_text
-    decoded = decoded_identity_text(value.strip())
+    # Wrapped/variant-tail spelling ([L1]/«L1»/L1。) is the
+    # same scope, never a phantom beside it (j).
+    unwrapped = value.strip()
+    if len(unwrapped) > 2 and unwrapped[0] + unwrapped[-1] \
+            in ("[]", "«»"):
+        unwrapped = unwrapped[1:-1].strip()
+    unwrapped = unwrapped.rstrip("。•·・")
+    judged = canonical_enum_folded_or_none(
+        unwrapped, _SCOPE_NAMES, upper=True)
+    if judged is not None:
+        return judged
+    decoded = decoded_identity_text(unwrapped)
     if "=" in decoded:
         import quopri
         decoded = quopri.decodestring(
@@ -293,7 +346,9 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
         if type(node) is str:
             # Secret-shaped / bidi-format values rode identity
             # metadata verbatim into every read face (f).
+            from src.common.redaction import pii_violations
             if len(node) > 4096 or _secret_shaped(node) \
+                    or pii_violations(node) \
                     or _filler_glyph(node) or any(
                     unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp")
                     or (unicodedata.category(ch) == "Cc"
