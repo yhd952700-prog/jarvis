@@ -2057,16 +2057,35 @@ async def lifespan(app: FastAPI):
     # 生产代码中从未预注册，registry 货架实际不可达；启动时在此统一
     # 自举进全局单例。失败只记日志不阻断启动（适配器按需连接，注册
     # 失败时对应 key 在 create_and_register 会如实报 KeyError）。
-    try:
-        from ..integrations.registry import bootstrap_global_registry
+    # health-next3(2026-12-29真测): 密钥/JWT/RBAC段+5.30s含本自举
+    # (27适配器类发现导入链); fail-open非门禁, lazy开时等就绪事件
+    # 后台跑(自举完成前create_and_register如实KeyError), 默认关同步不变。
+    def _bootstrap_integrations() -> None:
+        try:
+            from ..integrations.registry import bootstrap_global_registry
 
-        _booted = bootstrap_global_registry()
-        logger.info(
-            "Integration registry bootstrapped: %d adapter classes",
-            len(_booted.discover_adapter_classes()),
-        )
-    except Exception:  # noqa: BLE001 - 自举失败不阻断网关启动
-        logger.warning("Integration registry bootstrap failed", exc_info=True)
+            _booted = bootstrap_global_registry()
+            logger.info(
+                "Integration registry bootstrapped: %d adapter classes",
+                len(_booted.discover_adapter_classes()),
+            )
+            _startup_mark("集成注册表自举完成")
+        except Exception:  # noqa: BLE001 - 自举失败不阻断网关启动
+            logger.warning("Integration registry bootstrap failed", exc_info=True)
+
+    if _lazy_routes_enabled():
+        def _deferred_integrations() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _bootstrap_integrations()
+
+        threading.Thread(target=_deferred_integrations,
+                         name="jarvis-lazy-integrations",
+                         daemon=True).start()
+        _startup_mark("集成注册表自举延后后台（lazy）")
+    else:
+        _bootstrap_integrations()
 
     # 2026-11-12: legacy RBACManager deleted (un-wired dead code; the
     # account-tree scope is the only authorization mainline). A leftover
@@ -2141,12 +2160,30 @@ async def lifespan(app: FastAPI):
 
     # 旧 .env 里的 AI_PROVIDER_* 配置迁移成一条可编辑模型记录（只做一次）。
     # 迁移不覆盖任何已有数据；失败只记日志，绝不阻断启动。
-    try:
-        from ..ai.model_config import migrate_env_config_to_store
+    # health-next3: 围栏段+3.71s含本迁移导入链; 增强能力非启动前置,
+    # lazy开时等就绪事件后台跑, 默认关同步不变。
+    def _migrate_legacy_model_config() -> None:
+        try:
+            from ..ai.model_config import migrate_env_config_to_store
 
-        migrate_env_config_to_store()
-    except Exception:  # noqa: BLE001 - 迁移是增强能力，不是启动前置条件
-        logger.warning("legacy model config migration failed", exc_info=True)
+            migrate_env_config_to_store()
+            _startup_mark("旧模型配置迁移完成")
+        except Exception:  # noqa: BLE001 - 迁移是增强能力，不是启动前置条件
+            logger.warning("legacy model config migration failed", exc_info=True)
+
+    if _lazy_routes_enabled():
+        def _deferred_model_config() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _migrate_legacy_model_config()
+
+        threading.Thread(target=_deferred_model_config,
+                         name="jarvis-lazy-model-config",
+                         daemon=True).start()
+        _startup_mark("旧模型配置迁移延后后台（lazy）")
+    else:
+        _migrate_legacy_model_config()
 
     # UBX-005: install the production executor fence AND bind a process-wide
     # executor lease *before* any in-process kernel action runs (identity
