@@ -247,3 +247,84 @@ def contact_sheet_images(src_dir: Any, out_file: Any, cols: int = 4,
                   json.dumps(manifest, ensure_ascii=False,
                              indent=2).encode("utf-8"))
     return manifest
+
+
+def images_to_pdf(src_dir: Any, out_file: Any) -> Dict[str, Any]:
+    """Combine a folder of images into one multi-page PDF deliverable.
+
+    Encoding goes directly through Pillow (HPND, declared in
+    pyproject.toml and NOTICE.md; no code copied, no self-built PDF
+    encoder). Pages follow deterministic name order, one image per
+    page at native size; alpha is flattened on white. A corrupt image
+    is recorded failed and never becomes a fake page; non-images are
+    counted skipped. Refuses when no image can be placed, so an empty
+    PDF is never delivered as success. Sidecar manifest records
+    per-file SHA-256/dimensions/page and the output SHA-256.
+    """
+    from PIL import Image
+
+    src = Path(src_dir).resolve()
+    out = Path(out_file).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out.suffix.lower() != ".pdf":
+        raise ValueError("输出文件须为 .pdf")
+    if out == src or src in out.parents:
+        raise ValueError("输出文件不能在源文件夹里面")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    pages = []
+    failed = skipped = 0
+    for path in sorted(p for p in src.iterdir()
+                       if p.is_file() and not p.is_symlink())[:MAX_FILES]:
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            skipped += 1
+            entries.append({"source": path.name, "status": "skipped",
+                            "error": "不支持的后缀"})
+            continue
+        source_bytes = path.read_bytes()
+        entry: Dict[str, Any] = {
+            "source": path.name,
+            "source_sha256": _sha256(source_bytes),
+            "source_bytes": len(source_bytes),
+        }
+        try:
+            with Image.open(io.BytesIO(source_bytes)) as im:
+                im.load()
+                width, height = im.size
+                if im.mode in ("RGBA", "LA", "P"):
+                    rgba = im.convert("RGBA")
+                    page = Image.new("RGB", rgba.size, (255, 255, 255))
+                    page.paste(rgba, mask=rgba.split()[3])
+                else:
+                    page = im.convert("RGB")
+        except Exception as exc:  # corrupt image: record, never abort
+            failed += 1
+            entry.update(status="failed",
+                         error=f"{type(exc).__name__}: {exc}")
+            entries.append(entry)
+            continue
+        entry.update(status="placed", width=width, height=height,
+                     page=len(pages))
+        entries.append(entry)
+        pages.append(page)
+
+    if not pages:
+        raise ValueError("没有可合成的图片，不交付空 PDF")
+    buf = io.BytesIO()
+    pages[0].save(buf, format="PDF", save_all=True,
+                  append_images=pages[1:])
+    body = buf.getvalue()
+    _atomic_write(out, body)
+    manifest: Dict[str, Any] = {
+        "job": "images-to-pdf",
+        "source_dir": str(src), "output": str(out),
+        "pages": len(pages), "failed": failed, "skipped": skipped,
+        "output_sha256": _sha256(body), "output_bytes": len(body),
+        "files": entries,
+    }
+    _atomic_write(Path(str(out) + ".manifest.json"),
+                  json.dumps(manifest, ensure_ascii=False,
+                             indent=2).encode("utf-8"))
+    return manifest

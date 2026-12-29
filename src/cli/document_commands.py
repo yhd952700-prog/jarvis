@@ -31,6 +31,10 @@ def register_document_commands(sub) -> None:
     p_sheet.add_argument("--out", required=True, help="output png file")
     p_sheet.add_argument("--cols", type=int, default=4)
     p_sheet.add_argument("--thumb", type=int, default=320)
+    p_topdf = p_images_sub.add_parser(
+        "to-pdf", help="combine a folder of images into one PDF + manifest")
+    p_topdf.add_argument("--src", required=True, help="source folder")
+    p_topdf.add_argument("--out", required=True, help="output pdf file")
     p_pdf = sub.add_parser("pdf", help="pdf jobs (real merge)")
     p_pdf_sub = p_pdf.add_subparsers(dest="pdf_command", required=True)
     p_merge = p_pdf_sub.add_parser(
@@ -133,6 +137,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "placed", "failed", "skipped", "cols", "rows", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "images" and getattr(args, "images_command", None) == "to-pdf":
+        from src.documents.image_job import images_to_pdf
+        try:
+            manifest = images_to_pdf(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "pages", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
