@@ -98,3 +98,18 @@ protocol+threat、身份形状委托 principal_names、敏感键委托 event）�
 - 演练编码影子 ok 键与嵌套 secret 额外字段读未通过；证据编码
   ok 键矛盾拒绝。路径实体/QP/变体斜杠点穿越拒绝。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+
+续批 j（restore-check-j 20261228）：变体/包裹/同义词命名空间
+身份第二账本、标注 PII 照骑元数据、包裹词表读未知、变体
+路径、大小写重复源。判定仍归 restore_value 唯一权威（变体
+委托 catalog、overlay/命名空间委托 principal、PII 委托
+redaction、影子词委托 retention，不另立副本）。
+- alice•bob/alice⁄bob/[alice]/«alice»/覆盖线/subject:alice
+  等今后拒绝；alice.bob/mary-ann/café/read:docs 保留。
+- 身份证号/手机号/voter id/取件码标注值今后不进演练
+  message/证据/extra 元数据；文件 content 本体不判 PII。
+- [auto]/aut0/auto。/[file]/[passed] 今后读真词；填充
+  字形词表仍拒绝。
+- a•b.txt/a⧸b.txt 变体路径、[content] 影子键、大小写
+  重复源今后拒绝/去重。
+未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。

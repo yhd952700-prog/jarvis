@@ -74,16 +74,50 @@ _VARIANT_PUNCT = frozenset(
 
 
 def _identity_refused(text: str) -> bool:
-    from src.common.principal_names import identity_shape_refused
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused, reserved_principal_identity)
+    # restore-check-j: variant bullet/slash/backslash, wrapped
+    # and overlay spellings, and synonym-namespace identities
+    # (``alice•bob`` / ``[alice]`` / ``subject:alice``) posed
+    # beside the bare name; judgement delegates the catalog /
+    # principal authorities, no second copy.  Bare reserved
+    # words keep (a source may be named ``unknown``); only a
+    # namespace separator spelling refuses.  Wrapped phrases
+    # with spaces keep, single-token edge spelling refuses.
     return identity_shape_refused(text) \
+        or _encoded_variant_refused(text) \
+        or overlay_mark_refused(text) \
+        or " " not in text and text != "*" \
+        and identity_edge_refused(text) \
+        or any(ch in text for ch in ":.•⁄;@") \
+        and reserved_principal_identity(text) \
         or any(ch in text for ch in ";|,#?") \
         or any(ch in _VARIANT_PUNCT for ch in text) \
         or _decoded(text) != text
 
 
-def _vocab(value: Any, cap: int = 64) -> Optional[str]:
-    """Encoded vocabulary reads the true word, never unknown."""
-    if type(value) is not str or len(value) > 8192:
+def _vocab(value: Any, known=(), cap: int = 64) -> Optional[str]:
+    """Encoded/wrapped vocabulary reads the true word.
+
+    restore-check-j: wrapped/variant-tail/leet spellings
+    (``[auto]`` / ``auto。`` / ``aut0`` / ``[file]`` /
+    ``[passed]``) read unknown beside the encoded spellings
+    restore-check-i already folded.  Shadow-word judgement
+    delegates the retention authority; with no known set the
+    encoded label judgement keeps.
+    """
+    if type(value) is not str or len(value) > 8192 \
+            or _invisible(value):
+        return None
+    if known:
+        from src.common.catalog_value import squashed_key
+        from src.common.retention_value import shadow_word
+        word = shadow_word(value)
+        for candidate in known:
+            if word and word == squashed_key(candidate):
+                return candidate
         return None
     folded = _decoded(value.strip())
     for variant, ascii_form in (
@@ -103,7 +137,11 @@ def _secret_extra(value: Any, depth: int = 0,
     if budget[0] < 0:
         return True
     if type(value) is str:
-        return _secret_shaped(value)
+        # restore-check-j: labelled PII rode extra metadata
+        # beside the judged shape; PII judgement delegates
+        # the redaction authority.
+        from src.common.redaction import pii_violations
+        return _secret_shaped(value) or bool(pii_violations(value))
     if depth >= 4:
         return False
     if type(value) is list:
@@ -212,7 +250,9 @@ def _display(value: Any, cap: int = 4096) -> Optional[str]:
     if type(value) is not str or len(value) > 8192:
         return None
     text = _canonical(value.strip())
-    if not text or len(text) > cap or _secret_shaped(text):
+    from src.common.redaction import pii_violations
+    if not text or len(text) > cap or _secret_shaped(text) \
+            or pii_violations(text):
         return None
     probe = text.replace("\n", "").replace("\t", "")
     if _invisible(probe, allow_vs=True):
@@ -236,7 +276,15 @@ def _path_text(value: Any) -> Optional[str]:
     # path (``..&#47;evil`` / ``。。/evil`` / ``..／evil``).
     if _decoded(text) != text or "／" in text or "＼" in text:
         return None
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
     for segment in text.replace("\\", "/").split("/"):
+        # restore-check-j: variant slash/bullet and overlay
+        # segments (``a⧸b.txt`` / ``a•b.txt``) are a second
+        # path beside the spelled one.
+        if _encoded_variant_refused(segment) \
+                or overlay_mark_refused(segment):
+            return None
         folded = segment
         for variant in ("。", "｡", "․"):
             folded = folded.replace(variant, ".")
@@ -341,8 +389,7 @@ def judged_dry_run(value: Any) -> bool:
 def judged_collection(value: Any) -> Optional[str]:
     # restore-check-f: a fullwidth spelling is the same
     # collection, a filler spelling is no collection at all.
-    label = _vocab(value, 64)
-    return label if label in _COLLECTIONS else None
+    return _vocab(value, _COLLECTIONS)
 
 
 def clean_drill_record(outcome: Any, *, at: str) -> dict:
@@ -384,7 +431,7 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     shadow = any(
         shadow_known_key(key, known)
         or type(key) is str and key not in known
-        and _vocab(key) in known
+        and _vocab(key, known) is not None
         for key in row)
     # drill-check-e: a sensitive synonym extra key itself
     # (``api_key`` / ``connection_string`` / ``jwt`` with a plain
@@ -411,7 +458,7 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         "ok": ok,
         "backup_id": backup_id,
         "encryption_format": judged_encryption_format(
-            _vocab(dict.get(row, "encryption_format"), 64)),
+            dict.get(row, "encryption_format")),
         "restored_files": restored_files,
         "restored_bytes": restored_bytes,
         "message": _display(dict.get(row, "message")) or "",
@@ -554,10 +601,9 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
                 return False
             continue
         if key in ("status", "verdict", "result"):
-            vocab = _vocab(value)
-            if vocab is None or vocab.casefold() \
-                    not in ("passed", "pass", "ok", "success",
-                            "succeeded", "ready", "healthy"):
+            if _vocab(value, ("passed", "pass", "ok", "success",
+                              "succeeded", "ready",
+                              "healthy")) is None:
                 return False
             continue
         if key in ("at", "checked_at", "finished_at", "started_at"):
@@ -687,11 +733,14 @@ def judged_sources(value: Any) -> Optional[list]:
     if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out: list = []
+    seen = set()
     for item in value:
         name = _label(item)
         if name is None:
             return None
-        if name not in out:
+        # restore-check-j: case spellings are one source.
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
             out.append(name)
     return out
 
@@ -907,10 +956,11 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
     seen_sources = set()
     for source_name, source_data in data.items():
         judged_source = _label(source_name)
-        if judged_source is None or judged_source in seen_sources \
+        if judged_source is None \
+                or judged_source.casefold() in seen_sources \
                 or type(source_data) is not dict:
             return None
-        seen_sources.add(judged_source)
+        seen_sources.add(judged_source.casefold())
         # Encoded shadow source keys (``exist&#115;``) refuse.
         for key in source_data:
             if _label(key) is None:
@@ -918,7 +968,9 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
         exists = source_data.get("exists")
         if not _exact_bool(exists):
             return None
-        entry_type = _vocab(source_data.get("type")) \
+        entry_type = _vocab(
+            source_data.get("type"),
+            _ARCHIVE_TYPES | _ARCHIVE_ABSENT_TYPES) \
             if source_data.get("type") is not None else None
         if not exists:
             if entry_type is not None and entry_type not in (
