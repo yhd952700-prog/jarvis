@@ -33,10 +33,22 @@ def _unsafe_text(text: str) -> bool:
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            for ch in text):
         return True
+    from src.common.distill_value import secret_shaped
+    from src.common.grant_value import _named_entity_shadow
     from src.common.org_value import _shadow_text, _split_secret
+    from src.common.principal_names import _INVISIBLE_FILLERS
 
     if not text:
         return False
+    # Filler glyphs, named-entity spellings and quoted-printable
+    # secrets rode lease text beside the spellings already
+    # refused (lease-check-f); filler set delegates to the
+    # principal authority, entity to grant, secret shape to
+    # distill -- no second copies.  Bare & / a=20b prose keeps.
+    if any(ch in _INVISIBLE_FILLERS for ch in text) \
+            or _named_entity_shadow(text) \
+            or secret_shaped(text):
+        return True
     if _shadow_text(text) or _split_secret(text):
         return True
     # A split secret hiding in one path segment is still the
@@ -44,6 +56,38 @@ def _unsafe_text(text: str) -> bool:
     # ``sk-`` shape behind the prefix segment).
     return any(_split_secret(segment)
                for segment in text.replace("\\", "/").split("/"))
+
+
+# Injection separators and unicode dot/dash/middot spellings
+# address beside the bare identity (lease-check-f, principal
+# shape): alice;bob / alice<ideographic dot>bob grouped as a
+# second lease holder while alice.bob / mary-ann keep.
+_SHADOW_SEPARATORS = frozenset(
+    ";|,?#\u3002\u00b7\u30fb\u2010\u2011\u2012\u2013\u2014"
+    "\u2015\u2212\ufe58\ufe63\ufffd")
+
+
+def _identity_shadow(text: str) -> bool:
+    """Entity/QP/escape/injection/lookalike second identity."""
+    import re
+
+    from src.common.principal_names import _HOMOGLYPHS
+    from src.common.protocol_value import decoded_identity_text
+
+    if any(ch in _SHADOW_SEPARATORS for ch in text):
+        return True
+    # Quoted-printable spelling (=61lice) decodes beside the
+    # bare name; a bare equals keeps.
+    if re.search(r"=[0-9A-Fa-f]{2}", text):
+        return True
+    # Entity/percent/escape decoding delegates to the protocol
+    # authority; bare & / % that decode to nothing keep.
+    if decoded_identity_text(text) != text:
+        return True
+    # Small-caps/regional/Cherokee/Lisu lookalike inside an
+    # ASCII name is a second identity (principal table).
+    return any(ch in _HOMOGLYPHS for ch in text) and any(
+        ch.isascii() and ch.isalpha() for ch in text)
 
 
 def id_or_none(value: Any) -> Optional[str]:
@@ -64,7 +108,8 @@ def id_or_none(value: Any) -> Optional[str]:
     from src.common.grant_value import _encoded_shadow
     from src.common.path_value import _windows_alias_stem
 
-    if _encoded_shadow(judged) or _windows_alias_stem(judged):
+    if _encoded_shadow(judged) or _windows_alias_stem(judged) \
+            or _identity_shadow(judged):
         return None
     if judged[0] in ".-" or judged.endswith("."):
         return None
@@ -257,10 +302,26 @@ def _plain_snapshot(value: Any, depth: int, budget: List[int]):
             # case-shadow duplicate keys rode the snapshot beside
             # the real fields (lease-check-e); sensitive judgement
             # delegates to the auth authority, author keeps.
-            from src.common.auth_value import _sensitive_key
+            # Encoded/QP shadow keys (n&#97;me beside name) and
+            # database_url/connection_string synonyms rode too
+            # (lease-check-f); decoding delegates to protocol,
+            # synonym judgement to the event authority.
+            import re
 
-            fold = unicodedata.normalize("NFKC", key).casefold()
-            if _sensitive_key(key) or fold in seen_keys:
+            from src.common.auth_value import _sensitive_key
+            from src.common.event_value import (
+                _sensitive_key as _event_sensitive_key)
+            from src.common.protocol_value import (
+                decoded_identity_text)
+
+            decoded_key = decoded_identity_text(key)
+            fold = unicodedata.normalize(
+                "NFKC", decoded_key).casefold()
+            if decoded_key != key \
+                    or re.search(r"=[0-9A-Fa-f]{2}", key) \
+                    or _sensitive_key(key) \
+                    or _event_sensitive_key(decoded_key) \
+                    or fold in seen_keys:
                 return None
             seen_keys.add(fold)
             judged = _plain_snapshot(item, depth + 1, budget)
@@ -375,7 +436,11 @@ def redis_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
             return None
     if type(value) is not str or not value or len(value) > 19:
         return None
-    digits = value[1:] if value.startswith("-") else value
+    # A signed spelling (-0) is a second counter beside 0
+    # (lease-check-f); counters are never negative here.
+    if value.startswith("-"):
+        return None
+    digits = value
     # ASCII digits only: fullwidth/Arabic digits parsed as a
     # second counter spelling and superscript digits crashed
     # int() outright (lease-check-e).
@@ -635,6 +700,10 @@ def etcd_base_url_or_none(value: Any) -> Optional[str]:
     if parts.query or parts.fragment or (
             port is not None and not 1 <= port <= 65535):
         return None
+    # A QP/entity secret in the path rode the gateway URL
+    # beside the exact spelling already refused (lease-check-f).
+    if parts.path and _unsafe_text(parts.path):
+        return None
     # Host second spellings (trailing dot, hex/octal/decimal
     # IP, fullwidth) rode the gateway URL beside the real
     # host (etcd-check-b); same host judgement as endpoints,
@@ -687,7 +756,7 @@ def etcd_key_or_none(value: Any) -> Optional[str]:
     from src.common.grant_value import _encoded_shadow
     from src.common.path_value import _windows_alias_stem
 
-    if _encoded_shadow(value):
+    if _encoded_shadow(value) or _identity_shadow(value):
         return None
     segments = value.replace("\\", "/").replace(":", "/").split("/")
     if any(segment in (".", "..")
@@ -721,6 +790,28 @@ def etcd_value_or_none(value: Any) -> Optional[bytes]:
     return value
 
 
+def _shadow_envelope_keys(value: dict, exact) -> bool:
+    """Shadow spelling of a judged envelope/item field.
+
+    ``More``/``Count``/``Kvs``/``Value`` were ignored beside
+    the exact fields, so a truncated scan read complete, a
+    count mismatch hid, and a shadow row read as absence
+    (lease-check-f).  Decoding delegates to protocol.
+    """
+    from src.common.protocol_value import decoded_identity_text
+
+    for key in value:
+        if type(key) is not str:
+            return True
+        if key in exact:
+            continue
+        fold = unicodedata.normalize(
+            "NFKC", decoded_identity_text(key)).casefold()
+        if fold in exact:
+            return True
+    return False
+
+
 def etcd_kvs_or_none(value: Any):
     """Gateway ``kvs`` envelope judged: ``[(key, value), ...]``.
 
@@ -730,6 +821,8 @@ def etcd_kvs_or_none(value: Any):
     codec authority; keys must be bounded UTF-8 text.
     """
     if type(value) is not dict:
+        return None
+    if _shadow_envelope_keys(value, ("kvs", "count", "more")):
         return None
     kvs = value.get("kvs")
     if kvs is None:
@@ -742,8 +835,10 @@ def etcd_kvs_or_none(value: Any):
     # duplicate keys last-won in get_prefix (mallory row
     # replaced alice). Garbage shapes fail closed.
     if "count" in value:
-        count = etcd_counter_or_none(value.get("count"))
-        if count is None or count != len(kvs):
+        # Gateway JSON count is an int; a text count is a
+        # shadow spelling beside it (lease-check-f).
+        count = value.get("count")
+        if type(count) is not int or count != len(kvs):
             return None
     if "more" in value and value.get("more") is not False:
         return None
@@ -753,6 +848,8 @@ def etcd_kvs_or_none(value: Any):
     seen = set()
     for item in kvs:
         if type(item) is not dict:
+            return None
+        if _shadow_envelope_keys(item, ("key", "value")):
             return None
         raw_key, raw_value = item.get("key"), item.get("value", "")
         if type(raw_key) is not str or type(raw_value) is not str \
@@ -786,6 +883,8 @@ def etcd_version_or_none(value: Any, key: Any) -> Optional[int]:
     judged_key = etcd_key_or_none(key)
     if judged_key is None or type(value) is not dict:
         return None
+    if _shadow_envelope_keys(value, ("kvs", "count", "more")):
+        return None
     kvs = value.get("kvs")
     if kvs is None:
         return 0
@@ -795,6 +894,8 @@ def etcd_version_or_none(value: Any, key: Any) -> Optional[int]:
         return 0
     item = kvs[0]
     if type(item) is not dict:
+        return None
+    if _shadow_envelope_keys(item, ("key", "version")):
         return None
     raw_key = item.get("key")
     if type(raw_key) is not str or len(raw_key) > 16384:
