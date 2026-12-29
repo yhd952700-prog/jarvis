@@ -1063,3 +1063,59 @@ def system_verdict_or_none(
     if set(value) != {"action"}:
         return None
     return {"action": action}
+
+# Prometheus audit (queue 109): metrics scrape admission.
+# Prometheus pull-scrapes /metrics targets on an interval,
+# stores time series in a local TSDB (default retention
+# 15d), evaluates recording/alerting rules, and can
+# remote_write to long-term storage; unbounded label
+# cardinality (user_id/request_id) is what kills it.
+# Jarvis is stricter -- a scrape target must be
+# owner-approved and bound to one Space, high-cardinality
+# labels refuse outright, remote_write is outbound and
+# refuses without its own owner approval, and series /
+# interval / retention are bounded.  Garbage shapes read
+# None and never scrape.  This judges admission only; it
+# is not a second TSDB or alerting authority.
+MAX_SCRAPE_SERIES = 100_000
+MIN_SCRAPE_INTERVAL_SECONDS = 5
+MAX_SCRAPE_INTERVAL_SECONDS = 3600
+MAX_SCRAPE_RETENTION_DAYS = 90
+
+
+def judged_metrics_scrape(
+        *, target_owner_approved: Any, space_bound: Any,
+        high_cardinality_labels: Any, remote_write: Any,
+        remote_write_owner_approved: Any,
+        series_limit: Any, scrape_interval_seconds: Any,
+        retention_days: Any) -> Optional[str]:
+    flags = (target_owner_approved, space_bound,
+             high_cardinality_labels, remote_write,
+             remote_write_owner_approved)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(series_limit) is not int \
+            or type(scrape_interval_seconds) is not int \
+            or type(retention_days) is not int:
+        return None
+    if not target_owner_approved:
+        return "refuse_target_not_owner_approved"
+    if not space_bound:
+        return "refuse_not_space_bound"
+    if high_cardinality_labels:
+        return "refuse_high_cardinality_labels"
+    if remote_write and not remote_write_owner_approved:
+        return "refuse_remote_write_unapproved"
+    if not 1 <= series_limit <= MAX_SCRAPE_SERIES:
+        return "refuse_unbounded_series"
+    if not MIN_SCRAPE_INTERVAL_SECONDS \
+            <= scrape_interval_seconds \
+            <= MAX_SCRAPE_INTERVAL_SECONDS:
+        return "refuse_unbounded_interval"
+    if not 1 <= retention_days <= MAX_SCRAPE_RETENTION_DAYS:
+        return "refuse_unbounded_retention"
+    return "allow_scrape"
+
+
+def metrics_scrape_may_run(**kwargs: Any) -> bool:
+    return judged_metrics_scrape(**kwargs) == "allow_scrape"
