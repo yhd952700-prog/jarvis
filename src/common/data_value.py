@@ -20,9 +20,9 @@ from collections.abc import Mapping
 from typing import Any, Optional
 from uuid import UUID
 
-from .grant_value import _split_secret
+from .grant_value import _named_entity_shadow, _split_secret
 from .org_value import _shadow_text
-from .path_value import _windows_alias_stem
+from .path_value import _windows_alias_stem, filler_or_noncharacter
 from .principal_names import shadow_fold_text
 from .redaction import contains_secret
 
@@ -101,7 +101,8 @@ def _text_or_none(value: Any, limit: int,
     # split spellings): plain ghp_/AKIA/Bearer/private-key
     # shapes rode training text, and fullwidth/homoglyph
     # spellings rode past both scans (sample-check-b).
-    if _shadow_text(value.strip()) \
+    if filler_or_noncharacter(value) \
+            or _shadow_text(value.strip()) \
             or contains_secret(value) \
             or contains_secret(
                 unicodedata.normalize("NFKC", value)) \
@@ -127,7 +128,8 @@ def _label_or_none(value: Any) -> Any:
     # Edge punctuation / double dot split one class into two
     # (``.alice`` / ``alice.`` / ``a..b`` beside ``alice``,
     # sample-check-b); inner single dot (``v1.2``) keeps.
-    if not folded or any(c in folded for c in ":/\\") \
+    if not folded or any(c in folded for c in ":/\\;|,?#<>") \
+            or _named_entity_shadow(folded) \
             or not folded[0].isalnum() \
             or not folded[-1].isalnum() or ".." in folded \
             or _ENCODED.search(folded) \
@@ -262,6 +264,23 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
     One conversion authority shared by builder and service;
     missing attributes and container/secret fields refuse.
     """
+    # Exact key set: an error/api_key/shadow/encoded second
+    # payload beside the judged fields rode conversion and
+    # read as a clean sample (dataset-check-c).  The real
+    # Feedback shape carries id fields beside the judged five.
+    allowed = {"feedback_id", "task_id", "workflow_id",
+               "agent_id", "input_context", "ai_output",
+               "human_label", "score", "created_at"}
+    try:
+        if isinstance(feedback, Mapping):
+            keys = list(feedback.keys())
+        else:
+            keys = list(vars(feedback).keys())
+    except Exception:  # noqa: BLE001 - fail-closed
+        return None
+    if len(keys) > len(allowed) or any(
+            type(k) is not str or k not in allowed for k in keys):
+        return None
     values = {}
     for name in ("input_context", "ai_output", "human_label",
                  "score", "created_at"):

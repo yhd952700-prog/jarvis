@@ -34,17 +34,23 @@ class DatasetService:
                 raw = {}
         table = {}
         try:
-            # Bounded scan: a tampered oversized table made
-            # every read walk all rows (sample-check-b).
-            items = list(islice(
-                raw.items(), MAX_DATASET_SAMPLES))
+            # Bounded wide scan collecting judged rows: a
+            # garbage prefix ate the raw cap and hid the real
+            # row behind it (dataset-check-c); garbage does
+            # not eat the collection cap.
+            items = islice(raw.items(), MAX_DATASET_SAMPLES * 10)
         except Exception:  # noqa: BLE001 - fail-closed
             items = []
-        for key, sample in items:
-            judged = dataset_id_or_none(key)
-            if judged is None:
-                continue
-            table.setdefault(UUID(judged), sample)
+        try:
+            for key, sample in items:
+                judged = dataset_id_or_none(key)
+                if judged is None:
+                    continue
+                table.setdefault(UUID(judged), sample)
+                if len(table) >= MAX_DATASET_SAMPLES:
+                    break
+        except Exception:  # noqa: BLE001 - fail-closed
+            table = {}
         self._samples = table
         return table
 
