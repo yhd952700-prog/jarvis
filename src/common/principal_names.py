@@ -555,7 +555,14 @@ def principal_or_none(value: Any) -> Optional[str]:
     # identity surface, never an account (principal-check-g; lazy
     # import: session_value delegates back to this module).
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(canonical):
+    # A bare email is a legitimate principal (principal-check-o
+    # keep list); the redaction email shape is PII, not a
+    # secret credential, so it never refuses the identity
+    # (knowledge-check-l: alice@example.com read no principal).
+    _email = re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        canonical)
+    if not _email and secret_shaped_text(canonical):
         return None
     # Synonym secret label + value rides every identity
     # surface (principal-check-o: magic_link/reset_code/
@@ -567,7 +574,7 @@ def principal_or_none(value: Any) -> Optional[str]:
     # face via the privacy plaintext-field authority.
     # password manager / token count is 3 keep.
     from src.common.compliance_value import _contains_secret_joined
-    if _contains_secret_joined(canonical):
+    if not _email and _contains_secret_joined(canonical):
         return None
     from src.common.privacy_value import _is_plaintext_field
     words = [word.strip(":=,;[]()<>\"'`")
@@ -607,7 +614,8 @@ def principal_or_none(value: Any) -> Optional[str]:
                  compact.replace("-", "_"),
                  re.sub(r"[^A-Za-z0-9]+", "_", canonical),
                  re.sub(r"[^A-Za-z0-9]+", "-", canonical)]
-    if any(secret_shaped_text(variant) for variant in variants):
+    if not _email and any(
+            secret_shaped_text(variant) for variant in variants):
         return None
     return canonical
 

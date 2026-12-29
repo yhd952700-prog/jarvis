@@ -22,6 +22,16 @@ unjudged roster defaults, shallow store copies aliasing the
 registry with secret values riding, unbounded/garbage version
 meta fields, garbage max-chars defaults. Fixed here only.
 
+knowledge-check-l: synonym/leet sensitive metadata keys
+(magic_link/p@ssword) rode, overlay-mark identities were a
+second scope beside the bare principal, wrapped/leet
+visibility and enum spellings read private/unknown, garbage
+prefixes hid the true metadata key/roster entry/index, and
+shadow row keys ([doc_id]) read empty. Sensitive keys
+delegate to the privacy plaintext-field authority, overlay
+to principal, shadow words to retention, row-key identity
+to catalog decoded squash; no local copies.
+
 knowledge-check-j: fullwidth/human:/namespace/ADS/encoded/
 Windows/traversal spellings were second scope identities beside
 the bare principal (a shadow owner never matched, a shadow
@@ -160,20 +170,24 @@ def judged_scope_flag(value: Any) -> bool:
 
 
 def _identity_canonical(value: Any, cap: int = 256) -> Optional[str]:
-    """One identity: grant authority folds fullwidth/human:
-    spellings and refuses namespace/ADS/encoded/Windows/
-    traversal/reserved second identities (knowledge-check-j).
-    Edge/double dots and the ``*`` wildcard are not knowledge
-    identities either. Case is preserved (accounts are
-    case-sensitive); cafe/llama3:8b/emails keep."""
+    """One identity: principal authority folds fullwidth/human:
+    spellings and refuses namespace/encoded/Windows/
+    traversal/reserved/overlay second identities
+    (knowledge-check-j/l; grant single-line judgement read a
+    bare email as secret-shaped PII and refused the identity
+    principal-check-o keeps). ADS suffix, edge/double dots
+    and the ``*`` wildcard are not knowledge identities
+    either. Case is preserved (accounts are case-sensitive);
+    cafe/llama3:8b/emails keep."""
     if type(value) is not str or len(value) > 4096:
         return None
-    from src.common.grant_value import grant_id_or_none
+    from src.common.principal_names import principal_or_none
 
-    canonical = grant_id_or_none(value)
+    canonical = principal_or_none(value)
     if canonical is None or len(canonical) > cap \
             or canonical == "*" or canonical.startswith(".") \
-            or canonical.endswith(".") or ".." in canonical:
+            or canonical.endswith(".") or ".." in canonical \
+            or canonical.casefold().endswith((":ads", ":$data")):
         return None
     return canonical
 
@@ -273,10 +287,20 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
         return value
     text = _clean_label_text(value, 128)
     if text is not None:
-        try:
-            return enum_cls(text)
-        except Exception:
-            pass
+        # Wrapped/leet spellings ([active]/act1ve) are the one
+        # vocabulary word (knowledge-check-l; shadow word
+        # delegates to retention).
+        from src.common.retention_value import shadow_word
+
+        candidates = [text, shadow_word(text),
+                      shadow_word(_leet_fold(text))]
+        for candidate in dict.fromkeys(candidates):
+            if not candidate:
+                continue
+            try:
+                return enum_cls(candidate)
+            except Exception:
+                pass
     raise ValueError(f"invalid knowledge {_field_name(what)}")
 
 
@@ -296,8 +320,41 @@ def _key_canonical(key: str) -> str:
     return "".join(ch for ch in folded if ch.isalnum())
 
 
+def _leet_fold(text: str) -> str:
+    return text.translate(str.maketrans(
+        {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i",
+         "5": "s", "7": "t", "!": "i"}))
+
+
 def _sensitive_key(key: str) -> bool:
-    return _key_canonical(key) in _SENSITIVE
+    if _key_canonical(key) in _SENSITIVE:
+        return True
+    # Synonym/leet plaintext fields (magic_link/invite_code/
+    # p@ssword/s3cret) are the same sensitive key
+    # (knowledge-check-l; privacy authority, token_count and
+    # country_code keep there).
+    from src.common.privacy_value import _is_plaintext_field
+
+    return _is_plaintext_field(key)
+
+
+def _row_field(data: Any, name: str) -> Any:
+    """One row field, one identity: a shadow spelling
+    ([doc_id]/doc_id。/encoded) reads the true field, the
+    exact key wins beside it (knowledge-check-l; key
+    identity delegates to catalog decoded squash)."""
+    if type(data) is not dict:
+        return None
+    if name in data:
+        return data[name]
+    from src.common.catalog_value import decoded_squashed_key
+
+    target = decoded_squashed_key(name)
+    for key in list(data)[:10000]:
+        if type(key) is str and len(key) <= 256 \
+                and decoded_squashed_key(key) == target:
+            return data[key]
+    return None
 
 
 def _clean(value: Any, depth: int, budget: list) -> Any:
@@ -307,8 +364,11 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
     if type(value) is dict:
         out = {}
         seen_keys = set()
-        for k, v in list(value.items())[:1000]:
-            if budget[0] <= 0:
+        # Garbage keys never eat the judged cap: wide-scan raw
+        # rows, collect at most 1000 judged keys
+        # (knowledge-check-l prefix masking).
+        for k, v in list(value.items())[:100000]:
+            if budget[0] <= 0 or len(out) >= 1000:
                 break
             if type(k) is not str or len(k) > 256 or not k.strip() \
                     or _unsafe(k) or _secret(k) or _sensitive_key(k):
@@ -430,7 +490,9 @@ def judged_qualified_indices(value: Any, total: int) -> list:
             or not 0 <= total <= 1000000:
         return []
     out = []
-    for item in value[:100]:
+    for item in value[:100000]:
+        if len(out) >= 100:
+            break
         if type(item) is int and 0 <= item < total \
                 and item not in out:
             out.append(item)
@@ -453,26 +515,29 @@ def clean_knowledge_source(hit: Any, preview_chars: int = 200) -> dict:
     secret-shaped ids/snippets never ride into a prompt."""
     if type(hit) is not dict:
         hit = {}
-    metadata = hit.get("metadata") \
-        if type(hit.get("metadata")) is dict else {}
-    chunk_id = judged_identity_or_empty(hit.get("doc_id")) \
-        or judged_identity_or_empty(hit.get("chunk_id"))
+    raw_metadata = _row_field(hit, "metadata")
+    metadata = raw_metadata if type(raw_metadata) is dict else {}
+    chunk_id = judged_identity_or_empty(_row_field(hit, "doc_id")) \
+        or judged_identity_or_empty(_row_field(hit, "chunk_id"))
     document_id = judged_identity_or_empty(
-        metadata.get("document_id")) \
-        or judged_identity_or_empty(hit.get("document_id")) \
+        _row_field(metadata, "document_id")) \
+        or judged_identity_or_empty(_row_field(hit, "document_id")) \
         or chunk_id.split("#", 1)[0]
-    index = metadata.get("chunk_index", hit.get("chunk_index"))
+    index = _row_field(metadata, "chunk_index")
+    if index is None:
+        index = _row_field(hit, "chunk_index")
     judged_preview = _judged_cap(preview_chars, 200, 10000)
+    raw_text = _row_field(hit, "text")
     snippet = _clean_hit_text(
-        hit.get("text") if type(hit.get("text")) is str
-        else hit.get("snippet"),
+        raw_text if type(raw_text) is str
+        else _row_field(hit, "snippet"),
         judged_preview if judged_preview is not None else 200)
     return {
         "document_id": document_id,
         "chunk_id": chunk_id,
         "chunk_index": index if type(index) is int
         and 0 <= index <= 1000000 else None,
-        "score": judged_score_or_none(hit.get("score")),
+        "score": judged_score_or_none(_row_field(hit, "score")),
         "snippet": snippet,
     }
 
@@ -482,19 +547,20 @@ def clean_knowledge_hit(hit: Any) -> dict:
     metadata sensitive keys stripped."""
     if type(hit) is not dict:
         return {}
-    metadata = hit.get("metadata")
+    metadata = _row_field(hit, "metadata")
     clean_meta = clean_metadata(metadata) \
         if type(metadata) is dict else {}
-    doc_id = judged_identity_or_empty(hit.get("doc_id")) or None
-    text = _exact_text(hit.get("text"), _TEXT_RAW_CAP)
+    doc_id = judged_identity_or_empty(
+        _row_field(hit, "doc_id")) or None
+    text = _exact_text(_row_field(hit, "text"), _TEXT_RAW_CAP)
     if text is None or _unsafe(text, multiline=True) \
             or _secret(text):
         text = ""
     return {
         "chunk_id": doc_id,
         "document_id": judged_identity_or_empty(
-            clean_meta.get("document_id")) or doc_id,
-        "score": judged_score_or_none(hit.get("score")),
+            _row_field(clean_meta, "document_id")) or doc_id,
+        "score": judged_score_or_none(_row_field(hit, "score")),
         "text": text,
         "metadata": clean_meta,
     }
@@ -559,7 +625,7 @@ def judged_roster(value: Any, default: Any = ()) -> list:
             return [entry] if entry else []
         if type(raw) in (list, tuple, set, frozenset):
             items = []
-            for v in list(raw)[:10000]:
+            for v in list(raw)[:100000]:
                 entry = _identity_canonical(v)
                 if entry and entry not in items:
                     items.append(entry)
@@ -638,7 +704,18 @@ def judged_visibility_or_private(value: Any, allowed: Any) -> str:
     text = unicodedata.normalize(
         "NFKC", strip_shadow_glyphs(shadow_fold_text(
             decoded_identity_text(raw)))).strip().casefold()
-    return text if text in allowed_texts else "private"
+    if text in allowed_texts:
+        return text
+    # Wrapped/leet spellings ([enterprise]/enterpr1se) are
+    # the one level (knowledge-check-l; shadow word
+    # delegates to retention, garbage still reads private).
+    from src.common.retention_value import shadow_word
+
+    for candidate in (shadow_word(text),
+                      shadow_word(_leet_fold(text))):
+        if candidate in allowed_texts:
+            return candidate
+    return "private"
 
 
 def clean_version_meta(row: Any) -> dict:
@@ -646,23 +723,23 @@ def clean_version_meta(row: Any) -> dict:
     file_path never leave the service; counts/text judged."""
     data = row if type(row) is dict else {}
     return {
-        "id": judged_identity_or_empty(data.get("id")),
+        "id": judged_identity_or_empty(_row_field(data, "id")),
         "document_id": judged_identity_or_empty(
-            data.get("document_id")),
-        "version": judged_version_or_none(data.get("version")) or 0,
+            _row_field(data, "document_id")),
+        "version": judged_version_or_none(_row_field(data, "version")) or 0,
         "content_hash": _clean_label_text(
-            data.get("content_hash"), 256) or "",
-        "chunk_count": judged_count_or_zero(data.get("chunk_count")),
+            _row_field(data, "content_hash"), 256) or "",
+        "chunk_count": judged_count_or_zero(_row_field(data, "chunk_count")),
         "origin_filename": _clean_label_text(
-            data.get("origin_filename"), 512) or "",
-        "mime": _clean_label_text(data.get("mime"), 128) or "",
+            _row_field(data, "origin_filename"), 512) or "",
+        "mime": _clean_label_text(_row_field(data, "mime"), 128) or "",
         "size_bytes": judged_count_or_zero(
-            data.get("size_bytes"), cap=10 ** 15),
+            _row_field(data, "size_bytes"), cap=10 ** 15),
         "text_source": _clean_label_text(
-            data.get("text_source"), 128) or "",
-        "note": judged_text_or_empty(data.get("note"))[:2000],
-        "created_by": judged_identity_or_empty(data.get("created_by")),
-        "created_at": _judged_created_at(data.get("created_at")),
+            _row_field(data, "text_source"), 128) or "",
+        "note": judged_text_or_empty(_row_field(data, "note"))[:2000],
+        "created_by": judged_identity_or_empty(_row_field(data, "created_by")),
+        "created_at": _judged_created_at(_row_field(data, "created_at")),
     }
 
 
