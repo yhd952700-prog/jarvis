@@ -1290,7 +1290,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     active.append(
                         {
                             "id": int(row[0]),
-                            "job_key": _sched_label(row[1]),
+                            "job_key": _job_identity(row[1], 500) or "",
                             "payload": _claimed_payload(row[3]) or {},
                             "status": status,
                             "run_at": _run_at_iso(row[5]) or "",
@@ -1586,7 +1586,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     "  reentrant, space_id, priority, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        f"{_sched_label(row[0]) or 'redrive'}:redrive:"
+                        f"{_job_identity(row[0], 500) or 'redrive'}:redrive:"
                         f"{uuid.uuid4().hex[:12]}",
                         judged_name,
                         _sched_payload_text(row[2]),
@@ -1772,8 +1772,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     claimed.append(
                         {
                             "id": int(row[0]),
-                            "job_key": _sched_label(row[1]),
-                            "job_name": _sched_label(row[2])
+                            "job_key": _job_identity(row[1], 500) or "",
+                            # ci40: label emptied jarvis.* names
+                            # -> handler-not-registered dead letter.
+                            "job_name": (_job_identity(row[2], 200) or "")
                             if claimed_payload is not None else "",
                             "payload": claimed_payload or {},
                             "attempts": _sched_count(row[4]) + 1,

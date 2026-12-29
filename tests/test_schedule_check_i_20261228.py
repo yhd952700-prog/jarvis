@@ -94,8 +94,23 @@ def test_job_identity_edge_injection_refused():
     for good in ("daily.backup-1_2", "routine:daily:2026-12-28",
                  "Daily Backup", "café-job", "每日备份",
                  "alice@example.com", "jarvis.backup.daily",
-                 "jarvis.local.heartbeat"):
-        assert s.judged_job_identity(good, 200) == good, good
+                 "jarvis.local.heartbeat",
+                 # ci40: system-job idempotency keys derived
+                 # from the job name keep (seed/converge).
+                 "jarvis.backup.daily:2026-01-05",
+                 "jarvis.local.heartbeat:300:7",
+                 "jarvis.local.heartbeat:33.3:7",
+                 "jarvis.intel.weekly_scan:2026-W01",
+                 "jarvis.routine.fire:r1:1700000000",
+                 "jarvis.upgrade.weekly-check",
+                 "jarvis.upgrade.weekly-check:2026-01-05T00:00:00+00:00"):
+        assert s.judged_job_identity(good, 500) == good, good
+    for bad in ("jarvis.backup.daily::2026-01-05",
+                "jarvis.backup.daily:", "jarvis.backup.daily:(x)",
+                "jarvis.backup.daily:a;b", "jarvis.backup.daily:a|b",
+                "jarvis.backup.daily:a..b",
+                "jarvis.backup.daily:sk-" + A):
+        assert s.judged_job_identity(bad, 500) is None, bad
 
 
 def test_job_row_status_identity_consistency():
@@ -118,3 +133,14 @@ def test_job_row_status_identity_consistency():
     assert judged["job_key"] == "reminder:abc:quiet:2026-12-28T00:00:00"
     assert judged["concurrency_key"] == "reminder:abc"
     assert judged["space_id"] == "space-1"
+
+
+def test_run_at_epoch_slot_year_parity():
+    from datetime import datetime
+
+    assert s.run_at_iso_or_none(
+        datetime(1970, 1, 1, 9, 15, 33)) == "1970-01-01T09:15:33"
+    assert s.run_at_iso_or_none(
+        "1970-01-01T09:15:33") == "1970-01-01T09:15:33"
+    assert s.run_at_iso_or_none(datetime(1969, 12, 31)) is None
+    assert s.run_at_iso_or_none(datetime(2101, 1, 1)) is None

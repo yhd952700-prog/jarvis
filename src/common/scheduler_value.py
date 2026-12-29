@@ -611,8 +611,12 @@ def datetime_or_none(value: Any) -> Any:
     hooks normalised to UTC, never run downstream."""
     from datetime import datetime, timezone
 
+    # ci40: epoch-slot chains (interval slot 1000 x 33.3s)
+    # legitimately land in 1970; the text run_at path already
+    # allowed min_year=1970, the datetime path refusing
+    # <2000 broke chaining.  One sane range: 1970-2100.
     if type(value) is not datetime \
-            or not 2000 <= value.year <= 2100:
+            or not 1970 <= value.year <= 2100:
         return None
     plain = datetime(value.year, value.month, value.day,
                      value.hour, value.minute, value.second,
@@ -1012,7 +1016,21 @@ def _dotted_system_job(value: Any, maximum: int) -> Optional[str]:
         return None
     import re
 
-    if re.fullmatch(r"jarvis(?:\.[a-z][a-z0-9_]*)+", value):
+    # ci40: producers derive idempotency keys from the system
+    # job name ("jarvis.local.heartbeat:300:7",
+    # "jarvis.backup.daily:2026-01-05",
+    # "jarvis.routine.fire:r1:1700000000"); refusing the colon
+    # suffix broke seed/converge/enqueue for every system job
+    # even after the bare name was allowed back.  Suffix
+    # segments stay single safe tokens: no empty segment
+    # ("::"), no edge/injection/secret spelling.
+    if _secret_shaped(value):
+        return None
+    if re.fullmatch(
+            r"jarvis(?:\.[a-z][a-z0-9_]*(?:-[a-z0-9_]+)*)+"
+            r"(?::[A-Za-z0-9][A-Za-z0-9._%+\-@]*)*", value) \
+            and ".." not in value \
+            and not value.endswith((".", "-", "_", "+", "@")):
         return value
     return None
 
