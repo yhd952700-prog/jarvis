@@ -183,11 +183,13 @@ RULES: tuple[Rule, ...] = (
             r"social[_-]?security(?:[_-]?number)?|"
             r"recovery[ _-]?codes?|backup[ _-]?codes?|auth[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
-            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
+            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
+            r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
+            r"pass|auth|seed|psk|hmac|"
             r"signature|snmp[_-]?community|community[_-]?string|"
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"api[_-]?keys?|credentials?|"
-            r"seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?)"
+            r"seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语)"
             r"[\"']?\s*(?:=>|::|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
@@ -237,7 +239,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "凭据字段明文",
         re.compile(
-            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码)"
+            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)"
             r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
@@ -283,6 +285,7 @@ RULES: tuple[Rule, ...] = (
             r"|\bdyn_[A-Za-z0-9]{20,}"
             r"|\b[xyzt]prv[A-Za-z0-9]{50,}"
             r"|\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"
+            r"|\bfo1_[A-Za-z0-9_-]{16,}"
             r"|\b1/\d{10,}:[0-9a-f]{32}\b"
             r"|\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"
             r"|\bAGE-SECRET-KEY-1[A-Z0-9]{20,}"
@@ -317,7 +320,7 @@ RULES: tuple[Rule, ...] = (
         value_group=1,
     ),
     Rule("私钥块", re.compile(
-        r"(?i)-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED)-----"
+        r"(?i)-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|NKEY SEED|PGP MESSAGE)-----"
         r"|PuTTY-User-Key-File-\d+:[\s\S]*?Private-Lines:\s*\d+\s+"
         r"(?!\*\*\*REDACTED\*\*\*)[A-Za-z0-9+/=]{20,}|\$ANSIBLE_VAULT;"
         r"|\$(?:argon2(?:id|i|d)\$|2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
@@ -394,6 +397,31 @@ RULES: tuple[Rule, ...] = (
     Rule("凭据字段明文",
          re.compile(r"(?i)\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+"
                     r"([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bgpg\b[^\r\n]*?\s--passphrase(?:-fd)?"
+                    r"[=\s]+([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bzip\b[^\r\n]*?\s-P\s*([^\s,;\"']{4,})"),
+         value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:7z|7za|rar)\b[^\r\n]*?\s-p"
+                    r"([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bopenssl\b[^\r\n]*?\s-pass\s+pass:"
+                    r"([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bConvertTo-SecureString\b[^\r\n]*?"
+                    r"\s-String\s+[\"']([^\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:os\.)?environ\s*\[\s*[\"'][^\"']*"
+                    r"(?:password|passwd|token|secret|api[_-]?key|credential)"
+                    r"[^\"']*[\"']\s*\]\s*=\s*[\"']([^\"']{4,})"),
+         value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bprocess\.env\.[A-Za-z0-9_]*"
+                    r"(?:PASSWORD|PASSWD|TOKEN|SECRET|API[_-]?KEY|CREDENTIAL)"
+                    r"[A-Za-z0-9_]*\s*=\s*[\"']([^\"']{4,})"),
+         value_group=1),
     # 标点拆分 sk- 令牌与 BTC WIF 私钥。
     Rule("sk 明文", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
     Rule("厂商前缀令牌",
@@ -421,9 +449,15 @@ _ENCODED = re.compile(
     r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:])")
 _SPACED_LABEL = re.compile(
     r"(?i)(?<![A-Za-z])(?:"
-    + "|".join(r"\s".join(label) for label in
+    + "|".join(r"[\s.\-_/]".join(label) for label in
                ("password", "passwd", "token", "secret", "apikey"))
     + r")(?=\s*[=:])")
+_SPACED_CN_LABEL = re.compile(
+    r"(?:"
+    + "|".join(r"\s".join(label) for label in
+               ("密码", "口令", "密钥", "令牌", "验证码", "动态码",
+                "安全码", "授权码", "助记词"))
+    + r")(?=\s*(?:[=:：＝]|是))")
 
 
 def _evasion_view(body: str) -> str:
@@ -466,9 +500,11 @@ def _evasion_view(body: str) -> str:
                 return chr(code)
             return m.group(0)
         body = _ENCODED.sub(repl, body)
-    if " " in body:
+    if any(c in body for c in " .-_/"):
         body = _SPACED_LABEL.sub(
-            lambda m: re.sub(r"\s", "", m.group(0)).lower(), body)
+            lambda m: re.sub(r"[\s.\-_/]", "", m.group(0)).lower(), body)
+        body = _SPACED_CN_LABEL.sub(
+            lambda m: re.sub(r"\s", "", m.group(0)), body)
     return body
 
 

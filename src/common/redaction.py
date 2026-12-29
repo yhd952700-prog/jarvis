@@ -102,13 +102,20 @@ from typing import Any, Dict, List, Tuple
 #: docker login -p/redis-cli -a/mongosh -p/htpasswd -b）、
 #: seed phrase/backup codes 空格标签、minisign 短体、BTC WIF
 #: 此前三面漏遮且自检/导出闸假干净；升版触发旧日志重扫一轮。
+#: v24（2026-12-28 redaction-check-g）：分隔符拆分标签
+#: （p.a.s.s.w.o.r.d=/p-a-s-s-...）、命令形口令（gpg --passphrase/
+#: zip -P/7z -p/openssl -pass pass:/ConvertTo-SecureString）、
+#: environ 括号赋值、passcode/activation_code/password_salt/keytab/
+#: SAMLResponse/seed_hex 标签、中文助记词/恢复短语/授权码与空格
+#: 拆分中文标签、Fly fo1_ 令牌、PGP MESSAGE 块此前三面漏遮且
+#: 自检假干净；升版触发旧日志按新规则重扫一轮。
 #: v22（2026-12-28 pii-check-e）：澳门/居住/残疾/教师/律师/不动产/
 #: 保单/贷款/病历/序列号/SIM/指纹等标注证件号、统一社会信用代码/
 #: 纳税人识别号、抖音/小红书/微信支付/QQ号码/ENS/Plus Code、车牌
 #: 空格形、括号区号座机、中文数字电话身份证生日、姓名拼音/英文名、
 #: 空格邮箱、工资年薪/诊断/血型/身高体重/婚姻/民族/宗教/政治面貌/
 #: 开户行/卡片有效期此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "23"
+REDACTION_VERSION = "24"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -247,16 +254,25 @@ def _decode_encoded_label(text: str) -> str:
 _SPACED_LABELS = ("password", "passwd", "token", "secret", "apikey")
 _SPACED_LABEL = re.compile(
     r"(?i)(?<![A-Za-z])(?:"
-    + "|".join(r"\s".join(label) for label in _SPACED_LABELS)
+    + "|".join(r"[\s.\-_/]".join(label) for label in _SPACED_LABELS)
     + r")(?=\s*[=:])")
+_SPACED_CN_LABELS = ("密码", "口令", "密钥", "令牌", "验证码", "动态码",
+                     "安全码", "授权码", "助记词")
+_SPACED_CN_LABEL = re.compile(
+    r"(?:"
+    + "|".join(r"\s".join(label) for label in _SPACED_CN_LABELS)
+    + r")(?=\s*(?:[=:：＝]|是))")
 
 
 def _collapse_spaced_labels(text: str) -> str:
-    """空格拆分标签（p a s s w o r d =）折回整词；只认已知凭据词+赋值符。"""
-    if " " not in text:
+    """分隔拆分标签（p a s s/p.a.s.s/p-a-s-s =、密 码：）折回整词；
+    只认已知凭据词+赋值符，拼写游戏/密码学等普通文本不动。"""
+    if not any(c in text for c in " .-_/"):
         return text
-    return _SPACED_LABEL.sub(
-        lambda m: re.sub(r"\s", "", m.group(0)).lower(), text)
+    text = _SPACED_LABEL.sub(
+        lambda m: re.sub(r"[\s.\-_/]", "", m.group(0)).lower(), text)
+    return _SPACED_CN_LABEL.sub(
+        lambda m: re.sub(r"\s", "", m.group(0)), text)
 
 
 def _normalize_evasion(text: str) -> str:
@@ -454,6 +470,13 @@ _PRIVATE_KEY_BLOCK = re.compile(
     re.I | re.S,
 )
 
+# PGP MESSAGE 是加密载荷整块，同样不得原样落盘（无 END 吃到文末）。
+_PGP_MESSAGE_BLOCK = re.compile(
+    r"-{4,5} ?BEGIN PGP MESSAGE ?-{4,5}.*?"
+    r"(?:-{4,5} ?END PGP MESSAGE ?-{4,5}|\Z)",
+    re.I | re.S,
+)
+
 # PuTTY .ppk 私钥文件、Ansible Vault 密文块、口令哈希（crypt/bcrypt/argon2）
 # 都是凭据材料，无标签也会整段落盘。
 _PUTTY_KEY = re.compile(
@@ -568,7 +591,9 @@ _KV_SECRET = re.compile(
     r"passphrase|pass[_-]?phrase|token|pass(?:word|[_ ]word)s?|passwd|pwd|cookie|authorization|"
     r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
     r"social[_-]?security(?:[_-]?number)?|"
-    r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|signature|"
+    r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
+    r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
+    r"pass|auth|seed|psk|hmac|signature|"
     r"snmp[_-]?community|community[_-]?string|shared[_-]?access[_-]?key|"
     r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
     r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
@@ -608,7 +633,7 @@ _XML_CRED = re.compile(
 
 # 助记词/种子短语是多词值，通用 kv 只吃第一词会残留其余词；整行遮。
 _SEED_PHRASE = re.compile(
-    r"(?i)((?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?"
+    r"(?i)((?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语"
     r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
     r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*)"
     r"(?!(?:none|configured|unconfigured|unset|missing|present|required|"
@@ -632,7 +657,7 @@ _QUERY_CRED = re.compile(
 
 # 中文凭据标签与全角分隔符（密码：/口令=/密钥：）同样是凭据赋值。
 _CN_KV_SECRET = re.compile(
-    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码)\s*(?:[=:：＝]|是)\s*)"
+    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
 # 空格分隔的凭据头（x-api-key <value>，无冒号形态）。
@@ -662,6 +687,15 @@ _COMMAND_CRED = re.compile(
     r"|\b((?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+)"
     r"[^\s,;\"']+"
     r"|\b(htpasswd\s+-b\w*\s+\S+\s+\S+\s+)[^\s,;\"']+"
+    r"|\b(gpg\b[^\r\n]*?\s--passphrase(?:-fd)?[=\s]+)[^\s,;\"']+"
+    r"|\b(zip\b[^\r\n]*?\s-P\s*)[^\s,;\"']+"
+    r"|\b((?:7z|7za|rar)\b[^\r\n]*?\s-p)[^\s,;\"']+"
+    r"|\b(openssl\b[^\r\n]*?\s-pass\s+pass:)[^\s,;\"']+"
+    r"|\b(ConvertTo-SecureString\b[^\r\n]*?\s-String\s+[\"'])[^\"']+"
+    r"|\b((?:os\.)?environ\s*\[\s*[\"'][^\"']*(?:password|passwd|token|"
+    r"secret|api[_-]?key|credential)[^\"']*[\"']\s*\]\s*=\s*[\"'])[^\"']+"
+    r"|\b(process\.env\.[A-Za-z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
+    r"API[_-]?KEY|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*[\"'])[^\"']+"
 )
 # 标点拆分令牌（s,k-.../s(k-...）：distill 判定面已认，脱敏面同判。
 _SPLIT_SK = re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")
@@ -670,6 +704,7 @@ _BTC_WIF = re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")
 
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY_BLOCK, "***PRIVATE-KEY-REDACTED***"),
+    (_PGP_MESSAGE_BLOCK, REDACTED),
     (_DIGEST_PARAMS, rf"\1{REDACTED}"),
     (_DIGEST_BARE, rf"\1{REDACTED}"),
     (_BASIC_CRED, rf"\1{REDACTED}"),
@@ -759,6 +794,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"|dyn_[A-Za-z0-9]{20,})"
     ), REDACTED),
     (re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"), REDACTED),
+    (re.compile(r"\bfo1_[A-Za-z0-9_-]{16,}"), REDACTED),
     (re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"), REDACTED),
     (re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}"), REDACTED),
     (re.compile(r"(?i)(--token\s+)[a-z0-9]{6}\.[a-z0-9]{16}\b"),
@@ -959,6 +995,8 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|00[A-Za-z0-9_-]{38,}|secret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
         r"|dyn_[A-Za-z0-9]{20,})")),
     ("密钥或令牌", re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bfo1_[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(r"(?i)-{4,5} ?BEGIN PGP MESSAGE ?-{4,5}")),
     ("密钥或令牌", re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b")),
     ("密钥或令牌", re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}")),
     ("密钥或令牌", re.compile(
@@ -1028,7 +1066,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?"
+            r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语"
             r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
             r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*" + _BENIGN_VALUE
             + r"(?!(?:none|configured|unconfigured|unset|missing|present|"
@@ -1083,7 +1121,9 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"social[_-]?security(?:[_-]?number)?|"
             r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
-            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
+            r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
+            r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
+            r"pass|auth|seed|psk|hmac|"
             r"signature|snmp[_-]?community|community[_-]?string|shared[_-]?access[_-]?key|"
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"preshared[_-]?key|client[_-]?key[_-]?data|userpassword|"
@@ -1122,7 +1162,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "密钥或令牌",
-        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"),
+        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"),
     ),
     (
         "密钥或令牌",
@@ -1177,7 +1217,18 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         + _BENIGN_VALUE + r"\S{4,}"
         r"|\b(?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+"
         + _BENIGN_VALUE + r"\S{4,}"
-        r"|\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}")),
+        r"|\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bgpg\b[^\r\n]*?\s--passphrase(?:-fd)?[=\s]+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bzip\b[^\r\n]*?\s-P\s*" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\b(?:7z|7za|rar)\b[^\r\n]*?\s-p" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bopenssl\b[^\r\n]*?\s-pass\s+pass:" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bConvertTo-SecureString\b[^\r\n]*?\s-String\s+[\"']" + _BENIGN_VALUE + r"[^\"']{4,}"
+        r"|\b(?:os\.)?environ\s*\[\s*[\"'][^\"']*(?:password|passwd|token|"
+        r"secret|api[_-]?key|credential)[^\"']*[\"']\s*\]\s*=\s*[\"']"
+        + _BENIGN_VALUE + r"[^\"']{4,}"
+        r"|\bprocess\.env\.[A-Za-z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
+        r"API[_-]?KEY|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*[\"']"
+        + _BENIGN_VALUE + r"[^\"']{4,}")),
     ("密钥或令牌", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
@@ -1269,13 +1320,14 @@ _SECRET_KEY_TOKENS = frozenset({
     "key", "pwd", "passwd", "auth", "private", "cookie", "secret",
     "token", "password", "passphrase", "credential", "credentials",
     "authorization", "bearer", "otp", "pin", "dsn", "totp",
-    "mnemonic", "seed", "ssn", "cvv", "cvc",
+    "mnemonic", "seed", "ssn", "cvv", "cvc", "passcode", "keytab",
 })
 _SECRET_KEY_SUBSTRINGS = (
     "secret", "token", "password", "passphrase", "credential",
     "authorization", "cookie", "apikey", "privatekey", "accesskey",
     "clientsecret", "seedphrase", "socialsecurity",
-    "verificationcode", "securitycode",
+    "verificationcode", "securitycode", "passcode", "activationcode",
+    "samlresponse",
 )
 
 
