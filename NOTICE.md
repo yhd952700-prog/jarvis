@@ -60,6 +60,10 @@ flashtext (MIT, Copyright (c) 2017 Vikash Singh): keyword
 extraction/replacement runs through the unmodified upstream wheel
 (src/common/keyword_extract.py).
 
+pypinyin (MIT, Copyright (c) 2016 mozillazg, 闲耘): Chinese-to-pinyin
+conversion runs through the unmodified upstream wheel
+(src/common/pinyin_convert.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
