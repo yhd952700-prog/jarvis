@@ -22,6 +22,12 @@ created/expires 崩召回或未来戳造假胜出、tier/owner 过滤被
 上游行绕过、include_invalidated="false" 真值读。召回判定
 （fold/limit/query/owners/moment）归本权威，影子折叠委托
 principal，不另立副本。
+
+memory-check-h 20261228 残留：编码敏感/重复 context 键照骑、
+垃圾/敏感前缀藏真键、空白字形文本、影子枚举写面崩、零向量
+假 embedding、jwt/signature/dsn 等敏感同义词照骑。现编码键
+身份委托 protocol 权威、context 有界扫描收集有效键、空白
+字形拒绝、枚举影子折叠同判（歧义拒绝）、零向量读无。
 """
 from __future__ import annotations
 import math
@@ -79,17 +85,23 @@ _SENSITIVE = {
     # redteam-check-n: glued auth/session key spellings rode
     # audit/import records beside the segmented forms.
     "authkey", "sessionkey",
+    # memory-check-h: jwt/signature/csrf/dsn and credential-
+    # bearing connection spellings rode context/metadata.
+    "jwt", "signature", "csrf", "dsn", "databaseurl",
+    "connectionstring",
 }
 _SENSITIVE_SUFFIXES = (
     "apikey", "accesstoken", "refreshtoken", "authtoken",
     "sessiontoken", "clientsecret", "secretkey", "privatekey",
     "password", "passwd", "authorization", "credential",
     "credentials", "passphrase", "passcode", "pwd",
+    "databaseurl", "connectionstring",
 )
 _SENSITIVE_SEGMENTS = {
     "token", "password", "passwd", "secret", "auth", "bearer",
     "cookie", "session", "otp", "credential", "credentials",
     "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
+    "jwt", "signature", "csrf", "dsn",
 }
 _RAW_SLACK = 1024
 _CONTEXT_NODES = 10000
@@ -129,6 +141,12 @@ def _unsafe(text: str, *, multiline: bool = True,
     # they rode memory text/identity/context (memory-check-g).
     from src.common.grant_value import _leading_mark, _shadow_glyph
     if _shadow_glyph(text) or _leading_mark(text.strip()):
+        return True
+    # Blank glyphs (Hangul/Khmer fillers, Braille blank) render
+    # as nothing: a second invisible spelling in body text
+    # (memory-check-h; identity already refused them).
+    if any(ch in "\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0"
+           for ch in text):
         return True
     prev = ""
     for ch in text:
@@ -340,10 +358,19 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
     if type(value) is enum_cls:
         return value
     if type(value) is str and len(value) <= 256:
-        try:
-            return enum_cls(value.strip())
-        except ValueError:
-            pass
+        # Shadow/case/fullwidth spellings are the same member
+        # (memory-check-h: SUCCESS/ｓｕｃｃｅｓｓ crashed the
+        # write/read face while recall already folded them);
+        # a fold matching two members is ambiguous, never a
+        # silent first-wins pick.
+        folded = recall_fold(value)
+        matches = [member for member in enum_cls
+                   if folded and folded in (
+                       recall_fold(member.value)
+                       if type(member.value) is str else "",
+                       recall_fold(member.name))]
+        if len(matches) == 1:
+            return matches[0]
     raise ValueError(f"invalid memory {what}")
 
 
@@ -378,12 +405,19 @@ def _sensitive_key(key: Any) -> bool:
     # ＡpiKey) rode context past the ASCII table (memory-check-g);
     # shadow fold delegates to the principal authority.
     folded = _shadow_fold(key)
-    normalised = "".join(
-        ch for ch in folded.lower() if ch.isalnum())
-    if normalised in _SENSITIVE \
-            or normalised.endswith(_SENSITIVE_SUFFIXES):
-        return True
-    segments = [seg.lower() for source in (key, folded) for seg in
+    # Encoded sensitive keys (%74oken, &#116;oken, \u0074oken)
+    # rode context past the plain table (memory-check-h);
+    # decoded key identity delegates to the protocol authority.
+    from src.common.protocol_value import _decoded_fold_key
+    decoded = _decoded_fold_key(key)
+    for source in (folded, decoded):
+        normalised = "".join(
+            ch for ch in source.lower() if ch.isalnum())
+        if normalised in _SENSITIVE \
+                or normalised.endswith(_SENSITIVE_SUFFIXES):
+            return True
+    segments = [seg.lower()
+                for source in (key, folded, decoded) for seg in
                 re.split(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])",
                          source)
                 if seg]
@@ -409,15 +443,23 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
     if type(value) is dict:
         out = {}
         seen_keys = set()
-        for key, item in islice(value.items(), 1000):
+        # Garbage/sensitive prefix rows never eat the cap and
+        # hide real keys behind them (memory-check-h: 1000
+        # token_* rows hid the real key); scan bounded,
+        # collect cap valid keys, same as judged_str_list.
+        for key, item in islice(value.items(), 10000):
+            if len(out) >= 1000:
+                break
             if type(key) is not str or len(key) > 512 \
                     or _unsafe(key, multiline=False, identity=True) \
                     or _secret(key) or _sensitive_key(key):
                 continue
             canonical = key.strip()
-            # Shadow duplicate keys (Key/key/ｋey) are one key;
-            # first row wins (memory-check-g).
-            folded = _shadow_fold(canonical)
+            # Shadow/encoded duplicate keys (Key/key/ｋey/%6bey)
+            # are one key; first row wins (memory-check-g/h).
+            # Decoded identity delegates to protocol authority.
+            from src.common.protocol_value import _decoded_fold_key
+            folded = _decoded_fold_key(canonical)
             if not canonical or folded in seen_keys:
                 continue
             seen_keys.add(folded)
@@ -483,6 +525,11 @@ def judged_embedding(value: Any) -> Optional[list]:
         if number is None or abs(number) > 1e6:
             return None
         out.append(number + 0.0)  # -0.0 normalised
+    # An all-zero vector has no direction: cosine against it is
+    # undefined, so it is no embedding, never a fake match
+    # (memory-check-h).
+    if not any(out):
+        return None
     return out
 
 

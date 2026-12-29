@@ -216,3 +216,51 @@ Windows real machine, live mem0/model memory loop. Not pushed
 public, no tags. Stock bad rows read-cleaned/skipped, not
 rewritten or deleted (Hughes approved deletion; backup + list +
 CI-green round still required, not done in this line).
+
+## memory-check-h 20261228 encoded keys / blank glyphs / shadow enum
+
+Memory a-g + recall a-b judged surfaces not redone. Probe first
+(temp only), all hit: encoded sensitive context keys
+(`%74oken`, `&#116;oken`, `\u0074oken`, nested `%61pi_key`) rode
+context/metadata, and an encoded duplicate key (`a` beside
+`%61`) rode as a second payload; 1000 garbage/sensitive prefix
+rows ate the context cap and hid the real key behind them;
+blank glyphs (Hangul/Khmer fillers, Braille blank U+2800,
+U+3164, U+FFA0) rode body text/str_list/context as invisible
+second spellings; shadow/case/fullwidth enum spellings
+(`SUCCESS`, fullwidth success) crashed the write/read face
+while recall already folded them; an all-zero embedding rode
+as a fake vector (cosine against it is undefined);
+jwt/signature/csrf/dsn/database_url/connection_string keys
+rode context.
+
+Fix in sole authority `src/common/memory_value.py`: encoded
+key identity delegates to the protocol authority
+(`_decoded_fold_key`) for both sensitive judgement and
+duplicate folding (lone `100% coverage` keeps its spelling);
+context dict scan is bounded at 10000 rows and collects up to
+1000 valid keys past a garbage prefix; blank glyphs refused
+in `_unsafe`; `judged_enum` shadow-folds value/name like
+recall, a fold matching two members is ambiguous and refuses;
+all-zero embedding reads as no embedding; sensitive synonyms
+added. Legit Korean/Chinese text kept.
+
+Guards `tests/test_memory_check_h_20261228.py` red 6 -> green 6.
+Narrow regression h/g/e/guard + recall a/b 28 passed / 1 red
+(known baseline: knowledge `filters="gpu"` ci40 no-extra-
+filters vs first-batch guard, untouched file; `--noconftest`
+under high load, terminal proof is CI). Ruff F,E9 clean.
+Premerge script not in sparse tree, not run, honest. Tests
+zero deletion.
+
+Deployment: encoded sensitive/duplicate context keys now
+drop/fold, blank-glyph text refuses/drops, shadow enum
+spellings read the same member, zero embedding reads none,
+jwt/signature/csrf/dsn/connection keys drop from context.
+
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, live mem0/model memory loop, real
+accounts. Not pushed public, no tags. Stock bad rows
+read-cleaned/skipped, not rewritten or deleted (Hughes
+approved deletion; backup + list + CI-green round still
+required, not done in this line).
