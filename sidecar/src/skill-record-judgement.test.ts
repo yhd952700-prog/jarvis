@@ -20,11 +20,18 @@ test("name empty and too long refused in order", () => {
 
 test("capabilities dedup then cap", () => {
   const items = Array.from({ length: 51 }, (_, i) => ({
-    conv_ref: null, empty: false, token: i,
+    conv_ref: null, empty: false, code: i,
   }));
   assert.deepEqual(call("capabilities", {
     kind: "list", iter_ref: null, items,
   }), { outcome: "invalid", code: "too_many" });
+  const dup = items.map((item, i) => i === 50
+    ? { ...item, code: 0 } : item);
+  const dupVerdict = call("capabilities", {
+    kind: "list", iter_ref: null, items: dup,
+  }) as { outcome: string; keep: number[] };
+  assert.equal(dupVerdict.outcome, "ok");
+  assert.equal(dupVerdict.keep.length, 50);
   assert.deepEqual(call("capabilities", {
     kind: "other", iter_ref: null, items: [],
   }), { outcome: "invalid", code: "not_list" });
@@ -36,7 +43,7 @@ test("capabilities dedup then cap", () => {
 test("dependencies keep first twenty deduped", () => {
   const items = Array.from({ length: 25 }, (_, i) => ({
     is_dict: true, conv_ref: null, version_ref: null,
-    empty: false, token: i,
+    empty: false, code: i,
   }));
   const verdict = call("dependencies", {
     kind: "list", iter_ref: null, items,
@@ -47,10 +54,10 @@ test("dependencies keep first twenty deduped", () => {
 
 test("conflict stops at first match", () => {
   assert.deepEqual(call("conflict", {
-    target_token: 7,
+    target_code: 7,
     existing: [
-      { is_dict: true, skip: false, conv_ref: null, token: 7 },
-      { is_dict: true, skip: false, conv_ref: 9, token: 1 },
+      { is_dict: true, skip: false, conv_ref: null, code: 7 },
+      { is_dict: true, skip: false, conv_ref: 9, code: 1 },
     ],
   }), { outcome: "conflict", index: 0 });
 });
