@@ -470,3 +470,52 @@ def judged_deep_paging(*, from_offset: Any, page_size: Any,
 
 def deep_paging_may_run(**kwargs: Any) -> bool:
     return judged_deep_paging(**kwargs) in ("window", "pit_search_after")
+# Meilisearch audit (20261229, MIT core design; EE BUSL-1.1 files
+# not taken): typo tolerance is on by default but budgeted by word
+# length -- one typo from five characters, two from nine, never
+# more -- and exact matches rank above corrected ones. Short words
+# never expand (one typo matches half the dictionary), disabled
+# terms never expand, and digit-bearing terms (model numbers,
+# SKUs) never expand unless explicitly allowed: a typo there is a
+# different product, not a correction. Garbage reads None.
+MAX_TYPO_TERM = 64
+TYPO_ONE_MIN_LEN = 5
+TYPO_TWO_MIN_LEN = 9
+
+
+def judged_typo_expansion(term: Any, *,
+                          typo_tolerance_enabled: Any,
+                          disabled_terms: Any = (),
+                          numeric_terms_allowed: Any = False
+                          ) -> Optional[dict]:
+    if not isinstance(term, str) or not term \
+            or len(term) > MAX_TYPO_TERM \
+            or term != term.strip() \
+            or any(ch.isspace() or ord(ch) < 0x20 for ch in term):
+        return None
+    if typo_tolerance_enabled is not True \
+            and typo_tolerance_enabled is not False:
+        return None
+    if numeric_terms_allowed is not True \
+            and numeric_terms_allowed is not False:
+        return None
+    if isinstance(disabled_terms, (str, bytes)) \
+            or not isinstance(disabled_terms, (list, tuple, set,
+                                               frozenset)) \
+            or any(not isinstance(item, str)
+                   for item in disabled_terms):
+        return None
+    max_typos = 0
+    if typo_tolerance_enabled and term not in disabled_terms:
+        if not any(ch.isdigit() for ch in term) \
+                or numeric_terms_allowed:
+            if len(term) >= TYPO_TWO_MIN_LEN:
+                max_typos = 2
+            elif len(term) >= TYPO_ONE_MIN_LEN:
+                max_typos = 1
+    return {"term": term, "max_typos": max_typos,
+            "exact_first": True}
+
+
+def typo_expansion_may_run(term: Any, **kwargs: Any) -> bool:
+    return judged_typo_expansion(term, **kwargs) is not None
