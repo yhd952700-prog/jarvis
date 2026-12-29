@@ -361,3 +361,47 @@ def wake_stream_may_open(wake_detected: Any,
     return judged_wake_stream(
         wake_detected, since_wake_ms, aec_capable) in (
             "full_duplex", "half_duplex")
+def judged_wake_word(score: Any, threshold: Any,
+                     phrase_exact: Any, vad_speech: Any,
+                     owner_opt_in: Any) -> Optional[str]:
+    """Wake-word verdict (sherpa-onnx audit 2026-12-29).
+
+    Sole authority for whether keyword spotting opens
+    listening: ``wake`` only for an exact enrolled
+    phrase, scored at or over its per-keyword
+    threshold, over VAD-confirmed speech, with the
+    owner's exact opt-in to always-on spotting.
+    No opt-in reads ``refuse_disabled`` -- always-on
+    listening is never a default. A near-miss phrase,
+    a below-threshold score, or non-speech reads
+    ``ignore``. Garbage (shadow bool, NaN, a zero
+    threshold that would wake on anything) reads
+    None and never wakes.
+    """
+    if type(score) not in (int, float) \
+            or type(threshold) not in (int, float) \
+            or type(phrase_exact) is not bool \
+            or type(vad_speech) is not bool \
+            or type(owner_opt_in) is not bool:
+        return None
+    if not math.isfinite(score) \
+            or not math.isfinite(threshold) \
+            or not 0 <= score <= 1 \
+            or not 0 < threshold <= 1:
+        return None
+    if not owner_opt_in:
+        return "refuse_disabled"
+    if not phrase_exact or not vad_speech \
+            or score < threshold:
+        return "ignore"
+    return "wake"
+
+
+def wake_word_may_listen(score: Any, threshold: Any,
+                         phrase_exact: Any,
+                         vad_speech: Any,
+                         owner_opt_in: Any) -> bool:
+    """Only an exact wake verdict opens listening."""
+    return judged_wake_word(
+        score, threshold, phrase_exact, vad_speech,
+        owner_opt_in) == "wake"
