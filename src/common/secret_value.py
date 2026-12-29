@@ -76,7 +76,10 @@ def _identity_text(value, cap: int) -> Optional[str]:
         return None
     if not any(unicodedata.category(ch)[0] in "LNS" for ch in value):
         return None
-    if secret_shaped_text(value):
+    # Bare email is an identity, not a credential (secret-check-i;
+    # principal/label faces keep it, labelled email still judges).
+    from .member_value import _bare_email
+    if not _bare_email(value) and secret_shaped_text(value):
         return None
     # Entity/injection/variant/QP/percent spellings are a second
     # identity beside the bare name (secret-check-g); judgement
@@ -88,7 +91,62 @@ def _identity_text(value, cap: int) -> Optional[str]:
             or identity_shape_refused(value) \
             or _encoded_variant_refused(value):
         return None
+    # Wrapped/tail-variant, overlay, non-ASCII namespace, leet
+    # reserved and labelled-PII/synonym-secret spellings were a
+    # second identity beside the bare name/Space while member/tag/
+    # label faces already refused them (secret-check-i).
+    # Judgement delegates to those authorities, no local copy.
+    from .catalog_value import _leet_reserved_refused
+    from .grant_value import _nonascii_separator_copies
+    from .principal_names import overlay_mark_refused
+    from .tag_value import (
+        _NAMESPACE_STEMS, _SYNONYM_STEMS, _wrapped_or_tail)
+    if overlay_mark_refused(value) \
+            or _leet_reserved_refused(value) \
+            or _labelled_identity(value):
+        return None
+    for segment in value.replace(":", "/").split("/"):
+        if _wrapped_or_tail(segment) \
+                or _leet_reserved_refused(segment):
+            return None
+    for copy in _nonascii_separator_copies(value):
+        stem, found, rest = copy.casefold().partition(":")
+        if found and rest and stem in (
+                _NAMESPACE_STEMS | _SYNONYM_STEMS):
+            return None
     return value
+
+
+def _labelled_identity(value: str) -> bool:
+    """Labelled PII / synonym-secret value / leet sensitive
+    spelling carried by a secret name or Space key
+    (secret-check-i). Delegates to redaction/retention/privacy;
+    bare email, bare topic words and prose names
+    (password-manager, token_count) keep."""
+    from .member_value import _bare_email
+    if _bare_email(value):
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key, pii_violations
+    from .retention_value import _joined_secret
+    digit_or_at = any(ch.isdigit() or ch == "@" for ch in value)
+    if digit_or_at and _is_plaintext_field(value):
+        return True
+    copies = {value, value.replace("-", " ")}
+    if digit_or_at:
+        copies.add(value.replace("-", "\uff1a"))
+    if any(pii_violations(copy) or _joined_secret(copy)
+           for copy in copies):
+        return True
+    parts = value.replace("-", "_").split("_")
+    for cut in range(1, len(parts)):
+        prefix = "_".join(parts[:cut])
+        remainder = "".join(parts[cut:])
+        if (_is_pii_key(prefix) or _is_plaintext_field(prefix)) \
+                and (any(ch.isdigit() for ch in remainder)
+                     or len(remainder) >= 12):
+            return True
+    return False
 
 
 def _reserved_or_homoglyph(value: str) -> bool:
@@ -201,8 +259,10 @@ def secret_space_key(value) -> Optional[str]:
     # second Space beside the bare one (secret-check-f).
     from .path_value import component_or_none
 
-    if _reserved_or_homoglyph(value) \
-            or component_or_none(value) != value:
+    from .member_value import _bare_email
+    if _reserved_or_homoglyph(value) or (
+            not _bare_email(value)
+            and component_or_none(value) != value):
         return None
     return value
 
@@ -224,6 +284,28 @@ def secret_path(value) -> Optional[str]:
         return None
     if any(_invisible(ch) for ch in value):
         return None
+    # Shadow path segments (secret-check-i): wrapped/variant/
+    # labelled segment, ADS colon, trailing dot/space and
+    # Windows device alias are a second spelling of the vault
+    # path on Windows while manifest/company faces refuse them.
+    from .path_value import _windows_alias_stem
+    from .principal_names import overlay_mark_refused
+    from .tag_value import _wrapped_or_tail
+    for segment in value.replace("\\", "/").split("/"):
+        if segment in ("", ".", "..") or (
+                len(segment) == 2 and segment[1] == ":"
+                and segment[0].isalpha()):
+            continue
+        stem = segment.rsplit(".", 1)[0]
+        if segment.endswith((".", " ")) or ":" in segment \
+                or _windows_alias_stem(segment) \
+                or _wrapped_or_tail(segment) \
+                or _wrapped_or_tail(stem) \
+                or overlay_mark_refused(segment) \
+                or any(ch in segment for ch in "\u2022\u2044") \
+                or _labelled_identity(segment) \
+                or _labelled_identity(stem):
+            return None
     return value
 
 
@@ -301,6 +383,43 @@ def _weak_new_passphrase(value: str) -> bool:
                 "1qaz2wsx3edc4rfv", "qazwsxedcrfvtgb"):
         if len(compact) >= 8 and (compact in seq * 2
                                   or compact in seq[::-1] * 2):
+            return True
+    # Weak word + digits/year and leet weak word met the 8-char
+    # floor (password123 / welcome1 / summer2024 / p@ssword,
+    # secret-check-i); judgement delegates to the token
+    # placeholder authority. ASCII only: an umlaut passphrase
+    # keeps (secret-check-d), homoglyph/fullwidth already judge
+    # above. A long passphrase merely mentioning a season keeps
+    # via the placeholder length rules.
+    if compact.isascii():
+        from .token_value import _placeholder_secret
+        if _placeholder_secret(compact):
+            return True
+    # Month + year is the season+year shape with a month word;
+    # letter-run + digit-run and interleaved digit/keyboard
+    # walks (abc12345 / 1q2w3e4r) are sequences, not substance.
+    months = ("january", "february", "march", "april", "may",
+              "june", "july", "august", "september", "october",
+              "november", "december")
+    if len(compact) <= 24 and any(
+            month + year in compact or year + month in compact
+            for month in months
+            for year in (str(y) for y in range(1970, 2040))):
+        return True
+    import re
+    match = re.fullmatch(r"([a-z]{3,})([0-9]{3,})", compact) or \
+        re.fullmatch(r"([0-9]{3,})([a-z]{3,})", compact)
+    if match:
+        first, second = match.groups()
+        letters = first if first.isalpha() else second
+        digits = second if first.isalpha() else first
+        if letters in "abcdefghijklmnopqrstuvwxyz" * 2 \
+                and digits in "0123456789" * 2:
+            return True
+    for walk in ("1q2w3e4r5t6y7u8i9o0p",
+                 "q1w2e3r4t5y6u7i8o9p0"):
+        if len(compact) >= 8 and (compact in walk
+                                  or compact in walk[::-1]):
             return True
     return False
 
