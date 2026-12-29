@@ -48,7 +48,14 @@ def _judged_label(value: Any, max_chars: int) -> Optional[str]:
     # ``llama3:8b``/café/Chinese/space names keep; colon+letter
     # is an ADS/namespace shadow (``alice:ads``).
     judged = judge_single_line(value, max_chars)
-    if not judged or secret_shaped_text(judged):
+    # goal-check-g: entity/injection/edge spellings
+    # (alice&ampbob, alice;bob, -alice, [alice]) and encoded
+    # secrets rode beside the bare id; judgement delegates to
+    # the profile identity/secret authorities.
+    from src.common.profile_value import (
+        _identity_shape_refused, _secret_shaped)
+    if not judged or _secret_shaped(judged) \
+            or _identity_shape_refused(judged):
         return None
     judged = unicodedata.normalize("NFC", judged)
     from src.common.grant_value import _colon_shadow, _encoded_shadow
@@ -90,10 +97,19 @@ def dag_state_loads(text: Any):
         return (False, None)
 
     def _no_duplicates(pairs):
+        # goal-check-g: shadow/encoded duplicate keys
+        # (a beside fullwidth/entity a) swapped the ledger
+        # beside the exact-duplicate refusal; key identity
+        # delegates to the protocol decoded-fold authority.
+        from src.common.protocol_value import _decoded_fold_key
         out = {}
+        seen = set()
         for key, value in pairs:
-            if key in out:
+            folded = _decoded_fold_key(key) \
+                if type(key) is str else key
+            if folded in seen:
                 raise ValueError("duplicate key")
+            seen.add(folded)
             out[key] = value
         return out
 
@@ -167,6 +183,12 @@ def goal_text_or_none(value: Any,
         return None
     if any(unicodedata.category(ch) in ("Co", "Cn") for ch in value):
         return None
+    # goal-check-g: blank glyphs (Hangul filler, Braille
+    # blank, halfwidth filler) rode as invisible shadow text;
+    # the filler set delegates to the principal authority.
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if any(ch in _INVISIBLE_FILLERS for ch in value):
+        return None
     for index, char in enumerate(value):
         code = ord(char)
         if char in "\n\t":
@@ -191,7 +213,12 @@ def _folded_enum(value: Any, allowed: Any) -> Optional[str]:
     # fold reconciles to the table candidate only.
     from src.common.enum_value import canonical_enum_folded_or_none
     if type(value) is str:
-        value = unicodedata.normalize("NFKC", value)
+        # goal-check-g: entity/percent spellings read the
+        # default beside the canonical word; decoding
+        # delegates to the protocol authority.
+        from src.common.protocol_value import decoded_identity_text
+        value = unicodedata.normalize(
+            "NFKC", decoded_identity_text(value))
     return canonical_enum_folded_or_none(value, allowed)
 
 
@@ -228,9 +255,10 @@ def depends_on_list(value: Any) -> List[str]:
     elif type(value) in (list, tuple, set, frozenset):
         # dag-check-b: scan wider than the collect cap, garbage
         # entries never hide a real dependency behind them.
+        # goal-check-g: 10000 garbage entries hid a real dep.
         items = itertools.islice(
             list.__iter__(value) if type(value) is list else iter(value),
-            MAX_DEPS * 50)
+            MAX_DEPS * 500)
     else:
         return []
     from src.common.principal_names import shadow_fold_text
@@ -260,15 +288,23 @@ def _clean_goal_json(value: Any) -> Any:
     # keys rode metadata/result past exact-secret cleaning.
     from src.common.auth_value import _sensitive_key
     from src.common.org_value import _split_secret
+    # goal-check-g: encoded/unicode-dash secrets rode
+    # metadata/result past split-secret cleaning; judgement
+    # delegates to the profile secret authority.
+    from src.common.profile_value import _secret_shaped
+
+    def _bad_text(item: Any) -> bool:
+        return type(item) is str and (
+            _split_secret(item) or _secret_shaped(item))
+
     if type(value) is dict:
         return {k: _clean_goal_json(v) for k, v in value.items()
                 if type(k) is str and not _sensitive_key(k)
-                and not _split_secret(k)
-                and not (type(v) is str and _split_secret(v))}
+                and not _bad_text(k) and not _bad_text(v)}
     if type(value) is list:
         return [_clean_goal_json(v) for v in value
-                if not (type(v) is str and _split_secret(v))]
-    if type(value) is str and _split_secret(value):
+                if not _bad_text(v)]
+    if _bad_text(value):
         return None
     return value
 
@@ -324,9 +360,16 @@ def goal_error_text(error: Any) -> str:
     if not text.strip():
         return name
     from src.common.org_value import _split_secret
+    from src.common.profile_value import _secret_shaped
     from src.common.redaction import redact_text
+    # goal-check-g: ESC/BEL/C1 terminal injection and encoded
+    # secrets rode the owner-visible error verbatim.
+    text = "".join(
+        ch for ch in text
+        if ch in "\n\t" or unicodedata.category(ch) not in (
+            "Cc", "Cf", "Zl", "Zp"))
     cleaned = redact_text(text[:4000]).strip()
-    if _split_secret(cleaned):
+    if _split_secret(cleaned) or _secret_shaped(cleaned):
         return name
     return cleaned[:2000] if cleaned else name
 
@@ -397,7 +440,13 @@ def goal_entry_or_empty(value: Any) -> Dict[str, Any]:
     """Adapter entry row: real mapping only, else empty (fail closed)."""
     # Exact dict, plain copy: subclass get hooks forged fields
     # and the caller alias could refill after judgement (d).
-    return dict(value) if type(value) is dict else {}
+    # goal-check-g: the shallow copy still aliased nested
+    # lists; the bounded exact-JSON copy delegates to audit.
+    if type(value) is not dict:
+        return {}
+    from src.common.audit_value import _plain_copy_or_none
+    ok, copied = _plain_copy_or_none(value)
+    return copied if ok and type(copied) is dict else {}
 
 
 # ── goal-check-c 20261227: owner snapshot + a3m goal faces ──
@@ -428,9 +477,11 @@ def goal_title(value: Any, max_chars: int = 200) -> str:
     if type(max_chars) is not int or not 1 <= max_chars <= MAX_DESCRIPTION_CHARS:
         return ""
     from src.common.org_value import _split_secret
+    from src.common.profile_value import _secret_shaped
     text = goal_text_or_none(value, MAX_DESCRIPTION_CHARS)
     if not text or secret_shaped_text(text[:max_chars]) \
-            or _split_secret(text[:max_chars]):
+            or _split_secret(text[:max_chars]) \
+            or _secret_shaped(text[:max_chars]):
         return ""
     return text[:max_chars]
 
@@ -443,9 +494,24 @@ def goal_rows(value: Any, cap: int = MAX_SNAPSHOT_TASKS) -> List[Dict[str, Any]]
         return []
     if type(value) not in (list, tuple):
         return []
-    rows = list.__getitem__(value, slice(cap)) if type(value) is list \
-        else tuple.__getitem__(value, slice(cap))
-    return [row for row in rows if type(row) is dict]
+    # goal-check-g: slicing the first cap raw rows let a
+    # garbage prefix hide every real row, and returned rows
+    # aliased the caller's dicts.  Scan wider, collect cap
+    # judged copies (audit plain-copy authority).
+    from src.common.audit_value import _plain_copy_or_none
+    scan = cap * 10
+    rows = list.__getitem__(value, slice(scan)) if type(value) is list \
+        else tuple.__getitem__(value, slice(scan))
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        if type(row) is not dict:
+            continue
+        ok, copied = _plain_copy_or_none(row)
+        if ok and type(copied) is dict:
+            out.append(copied)
+            if len(out) >= cap:
+                break
+    return out
 
 
 def goal_assignees(task: Any) -> List[str]:
@@ -463,7 +529,8 @@ def goal_assignees(task: Any) -> List[str]:
     if type(raw) is str:
         items: Any = [raw]
     elif type(raw) in (list, tuple, set, frozenset):
-        items = itertools.islice(iter(raw), MAX_ASSIGNEES * 4)
+        # goal-check-g: 400 garbage entries hid a real assignee.
+        items = itertools.islice(iter(raw), MAX_ASSIGNEES * 100)
     else:
         items = []
     for item in items:
@@ -507,3 +574,10 @@ def goal_limit(value: Any, default: int = 5, cap: int = 100) -> int:
 # leading-mark text rode; far-future epoch read fresh, -0.0
 # non-canonical.  Judgement delegates principal/path/grant/org/
 # auth authorities, no second copy.
+
+# -- goal-check-g 20261228: residual new shapes --
+# Entity/injection/edge goal ids, encoded secret in title/
+# metadata/error, blank-glyph text, garbage-prefix rows/
+# assignees/deps, shadow duplicate state keys, encoded enum
+# spellings and live nested aliases rode past a-f.  Judgement
+# delegates profile/principal/protocol/audit authorities.
