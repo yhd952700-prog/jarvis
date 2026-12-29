@@ -27,6 +27,26 @@ __all__ = [
 ]
 
 
+def _bad_string_value(text: str) -> bool:
+    """Labelled / space-token / secret-shaped string value.
+
+    definition-check-c: ``my pin is 1234`` / ``teacher
+    account:alice`` / ``team nu11`` / a bare secret-shaped
+    token rode params/details/variables and node/edge/trigger
+    text into storage and formatted messages while the report
+    params face already dropped them.  Judgement delegates to
+    the mascot labelled/space-token/secret authorities;
+    prose (bank account explained / token count 5), model
+    names and read:docs guides keep.
+    """
+    from src.common.mascot_value import (
+        _labelled_bad_text, _secret_shaped,
+        _space_token_identity_refused)
+    return _labelled_bad_text(text) \
+        or _space_token_identity_refused(text) \
+        or _secret_shaped(text)
+
+
 def _deep_clean(node: Any, _depth: int = 0) -> Any:
     """Drop synonym/leet sensitive keys + shadow duplicate keys.
 
@@ -36,7 +56,9 @@ def _deep_clean(node: Any, _depth: int = 0) -> Any:
     rode variables/params/details and node/edge/trigger config
     into storage while other faces already dropped them).
     author/token_count/country_code keep; first spelling wins.
-    Exact containers only; strings redacted.
+    Exact containers only; strings redacted; labelled /
+    space-token / secret-shaped string values drop their
+    field/item (definition-check-c).
     """
     if _depth > 12:
         return None
@@ -46,6 +68,7 @@ def _deep_clean(node: Any, _depth: int = 0) -> Any:
         out: Dict[str, Any] = {}
         seen = set()
         for key, item in list(node.items())[:1000]:
+            identity = ""
             if type(key) is str:
                 # Generic key/value are ordinary mapping keys
                 # (memory-check-i exemption), not credentials.
@@ -55,15 +78,20 @@ def _deep_clean(node: Any, _depth: int = 0) -> Any:
                 identity = shadow_word(key)
                 if identity and identity in seen:
                     continue
-                if identity:
-                    seen.add(identity)
+            if type(item) is str and _bad_string_value(item):
+                continue
+            if identity:
+                seen.add(identity)
             out[key] = _deep_clean(item, _depth + 1)
         return out
     if type(node) is list:
         return [_deep_clean(item, _depth + 1)
-                for item in node[:1000]]
+                for item in node[:1000]
+                if not (type(item) is str
+                        and _bad_string_value(item))]
     if type(node) is str:
-        return redact_text(node)
+        return None if _bad_string_value(node) \
+            else redact_text(node)
     return node
 
 
@@ -101,9 +129,37 @@ def clean_definition_outcome(definition: Dict[str, Any],
         out["description"] = definition_optional_text(out["description"])
     if "enabled" in out:
         out["enabled"] = definition_flag(out["enabled"])
+    if "schema_version" in out:
+        # definition-check-c: garbage/container/bool/huge
+        # schema_version rode the whitelist verbatim (secret
+        # text included); judgement delegates to the workflow
+        # version authority, garbage reads 1 (graph parity).
+        from src.common.workflow_value import (
+            workflow_version_or_none)
+        judged = workflow_version_or_none(out["schema_version"])
+        out["schema_version"] = judged if judged is not None else 1
     out["owner_account_id"] = owner
     out["created_by"] = creator
     return out
+
+
+def _namespace_tail(text: str) -> Optional[str]:
+    """Single namespace prefix tail (definition-check-c).
+
+    ``account:high`` / ``severity:high`` /
+    ``ErrorSeverity.HIGH`` / ``enabled:true`` read phantom
+    beside the wrapped/leet spellings already reading the
+    true word.  One alphabetic head + one ``:``/``.``/``/``
+    separator only; multi-separator and pipe spellings are
+    garbage, not a namespace.
+    """
+    for sep in (":", ".", "/"):
+        if text.count(sep) == 1:
+            head, tail = text.split(sep)
+            if head.isalpha() and tail:
+                return tail
+            return None
+    return None
 
 
 def judged_enum(value: Any, enum_cls: Type[Enum],
@@ -112,6 +168,11 @@ def judged_enum(value: Any, enum_cls: Type[Enum],
         return value
     if isinstance(value, str):
         text = value.strip()
+        tail = _namespace_tail(text)
+        if tail is not None:
+            judged = judged_enum(tail, enum_cls)
+            if judged is not None:
+                return judged
         # definition-check-b: wrapped/leet spellings ([HIGH] /
         # h1gh / HIGH。 / «auth» / 4uth) read phantom and fell
         # back to defaults; shadow-word judgement delegates to
@@ -152,7 +213,23 @@ def definition_code_identity(value: Any) -> str:
 
 def definition_text(value: Any, default: str) -> str:
     judged = registry_text_or_none(value)
-    return judged if judged is not None else default
+    if judged is not None:
+        return judged
+    # definition-check-c配套: a quoted-placeholder template
+    # ("Parameter '{name}' is invalid: {reason}") was refused
+    # as secret-shaped by the text authority while the
+    # template authority keeps it; placeholder-stripped text
+    # re-judges by the same registry authority, and labelled /
+    # space-token / secret templates still read the default.
+    if type(value) is str and "{" in value and "}" in value:
+        import re
+        stripped = re.sub(r"\{[^{}]*\}", "x", value)
+        if not any(_bad_string_value(part) for part in
+                   re.findall(r"\{([^{}]*)\}", value)) \
+                and not _bad_string_value(stripped) \
+                and registry_text_or_none(stripped) is not None:
+            return value
+    return default
 
 
 def definition_optional_text(value: Any) -> str:
@@ -171,7 +248,8 @@ def definition_flag(value: Any) -> bool:
         return judged
     if type(value) is str:
         from src.common.retention_value import shadow_word
-        shadow = shadow_word(value)
+        tail = _namespace_tail(value.strip())
+        shadow = shadow_word(tail if tail is not None else value)
         if shadow in ("true", "yes", "on"):
             return True
         if shadow in ("false", "no", "off"):

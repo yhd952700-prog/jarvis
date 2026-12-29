@@ -304,6 +304,14 @@ class ErrorCodeRegistry:
                 continue
             if _judged_definition(defn) is None:
                 continue
+            # definition-check-c: a row keyed B_CODE holding an
+            # A_CODE definition listed/looked up/created as B
+            # while emitting A, and a second A registration
+            # then duplicated the identity; key and definition
+            # identities must agree, mismatch reads empty.
+            if definition_code_identity(code) != \
+                    definition_code_identity(defn.code):
+                continue
             identity = definition_code_identity(code)
             if not identity or identity in seen:
                 continue
@@ -334,8 +342,11 @@ class ErrorCodeRegistry:
         with self._guard():
             rows = self._rows()
             identity = definition_code_identity(definition.code)
+            # definition-check-c: garbage/wrapped/mismatch
+            # rows read empty and must not block registering
+            # the true code; duplicates judge on judged rows.
             if any(definition_code_identity(stored) == identity
-                   for stored in list(rows)[:100000]):
+                   for stored in self._judged_rows()):
                 raise ValueError(
                     f"Error code '{definition.code}' is already registered"
                 )
@@ -362,7 +373,7 @@ class ErrorCodeRegistry:
         with self._guard():
             rows = self._rows()
             existing = {definition_code_identity(stored)
-                        for stored in list(rows)[:100000]}
+                        for stored in self._judged_rows()}
             if any(identity in existing for identity in identities):
                 raise ValueError("error code is already registered")
             for definition in definitions:
@@ -383,7 +394,7 @@ class ErrorCodeRegistry:
             return False
         with self._guard():
             rows = self._rows()
-            for stored in list(rows)[:100000]:
+            for stored in self._judged_rows():
                 if definition_code_identity(stored) == identity:
                     del rows[stored]
                     self._definitions = rows
