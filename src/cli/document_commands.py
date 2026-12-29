@@ -91,6 +91,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of vCard (.vcf) contacts to CSV + manifest")
     p_ctocsv.add_argument("--src", required=True, help="source folder")
     p_ctocsv.add_argument("--out", required=True, help="output csv file")
+    p_calendar = sub.add_parser("calendar", help="calendar jobs (real export)")
+    p_calendar_sub = p_calendar.add_subparsers(dest="calendar_command", required=True)
+    p_caltocsv = p_calendar_sub.add_parser(
+        "to-csv", help="export a folder of iCalendar (.ics) events to CSV + manifest")
+    p_caltocsv.add_argument("--src", required=True, help="source folder")
+    p_caltocsv.add_argument("--out", required=True, help="output csv file")
     p_text = sub.add_parser("text", help="text jobs (real merging)")
     p_text_sub = p_text.add_subparsers(dest="text_command", required=True)
     p_tmerge = p_text_sub.add_parser(
@@ -321,6 +327,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "contacts", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "calendar" and getattr(args, "calendar_command", None) == "to-csv":
+        from src.documents.calendar_job import export_calendar_csv
+
+        try:
+            manifest = export_calendar_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "events", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
