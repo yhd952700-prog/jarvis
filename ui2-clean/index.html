@@ -19222,4 +19222,8 @@ body.jc-mini #jcMiniExit{visibility:visible;transition:opacity .18s var(--ease-o
 body.mobile.jc-mini #jcMiniExit{visibility:hidden;transition:opacity .18s var(--ease-out),visibility 0s linear .18s}
 @media (prefers-reduced-motion:reduce){#jcMiniExit{transition:none}}
 </style>
+<style>/*beauty6-b324 jc-appsedge: desktop apps popover left edge x8 w224 right232 vs left column cards/menu popover x12 w223 right235, measured 1280x900/1440x768/1920x1080 both themes; root is jcAppsPop anchoring left=anchor.right-panelWidth (231-224=7 clamped to 8) with panel width 224px, so this one bottom-left popover alone sits 4px left and 3px short on the right; align desktop panel to the column edge x12 w223, mobile anchoring untouched, shape/names/positions unchanged, no new manager*/
+body:not(.mobile) #jcAppsPop{left:12px!important;width:223px}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) #jcAppsPop{transition:none}}
+</style>
 </body></html>
