@@ -27,7 +27,6 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator
 
-import portalocker
 
 from .atomic_value import (
     atomic_bytes_or_none,
@@ -318,6 +317,10 @@ def exclusive_file_lock(
     judged_timeout = timeout_seconds_or_none(timeout)
     if judged_path is None or judged_timeout is None:
         raise ValueError("invalid file lock path/timeout")
+    # Lazy: portalocker's package root pulls portalocker.redis ->
+    # redis.asyncio (~1.3s importtime); gateway startup imports this
+    # module via src.brand but never locks at import time.
+    import portalocker
     timeout = judged_timeout
     description = single_line_or_none(description, 64) or "文件"
     lock_path = os.fspath(judged_path)
