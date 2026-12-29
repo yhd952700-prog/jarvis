@@ -87,6 +87,19 @@ _HOMOGLYPHS = {
     "\u1d1b": "t", "\u1d1c": "u", "\u1d20": "v",
     "\u1d21": "w", "\u028f": "y", "\u1d22": "z",
     "\u13aa": "a", "\ua4ee": "a",
+    # IPA / Coptic / Canadian / Cherokee-si lookalikes
+    # (principal-check-o): \u0251lice / \u261race / \u2c81lice
+    # mixed into an ASCII name is a second principal beside
+    # the bare spelling; pure-script names keep.
+    "\u0251": "a", "\u0250": "a", "\u0252": "a",
+    "\u0261": "g", "\u0260": "g", "\u029b": "g",
+    "\u0196": "i", "\u0269": "i", "\u0254": "o",
+    "\u0259": "e", "\u0289": "u", "\u028a": "u",
+    "\u028b": "v", "\u01b2": "u", "\u0265": "h",
+    "\u026f": "m", "\u028d": "w", "\u028e": "y",
+    "\u025f": "j", "\u0278": "o", "\u0283": "s",
+    "\u0292": "z", "\u014b": "n", "\u13cf": "b",
+    "\u2c81": "a", "\u140a": "a",
 }
 _HOMOGLYPHS.update({
     chr(0x1F1E6 + i): chr(ord("a") + i) for i in range(26)})
@@ -136,6 +149,30 @@ def strip_shadow_glyphs(text: str) -> str:
 
 def _squashed_shadow(text: str) -> str:
     return "".join(shadow_fold_text(text).split())
+
+
+#: Variant separator punctuation is the colon/slash namespace
+#: separator spelled otherwise (principal-check-o):
+#: ``agent\u2022alice`` / ``agent\u2236alice`` beside ``alice``
+#: is the same second identity ``agent:alice`` already
+#: refused, and ``human\u2022alice`` is the human namespace.
+_VARIANT_SEPARATORS = (
+    "/\\|\u2044\u2215\u2571\u29f8\u29f5\u2572\u2216"
+    "\u2022\u00b7\u30fb\u2236\ua789\u02f8\u2982\u29c2"
+    "\u2237\u3002\uff61")
+
+
+def _variant_folded_squashed(text: str) -> str:
+    return _squashed_shadow(text).translate(
+        {ord(ch): ":" for ch in _VARIANT_SEPARATORS})
+
+
+#: Colon-variant separators only: ``human\u2022alice`` is the
+#: human namespace spelling, ``human/alice`` stays refused
+#: (principal-check-l), never stripped to the bare name.
+_VARIANT_COLONS = (
+    "\u2022\u00b7\u30fb\u2236\ua789\u02f8\u2982\u29c2"
+    "\u2237")
 
 
 #: Reserved placeholder identities, never principals
@@ -190,8 +227,7 @@ def reserved_principal_identity(
     raw = _squashed_shadow(text)
     if raw in RESERVED_PRINCIPAL_IDENTITIES:
         return True
-    squashed = raw.translate(
-        {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
+    squashed = _variant_folded_squashed(text)
     if squashed in RESERVED_PRINCIPAL_IDENTITIES \
             or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES):
         return True
@@ -349,11 +385,14 @@ def normalize_principal(principal: object) -> str:
         # fullwidth ``human：alice`` was a second alice.  The
         # squashed judgement spelling decides; the original text
         # is stripped through its first colon-variant.
-        if not _squashed_shadow(value).startswith(HUMAN_ID_PREFIX):
+        folded = _squashed_shadow(value).translate(
+            {ord(ch): ":" for ch in _VARIANT_COLONS})
+        if not folded.startswith(HUMAN_ID_PREFIX):
             return value
         colon = next(
             (i for i, ch in enumerate(value)
-             if unicodedata.normalize("NFKC", ch) == ":"),
+             if unicodedata.normalize("NFKC", ch) == ":"
+             or ch in _VARIANT_COLONS),
             None)
         if colon is None:
             return value
@@ -488,12 +527,53 @@ def principal_or_none(value: Any) -> Optional[str]:
     if any(unicodedata.category(ch) == "Me"
            or "\u20d0" <= ch <= "\u20f0" for ch in canonical):
         return None
+    # Combining overlay/strike/underline/overline marks split
+    # one visual name into shadow principals (principal-check-o:
+    # a\u0336lice beside alice); composing accents keep (cafe\u0301
+    # folds to the precomposed spelling in normalize).
+    if any(ch in "\u0305\u0332\u0333\u0335\u0336\u0337"
+           "\u0338\u033f" for ch in canonical):
+        return None
+    # Variant punctuation/slash/colon single-token spelling
+    # poses beside the bare identity (principal-check-o;
+    # catalog/owner/invite faces already refused alice\u2022bob /
+    # alice\u2044bob / agent\u2236alice, the base authority
+    # accepted them).  Judgement delegates to the catalog
+    # variant authority; spaced display typography keeps.
+    from src.common.catalog_value import _encoded_variant_refused
+    if _encoded_variant_refused(canonical):
+        return None
     # A secret-shaped principal is a leaked credential riding every
     # identity surface, never an account (principal-check-g; lazy
     # import: session_value delegates back to this module).
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(canonical):
         return None
+    # Synonym secret label + value rides every identity
+    # surface (principal-check-o: magic_link/reset_code/
+    # invite_code <value> beside the bare principal while
+    # compliance/payload faces already refused them).
+    # Judgement delegates to the compliance joined-secret
+    # authority; hyphen/spaced label spellings (magic-link /
+    # magic link <value>) judge the same on this identity
+    # face via the privacy plaintext-field authority.
+    # password manager / token count is 3 keep.
+    from src.common.compliance_value import _contains_secret_joined
+    if _contains_secret_joined(canonical):
+        return None
+    from src.common.privacy_value import _is_plaintext_field
+    words = [word.strip(":=,;[]()<>\"'`")
+             for word in canonical.split()]
+    for i in range(len(words) - 1):
+        if len(words[i + 1]) < 4:
+            continue
+        joined = words[i].replace("-", "_")
+        if ("_" in joined and _is_plaintext_field(joined)) \
+                or (i + 2 < len(words)
+                    and len(words[i + 2]) >= 4
+                    and _is_plaintext_field(
+                        words[i] + "_" + words[i + 1])):
+            return None
     # Owner-check-h: space/NBSP/combining-mark split secrets
     # bypassed the exact scan; compact spellings are the secret.
     tokens = canonical.split()

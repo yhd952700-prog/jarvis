@@ -23,7 +23,10 @@ def test_variant_namespace_self_approval():
 
 
 def test_approver_subtree_variant_dedup():
-    assert approvers_or_none(["alice", "agent•alice"]) == frozenset({"alice"})
+    # principal-check-o: agent•alice is agent:alice spelled
+    # otherwise, refused at the base authority like the colon
+    # spelling; stored-row subtree dedup below still folds it.
+    assert approvers_or_none(["alice", "agent•alice"]) is None
     assert owner_subtree(["alice", "agent•alice", "bob"]) == ("alice", "bob")
 
 
