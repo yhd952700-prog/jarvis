@@ -125,14 +125,71 @@ def range_pair_or_none(value: Any) -> Optional[Tuple[Optional[float],
     return (lo, hi)
 
 
+def _catastrophic_pattern(text: str) -> bool:
+    """Nested unbounded quantifier (``(a+)+``) hangs the validator.
+
+    A quantified group whose body itself carries an unbounded
+    quantifier backtracks exponentially on a near-miss string
+    (schema-check-e); bounded groups and plain alternation keep.
+    """
+    stack: List[bool] = []
+    closed: Optional[bool] = None
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if ch == "\\":
+            index += 2
+            closed = None
+            continue
+        if ch == "[":
+            index += 1
+            if index < len(text) and text[index] == "^":
+                index += 1
+            if index < len(text) and text[index] == "]":
+                index += 1
+            while index < len(text) and text[index] != "]":
+                index += 2 if text[index] == "\\" else 1
+            index += 1
+            closed = None
+            continue
+        if ch == "(":
+            stack.append(False)
+            closed = None
+            index += 1
+            continue
+        if ch == ")":
+            closed = stack.pop() if stack else False
+            if closed and stack:
+                stack[-1] = True
+            index += 1
+            continue
+        unbounded = ch in "+*"
+        if ch == "{":
+            match = re.match(r"\{[0-9]+,\}", text[index:])
+            unbounded = match is not None
+            if match:
+                index += len(match.group(0)) - 1
+        if unbounded:
+            if closed:
+                return True
+            if stack:
+                stack[-1] = True
+        if ch not in "+*?":
+            closed = None
+        index += 1
+    return False
+
+
 def pattern_or_none(value: Any):
     """Compiled pattern from a bounded string / compiled pattern."""
     if type(value) is re.Pattern:
         pat = value.pattern
         return value if type(pat) is str and pat \
-            and len(pat) <= MAX_PATTERN and not _unsafe_text(pat) else None
+            and len(pat) <= MAX_PATTERN and not _unsafe_text(pat) \
+            and not _catastrophic_pattern(pat) else None
     if type(value) is not str or not value \
-            or len(value) > MAX_PATTERN or _unsafe_text(value):
+            or len(value) > MAX_PATTERN or _unsafe_text(value) \
+            or _catastrophic_pattern(value):
         return None
     try:
         return re.compile(value)
@@ -290,6 +347,13 @@ def _rule_or_none(rules: Any) -> Optional[Dict[str, Any]]:
                 return None
             copied.append(item + 0.0 if type(item) is float else item)
         out["enum"] = copied
+    if "type" in out and "enum" in out:
+        expected = TYPE_MAP[out["type"]]
+        if not any(value_matches_type(item, expected)
+                   for item in out["enum"]):
+            # Wholly unsatisfiable: no enum value can ever pass
+            # the declared type (schema-check-e).
+            return None
     return out
 
 
@@ -380,6 +444,84 @@ def _decoded_key(key: str) -> str:
     return decoded
 
 
+_ANCHOR_RE = re.compile(r"[A-Za-z_][-A-Za-z0-9._]*\Z")
+_KEYWORD_RE = re.compile(r"\$?[A-Za-z][A-Za-z0-9_.\-]*\Z")
+_FORMAT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*\Z")
+_LOCAL_REF_RE = re.compile(
+    r"#(?:/[A-Za-z0-9_.\-~!$&'()*+,;=:@%]*)*\Z")
+
+
+def _identity_key(text: str) -> str:
+    """Decoded, filler-stripped identity for shadow duplicates.
+
+    ``&#97;`` / ``%61`` / ``=61`` beside ``a`` is one property
+    (schema-check-e); case-distinct and accented names keep.
+    Decoding delegates to the protocol authority.
+    """
+    from .principal_names import _INVISIBLE_FILLERS
+    from .protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(text) if len(text) <= 4096 else text
+    if "=" in decoded:
+        decoded = re.sub(
+            r"=([0-9A-Fa-f]{2})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+    return "".join(
+        ch for ch in decoded
+        if ch not in _INVISIBLE_FILLERS
+        and unicodedata.category(ch) != "Cf")
+
+
+def _has_filler(text: str) -> bool:
+    from .principal_names import _INVISIBLE_FILLERS
+
+    return any(ch in _INVISIBLE_FILLERS for ch in text)
+
+
+def _local_ref_ok(text: str) -> bool:
+    """Local fragment refs only; external refs fetch/fail-open.
+
+    ``file:`` / ``javascript:`` / ``http://evil`` / ``../`` refs
+    rode schema acceptance into the validator library, which
+    resolves (or tries to fetch) them at validation time
+    (schema-check-e).  ``#``, ``#anchor`` and ``#/$defs/name``
+    keep; encoded traversal segments refuse.
+    """
+    if text == "#":
+        return True
+    if text.startswith("#") and _ANCHOR_RE.match(text[1:]):
+        return True
+    if not _LOCAL_REF_RE.match(text):
+        return False
+    from urllib.parse import unquote
+
+    for segment in text[2:].split("/"):
+        decoded = unquote(segment)
+        if decoded in (".", "..") \
+                or any(ch in decoded for ch in "/\\\x00"):
+            return False
+        if re.search(r"%(2e|2f|5c)", decoded, re.IGNORECASE):
+            return False
+    return True
+
+
+def _json_type_matches(value: Any, name: str) -> bool:
+    if name == "string":
+        return type(value) is str
+    if name == "integer":
+        return (type(value) is int
+                or (type(value) is float and value.is_integer()))
+    if name == "number":
+        return type(value) in (int, float)
+    if name == "boolean":
+        return type(value) is bool
+    if name == "object":
+        return type(value) is dict
+    if name == "array":
+        return type(value) is list
+    return value is None
+
+
 def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
     """Judged deep copy of a JSON Schema dict, or None.
 
@@ -406,6 +548,7 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
     if type(schema) is not dict:
         return None
     seen: set = set()
+    anchors: set = set()
     nodes = [0]
     chars = [0]
 
@@ -476,6 +619,7 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
         enter(node, depth)
         try:
             out = {}
+            identities = {}
             for key, value in node.items():
                 if type(key) is not str:
                     raise ValueError
@@ -485,6 +629,16 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                         re.compile(judged)
                     except re.error:
                         raise ValueError from None
+                    if _catastrophic_pattern(judged):
+                        raise ValueError
+                else:
+                    if _has_filler(judged):
+                        raise ValueError
+                    identity = _identity_key(judged)
+                    if identity in identities \
+                            and identities[identity] != judged:
+                        raise ValueError
+                    identities[identity] = judged
                 out[judged] = walk_schema_or_bool(value, depth + 1)
             return out
         finally:
@@ -494,7 +648,10 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
         judged = walk_data(node, depth)
         if type(judged) is not list \
                 or any(type(item) is not str for item in judged) \
-                or len(set(judged)) != len(judged):
+                or len(set(judged)) != len(judged) \
+                or any(_has_filler(item) for item in judged) \
+                or len({_identity_key(item) for item in judged}) \
+                != len(judged):
             raise ValueError
         return judged
 
@@ -507,6 +664,8 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                     raise ValueError
                 judged_key = judged_text(key, 512)
                 if judged_key not in _JSON_SCHEMA_KEYWORDS:
+                    if not _KEYWORD_RE.match(judged_key):
+                        raise ValueError
                     decoded = _decoded_key(judged_key)
                     if decoded in _JSON_SCHEMA_KEYWORDS \
                             or shadow_known_key(
@@ -528,7 +687,13 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                             type(v) is not list
                             or any(type(i) is not str for i in v)
                             or len(set(v)) != len(v)
-                            for v in judged.values()):
+                            or any(_has_filler(i) for i in v)
+                            or len({_identity_key(i) for i in v})
+                            != len(v)
+                            for v in judged.values()) \
+                            or any(_has_filler(k) for k in judged) \
+                            or len({_identity_key(k) for k in judged}) \
+                            != len(judged):
                         raise ValueError
                     out[judged_key] = judged
                 elif judged_key == "dependencies":
@@ -573,7 +738,8 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                     if type(judged) not in (int, float) \
                             or finite_or_none(judged) is None \
                             or (judged_key == "multipleOf"
-                                and judged <= 0):
+                                and (judged <= 0
+                                     or judged < 2.2250738585072014e-308)):
                         raise ValueError
                     out[judged_key] = judged
                 elif judged_key in _COUNT_KEYS:
@@ -590,11 +756,78 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                         re.compile(judged)
                     except re.error:
                         raise ValueError from None
+                    if _catastrophic_pattern(judged):
+                        raise ValueError
                     out[judged_key] = judged
                 elif judged_key in _TEXT_KEYS:
                     judged = walk_data(value, depth + 1)
                     if type(judged) is not str:
                         raise ValueError
+                    if judged_key in ("$ref", "$dynamicRef") \
+                            and not _local_ref_ok(judged):
+                        raise ValueError
+                    if judged_key in ("$anchor", "$dynamicAnchor"):
+                        if not _ANCHOR_RE.match(judged) \
+                                or judged in anchors:
+                            raise ValueError
+                        anchors.add(judged)
+                    if judged_key == "$id" and not (
+                            _openapi_url_ok(judged)
+                            or re.match(
+                                r"urn:[A-Za-z0-9][A-Za-z0-9\-]*:"
+                                r"[^\s#]+\Z", judged)) \
+                            or judged_key == "$id" \
+                            and "#" in judged.rstrip("#"):
+                        raise ValueError
+                    if judged_key == "$schema" and not (
+                            judged.startswith(("http://", "https://"))
+                            and _openapi_url_ok(judged)):
+                        raise ValueError
+                    if judged_key in ("format", "contentEncoding") \
+                            and not _FORMAT_RE.match(judged):
+                        raise ValueError
+                    if judged_key == "contentMediaType" \
+                            and not _MEDIA_TYPE_RE.match(judged):
+                        raise ValueError
+                    out[judged_key] = judged
+                elif judged_key in ("discriminator", "externalDocs",
+                                    "xml"):
+                    judged = walk_data(value, depth + 1)
+                    if type(judged) is not dict:
+                        raise ValueError
+                    if judged_key == "discriminator":
+                        name = judged.get("propertyName")
+                        mapping = judged.get("mapping", {})
+                        if set(judged) - {"propertyName", "mapping"} \
+                                or type(name) is not str \
+                                or not re.match(
+                                    r"[A-Za-z0-9_][A-Za-z0-9_.\-]*\Z",
+                                    name) \
+                                or type(mapping) is not dict \
+                                or any(type(v) is not str or not v
+                                       for v in mapping.values()):
+                            raise ValueError
+                    elif judged_key == "externalDocs":
+                        if set(judged) - {"description", "url"} \
+                                or not _openapi_url_ok(
+                                    judged.get("url")):
+                            raise ValueError
+                    else:
+                        if set(judged) - {"name", "namespace",
+                                          "prefix", "attribute",
+                                          "wrapped"} \
+                                or any(
+                                    key in judged
+                                    and type(judged[key]) is not bool
+                                    for key in ("attribute",
+                                                "wrapped")) \
+                                or any(
+                                    key in judged
+                                    and (type(judged[key]) is not str
+                                         or not _FORMAT_RE.match(
+                                             judged[key]))
+                                    for key in ("name", "prefix")):
+                            raise ValueError
                     out[judged_key] = judged
                 elif judged_key in _BOOL_KEYS:
                     judged = walk_data(value, depth + 1)
@@ -612,6 +845,24 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                                    ("minimum", "maximum")):
                 if lo_key in out and hi_key in out \
                         and out[lo_key] > out[hi_key]:
+                    raise ValueError
+            for lo_key, hi_key in (("exclusiveMinimum", "maximum"),
+                                   ("minimum", "exclusiveMaximum"),
+                                   ("exclusiveMinimum",
+                                    "exclusiveMaximum")):
+                if lo_key in out and hi_key in out \
+                        and out[lo_key] >= out[hi_key]:
+                    raise ValueError
+            if "type" in out:
+                names = out["type"] if type(out["type"]) is list \
+                    else [out["type"]]
+                if "enum" in out and not any(
+                        _json_type_matches(item, name)
+                        for item in out["enum"] for name in names):
+                    raise ValueError
+                if "const" in out and not any(
+                        _json_type_matches(out["const"], name)
+                        for name in names):
                     raise ValueError
             return out
         finally:
