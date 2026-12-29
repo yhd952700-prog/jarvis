@@ -25,16 +25,101 @@ MAX_TARGETS = 64
 MAX_TARGET = 500
 MAX_CAPABILITIES = 512
 
+# ── planner-check-e 20261228 residual faces ──────────────────
+# Spaced-token / wrapped / namespace second identities rode
+# planner labels, bot refs and roster rows beside the bare
+# identity; shadow spellings posed second capabilities,
+# requirements and inputs; labelled text rode bodies; stored
+# views carried sensitive/shadow/labelled unknown keys and
+# wrapped status read phantom.  Judgement delegates to the
+# mascot (spaced identity / labelled / synonym namespace),
+# compliance (namespace rest), retention (shadow word) and
+# report (params cleaning) authorities; no second copy.
+
+_RESERVED_SHADOW = frozenset(
+    ("null", "none", "undefined", "nil", "void"))
+
+
+def _wrapped_text(text: str) -> bool:
+    import unicodedata
+
+    return len(text) >= 2 and unicodedata.category(
+        text[0]) == "Ps" and unicodedata.category(text[-1]) == "Pe"
+
+
+def _label_refused(text: str, *, keep_sentinel: bool = False) -> bool:
+    if keep_sentinel and text == "global_legacy":
+        return False
+    from .compliance_value import _namespace_rest
+    from .mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused,
+        _synonym_namespace_refused)
+    from .retention_value import shadow_word
+
+    if _wrapped_text(text) or _space_token_identity_refused(text) \
+            or _labelled_bad_text(text) \
+            or _namespace_rest(text) is not None \
+            or _synonym_namespace_refused(text):
+        return True
+    folded = shadow_word(text)
+    return folded in _RESERVED_SHADOW \
+        and text.casefold() != folded
+
+
+def _judged_label_text(
+        value: Any, cap: int = MAX_LABEL, *,
+        keep_sentinel: bool = False) -> Optional[str]:
+    # Exact global_legacy sentinel keeps (space parity); the
+    # generic label judge refuses it and broke sidecar ops.
+    if keep_sentinel and value == "global_legacy":
+        return "global_legacy"
+    text = required_text_or_none(value, cap)
+    if text is None or _label_refused(
+            text, keep_sentinel=keep_sentinel):
+        return None
+    return text
+
+
+def _body_refused(text: str) -> bool:
+    from .mascot_value import _labelled_bad_text
+
+    return bool(text) and _labelled_bad_text(text)
+
+
+def _vocab_or_empty(value: Any, vocab: Any) -> str:
+    """Exact or shadow-spelling vocabulary word, else "".
+
+    Wrapped/leet status (``【completed】`` / ``appr0ved``)
+    read phantom beside the true word; shadow judgement
+    delegates to retention.
+    """
+    if type(value) is not str:
+        return ""
+    if value in vocab:
+        return value
+    from .retention_value import shadow_word
+
+    folded = shadow_word(value)
+    matches = [word for word in vocab
+               if shadow_word(word) == folded]
+    return matches[0] if len(matches) == 1 else ""
+
 
 def step_text_or_none(value: Any, cap: int) -> Optional[str]:
     """Required step text; containers/numbers never repr."""
-    return required_text_or_none(value, cap)
+    text = required_text_or_none(value, cap)
+    if text is None or _body_refused(text):
+        return None
+    return text
 
 
 def optional_step_text_or_none(
         value: Any, cap: int = MAX_NOTE) -> Optional[str]:
     """Optional step text: None/blank read "", garbage reads None."""
-    return optional_text_or_none(value, cap)
+    text = optional_text_or_none(value, cap)
+    if text is None or _body_refused(text):
+        return None
+    return text
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -54,10 +139,32 @@ def targets_or_none(value: Any) -> Optional[List[str]]:
     out = []
     for item in value:
         text = required_text_or_none(item, MAX_TARGET)
-        if text is None:
+        if text is None or _target_refused(text):
             return None
         out.append(text)
     return out
+
+
+def _target_refused(text: str) -> bool:
+    # Wrapped / spaced-token / glued-labelled path segments
+    # (docs/【alice】.txt, team nu11.txt,
+    # magiclink<value>.txt) rode as plan targets beside the
+    # bare path; docs/guide.txt / password-manager.txt keep.
+    from .mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+
+    for component in text.replace("\\", "/").split("/"):
+        stem = component.rsplit(".", 1)[0] \
+            if "." in component else component
+        if component and (
+                _wrapped_text(component)
+                or _wrapped_text(stem)
+                or _space_token_identity_refused(component)
+                or _space_token_identity_refused(stem)
+                or _labelled_bad_text(component)
+                or _labelled_bad_text(stem)):
+            return True
+    return False
 
 
 def labels_or_none(value: Any) -> Optional[List[str]]:
@@ -71,12 +178,23 @@ def labels_or_none(value: Any) -> Optional[List[str]]:
         return None
     if len(items) > MAX_CAPABILITIES:
         return None
+    from .retention_value import shadow_word
+
     out = []
+    seen = set()
     for item in items:
-        text = required_text_or_none(item, MAX_LABEL)
+        text = _judged_label_text(item)
         if text is None:
+            # A shadow spelling of an already-listed label is
+            # the same capability, not a second one; first
+            # spelling wins.  Other garbage refuses whole.
+            raw = required_text_or_none(item, MAX_LABEL)
+            if raw is not None and shadow_word(raw) in seen:
+                continue
             return None
-        if text not in out:
+        folded = shadow_word(text)
+        if folded not in seen:
+            seen.add(folded)
             out.append(text)
     return out
 
@@ -86,12 +204,19 @@ def requirements_or_none(
     """Input-requirement table: judged keys and label lists."""
     if not isinstance(value, dict):
         return None
+    from .retention_value import shadow_word
+
     out: Dict[str, List[str]] = {}
+    seen = set()
     for key, req in value.items():
-        name = required_text_or_none(key, MAX_LABEL)
+        name = _judged_label_text(key)
         labels = labels_or_none(req)
         if name is None or labels is None:
             return None
+        folded = shadow_word(name)
+        if folded in seen:
+            return None
+        seen.add(folded)
         out[name] = labels
     return out
 
@@ -104,11 +229,18 @@ def present_keys_or_none(inputs: Any) -> Optional[List[str]]:
         return []
     if not isinstance(inputs, dict):
         return None
+    from .retention_value import shadow_word
+
     out = []
+    seen = set()
     for key, val in inputs.items():
-        name = required_text_or_none(key, MAX_LABEL)
+        name = _judged_label_text(key)
         if name is None:
             return None
+        folded = shadow_word(name)
+        if folded in seen:
+            return None
+        seen.add(folded)
         if val is None or val == "" or val == [] or val == {}:
             continue
         out.append(name)
@@ -128,20 +260,28 @@ PLAN_VERSION_MAX = 1000000
 
 def plan_title_text_or_none(value: Any) -> Optional[str]:
     """Required single-line plan title (newline never rides)."""
-    return required_text_or_none(value, MAX_TITLE)
+    text = required_text_or_none(value, MAX_TITLE)
+    if text is None or _body_refused(text):
+        return None
+    return text
 
 
 def plan_body_text_or_none(
         value: Any, cap: int = MAX_GOAL) -> Optional[str]:
     """Required multiline body (goal); blank/garbage read None."""
     text = optional_text_or_none(value, cap, multiline=True)
-    return text or None
+    if not text or _body_refused(text):
+        return None
+    return text
 
 
 def plan_optional_body_or_none(
         value: Any, cap: int = MAX_COMMENT) -> Optional[str]:
     """Optional multiline body (comment/reason/note)."""
-    return optional_text_or_none(value, cap, multiline=True)
+    text = optional_text_or_none(value, cap, multiline=True)
+    if text is None or _body_refused(text):
+        return None
+    return text
 
 
 def bot_ref_or_none(value: Any) -> Optional[str]:
@@ -153,7 +293,7 @@ def bot_ref_or_none(value: Any) -> Optional[str]:
         return ""
     if isinstance(value, str) and not value.strip():
         return ""
-    return required_text_or_none(value, MAX_LABEL)
+    return _judged_label_text(value, keep_sentinel=True)
 
 
 def plan_version_or_default(value: Any) -> int:
@@ -165,7 +305,8 @@ def plan_version_or_default(value: Any) -> int:
 
 
 def _judged_label(value: Any, cap: int = MAX_LABEL) -> str:
-    return required_text_or_none(value, cap) or ""
+    return _judged_label_text(
+        value, cap, keep_sentinel=True) or ""
 
 
 def plan_row_view(plan: Any) -> Dict[str, Any]:
@@ -182,19 +323,24 @@ def plan_row_view(plan: Any) -> Dict[str, Any]:
 
     if not isinstance(plan, dict):
         return {}
-    item: Dict[str, Any] = {}
+    unknown: Dict[str, Any] = {}
     for key, value in plan.items():
         if isinstance(key, str):
             cleaned = judged_jsonable(value)
             if cleaned is not None or value is None:
-                item[key] = cleaned
+                unknown[key] = cleaned
+    # Sensitive/shadow/labelled unknown keys rode the row
+    # view beside the judged fields; params cleaning
+    # delegates to the report authority, first spelling wins.
+    from .report_value import judged_report_params
+
+    item: Dict[str, Any] = judged_report_params(unknown) or {}
     item["plan_id"] = _judged_label(plan.get("plan_id"))
-    item["title"] = _judged_label(plan.get("title"), MAX_TITLE)
-    goal = optional_text_or_none(
-        plan.get("goal"), MAX_GOAL, multiline=True)
-    item["goal"] = goal or ""
-    status = plan.get("status")
-    item["status"] = status if status in PLAN_STATUSES else ""
+    item["title"] = plan_title_text_or_none(plan.get("title")) or ""
+    item["goal"] = plan_optional_body_or_none(
+        plan.get("goal"), MAX_GOAL) or ""
+    item["status"] = _vocab_or_empty(
+        plan.get("status"), PLAN_STATUSES)
     item["version"] = plan_version_or_default(plan.get("version"))
     item["approval_id"] = _judged_label(plan.get("approval_id"))
     item["created_by"] = _judged_label(plan.get("created_by"), 500)
@@ -219,7 +365,10 @@ def approval_view_or_none(
     expires = step_epoch_or_none(approval.get("expires_at"))
     return {
         "approval_id": _judged_label(approval.get("approval_id")),
-        "status": _judged_label(approval.get("status"), 64),
+        "status": _vocab_or_empty(
+            approval.get("status"),
+            ("pending", "pending_approval", "approved",
+             "rejected", "cancelled", "expired")),
         "decided_by": _judged_label(approval.get("decided_by"), 500),
         "comment": plan_optional_body_or_none(
             approval.get("comment"), MAX_COMMENT) or "",
@@ -251,8 +400,10 @@ def emit_facts_or_none(
         "n": number,
         "note": plan_optional_body_or_none(
             step.get("note"), MAX_STEP_NOTE) or "",
-        "plan_title": _judged_label(plan.get("title"), MAX_TITLE),
-        "step_title": _judged_label(step.get("title"), MAX_TITLE),
+        "plan_title": plan_title_text_or_none(
+            plan.get("title")) or "",
+        "step_title": plan_title_text_or_none(
+            step.get("title")) or "",
     }
 
 
@@ -295,12 +446,21 @@ def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
     if action and not action.startswith("workflow.plan"):
         return None
     cleaned = judged_jsonable(details)
+    if isinstance(cleaned, dict):
+        from .report_value import judged_report_params
+
+        cleaned = judged_report_params(cleaned) or {}
+    outcome = _vocab_or_empty(
+        event.get("outcome"),
+        ("ok", "success", "succeeded", "failed", "failure",
+         "error", "denied", "rejected", "approved")) \
+        or _judged_label(event.get("outcome"), 64)
     return {
         "event_id": _judged_label(
             event.get("event_id") or event.get("id")),
         "timestamp": _audit_timestamp(event.get("timestamp")),
         "principal_id": _judged_label(event.get("principal_id"), 500),
-        "outcome": _judged_label(event.get("outcome"), 64),
+        "outcome": outcome,
         "action": action,
         "details": cleaned if isinstance(cleaned, dict) else {},
     }
@@ -319,8 +479,10 @@ def roster_employee_or_none(item: Any) -> Optional[Dict[str, Any]]:
     """One judged roster employee, or None to drop the row."""
     if not isinstance(item, dict):
         return None
-    name = required_text_or_none(item.get("name"), MAX_LABEL)
+    name = _judged_label_text(item.get("name"))
     role = optional_text_or_none(item.get("role"), MAX_LABEL)
+    if role is not None and _body_refused(role):
+        role = None
     caps_raw = item.get("capabilities")
     agents_raw = item.get("agent_ids")
     caps = [] if caps_raw is None else labels_or_none(caps_raw)
@@ -345,14 +507,45 @@ def capabilities_or_none(value: Any) -> Optional[List[str]]:
         items = list(value)
     else:
         return None
-    if len(items) > MAX_CAPABILITIES:
-        return None
+    # Cheap garbage does not eat the capability budget:
+    # 600 garbage entries hid a true capability behind the
+    # old whole-list cap.  Scan is bounded, distinct judged
+    # capabilities are capped.
+    from .retention_value import shadow_word
+
     out: List[str] = []
-    for item in items:
-        text = required_text_or_none(item, MAX_LABEL)
-        if text is not None and text not in out:
-            out.append(text)
+    seen = set()
+    for item in items[:10000]:
+        text = _judged_label_text(item)
+        if text is None:
+            continue
+        folded = shadow_word(text)
+        if folded in seen:
+            continue
+        seen.add(folded)
+        out.append(text)
+        if len(out) >= MAX_CAPABILITIES:
+            break
     return out or None
+
+
+def roster_list_or_empty(value: Any) -> List[Dict[str, Any]]:
+    """Judged roster rows; garbage prefix hides nobody.
+
+    The caller sliced ``raw[:MAX_ROSTER]`` first, so 300
+    garbage rows hid a true employee.  Scan is bounded,
+    judged rows are capped at MAX_ROSTER.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    roster: List[Dict[str, Any]] = []
+    for item in value[:10000]:
+        employee = roster_employee_or_none(item)
+        if employee is not None:
+            roster.append(employee)
+            if len(roster) >= MAX_ROSTER:
+                break
+    return roster
 
 
 def space_ref_or_invalid(value: Any) -> str:
@@ -412,7 +605,34 @@ def plan_inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
     that missed bare ``token``/``auth``/``api_key2``).
     """
     from .validator_value import inputs_or_none
-    return inputs_or_none(value)
+
+    judged = inputs_or_none(value)
+    if judged is None:
+        return None
+    # Leet shadow duplicate keys (author beside 4uthor, at
+    # any depth) rode as two inputs; shadow judgement
+    # delegates to retention.
+    from .retention_value import shadow_word
+
+    def _shadow_duplicate(node: Any, depth: int = 0) -> bool:
+        if depth > 20:
+            return True
+        if type(node) is dict:
+            seen = set()
+            for key, item in node.items():
+                folded = shadow_word(key) \
+                    if type(key) is str else ""
+                if folded and folded in seen:
+                    return True
+                seen.add(folded)
+                if _shadow_duplicate(item, depth + 1):
+                    return True
+        elif type(node) is list:
+            return any(_shadow_duplicate(item, depth + 1)
+                       for item in node)
+        return False
+
+    return None if _shadow_duplicate(judged) else judged
 
 
 def plan_payload_tasks_or_none(
@@ -453,8 +673,11 @@ def plan_payload_tasks_or_none(
 
 def plan_prompt_or_none(value: Any) -> Optional[str]:
     """Bounded multiline prompt text; garbage reads None."""
-    return optional_text_or_none(
-        value, MAX_PLAN_PROMPT, multiline=True) or None
+    text = optional_text_or_none(
+        value, MAX_PLAN_PROMPT, multiline=True)
+    if not text or _body_refused(text):
+        return None
+    return text
 
 
 # structured-check (2026-12-27): garbage models classified

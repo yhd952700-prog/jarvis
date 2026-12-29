@@ -119,3 +119,53 @@ or deleted (Hughes approved deletion only with backup +
 list + CI-green round). Unverified: CI terminal, full
 conftest, resident old tree, Windows real machine, real
 sidecar judgement/accounts.
+
+## Continuation e (2026-12-28, residual new shapes)
+
+Probe-proved in a temp dir first: spaced-token / wrapped /
+namespace second identities (`teacher account:alice`,
+`lead human密alice`, `team nu11`, `【alice】`,
+`account:alice`, `tenant:alice`, `nu11`) rode bot refs,
+capability labels and roster rows beside the bare identity,
+and exact `global_legacy` was falsely refused; shadow
+spellings posed second capabilities (`read` beside `r3ad` /
+`【read】`), requirements and present/input keys (`author`
+beside `4uthor`, nested too); wrapped / spaced / glued-
+labelled target segments (`docs/【alice】.txt`,
+`team nu11.txt`, `magiclink<value>.txt`) rode plan targets;
+labelled text (`my pin is 1234`, glued magic-link, credit
+score) rode goal/comment/note/prompt bodies; stored-row
+unknown keys carried sensitive/shadow/labelled facts
+(`bank_account`, `4uthor` beside `author`, labelled note),
+wrapped/leet status read phantom, approval/emit/audit ids
+and comments rode second identities and labelled text;
+600 garbage capability entries and 300 garbage roster rows
+hid true rows behind whole-list caps / caller slicing.
+
+Fix stays in the sole authority `src/common/planner_value.py`
+(delegating spaced-identity/labelled/synonym-namespace to
+mascot, namespace rest to compliance, shadow word to
+retention, params cleaning to report; no second copy):
+identity/label judgement refuses second identities and keeps
+exact `global_legacy`, bare email, `read:docs`, `llama3:8b`,
+`token_count`/`author`; shadow capabilities dedupe first
+spelling wins, shadow requirement/present/input keys refuse
+whole; target segments and bodies refuse labelled shapes
+(`token count 5` / `bank account explained` prose keeps);
+row/audit unknown keys clean via report params, wrapped/leet
+status reads the true word; capabilities scan bounded with
+garbage not eating the budget, new `roster_list_or_empty`
+wired into the LLM decomposer roster.
+
+Verification: guards `tests/test_planner_check_e_20261228.py`
+red 4 -> green 4 passed. Regression, ruff and premerge
+recorded in journal (`--noconftest`, high load; CI terminal
+authoritative).
+
+Residual: stock bad rows cleaned on read only, not rewritten
+or deleted (Hughes approved deletion only with backup +
+list + CI-green round). Deployment: the spellings above now
+refuse/dedupe/read the true word; garbage roster/capability
+prefixes no longer hide true rows. Unverified: CI terminal,
+full conftest, resident old tree, Windows real machine,
+real model/accounts.

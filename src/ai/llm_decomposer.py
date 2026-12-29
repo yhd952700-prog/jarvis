@@ -22,9 +22,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set
 
 from src.common.limit_value import clamped_limit
 from src.common.planner_value import (
-    MAX_ROSTER,
     capabilities_or_none,
-    roster_employee_or_none,
+    roster_list_or_empty,
     space_ref_or_invalid,
 )
 from src.kernels.execution import Goal, Task
@@ -460,14 +459,7 @@ class LLMTaskDecomposer:
         except Exception as exc:  # noqa: BLE001 - 花名册不可用时不指派
             logger.warning("employee roster unavailable: %s", type(exc).__name__)
             return []
-        if not isinstance(raw, (list, tuple)):
-            return []
-        roster: List[Dict[str, Any]] = []
-        for item in raw[:MAX_ROSTER]:
-            employee = roster_employee_or_none(item)
-            if employee is not None:
-                roster.append(employee)
-        return roster
+        return roster_list_or_empty(raw)
 
     @staticmethod
     def _clean_reason(reason: str) -> str:
