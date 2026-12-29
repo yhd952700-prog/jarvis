@@ -503,3 +503,59 @@ def judged_scene_asset(*, engine, asset_type, source, preload,
 
 def scene_asset_may_load(**kwargs) -> bool:
     return judged_scene_asset(**kwargs) in ("load_preload", "load_lazy")
+
+
+
+# React Three Fiber audit (queue 114, 20261229, MIT, design
+# learned, no code taken): declarative three.js rendering
+# with frameloop always/demand/never -- demand draws only
+# after invalidate(), never hands the loop to an advance()
+# owner; per-frame state updates re-render the UI layer
+# 60x/s (refs instead); a positive render priority takes
+# over rendering, so a named owner must render manually;
+# primitives are never auto-disposed; fiber/react majors
+# pair (9<->19, 8<->18). Jarvis declarative 3D loops run
+# only under the same discipline; three.js stays the sole
+# 3D engine. Garbage reads None, never runs.
+R3F_FRAMELOOPS = ("always", "demand", "never")
+R3F_REACT_PAIRING = {9: 19, 8: 18}
+
+
+def judged_declarative_loop(*, fiber_major, react_major,
+                            frameloop, invalidate_source,
+                            advance_owner,
+                            per_frame_state_update,
+                            render_priority,
+                            manual_render_owner,
+                            primitive_disposal_owner):
+    if type(fiber_major) is not int \
+            or type(react_major) is not int:
+        return None
+    if frameloop not in R3F_FRAMELOOPS:
+        return None
+    if type(invalidate_source) is not str \
+            or type(advance_owner) is not str \
+            or type(manual_render_owner) is not str \
+            or type(primitive_disposal_owner) is not str:
+        return None
+    if type(per_frame_state_update) is not bool:
+        return None
+    if type(render_priority) is not int:
+        return None
+    if R3F_REACT_PAIRING.get(fiber_major) != react_major:
+        return "refuse_version_pairing"
+    if frameloop == "demand" and not invalidate_source:
+        return "refuse_demand_without_invalidate"
+    if frameloop == "never" and not advance_owner:
+        return "refuse_never_without_advance_owner"
+    if per_frame_state_update:
+        return "refuse_per_frame_state_update"
+    if render_priority > 0 and not manual_render_owner:
+        return "refuse_priority_without_render_owner"
+    if not primitive_disposal_owner:
+        return "refuse_primitive_without_disposal_owner"
+    return "run"
+
+
+def declarative_loop_may_run(**kwargs) -> bool:
+    return judged_declarative_loop(**kwargs) == "run"
