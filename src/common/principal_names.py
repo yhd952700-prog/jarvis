@@ -45,7 +45,7 @@ UNASSIGNED_PRINCIPAL = "__unassigned__"
 #: prefix rows must not mask real principals past the output cap
 #: (principal-check-h, grant-check-g prefix-masking shape), but
 #: the scan itself stays bounded.
-MAX_PRINCIPALS_SCAN = 10000
+MAX_PRINCIPALS_SCAN = 100000
 
 #: Invisible filler characters with a visible category (So/Lo/Mn):
 #: braille blank, Hangul fillers, object replacement, Khmer

@@ -230,7 +230,7 @@ def judged_owners(value: Any) -> Optional[tuple]:
     # Prefix masking (viewer-check): 1000 garbage rows hid the
     # real subtree behind them.  Scan the principal authority's
     # bound, collect its valid cap.
-    for item in value[:10000]:
+    for item in value[:100000]:
         if len(out) >= 1000:
             break
         text = judged_scope_text(item)
@@ -626,8 +626,18 @@ def judged_visibility_or_private(value: Any, allowed: Any) -> str:
         for v in list(allowed)[:100]
         if type(v) is str and len(v) <= 128
     }
+    # Encoded/filler spellings fold to the one level too
+    # (viewer-check-b: an entity/percent/filler enterprise row
+    # read private beside the shadow spelling that folded true;
+    # decoding delegates to protocol, shadow fold to principal).
+    from src.common.principal_names import (
+        shadow_fold_text, strip_shadow_glyphs)
+    from src.common.protocol_value import decoded_identity_text
+
+    raw = judged_text_or_empty(value)
     text = unicodedata.normalize(
-        "NFKC", judged_text_or_empty(value)).casefold()
+        "NFKC", strip_shadow_glyphs(shadow_fold_text(
+            decoded_identity_text(raw)))).strip().casefold()
     return text if text in allowed_texts else "private"
 
 

@@ -128,16 +128,49 @@ def _visible_space(context: AccountContext, space_id: str) -> Dict[str, Any]:
     return space
 
 
+def _judged_fields(row: Any, known: Any) -> Dict[str, list]:
+    """Known fields by exact/encoded/shadow key spelling.
+
+    An encoded/shadow ``principal``/``role``/``owner``/``members``
+    key is the same field, never an unknown key beside it
+    (viewer-check-b: an encoded-key viewer row was invisible
+    beside a member row, so the viewer could write).  Every
+    spelling's value is kept; callers judge conflicts
+    least-privilege.  Decoding delegates to protocol, shadow
+    fold to principal_names."""
+    out: Dict[str, list] = {}
+    if type(row) is not dict:
+        return out
+    from ..common.principal_names import (
+        shadow_fold_text, strip_shadow_glyphs)
+    from ..common.protocol_value import decoded_identity_text
+
+    for key, value in list(row.items())[:1000]:
+        if type(key) is not str or len(key) > 256:
+            continue
+        fold = " ".join(strip_shadow_glyphs(shadow_fold_text(
+            decoded_identity_text(key))).split()).casefold()
+        if fold in known:
+            out.setdefault(fold, []).append(value)
+    return out
+
+
 def _judged_space_owner(space: Any) -> str:
     """Space owner as the one canonical principal, ``""`` garbage.
 
     Shadow spellings (fullwidth/``human:``) are the same owner,
-    never a second identity beside it (viewer-check)."""
+    never a second identity beside it (viewer-check).
+    Exact+encoded/shadow owner keys in conflict fail closed
+    (viewer-check-b)."""
     if type(space) is not dict:
         return ""
     from ..common.principal_names import principal_or_none
 
-    return principal_or_none(space.get("owner")) or ""
+    owners = {principal_or_none(value)
+              for value in _judged_fields(space, {"owner"}).get(
+                  "owner", [])}
+    owners.discard(None)
+    return owners.pop() if len(owners) == 1 else ""
 
 
 def _judged_member_roles(space: Any, *, owner_wins: bool = False) -> Dict[str, Any]:
@@ -150,33 +183,46 @@ def _judged_member_roles(space: Any, *, owner_wins: bool = False) -> Dict[str, A
     Duplicate rows for one principal keep the least privilege:
     any viewer/garbage row denies write, never last-wins.
     Garbage containers/rows are skipped, never crash the gate.
-    """
+    Encoded/shadow row keys judge as the field (viewer-check-b),
+    and the scan runs past a garbage/duplicate prefix so the
+    real viewer row behind it still demotes."""
     from ..common.file_value import judged_role
     from ..common.principal_names import principal_or_none
 
     roles: Dict[str, Any] = {}
     if type(space) is not dict:
         return roles
-    members = space.get("members")
-    if type(members) not in (list, tuple):
-        return roles
-    for item in members[:10000]:
+    members: list = []
+    for value in _judged_fields(space, {"members"}).get("members", []):
+        if type(value) in (list, tuple):
+            members.extend(value[:100000])
+    for item in members[:100000]:
         if type(item) is not dict:
             continue
-        principal = principal_or_none(item.get("principal"))
-        if not principal:
+        fields = _judged_fields(item, {"principal", "role"})
+        principals = {principal_or_none(value)
+                      for value in fields.get("principal", [])}
+        principals.discard(None)
+        if not principals:
             continue
-        role = judged_role(item.get("role"))
-        if principal not in roles:
-            roles[principal] = role
-        elif owner_wins:
-            # Removal protection: any owner row is the creator,
-            # a shadow/duplicate viewer row never demotes them.
-            if role == "owner":
-                roles[principal] = "owner"
-        elif roles[principal] in SPACE_WRITE_ROLES \
-                and role not in SPACE_WRITE_ROLES:
-            roles[principal] = role
+        judged = [judged_role(value)
+                  for value in fields.get("role", [])] or ["member"]
+        if owner_wins and "owner" in judged:
+            role = "owner"
+        else:
+            role = next((r for r in judged
+                         if r not in SPACE_WRITE_ROLES), judged[0])
+        for principal in principals:
+            if principal not in roles:
+                roles[principal] = role
+            elif owner_wins:
+                # Removal protection: any owner row is the creator,
+                # a shadow/duplicate viewer row never demotes them.
+                if role == "owner":
+                    roles[principal] = "owner"
+            elif roles[principal] in SPACE_WRITE_ROLES \
+                    and role not in SPACE_WRITE_ROLES:
+                roles[principal] = role
     return roles
 
 

@@ -51,3 +51,10 @@ Stock bad rows are read-judged, never rewritten/deleted here
 (Hughes approved deletion needs backup + list + CI-green
 round). Unverified: CI terminal, full conftest, resident old
 tree, Windows real machine, real accounts.
+
+## 续批 b（2026-12-28）
+- 编码/影子成员行键（`princip&#97;l`/`Principal`/`rol&#101;`/`Role`）此前不可见：member 行旁藏 viewer 行照可写；空间级 `owner`/`members` 编码键同。现键判定委托 protocol 解码 + principal 影子折叠，冲突最少权限，owner 冲突 fail-closed。
+- 成员表只扫原始前 10000 行：垃圾/重复前缀藏掉真 viewer 行照可写。现宽扫 100000。
+- 编码/填充可见性拼写（`enterpr&#105;se`/`enterㅤprise`）读 private，与影子拼写折真词不一致。现解码+影子折叠同判，垃圾仍 private。
+- owners/principals 集合只扫 10000：垃圾/重复前缀藏掉真子树成员。现宽扫 100000 收集至帽 1000。
+- 守卫 `tests/test_viewer_check_b_20261228.py` 先红 5 后绿 5。存量坏行读面判定不回写不删。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
