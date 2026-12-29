@@ -126,3 +126,33 @@ Guards `tests/test_fence_check_c_20261228.py` red 5 -> green 5
 Residual: stored bad rows not rewritten/deleted (Hughes approved
 deletion, needs backup+list+CI-green round); CI terminal, full
 conftest, resident old tree, Windows/real backend unverified.
+
+## Continuation d (20261228)
+
+Residual shapes only (a/b/c judged faces not redone), probe-proven
+in a temp dir first. Judgement stays in `src/common/fence_value.py`
+(shape delegates to `principal_names.identity_shape_refused` and
+`catalog_value` encoded-variant/shadow-key authorities):
+
+1. Identity: variant-slash (`alice⁄bob`), CJK/angle-wrapped
+   reserved (`«null»`), variant-colon namespace (`agent˸alice`)
+   and Khmer-filler executor identities rode beside the bare
+   identity. Now refused; ordinary labels keep.
+2. Correlation: entity/injection/QP/variant/filler/variation-
+   selector spellings (`alice&ampbob`, `alice;bob`, `alice。bob`,
+   `alice=20bob`) were a second replay key. Now refused;
+   `host_command.submit`/`corr-1`/`fish & chips` keep.
+3. Install status: a shadow `Attached` key beside
+   `attached=True` was dropped and read installed; filler/entity
+   error rode. Shadow known keys fail closed, judged error only.
+4. Failure label: entity/filler reason echoed. Now type only.
+
+Guards `tests/test_fence_check_d_20261228.py` red 4 -> green 4;
+fence b/c/d 14 passed (`--noconftest` high-load labelled; one
+fence-a distributed-bridge test red in the sparse tree for the
+missing sidecar entry, environment baseline); ruff F,E9 clean.
+Residual: stored bad rows not rewritten/deleted; CI terminal,
+full conftest, resident old tree, Windows/real backend unverified.
+Deployment: variant/entity/injection fence identities and
+correlation spellings now refuse; shadow install-status keys
+read not-installed.

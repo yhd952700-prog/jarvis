@@ -21,6 +21,13 @@ crashing), failure-label split-secret echo, and an evil-int
 last-token bypass.  Reserved/namespace judgement delegates to
 ``principal_names``, Windows stems to ``path_value``, split-secret
 to ``org_value`` -- no second tables here.
+
+Continuation d (20261228): variant-slash/wrapped-reserved/
+variant-colon identities, entity/injection/QP/filler
+correlation spellings (second replay key), install-status
+shadow keys beside the exact verdict, filler/entity error
+text.  Shape judgement delegates to ``principal_names`` and
+``catalog_value`` -- no second tables here.
 """
 from __future__ import annotations
 
@@ -40,6 +47,8 @@ from src.common.lease_value import (
 from src.common.org_value import _shadow_text, _split_secret
 from src.common.path_value import _windows_alias_stem, mixed_homoglyph
 from src.common.principal_names import (
+    _INVISIBLE_FILLERS,
+    identity_shape_refused,
     reserved_principal_identity,
     shadow_fold_text,
 )
@@ -75,10 +84,22 @@ def _canonical(text: str) -> str:
 
 
 def _shadow_or_secret(text: str) -> bool:
+    # Fence-check-d: Khmer/Hangul fillers and variation selectors
+    # rode correlation/install/failure text beside the bare
+    # spelling; entity/QP/variant tokens are a second spelling
+    # of the same label (catalog authority, no copy here).
+    from src.common.catalog_value import _encoded_variant_refused
+
     return (
         _shadow_text(text)
         or mixed_homoglyph(text)
         or _split_secret(text)
+        or any(ch in _INVISIBLE_FILLERS
+               or "\ufe00" <= ch <= "\ufe0f"
+               or "\U000e0100" <= ch <= "\U000e01ef"
+               for ch in text)
+        or any(_encoded_variant_refused(token)
+               for token in text.split())
         or any(
             unicodedata.category(ch)
             in ("Cc", "Cf", "Cs", "Zl", "Zp")
@@ -100,6 +121,7 @@ def identity_or_none(value: Any) -> Optional[str]:
         return None
     text = _canonical(judged)
     if not text or _shadow_or_secret(text) \
+            or identity_shape_refused(text) \
             or reserved_principal_identity(text) \
             or _windows_alias_stem(text) \
             or _ENCODED_SHADOW.search(text) \
@@ -146,8 +168,12 @@ def correlation_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_CORRELATION_CHARS + 64:
         return None
     text = _canonical(value)
+    # Injection separators split one replay key into a second
+    # spelling (fence-check-d); ordinary action/correlation
+    # labels never carry them.
     if not text or len(text) > MAX_CORRELATION_CHARS \
-            or _shadow_or_secret(text):
+            or _shadow_or_secret(text) \
+            or ";" in text or "|" in text:
         return None
     return text
 
@@ -266,6 +292,15 @@ def install_status_clean(raw: Any) -> dict:
     the surface, and garbage timestamps read None.
     """
     if type(raw) is not dict:
+        raw = {}
+    # Shadow known keys (fence-check-d): an ``Attached`` row
+    # beside ``attached=True`` was silently dropped and the
+    # status read installed; a second verdict fails closed.
+    from src.common.catalog_value import shadow_known_key
+
+    known = {"attached", "error", "failed_at", "attached_at"}
+    if len(raw) > 64 or any(
+            shadow_known_key(key, known) for key in raw):
         raw = {}
     error = raw.get("error")
     if type(error) is not str or not error.strip() \
