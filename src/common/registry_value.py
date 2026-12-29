@@ -158,6 +158,15 @@ def _identity_shape_refused(text: str) -> bool:
             or reserved_principal_identity(
                 text, allow_dotted_system=True):
         return True
+    # Pipe variant separators and angle wrapping
+    # (registry-check-m): alice|bob / alice│bob / alice<bob>
+    # rode registry names and Spaces beside the bare spelling
+    # while bullet/slash variants already refused; spaced
+    # typography (a | b) keeps.
+    if _re.search(r"[A-Za-z0-9][|\u2502\u2016\u00a6]"
+                  r"[A-Za-z0-9]", text) \
+            or "<" in text or ">" in text:
+        return True
     if _re.search(r"%[0-9a-fA-F]{2}", text):
         return True
     if ".." in text or text.endswith((".", ":")) \
@@ -192,8 +201,17 @@ def _identity_text(value: Any, cap: int,
     text = " ".join(
         "".join(" " if _unicodedata.category(ch) == "Zs" else ch
                 for ch in text).split())
+    # Space-token second identity (registry-check-m):
+    # teacher account:alice / lead human<CJK>alice / team
+    # nu11 rode registry names and egress text beside the
+    # whole-token spellings already refused; judgement
+    # delegates to the mascot space-token authority, prose
+    # tokens (read:docs guide / modern bullet calm) keep.
+    from src.common.mascot_value import (
+        _space_token_identity_refused)
     if not text or len(text) > cap or not _visible(text) \
             or _secret_shaped(text) \
+            or _space_token_identity_refused(text) \
             or _shadow_identity_refused(text) \
             or (shape and _identity_shape_refused(text)):
         return None
@@ -214,10 +232,13 @@ def registry_text_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > _TEXT_CAP + 8192:
         return None
     text = _unicodedata.normalize("NFC", value)
+    from src.common.mascot_value import (
+        _space_token_identity_refused)
     if not text.strip() or len(text) > _TEXT_CAP \
             or any(_invisible(ch, body=True) or ch in _FILLERS
                    for ch in text) \
-            or not _visible(text) or _secret_shaped(text):
+            or not _visible(text) or _secret_shaped(text) \
+            or _space_token_identity_refused(text):
         return None
     return text
 
@@ -353,6 +374,8 @@ def judged_registry_params(value: Any,
     # key identity to the retention shadow-word authority;
     # author/token_count/country_code keep, first spelling
     # wins a shadow duplicate.
+    from src.common.mascot_value import (
+        _space_token_identity_refused)
     from src.common.privacy_value import _is_plaintext_field
     from src.common.retention_value import shadow_word
 
@@ -360,6 +383,12 @@ def judged_registry_params(value: Any,
         if type(node) is dict:
             out, seen = {}, set()
             for key, item in node.items():
+                # Space-token second-identity values rode
+                # judged params (registry-check-m); drop the
+                # field, author/token_count keep.
+                if type(item) is str \
+                        and _space_token_identity_refused(item):
+                    continue
                 if type(key) is str:
                     if _is_plaintext_field(key):
                         continue
@@ -440,6 +469,11 @@ def egress_host_or_none(value: Any) -> Optional[str]:
                 or len(port) > 5 or not (0 < int(port) <= 65535):
             return None
         text = host
+    if text.endswith(".."):
+        # Only a single trailing dot is the FQDN spelling;
+        # example.com.. / 1.2.3.4.. carry an empty label and
+        # registered beside the bare host (registry-check-m).
+        return None
     if text.endswith("."):
         text = text[:-1]
     if not text or len(text) > 253 or "%" in text:
@@ -593,8 +627,15 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
         from src.common.redaction import pii_violations
         from src.common.retention_value import _joined_secret
         folded = _re.sub(r"[-_/.]+", " ", text)
+        # CJK bracket wrapping, leet-reserved and pipe
+        # segments (registry-check-m): docs/【alice】.txt /
+        # docs/nu11.txt / docs/alice|bob.txt rode disclosed
+        # paths beside the ASCII-bracket spellings already
+        # refused; leet judgement delegates to mascot.
+        from src.common.mascot_value import _leet_reserved
         if overlay_mark_refused(text) \
-                or any(ch in text for ch in "[]{}<>«»") \
+                or any(ch in text for ch in
+                       "[]{}<>«»【】「」『』《》〈〉") \
                 or pii_violations(text) \
                 or pii_violations(folded) \
                 or _joined_secret(folded):
@@ -602,6 +643,10 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
         segments = text.split("/")
         if any(alias_component_or_none(seg) is None
                or _encoded_variant_refused(seg)
+               or _leet_reserved(seg.rsplit(".", 1)[0])
+               or _re.search(
+                   r"[A-Za-z0-9][|\u2502\u2016\u00a6]"
+                   r"[A-Za-z0-9]", seg)
                for seg in segments):
             return None
         # Case variants are one disclosure on case-insensitive
