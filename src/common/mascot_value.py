@@ -325,7 +325,26 @@ def _secret_shaped(text: str) -> bool:
                for candidate in candidates)
 
 
+# ci48: negative-only memo (see grant_value._split_secret):
+# exact short benign text re-judged thousands of times on hot
+# paths; secret-shaped text is never retained.
+_LABELLED_BAD_DIRECT_NEGATIVE_CACHE: set = set()
+
+
 def _labelled_bad_text_direct(text: str) -> bool:
+    if type(text) is str and len(text) <= 256:
+        if text in _LABELLED_BAD_DIRECT_NEGATIVE_CACHE:
+            return False
+        result = _labelled_bad_text_direct_scan(text)
+        if not result:
+            if len(_LABELLED_BAD_DIRECT_NEGATIVE_CACHE) >= 8192:
+                _LABELLED_BAD_DIRECT_NEGATIVE_CACHE.clear()
+            _LABELLED_BAD_DIRECT_NEGATIVE_CACHE.add(text)
+        return result
+    return _labelled_bad_text_direct_scan(text)
+
+
+def _labelled_bad_text_direct_scan(text: str) -> bool:
     """Labelled PII / synonym-secret / leet-sensitive text (i):
     ``身份证号-<number>`` / ``magic_link-<value>`` / ``信用分 750``
     / ``passw0rd`` rode id/event/detail/payload/persist beside
@@ -444,7 +463,26 @@ def _labelled_bad_text_direct(text: str) -> bool:
     return False
 
 
+# ci48: negative-only memo (see grant_value._split_secret):
+# exact short benign text re-judged thousands of times on hot
+# paths; secret-shaped text is never retained.
+_LABELLED_BAD_NEGATIVE_CACHE: set = set()
+
+
 def _labelled_bad_text(text: str) -> bool:
+    if type(text) is str and len(text) <= 256:
+        if text in _LABELLED_BAD_NEGATIVE_CACHE:
+            return False
+        result = _labelled_bad_text_scan(text)
+        if not result:
+            if len(_LABELLED_BAD_NEGATIVE_CACHE) >= 8192:
+                _LABELLED_BAD_NEGATIVE_CACHE.clear()
+            _LABELLED_BAD_NEGATIVE_CACHE.add(text)
+        return result
+    return _labelled_bad_text_scan(text)
+
+
+def _labelled_bad_text_scan(text: str) -> bool:
     """Labelled text by direct or folded spelling (report-l).
 
     Dot/slash pin-is (``my.pin.is.1234``) and space-leet

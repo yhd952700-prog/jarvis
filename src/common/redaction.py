@@ -1607,11 +1607,30 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+# ci48: same negative-only memo as grant_value._split_secret --
+# only clean (empty) results for exact short strings are cached;
+# text that trips a leak category is never retained.
+_LEAK_CLEAN_CACHE: set = set()
+
+
 def leak_violations(text: str) -> List[str]:
     """返回命中的泄漏类别（去重、稳定顺序）；空列表表示通过。
 
     非文本形状读「不可扫描」fail-closed，绝不崩、绝不静默放行。
     """
+    if type(text) is str and len(text) <= 256:
+        if text in _LEAK_CLEAN_CACHE:
+            return []
+        found = _leak_violations_scan(text)
+        if not found:
+            if len(_LEAK_CLEAN_CACHE) >= 8192:
+                _LEAK_CLEAN_CACHE.clear()
+            _LEAK_CLEAN_CACHE.add(text)
+        return found
+    return _leak_violations_scan(text)
+
+
+def _leak_violations_scan(text: str) -> List[str]:
     body = _text_or_none(text)
     if body is None:
         return ["不可扫描"] if text else []

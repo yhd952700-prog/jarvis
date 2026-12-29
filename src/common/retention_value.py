@@ -71,7 +71,26 @@ def _shadow_or_split(text: str) -> bool:
         for ch in text)
 
 
+# ci48: negative-only memo (see grant_value._split_secret):
+# exact short benign text re-judged thousands of times on hot
+# paths; secret-shaped text is never retained.
+_JOINED_SECRET_NEGATIVE_CACHE: set = set()
+
+
 def _joined_secret(text: str) -> bool:
+    if type(text) is str and len(text) <= 256:
+        if text in _JOINED_SECRET_NEGATIVE_CACHE:
+            return False
+        result = _joined_secret_scan(text)
+        if not result:
+            if len(_JOINED_SECRET_NEGATIVE_CACHE) >= 8192:
+                _JOINED_SECRET_NEGATIVE_CACHE.clear()
+            _JOINED_SECRET_NEGATIVE_CACHE.add(text)
+        return result
+    return _joined_secret_scan(text)
+
+
+def _joined_secret_scan(text: str) -> bool:
     """Synonym/leet/QP secret in retention text (legalhold-c).
 
     ``magic_link <v>`` / ``invite_code <v>`` / ``reset_code <v>``

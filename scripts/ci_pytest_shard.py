@@ -26,11 +26,22 @@ What this script does
    order or plugin reordering. Sorted nodeids stay grouped by file, so a
    shard still runs mostly whole files (the same isolation model as the
    local 80-batch full regression), just in alphabetical order.
-3. Takes one contiguous, count-balanced slice: shard i of N. The slices
-   are disjoint and their union is exactly the full collected set -- no
-   test is dropped, duplicated, or deselected. Shard counts therefore
-   sum to the full collection count, which is printed on every run so
-   coverage is auditable from the CI log alone.
+3. Assigns whole files to shards with a deterministic greedy balance
+   (largest file first, each file to the currently smallest shard):
+   shard i of N. The slices are disjoint and their union is exactly
+   the full collected set -- no test is dropped, duplicated, or
+   deselected. Shard counts therefore sum to the full collection
+   count, which is printed on every run so coverage is auditable
+   from the CI log alone.
+
+   Why not the old contiguous alphabetical slice (ci48, CI run
+   52556674611): the suite grew 14k -> 36753 tests and the heavy
+   files cluster alphabetically (shard 10/12 held skills/soc/
+   startup: 988 of 3062 tests in 37.5 min, cancelled at the 45 min
+   timeout with 32% done; all 12 shards cancelled). Whole-file
+   greedy assignment spreads heavy files across shards while
+   keeping each file in one process (the isolation model the
+   contiguous slice was protecting).
 4. Runs pytest on exactly those nodeids (`-v --tb=short`, matching the
    previous serial invocation) and exits with pytest's exit code.
 
@@ -39,8 +50,8 @@ test runs in exactly one shard, in its own process on its own runner,
 with the same services (redis/etcd) and locked dependencies as before.
 
 Usage:
-    python scripts/ci_pytest_shard.py --shard 3 --shards 12 tests/
-    python scripts/ci_pytest_shard.py --shard 3 --shards 12 --collect-only tests/
+    python scripts/ci_pytest_shard.py --shard 3 --shards 32 tests/
+    python scripts/ci_pytest_shard.py --shard 3 --shards 32 --collect-only tests/
 
 Exit codes: pytest's exit code for the run; 2 for shard/collection
 accounting errors (never a silent green).
@@ -106,15 +117,28 @@ def collect_nodeids(target: str) -> list[str]:
 
 
 def shard_slice(nodeids: list[str], shard: int, shards: int) -> list[str]:
-    """Contiguous count-balanced slice; slices partition the full list."""
+    """Whole-file greedy-balanced slice; slices partition the full list.
+
+    Files (nodeid prefix before ``::``) are assigned largest-first to
+    the currently smallest shard (ties: lowest shard index), a pure
+    function of the collected set -- identical on every runner. The
+    returned nodeids keep their sorted order within the shard.
+    """
     if shards < 1:
         raise ValueError("shards must be >= 1")
     if not 0 <= shard < shards:
         raise ValueError(f"shard {shard} out of range for {shards} shards")
-    base, rem = divmod(len(nodeids), shards)
-    start = shard * base + min(shard, rem)
-    size = base + (1 if shard < rem else 0)
-    return nodeids[start:start + size]
+    files: dict[str, list[str]] = {}
+    for nodeid in nodeids:
+        files.setdefault(nodeid.split("::", 1)[0], []).append(nodeid)
+    loads = [0] * shards
+    owner: dict[str, int] = {}
+    for name in sorted(files, key=lambda n: (-len(files[n]), n)):
+        target = min(range(shards), key=lambda i: (loads[i], i))
+        owner[name] = target
+        loads[target] += len(files[name])
+    return [n for n in nodeids
+            if owner[n.split("::", 1)[0]] == shard]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -148,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", *mine, "-v", "--tb=short",
-         "-p", "no:cacheprovider"],
+         "-p", "no:cacheprovider", "--durations=50"],
         cwd=str(REPO_ROOT),
     )
     return proc.returncode

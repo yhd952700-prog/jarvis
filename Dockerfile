@@ -200,7 +200,11 @@ EXPOSE 8080
 # 它依然 200 —— 容器会被编排系统当成健康，把"假健康"传播到负载均衡后面。
 # /v1/ready 在依赖不健康时如实返回 503，HEALTHCHECK 才会真的失败并重启/摘流量。
 # /v1 前缀来自 src/gateway/main.py 的 health_router(prefix="/v1")。
-HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+# ci48: start-period 按实测冷启动放宽（run 52556674611 容器
+# run 后约 126s 才出现首条 sweeper 日志，180s 内未 healthy）；
+# 15s start-period + 3 次重试在网关还在 lifespan 初始化时就判
+# unhealthy。120s + 30s x 3 后仍不健康才判死，fail-closed 不变。
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
     CMD python -c 'import os,urllib.request; urllib.request.urlopen("http://127.0.0.1:"+os.environ.get("PORT","8080")+"/v1/ready", timeout=5)' || exit 1
 
 # 启动前先应用迁移（DATABASE_URL 由 compose 指向 /app/data 的卷，可写）。

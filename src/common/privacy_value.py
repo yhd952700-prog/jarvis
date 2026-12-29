@@ -101,7 +101,26 @@ def _qp_decoded(text: str) -> str:
         text.encode("utf-8", "ignore")).decode("utf-8", "ignore")
 
 
+# ci48: field-name folding is re-run on the same short keys
+# thousands of times per judgement chain; bounded memo, exact
+# short strings only (keys are field names, not values).
+_FOLD_FIELD_CACHE: dict = {}
+
+
 def _fold_field(key: str) -> str:
+    if type(key) is str and len(key) <= 256:
+        cached = _FOLD_FIELD_CACHE.get(key)
+        if cached is not None:
+            return cached
+        folded = _fold_field_scan(key)
+        if len(_FOLD_FIELD_CACHE) >= 8192:
+            _FOLD_FIELD_CACHE.clear()
+        _FOLD_FIELD_CACHE[key] = folded
+        return folded
+    return _fold_field_scan(key)
+
+
+def _fold_field_scan(key: str) -> str:
     # Entity/percent-encoded spellings (pass&#119;ord, pass%77ord)
     # are the same field (privacy-j).
     # Double-encoded and escape spellings (pass%2577ord,

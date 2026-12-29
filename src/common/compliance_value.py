@@ -725,7 +725,26 @@ def _synonym_spaced_secret(text: str) -> bool:
     return False
 
 
+# ci48: negative-only memo (see grant_value._split_secret):
+# exact short benign text re-judged thousands of times on hot
+# paths; secret-shaped text is never retained.
+_CONTAINS_SECRET_JOINED_NEGATIVE_CACHE: set = set()
+
+
 def _contains_secret_joined(text: str) -> bool:
+    if type(text) is str and len(text) <= 256:
+        if text in _CONTAINS_SECRET_JOINED_NEGATIVE_CACHE:
+            return False
+        result = _contains_secret_joined_scan(text)
+        if not result:
+            if len(_CONTAINS_SECRET_JOINED_NEGATIVE_CACHE) >= 8192:
+                _CONTAINS_SECRET_JOINED_NEGATIVE_CACHE.clear()
+            _CONTAINS_SECRET_JOINED_NEGATIVE_CACHE.add(text)
+        return result
+    return _contains_secret_joined_scan(text)
+
+
+def _contains_secret_joined_scan(text: str) -> bool:
     """Secret scan over split spellings (gdpr-check-d/f/g):
     space/separator/punctuation/encoded splits (``s,k-...`` /
     ``&#115;k-...``) rode body text/details verbatim while

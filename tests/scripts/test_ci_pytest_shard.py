@@ -30,21 +30,47 @@ shard_mod = _load_shard_module()
 
 
 @pytest.mark.parametrize("total,shards", [
-    (14041, 12), (14040, 12), (12, 12), (11, 12), (1, 12), (0, 12),
-    (100, 1), (101, 7),
+    (36753, 32), (14041, 12), (14040, 12), (12, 12), (11, 12),
+    (1, 12), (0, 12), (100, 1), (101, 7),
 ])
 def test_shards_partition_full_collection(total, shards):
     nodeids = [f"tests/test_{i:05d}.py::test_case" for i in range(total)]
     slices = [shard_mod.shard_slice(nodeids, i, shards)
               for i in range(shards)]
-    # 并集恰为全量、顺序拼接还原原列表（连续切分）
-    assert [n for s in slices for n in s] == nodeids
+    # 并集恰为全量（整文件贪心分配，片内保持排序）
+    assert sorted(n for s in slices for n in s) == nodeids
     # 互斥：无重复
     assert sum(len(s) for s in slices) == total
     assert len({n for s in slices for n in s}) == total
-    # 计数均衡：任意两片相差至多 1
+    # 单测文件时计数均衡：任意两片相差至多 1
     sizes = [len(s) for s in slices]
     assert max(sizes) - min(sizes) <= 1
+
+
+def test_shards_keep_files_whole_and_spread_heavy_files():
+    """ci48: 字母连续切分把 skills/soc/startup 重文件堆进同一片
+    (run 52556674611 shard 10/12 只跑 32% 即 45min cancelled)。
+    整文件贪心分配必须:同文件不拆片、重文件分散、计数近均衡。"""
+    nodeids = []
+    # 4 个重文件(各 900)字母相邻 + 200 个轻文件(各 10)
+    for f in range(4):
+        nodeids += [f"tests/test_s{f}.py::test_{i}" for i in range(900)]
+    for f in range(200):
+        nodeids += [f"tests/test_a{f:03d}.py::test_{i}" for i in range(10)]
+    nodeids.sort()
+    slices = [shard_mod.shard_slice(nodeids, i, 32) for i in range(32)]
+    # 同文件不拆片
+    owner = {}
+    for idx, sl in enumerate(slices):
+        for n in sl:
+            name = n.split("::", 1)[0]
+            assert owner.setdefault(name, idx) == idx
+    # 4 个重文件落在 4 个不同片
+    assert len({owner[f"tests/test_s{f}.py"] for f in range(4)}) == 4
+    # 计数近均衡:总 5600/32=175,最大片不超过重文件本身+轻文件填充
+    sizes = [len(s) for s in slices]
+    assert max(sizes) <= 900 + 10
+    assert sum(sizes) == len(nodeids)
 
 
 def test_shard_slice_rejects_out_of_range():
@@ -64,8 +90,8 @@ def test_ci_workflow_shards_match_script_contract():
     """
     ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8")
-    assert "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]" in ci
-    assert "--shards 12" in ci
+    assert "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]" in ci
+    assert "--shards 32" in ci
     assert "scripts/ci_pytest_shard.py" in ci
     # 串行全量直跑不得回归（那正是 30min 超时 cancelled 的根因）
     assert "python -m pytest tests/ -v --tb=short" not in ci

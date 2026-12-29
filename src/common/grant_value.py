@@ -91,7 +91,28 @@ def _squashed_shadow(text: str) -> str:
     return "".join(_fold_shadow(text).split())
 
 
+# ci48: hot judgement paths re-judge the same short benign text
+# thousands of times (bounded-store loops, gateway startup); the
+# scan below is a large regex/fold battery.  Cache only negative
+# results for exact short strings -- secret-shaped text is never
+# retained (same rule as session_value's negative cache).
+_SPLIT_SECRET_NEGATIVE_CACHE: set = set()
+
+
 def _split_secret(text: str) -> bool:
+    if type(text) is str and len(text) <= 256:
+        if text in _SPLIT_SECRET_NEGATIVE_CACHE:
+            return False
+        result = _split_secret_scan(text)
+        if not result:
+            if len(_SPLIT_SECRET_NEGATIVE_CACHE) >= 8192:
+                _SPLIT_SECRET_NEGATIVE_CACHE.clear()
+            _SPLIT_SECRET_NEGATIVE_CACHE.add(text)
+        return result
+    return _split_secret_scan(text)
+
+
+def _split_secret_scan(text: str) -> bool:
     """Space/combining-mark split secret is the same secret.
 
     ``sk- <token>`` and ``sk-`` + combining mark + token bypassed

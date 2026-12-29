@@ -345,7 +345,12 @@ def _secret_shaped(text: str) -> bool:
     # is a large regex battery.  Cache only negative results
     # for plain tokens -- secret-shaped text is never retained.
     plain = _PLAIN_TOKEN_RE.match(text) is not None
-    if plain and text in _SECRET_NEGATIVE_CACHE:
+    # ci48: eligibility was plain tokens only, but hot paths also
+    # re-judge the same short spaced/labelled benign text; the
+    # judgement is a pure function of the text, so any exact
+    # short string with a complete (delegated) negative verdict
+    # may cache.  Secret-shaped text still never enters the cache.
+    if len(text) <= 256 and text in _SECRET_NEGATIVE_CACHE:
         return False
     # Bare email is an identity, not a credential (q;
     # principal keep list, actor parity); labelled email
@@ -481,7 +486,7 @@ def _secret_shaped_delegated(text: str, plain: bool,
         # Only the outer judgement caches negatives (q): a
         # re-entrant call skipped the delegated section and
         # its negative would poison the cache.
-        if plain and delegated and not shaped:
+        if len(text) <= 256 and delegated and not shaped:
             if len(_SECRET_NEGATIVE_CACHE) >= 8192:
                 _SECRET_NEGATIVE_CACHE.clear()
             _SECRET_NEGATIVE_CACHE.add(text)
