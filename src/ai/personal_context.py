@@ -162,19 +162,25 @@ class UserProfile:
     def to_dict(self) -> Dict[str, Any]:
         prefs = {}
         if isinstance(self.preferences, dict):
-            for k, v in list(dict.items(self.preferences))[:1000]:
+            for k, v in list(dict.items(self.preferences))[:10000]:
+                if len(prefs) >= 1000:
+                    break
                 key = judged_identity_or_none(k, MAX_KEY_CHARS)
                 if key and key not in prefs and isinstance(v, Preference):
                     prefs[key] = v.to_dict()
         facts = {}
         if isinstance(self.facts, dict):
-            for k, v in list(dict.items(self.facts))[:1000]:
+            for k, v in list(dict.items(self.facts))[:10000]:
+                if len(facts) >= 1000:
+                    break
                 key = judged_identity_or_none(k, MAX_KEY_CHARS)
                 if key and key not in facts:
                     facts[key] = judged_profile_value(v)
         rels = {}
         if isinstance(self.relationships, dict):
-            for k, v in list(dict.items(self.relationships))[:1000]:
+            for k, v in list(dict.items(self.relationships))[:10000]:
+                if len(rels) >= 1000:
+                    break
                 who = judged_identity_or_none(k, MAX_ITEM_CHARS)
                 rel = judged_text_or_none(v, MAX_ITEM_CHARS)
                 if who and rel and who not in rels:
@@ -185,10 +191,17 @@ class UserProfile:
                 return []
             out = []
             base = list if isinstance(value, list) else tuple
-            for index in range(min(base.__len__(value), 1000)):
+            # Scan past a garbage/duplicate prefix to the
+            # output cap; the raw slice hid real items
+            # (context-check-f).
+            seen = set()
+            for index in range(min(base.__len__(value), 10000)):
+                if len(out) >= 1000:
+                    break
                 item = base.__getitem__(value, index)
                 judged = judged_text_or_none(item, MAX_ITEM_CHARS)
-                if judged and judged not in out:
+                if judged and judged not in seen:
+                    seen.add(judged)
                     out.append(judged)
             return out
 

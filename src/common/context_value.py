@@ -49,6 +49,14 @@ key/who/display identities, joiner-suffix and Mongolian-VS
 shadow principals, separator-split secret keys, garbage
 source provenance, and stock shadow key/kind/status rows
 invisible or unresolvable in the personal profile.
+
+Context-check-f 2026-12-28: entity/encoded/injection and
+edge/traversal/ADS identity spellings stored beside the
+bare principal/key/device, encoded channel/source shadow
+vocabulary read the wrong word, a garbage prefix hid real
+profile entries past the raw slice, backup/access/master
+key and code synonyms rode, and percent/entity-encoded
+secrets rode the system prompt.
 """
 from __future__ import annotations
 
@@ -146,8 +154,45 @@ def _canonical_identity(text: str) -> str:
     return " ".join(folded.split())
 
 
+def _identity_shape_refused(text: str) -> bool:
+    # Entity/encoded/injection and edge/traversal/ADS
+    # spellings pose beside the bare identity (f); shape
+    # and edge judgement delegate to the principal
+    # authority, named entities to the grant authority.
+    from .grant_value import _named_entity_shadow
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return identity_shape_refused(text) \
+        or identity_edge_refused(text) \
+        or _named_entity_shadow(text) \
+        or any(ch in text for ch in ";|<>?#,")
+
+
+def _decoded_text(text: str) -> str:
+    # Bounded entity/percent/escape decoding for judgement
+    # only: an encoded spelling is the same word/secret.
+    if not any(ch in text for ch in "&%\\"):
+        return text
+    import html
+    from urllib.parse import unquote
+    decoded = text
+    for _ in range(3):
+        nxt = unquote(html.unescape(decoded))
+        nxt = re.sub(
+            r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))",
+            lambda m: chr(int(m.group(1) or m.group(2), 16)), nxt)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    return decoded
+
+
 def _secret_shaped(text: str) -> bool:
     if secret_shaped_text(text):
+        return True
+    # Percent/entity-encoded secret is the same secret (f).
+    decoded = _decoded_text(text)
+    if decoded != text and secret_shaped_text(decoded):
         return True
     # Separator-split spellings compact back to the plain
     # secret (e); judgement delegates to the session
@@ -205,7 +250,8 @@ def judged_identity_or_none(value: Any, limit: int) -> Optional[str]:
     who, display name or pending id beside the real identity
     (personal-check); descriptive text keeps judged_text."""
     judged = judged_text_or_none(value, limit)
-    if judged is None or _reserved_identity(judged):
+    if judged is None or _reserved_identity(judged) \
+            or _identity_shape_refused(judged):
         return None
     return judged
 
@@ -228,7 +274,8 @@ def judged_source(value: Any, default: str = "explicit") -> str:
     judged = judged_text_or_none(value, 64)
     if judged is None:
         return fallback
-    folded = _squashed_shadow(judged)
+    # Encoded shadow vocabulary reads the true source (f).
+    folded = _squashed_shadow(_decoded_text(judged))
     return folded if folded in _SOURCES else fallback
 
 
@@ -255,6 +302,7 @@ def judged_principal_id(value: Any) -> str:
             or _reserved_identity(canonical) \
             or _mixed_homoglyph(canonical) \
             or _joiner_shadow(canonical) \
+            or _identity_shape_refused(canonical) \
             or not _has_substance(canonical):
         return ""
     if _secret_shaped(canonical):
@@ -278,12 +326,14 @@ def judged_channel(value: Any) -> str:
     text = str.__str__(value)
     if type(text) is not str or len(text) > 64:
         return "local"
-    folded = _squashed_shadow(text)
+    # Encoded shadow vocabulary reads the true channel,
+    # never silently the other one (f).
+    folded = _squashed_shadow(_decoded_text(text))
     return folded if folded in _CHANNELS else "local"
 
 
 def judged_device_id(value: Any) -> str:
-    return judged_text_or_none(value, MAX_DEVICE_CHARS) or ""
+    return judged_identity_or_none(value, MAX_DEVICE_CHARS) or ""
 
 
 def masked_ipv4(value: Any) -> str:
@@ -333,7 +383,17 @@ def _profile_sensitive_key(key: str) -> bool:
     if any(seg in _PROFILE_SENSITIVE_SEGMENTS for seg in segments):
         return True
     squashed = "".join(segments)
-    return squashed in _PROFILE_SENSITIVE_SEGMENTS
+    if squashed in _PROFILE_SENSITIVE_SEGMENTS:
+        return True
+    # Key/code synonyms rode beside the judged names (f);
+    # ordinary code fields (country_code) keep.
+    if squashed in ("backupcode", "accesskey", "masterkey",
+                    "recoverykey", "authcode",
+                    "verificationcode", "onetimecode"):
+        return True
+    return bool(re.fullmatch(
+        r"(?:apikey|password|passwd|secret|token)[0-9]+",
+        squashed))
 
 
 def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
@@ -346,7 +406,11 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
         return value
     if type(value) is dict:
         out = {}
-        for key, item in list(dict.items(value))[:1000]:
+        # Scan past a garbage/sensitive/duplicate prefix to
+        # the output cap; the raw slice hid real entries (f).
+        for key, item in list(dict.items(value))[:10000]:
+            if len(out) >= 1000:
+                break
             # Exact-str keys only: an evil subclass key ran
             # its eq hook in the duplicate check (e).
             if type(key) is not str:
@@ -357,6 +421,11 @@ def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
                     or _mixed_homoglyph(canonical):
                 continue
             if _profile_sensitive_key(canonical):
+                continue
+            # Non-token keys the log authority drops must
+            # not eat the output cap either (f).
+            from .journal_value import log_field_key_or_none
+            if log_field_key_or_none(canonical) is None:
                 continue
             out[canonical] = _profile_pre_clean(item, depth + 1)
         return out
@@ -498,6 +567,7 @@ def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
         return ""
     if _invisible_identity(text) or _reserved_identity(text) \
             or _mixed_homoglyph(text) or _joiner_shadow(text) \
+            or _identity_shape_refused(text) \
             or not _has_substance(text):
         return ""
     return text
