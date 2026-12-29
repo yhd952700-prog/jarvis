@@ -188,13 +188,18 @@ def parse_absolute_url(
             raise UrlParseError("bad_host", "URL host is invalid", scheme=scheme)
         tail = hostport[closing + 1:]
         if tail:
-            if not tail.startswith(":") or not tail[1:].isdigit() \
+            # origin-check-e: ASCII digits only -- circled/superscript
+            # digits pass isdigit() but crash int(); fullwidth/Arabic
+            # digits fold to a real port (second spelling).
+            if not tail.startswith(":") or not tail[1:].isascii() \
+                    or not tail[1:].isdigit() \
                     or len(tail[1:]) > 10:
                 raise UrlParseError("bad_port", "URL port is invalid", scheme=scheme)
             explicit_port = int(tail[1:])
     elif ":" in hostport:
         port_text = hostport.rsplit(":", 1)[1]
-        if not port_text.isdigit() or len(port_text) > 10:
+        if not port_text.isascii() or not port_text.isdigit() \
+                or len(port_text) > 10:
             raise UrlParseError("bad_port", "URL port is invalid", scheme=scheme)
         explicit_port = int(port_text)
     if explicit_port is not None and not 1 <= explicit_port <= 65535:

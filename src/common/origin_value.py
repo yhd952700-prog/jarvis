@@ -56,6 +56,44 @@ def _host_refused(host_ascii: str) -> bool:
         return False
 
 
+_UNICODE_DOTS = ("\u3002", "\uff0e", "\uff61")
+
+
+def _folded_authority_refused(authority: str) -> bool:
+    """UTS46 兼容折叠第二身份拒绝（origin-check-e）。
+
+    全角/上标/圈号数字、罗马数字 ⅼ、表意句点拼的
+    127.0.0.1/localhost/example 被 IDNA 折成真回环/真
+    主机照进 canonical Origin；浏览器序列化形永不这样
+    写。判据：authority 主机里任一非 ASCII 字符 NFKC
+    折成纯 ASCII 字母/数字/连字符，或用 Unicode 句点
+    分隔，即第二拼写拒绝。真 IDN（münchen/café/中文，
+    NFKC 不折 ASCII）保留。方括号 IPv6 内非 ASCII 同拒。
+    """
+    hostport = authority.rsplit("@", 1)[-1]
+    if hostport.startswith("["):
+        closing = hostport.find("]")
+        host = hostport[1:closing] if closing >= 0 else hostport
+        return not host.isascii()
+    host = hostport.rsplit(":", 1)[0] if ":" in hostport else hostport
+    if any(dot in host for dot in _UNICODE_DOTS):
+        return True
+    for ch in host:
+        if ord(ch) < 128:
+            continue
+        folded = unicodedata.normalize("NFKC", ch)
+        if folded and all(
+                c.isascii() and (c.isalnum() or c == "-")
+                for c in folded):
+            return True
+    return False
+
+
+def _url_authority(raw: str) -> str:
+    rest = raw.split("://", 1)[-1]
+    return re.split(r"[/?#]", rest, maxsplit=1)[0]
+
+
 def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     """严格解析 Origin；非法/``null``/垃圾读 None。"""
     # returnurl-check: exact str -- evil strip() forged origins.
@@ -67,6 +105,8 @@ def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     # 真来源，Referer/Sec-Fetch/relay 面早已 OWS-only。
     raw = value.strip(" \t")
     if not raw:
+        return None
+    if _folded_authority_refused(_url_authority(raw)):
         return None
     # yarl 会把 /./ 归一成 /，原始尾巴先判：只许空或单个 /。
     match = _AUTHORITY_TAIL.match(raw)
@@ -138,7 +178,7 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
             or len(host_header) > 512):
         return False
     host = host_header.strip(" \t")
-    if not host:
+    if not host or _folded_authority_refused(host):
         return False
     try:
         parsed_host = parse_absolute_url(f"{parsed.scheme}://{host}")
@@ -174,10 +214,32 @@ def referer_same_origin_as_host(value: Any, host_header: Any, *,
            or (unicodedata.category(ch) == "Zs" and ch != " ")
            for ch in raw):
         return False
-    if contains_secret(raw):
+    if _folded_authority_refused(_url_authority(raw)):
+        return False
+    # origin-check-e: 编码 secret 第二拼写 -- 百分/双重百分/
+    # 命名实体/Unicode 连字符拼的 secret 此前两判定都不命中
+    # 照骑同源 Referer。解码（有界三轮）+ 实体 + 连字符折叠
+    # 后同判；café 百分编码解码后仍是 café，保留。
+    import html as _html
+    from urllib.parse import unquote as _unquote
+
+    decoded = raw
+    for _ in range(3):
+        nxt = _html.unescape(_unquote(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    decoded = re.sub(
+        "[\u2010-\u2015\u2212\uff0d]", "-", decoded)
+    if contains_secret(raw) or contains_secret(decoded):
         return False
     from src.common.auth_value import _split_secret
-    if _split_secret(raw):
+    if _split_secret(raw) or _split_secret(decoded):
+        return False
+    # 整 URL compact 会把主机数字粘到路径 secret 前躲过拆分
+    # 判定（s_k-… 明文路径此前也照骑）；按段同判。
+    if any(_split_secret(seg) for seg in
+           re.split(r"[^A-Za-z0-9._\-]+", decoded) if seg):
         return False
     schemes = ("http", "https") if allow_https is True else ("http",)
     try:
@@ -290,6 +352,9 @@ def urls_same_origin(old: Any, new: Any, *,
     # parse_origin 同口径拒绝 -- 此前两 URL 同读同源，
     # 凭据保留面与 Origin 面判定分裂。
     if old_parsed.has_userinfo or new_parsed.has_userinfo:
+        return False
+    if _folded_authority_refused(_url_authority(old)) \
+            or _folded_authority_refused(_url_authority(new)):
         return False
     if _host_refused(old_parsed.host_ascii) \
             or _host_refused(new_parsed.host_ascii):
