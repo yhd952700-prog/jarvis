@@ -34,9 +34,11 @@ def test_container_missing_shadow_secret_ids_never_pool():
         "not-a-dict",
     ])
     assert ids == ["alice", "café"]
-    assert [f["hidden"] for f in facts] == [
-        True, True, False, True, True, True, True, True, True, False,
-        True, True]
+    # assignment-check-b: invalid rows drop in the bounded scan
+    # (garbage prefix must not hide real members); shadow
+    # duplicates of a pool id still read hidden, never a second
+    # load budget.
+    assert [f["hidden"] for f in facts] == [False, True, True, False]
 
 
 def test_job_skills_text_judged_bounded():

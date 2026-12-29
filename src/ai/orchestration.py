@@ -292,12 +292,10 @@ def select_assignments(
 
 
 def _judged_id_list(value: Any) -> List[str]:
-    from src.common.assignment_value import judged_member_id
-    if type(value) not in (list, tuple):
-        return []
-    rows = list.__getitem__(value, slice(10000)) if type(value) is list \
-        else tuple.__getitem__(value, slice(10000))
-    return [judged_member_id(item) for item in rows]
+    # assignment-check-b: garbage prefix hid tried ids; bounded
+    # scan judgement delegates to assignment_value.
+    from src.common.assignment_value import assignment_id_list
+    return assignment_id_list(value)
 
 
 def _judged_lead(value: Any) -> str:
