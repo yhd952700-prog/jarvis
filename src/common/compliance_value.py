@@ -113,6 +113,16 @@ def _decoded_shadow(text: str) -> str:
 
     decoded = text
     for _ in range(3):
+        # QP spelling (gdpr-check-i): "=61lice" / "=68igh" /
+        # "=70rofile" read a wrong person / medium risk / a
+        # category scope never erased, while entity/percent
+        # spellings already resolved.  Only =XX sequences
+        # decode; "a=b" and "100% coverage" keep.
+        if re.search(r"=[0-9A-Fa-f]{2}", decoded):
+            import quopri
+            decoded = quopri.decodestring(
+                decoded.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
         nxt = re.sub(
             r"\\u([0-9a-fA-F]{4})",
             lambda m: chr(int(m.group(1), 16)),
@@ -298,6 +308,7 @@ def compliance_details(value: Any) -> dict:
             # both.  Shadow folding delegates principal-names;
             # reserved judgement delegates approval authority.
             from src.common.approval_value import _reserved_identity
+            from src.common.catalog_value import decoded_squashed_key
             from src.common.principal_names import shadow_fold_text
 
             seen_keys = set()
@@ -306,7 +317,14 @@ def compliance_details(value: Any) -> dict:
                         or _unsafe_text(key) \
                         or _reserved_identity(key.strip()):
                     raise ValueError("invalid compliance details")
-                folded = shadow_fold_text(key.strip())
+                # Encoded/wrapped shadow keys (gdpr-check-i):
+                # "n&#97;me" / "n=61me" / "[name]" beside
+                # "name" double-presented one field in details
+                # while the text-dict face already refused the
+                # entity spelling; key identity delegates the
+                # catalog decoded-squashed authority.
+                folded = decoded_squashed_key(key.strip()) \
+                    or shadow_fold_text(key.strip())
                 if folded in seen_keys:
                     raise ValueError("invalid compliance details")
                 seen_keys.add(folded)
@@ -342,7 +360,8 @@ def compliance_details(value: Any) -> dict:
         if type(item) is dict:
             out = {}
             for k, v in dict.items(item):
-                if _contains_secret_joined(k):
+                if _contains_secret_joined(k) \
+                        or _sensitive_details_key(k):
                     continue
                 if type(v) is str and _contains_secret_joined(v):
                     # Bare secret value nulls, key kept
@@ -374,7 +393,8 @@ def compliance_details(value: Any) -> dict:
         if type(item) is dict:
             out = {}
             for k, v in dict.items(item):
-                if _contains_secret_joined(k):
+                if _contains_secret_joined(k) \
+                        or _sensitive_details_key(k):
                     continue
                 if type(v) is str and _contains_secret_joined(v):
                     if len(v.split()) == 1:
@@ -498,6 +518,14 @@ def _unsafe_text(text: str) -> bool:
     # label authority).
     import unicodedata
 
+    # Invisible fillers (gdpr-check-i): Khmer/Hangul/braille
+    # blank and object-replacement glyphs rode body text and
+    # details while identity faces already refused them;
+    # judgement delegates the path filler authority.
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text):
+        return True
     for ch in text:
         if ch in "\n\r\t":
             continue
@@ -511,6 +539,18 @@ def _unsafe_text(text: str) -> bool:
     return False
 
 
+def _sensitive_details_key(key: str) -> bool:
+    """Leet/synonym/wrapped plaintext field key (gdpr-check-i):
+    ``p@ssword`` / ``reset_code`` / ``[password]`` /
+    ``my password`` / ``token∶`` rode details/text-dict with
+    their values while privacy/session faces already judged
+    them; judgement delegates the privacy plaintext-field
+    authority.  ``token_count`` / ``author`` keep."""
+    from src.common.privacy_value import _is_plaintext_field
+
+    return _is_plaintext_field(key)
+
+
 def _contains_secret_joined(text: str) -> bool:
     """Secret scan over split spellings (gdpr-check-d/f/g):
     space/separator/punctuation/encoded splits (``s,k-...`` /
@@ -521,10 +561,29 @@ def _contains_secret_joined(text: str) -> bool:
     Long text scans in overlapping windows so a secret past
     the old 10000-token scan cap still judges."""
     from src.common.grant_value import _split_secret
+    from src.common.payload_value import secret_text
     from src.common.redaction import contains_secret
+    from src.common.session_value import secret_shaped_text
 
-    if contains_secret(text):
+    # Leet/synonym/QP secret (gdpr-check-i): "p@ssword <v>" /
+    # "reset_code=<v>" / "=73k-..." rode body text/details
+    # while payload/session faces already refused them;
+    # judgement delegates those authorities, no local copy.
+    if contains_secret(text) or secret_text(text) \
+            or secret_shaped_text(text):
         return True
+    # Synonym label + spaced value ("reset_code ABC123456"):
+    # the field name itself is not prose; a following value
+    # token makes it a credential, "password manager" and
+    # "token count is 3" keep (plain labels excluded).
+    from src.common.privacy_value import _is_plaintext_field
+
+    tokens = text.split()
+    for i, token in enumerate(tokens[:-1]):
+        core = token.strip(":=,;[]()<>\"\'`")
+        if "_" in core and _is_plaintext_field(core) \
+                and len(tokens[i + 1]) >= 4:
+            return True
     if len(text) <= 20000:
         return _split_secret(text)
     step = 7000
@@ -579,6 +638,19 @@ def compliance_exact_optional(value: Any, what: str,
     return compliance_exact_text(value, what, cap=cap)
 
 
+def _injection_identity(text: str) -> bool:
+    """Injection-separator single-token identity (gdpr-check-i):
+    ``alice;bob`` / ``alice,bob`` / ``alice#bob`` registered a
+    data subject beside alice that erasure of alice never
+    reached, while consent/model faces already refused them.
+    A spaced display name ("Smith, John") and email plus
+    addressing keep."""
+    if ";" in text:
+        return True
+    return " " not in text and any(
+        ch in text for ch in ",#?")
+
+
 def compliance_exact_id(value: Any) -> Optional[str]:
     """Exact bounded id text (no whitespace/control), else None.
 
@@ -603,7 +675,8 @@ def compliance_exact_id(value: Any) -> Optional[str]:
     # shape/edge judgement delegates the principal authority.
     if _reserved_identity(text) or component_or_none(text) is None \
             or identity_shape_refused(text) \
-            or identity_edge_refused(text):
+            or identity_edge_refused(text) \
+            or _injection_identity(text):
         return None
     return text
 
@@ -640,7 +713,8 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
         identity_edge_refused, identity_shape_refused)
 
     if identity_shape_refused(text) \
-            or identity_edge_refused(text):
+            or identity_edge_refused(text) \
+            or _injection_identity(text):
         return None
     head = text.replace("\\", "/").split("/")[0]
     stem = head.split(":")[0].split(".")[0].strip().upper()
@@ -681,7 +755,8 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
             and ch != "\u034f"
             and not ("\ufe00" <= ch <= "\ufe0f")
             and not (0x20D0 <= ord(ch) <= 0x20F0))
-        for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸"):
+        for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸",
+                    "∶", "꞉", "／", ";", ",", "?", "#"):
             head, found, rest = cleaned0.partition(sep)
             if found and head.casefold() in _NAMESPACE_PREFIXES:
                 return compliance_identity_or_none(rest)
@@ -705,7 +780,8 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     judged = compliance_identity_or_none(text)
     if judged is not None:
         return judged
-    for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸"):
+    for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸",
+                    "∶", "꞉", "／", ";", ",", "?", "#"):
         head, found, rest = text.partition(sep)
         if found and head.casefold() in _NAMESPACE_PREFIXES:
             return compliance_identity_or_none(rest)
@@ -821,16 +897,21 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
         return None
     out: dict = {}
     seen = set()
+    from src.common.catalog_value import decoded_squashed_key
     from src.common.principal_names import shadow_fold_text
 
     for key, item in dict.items(value):
         k = compliance_exact_text_or_none(key, cap=256)
         v = compliance_exact_text_or_none(item)
-        # Shadow duplicate keys ("name"/"Name"/fullwidth)
-        # double-presented one field (gdpr-check-g); shadow
-        # folding delegates the principal authority.
-        folded = shadow_fold_text(k) if k is not None else None
-        if k is None or v is None or folded in seen:
+        # Shadow duplicate keys ("name"/"Name"/fullwidth,
+        # gdpr-check-g; encoded/wrapped "n=61me"/"[name]",
+        # gdpr-check-i) double-presented one field; key
+        # identity delegates the catalog authority.  Leet/
+        # synonym/wrapped sensitive keys ride no text dict.
+        folded = (decoded_squashed_key(k)
+                  or shadow_fold_text(k)) if k is not None else None
+        if k is None or v is None or folded in seen \
+                or _sensitive_details_key(k):
             return None
         seen.add(folded)
         out[k] = v
