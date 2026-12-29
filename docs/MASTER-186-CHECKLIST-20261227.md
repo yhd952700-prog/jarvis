@@ -56,7 +56,7 @@
 - [x] 048 标题栏同色（b150核销: theme-color浅#f4f6f8深#0f141b同--paper+主题同步+manifest去米黄+守卫test_beauty6_b150_residual; manifest深色变体如实）
 - [x] 049 托盘三状态
 - [x] 050 更新小卡不打断
-- [ ] 051 安装界面吉祥物进度
+- [x] 051 安装界面吉祥物进度
 - [x] 052 欢迎页家族三步（b122核销: 双端深浅截图click-audit-b122-dark/light+守卫test_beauty6_b122_residual）
 - [ ] 053 连接模型直观打勾
 - [x] 054 搜索无结果摊手
