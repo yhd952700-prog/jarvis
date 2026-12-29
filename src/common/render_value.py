@@ -618,3 +618,65 @@ def judged_whiteboard_scene(*, space_id, format_version,
 
 def whiteboard_scene_may_open(**kwargs) -> bool:
     return judged_whiteboard_scene(**kwargs) == "open"
+
+
+# Mermaid audit (queue 128, 20261229, MIT, design learned,
+# no code taken): diagrams defined as text next to the code
+# or docs they describe, diffable, rendered to SVG; 20+
+# diagram types. Diagram text is untrusted input: upstream
+# securityLevel strict (default) encodes HTML tags in text
+# and disables click callbacks, antiscript/loose allow HTML
+# and clicks, sandbox renders in a sandboxed iframe. Jarvis
+# had 3D/whiteboard judgements but no text-diagram authority.
+# Stricter than upstream: named Space, registered diagram
+# type only, strict/sandbox only (loose/antiscript refused),
+# no click callbacks, no HTML labels, no external images,
+# bounded source and node count, garbage reads None.
+TEXT_DIAGRAM_TYPES = (
+    "flowchart", "sequence", "class", "state", "er", "gantt",
+    "pie", "mindmap", "timeline", "journey", "gitgraph",
+    "quadrant", "xychart", "sankey", "architecture", "block",
+    "kanban", "packet", "radar", "requirement", "c4",
+)
+TEXT_DIAGRAM_MAX_SOURCE_CHARS = 50000
+TEXT_DIAGRAM_MAX_NODES = 500
+
+
+def judged_text_diagram(*, space_id, diagram_type, source_chars,
+                        node_count, security_level,
+                        click_callbacks, html_labels,
+                        external_image_count):
+    if type(space_id) is not str \
+            or type(diagram_type) is not str \
+            or type(security_level) is not str:
+        return None
+    if type(source_chars) is not int \
+            or type(node_count) is not int \
+            or type(external_image_count) is not int:
+        return None
+    if external_image_count < 0:
+        return None
+    for flag in (click_callbacks, html_labels):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if diagram_type not in TEXT_DIAGRAM_TYPES:
+        return "refuse_unregistered_diagram_type"
+    if security_level not in ("strict", "sandbox"):
+        return "refuse_security_level"
+    if click_callbacks:
+        return "refuse_click_callbacks"
+    if html_labels:
+        return "refuse_html_labels"
+    if external_image_count > 0:
+        return "refuse_external_images"
+    if not 1 <= source_chars <= TEXT_DIAGRAM_MAX_SOURCE_CHARS:
+        return "refuse_source_out_of_bounds"
+    if not 1 <= node_count <= TEXT_DIAGRAM_MAX_NODES:
+        return "refuse_node_count_out_of_bounds"
+    return "render"
+
+
+def text_diagram_may_render(**kwargs) -> bool:
+    return judged_text_diagram(**kwargs) == "render"
