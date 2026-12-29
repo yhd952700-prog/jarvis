@@ -49,6 +49,15 @@ def _secret_text(text: str) -> bool:
 
     if secret_shaped_text(text):
         return True
+    # Spaced-token second identity (kernel-check-f): ``teacher
+    # account:alice`` / ``team nu11`` rode safe_text/reason/echo
+    # beside the bare identity while mascot detail text refused
+    # it; judgement delegates to the mascot authority, prose
+    # (``Alice Smith`` / ``read:docs guide``) keeps.
+    from .mascot_value import _space_token_identity_refused
+
+    if _space_token_identity_refused(text):
+        return True
     # Separator-split markers (s.k- / s_k- / sk/-) are the same
     # secret with punctuation threaded through it.
     squashed = "".join(
@@ -72,6 +81,34 @@ def _reason_ok(value: Any) -> bool:
     return (type(value) is str and len(value) <= 4096
             and not _unsafe_glyph(value)
             and not _secret_text(value))
+
+
+def _shadow_vocab(raw: Any, allowed: tuple) -> Optional[str]:
+    """Wrapped/leet/dot-slash vocabulary word or None.
+
+    ``【paused】`` / ``pau5ed`` / ``H1GH`` read garbage/None
+    while lifecycle/role faces read the true word, so a stored
+    shadow ``paused`` lost its state and a shadow ``HIGH``
+    silently disarmed enforcement (kernel-check-f).  Shadow
+    spelling delegates to retention ``shadow_word`` (1 folds
+    l/i); spaced text and encoded residue stay garbage.
+    """
+    if type(raw) is not str or len(raw) > 64:
+        return None
+    stripped = raw.strip()
+    if not stripped or any(ch.isspace() for ch in stripped) \
+            or any(ch in "%&" for ch in stripped) \
+            or _unsafe_glyph(stripped) \
+            or any(ch.isalpha() and not ch.isascii()
+                   for ch in stripped):
+        return None
+    from .retention_value import shadow_word
+
+    for shadow in (shadow_word(stripped),
+                   shadow_word(stripped.replace("1", "i"))):
+        if shadow in allowed:
+            return shadow
+    return None
 
 
 LIFECYCLE_VALUES = (
@@ -101,6 +138,8 @@ def lifecycle_state(value: Any) -> Optional[str]:
     judged = canonical_enum_folded_or_none(value, LIFECYCLE_VALUES)
     if judged:
         return judged
+    if type(value) is str:
+        return _shadow_vocab(value, LIFECYCLE_VALUES) or ""
     raw = None
     try:
         raw = vars(value).get("value")
@@ -116,7 +155,8 @@ def lifecycle_state(value: Any) -> Optional[str]:
 
         raw = unicodedata.normalize("NFKC", raw)
         return canonical_enum_folded_or_none(
-            raw, LIFECYCLE_VALUES) or ""
+            raw, LIFECYCLE_VALUES) \
+            or _shadow_vocab(raw, LIFECYCLE_VALUES) or ""
     return ""
 
 
@@ -312,11 +352,39 @@ def action_name_or_none(value: Any) -> Optional[str]:
         reserved_principal_identity,
     )
 
-    if _secret_text(value) or reserved_principal_identity(value) \
+    # Exact action identifiers are not labelled text: the broad
+    # secret-text judgement refused the registered
+    # ``policy.register_rule`` / ``policy.unregister_rule``
+    # actions and crashed kernel import (kernel-check-f
+    # baseline); secret judgement still runs when a secret /
+    # labelled fragment is present.
+    _fragments = ("sk-", "ghp_", "github", "akia", "xox",
+                  "bearer", "password", "passwd", "secret",
+                  "credential", "private", "api_key", "apikey",
+                  "bank", "pin_code", "magic", "credit")
+    if (any(fragment in value for fragment in _fragments)
+            and _secret_text(value)) \
+            or reserved_principal_identity(value) \
             or identity_shape_refused(value) \
             or identity_edge_refused(value):
         return None
     if any(_windows_alias_stem(seg) for seg in segments):
+        return None
+    # Shadow vocabulary / leet-reserved segment (kernel-check-f):
+    # ``h.igh`` / ``p.aused`` counted as an armed action beside
+    # the tier/lifecycle word, ``nu11.retire`` beside the bare
+    # reserved refusal; judgement delegates to retention/mascot.
+    from .mascot_value import _leet_reserved
+    from .retention_value import shadow_word
+
+    vocab = LIFECYCLE_VALUES + tuple(
+        tier.lower() for tier in RISK_TIER_VALUES) \
+        + ("full", "standard")
+    if shadow_word(value) in vocab \
+            or shadow_word(value.replace("1", "i")) in vocab:
+        return None
+    if any(any(ch.isdigit() for ch in seg) and _leet_reserved(seg)
+           for seg in segments):
         return None
     return value
 
@@ -333,8 +401,23 @@ def risk_tier_or_none(value: Any) -> Optional[str]:
         import unicodedata
 
         value = unicodedata.normalize("NFKC", value)
-    return canonical_enum_folded_or_none(
+    judged = canonical_enum_folded_or_none(
         value, RISK_TIER_VALUES, upper=True)
+    if judged:
+        return judged
+    # Enum-shaped raw already judged above; shadow spelling of
+    # an exact string reads the true tier (kernel-check-f).
+    from .enum_value import enum_raw_or_none
+
+    raw = enum_raw_or_none(value)
+    if type(raw) is str:
+        import unicodedata
+
+        shadow = _shadow_vocab(
+            unicodedata.normalize("NFKC", raw),
+            tuple(tier.lower() for tier in RISK_TIER_VALUES))
+        return shadow.upper() if shadow else None
+    return None
 
 
 def judged_risk_row(row: Any) -> Optional[tuple]:
@@ -468,9 +551,9 @@ def spec_echo(spec: Any) -> str:
         folded = spec_token_normalized(token)
         if folded is None or _unsafe_echo_text(folded):
             return "<invalid>"
-        upper = folded.upper()
-        if upper in RISK_TIER_VALUES:
-            token_echo = upper
+        tier = risk_tier_or_none(folded)
+        if tier is not None:
+            token_echo = tier
         elif judged_enforced_actions([folded.lower()]):
             token_echo = folded.lower()
         else:
@@ -488,4 +571,6 @@ def judged_authority_mode(value: Any) -> Optional[str]:
     if folded is None:
         return None
     lowered = folded.lower()
-    return lowered if lowered in ("full", "standard") else None
+    if lowered in ("full", "standard"):
+        return lowered
+    return _shadow_vocab(folded, ("full", "standard"))

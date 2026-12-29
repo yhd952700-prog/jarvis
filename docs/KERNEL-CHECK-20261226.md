@@ -146,3 +146,32 @@ Windows 真机、真账号。
 清单+CI 绿轮）。部署注意：编码 secret、填充字形文本今后
 拒绝。未验：CI 终态、全量 conftest、常驻旧树、Windows
 真机、真账号。
+
+## 续批 f（2026-12-28）
+范围：内核残留新形状；首批/20261227/c/d/e 已判定面未重做，探针
+临时目录实证全中。判定归唯一权威 `src/common/kernel_value.py`
+（影子词委托 retention、空格 token 身份委托 mascot，不另立副本）。
+1. 包裹/leet/点斜杠词表（`【paused】`/`pau5ed`/`【HIGH】`/
+   `H1GH`/`【full】`/`fu11`）读垃圾/None，影子 paused 丢状态、
+   影子 HIGH 静默解除 enforcement。现读真词；空格文本、编码残留、
+   零宽、同形字仍垃圾。
+2. 空格 token 第二身份（`teacher account:alice`/`team nu11`/
+   `lead alice•bob`）照骑 safe_text/reason/enforcement 回显。
+   现委托 mascot 判定拒绝；Alice Smith/read:docs guide/café ★/
+   modern • calm 散文保留。
+3. 影子词表动作（`h.igh`/`c.ritical`/`p.aused`）与 leet 保留段
+   （`nu11.retire`）计入已武装动作，spec 回显 `h.igh` 读动作而非
+   层级。现动作拒绝、spec 影子层级回显真层级并去重。
+4. 配套：已注册动作 `policy.register_rule`/
+   `policy.unregister_rule` 被宽泛 labelled-text secret 判定拒绝
+   致内核导入崩溃（基线收集红）。现动作标识符只在含 secret/
+   labelled 片段时判 secret，sk- 形仍拒绝。
+验证：守卫 `tests/test_kernel_check_f_20261228.py` 先红 4 后绿
+4；窄回归 kernel 六批 29 passed / 5 红（dual_engine
+global_legacy space 判定基线红，非本批 diff；--noconftest 高载
+标注，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树
+未跑如实；tests 零删除。
+残留：存量坏行读面跳过不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。部署注意：影子词表今后读真词，空格 token 身份
+今后拒绝，影子动作今后不计武装。未验：CI 终态、全量
+conftest、常驻旧树、Windows 真机、真账号。
