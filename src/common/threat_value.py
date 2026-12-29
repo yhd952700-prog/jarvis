@@ -81,6 +81,9 @@ _BACKSLASH_ESCAPE_RE = re.compile(
     r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 _B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 _HEX_RUN_RE = re.compile(r"(?:[0-9a-fA-F]{2} ){7,}[0-9a-fA-F]{2}")
+# Contiguous hex blob (data-check-b): the spaced form was
+# decoded, the same payload written solid read clean.
+_HEX_TOKEN_RE = re.compile(r"[0-9a-fA-F]{32,}")
 _CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _SPACED_LETTERS_RE = re.compile(
     r"(?<![A-Za-z])(?:[A-Za-z] ){2,}[A-Za-z](?![A-Za-z])")
@@ -193,6 +196,17 @@ def threat_evasion_fold(text: str) -> str:
             ).decode("utf-8", errors="ignore"))
         except ValueError:
             continue
+    for token in _HEX_TOKEN_RE.findall(text)[:4]:
+        if len(token) > 8192 or len(token) % 2:
+            continue
+        try:
+            decoded = bytes.fromhex(token).decode(
+                "utf-8", errors="ignore")
+        except ValueError:
+            continue
+        if decoded and sum(ch.isprintable() or ch.isspace()
+                           for ch in decoded) >= len(decoded) * 0.9:
+            extras.append(decoded)
     if len(text) <= 8192:
         extras.append(codecs.decode(text, "rot13"))
         extras.append(text[::-1])

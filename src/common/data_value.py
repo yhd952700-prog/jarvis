@@ -24,8 +24,12 @@ from .catalog_value import _encoded_variant_refused
 from .compliance_value import _contains_secret_joined
 from .grant_value import _named_entity_shadow, _split_secret
 from .org_value import _shadow_text
-from .path_value import _windows_alias_stem, filler_or_noncharacter
-from .principal_names import shadow_fold_text
+from .path_value import (
+    _windows_alias_stem, filler_or_noncharacter,
+    mixed_homoglyph)
+from .principal_names import (
+    identity_shape_refused, reserved_principal_identity,
+    shadow_fold_text)
 from .redaction import contains_secret, pii_violations
 
 __all__ = [
@@ -123,13 +127,19 @@ def _text_or_none(value: Any, limit: int,
     # masked it: delegate to the pii_violations authority;
     # format prose and redacted placeholders keep
     # (dataset-check-d).
+    # Reversed / rot13 / base64 / hex secret shapes are the
+    # same secret any downstream decoder recovers; the
+    # encoded-blob views live in the threat authority
+    # (data-check-b).
+    from .threat_value import threat_evasion_fold
     if filler_or_noncharacter(value) \
             or _shadow_text(value.strip()) \
             or pii_violations(value) \
             or _contains_secret_joined(value) \
             or contains_secret(
                 unicodedata.normalize("NFKC", value)) \
-            or contains_secret(shadow_fold_text(value)):
+            or contains_secret(shadow_fold_text(value)) \
+            or contains_secret(threat_evasion_fold(value)):
         return _MISSING
     return value
 
@@ -159,9 +169,12 @@ def _label_or_none(value: Any) -> Any:
     # alice) and ZWJ/ZWNJ between letters split one class
     # invisibly; pure-script/accented/Chinese labels and
     # emoji ZWJ sequences keep (dataset-check-d).
-    if any(unicodedata.name(c, "").startswith(
-            ("CYRILLIC", "GREEK")) for c in folded) \
-            and any(c.isascii() and c.isalpha() for c in folded):
+    # Mixed homoglyphs (Cyrillic/Greek/small-caps/Cherokee/
+    # Lisu lookalikes inside an ASCII run) split one class
+    # beside the bare label; judgement delegates to the
+    # path authority, pure-script/accented labels keep
+    # (data-check-b; Cyrillic/Greek-only copy deleted).
+    if mixed_homoglyph(folded):
         return _MISSING
     if any(c in ("\u200c", "\u200d") and 0 < i < len(folded) - 1
            and folded[i - 1].isalnum()
@@ -319,7 +332,12 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
                "human_label", "score", "created_at"}
     try:
         if isinstance(feedback, Mapping):
-            keys = list(feedback.keys())
+            # Bounded scan: an evil mapping keys() returning a
+            # huge range was materialised whole before the cap
+            # check (data-check-b).
+            from itertools import islice
+            keys = list(islice(
+                iter(feedback.keys()), len(allowed) + 1))
         else:
             keys = list(vars(feedback).keys())
     except Exception:  # noqa: BLE001 - fail-closed
@@ -341,10 +359,16 @@ def feedback_fields_or_none(feedback: Any) -> Optional[dict]:
         if value is None and name != "feedback_id":
             continue
         judged = _text_or_none(value, 500, True)
+        # Wrapped reserved («null») and namespace-synonym
+        # (subject:/login:/chief:/human:/bot:) ids pose beside
+        # the bare identity; judgement delegates to the
+        # principal authority (data-check-b).
         if judged is None or judged is _MISSING \
                 or judged != judged.strip() \
                 or _named_entity_shadow(judged) \
                 or _encoded_variant_refused(judged) \
+                or identity_shape_refused(judged) \
+                or reserved_principal_identity(judged) \
                 or any(c in judged for c in ";|,?#<>[]()") \
                 or judged.startswith(".") \
                 or judged.endswith(".") or ".." in judged:

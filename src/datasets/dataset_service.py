@@ -46,6 +46,13 @@ class DatasetService:
                 judged = dataset_id_or_none(key)
                 if judged is None:
                     continue
+                # A garbage-value row was invisible in
+                # all_samples yet blocked its id as a
+                # duplicate and ate the table cap
+                # (data-check-b); only sample-shaped rows
+                # occupy an id.
+                if type(sample) is not DatasetSample:
+                    continue
                 table.setdefault(UUID(judged), sample)
                 if len(table) >= MAX_DATASET_SAMPLES:
                     break
