@@ -8769,7 +8769,14 @@ const e = {
   "防重管家：已记": "Anti-duplicate steward: logged",
   "限流管家：已记": "Rate-limit steward: logged",
   "时区管家：已记": "Timezone steward: logged",
-  "金额管家：已记": "Amount steward: logged"
+  "金额管家：已记": "Amount steward: logged",
+  "密钥管家：已记": "Secret-key steward: logged",
+  "归档管家：已记": "Archive steward: logged",
+  "暂停管家：已记": "Pause steward: logged",
+  "防手滑管家：已记": "Misclick-guard steward: logged",
+  "隔离管家：已记": "Isolation steward: logged",
+  "备份管家：已记": "Backup steward: logged",
+  "升级管家：已记": "Upgrade steward: logged"
 }, t = e;
 export {
   t as dict
