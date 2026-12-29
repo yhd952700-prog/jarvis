@@ -3348,6 +3348,10 @@ async def lifespan(app: FastAPI):
         app.state.post_ready_thread = None
         _post_ready_tail_sync(asyncio.get_running_loop())
 
+    _routes_event = getattr(app.state, "routes_start_event", None)
+    if _routes_event is not None:
+        _routes_event.set()
+
     yield  # App runs here
 
     # Shutdown
@@ -5134,8 +5138,12 @@ def get_app() -> FastAPI:
         app.include_router(health_router)
         app.state.routes_loading = True
         app.state.routes_failed = False
+        # health-next：延后路由等 lifespan 就绪事件再注册，不与
+        # lifespan 同步阶段抢 GIL 拖 health；60s 超时兜底非硬门。
+        app.state.routes_start_event = threading.Event()
 
         def _deferred_routes() -> None:
+            app.state.routes_start_event.wait(timeout=60)
             try:
                 _register_all_routes()
             except Exception:  # noqa: BLE001 - 路由补齐失败必须响亮
