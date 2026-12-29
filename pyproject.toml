@@ -242,6 +242,11 @@ dependencies = [
     # compliance/LICENSE-INVENTORY.md 在册，本批升直接依赖，
     # 锁文件再生归合并协调员，requirements/SBOM 随锁更新）。
     "rapidfuzz>=4.0.1",
+    # ftfy：乱码文本修复唯一权威（2026-12-29 线6巡逻改正版真装真跑
+    # 6.3.1，src/common/text_repair.py 单出口；Apache-2.0，依赖
+    # wcwidth MIT，NOTICE 在册；锁文件再生归合并协调员，
+    # requirements/SBOM 随锁更新）。
+    "ftfy>=6.3.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

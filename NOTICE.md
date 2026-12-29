@@ -24,6 +24,10 @@ rapidfuzz (MIT, Copyright (c) 2020-present Max Bachmann,
 Copyright (c) 2011 Adam Cohen): fuzzy string matching runs through
 the unmodified upstream wheel (src/common/fuzzy_match.py).
 
+ftfy (Apache-2.0, Robyn Speer / Luminoso; dependency wcwidth
+MIT): mojibake text repair runs through the unmodified upstream
+wheel (src/common/text_repair.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
