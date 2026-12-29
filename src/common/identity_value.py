@@ -81,10 +81,64 @@ def _enclosing_mark(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
-    # Delegate to the session/redaction authority, no second
-    # copy (lazy: session_value delegates back to principals).
-    from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    # Delegate to the distill/redaction authority, no second
+    # copy: quoted-printable / entity / percent / split secret
+    # spellings are the same secret (identity-check-i;
+    # =73k-... rode display/metadata/issuer beside the exact
+    # spelling session judgement already refused).
+    from src.common.distill_value import secret_shaped
+    return secret_shaped(text)
+
+
+def _filler_glyph(text: str) -> bool:
+    # Invisible fillers with visible categories (Khmer inherent
+    # vowels included) are shadow padding; delegate the set to
+    # the principal authority, no second copy (i).
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    return any(ch in _INVISIBLE_FILLERS for ch in text)
+
+
+def _identity_shape_bad(text: str) -> bool:
+    """Entity/injection/unicode-dot-hyphen/QP second identity.
+
+    ``alice&ampbob`` / ``alice;bob`` / ``alice\u3002bob`` /
+    ``alice=20bob`` posed beside ``alice`` on identity faces
+    while principal faces already refused them (i;
+    principal-check-n shape).  Entity/encoded judgement
+    delegates to the principal authority; AT&T, café,
+    alice.bob, alice-bob and email spellings keep."""
+    from src.common.principal_names import (
+        _HOMOGLYPHS, identity_shape_refused)
+    if identity_shape_refused(text):
+        return True
+    if any(ch in text for ch in ";|,?#") \
+            or any(ch in text for ch in
+                   "\u3002\u2010\u2011\u2013\u2014"):
+        return True
+    # Quoted-printable spelling decodes beside the bare name;
+    # a bare a=b prose spelling keeps (no hex pair).
+    import re
+    if re.search(r"=[0-9a-fA-F]{2}", text):
+        return True
+    # Small-caps/regional/Cherokee/Lisu lookalike inside an
+    # ASCII name is a second identity (principal-check-n
+    # table, delegated); pure-script names keep.
+    if any(ch in _HOMOGLYPHS for ch in text) and any(
+            ch.isascii() and ch.isalpha() for ch in text):
+        return True
+    return _filler_glyph(text)
+
+
+def _display_shape_bad(text: str) -> bool:
+    # Display names keep ordinary punctuation (Doe, Jane);
+    # entity/QP/lookalike shadow spellings still refuse (i).
+    from src.common.principal_names import (
+        _HOMOGLYPHS, identity_shape_refused)
+    import re
+    return identity_shape_refused(text) \
+        or bool(re.search(r"=[0-9a-fA-F]{2}", text)) \
+        or (any(ch in _HOMOGLYPHS for ch in text) and any(
+            ch.isascii() and ch.isalpha() for ch in text))
 
 
 def _reserved_identity(text: str) -> bool:
@@ -104,7 +158,7 @@ def _judged_folded(value: Any, max_chars: int) -> Optional[str]:
         return ""
     folded = _fold_shadow(judged)
     if folded is None or _enclosing_mark(folded) \
-            or _secret_shaped(folded):
+            or _filler_glyph(folded) or _secret_shaped(folded):
         return None
     return folded
 
@@ -129,6 +183,7 @@ def permission_or_none(value: Any) -> Optional[str]:
     # widen a shadow spelling into capability (e).
     if not judged or _fold_shadow(judged) != judged \
             or _enclosing_mark(judged) or _secret_shaped(judged) \
+            or _identity_shape_bad(judged) \
             or judged.casefold() in _RESERVED_IDENTITIES:
         return None
     return judged
@@ -168,12 +223,16 @@ def permissions_or_empty(value: Any) -> Set[str]:
     items = _exact_items(value)
     if items is None:
         return set()
-    items = items[:MAX_PERMISSIONS]
+    # Garbage/duplicate prefix must not hide true grants past
+    # the output cap (i): wide bounded scan, collect judged
+    # entries only to the cap.
     out: Set[str] = set()
-    for item in items:
+    for item in items[:MAX_IDENTITY_SCAN]:
         judged = permission_or_none(item)
         if judged is not None:
             out.add(judged)
+            if len(out) >= MAX_PERMISSIONS:
+                break
     return out
 
 
@@ -184,8 +243,24 @@ def scope_name_or_none(value: Any) -> Optional[str]:
     spellings of the name. Anything else -- ``"L9"``, ``3``,
     ``True`` -- is invalid, never defaulted to a wider scope.
     """
-    return canonical_enum_folded_or_none(
+    judged = canonical_enum_folded_or_none(
         value, _SCOPE_NAMES, upper=True)
+    if judged is not None or type(value) is not str \
+            or len(value) > 64:
+        return judged
+    # Encoded scope spelling is the same scope, never a
+    # phantom beside it (i): L&#49; / %4c1 / =4c1 read L1,
+    # decoding delegated to the protocol authority plus
+    # bounded quoted-printable; garbage still reads None.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(value.strip())
+    if "=" in decoded:
+        import quopri
+        decoded = quopri.decodestring(
+            decoded.encode("utf-8", "ignore")).decode(
+                "utf-8", "ignore")
+    return canonical_enum_folded_or_none(
+        decoded, _SCOPE_NAMES, upper=True)
 
 
 def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
@@ -218,7 +293,8 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
         if type(node) is str:
             # Secret-shaped / bidi-format values rode identity
             # metadata verbatim into every read face (f).
-            if len(node) > 4096 or _secret_shaped(node) or any(
+            if len(node) > 4096 or _secret_shaped(node) \
+                    or _filler_glyph(node) or any(
                     unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp")
                     or (unicodedata.category(ch) == "Cc"
                         and ch not in "\n\t")
@@ -239,11 +315,17 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
             if len(node) > MAX_METADATA_KEYS:
                 return _BAD
             out = {}
+            seen_keys = set()
             for key in list(dict.keys(node)):
                 judged_key = _judged_folded(key, MAX_METADATA_KEY_CHARS)
-                if not judged_key or judged_key in out \
+                # Encoded/case shadow keys are a second spelling
+                # of one field (i): n&#97;me beside name, Name
+                # beside name, lone encoded key likewise.
+                if not judged_key or _identity_shape_bad(judged_key) \
+                        or judged_key.casefold() in seen_keys \
                         or _reserved_identity(judged_key):
                     return _BAD
+                seen_keys.add(judged_key.casefold())
                 cleaned = clean(dict.__getitem__(node, key), depth + 1)
                 if cleaned is _BAD:
                     return _BAD
@@ -258,7 +340,8 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
 def display_name_or_none(value: Any) -> Optional[str]:
     """Human display name: trimmed single line, "" unset, None bad."""
     judged = _judged_folded(value, MAX_DISPLAY_NAME_CHARS)
-    if judged and _reserved_identity(judged):
+    if judged and (_reserved_identity(judged)
+                   or _display_shape_bad(judged)):
         return None
     return judged
 
@@ -269,12 +352,16 @@ def display_name_or_none(value: Any) -> Optional[str]:
 #: "True", "123") and match a real record by repr.
 MAX_IDENTITY_TEXT_CHARS = 256
 MAX_IDENTITY_ROWS = 10000
+#: Garbage/duplicate prefix rows must not hide true records
+#: past the output cap; the scan itself stays bounded (i).
+MAX_IDENTITY_SCAN = 100000
 
 
 def identity_text_or_empty(value: Any) -> str:
     """Valid identity text trimmed, garbage reads "" (no match)."""
     judged = _judged_folded(value, MAX_IDENTITY_TEXT_CHARS)
-    if judged is None or _reserved_identity(judged):
+    if judged is None or _reserved_identity(judged) \
+            or _identity_shape_bad(judged):
         return ""
     return judged
 
@@ -288,7 +375,16 @@ def identity_rows_or_empty(value: Any) -> list:
     items = _exact_items(value)
     if items is None:
         return []
-    return items[:MAX_IDENTITY_ROWS]
+    # Wide bounded scan collecting record-shaped rows only:
+    # 10001 garbage rows hid the true record past the raw cap
+    # (i).  Dict/str rows are the record shapes callers judge.
+    out = []
+    for item in items[:MAX_IDENTITY_SCAN]:
+        if type(item) is dict or type(item) is str:
+            out.append(item)
+            if len(out) >= MAX_IDENTITY_ROWS:
+                break
+    return out
 
 
 def principals_or_empty(value: Any) -> list:
@@ -297,11 +393,18 @@ def principals_or_empty(value: Any) -> list:
     A bare string used to character-split into one-letter
     principals ("alice" -> a/l/i/c/e).
     """
+    items = _exact_items(value)
+    if items is None:
+        return []
     out: list = []
-    for item in identity_rows_or_empty(value):
+    seen = set()
+    for item in items[:MAX_IDENTITY_SCAN]:
         judged = identity_text_or_empty(item)
-        if judged and judged not in out:
+        if judged and judged not in seen:
+            seen.add(judged)
             out.append(judged)
+            if len(out) >= MAX_IDENTITY_ROWS:
+                break
     return out
 
 
@@ -312,7 +415,8 @@ def account_row_text_or_default(value: Any, default: str = "") -> str:
     repr (secret included) into the row / canonical tag.
     """
     judged = _judged_folded(value, 64)
-    if judged and _reserved_identity(judged):
+    if judged and (_reserved_identity(judged)
+                   or _identity_shape_bad(judged)):
         return default
     return judged if judged else default
 
@@ -353,9 +457,10 @@ def plain_identity_mapping(value: Any,
         # unbounded keys rode posture faces as two spellings of
         # one field (f).
         if type(key) is not str or len(key) > 256 \
-                or _enclosing_mark(key):
+                or _enclosing_mark(key) or _filler_glyph(key) \
+                or _identity_shape_bad(key):
             return None
-        folded = unicodedata.normalize("NFKC", key)
+        folded = unicodedata.normalize("NFKC", key).casefold()
         if folded in folded_keys:
             return None
         folded_keys.add(folded)
