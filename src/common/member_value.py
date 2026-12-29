@@ -108,6 +108,16 @@ idle (failed revived); a bare email owner was refused.
 Judgement delegates to principal_names / catalog / retention /
 redaction / privacy authorities; bare email keeps.
 
+Member residual m (member-check-m 2026-12-29): spaced/wrapped
+second identities (``teacher account:alice``, ``team nu11``,
+wrapped name/email-local), synonym-namespace shadow row keys
+(``account:role`` beside the exact field), leet shadow params
+keys and bank params in the error envelope, wrapped/leet team
+role reading as no row, and an evil str subclass riding the
+gate-name collection.  Judgement delegates to the mascot /
+principal / catalog / retention authorities; prose, bare email
+and model colon/slash forms keep.
+
 Member residual l (member-check-l 2026-12-28): synonym
 namespace identities (``account:alice`` and the non-ASCII
 separator / leet-stem spellings) rode member model/name/
@@ -232,6 +242,8 @@ def _row_view(row: Any, fields: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
     if type(row) is not dict:
         return None
     out: Dict[str, Any] = {}
+    from .mascot_value import _nonascii_fold_variants, \
+        _synonym_namespace_refused
     from .retention_value import shadow_word
     squashed_fields = {shadow_word(field) for field in fields}
     for key, value in dict.items(row):
@@ -245,7 +257,16 @@ def _row_view(row: Any, fields: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
                 # delegates to retention, 1 respells l and i.
                 or shadow_word(key) in squashed_fields
                 or shadow_word(key.replace("1", "i"))
-                in squashed_fields):
+                in squashed_fields
+                # Synonym-namespace shadow key (account:role /
+                # account<CJK>role) beside the exact field is a
+                # second identity (member-check-m); judgement
+                # delegates to the mascot stem authority.
+                or any(":" in candidate
+                       and _synonym_namespace_refused(candidate)
+                       and candidate.split(":", 1)[1] in fields
+                       for candidate in
+                       [key, *_nonascii_fold_variants(key)])):
             return None
         out[key] = value
     return out
@@ -411,9 +432,30 @@ def _judged_label(value: Any, cap: int, *, fold: bool = False,
     # spelling and the leet stem rode model/name/gate-name
     # beside the bare identity; judgement delegates to the
     # mascot stem authority, model colon/slash forms keep.
-    from .mascot_value import _synonym_namespace_refused
-    if _synonym_namespace_refused(text):
+    from .catalog_value import _leet_reserved_refused
+    from .mascot_value import _nonascii_fold_variants, \
+        _synonym_namespace_refused
+    from .principal_names import identity_edge_refused, \
+        reserved_principal_identity
+    if _synonym_namespace_refused(text) \
+            or identity_edge_refused(text):
+        # Wrapped name/kind/model (<wrapped alice>, wrapped
+        # email local) beside the bare identity
+        # (member-check-m); edge judgement delegates to
+        # principal_names, symbol names keep.
         return None
+    for token in text.split():
+        if _synonym_namespace_refused(token) \
+                or _leet_reserved_refused(token) \
+                or identity_edge_refused(token) \
+                or any(reserved_principal_identity(variant)
+                       for variant
+                       in _nonascii_fold_variants(token)):
+            # Spaced second identity (teacher account:alice /
+            # lead human<CJK>alice / team nu11) beside the bare
+            # one while the unspaced spelling already refused
+            # (member-check-m); Alice Smith and prose keep.
+            return None
     if _labelled_or_secret(text):
         return None
     if identity:
@@ -565,6 +607,19 @@ def team_member_row_out(row: Any, roles: Tuple[str, ...]) -> Optional[Dict[str, 
     raw_role = row.get("role")
     role = shadow_fold_text(raw_role).strip() \
         if type(raw_role) is str and len(raw_role) <= 256 else None
+    if role not in roles and role:
+        # Wrapped/leet role (<wrapped dev>/d3v/dev<full-stop>)
+        # read as no row while wrapped/leet status already read
+        # the true word (member-check-m); shadow-word judgement
+        # delegates to retention, garbage still reads no row.
+        from .retention_value import shadow_word
+        for candidate in (shadow_word(role),
+                          shadow_word(role.replace("1", "i"))):
+            match = [one for one in roles
+                     if shadow_word(one) == candidate]
+            if match:
+                role = match[0]
+                break
     if role not in roles:
         return None
     raw_status = row.get("status")
@@ -626,16 +681,30 @@ def judged_member_params(value: Any) -> Optional[Dict[str, Any]]:
     if params is None:
         return None
     from .mascot_value import _secret_key
+    from .retention_value import shadow_word
 
     def clean(node: Any, depth: int) -> Any:
         if depth > 8:
             return node
         if type(node) is dict:
-            return {
-                key: clean(item, depth + 1)
-                for key, item in node.items()
-                if not (type(key) is str
-                        and _secret_key(key, item))}
+            out: Dict[str, Any] = {}
+            seen = set()
+            for key, item in node.items():
+                if type(key) is str and _secret_key(key, item):
+                    continue
+                if type(key) is str:
+                    # Leet shadow key (4uthor beside author) is
+                    # one key, never a second identity in the
+                    # envelope (member-check-m); first spelling
+                    # wins, judgement delegates to retention.
+                    folded = shadow_word(key)
+                    folded_i = shadow_word(key.replace("1", "i"))
+                    if folded in seen or folded_i in seen:
+                        continue
+                    seen.add(folded)
+                    seen.add(folded_i)
+                out[key] = clean(item, depth + 1)
+            return out
         if type(node) is list:
             return [clean(item, depth + 1) for item in node]
         return node
@@ -649,6 +718,12 @@ def member_error_parts(error: Any) -> Dict[str, Any]:
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
         parts["message"] = "member policy core refused"
+    if "params" in parts:
+        # Bank/pin/shadow params rode the error envelope while
+        # the request envelope already dropped them
+        # (member-check-m); same params judgement cleans both.
+        parts["params"] = judged_member_params(
+            parts["params"]) or {}
     return parts
 
 
@@ -735,8 +810,11 @@ def member_gate_names(value: Any) -> Optional[list]:
     None garbage (dict/scalar/over-cap), else the raw entries."""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         return [value]
+    # An evil str subclass is garbage, never one name: its
+    # eq/hash hooks could fabricate a gate match
+    # (member-check-m); exact containers only below.
     if type(value) is list:
         items = list.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1))
     elif type(value) is tuple:
