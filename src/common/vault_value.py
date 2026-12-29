@@ -38,7 +38,11 @@ def _invisible(text: str) -> bool:
     ZWNJ/ZWJ 是人名合法连接符保留；其余 Cc/Cf/Cs/Zl/Zp 与
     Mn 类 CGJ/变体选择符一律拒绝。
     """
+    from .principal_names import _INVISIBLE_FILLERS
+
     for c in text:
+        if c in _INVISIBLE_FILLERS:
+            return True
         o = ord(c)
         if o in (0x200C, 0x200D):
             continue
@@ -54,6 +58,47 @@ def _secret(text: str) -> bool:
     from .session_value import secret_shaped_text
 
     return secret_shaped_text(text)
+
+
+_NAMESPACE_SYNONYMS = ("subject:", "login:", "chief:", "guest:",
+                       "viewer:", "assistant:")
+
+
+def _identity_refused(text: str) -> bool:
+    """Entity/injection/variant/QP second identity (vault-check-h).
+
+    Judgement delegates to the principal identity-shape and
+    catalog encoded-variant authorities; injection separators
+    and role-namespace synonyms in one token pose beside the
+    bare id.  Spaced display phrases (alice smith) keep.
+    """
+    from .catalog_value import _encoded_variant_refused
+    from .principal_names import identity_shape_refused
+
+    if identity_shape_refused(text) or _encoded_variant_refused(text):
+        return True
+    if " " not in text and (
+            any(c in text for c in ";|,?#")
+            or text.casefold().startswith(_NAMESPACE_SYNONYMS)):
+        return True
+    return False
+
+
+def _decoded_vocab(text: str) -> str:
+    """Encoded vocabulary reads the true word (vault-check-h):
+    entity/percent/escape via protocol authority, QP =XX too."""
+    from .protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(text)
+    if re.search(r"=[0-9A-Fa-f]{2}", decoded):
+        import quopri
+
+        qp = quopri.decodestring(
+            decoded.encode("utf-8", "ignore")).decode(
+                "utf-8", "ignore")
+        if qp:
+            decoded = qp
+    return decoded
 
 
 def _cap(value: Any, maximum: int) -> int:
@@ -141,18 +186,40 @@ def vault_addr(value: Any) -> str:
     if parsed.username or parsed.password or not parsed.hostname \
             or parsed.query or parsed.fragment or port == 0:
         return ""
+    # Variant/fullwidth host and variant-dot or encoded-dot
+    # path segments address beside the canonical spelling
+    # (vault-check-h); percent-unreserved path spellings
+    # normalize to the one path.
+    host = parsed.hostname
+    if unicodedata.normalize("NFKC", host) != host \
+            or any(c in host for c in "。｡"):
+        return ""
+    path = re.sub(
+        r"%([0-9A-Fa-f]{2})",
+        lambda m: chr(int(m.group(1), 16))
+        if chr(int(m.group(1), 16)) in
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        "0123456789-._~" else m.group(0),
+        parsed.path)
+    if any(c in path for c in "‥…。｡") or any(
+            seg.split(";", 1)[0] in (".", "..")
+            for seg in path.split("/")):
+        return ""
+    judged = f"{parsed.scheme}://{parsed.netloc}{path}"
     if parsed.scheme == "https":
-        return text
-    if parsed.scheme == "http" and parsed.hostname in _LOOPBACK:
-        return text
+        return judged
+    if parsed.scheme == "http" and host in _LOOPBACK:
+        return judged
     return ""
 
 
 def vault_kv_version(value: Any) -> int:
     if type(value) is int and value in (1, 2):
         return value
-    if type(value) is str and _stripped(value, 8) in ("1", "2"):
-        return int(_stripped(value, 8))
+    if type(value) is str:
+        decoded = _decoded_vocab(_stripped(value, 16))
+        if decoded in ("1", "2"):
+            return int(decoded)
     return 0
 
 
@@ -200,7 +267,7 @@ def vault_dict(value: Any) -> dict:
                 if type(key) is not str or len(key) > 512 \
                         or _invisible(key):
                     raise ValueError
-                norm = key.strip()
+                norm = _decoded_vocab(key).strip()
                 if norm in seen:
                     raise ValueError
                 seen.add(norm)
@@ -233,13 +300,14 @@ def vault_id(value: Any, *, cap: int = 200) -> str:
         return ""
     text = unicodedata.normalize("NFC", _stripped(value, judged_cap))
     if len(text) > judged_cap or not _ID.match(text) \
-            or _invisible(text) or _secret(text):
+            or _invisible(text) or _secret(text) \
+            or _identity_refused(text):
         return ""
     return text
 
 
 def vault_field_name(value: Any) -> str:
-    text = _stripped(value, 64)
+    text = _decoded_vocab(_stripped(value, 64))
     return text if _FIELD.match(text) else ""
 
 
@@ -318,7 +386,7 @@ def vault_transit_name(value: Any) -> str:
 
 
 def vault_transit_key_type(value: Any) -> str:
-    text = _stripped(value, 32)
+    text = _decoded_vocab(_stripped(value, 48))
     return text if text in _TRANSIT_KEY_TYPES else ""
 
 
@@ -353,7 +421,7 @@ _CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 def vault_code(value: Any, fallback: str = "vault_unavailable") -> str:
     """错误/结果 code：只认小写蛇形词，容器 repr 读 fallback。"""
-    text = _stripped(value, 64)
+    text = _decoded_vocab(_stripped(value, 64))
     if text and _CODE.match(text):
         return text
     judged = _stripped(fallback, 64)
@@ -368,7 +436,7 @@ def vault_claim_ids(value: Any) -> list:
     if type(value) is str:
         items = [value]
     elif type(value) in (list, tuple):
-        items = islice(value, 64)
+        items = islice(value, 100000)
     else:
         return []
     out = []
@@ -376,6 +444,8 @@ def vault_claim_ids(value: Any) -> list:
         judged = vault_id(item)
         if judged and judged not in out:
             out.append(judged)
+            if len(out) >= 64:
+                break
     return out
 
 
@@ -387,7 +457,7 @@ def vault_needles(value: Any) -> list:
     if type(value) is str:
         items = [value]
     elif type(value) in (list, tuple):
-        items = islice(value, 64)
+        items = islice(value, 100000)
     else:
         return []
     out = []
@@ -399,6 +469,8 @@ def vault_needles(value: Any) -> list:
             continue
         out.append(s)
         total += len(s)
+        if len(out) >= 64:
+            break
     return out
 
 
@@ -414,12 +486,14 @@ def vault_finalize_result(value: Any) -> dict:
     states = {}
     raw_states = value.get("states")
     if type(raw_states) is dict:
-        for key, state in islice(raw_states.items(), 64):
+        for key, state in islice(raw_states.items(), 100000):
             judged_key = vault_id(key)
             judged_state = vault_code(state, "")
             if judged_key and judged_state \
                     and judged_key not in states:
                 states[judged_key] = judged_state
+                if len(states) >= 64:
+                    break
     if value.get("ok") is True and outcome != "unavailable":
         return {"ok": True, "outcome": outcome, "states": states}
     return {"ok": False,
@@ -455,12 +529,14 @@ def vault_rows(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out = []
-    for row in islice(value, 256):
+    for row in islice(value, 100000):
         if type(row) is not dict:
             continue
         judged = vault_dict(row)
         if judged or not row:
             out.append(judged)
+            if len(out) >= 256:
+                break
     return out
 
 
@@ -480,11 +556,11 @@ def vault_actor(value: Any, fallback: str) -> str:
     """审计操作者：无隐形/secret 有界文本，垃圾读判定 fallback。"""
     text = unicodedata.normalize("NFC", _stripped(value, 200))
     if text and len(text) <= 200 and not _invisible(text) \
-            and not _secret(text):
+            and not _secret(text) and not _identity_refused(text):
         return text
     judged = unicodedata.normalize("NFC", _stripped(fallback, 200))
     if judged and len(judged) <= 200 and not _invisible(judged) \
-            and not _secret(judged):
+            and not _secret(judged) and not _identity_refused(judged):
         return judged
     return "bot:unknown"
 
@@ -508,7 +584,7 @@ def vault_keys(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
-    for item in islice(value, 1000):
+    for item in islice(value, 100000):
         if type(item) is not str:
             continue
         folder = item.endswith("/")
@@ -518,6 +594,8 @@ def vault_keys(value: Any) -> list:
         key = judged + "/" if folder else judged
         if key not in out:
             out.append(key)
+            if len(out) >= 1000:
+                break
     return out
 
 
@@ -525,6 +603,6 @@ def vault_posture_name(value: Any) -> str:
     """姿态报表条目名：有界无隐形/secret 文本，注入读空。"""
     text = unicodedata.normalize("NFC", _stripped(value, 200))
     if not text or len(text) > 200 or _invisible(text) \
-            or _secret(text):
+            or _secret(text) or _identity_refused(text):
         return ""
     return text
