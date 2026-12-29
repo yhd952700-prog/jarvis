@@ -628,3 +628,78 @@ def forwarded_client_ip(peer_host: Any, forwarded_for: Any,
         if not ip_in_networks(addr, networks):
             return str(addr)
     return str(parsed[0])
+
+
+
+_HTTPS_TLS_MODES = ("acme_public", "local_ca", "owner_cert")
+
+
+def judged_https_site_exposure(space: Any, hostname: Any,
+                               backend_host: Any, tls_mode: Any,
+                               owner_approved_exposure: Any,
+                               admin_loopback_only: Any,
+                               http_redirect_to_https: Any,
+                               on_demand_tls: Any,
+                               on_demand_allowlist: Any,
+                               renewal_managed: Any) -> Optional[str]:
+    """HTTPS site exposure admission (Caddy audit 20261229).
+
+    Caddy's lesson is TLS by default with managed renewal --
+    but its admin API can rewrite the whole config and
+    on-demand TLS mints certificates for names strangers
+    present. Jarvis admits a public HTTPS site only for a
+    named Space and hostname, a loopback backend, a
+    registered TLS mode (never plaintext), owner-approved
+    exposure, loopback-only admin, HTTP->HTTPS redirect,
+    allowlisted on-demand TLS, and managed renewal.
+    Garbage reads None and never serves.
+    """
+    for flag in (owner_approved_exposure, admin_loopback_only,
+                 http_redirect_to_https, on_demand_tls,
+                 on_demand_allowlist, renewal_managed):
+        if not isinstance(flag, bool):
+            return None
+    if not isinstance(space, str) or not space.strip() \
+            or len(space) > 128:
+        return None
+    if space.strip() == "*":
+        return "refuse_wildcard_space"
+    if not isinstance(hostname, str) or not hostname.strip() \
+            or len(hostname) > 253 or " " in hostname \
+            or "/" in hostname or ":" in hostname:
+        return None
+    host = hostname.strip().lower()
+    if host.startswith("*.") or host == "*":
+        return "refuse_wildcard_hostname"
+    if not isinstance(backend_host, str) \
+            or not backend_host.strip():
+        return None
+    if not isinstance(tls_mode, str):
+        return None
+    if tls_mode == "plaintext":
+        return "refuse_plaintext_site"
+    if tls_mode not in _HTTPS_TLS_MODES:
+        return None
+    if not owner_approved_exposure:
+        return "refuse_exposure_not_approved"
+    if not admin_loopback_only:
+        return "refuse_admin_exposed"
+    backend = backend_host.strip().lower()
+    if backend != "localhost":
+        try:
+            addr = ipaddress.ip_address(backend)
+        except ValueError:
+            return "refuse_nonlocal_backend"
+        if not addr.is_loopback:
+            return "refuse_nonlocal_backend"
+    if not http_redirect_to_https:
+        return "refuse_no_https_redirect"
+    if on_demand_tls and not on_demand_allowlist:
+        return "refuse_on_demand_without_allowlist"
+    if not renewal_managed:
+        return "refuse_unmanaged_renewal"
+    return "serve_https_site"
+
+
+def https_site_may_serve(**kwargs: Any) -> bool:
+    return judged_https_site_exposure(**kwargs) == "serve_https_site"
