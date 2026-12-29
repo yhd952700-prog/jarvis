@@ -8,7 +8,7 @@ def test_b314_brand_mascot_not_cropped_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b314' in s, rel
         assert 'jc-brandfit' in s, rel
-        assert '.empty-brand,.roster-empty-brand,.work-empty-brand{object-fit:contain!important}' in s, rel
+        assert 'html body .empty-brand.empty-brand,html body .roster-empty-brand.roster-empty-brand,html body .work-empty-brand.work-empty-brand{object-fit:contain}' in s, rel
 
 def test_b314_no_new_manager_186_kept():
     chk = (ROOT / 'docs/MASTER-186-CHECKLIST-20261227.md').read_text(encoding='utf-8')

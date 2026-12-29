@@ -8,7 +8,7 @@ def test_b312_mobile_topbar_align_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b312' in s, rel
         assert 'jc-topalign' in s, rel
-        assert 'body.mobile #jcModeBadgeM{margin-top:0!important;padding:0!important}' in s, rel
+        assert 'body.mobile #jcModeBadgeM{margin-top:0;padding:0}' in s, rel
 
 def test_b312_no_new_manager_186_kept():
     chk = (ROOT / 'docs/MASTER-186-CHECKLIST-20261227.md').read_text(encoding='utf-8')

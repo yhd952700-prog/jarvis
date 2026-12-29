@@ -8810,5 +8810,6 @@
  "还没连接后端，连接后在这里看每个员工花了多少、花在哪。不显示假数字。": "Backend not connected yet. Once connected, see here how much each employee spent and on what. No fake numbers shown.",
  "还没连接模型。你选了才算数，不替你预选默认模型。": "No model connected yet. Only your choice counts; no default model is preselected for you.",
  "连点管家：已记": "Double-click steward: logged",
- "钥匙管家：已记": "Key steward: logged"
+ "钥匙管家：已记": "Key steward: logged",
+ "组织架构还没出来。还没员工时，先创建第一位员工（CEO）；已创建还空白，点返回再进一次。": "The org chart has not appeared yet. If there are no employees yet, create the first employee (CEO) first; if one already exists and this is still blank, go back and open it again."
 }

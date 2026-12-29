@@ -2887,9 +2887,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           badge = document.createElement("span");
           badge.id = pair[1];
           badge.setAttribute("role", "status");
-          badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-2);min-height:var(--sp-8);box-sizing:border-box;" +
+          badge.style.cssText = "display:inline-flex;align-items:center;min-height:var(--sp-8);box-sizing:border-box;" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
-            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
+            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none";
           host.insertBefore(badge, host.children[1] || null);
         }
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
@@ -19132,12 +19132,15 @@ JarvisClean.onReady(paint);
 })();
 </script>
 <style>/*beauty6-b305 jc-compactempty: left empty-state triple-repeat fix, shape unchanged, no new manager*/
-body.no-emp:has(.jc-leftguide) .roster-empty-note{min-height:auto!important;padding:var(--sp-4)!important;gap:var(--sp-2)}
-body.no-emp:has(.jc-leftguide) .roster-empty-brand{width:72px!important;height:72px!important;margin:0 auto}
-body.no-emp:has(.jc-leftguide) .roster-empty-listnote{display:none!important}
-body.mobile.no-emp:has(.jc-leftguide) .roster-empty-note{min-height:auto!important;justify-content:flex-start}
-body.mobile.no-emp:has(.jc-leftguide) .roster-empty-brand{width:96px!important;height:96px!important}
-body.mobile.no-emp:has(.jc-leftguide) .roster-empty-create,body.mobile.no-emp:has(.jc-leftguide) .roster-empty-models{height:52px!important;min-height:52px!important;flex:0 0 auto!important}
+body.no-emp:has(.jc-leftguide) .roster-empty-note{gap:var(--sp-2)}
+html body.no-emp:has(#phone):has(#view-chat):has(.jc-leftguide) .roster-empty-note.roster-empty-note,body.no-emp:has(.jc-leftguide) .roster-empty-note{min-height:auto;padding:var(--sp-4)}
+body.no-emp:has(.jc-leftguide) .roster-empty-brand{margin:0 auto}
+html body.no-emp:has(#phone):has(#view-chat):has(.jc-leftguide) .roster-empty-brand.roster-empty-brand,body.no-emp:has(.jc-leftguide) .roster-empty-brand{width:72px;height:72px}
+body.no-emp:has(.jc-leftguide) .roster-empty-listnote{display:none}
+body.mobile.no-emp:has(.jc-leftguide) .roster-empty-note{justify-content:flex-start}
+body.mobile.no-emp:has(.jc-leftguide) .ph-list .roster-empty-note.roster-empty-note,body.mobile.no-emp:has(.jc-leftguide) .roster-empty-note{min-height:auto}
+body.mobile.no-emp:has(.jc-leftguide) .ph-list .roster-empty-note .roster-empty-brand.roster-empty-brand,body.mobile.no-emp:has(.jc-leftguide) .roster-empty-brand{width:96px;height:96px}
+body.mobile.no-emp:has(.jc-leftguide) .ph-list .roster-empty-note.roster-empty-note .roster-empty-create.roster-empty-create,body.mobile.no-emp:has(.jc-leftguide) .roster-empty-create,body.mobile.no-emp:has(.jc-leftguide) .roster-empty-models{height:52px;min-height:52px;flex:0 0 auto}
 @media (prefers-reduced-motion:reduce){body.no-emp .roster-empty-note{transition:none}}
 </style>
 <style>/*beauty6-b306 jc-slimguide: leftguide dedup, welcome+note already say it, keep acts only, shape unchanged, no new manager*/
@@ -19146,11 +19149,11 @@ body.no-emp .jc-leftguide h3,body.no-emp .jc-leftguide p{display:none}
 @media (prefers-reduced-motion:reduce){body.no-emp .jc-leftguide{transition:none}}
 </style>
 <style>/*beauty6-b307 jc-noemphint: no employees yet, search-clear hint is misleading, hide it only in no-emp state, shape unchanged, no new manager*/
-body.no-emp .roster-empty-note::after{display:none!important}
+html[lang] body.no-emp:has(#phone):has(#view-chat) .roster-empty-note.roster-empty-note.roster-empty-note::after,body.no-emp .roster-empty-note::after{display:none}
 @media (prefers-reduced-motion:reduce){body.no-emp .roster-empty-note{transition:none}}
 </style>
 <style>/*beauty6-b308 jc-mobileguide: mobile no-emp main area already has create+connect, bottom guide duplicates create/space, hide guide on mobile only, shape unchanged, no new manager*/
-body.mobile.no-emp .jc-leftguide{display:none!important}
+body.mobile.no-emp .jc-leftguide{display:none}
 @media (prefers-reduced-motion:reduce){body.mobile.no-emp .roster-empty-note{transition:none}}
 </style>
 <style>/*beauty6-b309 jc-orgempty: org canvas empty (lazy chunk not loaded / no employees yet) was a whole blank dotted screen with no word and no next step; CSS-only guidance, shape unchanged, no new manager*/
@@ -19168,15 +19171,16 @@ body.mobile .ph-list .roster-empty-note .roster-empty-brand{margin-bottom:var(--
 @media (prefers-reduced-motion:reduce){body.mobile .roster-empty-note .roster-empty-brand{animation:none}}
 </style>
 <style>/*beauty6-b312 jc-topalign: mobile top bar connect-local pill sat 4px lower than siblings (badge margin-top 8 + padding 4 made it the tallest row item, y28 vs y24); CSS-only alignment, shape unchanged, no new manager*/
-body.mobile #jcModeBadgeM{margin-top:0!important;padding:0!important}
+#jcModeBadge,#jcModeBadgeM{padding:var(--sp-1) var(--sp-2);margin-top:var(--sp-2)}
+body.mobile #jcModeBadgeM{margin-top:0;padding:0}
 @media (prefers-reduced-motion:reduce){body.mobile #jcModeBadgeM{transition:none}}
 </style>
 <style>/*beauty6-b313 jc-badgepad: b312 zeroed the mobile badge padding to align the top bar, which also stripped its horizontal inset so the connect-local label sat 4px from the pill edge (desktop inset is 12px); restore 4px each side, row y/height unchanged, space selector yields the 8px, shape unchanged, no new manager*/
-body.mobile .ph-head #jcModeBadgeM{padding-left:var(--sp-1,4px)!important;padding-right:var(--sp-1,4px)!important}
+body.mobile .ph-head #jcModeBadgeM{padding-left:var(--sp-1,4px);padding-right:var(--sp-1,4px)}
 @media (prefers-reduced-motion:reduce){body.mobile .ph-head #jcModeBadgeM{transition:none}}
 </style>
 <style>/*beauty6-b314 jc-brandfit: welcome/empty mascot imgs are 249x256 in square boxes with object-fit:cover, so the egg bottom and wing tips are flat-cropped by the rounded frame (desktop 200x200 measured); contain shows the whole mascot, box size/shape unchanged, no new manager*/
-.empty-brand,.roster-empty-brand,.work-empty-brand{object-fit:contain!important}
+html body .empty-brand.empty-brand,html body .roster-empty-brand.roster-empty-brand,html body .work-empty-brand.work-empty-brand{object-fit:contain}
 </style>
 <style>/*beauty6-b315 jc-collapsechrome: desktop side-head row mixes chrome - space selector and search button carry 1px border + panel bg, but #rosterCollapseBtn (.iconbtn) is borderless transparent, a bare icon floating in the same 36x44 row (measured both themes); give it the search button chrome, size/position/shape unchanged, no new manager*/
 .side-head #rosterCollapseBtn{border:1px solid var(--line);background:var(--panel)}

@@ -401,9 +401,9 @@
           badge = document.createElement("span");
           badge.id = pair[1];
           badge.setAttribute("role", "status");
-          badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-2);min-height:var(--sp-8);box-sizing:border-box;" +
+          badge.style.cssText = "display:inline-flex;align-items:center;min-height:var(--sp-8);box-sizing:border-box;" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
-            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
+            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none";
           host.insertBefore(badge, host.children[1] || null);
         }
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +

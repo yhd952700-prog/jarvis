@@ -8,7 +8,7 @@ def test_b313_mobile_badge_text_inset_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b313' in s, rel
         assert 'jc-badgepad' in s, rel
-        assert 'body.mobile .ph-head #jcModeBadgeM{padding-left:var(--sp-1,4px)!important;padding-right:var(--sp-1,4px)!important}' in s, rel
+        assert 'body.mobile .ph-head #jcModeBadgeM{padding-left:var(--sp-1,4px);padding-right:var(--sp-1,4px)}' in s, rel
 
 def test_b313_no_new_manager_186_kept():
     chk = (ROOT / 'docs/MASTER-186-CHECKLIST-20261227.md').read_text(encoding='utf-8')

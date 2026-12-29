@@ -545,6 +545,8 @@ def test_duplicate_path_literal_census_registered():
     # ci-dc 登记 189 -> 188 条: requestVaultUse 删除后
     # /use-requests 只剩 owner-action 一处脱册,
     # /v1/vault/entries/ 5 -> 4, 其余不变。
+    # ci50 登记: R17 界面迁 owner/search, accounts/delete-my-data
+    # 改名 owner/delete-my-data, knowledge/search 双通道入册。
     # ci16 登记 188 -> 192 条: connect-slack/wordpress
     # (账号直达 vs 服务解析), model-hub catalog/models,
     # workspace/name GET vs PUT, connect-apps/accounts/ +1。
@@ -574,7 +576,7 @@ def test_duplicate_path_literal_census_registered():
         "/subtasks/": 2, "/takeover": 3, "/tasks/": 2,
         "/terminal/sessions/": 3, "/test": 2, "/tracks": 2,
         "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2,
-        "/v1/a2a/settings": 2, "/v1/owner/delete-my-data": 2, "/v1/approvals-center/": 2,
+        "/v1/a2a/settings": 2, "/v1/knowledge/search": 2, "/v1/owner/delete-my-data": 2, "/v1/approvals-center/": 2,
         "/v1/approvals/": 4, "/v1/biz": 20, "/v1/briefing/broadcast/": 2,
         "/v1/calendar/events": 2, "/v1/channels/": 5, "/v1/chat/history?session_id=": 3,
         "/v1/chat/sessions/": 5, "/v1/code-graph/status": 2, "/v1/companies": 2,
