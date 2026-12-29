@@ -834,6 +834,107 @@ def _criteria_fold(key: str) -> str:
             "NFKC", _decoded_key_text(key))).strip().casefold()
 
 
+def _namespace_rest_shadow(text: str) -> Optional[str]:
+    """Rest after a namespace head, else None.
+
+    Verifier-check-c: ``account:written`` / ``tenant:file`` /
+    ``human密written`` claimed a missing artifact beside a
+    matching status and verified SUCCESS, while the bare
+    claim was checked.  Namespace judgement delegates to
+    compliance (``_namespace_rest``) and the mascot synonym
+    stems (tenant/org/workspace heads compliance does not
+    carry); ``read:docs`` / ``llama3:8b`` keep.
+    """
+    from .compliance_value import _namespace_rest
+    rest = _namespace_rest(text)
+    if rest is not None:
+        return rest
+    from .mascot_value import (
+        _SYNONYM_NAMESPACE_STEMS, _synonym_namespace_refused)
+    if not _synonym_namespace_refused(text):
+        return None
+    head, sep, tail = text.partition(":")
+    if sep and tail and head.strip(
+            "[]()«»").casefold() in _SYNONYM_NAMESPACE_STEMS:
+        return tail
+    match = _re.match(r"[^\x00-\x7f]+", text)
+    if match:
+        return text[match.end():] or None
+    # Leet/CJK-separator synonym head: rest is the tail after
+    # the first separator run.
+    match = _re.match(r"[^:/\\|：／•·\s]+[:/\\|：／•·]+(.+)$", text)
+    if match:
+        return match.group(1)
+    match = _re.match(r"[A-Za-z0-9]+[^\x00-\x7f]+(.+)$", text)
+    return match.group(1) if match else None
+
+
+def _reserved_shadow_key(key: Any) -> Optional[str]:
+    """Reserved criteria key a spelling poses as, else None.
+
+    Verifier-check-c: leet/wrapped/dot/trailing-punctuation
+    spellings (``writt3n`` / ``【written】`` / ``w.ritten`` /
+    ``written。``) and namespace spellings
+    (``account:written``) claimed missing artifacts and
+    ``c0ntent`` self-proved by output echo, while exact and
+    encoded spellings were already checked.  Shadow
+    judgement delegates to retention (``shadow_word``);
+    a spaced phrase only poses when a token itself is a
+    namespace/leet reserved spelling (``teacher
+    account:written``), a bare word in prose keeps.
+    """
+    if type(key) is not str or not key or len(key) > MAX_LABEL:
+        return None
+    from .retention_value import shadow_word
+    decoded = _decoded_key_text(key).strip()
+    while _wrapped_text(decoded) and len(decoded) > 2:
+        decoded = decoded[1:-1].strip()
+    # 1-as-i leet (wr1tten / f1le) folds to l in the
+    # retention table; vocab copies carry both readings.
+    copies = {copy.casefold() for copy in _vocab_copies(decoded)}
+    copies.add(shadow_word(decoded))
+    posed = copies & set(RESERVED_CRITERIA_KEYS)
+    if posed:
+        return sorted(posed)[0]
+    rest = _namespace_rest_shadow(decoded)
+    if rest is not None:
+        while _wrapped_text(rest.strip()) and len(rest.strip()) > 2:
+            rest = rest.strip()[1:-1].strip()
+        copies = {copy.casefold()
+                  for copy in _vocab_copies(rest.strip())}
+        copies.add(shadow_word(rest.strip()))
+        posed = copies & set(RESERVED_CRITERIA_KEYS)
+        if posed:
+            return sorted(posed)[0]
+    if any(ch.isspace() for ch in decoded):
+        for token in decoded.split():
+            if token.casefold() in RESERVED_CRITERIA_KEYS:
+                continue
+            posed = _reserved_shadow_key(token)
+            if posed is not None:
+                return posed
+    return None
+
+
+def _output_shadow_fold(key: str) -> str:
+    """Shadow fold of an output key for duplicate judgement.
+
+    Namespace spellings fold to their rest (``account:status``
+    beside ``status`` is one field, not two), everything
+    else delegates to retention ``shadow_word``.
+    """
+    from .retention_value import shadow_word
+    decoded = _decoded_key_text(key).strip()
+    while _wrapped_text(decoded) and len(decoded) > 2:
+        decoded = decoded[1:-1].strip()
+    rest = _namespace_rest_shadow(decoded)
+    if rest is not None:
+        decoded = rest.strip()
+        while _wrapped_text(decoded) and len(decoded) > 2:
+            decoded = decoded[1:-1].strip()
+    return shadow_word(decoded) or _criteria_fold(decoded)
+
+
 #: Never-matching row for an invalid criteria key: dropping the
 #: row would inflate the score (the garbage criterion silently
 #: stops counting), so it stays as one criterion nothing matches.
@@ -891,7 +992,12 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
             out.setdefault(_INVALID_CRITERIA_KEY, object())
             continue
         from .retention_value import shadow_word
-        fold = shadow_word(key) or _criteria_fold(key)
+        # Verifier-check-c: namespace/leet/wrapped reserved
+        # spellings (account:content / c0ntent / 【content】)
+        # canonicalise to the reserved field, so content
+        # cannot self-prove by output echo under a respelling.
+        reserved = _reserved_shadow_key(key)
+        fold = reserved or shadow_word(key) or _criteria_fold(key)
         if fold in seen:
             continue
         seen.add(fold)
@@ -902,12 +1008,11 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
         # never-matching row.
         while _wrapped_text(decoded) and len(decoded) > 2:
             decoded = decoded[1:-1].strip()
-        if _spaced_identity_refused(key):
+        if reserved is not None:
+            out[reserved] = dict.__getitem__(value, key)
+        elif _spaced_identity_refused(key):
             out.setdefault(_INVALID_CRITERIA_KEY, object())
             continue
-        if decoded.casefold() in RESERVED_CRITERIA_KEYS:
-            fold = decoded.casefold()
-            out[fold] = dict.__getitem__(value, key)
         elif _criteria_key_invalid(key, decoded):
             out.setdefault(_INVALID_CRITERIA_KEY, object())
         elif len(out) < MAX_ENTRIES:
@@ -922,8 +1027,8 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
 CLAIMED_ARTIFACT_KEYS = ("written", "path", "file")
 
 
-def claimed_artifact(output: Any) -> Any:
-    """Claimed artifact path, None for no claim, False invalid.
+def claimed_artifacts(output: Any) -> Any:
+    """Every claimed artifact path, [] none, False invalid.
 
     Verifier-check-b: only the exact ``written``/``path``/``file``
     spellings were checked, so ``Written`` / ``writ&#101;n`` /
@@ -935,9 +1040,15 @@ def claimed_artifact(output: Any) -> Any:
     no-artifact marker and keeps.  Reads via unbound
     base-class access so an evil dict subclass cannot forge
     or hide a claim through hooks.
+
+    Verifier-check-c: namespace/leet/wrapped spellings
+    (``account:written`` / ``writt3n`` / ``【written】``) were
+    still ignored the same way, and only the first alias was
+    checked -- ``written`` real beside ``path`` missing
+    verified SUCCESS.  Every claimed alias must prove.
     """
     if not isinstance(output, dict):
-        return None
+        return []
     # Continuation e: a garbage prefix past the entry cap hid
     # the claimed artifact (read as no claim, verified
     # SUCCESS).  Wide-scan; an unscanned remainder could hide
@@ -948,7 +1059,7 @@ def claimed_artifact(output: Any) -> Any:
     for key in list(dict.keys(output))[:MAX_SCAN]:
         if type(key) is not str or len(key) > MAX_LABEL:
             continue
-        fold = _criteria_fold(key)
+        fold = _reserved_shadow_key(key)
         if fold not in CLAIMED_ARTIFACT_KEYS:
             continue
         value = dict.__getitem__(output, key)
@@ -957,10 +1068,23 @@ def claimed_artifact(output: Any) -> Any:
         if fold in claims and claims[fold] != value:
             return False
         claims[fold] = value
+    paths = []
     for name in CLAIMED_ARTIFACT_KEYS:
         if name in claims:
-            return artifact_path_or_none(claims[name]) or False
-    return None
+            judged = artifact_path_or_none(claims[name])
+            if judged is None:
+                return False
+            if judged not in paths:
+                paths.append(judged)
+    return paths
+
+
+def claimed_artifact(output: Any) -> Any:
+    """First claimed artifact path, None for no claim, False invalid."""
+    paths = claimed_artifacts(output)
+    if paths is False:
+        return False
+    return paths[0] if paths else None
 
 
 def merged_criteria_or_empty(base: Any, override: Any) -> Dict[str, Any]:
@@ -979,6 +1103,58 @@ def merged_criteria_or_empty(base: Any, override: Any) -> Dict[str, Any]:
                 del out[existing]
         out[key] = value
     return out
+
+
+def criteria_actual_or_empty(output: Any) -> Dict[str, Any]:
+    """Output judged for criteria matching, shadow-safe.
+
+    Verifier-check-c: ``status: ok`` beside ``Status: bad``
+    (encoded/leet/namespace spellings likewise) verified
+    SUCCESS -- the contradicting shadow duplicate was
+    ignored, two opposite answers for one field.  A shadow
+    duplicate that disagrees removes the field, so it reads
+    missing and never matches; agreeing duplicates keep.
+    Only exact str keys match (an evil str subclass key
+    matched by hash/eq); a dict subclass still judges
+    through the cleaned mapping first.
+    """
+    if not isinstance(output, dict):
+        return {}
+    if type(output) is dict:
+        actual = {
+            key: dict.__getitem__(output, key)
+            for key in list(dict.keys(output))[:MAX_SCAN]
+            if type(key) is str}
+    else:
+        actual = judged_output_or_empty(output)
+    seen: Dict[str, Any] = {}
+    conflicted = set()
+    for key in list(dict.keys(output))[:MAX_SCAN]:
+        if type(key) is not str or len(key) > MAX_LABEL:
+            continue
+        fold = _output_shadow_fold(key)
+        if not fold:
+            continue
+        value = dict.__getitem__(output, key)
+        if fold in seen:
+            if not values_match(seen[fold], value):
+                conflicted.add(fold)
+        else:
+            seen[fold] = value
+    if conflicted:
+        actual = {
+            key: value for key, value in actual.items()
+            if type(key) is str
+            and _output_shadow_fold(key) not in conflicted}
+    # Reserved shadow spellings read as the true field, so a
+    # leet/namespace claimed key matches the canonical
+    # written/path/file criterion it already proved against.
+    canonical: Dict[str, Any] = {}
+    for key, value in actual.items():
+        reserved = _reserved_shadow_key(key) \
+            if type(key) is str else None
+        canonical.setdefault(reserved or key, value)
+    return canonical
 
 
 def _values_match_judged(expected: Any, actual: Any, depth: int) -> bool:

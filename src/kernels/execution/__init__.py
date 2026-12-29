@@ -34,6 +34,8 @@ from src.common.executor_value import (
     capability_in_list as _capability_in_list,
     capability_label_or_empty as _capability_label_or_empty,
     claimed_artifact as _claimed_artifact,
+    claimed_artifacts as _claimed_artifacts,
+    criteria_actual_or_empty as _criteria_actual_or_empty,
     merged_criteria_or_empty as _merged_criteria_or_empty,
     mismatch_detail as _mismatch_detail,
     plan_mode_or_default as _plan_mode_or_default,
@@ -2214,8 +2216,13 @@ class Verifier:
         expected: Dict[str, Any] = _merged_criteria_or_empty(
             criteria, expected_outputs)
         actual = output_raw
-        if isinstance(actual, dict) and type(actual) is not dict:
-            actual = _judged_output_or_empty(actual)
+        if isinstance(actual, dict):
+            # Verifier-check-c: shadow-duplicate output keys
+            # contradicting the exact key were ignored beside
+            # a matching exact value, and an evil str key
+            # matched by hash/eq; judgement delegates to the
+            # executor authority.
+            actual = _criteria_actual_or_empty(actual)
 
         # Root-cause guard (Phase 3): a capability may return None or a
         # non-dict output (e.g. a real tool failure). The previous code did
@@ -2374,17 +2381,21 @@ class Verifier:
         content was actually read back and matched (verifier-check:
         content-only criteria scored 1.0 with zero checks).
         """
-        # 1) Detect a claimed path: prefer a write-key in the action
-        #    output, else in the expected criteria.  Verifier-check-b:
-        #    shadow/encoded spellings and garbage-typed claims were
-        #    ignored beside a matching status; judgement delegates
-        #    to the executor authority (False = invalid claim).
-        claimed_path = _claimed_artifact(output)
-        if claimed_path is None:
-            claimed_path = _claimed_artifact(expected)
-        if claimed_path is None:
+        # 1) Detect claimed paths: prefer write-keys in the
+        #    action output, else in the expected criteria.
+        #    Verifier-check-b: shadow/encoded spellings and
+        #    garbage-typed claims were ignored beside a
+        #    matching status; judgement delegates to the
+        #    executor authority (False = invalid claim).
+        #    Verifier-check-c: namespace/leet spellings were
+        #    still ignored, and only the first alias was
+        #    checked -- every claimed alias must prove.
+        claimed_paths = _claimed_artifacts(output)
+        if claimed_paths == []:
+            claimed_paths = _claimed_artifacts(expected)
+        if claimed_paths == []:
             return None, False
-        if claimed_path is False:
+        if claimed_paths is False:
             return VerificationResult(
                 task_id=task_id,
                 result=VerifyResult.FAILED,
@@ -2396,70 +2407,79 @@ class Verifier:
                 replan_required=True,
             ), False
 
-        # 3) Independent disk check. The capability claimed to write a file;
-        #    prove it. A missing artifact means success was self-proclaimed.
-        #    Only a regular file proves it -- a directory is not a
-        #    written artifact.  Verifier-check: an empty file and a
-        #    symlink to a pre-existing file also verified here while
-        #    artifact_currently_exists read both unproven -- one
-        #    judgement: non-empty regular file, never a symlink
-        #    (an explicitly empty expected content is the one
-        #    empty file that proves itself by matching).
-        try:
-            proven_file = not os.path.islink(claimed_path) \
-                and os.path.isfile(claimed_path) \
-                and (os.path.getsize(claimed_path) > 0
-                     or expected.get("content") == "")
-        except OSError:
-            proven_file = False
-        if not proven_file:
+        # 4) Optional content verification. ``content`` is the
+        #    file's expected contents (not an output-dict key),
+        #    provided via criteria.
+        expected_content = expected.get("content")
+        if expected_content is not None \
+                and type(expected_content) is not str:
             return VerificationResult(
                 task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
-                feedback=(
-                    "file not present on disk: action claimed success "
-                    "but no artifact file at the claimed path"
-                ),
+                feedback="expected content is not judged text",
                 replan_required=True,
             ), False
 
-        # 4) Optional content verification. ``content`` is the file's expected
-        #    contents (not an output-dict key), provided via criteria.
-        expected_content = expected.get("content")
-        if expected_content is not None:
-            if type(expected_content) is not str:
-                return VerificationResult(
-                    task_id=task_id,
-                    result=VerifyResult.FAILED,
-                    score=0.0,
-                    feedback="expected content is not judged text",
-                    replan_required=True,
-                ), False
+        for claimed_path in claimed_paths:
+            # Independent disk check. The capability claimed
+            # to write a file; prove it. A missing artifact
+            # means success was self-proclaimed. Only a
+            # regular file proves it -- a directory is not a
+            # written artifact. Verifier-check: an empty file
+            # and a symlink to a pre-existing file also
+            # verified here while artifact_currently_exists
+            # read both unproven -- one judgement: non-empty
+            # regular file, never a symlink (an explicitly
+            # empty expected content is the one empty file
+            # that proves itself by matching).
             try:
-                # Bounded read: one char past the expected length
-                # proves mismatch without loading a huge file.
-                with open(claimed_path, "r", encoding="utf-8") as f:
-                    actual_content = f.read(len(expected_content) + 1)
-            except (OSError, UnicodeDecodeError):
-                return VerificationResult(
-                    task_id=task_id,
-                    result=VerifyResult.FAILED,
-                    score=0.0,
-                    feedback="could not read back the written file",
-                    replan_required=True,
-                ), False
-            if actual_content != expected_content:
+                proven_file = not os.path.islink(claimed_path) \
+                    and os.path.isfile(claimed_path) \
+                    and (os.path.getsize(claimed_path) > 0
+                         or expected_content == "")
+            except OSError:
+                proven_file = False
+            if not proven_file:
                 return VerificationResult(
                     task_id=task_id,
                     result=VerifyResult.FAILED,
                     score=0.0,
                     feedback=(
-                        "content mismatch for the written file: "
-                        f"expected {len(expected_content)} chars"
+                        "file not present on disk: action claimed "
+                        "success but no artifact file at the "
+                        "claimed path"
                     ),
                     replan_required=True,
                 ), False
+            if expected_content is not None:
+                try:
+                    # Bounded read: one char past the expected
+                    # length proves mismatch without loading a
+                    # huge file.
+                    with open(claimed_path, "r",
+                              encoding="utf-8") as f:
+                        actual_content = f.read(
+                            len(expected_content) + 1)
+                except (OSError, UnicodeDecodeError):
+                    return VerificationResult(
+                        task_id=task_id,
+                        result=VerifyResult.FAILED,
+                        score=0.0,
+                        feedback="could not read back the written file",
+                        replan_required=True,
+                    ), False
+                if actual_content != expected_content:
+                    return VerificationResult(
+                        task_id=task_id,
+                        result=VerifyResult.FAILED,
+                        score=0.0,
+                        feedback=(
+                            "content mismatch for the written file: "
+                            f"expected {len(expected_content)} chars"
+                        ),
+                        replan_required=True,
+                    ), False
 
         # Artifact exists (and content matches, if requested). Let normal
         # dict-matching proceed for any remaining non-file criteria.
