@@ -475,7 +475,20 @@ def company_name_key(value: Any) -> str:
                 or _has_invisible(raw) or _secret_variant(raw):
             return ""
         judged = raw
-    return " ".join(mcp_classify_text(judged).split())
+    # company-check-f: wrapped/variant spellings ([Acme] /
+    # Acme• / alice•bob) are refused as stored names, but
+    # their duplicate key missed the company they shadow;
+    # fold the wrapper/variant spelling onto the bare name
+    # for judgement only, stored names never rewritten.
+    folded = judged.strip()
+    pairs = {"[": "]", "(": ")", "«": "»", "<": ">"}
+    while len(folded) > 2 and folded[0] in pairs \
+            and folded[-1] == pairs[folded[0]]:
+        folded = folded[1:-1].strip()
+    folded = folded.rstrip("•·。")
+    for variant in "•·⁄⧵⧸∕":
+        folded = folded.replace(variant, ".")
+    return " ".join(mcp_classify_text(folded).split())
 
 
 def shadow_key_or_none(value: Any) -> Optional[str]:
@@ -593,6 +606,36 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset({
        for suffix in ("id", "key", "name", "title", "handle",
                       "urn", "arn", "slug", "ref", "uuid",
                       "guid", "code")})
+
+
+# company-check-f: bare company stems and the franchisee/
+# licensee/dealer/retailer/wholesaler/conglomerate/acquirer/
+# employer/entity/ultimate-parent/root-company spellings are
+# the same ownership declaration beside the canonical keys;
+# name/title/handle/urn/arn spellings of the company stems
+# too.  Refuse the whole meta fail-closed.
+_COMPANY_STEMS = (
+    "firm", "enterprise", "business", "corp", "corporation",
+    "holding", "subsidiary", "division", "branch",
+    "department", "unit", "parent", "affiliate", "franchise",
+    "brand", "store", "shop", "merchant", "seller", "vendor",
+    "partner", "supplier", "factory", "manufacturer",
+    "distributor", "reseller", "franchisee", "licensee",
+    "dealer", "retailer", "wholesaler", "conglomerate",
+    "acquirer", "employer", "headquarters", "hq",
+    "legalentity", "entity", "ultimateparent", "rootcompany",
+    "topcompany", "ownercompany", "owningcompany",
+    "controllingcompany", "acquiringcompany",
+    "registeredcompany", "incorporation", "parentcompany",
+    "holdingcompany", "groupcompany")
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    set(_COMPANY_STEMS)
+    | {stem + suffix
+       for stem in _COMPANY_STEMS
+       for suffix in ("id", "slug", "ref", "uuid", "guid",
+                      "code", "key", "name", "title", "handle",
+                      "urn", "arn")}
+    | {"x" + stem + "id" for stem in _COMPANY_STEMS})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -1153,11 +1196,17 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
             from .grant_value import (
                 _named_entity_shadow as _entity_shadow_key)
             from .privacy_value import _is_plaintext_field
+            from .redaction import _is_pii_key
             # space-check-f: leet secret keys (``passw0rd`` /
             # ``t0ken``) rode layouts beside the synonym keys
             # already refused; judgement delegates to privacy.
+            # company-check-f: labelled PII keys (身份证号 /
+            # voter_id / credit_score) rode layout values
+            # beside the text face that refused them;
+            # judgement delegates to redaction.
             if _sensitive_key(canonical) \
                     or _is_plaintext_field(key) \
+                    or _is_pii_key(key) \
                     or _entity_shadow_key(key):
                 return None
             # isolation-check-c: a leet shadow key (``4uthor``
@@ -1323,6 +1372,31 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     from .grant_value import _named_entity_shadow
     if _named_entity_shadow(text) or _qp_shadow(text):
         return None
+    # company-check-f: labelled PII / synonym-secret
+    # filenames (身份证号-<号码>.txt / voter-id-<value> /
+    # invite_code-<value>) rode rel paths beside the archive
+    # members already refused; filename separators hide the
+    # label colon/space, so judge a separator-folded copy
+    # and label-prefix tokens, delegating to redaction /
+    # privacy.  Prose filenames (password-manager /
+    # credit-score-explained) keep: no digit/long value tail.
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key, pii_violations
+    folded = _re.sub(r"[-_/.]+", " ", text)
+    if pii_violations(text) or pii_violations(folded):
+        return None
+    for segment in text.split("/"):
+        stem = segment.rsplit(".", 1)[0] \
+            if "." in segment else segment
+        tokens = [t for t in _re.split(r"[-_]+", stem) if t]
+        for cut in range(1, len(tokens)):
+            prefix = "_".join(tokens[:cut])
+            rest = "".join(tokens[cut:])
+            if (_is_pii_key(prefix)
+                    or _is_plaintext_field(prefix)) \
+                    and (any(ch.isdigit() for ch in rest)
+                         or len(rest) >= 12):
+                return None
     parts = text.split("/")
     for part in parts:
         # space-check-f: wrapped/variant/overlay segments
