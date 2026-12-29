@@ -78,15 +78,30 @@ def _load(path: Path | None = None) -> dict[str, Any]:
         raise ContractExpiryError(
             f"合同账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc
+    # contract-check-e: duplicate keys silently replaced the
+    # ledger, extra secret fields rode every save, unbounded
+    # rows hid true contracts behind garbage prefixes.
+    if len(text) > 16 * 1024 * 1024:
+        raise ContractExpiryError("合同账本过大，已停止操作，原文件保留。")
+    def _no_dup(pairs):
+        obj = {}
+        for key, val in pairs:
+            if key in obj:
+                raise ValueError("duplicate key")
+            obj[key] = val
+        return obj
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, object_pairs_hook=_no_dup)
     except ValueError as exc:
         raise ContractExpiryError(
             "合同账本已损坏（JSON 无法解析），已停止操作，"
             "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
         raise ContractExpiryError("合同账本已损坏（根节点不是对象），原文件保留。")
-    if not isinstance(raw.setdefault("contracts", []), list):
+    if set(raw) - {"contracts"}:
+        raise ContractExpiryError("合同账本已损坏（未知字段），原文件保留。")
+    if not isinstance(raw.setdefault("contracts", []), list) \
+            or len(raw["contracts"]) > 10000:
         raise ContractExpiryError("合同账本已损坏（contracts 形状非法），原文件保留。")
     return raw
 
@@ -103,6 +118,10 @@ def _save(state: dict[str, Any], path: Path | None = None) -> None:
     from src.common.atomic_write import atomic_write_json
 
     atomic_write_json(_store_path(path), state)
+
+
+def _row_space_matches(row: Any, space: str) -> bool:
+    return isinstance(row, dict) and _space_value(row.get("space_id")) == space and bool(space)
 
 
 def _space_value(space_id: Any) -> str:
@@ -247,16 +266,14 @@ def _find_facts(rows: list[Any], contract_id: str,
         judged_id = contract_id_or_none(contract_id)
         row_id = row["id"]
         id_match = (judged_id is not None
-                    and isinstance(row_id, str)
-                    and row_id == judged_id)
+                    and contract_id_or_none(row_id) == judged_id)
         if id_match and "space_id" not in row:
             facts.append({"row_error": True})
             continue
         facts.append({
             "row_error": False,
             "id_match": id_match,
-            "space_match": isinstance(row.get("space_id"), str)
-            and row.get("space_id") == space,
+            "space_match": _row_space_matches(row, space),
         })
     return facts
 
@@ -337,13 +354,12 @@ def list_contracts(*, space_id: str,
     space = _space_value(space_id)
     rows, pending = _rows_of(_load(path))
     matched = [i for i, r in enumerate(rows)
-               if isinstance(r, dict)
-               and isinstance(r.get("space_id"), str)
-               and r.get("space_id") == space]
+               if _row_space_matches(r, space)]
     ranks: dict[int, int] = {}
     list_error = None
     try:
-        ordered = sorted(matched, key=lambda i: rows[i]["expires_on"])
+        ordered = sorted(matched, key=lambda i: _date_fact(
+            rows[i].get("expires_on"))[1])
         ranks = {index: rank for rank, index in enumerate(ordered)}
     except KeyError:
         list_error = "key"
@@ -351,9 +367,7 @@ def list_contracts(*, space_id: str,
         list_error = "type"
     facts = [{
         "row_error": not isinstance(row, dict),
-        "space_match": isinstance(row, dict)
-        and isinstance(row.get("space_id"), str)
-        and row.get("space_id") == space,
+        "space_match": _row_space_matches(row, space),
         "expiry_rank": ranks.get(i, 0),
     } for i, row in enumerate(rows)]
     verdict = _judge("list", space, {
@@ -365,6 +379,17 @@ def list_contracts(*, space_id: str,
     from src.common.contract_value import clean_contract_row
 
     return [clean_contract_row(rows[i]) for i in verdict["indices"]]
+
+
+def _status_active(row: dict[str, Any]) -> bool:
+    from src.common.contract_value import status_is_active
+    return status_is_active(row.get("status"))
+
+
+def _notified_matches(row: dict[str, Any]) -> bool:
+    from src.common.contract_value import notified_matches
+    return notified_matches(row.get("notified_for"),
+                            row.get("expires_on"))
 
 
 def _today_fact(today: str | None) -> tuple[bool, int]:
@@ -387,9 +412,8 @@ def due_contracts(*, space_id: str, today: str | None = None,
             continue
         facts.append({
             "row_error": False,
-            "space_match": isinstance(row.get("space_id"), str)
-            and row.get("space_id") == space,
-            "status_active": row.get("status") == "active",
+            "space_match": _row_space_matches(row, space),
+            "status_active": _status_active(row),
             **_expiry_lead_facts(row),
         })
     verdict = _judge("due", space, {
@@ -459,9 +483,8 @@ def poll_expiries(*, today: str | None = None,
                 continue
             facts.append({
                 "row_error": False,
-                "status_active": row.get("status") == "active",
-                "notified_matches":
-                    row.get("notified_for") == row.get("expires_on"),
+                "status_active": _status_active(row),
+                "notified_matches": _notified_matches(row),
                 **_expiry_lead_facts(row),
             })
         verdict = _judge("poll", "", {

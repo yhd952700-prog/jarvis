@@ -12,8 +12,9 @@ timestamps to memory_value.
 """
 from __future__ import annotations
 
-import os
-from datetime import date, datetime
+import re
+import unicodedata
+from datetime import date
 from pathlib import Path
 from typing import Any, Optional
 
@@ -26,39 +27,60 @@ MAX_LEAD_DAYS = 3650
 MAX_REVIEW_TEXT_CHARS = 2_000_000
 
 
+def _identity_or_none(value: Any) -> Optional[str]:
+    # contract-check-e: fullwidth spelling is the same Space/id,
+    # homoglyph/edge/namespace/secret spellings are not a second
+    # ledger beside the bare identity. Principal authority judges.
+    from src.common.distill_value import secret_shaped
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        principal_or_none)
+    judged = principal_or_none(value)
+    if judged is None or len(judged) > MAX_SPACE_CHARS \
+            or secret_shaped(judged) \
+            or identity_shape_refused(judged) \
+            or identity_edge_refused(judged):
+        return None
+    return judged
+
+
 def space_id_or_empty(value: Any) -> str:
-    judged = judge_single_line(value, MAX_SPACE_CHARS)
-    return judged if judged is not None else ""
+    return _identity_or_none(value) or ""
 
 
 def label_or_none(value: Any) -> Optional[str]:
     """Single-line label; None unset reads "", garbage reads None.
 
-    Overlong labels keep the existing truncation plan (TS caps at
-    200), so judgement caps far above it and folds control/bidi
-    characters instead of storing forged extra lines.
+    Encoded/homoglyph secret spellings (contract-check-e) are the
+    same secret and refuse, never ride the ledger/notification.
     """
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    return single_line_for_prompt(value, MAX_LABEL_CHARS)
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(value):
+        return None
+    result = single_line_for_prompt(value, MAX_LABEL_CHARS)
+    if result and secret_shaped(result):
+        return None
+    return result
 
 
 def contract_id_or_none(value: Any) -> Optional[str]:
-    judged = judge_single_line(value, 128)
-    return judged or None
+    return _identity_or_none(value)
 
 
 def lead_days_fact(value: Any) -> tuple[str, int]:
     """(state, lead): only a true int within the gateway bound.
 
     Negative ints stay "ok" so the TS core keeps its lead_negative
-    refusal order; bool/float/string/huge are shape errors.
+    refusal order; bool/float/string/huge/evil-subclass are shape
+    errors (contract-check-e: evil __gt__ rode 99999 as ok).
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return "type_error", 0
-    if value > MAX_LEAD_DAYS:
+    if not -MAX_LEAD_DAYS <= value <= MAX_LEAD_DAYS:
         return "value_error", 0
     return "ok", value
 
@@ -70,51 +92,73 @@ def stored_lead_days(value: Any) -> int:
     return lead
 
 
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+
+
 def date_fact(value: Any) -> tuple[bool, int, Optional[date]]:
-    if isinstance(value, datetime):
-        return False, 0, None
-    if isinstance(value, date):
+    # contract-check-e: producer writes isoformat only; basic/
+    # week/padded spellings sorted and notified-matched as a
+    # second date beside the canonical one, evil strip forged.
+    if type(value) is date:
         return True, value.toordinal(), value
-    if not isinstance(value, str) or len(value.strip()) > 32:
+    if type(value) is not str or not _DATE_RE.match(value):
         return False, 0, None
     try:
-        parsed = date.fromisoformat(value.strip())
+        parsed = date.fromisoformat(value)
     except ValueError:
         return False, 0, None
     return True, parsed.toordinal(), parsed
 
 
+def status_is_active(value: Any) -> bool:
+    """Shadow active spelling is active (contract-check-e):
+    fullwidth/padded status hid due contracts from poll/due."""
+    if type(value) is not str or len(value) > 64:
+        return False
+    from src.common.principal_names import shadow_fold_text
+    return shadow_fold_text(value).strip() == "active"
+
+
+def notified_matches(notified: Any, expires: Any) -> bool:
+    """Same canonical date, whatever spelling was stored."""
+    n_valid, n_ord, _ = date_fact(notified)
+    e_valid, e_ord, _ = date_fact(expires)
+    return n_valid and e_valid and n_ord == e_ord
+
+
 def date_label(value: Any) -> str:
     """Bounded date text for error messages; garbage never rides."""
-    if isinstance(value, str) and len(value) <= 32:
+    if type(value) is str and len(value) <= 32:
         return repr(value)
     return f"<{type(value).__name__}>"
 
 
 def store_path_or_none(value: Any) -> Optional[Path]:
-    if isinstance(value, str):
-        text = value
-    elif isinstance(value, os.PathLike):
-        try:
-            text = os.fspath(value)
-        except Exception:  # noqa: BLE001 - shape judgement
-            return None
-    else:
+    # contract-check-e: ADS/device/padded/secret path spellings
+    # rode as the ledger path; path authority judges text, each
+    # component must be a real name.
+    from src.common.distill_value import secret_shaped
+    from src.common.path_value import component_or_none, path_text_or_none
+    text = path_text_or_none(value)
+    if text is None or "\x00" in text or secret_shaped(text):
         return None
-    if not isinstance(text, str) or not text or "\x00" in text:
+    parts = text.replace("\\", "/").split("/")
+    if any(part not in ("", ".", "..")
+           and component_or_none(part) is None for part in parts):
         return None
     return Path(text)
 
 
 def clean_contract_row(row: Any) -> dict[str, Any]:
     """Whitelist read of a stored ledger row; garbage reads empty."""
-    if not isinstance(row, dict):
+    if type(row) is not dict:
         return {}
     expires = row.get("expires_on")
     valid, _, parsed = date_fact(expires)
     notified = row.get("notified_for")
     n_valid, _, n_parsed = date_fact(notified)
-    status = judge_single_line(row.get("status"), 32)
+    status = "active" if status_is_active(row.get("status")) \
+        else judge_single_line(row.get("status"), 32)
     return {
         "id": contract_id_or_none(row.get("id")) or "",
         "space_id": space_id_or_empty(row.get("space_id")),
@@ -132,12 +176,20 @@ def clean_contract_row(row: Any) -> dict[str, Any]:
 def review_text_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     if len(value) > MAX_REVIEW_TEXT_CHARS:
         return None
-    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+    # contract-check-e: secret/bidi/PUA/C1 text rode review output.
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(value):
         return None
+    for ch in value:
+        code = ord(ch)
+        if 0xD800 <= code <= 0xDFFF or 0x80 <= code <= 0x9F \
+                or unicodedata.category(ch) in ("Co", "Cf") \
+                and ch not in ("\u200c", "\u200d"):
+            return None
     return value
 
 
