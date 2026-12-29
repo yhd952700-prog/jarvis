@@ -472,3 +472,20 @@ console_provenance.py（console 退役源码已删）；无源只剩
 backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
 映射裁定修复 + Boss 重盖章后追加 export/recovery 等。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R13 release-lock 26 项漂移逐项分类（2026-12-29 线5第十批）
+
+认账：漂移分类/证明层，非真删非真迁非重盖章，证明不算
+完成不算还账。workbench-ui 单例美化 b311 占用，界面可迁
+5 面不硬撞。26 项漂移逐项分类（守卫
+tests/observability/test_oldapi_delete_proof10.py 钉死，
+git show HEAD 全树防 sparse 假绿）：锁定副本含 LiuHao
+旧品牌 23 项、仅内容漂移 3 项（verify_openapi_contract、
+lint_control_claims、env_guard）、含旧 accounts 调用 1 项
+（acceptance/local_attack_surface_e2e，删 export/recovery
+两旧面前须随重盖章同步锁定副本）。一致 5、缺失 13 不变。
+处置须 Boss 裁定后重盖章，本线不代盖、不手改锁定副本。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
+裁定修复 + Boss 重盖章后追加 export/recovery 等。
+运行时计数未积累（常驻旧树）如实标注。
