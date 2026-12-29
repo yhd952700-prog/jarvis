@@ -103,7 +103,7 @@ def build(src: str, boot_asset: str, boot_v5: str,
     assert src.count("</head>") == 1, "</head> 不唯一"
     out = src.replace("</head>", inline + "</head>", 1)
     marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
-    anchor = "<script>\n/* JarvisClean 地基"
+    anchor = "<script>\n/*JarvisClean 地基"
     assert out.count(anchor) == 1, "foundation anchor not unique"
     out = out.replace(anchor, marker + anchor)
     sha = hashlib.sha256(src.encode()).hexdigest()

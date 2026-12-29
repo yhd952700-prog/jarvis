@@ -8714,7 +8714,20 @@ const e = {
   "（点我记一次检测）": "(tap to log one check)",
   "（点我记一次比价）": "(tap to log one comparison)",
   "（点我记一次起草）": "(tap to log one draft)",
-  "（点我记一次预警）": "(tap to log one alert)"
+  "（点我记一次预警）": "(tap to log one alert)",
+  "CEO管家：已记": "CEO steward: logged",
+  "交接管家：已记": "Handover steward: logged",
+  "代码管家：已提交": "Code steward: committed",
+  "家庭管家：已记": "Family steward: logged",
+  "技能管家：已记": "Skills steward: logged",
+  "接力管家：已记": "Relay steward: logged",
+  "求助管家：已记": "Help steward: logged",
+  "浏览器管家：已确认": "Browser steward: confirmed",
+  "电脑管家：已整理": "Computer steward: tidied",
+  "空间管家：已记": "Space steward: logged",
+  "素材管家：已记": "Media steward: logged",
+  "绩效管家：已记": "Performance steward: logged",
+  "（点我记一次）": "(tap to log once)"
 }, t = e;
 export {
   t as dict

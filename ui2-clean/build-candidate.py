@@ -54,7 +54,7 @@ def main(argv: list[str]) -> int:
     validate_source(src, foundation)
 
     marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
-    anchor = "<script>\n/* JarvisClean 地基"
+    anchor = "<script>\n/*JarvisClean 地基"
     assert src.count(anchor) == 1, "foundation anchor not unique"
     sha = hashlib.sha256(src.encode()).hexdigest()
     out = src.replace(anchor, marker + anchor)

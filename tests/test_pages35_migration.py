@@ -986,7 +986,7 @@ def test_vault_inner_tools_secret_not_retained_via_node_harness(tmp_path):
     """W1 保险库整合：原 p35 秘密不留存覆盖迁内页路径——强度只发
     不存、生成一次显示+清除、连接凭据只进 adapter 调用、锁定确认
     后才触发；快照 msg/gen 之外不留秘密。"""
-    seg = _segment("/* 模块7 保险库", "window.JarvisVault=api;") \
+    seg = _segment("/*模块7 保险库", "window.JarvisVault=api;") \
         + "window.JarvisVault=api;\n})();\n"
     harness = tmp_path / "vault_inner_harness.mjs"
     harness.write_text(

@@ -57,7 +57,7 @@ def build(version: str = "", commit: str = "", branch: str = "") -> str:
     marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
     # 清理版基线 index 自包含（adapter 已内嵌、零外部 adapter script）：
     # standalone 标记注入地基 script 之前，模式判定仍只在 adapter 内。
-    anchor = "<script>\n/* JarvisClean 地基"
+    anchor = "<script>\n/*JarvisClean 地基"
     if html.count(anchor) != 1:
         raise SystemExit("clean foundation anchor missing, cannot mark standalone")
     if "__JARVIS_STANDALONE__=true" in html:
