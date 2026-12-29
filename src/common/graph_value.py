@@ -108,12 +108,19 @@ def judged_concept_fold(value: Any) -> str:
     snake_case, camelCase, spaced and hyphenated spellings
     are one concept. Exact strings only; anything else
     folds empty. Judgement only, stored text never
-    rewritten."""
+    rewritten.
+
+    concept-check-b: encoded spellings (``alph&#97;`` /
+    ``alph%61`` / ``\\u0061lpha`` concept, label or
+    relation) never matched the node they name; decoding
+    delegates to the protocol identity authority."""
     if type(value) is not str:
         return ""
     from src.common.principal_names import shadow_fold_text
-    return "".join(ch for ch in shadow_fold_text(value)
-                   if ch.isalnum())
+    from src.common.protocol_value import decoded_identity_text
+    return "".join(
+        ch for ch in shadow_fold_text(decoded_identity_text(value))
+        if ch.isalnum())
 
 
 def judged_graph_id_key(value: Any):
@@ -122,11 +129,21 @@ def judged_graph_id_key(value: Any):
     and a link to the int node rode into the bool node's
     explain). String ids keep graph-check-d semantics
     (fullwidth one node, case distinct); bool/int/float
-    are distinct types. None/garbage has no identity."""
+    are distinct types. None/garbage has no identity.
+
+    concept-check-b: empty/blank string ids collapsed into
+    one node hiding the rest (the missing-id shape with a
+    blank spelling) and a blank link source matched it;
+    blank has no identity, each such node is its own.
+    Encoded id spellings (``&#97;lice``) are the bare id,
+    decoding delegated to the protocol authority; case
+    stays distinct."""
     if type(value) is str:
         import unicodedata
-        return ("str", unicodedata.normalize(
-            "NFKC", value).strip())
+        from src.common.protocol_value import decoded_identity_text
+        folded = unicodedata.normalize(
+            "NFKC", decoded_identity_text(value)).strip()
+        return ("str", folded) if folded else None
     if type(value) is bool:
         return ("bool", value)
     if type(value) is int:

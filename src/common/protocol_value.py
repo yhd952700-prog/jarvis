@@ -42,18 +42,14 @@ def _fold_key(key: str) -> str:
     return " ".join(shadow_fold_text(key).split())
 
 
-def _decoded_fold_key(key: str) -> str:
-    """Key identity after entity/percent/escape decoding.
-
-    protocol-check-f: ``space%5fid`` / ``space&#95;id`` /
-    ``space&lowbar;id`` beside ``space_id`` rode a frame as a
-    second identity for the same field; the shadow fold alone
-    never decoded them.  Judgement only -- a lone encoded-
-    looking key keeps its spelling, only a decoded duplicate
-    refuses.
-    """
+def decoded_identity_text(key: str) -> str:
+    """Entity/percent/escape decoding, bounded three rounds
+    (protocol-check-f; concept-check-b delegates here so
+    encoded spellings are one identity everywhere, never a
+    second decoder). Bare ``&``/``%`` that decode to nothing
+    keep their spelling."""
     if not any(ch in key for ch in "&%\\"):
-        return _fold_key(key)
+        return key
     import html
     import re
     from urllib.parse import unquote
@@ -66,7 +62,20 @@ def _decoded_fold_key(key: str) -> str:
         if nxt == decoded:
             break
         decoded = nxt
-    return _fold_key(decoded)
+    return decoded
+
+
+def _decoded_fold_key(key: str) -> str:
+    """Key identity after entity/percent/escape decoding.
+
+    protocol-check-f: ``space%5fid`` / ``space&#95;id`` /
+    ``space&lowbar;id`` beside ``space_id`` rode a frame as a
+    second identity for the same field; the shadow fold alone
+    never decoded them.  Judgement only -- a lone encoded-
+    looking key keeps its spelling, only a decoded duplicate
+    refuses.
+    """
+    return _fold_key(decoded_identity_text(key))
 
 
 def _canonical_fields(frame: Dict[str, Any],
