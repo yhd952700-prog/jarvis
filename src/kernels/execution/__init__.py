@@ -33,6 +33,7 @@ from src.common.executor_value import (
     action_shape_or_none as _action_shape_or_none,
     capability_in_list as _capability_in_list,
     capability_label_or_empty as _capability_label_or_empty,
+    claimed_artifact as _claimed_artifact,
     merged_criteria_or_empty as _merged_criteria_or_empty,
     mismatch_detail as _mismatch_detail,
     plan_mode_or_default as _plan_mode_or_default,
@@ -2120,15 +2121,11 @@ def artifact_path_from_output(output: Any) -> Optional[str]:
     Defect-E journal verification: only a task that DECLARES an artifact can have
     that artifact checked later.
     """
-    if not isinstance(output, dict):
-        return None
-    for key in _FILE_WRITE_KEYS:
-        # Unbound base-class access: an evil dict subclass cannot
-        # forge a declared artifact through get().
-        path = _artifact_path_or_none(dict.get(output, key))
-        if path is not None:
-            return path
-    return None
+    # Verifier-check-b: shadow/encoded spellings are the same
+    # claim (``Written`` claimed a missing file this read as no
+    # artifact); judgement delegates to the executor authority.
+    claimed = _claimed_artifact(output)
+    return claimed if type(claimed) is str else None
 
 
 def artifact_currently_exists(path: Optional[str]) -> Optional[bool]:
@@ -2145,7 +2142,11 @@ def artifact_currently_exists(path: Optional[str]) -> Optional[bool]:
     """
     judged = _artifact_path_or_none(path)
     if judged is None:
-        return None if not path else False
+        # Verifier-check-b: ``not path`` ran an evil __bool__
+        # hook and crashed; only absent/empty exact text is
+        # "nothing declared", garbage declared is unproven.
+        return None if path is None or (
+            type(path) is str and not path) else False
     try:
         # Only a regular non-empty file proves the artifact: a
         # directory (getsize > 0) or fifo is not a written file.
@@ -2171,13 +2172,29 @@ class Verifier:
         criteria: Optional[Dict[str, Any]] = None
     ) -> VerificationResult:
         """Verify task outcome."""
+        # Verifier-check-b: evil property hooks / missing task
+        # or result crashed verify() instead of failing closed.
+        try:
+            task_id = task.id
+            success = action_result.success
+            error_raw = action_result.error
+            expected_outputs = task.expected_outputs
+            output_raw = action_result.output
+        except Exception:
+            return VerificationResult(
+                task_id="",
+                result=VerifyResult.FAILED,
+                score=0.0,
+                feedback="Action result shape is not judged",
+                replan_required=True,
+            )
         # Verifier-check: fields tampered after construction judge
         # again here -- success="false"/1 bool()-read as success,
         # and an evil/container error crashed or repr-rode feedback.
-        if not _flag_or_false(action_result.success):
-            error = _error_text_or_none(action_result.error)
+        if not _flag_or_false(success):
+            error = _error_text_or_none(error_raw)
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 feedback=f"Action failed: {error}" if error
@@ -2195,8 +2212,8 @@ class Verifier:
         # output reads through unbound base-class access, and a
         # dict subclass is judged to a clean copy first.
         expected: Dict[str, Any] = _merged_criteria_or_empty(
-            criteria, task.expected_outputs)
-        actual = action_result.output
+            criteria, expected_outputs)
+        actual = output_raw
         if isinstance(actual, dict) and type(actual) is not dict:
             actual = _judged_output_or_empty(actual)
 
@@ -2208,7 +2225,7 @@ class Verifier:
         # `action_result.success is False` branch above.
         if not isinstance(actual, dict):
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 feedback=f"Action output is not a dict: {type(actual).__name__}",
@@ -2221,7 +2238,7 @@ class Verifier:
         # outcome looks like a file write, re-read the disk to confirm the
         # artifact actually exists (and, optionally, matches expected content).
         file_failure, content_verified = self._verify_file_side_effect(
-            task, action_result, expected)
+            task_id, output_raw, expected)
         if file_failure is not None:
             return file_failure
 
@@ -2243,7 +2260,7 @@ class Verifier:
             # simply is not provable from what this kernel can observe. Callers
             # that need a hard guarantee must supply expected_outputs.
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.UNVERIFIED,
                 score=0.0,
                 feedback=(
@@ -2267,7 +2284,7 @@ class Verifier:
             # were checked and score 1.0 was verdict fabrication.
             if content_verified:
                 return VerificationResult(
-                    task_id=task.id,
+                    task_id=task_id,
                     result=VerifyResult.SUCCESS,
                     score=1.0,
                     details={"content": "match"},
@@ -2275,7 +2292,7 @@ class Verifier:
                     replan_required=False,
                 )
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 details={"content": "missing"},
@@ -2318,7 +2335,7 @@ class Verifier:
             feedback = f"Failed: {matches}/{total} criteria"
 
         return VerificationResult(
-            task_id=task.id,
+            task_id=task_id,
             result=result,
             score=score,
             details=details,
@@ -2340,8 +2357,8 @@ class Verifier:
 
     def _verify_file_side_effect(
         self,
-        task: "Task",
-        action_result: "ActionResult",
+        task_id: Any,
+        output: Any,
         expected: Dict[str, Any],
     ) -> Tuple[Optional["VerificationResult"], bool]:
         """Independently confirm a claimed file write actually hit the disk.
@@ -2357,36 +2374,19 @@ class Verifier:
         content was actually read back and matched (verifier-check:
         content-only criteria scored 1.0 with zero checks).
         """
-        output = action_result.output
-
         # 1) Detect a claimed path: prefer a write-key in the action
-        #    output.  execution-check-b: the path judges through the
-        #    same artifact authority as artifact_path_from_output --
-        #    a directory "existed" and verified as a written file,
-        #    and secret-shaped paths rode feedback verbatim.
-        claimed_raw: Any = None
-        if isinstance(output, dict):
-            for key in self._FILE_WRITE_KEYS:
-                value = dict.get(output, key)
-                if isinstance(value, str) and value:
-                    claimed_raw = value
-                    break
-
-        # 2) Fall back to a path under a write-key in the expected criteria
-        #    (e.g. task.expected_outputs carrying the intended artifact path).
-        if claimed_raw is None:
-            for key in self._FILE_WRITE_KEYS:
-                value = expected.get(key)
-                if isinstance(value, str) and value:
-                    claimed_raw = value
-                    break
-
-        if claimed_raw is None:
-            return None, False
-        claimed_path = _artifact_path_or_none(claimed_raw)
+        #    output, else in the expected criteria.  Verifier-check-b:
+        #    shadow/encoded spellings and garbage-typed claims were
+        #    ignored beside a matching status; judgement delegates
+        #    to the executor authority (False = invalid claim).
+        claimed_path = _claimed_artifact(output)
         if claimed_path is None:
+            claimed_path = _claimed_artifact(expected)
+        if claimed_path is None:
+            return None, False
+        if claimed_path is False:
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 feedback=(
@@ -2414,7 +2414,7 @@ class Verifier:
             proven_file = False
         if not proven_file:
             return VerificationResult(
-                task_id=task.id,
+                task_id=task_id,
                 result=VerifyResult.FAILED,
                 score=0.0,
                 feedback=(
@@ -2430,7 +2430,7 @@ class Verifier:
         if expected_content is not None:
             if type(expected_content) is not str:
                 return VerificationResult(
-                    task_id=task.id,
+                    task_id=task_id,
                     result=VerifyResult.FAILED,
                     score=0.0,
                     feedback="expected content is not judged text",
@@ -2443,7 +2443,7 @@ class Verifier:
                     actual_content = f.read(len(expected_content) + 1)
             except (OSError, UnicodeDecodeError):
                 return VerificationResult(
-                    task_id=task.id,
+                    task_id=task_id,
                     result=VerifyResult.FAILED,
                     score=0.0,
                     feedback="could not read back the written file",
@@ -2451,7 +2451,7 @@ class Verifier:
                 ), False
             if actual_content != expected_content:
                 return VerificationResult(
-                    task_id=task.id,
+                    task_id=task_id,
                     result=VerifyResult.FAILED,
                     score=0.0,
                     feedback=(

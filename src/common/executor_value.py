@@ -612,9 +612,54 @@ def action_id_key(goal_id: Any, task_name: Any) -> str:
 RESERVED_CRITERIA_KEYS = ("content", "written", "path", "file")
 
 
+def _decoded_key_text(key: str) -> str:
+    """Entity/percent/escape + quoted-printable key decoding.
+
+    Verifier-check-b: ``cont&#101;nt`` / ``cont%65nt`` /
+    ``cont=65nt`` dodged the reserved content check and
+    self-proved by output echo, and ``writ&#101;n`` claimed a
+    missing file nobody checked.  Decoding delegates to the
+    protocol authority; QP ``=XX`` is the one encoding it does
+    not cover (a bare ``=`` without a hex pair keeps, so
+    ``a=b`` stays a field name).
+    """
+    from .protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(key)
+    return _re.sub(
+        r"=([0-9a-fA-F]{2})",
+        lambda m: chr(int(m.group(1), 16)), decoded)
+
+
 def _criteria_fold(key: str) -> str:
     return shadow_fold_text(
-        _unicodedata.normalize("NFKC", key)).casefold()
+        _unicodedata.normalize(
+            "NFKC", _decoded_key_text(key))).strip().casefold()
+
+
+#: Never-matching row for an invalid criteria key: dropping the
+#: row would inflate the score (the garbage criterion silently
+#: stops counting), so it stays as one criterion nothing matches.
+_INVALID_CRITERIA_KEY = "\x00invalid-criteria"
+
+
+def _criteria_key_invalid(key: str, decoded: str) -> bool:
+    """Filler/entity/injection/secret criteria key second identity.
+
+    Verifier-check-b: ``staㅤtus`` / ``alice&ampbob`` /
+    ``alice;bob`` / ``caf&eacute;`` echoed from output to
+    SUCCESS beside the bare field every other face refuses.
+    Entity judgement delegates to grant, filler to path,
+    secret shape to distill.  ``system.status`` /
+    ``llama3:8b`` / ``AT&T`` / café / ``a=b`` keep.
+    """
+    from .distill_value import secret_shaped
+    from .grant_value import _named_entity_shadow
+    from .path_value import filler_or_noncharacter
+    return (
+        filler_or_noncharacter(key)
+        or _named_entity_shadow(key)
+        or any(ch in ";|?#" for ch in decoded)
+        or secret_shaped(key) or _split_secret(key))
 
 
 def criteria_or_empty(value: Any) -> Dict[str, Any]:
@@ -625,7 +670,11 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
     kept raw for matching; shadow-duplicate keys keep the first.
     Verifier-check: reserved keys canonicalise, so a shadow
     ``Content``/``Written`` spelling cannot dodge (or duplicate)
-    the file-side-effect check.
+    the file-side-effect check.  Verifier-check-b: encoded
+    spellings decode to the true field (``stat&#117;s`` is
+    ``status``), and an invalid-identity key stays as one
+    never-matching criterion instead of echoing to SUCCESS or
+    silently dropping out of the score.
     """
     if type(value) is not dict or len(value) > MAX_ENTRIES:
         return {}
@@ -633,14 +682,60 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
     seen = set()
     for key in dict.keys(value):
         if type(key) is not str or not key or len(key) > MAX_LABEL:
+            out.setdefault(_INVALID_CRITERIA_KEY, object())
             continue
         fold = _criteria_fold(key)
         if fold in seen:
             continue
         seen.add(fold)
-        out[fold if fold in RESERVED_CRITERIA_KEYS else key] = \
-            dict.__getitem__(value, key)
+        decoded = _decoded_key_text(key)
+        if fold in RESERVED_CRITERIA_KEYS:
+            out[fold] = dict.__getitem__(value, key)
+        elif _criteria_key_invalid(key, decoded):
+            out.setdefault(_INVALID_CRITERIA_KEY, object())
+        else:
+            out[decoded] = dict.__getitem__(value, key)
     return out
+
+
+#: Output keys whose value claims a written artifact, in the
+#: historical priority order.
+CLAIMED_ARTIFACT_KEYS = ("written", "path", "file")
+
+
+def claimed_artifact(output: Any) -> Any:
+    """Claimed artifact path, None for no claim, False invalid.
+
+    Verifier-check-b: only the exact ``written``/``path``/``file``
+    spellings were checked, so ``Written`` / ``writ&#101;n`` /
+    filler spellings claimed a missing file beside a matching
+    status and verified SUCCESS, and a garbage-typed claim
+    (list/dict/int) was ignored the same way.  Shadow/encoded
+    spellings are the same claim; exact+shadow duplicates of
+    one key must agree; ``None``/``""`` is the honest
+    no-artifact marker and keeps.  Reads via unbound
+    base-class access so an evil dict subclass cannot forge
+    or hide a claim through hooks.
+    """
+    if not isinstance(output, dict):
+        return None
+    claims: Dict[str, Any] = {}
+    for key in list(dict.keys(output))[:MAX_ENTRIES]:
+        if type(key) is not str or len(key) > MAX_LABEL:
+            continue
+        fold = _criteria_fold(key)
+        if fold not in CLAIMED_ARTIFACT_KEYS:
+            continue
+        value = dict.__getitem__(output, key)
+        if value is None or (type(value) is str and not value):
+            continue
+        if fold in claims and claims[fold] != value:
+            return False
+        claims[fold] = value
+    for name in CLAIMED_ARTIFACT_KEYS:
+        if name in claims:
+            return artifact_path_or_none(claims[name]) or False
+    return None
 
 
 def merged_criteria_or_empty(base: Any, override: Any) -> Dict[str, Any]:
