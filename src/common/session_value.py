@@ -54,6 +54,33 @@ def _noncharacter(ch: str) -> bool:
         or (ord(ch) & 0xFFFE) == 0xFFFE
 
 
+def _filler(text: str) -> bool:
+    # Invisible filler glyphs (Hangul/Braille blank/object
+    # replacement/Khmer) rode label/preview/params/header text
+    # as a shadow identity (m); delegate to the path authority.
+    from .path_value import filler_or_noncharacter
+    return filler_or_noncharacter(text)
+
+
+def _decoded_vocab(text: str) -> str:
+    # Encoded vocabulary reads the true word (m): entity/percent/
+    # escape via the protocol authority, QP bounded like the
+    # distill secret judgement; bare &/%/= prose keeps spelling.
+    from .protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    if "=" in decoded and len(decoded) <= 8192:
+        import quopri
+        try:
+            qp = quopri.decodestring(
+                decoded.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
+        except Exception:
+            qp = ""
+        if qp:
+            decoded = qp
+    return decoded
+
+
 def _split_secret(text: str) -> bool:
     """Space/mark/separator-split secret is the same secret (i).
 
@@ -138,6 +165,20 @@ def _secret_shaped(text: str) -> bool:
         return False
     if _split_secret(text):
         return True
+    # QP/entity/percent-encoded secret is the same secret (m):
+    # =73k-... / sk&#45;... rode label/preview/params/command/
+    # header while the bare spelling refused; judgement
+    # delegates to the distill authority, token-bounded so long
+    # benign text stays linear.
+    if any(ch in text for ch in "=&%\\"):
+        from .distill_value import secret_shaped as _encoded
+        if len(text) <= 8192:
+            if _encoded(text):
+                return True
+        elif any(_encoded(tok) for tok in text.split()
+                 if len(tok) <= 8192
+                 and any(ch in tok for ch in "=&%\\")):
+            return True
     if len(text) <= 4096:
         shaped = contains_secret(text)
         if plain and not shaped:
@@ -276,7 +317,7 @@ def principal_kind_or_unknown(value: Any) -> str:
     # was a second kind, ZWSP human read unknown.
     kind = "".join(
         ch for ch in unicodedata.normalize(
-            "NFKC", value.strip()).lower()
+            "NFKC", _decoded_vocab(value.strip())).lower()
         if unicodedata.category(ch) != "Cf")
     if not kind or len(kind) > 64 or _secret_shaped(kind) \
             or _reserved_or_homoglyph(kind) \
@@ -293,7 +334,7 @@ def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
         return None
     max_chars = cap
     label = draft_label_or_none(value)
-    if label is None or any(
+    if label is None or _filler(label) or any(
             _noncharacter(ch)
             or unicodedata.category(ch) in ("Zl", "Zp")
             for ch in label):
@@ -334,7 +375,7 @@ def session_preview_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > PREVIEW_MAX_CHARS:
         return None
     body = draft_body_or_none(value)
-    if not body or _secret_shaped(body) \
+    if not body or _filler(body) or _secret_shaped(body) \
             or any(_noncharacter(ch)
                    or unicodedata.category(ch) in ("Zl", "Zp")
                    for ch in body):
@@ -387,7 +428,7 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         # benign key rode fingerprint/audit/preview (g).  Under
         # a secret-named key the shape stays so auth metadata
         # can drop it and desktop can forbid it by name.
-        if any(unicodedata.category(ch)
+        if _filler(value) or any(unicodedata.category(ch)
                in ("Cc", "Cf", "Cs", "Zl", "Zp")
                and ch not in ("\n", "\t", "\u200c", "\u200d")
                for ch in value) \
@@ -437,11 +478,20 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             # Homoglyph/case shadow duplicate (k): аlice beside
             # alice double-stored two param identities; judgement
             # delegates to the principal shadow-fold authority.
-            folded_key = shadow_fold_text(judged_key)
+            folded_key = shadow_fold_text(
+                _decoded_vocab(judged_key))
             if folded_key in shadow_keys:
                 return _INVALID
             shadow_keys.add(folded_key)
-            if _shadow_secret_key(judged_key) \
+            if _shadow_secret_key(_decoded_vocab(judged_key)) \
+                    and not _secret_named_key(judged_key):
+                return _INVALID
+            # Sensitive synonym keys (m): connection_string /
+            # database_url rode params verbatim while drop-by-
+            # name consumers never dropped them; judgement
+            # delegates to the tracing/event authority.
+            from .tracing_value import sensitive_key
+            if sensitive_key(judged_key) \
                     and not _secret_named_key(judged_key):
                 return _INVALID
             budget[1] -= len(judged_key)
@@ -539,7 +589,8 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         # Canonical name (i): fullwidth spelling is the same
         # vault name, case variants dedupe (Windows env names
         # are case-insensitive, two spellings were two lookups).
-        name = unicodedata.normalize("NFKC", item.strip())
+        name = unicodedata.normalize(
+            "NFKC", _decoded_vocab(item.strip()))
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
                 or not _SECRET_NAME_RE.match(name):
             return None
@@ -564,7 +615,22 @@ def stored_config_principal(settings: Any) -> Optional[str]:
     """
     if type(settings) is not dict:
         return None
-    return principal_or_none(settings.get("principal"))
+    # Encoded/shadow principal key (m): princip&#97;l / Principal
+    # read absent and the caller fell back to the root account;
+    # the judged spelling is the same field, conflicts refuse.
+    found = []
+    for index, (key, item) in enumerate(settings.items()):
+        if index >= 100000:
+            break
+        if type(key) is not str or len(key) > 128:
+            continue
+        folded = "".join(shadow_fold_text(
+            _decoded_vocab(key)).split())
+        if folded == "principal":
+            found.append(item)
+    if not found or any(item != found[0] for item in found[1:]):
+        return None
+    return principal_or_none(found[0])
 
 
 CHAT_SESSION_ID_MAX_CHARS = 512
@@ -615,13 +681,16 @@ def session_token_set_or_none(
             # never matched or rode the set verbatim (h); exact
             # strings only, an evil-eq entry crashed the
             # membership test and echoed its secret (g).
-            judged = session_id_or_none(entry, 64)
+            judged = session_id_or_none(
+                _decoded_vocab(entry) if type(entry) is str
+                else entry, 64)
             if judged is None:
                 return None
             allowed_set.add(judged.lower())
     tokens = set()
     for item in items:
-        token = session_id_or_none(item, 64)
+        token = session_id_or_none(
+            _decoded_vocab(item) if type(item) is str else item, 64)
         if token is None:
             return None
         token = token.lower()
@@ -636,12 +705,17 @@ def session_token_set_clean(value: Any) -> frozenset:
     if type(value) is str:
         items: List[Any] = [value]
     elif type(value) in (list, tuple, set, frozenset):
-        items = list(value)[:TOKEN_SET_MAX_ITEMS]
+        items = list(value)[:100000]
     else:
         return frozenset()
+    # Garbage prefix (m): 64 junk rows hid the true tokens;
+    # wide-scan collecting judged tokens to the cap.
     tokens = set()
     for item in items:
-        token = session_id_or_none(item, 64)
+        if len(tokens) >= TOKEN_SET_MAX_ITEMS:
+            break
+        token = session_id_or_none(
+            _decoded_vocab(item) if type(item) is str else item, 64)
         if token is not None:
             tokens.add(token.lower())
     return frozenset(tokens)
@@ -659,6 +733,7 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
     argv = []
     for item in value:
         if type(item) is not str or not item.strip() \
+                or _filler(item) \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
                 or any(unicodedata.category(ch)
                        in ("Cc", "Cf", "Cs", "Zl", "Zp")
@@ -691,7 +766,8 @@ def session_text_clean(value: Any, max_chars: int) -> str:
     if cap is None or type(value) is not str or len(value) > 65536:
         return ""
     text = value.strip()[:cap]
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if _filler(text) or any(
+            unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in text) \
             or any(_noncharacter(ch) for ch in text):
         return ""
@@ -832,14 +908,15 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     if type(action) is not str:
         return None
     # Shadow spelling reads the true phase/action (j).
-    phase = unicodedata.normalize("NFKC", phase)
-    action = unicodedata.normalize("NFKC", action)
+    phase = unicodedata.normalize("NFKC", _decoded_vocab(phase))
+    action = unicodedata.normalize("NFKC", _decoded_vocab(action))
     if action == "raise":
         source = verdict.get("source")
         if type(source) is str:
             # Canonical source (i): fullwidth spelling was a
             # second source identity beside the ASCII one.
-            source = unicodedata.normalize("NFKC", source)
+            source = unicodedata.normalize(
+                "NFKC", _decoded_vocab(source))
         if type(source) is str and source and len(source) <= 64 \
                 and not _secret_shaped(source) \
                 and not _reserved_or_homoglyph(source) \

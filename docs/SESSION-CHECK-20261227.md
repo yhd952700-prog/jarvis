@@ -285,3 +285,11 @@ CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
 - params 同形/大小写影子重复键（аlice 旁 alice，含嵌套）整份拒绝，判定委托 principal shadow-fold；纯非拉丁键保留。
 - lifecycle raise source 保留/同形拼写拒绝；preview Zl/Zp 行段分隔拒绝（与 label/params/command 同口径）。
 - 部署注意：Windows 别名存量 id、secret argv 驱动、影子重复键 params 今后拒绝，须改名/改 env 传 secret。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 m（2026-12-28）
+- 填充字形（Hangul/Braille blank/对象替换/Khmer）不再骑 label/preview/params 值与键/header/text/command，判定委托 path 权威；café 保留。
+- QP/实体/百分编码 secret（=73k-…、sk&#45;…）不再骑 label/preview/params/command/reason/header，判定委托 distill 权威；fish & chips、a=20b 散文保留。
+- params 编码影子重复键（n&#97;me 旁 name）整份拒绝，编码 secret 键（pass&#119;ord）与敏感同义词键（connection_string/database_url）拒绝，判定委托 protocol/tracing 权威；token_count/author 保留。
+- 编码词表读真词：principal kind、token set、lifecycle phase/action/source、secret names 的实体/百分/QP 拼写今后读真词，垃圾仍拒绝/unknown。
+- 存量 relay 配置编码/影子 principal 键（princip&#97;l/Principal）读真 principal 不再回落 root，冲突拒绝；token-set 读面垃圾前缀宽扫收集真 token 至帽。
+- 部署注意：填充文本、编码 secret、编码影子/敏感 params 键今后拒绝。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
