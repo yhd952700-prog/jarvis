@@ -47,7 +47,12 @@ _NAMESPACE_PREFIXES = (
     "agent:", "human:", "principal:", "role:", "bot:", "user:",
     "system:", "subject:", "login:", "chief:", "account:",
     "person:", "customer:", "member:", "employee:", "owner:",
-    "guest:", "viewer:", "assistant:", "session:")
+    "guest:", "viewer:", "assistant:", "session:",
+    # Synonym namespace heads (spend-check-e; grant/gdpr/device
+    # faces already refused them beside the bare name).
+    "identity:", "contact:", "operator:", "sender:", "author:",
+    "creator:", "approver:", "reviewer:", "manager:",
+    "leader:", "staff:", "worker:")
 
 
 def _shadow_identity(text: str, *,
@@ -66,13 +71,34 @@ def _shadow_identity(text: str, *,
     from src.common.budget_value import _labelled_or_secret
     from src.common.catalog_value import _leet_reserved_refused
     from src.common.grant_value import _nonascii_separator_copies
+    from src.common.mascot_value import (
+        _labelled_bad_text as _mascot_labelled)
+    from src.common.path_value import mixed_homoglyph
     from src.common.principal_names import (
         _VARIANT_SEPARATORS, identity_edge_refused,
         overlay_mark_refused, reserved_principal_identity)
     squashed = "".join(text.split()).casefold()
+    # Bank/pin labelled text and mixed-script homoglyphs rode
+    # spend identity beside the mascot/critique faces that
+    # already refused them, and a format/variation glyph stuck
+    # to an ASCII identity rode the envelope Space
+    # (spend-check-e); a real emoji ZWJ sequence and a
+    # pure-script name keep.  Delegates to the mascot/path
+    # authorities, no second table.
+    format_shadow = any(
+        (unicodedata.category(ch) == "Cf"
+         or "\ufe00" <= ch <= "\ufe0f")
+        and ((i > 0 and text[i - 1].isascii()
+              and text[i - 1].isalnum())
+             or (i + 1 < len(text) and text[i + 1].isascii()
+                 and text[i + 1].isalnum()))
+        for i, ch in enumerate(text))
     return overlay_mark_refused(text) \
         or _leet_reserved_refused(text) \
         or _labelled_or_secret(text) \
+        or _mascot_labelled(text) \
+        or mixed_homoglyph(text) \
+        or format_shadow \
         or any(ch in _VARIANT_SEPARATORS and ch not in "/\\"
                for ch in text) \
         or squashed.startswith(_NAMESPACE_PREFIXES) \
@@ -116,14 +142,19 @@ def judged_spend_params(value):
     # identity (spend-check-d).  Plaintext/PII judgement
     # delegates to privacy/redaction, shadow identity to
     # retention; author/token_count keep, first key wins.
+    from src.common.mascot_value import _secret_key
     from src.common.privacy_value import _is_plaintext_field
     from src.common.redaction import _is_pii_key
     from src.common.retention_value import shadow_word
     out = {}
     seen = set()
     for key, item in params.items():
+        # Bank/pin/ssh keys rode params beside the payload/
+        # detail faces that already dropped them
+        # (spend-check-e); judgement delegates to the mascot
+        # sensitive-key authority.
         if type(key) is not str or _is_plaintext_field(key) \
-                or _is_pii_key(key):
+                or _is_pii_key(key) or _secret_key(key, item):
             continue
         identity = shadow_word(key) or key.casefold()
         if identity in seen:
@@ -161,6 +192,10 @@ def judged_spend_key(value: Any) -> str:
     a container never stringifies into the refill."""
     if type(value) is not str or len(value) > 512:
         return ""
+    # Fullwidth/decomposed spellings presented a second key
+    # beside the canonical one (spend-check-e); judgement and
+    # display share the NFKC spelling, as spend_id already did.
+    value = unicodedata.normalize("NFKC", value)
     if _display_shadow(value):
         return ""
     return value
@@ -511,6 +546,7 @@ def spend_text_or_none(value: Any, max_chars: int = 512):
     """Bounded exact display text or None (status payload)."""
     if type(value) is not str or len(value) > max_chars:
         return None
+    value = unicodedata.normalize("NFKC", value)
     if _display_shadow(value):
         return None
     return value
