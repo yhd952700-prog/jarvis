@@ -43,6 +43,8 @@ WORKSPACE_ROOT_ENV = "JARVIS_WORKSPACE_ROOT"
 
 PathLike = Union[str, "os.PathLike[str]"]
 
+_MAX_LEGACY_MIGRATION_BYTES = 512 * 1024 * 1024
+
 
 def repo_root() -> Path:
     """源码/安装树根目录（``src/common/data_paths.py`` 的上两级）。"""
@@ -249,10 +251,14 @@ def migrate_legacy_store_file(new_path: str, legacy_path: str) -> bool:
     try:
         # Bounded read: a tampered/huge legacy file must not be
         # loaded whole into memory during startup migration.
-        if os.path.getsize(legacy_judged) > 512 * 1024 * 1024:
+        # Read at most limit+1 (path-check-f): a getsize check
+        # alone races a growing/swapped file into an unbounded
+        # read_bytes.
+        with open(legacy_judged, "rb") as handle:
+            payload = handle.read(_MAX_LEGACY_MIGRATION_BYTES + 1)
+        if len(payload) > _MAX_LEGACY_MIGRATION_BYTES:
             logger.warning("legacy store migration skipped: file too large")
             return False
-        payload = Path(legacy_judged).read_bytes()
         atomic_write_bytes(new_judged, payload)
     except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断，只记日志
         logger.warning(

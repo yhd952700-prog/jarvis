@@ -32,7 +32,8 @@ import re
 import unicodedata
 from typing import Iterable
 
-from .path_value import glob_pattern_or_none, glob_relpath_or_none
+from .path_value import (
+    _RESERVED_STEMS, glob_pattern_or_none, glob_relpath_or_none)
 
 _MAX_SEGMENTS = 128
 _MAX_PATTERNS = 1024
@@ -71,11 +72,6 @@ def _normalise(text: str) -> str:
     while text.startswith("./"):
         text = text[2:]
     return text.strip("/")
-
-
-_RESERVED_STEMS = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
-    | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
 
 
 def _alias_parts(parts, *, pattern=False):

@@ -109,3 +109,47 @@ Deployment: fullwidth/NFD/NBSP store names canonicalise to one
 identity; shadow reserved/pure-punctuation names refuse.
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine, real accounts.
+
+## path-check-f 2026-12-28
+Scope: residual shapes only (first/b/c judged surfaces not
+redone; d/e stopped before work, claim taken over). Probes in
+temp dir first, all hit. Judgement stays in sole authority
+`src/common/path_value.py`; path_glob local reserved-stem copy
+deleted delegating it. 24-house mockery stays on per Hughes
+until it flips to awe at the ruthlessness.
+Defects fixed:
+1. Device aliases: `CONIN$`/`CONOUT$`/`CLOCK$` (+extension,
+   fullwidth) passed component/alias/store as ordinary names
+   while path_glob already reserved them. Now refused;
+   `conin.txt`/`clock.txt` keep.
+2. Encoded/entity/env/shadow-separator component identities:
+   `%2e%2e`, `a..%2fevil`, `&#46;&#46;`, `file%3aads`,
+   `$HOME.txt`, `${HOME}.txt`, `%USERPROFILE%.txt`, `a∕b.txt`
+   rode component/alias/store though glob judgement refused
+   the same shapes. Now one `_ENCODED_SHAPE` refuses raw and
+   canonical spellings; `100%_done`/`price$5`/`fish & chips`
+   and legit fullwidth punctuation keep.
+3. Alias overlong: existing-file component had no byte bound
+   (300-char / 400-byte names passed); now 255-byte cap like
+   component.
+4. Padded path text: `" /tmp/x "` / NBSP-edged spellings read
+   as a second relative identity; now refused, internal
+   spaces keep.
+5. Legacy migration read: getsize check then unbounded
+   `read_bytes` raced a growing/swapped file; now reads at
+   most limit+1 and refuses over-limit.
+6. Quote sweep baseline red: trello `kind` interpolation now
+   `quote_segment(kind)` (literal keys, behaviour unchanged).
+Validation: guard `tests/test_path_check_f_20261228.py` red 5
+then green 5; narrow regression path a/b/c/f + quote sweep +
+glob a-d + match 53 passed (quote sweep 1 baseline red fixed
+in-batch, rerun 5 passed), atomic_write + path_guard pilot +
+archive-e 14 passed (--noconftest, high load, terminal CI
+authoritative); ruff F,E9 clean; premerge script not in
+sparse tree, not run; tests zero deleted.
+Residual: stock bad rows not rewritten/deleted (Hughes
+approved deletion needs backup+list+CI-green round).
+Deployment: device-alias / encoded / env-shaped component
+names and padded path text now refuse.
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, real accounts.

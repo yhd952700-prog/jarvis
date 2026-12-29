@@ -999,7 +999,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         kind, judged_id = chosen[0]
         data = self._api_call(
             "GET",
-            f"{kind}/{quote_segment(judged_id)}/actions",
+            f"{quote_segment(kind)}/{quote_segment(judged_id)}/actions",
             params=params)
         return [item for item in
                 (self._parse_action(x) for x in trello_rows(data))

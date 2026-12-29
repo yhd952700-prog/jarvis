@@ -37,6 +37,11 @@ identities rode through.  Store/component/quote identities
 canonicalise (NFKC + Zs collapse) to one spelling or refuse;
 alias/path-text refuse shadow shapes without rewriting a real
 existing name.
+
+path-check-f: CONIN$/CONOUT$/CLOCK$ device aliases, encoded /
+entity / env-expansion / shadow-separator component identities
+(the glob authority already refused them), overlong alias
+components and padded path text refuse here too.
 """
 from __future__ import annotations
 
@@ -67,8 +72,19 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _DRIVE = re.compile(r"[A-Za-z]:")
 _MAX_INT_BITS = 256
 _MAX_COMPONENT_BYTES = 255
-_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL"} | {
-    f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+_RESERVED_STEMS = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"} | {
+        f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+# Encoded/entity/env-expansion/shadow-separator spellings name the
+# same file after a later decode or expansion (match-check glob
+# authority); component identities refuse them too.  Real
+# percent/dollar names (``100%_done``, ``price$5``) keep: only
+# %XX hex, entities, $VAR/${VAR}/%VAR% shapes refuse.
+_ENCODED_SHAPE = re.compile(
+    r"%[0-9A-Fa-f]{2}|&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);"
+    r"|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%"
+    r"|[\u2215\u29f5\u2044\u29f8\u2571\u29f6\u29f7\u29f9\u29fa"
+    r"\u29fb\u29fc\u29fd\u29fe\uffe8\uffe9]")
 _ILLEGAL_COMPONENT = frozenset('<>:"|?*')
 _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 
@@ -200,9 +216,12 @@ def component_or_none(value: Any) -> Optional[str]:
     from .session_value import secret_shaped_text
 
     raw = _exact_text(value, _MAX_FILENAME_CHARS)
-    if raw is None or not raw or _shadow_shape(raw):
+    if raw is None or not raw or _shadow_shape(raw) \
+            or _ENCODED_SHAPE.search(raw):
         return None
     text = _canonical_identity(raw)
+    if _ENCODED_SHAPE.search(text):
+        return None
     if not text or text in (".", "..") \
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or text.startswith(" ") \
@@ -246,11 +265,14 @@ def alias_component_or_none(value: Any) -> Optional[str]:
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or ":" in text \
             or _shadow_shape(text) or _split_secret_shape(text) \
+            or _ENCODED_SHAPE.search(text) \
             or not _stem_substance(text) \
             or any(ch in text for ch in "／＼："):
         return None
+    if len(text.encode("utf-8")) > _MAX_COMPONENT_BYTES:
+        return None
     folded = _canonical_identity(text)
-    if _windows_alias_stem(folded):
+    if _ENCODED_SHAPE.search(folded) or _windows_alias_stem(folded):
         return None
     return text
 
@@ -280,7 +302,7 @@ def path_text_or_none(value: Any) -> Optional[str]:
             and type(value).__module__ == "pathlib":
         value = str(value)
     text = _exact_text(value, _MAX_PATH_CHARS)
-    if text is None or not text.strip() \
+    if text is None or not text.strip() or text != text.strip() \
             or _invisible(text) or filler_or_noncharacter(text):
         return None
     return text
@@ -294,16 +316,9 @@ def env_name_or_none(value: Any) -> Optional[str]:
     return text
 
 
-# match-check: encoded / shadow-separator / env-expansion
-# spellings name the same protected path after a later decode or
-# expansion, so glob judgement refuses them (reads protected).
-# Real percent/dollar names (``100%_done``, ``price$5``) keep:
-# only %XX hex, entities, $VAR/${VAR}/%VAR% shapes refuse.
-_GLOB_SHADOW_SHAPE = re.compile(
-    r"%[0-9A-Fa-f]{2}|&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);"
-    r"|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%"
-    r"|[\u2215\u29f5\u2044\u29f8\u2571\u29f6\u29f7\u29f9\u29fa"
-    r"\u29fb\u29fc\u29fd\u29fe\uffe8\uffe9]")
+# match-check: glob judgement refuses the same encoded shapes
+# (reads protected) via the one _ENCODED_SHAPE above.
+_GLOB_SHADOW_SHAPE = _ENCODED_SHAPE
 
 
 def _glob_text_or_none(value: Any, limit: int) -> Optional[str]:
