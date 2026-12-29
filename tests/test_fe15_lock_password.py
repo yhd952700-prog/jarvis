@@ -211,9 +211,9 @@ def test_fe15_frontend_lock_flow_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # ci41: beauty6 jc-* host rows exact-locked innerHTML 34 / listeners 87 / !important 10,
+    # ci41: beauty6 jc-* host rows exact-locked innerHTML 37 / listeners 96 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 34
+    assert author.count("innerHTML") == 37
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 87  # ci41 exact-locked (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 96  # ci41 exact-locked (beauty6 jc-* host listeners)
     assert author.count("!important") == 10

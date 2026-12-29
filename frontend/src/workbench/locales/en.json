@@ -8688,5 +8688,11 @@
  "（点我记一次简报）": "(tap to record a brief)",
  "（点我记一次纪要）": "(tap to record minutes)",
  "（点我记一次跟进）": "(tap to record a follow-up)",
- "：攒了": ": collected"
+ "：攒了": ": collected",
+ "互相评审：已打回": "Peer review: sent back",
+ "培训新员工：已学规矩": "New-employee training: rules learned",
+ "经验沉淀：已沉淀": "Experience capture: captured",
+ "（点我记一次学规矩）": "(tap to record learning the rules)",
+ "（点我记一次打回）": "(tap to record a send-back)",
+ "（点我记一次沉淀）": "(tap to record a capture)"
 }
