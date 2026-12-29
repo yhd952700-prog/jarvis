@@ -18963,4 +18963,38 @@ JarvisClean.onReady(paint);
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
 </script>
+<style>/*beauty6-b300 leftguide*/
+.jc-leftguide{margin:var(--sp-3,12px);padding:var(--sp-4,16px);border:1px dashed var(--border-strong,var(--line));border-radius:var(--rd-16,16px);background:var(--raised);color:var(--ink)}
+.jc-leftguide h3{margin:0 0 var(--sp-2,8px);font-size:var(--fs-15,15px)}
+.jc-leftguide p{margin:0 0 var(--sp-3,12px);color:var(--ink2);font-size:var(--fs-13,13px);line-height:var(--lh-relaxed,1.6)}
+.jc-leftguide .jc-leftguide-acts{display:flex;flex-wrap:wrap;gap:var(--sp-2,8px)}
+.jc-leftguide .jc-leftguide-acts button{padding:var(--sp-2,8px) var(--sp-3,12px);border:1px solid var(--border-strong);border-radius:var(--rd-pill,999px);background:var(--panel);color:var(--ink);cursor:pointer;font-size:var(--fs-13,13px)}
+.jc-leftguide .jc-leftguide-acts button:focus-visible{outline:2px solid var(--accent,var(--ink));outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.jc-leftguide{transition:none}}
+</style>
+<script>/*beauty6-b300 left guide: real entries+space note, no fake data, no new manager*/
+(function(){
+ function build(){
+  var d=document.createElement("div");d.className="jc-leftguide";d.setAttribute("role","region");d.setAttribute("aria-label","左栏引导");
+  d.innerHTML="<h3>这里还没有员工</h3><p>第一位员工将成为 CEO，向你汇报。空间用来分开不同项目，每个空间的员工和任务互不混杂。</p>"+
+   '<div class="jc-leftguide-acts"><button type="button" data-jc-l="create">创建员工</button><button type="button" data-jc-l="space">选择空间</button></div>';
+  d.addEventListener("click",function(e){
+   var b=e.target.closest("[data-jc-l]");if(!b)return;
+   if(b.dataset.jcL==="create"){var c=document.getElementById("createPlusBtn");if(c)c.click()}
+   else{var s=document.getElementById("spaceSel");if(s)s.click()}
+  });
+  return d;
+ }
+ function syncOne(listId){
+  var list=document.getElementById(listId);if(!list||!list.parentNode)return;
+  var txt=(list.textContent||"").trim();var busy=txt.length>0&&txt.indexOf("还没有员工")<0;
+  var guide=list.parentNode.querySelector(":scope > .jc-leftguide");
+  if(busy){if(guide)guide.remove();return}
+  if(!guide)list.after(build());
+ }
+ function sync(){syncOne("roster");syncOne("phList")}
+ function start(){sync();setInterval(sync,800)}
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})();
+</script>
 </body></html>
