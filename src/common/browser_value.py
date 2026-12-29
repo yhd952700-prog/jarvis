@@ -450,3 +450,49 @@ def pages_password_env_or_none(value: Any) -> Optional[str]:
     environment and filled it into the checked page.
     """
     return value if value == "JARVIS_PAGES_PASSWORD" else None
+
+
+
+def judged_cdp_bind(host: Any, token: Any) -> Optional[str]:
+    """Browser-control (CDP/MCP) bind verdict, learned from
+    Obscura (h4ckf0r0day/obscura, Apache-2.0; design only, no
+    code copied, stealth/proxy behaviour not adopted): loopback
+    binds may listen tokenless; any non-loopback bind needs a
+    strong bearer token (>=32 bytes, real entropy, no whitespace
+    or controls). Garbage hosts/tokens refuse (None) and never
+    read as loopback. Hostnames other than loopback names refuse:
+    a name can resolve anywhere, so only literal IPs may take
+    the token path. Loopback spelling delegates to ``loopback``.
+    """
+    import ipaddress
+
+    from .loopback import is_loopback_host
+
+    if type(host) is not str or not host.strip() or len(host) > 255:
+        return None
+    if is_loopback_host(host):
+        return "loopback"
+    value = host.strip()
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if type(token) is not str or not 32 <= len(token) <= 512:
+        return None
+    if _has_surrogate(token) or any(
+            ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in token):
+        return None
+    try:
+        raw = token.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(raw) < 32 or len(set(token)) < 12:
+        return None
+    return "token"
+
+
+def cdp_bind_may_listen(host: Any, token: Any) -> bool:
+    """True only when ``judged_cdp_bind`` grants a verdict."""
+    return judged_cdp_bind(host, token) is not None
