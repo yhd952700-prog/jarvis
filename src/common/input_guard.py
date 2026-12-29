@@ -153,6 +153,15 @@ def scan_json_shape(payload: str) -> None:
                 except ValueError:
                     _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
                                  invalid=True)
+                # Key judgement aligns the strict face
+                # (payload-check-d): bidi/filler/newline keys
+                # passed the scan while strict_json_ok refused
+                # them, riding into parsed storage/echoes.
+                if _payload_is_unsafe_text(key) \
+                        or any(c in key for c in "\n\r\t"):
+                    _raise_shape(
+                        "请求体不是合法的 JSON，请检查格式后重试。",
+                        invalid=True)
                 # Blank/shadow-blank keys squash to empty and
                 # slipped the duplicate check (guard-check-c:
                 # {"":1," ":2} last-wins); one blank identity.
@@ -591,6 +600,7 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
                 break
             clean_key = type(key) is str and len(key) <= 64 \
                 and not _payload_is_unsafe_text(key) \
+                and not any(c in key for c in "\n\r\t") \
                 and not secret_text(key)
             squashed = decoded_squashed_key(key) or "\x00blank" \
                 if clean_key else ""
@@ -817,6 +827,12 @@ def validate_description_field(value, label: str, *, max_chars: int) -> str:
         raise ValueError(f"{label}最多 {max_chars} 个字")
     if cleaned:
         reject_unsafe_text(cleaned, label)
+        # Invisible-only description (payload-check-d):
+        # ZWJ/VS/combining-only text stored as a description
+        # while name/text faces refused it; empty/whitespace
+        # optional descriptions keep.
+        if cleaned.strip() and not has_visible_substance(cleaned):
+            raise ValueError(f"{label}不能为空，请填写有效内容。")
         # Secret-shaped description rode org/project display
         # (payload-check-c; name face already refused).
         if secret_text(cleaned):

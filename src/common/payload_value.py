@@ -12,7 +12,9 @@ import re
 import unicodedata
 from typing import Any
 
-_BIDI = frozenset(range(0x202A, 0x202F)) | frozenset(range(0x2066, 0x206A)) | {0xFEFF}
+# Payload-check-d: LRM/RLM (U+200E/U+200F) are bidi marks
+# too and rode names/labels/keys beside the bare spelling.
+_BIDI = frozenset(range(0x202A, 0x202F)) | frozenset(range(0x2066, 0x206A)) | {0xFEFF, 0x200E, 0x200F}
 # Invisible/format dressing (payload-check-b): ZWSP/WJ/SHY/CGJ/
 # tag chars/VS supplement/PUA/noncharacters/line-paragraph
 # separators rode names, space ids and labels as a second
@@ -29,13 +31,18 @@ _INVISIBLE = frozenset({
     # guard paths/URLs and name/description/label faces.
     0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800,
     0x3164, 0xFFA0, 0xFFFC,
+    # Payload-check-d: interlinear annotation format glyphs
+    # are invisible dressing like the fillers above.
+    0xFFF9, 0xFFFA, 0xFFFB,
 })
 _SECRET_KEY = re.compile(
     r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id|credential|private[_-]?key)",
     re.I,
 )
+# Payload-check-d: variant-colon separators (ratio/modifier/
+# vertical colon) rode secret labels past the ASCII class.
 _SECRET_TEXT = re.compile(
-    r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id)\s*[:=]", re.I
+    r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id)\s*[:=：∶˸꞉⦂]", re.I
 )
 _SECRET_SQUASHED = frozenset({
     "token", "secret", "password", "passwd", "apikey",
@@ -164,7 +171,11 @@ def strict_json_ok(value: Any) -> bool:
                 continue
             seen_keys: set[str] = set()
             for key in current:
-                if type(key) is not str or is_unsafe_text(key):
+                # Keys are single-line (payload-check-d):
+                # newline/tab/CR keys rode storage and error
+                # echoes as log injection; values keep them.
+                if type(key) is not str or is_unsafe_text(key) \
+                        or any(c in key for c in "\n\r\t"):
                     return False
                 chars += len(key)
                 if chars > 4 * 1024 * 1024:
