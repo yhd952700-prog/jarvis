@@ -57,6 +57,14 @@ def _trello_cfg():
     return cfg
 
 
+def _pagerduty_cfg():
+    # PagerDuty pins its vendor host (Authorization token
+    # never goes to an arbitrary host, pagerduty-check).
+    cfg = _cfg()
+    cfg.base_url = "https://api.pagerduty.com"
+    return cfg
+
+
 def _hex(message: bytes) -> str:
     return hmac.new(SECRET.encode(), message, hashlib.sha256).hexdigest()
 
@@ -87,7 +95,7 @@ def _cases():
         ("hubspot", lambda s: HubSpotAdapter(_cfg()).verify_webhook_signature(BODY, s, ts),
          _hex(f"{ts}{BODY}".encode())),
         ("linear", lambda s: LinearAdapter(_cfg()).verify_webhook(BODY, s, SECRET), plain),
-        ("pagerduty", lambda s: PagerDutyAdapter(_cfg()).verify_webhook(BODY, s, SECRET),
+        ("pagerduty", lambda s: PagerDutyAdapter(_pagerduty_cfg()).verify_webhook(BODY, s, SECRET),
          f"v1={plain}"),
         ("shopify", lambda s: ShopifyAdapter(_cfg()).verify_webhook(BODY.encode(), s),
          base64.b64encode(

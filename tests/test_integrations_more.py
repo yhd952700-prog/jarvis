@@ -772,7 +772,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
-            (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
+            (PagerDutyAdapter, _make_config(name="p", base_url="https://api.pagerduty.com", api_key="k")),
         ]
         for adapter_cls, config in configs:
             adapter = adapter_cls(config)
@@ -800,7 +800,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
-            (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
+            (PagerDutyAdapter, _make_config(name="p", base_url="https://api.pagerduty.com", api_key="k")),
         ]
         for adapter_cls, config in configs:
             adapter = adapter_cls(config)
@@ -828,7 +828,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
-            (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
+            (PagerDutyAdapter, _make_config(name="p", base_url="https://api.pagerduty.com", api_key="k")),
         ]
         for adapter_cls, config in configs:
             adapter = adapter_cls(config)
@@ -852,7 +852,7 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
-            (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
+            (PagerDutyAdapter, _make_config(name="p", base_url="https://api.pagerduty.com", api_key="k")),
         ]
         for adapter_cls, config in configs:
             adapter = adapter_cls(config)
