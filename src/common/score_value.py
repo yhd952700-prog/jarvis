@@ -110,8 +110,16 @@ def _identity_refused(text: str) -> bool:
             or text.startswith(".") or text.endswith(".") \
             or ".." in text:
         return True
+    # Tenant/org namespace identity (critique-check-d):
+    # tenant:/org:/workspace:/department:alice rode feedback/
+    # entry ids beside the bare name while space:/company:/
+    # team: already refused; stem judgement delegates to the
+    # mascot synonym authority, no copy.
+    from src.common.mascot_value import _synonym_namespace_refused
+
     if reserved_principal_identity(text) \
-            or _labelled_bad_text(text):
+            or _labelled_bad_text(text) \
+            or _synonym_namespace_refused(text):
         return True
     # Leet reserved placeholders: shadow word with 1 respelt
     # l and i (nu11/undef1ned/gl0bal_legacy), squashed compare
@@ -456,13 +464,37 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
     return value
 
 
+def _shadow_fold_key(text: str) -> str:
+    """Duplicate judgement spelling (critique-check-d).
+
+    Leet/wrapped/trailing-punctuation spellings (``g00d`` /
+    ``【good】`` / ``good。`` / ``well-done`` beside ``well
+    done``) listed one verdict twice while case/fullwidth
+    duplicates already refused.  Fold delegates to the
+    principal shadow fold and the retention leet table;
+    pure-numeric tokens keep their digits (``level 1`` and
+    ``level 2`` stay distinct).
+    """
+    from src.common.principal_names import shadow_fold_text
+    from src.common.retention_value import _LEET_WORD
+
+    folded = shadow_fold_text(text)
+    tokens = []
+    for token in folded.replace("-", " ").replace("_", " ").split():
+        token = token.strip(
+            "【】《》「」『』〔〕〖〗〈〉[]()«»<>.,;:!?。、；：！？")
+        if any(ch.isalpha() for ch in token) \
+                and any(ch.isdigit() for ch in token):
+            token = token.translate(_LEET_WORD)
+        tokens.append(token)
+    return " ".join(tokens)
+
+
 def critique_text_list_or_none(value: Any):
     """Exact bounded list/tuple of non-empty critique text."""
     if type(value) not in (list, tuple) \
             or len(value) > MAX_CRITIQUE_ITEMS:
         return None
-    from src.common.principal_names import shadow_fold_text
-
     judged = []
     seen = set()
     for item in value:
@@ -471,7 +503,7 @@ def critique_text_list_or_none(value: Any):
             return None
         # Shadow duplicates (good/GOOD/fullwidth) are one
         # verdict listed twice (critique-check).
-        fold = " ".join(shadow_fold_text(text).split())
+        fold = _shadow_fold_key(text)
         if fold in seen:
             return None
         seen.add(fold)
@@ -490,8 +522,6 @@ def _known_values_or_none(values: Any, cap: int):
     if type(values) not in (set, frozenset, tuple, list) \
             or len(values) > cap:
         return None
-    from src.common.principal_names import shadow_fold_text
-
     known = set()
     seen = set()
     for value in values:
@@ -500,7 +530,7 @@ def _known_values_or_none(values: Any, cap: int):
                 or value.strip() != value \
                 or _identity_refused(value):
             return None
-        fold = " ".join(shadow_fold_text(value).split())
+        fold = _shadow_fold_key(value)
         if fold in seen:
             return None
         seen.add(fold)
@@ -558,12 +588,10 @@ def critique_fields_judged(overall_score: Any, scores: Any,
         return None
     # Same text as strength+weakness+suggestion is one verdict
     # in contradictory buckets (critique-check-b).
-    from src.common.principal_names import shadow_fold_text
-
     seen_text = set()
     for judged_list in judged_lists:
         for text in judged_list:
-            fold = " ".join(shadow_fold_text(text).split())
+            fold = _shadow_fold_key(text)
             if fold in seen_text:
                 return None
             seen_text.add(fold)
@@ -759,12 +787,22 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
             for variant in (
                 squashed_key[:i] + "_" + squashed_key[i:]
                 for i in range(2, len(squashed_key) - 1)))
+        # Ownership metadata keys (critique-check-d):
+        # tenant_id/space_id/org_id and CJK 租户/空间 rode
+        # journal metadata as a second Space verdict beside
+        # the entry itself; judgement delegates to the space
+        # ownership authority (author/note/token_count keep).
+        from src.common.space_value import (
+            _OWNERSHIP_KEYS, ownership_meta_view)
+
         if shadow_folds & seen_keys \
                 or _sensitive_key(decoded_key) \
                 or _is_pii_key(decoded_key) \
                 or _is_plaintext_field(decoded_key) \
                 or _secret_key(decoded_key, raw) \
-                or glued_key:
+                or glued_key \
+                or decoded_key in _OWNERSHIP_KEYS \
+                or ownership_meta_view({decoded_key: raw}) is None:
             return None
         seen_keys.update(shadow_folds)
         # Shadow reserved keys ( score/Score/fullwidth/entity

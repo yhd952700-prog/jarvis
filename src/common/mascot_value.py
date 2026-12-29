@@ -233,7 +233,16 @@ def _synonym_namespace_refused(text: str) -> bool:
         "cartel", "trust", "foundation", "charity",
         "nonprofit", "cooperative", "collective",
         "institution", "agency", "bureau", "ministry",
-        "authority", "government")
+        "authority", "government",
+        # Tenant/org-form stems (critique-check-d): tenant:/
+        # org:/workspace:/department:alice posed beside the
+        # bare identity while space:/company:/team: already
+        # refused; read:docs/llama3:8b keep.
+        "tenant", "tenancy", "lessee", "renter", "occupant",
+        "resident", "subtenant", "cotenant", "multitenant",
+        "lease", "lessor", "landlord", "org", "organisation",
+        "organization", "workspace", "department", "division",
+        "unit", "crew", "squad", "chapter", "branch", "office")
     from src.common.retention_value import _LEET_WORD
     for candidate in [text, *_nonascii_fold_variants(text)]:
         head = candidate.split(":", 1)[0] if ":" in candidate \
