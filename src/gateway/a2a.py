@@ -1498,8 +1498,13 @@ def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_IN
     只存 sha256 摘要键，记录本身不含 token。
     """
     days = invite_ttl_days_or_raise(ttl_days)
-    judged_principal = subject_or_none(principal)
-    judged_creator = subject_or_none(created_by)
+    # Invite-check-f: entity/injection/filler identities and
+    # encoded secrets refuse at create, same as the stored row.
+    from src.common.invite_value import invite_identity_or_none
+    judged_principal = invite_identity_or_none(
+        subject_or_none(principal))
+    judged_creator = invite_identity_or_none(
+        subject_or_none(created_by))
     if judged_principal is None or judged_creator is None:
         raise ValueError("invite principal/created_by must be bounded labels")
     judged_role = invite_role_or_raise(role)

@@ -28,6 +28,7 @@ with OverflowError while container text fields rode reprs
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Optional
 
 from src.common.profile_value import judge_single_line
@@ -43,15 +44,75 @@ MAX_ONE_TIME_CODE_CHARS = 256
 MAX_CODE_HASH_KEY_CHARS = 4096
 
 
+def _qp_decoded(text: str) -> str:
+    """Quoted-printable ``=XX`` decoding (invite-check-f).
+
+    ``=73k-...`` / ``AC=2D...`` are the same secret/code as the
+    bare spelling; other faces already decode QP (threat-e).
+    A bare ``=`` not followed by two hex digits keeps.
+    """
+    return re.sub(
+        r"=([0-9a-fA-F]{2})",
+        lambda m: chr(int(m.group(1), 16)), text)
+
+
+def _decoded(text: str) -> str:
+    """Entity/percent/escape + QP decoding, one spelling.
+
+    Decoding delegates to the protocol authority; QP is the
+    one encoding it does not cover.
+    """
+    from src.common.protocol_value import decoded_identity_text
+    return _qp_decoded(decoded_identity_text(text))
+
+
+def invite_identity_or_none(value: Any) -> Optional[str]:
+    """Judged invite principal/creator, or None when garbage.
+
+    Invite-check-f: entity/injection/filler/edge spellings and
+    encoded/QP secrets rode a valid invite row beside the bare
+    name while agent/workflow faces refused them.  Entity
+    judgement delegates to grant, filler to path, edge to
+    principal_names, secret shape to session.  Percent/escape
+    spellings read the true name; ``AT&T``/café/model names
+    keep.  Caller first judges the bounded subject text.
+    """
+    if type(value) is not str or not value:
+        return None
+    from src.common.grant_value import _named_entity_shadow
+    from src.common.path_value import filler_or_noncharacter
+    from src.common.principal_names import identity_edge_refused
+    from src.common.session_value import secret_shaped_text
+    if _named_entity_shadow(value) or filler_or_noncharacter(value) \
+            or any(ch in ";|?#,<>。" for ch in value):
+        return None
+    decoded = _decoded(value)
+    if _named_entity_shadow(decoded) \
+            or filler_or_noncharacter(decoded) \
+            or any(ch in ";|?#,<>。" for ch in decoded) \
+            or identity_edge_refused(decoded) \
+            or secret_shaped_text(decoded) \
+            or secret_shaped_text(decoded.replace("‐", "-")
+                                  .replace("‑", "-")):
+        return None
+    return decoded
+
+
 def stored_code_hash_or_empty(value: Any) -> str:
     """Only a real ``sha256:<64 hex>`` digest is a live code hash.
 
     Shared by activation and recovery hashes: a tampered
     ``recovery_hash`` container/banana string used to ride the
-    account record verbatim.
+    account record verbatim.  Invite-check-f: an uppercase-hex
+    / ``SHA256:`` / padded spelling of the same digest read as
+    no live code; it canonicalizes to the producer spelling.
     """
-    if type(value) is str and _HASH_RE.fullmatch(value):
-        return value
+    if type(value) is not str:
+        return ""
+    canonical = unicodedata.normalize(
+        "NFKC", value.strip(" \t")).lower()
+    if _HASH_RE.fullmatch(canonical):
+        return canonical
     return ""
 
 
@@ -67,11 +128,16 @@ def code_prefix_or_default(value: Any, default: str = "LH") -> str:
     riding a repr into the code shown to the invitee.  The
     default itself is judged too (invite-check-e: a garbage
     default rode verbatim into the generated code).
+    Invite-check-f: a fullwidth/padded/entity spelling of the
+    caller's prefix read the default instead of that prefix;
+    shadow spellings fold, lowercase still reads default.
     """
-    if type(value) is str and _PREFIX_RE.fullmatch(value):
-        return value
-    if type(default) is str and _PREFIX_RE.fullmatch(default):
-        return default
+    for candidate in (value, default):
+        if type(candidate) is str:
+            folded = unicodedata.normalize(
+                "NFKC", _decoded(candidate)).strip(" \t")
+            if _PREFIX_RE.fullmatch(folded):
+                return folded
     return "LH"
 
 
@@ -95,12 +161,18 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_ONE_TIME_CODE_CHARS)
     if not judged:
         return None
+    # Invite-check-f: entity/percent/QP and Unicode-hyphen
+    # spellings of the issued code never matched; decoding
+    # delegates to protocol, hyphens fold to the issued "-".
+    decoded = _decoded(judged)
+    for hyphen in ("‐", "‑", "‒", "–", "—", "−", "－"):
+        decoded = decoded.replace(hyphen, "-")
     from src.common.principal_names import (
         shadow_fold_text, strip_shadow_glyphs)
-    folded = strip_shadow_glyphs(shadow_fold_text(judged)).upper()
+    folded = strip_shadow_glyphs(shadow_fold_text(decoded)).upper()
     # Casefold expansion (ß -> SS) must not mint a code spelling
     # that was never issued; shadow folds never grow the text.
-    if len(folded) > len(judged) or not _CODE_RE.fullmatch(folded):
+    if len(folded) > len(decoded) or not _CODE_RE.fullmatch(folded):
         return None
     return folded
 

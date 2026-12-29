@@ -687,23 +687,43 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     """
     if type(value) is not dict:
         return None
-    principal = subject_or_none(value.get("principal"))
-    created_by = subject_or_none(value.get("created_by"))
+    # Invite-check-f: a shadow/encoded duplicate key beside the
+    # exact field was silently ignored (a second identity in
+    # the same row), and an encoded-only key read invalid
+    # instead of the same field.  One identity per field:
+    # exact+shadow together refuses, lone shadow reads true.
+    from src.common.invite_value import invite_identity_or_none
+    from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import decoded_identity_text
+    fields: Dict[str, Any] = {}
+    for key, item in value.items():
+        if type(key) is not str:
+            continue
+        folded = shadow_fold_text(
+            decoded_identity_text(key)).strip()
+        if folded in _INVITE_ROW_FIELDS:
+            if folded in fields:
+                return None
+            fields[folded] = item
+    principal = invite_identity_or_none(
+        subject_or_none(fields.get("principal")))
+    created_by = invite_identity_or_none(
+        subject_or_none(fields.get("created_by")))
     # Shadow/padded role spellings are the same role, stored
     # canonical (invite-check-e; parse_space_role authority).
-    role = parse_space_role(value.get("role"))
+    role = parse_space_role(fields.get("role"))
     if principal is None or created_by is None or role is None:
         return None
-    if type(value.get("used")) is not bool:
+    if type(fields.get("used")) is not bool:
         return None
     # Timestamps must be real producer stamps, mutually
     # consistent: "banana" created/expires and a used_at on an
     # unused row rode back out and read valid (token-check-i).
     # Expiry parsing delegates to the expiry authority.
     from src.common.expiry_value import iso_expiry_or_none
-    created = iso_expiry_or_none(value.get("created_at"), 300.0)
+    created = iso_expiry_or_none(fields.get("created_at"), 300.0)
     expires = iso_expiry_or_none(
-        value.get("expires_at"), 90 * 86400.0)
+        fields.get("expires_at"), 90 * 86400.0)
     if created is None or expires is None or expires <= created:
         return None
     # Invite-check-e: create caps ttl_days at 90, so a longer
@@ -711,8 +731,8 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     # 160-day row rode valid); 300s skew mirrors the stamps.
     if (expires - created).total_seconds() > 90 * 86400.0 + 300.0:
         return None
-    used_at = value.get("used_at")
-    if value.get("used") is True:
+    used_at = fields.get("used_at")
+    if fields.get("used") is True:
         used_moment = iso_expiry_or_none(used_at, 300.0)
         # Redemption cannot predate creation or postdate expiry.
         if used_moment is None or used_moment < created \
@@ -722,10 +742,15 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
         return None
     row: Dict[str, Any] = {}
     for field in _INVITE_ROW_FIELDS:
-        row[field] = value.get(field)
+        row[field] = fields.get(field)
     row["principal"] = principal
     row["created_by"] = created_by
     row["role"] = role
+    # Invite-check-f: padded stamps rode verbatim back out;
+    # the same stamp stores unpadded (activation-check-e rule).
+    for stamp in ("created_at", "expires_at", "used_at"):
+        if type(row[stamp]) is str:
+            row[stamp] = row[stamp].strip()
     return row
 
 
