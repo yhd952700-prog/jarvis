@@ -85,3 +85,48 @@ def content_or_none(value: Any) -> Optional[str]:
 def verdict_is_true(value: Any) -> bool:
     """Only an exact True verdict passes; garbage fails closed."""
     return value is True
+
+
+def judged_root(value: Any) -> Tuple[bool, Optional[str]]:
+    """Filesystem root judgement (filesystem-check-b).
+
+    ``(True, None)`` is the historical unbounded root;
+    ``(True, root)`` a bounded exact root; ``(False, None)``
+    garbage.  An empty root used to fall back to the default
+    workspace root (a different boundary than configured) and
+    garbage roots crashed the resolve face.
+    """
+    if value is None:
+        return True, None
+    if type(value) is not str or not value.strip() \
+            or len(value) > MAX_PATH_CHARS or "\x00" in value:
+        return False, None
+    return True, value
+
+
+def params_keys_ok(params: Any, allowed: frozenset) -> bool:
+    """Exact params key set; shadow/extra keys never ride.
+
+    A shadow ``PATH`` beside the judged ``path`` was silently
+    ignored on the filesystem face (filesystem-check-b) — one
+    field, one identity, whole request refused.
+    """
+    return type(params) is dict and set(params) <= allowed
+
+
+def entry_name_judged(name: Any) -> str:
+    """Directory entry name safe to present (filesystem-check-b).
+
+    Secret-shaped or invisible-decorated names are masked;
+    ordinary names (incl. café / emoji) keep.
+    """
+    if type(name) is not str or not name:
+        return "[redacted]"
+    import unicodedata
+
+    if any(unicodedata.category(ch) in ("Cf", "Co", "Cn")
+           for ch in name):
+        return "[redacted]"
+    from src.common.distill_value import secret_shaped
+
+    return "[redacted]" if secret_shaped(name) else name

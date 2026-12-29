@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import glob
 import os
+import stat
+import time
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -40,7 +42,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from ..common.interface_value import (
     MAX_LIST_ENTRIES, MAX_READ_BYTES, action_or_none,
-    adapter_name_or_none, content_or_none, params_or_none,
+    adapter_name_or_none, content_or_none, entry_name_judged,
+    judged_root, params_keys_ok, params_or_none,
     path_or_none, request_identity_or_none, verdict_is_true)
 from ..common.shell_value import (
     capabilities_or_none, command_or_none, max_seconds_or_none,
@@ -202,7 +205,13 @@ class FilesystemAdapter(WorldAdapter):
 
     def __init__(self, root: Optional[str] = None,
                  actor: str = "autonomous") -> None:
-        self.root = root
+        # Judged at construction (filesystem-check-b): tampering
+        # the public ``root`` afterwards (to None / a wider root)
+        # used to unbound a bounded adapter and read outside.
+        # Garbage/empty roots fail closed instead of falling back
+        # to the default workspace root or crashing resolve.
+        self._root_valid, self._judged_root = judged_root(root)
+        self.root = self._judged_root
         # Trusted construction-time actor only (actor-check-b): a
         # request metadata claim of "human" (or its fullwidth /
         # human:human spellings) used to bypass protected-path
@@ -211,33 +220,56 @@ class FilesystemAdapter(WorldAdapter):
 
         self._actor = world_actor_or_none(actor) or "autonomous"
 
+    def judged_root_state(self):
+        """Re-judged root state; public-attr tamper never widens."""
+        if getattr(self, "_root_valid", None) is not True:
+            return False, None
+        return judged_root(getattr(self, "_judged_root", None))
+
     def _resolve(self, path: Any) -> str:
         """收敛入参路径；``root`` 未设时原样返回（历史行为，便于既有测试）。"""
-        if self.root is None:
+        valid, root = self.judged_root_state()
+        if not valid:
+            raise ValueError("filesystem root shape invalid")
+        if root is None:
             return str(path)
-        return resolve_in_workspace(str(path), self.root)
+        return resolve_in_workspace(str(path), root)
 
     def observe(self, request: WorldRequest) -> Any:
         action = action_or_none(request.action)
         params = params_or_none(request)
-        raw_path = path_or_none(params.get("path")) \
-            if params is not None else None
+        if params is None or not params_keys_ok(
+                params, frozenset({"path"})):
+            raise ValueError("filesystem path shape invalid")
+        raw_path = path_or_none(params.get("path"))
         if raw_path is None:
             raise ValueError("filesystem path shape invalid")
         path = self._resolve(raw_path)
         if action == "read":
-            with open(path, "rb") as f:
-                raw = f.read(MAX_READ_BYTES + 1)
+            # Non-regular files never hang the face: a FIFO read
+            # blocked forever (filesystem-check-b).
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError("filesystem read target is not a file")
+                with os.fdopen(fd, "rb") as f:
+                    fd = -1
+                    raw = f.read(MAX_READ_BYTES + 1)
+            finally:
+                if fd >= 0:
+                    os.close(fd)
             if len(raw) > MAX_READ_BYTES:
                 raise ValueError(
                     f"file too large to read as text "
                     f"(limit {MAX_READ_BYTES} bytes)")
             return _decode_text_bytes(raw, path)
         if action == "list":
+            if not stat.S_ISDIR(os.stat(path).st_mode):
+                raise ValueError("filesystem list target is not a directory")
             entries = []
             with os.scandir(path) as it:
                 for entry in it:
-                    entries.append(entry.name)
+                    entries.append(entry_name_judged(entry.name))
                     if len(entries) > MAX_LIST_ENTRIES:
                         raise ValueError(
                             f"directory too large to list "
@@ -249,12 +281,13 @@ class FilesystemAdapter(WorldAdapter):
     def execute(self, request: WorldRequest) -> Any:
         action = action_or_none(request.action)
         params = params_or_none(request)
-        raw_path = path_or_none(params.get("path")) \
-            if params is not None else None
+        if params is None or not params_keys_ok(
+                params, frozenset({"path", "content"})):
+            raise ValueError("filesystem write shape invalid")
+        raw_path = path_or_none(params.get("path"))
         # Content judged before any side effect: bad content
         # used to create directories, then crash (interface-check).
-        content = content_or_none(params.get("content", "")) \
-            if params is not None else None
+        content = content_or_none(params.get("content", ""))
         if raw_path is None or content is None:
             raise ValueError("filesystem write shape invalid")
         path = self._resolve(raw_path)
@@ -280,6 +313,21 @@ class FilesystemAdapter(WorldAdapter):
                     raise ValueError(
                         f"sensitive_path_blocked ({blocked})：AI 不可写入该路径"
                     )
+            # Existing non-regular targets (directory/FIFO/device)
+            # refuse before side effects instead of crashing on
+            # replace with the temp path echoed; the existing
+            # mode is preserved (0600 secret / 0755 script used
+            # to reset to the umask mode, filesystem-check-b).
+            existing_mode = None
+            try:
+                existing = os.lstat(path)
+            except FileNotFoundError:
+                existing = None
+            if existing is not None:
+                if not stat.S_ISREG(existing.st_mode):
+                    raise ValueError(
+                        "filesystem write target is not a file")
+                existing_mode = stat.S_IMODE(existing.st_mode)
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
             # A crashed process may leave ``<path>.<...>.tmp`` siblings behind.
             # A fresh write supersedes them: clean best-effort so a retry does
@@ -290,7 +338,12 @@ class FilesystemAdapter(WorldAdapter):
                 for stale in glob.glob(
                     os.path.join(glob.escape(directory), f"{glob.escape(base)}.*.tmp")
                 ):
-                    os.unlink(stale)
+                    # Only long-dead orphans: a fresh sibling temp
+                    # is another writer in flight, never delete it.
+                    info = os.lstat(stale)
+                    if stat.S_ISREG(info.st_mode) and \
+                            time.time() - info.st_mtime > 3600:
+                        os.unlink(stale)
             except OSError:
                 pass
             # Atomic publish: write to a sibling temp file, fsync, then os.replace.
@@ -299,6 +352,8 @@ class FilesystemAdapter(WorldAdapter):
             tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
             try:
                 with open(tmp_path, "w", encoding="utf-8") as f:
+                    if existing_mode is not None:
+                        os.chmod(tmp_path, existing_mode)
                     f.write(content)
                     f.flush()
                     os.fsync(f.fileno())
@@ -473,7 +528,10 @@ class WorldInterface:
         if adapter_name == "filesystem":
             adapter = self.adapters.get(adapter_name)
             if isinstance(adapter, FilesystemAdapter):
-                if adapter.root is None:
+                valid, root = adapter.judged_root_state()
+                if not valid:
+                    return False
+                if root is None:
                     if self._judged_actor() == "autonomous":
                         # Full-disk exposure for an autonomous actor: deny.
                         return False
