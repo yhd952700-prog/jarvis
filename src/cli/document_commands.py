@@ -138,6 +138,12 @@ def register_document_commands(sub) -> None:
         "to-json", help="convert a folder of XML (.xml) to JSON + manifest")
     p_xtojson.add_argument("--src", required=True, help="source folder")
     p_xtojson.add_argument("--out", required=True, help="output folder")
+    p_ini = sub.add_parser("ini", help="ini jobs (real conversion)")
+    p_ini_sub = p_ini.add_subparsers(dest="ini_command", required=True)
+    p_itojson = p_ini_sub.add_parser(
+        "to-json", help="convert a folder of INI/CFG (.ini/.cfg) to JSON + manifest")
+    p_itojson.add_argument("--src", required=True, help="source folder")
+    p_itojson.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -453,6 +459,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.xml_job import convert_xml_folder
         try:
             manifest = convert_xml_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "ini" and getattr(args, "ini_command", None) == "to-json":
+        from src.documents.ini_job import convert_ini_folder
+        try:
+            manifest = convert_ini_folder(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
