@@ -237,6 +237,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of WAV audio inventory to CSV + manifest")
     p_wtocsv.add_argument("--src", required=True, help="source folder")
     p_wtocsv.add_argument("--out", required=True, help="output csv file")
+    p_tar = sub.add_parser("tar", help="tar jobs (real export)")
+    p_tar_sub = p_tar.add_subparsers(dest="tar_command", required=True)
+    p_tartocsv = p_tar_sub.add_parser(
+        "to-csv", help="export a folder of tar archive members to CSV + manifest")
+    p_tartocsv.add_argument("--src", required=True, help="source folder")
+    p_tartocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -768,6 +774,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "tracks", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "tar" and getattr(args, "tar_command", None) == "to-csv":
+        from src.documents.tar_job import export_tar_csv
+        try:
+            manifest = export_tar_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "members", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
