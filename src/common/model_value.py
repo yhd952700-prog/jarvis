@@ -973,3 +973,51 @@ def discovery_items_or_none(verdict: Any, *, shape: Any,
     return {"kept": [dict(entry) for entry in kept],
             "unique_indices": list(unique),
             "verdict": verdict["verdict"]}
+
+
+# --- OmniRoute audit (2026-12-29) -------------------------------------
+# Design learned from cheaper-inference/OmniRoute (MIT, Copyright (c)
+# 2026 Cheaper Inference - Created by Diego Souza): a 4-tier fallback
+# cascade Subscription -> API -> Cheap -> Free, subscription-only
+# routing that never silently falls to a billed tier, and terminal
+# connection states that are not cooldowns.  Judgement only; no code
+# copied.  Jarvis previously had no tier-cascade authority, so a
+# subscription route could in principle degrade into billed spend
+# without a single judged gate.
+
+_ROUTE_TIERS = ("subscription", "api", "cheap", "free")
+_TERMINAL_CONNECTION_STATES = ("banned", "expired", "credits_exhausted")
+_TRANSIENT_CONNECTION_STATES = ("rate_limited", "cooldown", "healthy")
+
+
+def judged_fallback_tier(current: Any, candidate: Any, *,
+                         subscription_only: Any = False
+                         ) -> Optional[str]:
+    """Exact tier spelling only; cascade moves strictly down.
+
+    ``subscription_only`` must be an exact bool: True refuses every
+    non-subscription candidate (the caller answers unavailable rather
+    than billing), garbage refuses outright instead of guessing.
+    """
+    if type(subscription_only) is not bool:
+        return None
+    if type(current) is not str or current not in _ROUTE_TIERS:
+        return None
+    if type(candidate) is not str or candidate not in _ROUTE_TIERS:
+        return None
+    if subscription_only and candidate != "subscription":
+        return None
+    if _ROUTE_TIERS.index(candidate) <= _ROUTE_TIERS.index(current):
+        return None
+    return candidate
+
+
+def judged_connection_state(value: Any) -> Optional[str]:
+    """Terminal states wait for the operator; never read as cooldown."""
+    if type(value) is not str:
+        return None
+    if value in _TERMINAL_CONNECTION_STATES:
+        return "terminal"
+    if value in _TRANSIENT_CONNECTION_STATES:
+        return "transient"
+    return None
