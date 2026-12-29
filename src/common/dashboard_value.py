@@ -617,3 +617,55 @@ def breakdown_verdict(verdict: Any, row_count: Any) -> dict:
         _refuse()
     return {"items": judged, "excluded_noise_events": excluded,
             "total_events": total}
+
+
+# --- Superset audit (queue 105, 2026-12-29): dashboard query
+# judgement. Apache Superset (Apache-2.0 design) explores SQL
+# data with no-code chart builder + SQL Lab, row-level security
+# and many database connectors. Jarvis judgement for any data
+# dashboard query is stricter: the owner explicitly selects the
+# source (no default datasource), the query is read-only, rows
+# and timeout are bounded, results are labelled with source
+# and time, and data never mixes across Spaces. Garbage reads
+# None, never runs.
+import re as _re
+
+_SOURCE_RE = _re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+MAX_QUERY_ROWS = 10_000
+MAX_QUERY_TIMEOUT_SECONDS = 60
+
+
+def judged_dashboard_query(source=None, owner_selected=None,
+                           read_only=None, row_limit=None,
+                           timeout_seconds=None,
+                           space_isolated=None, labelled=None):
+    """Named verdict for running one dashboard query.
+
+    Exact source token, exact bools, exact int bounds.
+    Anything else -> None.
+    """
+    if type(source) is not str or not _SOURCE_RE.fullmatch(source):
+        return None
+    flags = (owner_selected, read_only, space_isolated, labelled)
+    if any(type(v) is not bool for v in flags):
+        return None
+    if type(row_limit) is not int \
+            or type(timeout_seconds) is not int:
+        return None
+    if not owner_selected:
+        return "refuse_no_owner_selected_source"
+    if not read_only:
+        return "refuse_write_query"
+    if not 1 <= row_limit <= MAX_QUERY_ROWS:
+        return "refuse_unbounded_rows"
+    if not 1 <= timeout_seconds <= MAX_QUERY_TIMEOUT_SECONDS:
+        return "refuse_unbounded_timeout"
+    if not space_isolated:
+        return "refuse_cross_space_mix"
+    if not labelled:
+        return "refuse_unlabelled_result"
+    return "allow_query"
+
+
+def dashboard_query_may_run(**kwargs):
+    return judged_dashboard_query(**kwargs) == "allow_query"
