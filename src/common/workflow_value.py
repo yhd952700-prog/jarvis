@@ -88,17 +88,38 @@ def _is_invisible_identity(char: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    from src.common.protocol_value import decoded_identity_text
     from src.common.redaction import contains_secret
     if contains_secret(text):
+        return True
+    # Encoded / unicode-hyphen secret (workflow-check-g):
+    # ``%73k-...`` / ``sk&#45;...`` / ``sk\u2010...`` rode
+    # description/error/summary while the plain spelling was
+    # refused; decoding delegates to the protocol authority.
+    decoded = decoded_identity_text(text)
+    folded = "".join(
+        "-" if char in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d"
+        else char for char in decoded)
+    if contains_secret(folded):
         return True
     # A secret split by spaces / Zs / invisible inserts still
     # reads secret once compacted (workflow-check-f).
     compact = "".join(
-        char for char in text
+        char for char in folded
         if not char.isspace()
         and unicodedata.category(char) != "Zs"
         and not _is_invisible_identity(char))
     return compact != text and contains_secret(compact)
+
+
+def _entity_shadow(text: str) -> bool:
+    from src.common.grant_value import _named_entity_shadow
+    return _named_entity_shadow(text)
+
+
+def _filler(text: str) -> bool:
+    from src.common.path_value import filler_or_noncharacter
+    return filler_or_noncharacter(text)
 
 
 def _has_visible_base(text: str) -> bool:
@@ -110,19 +131,35 @@ def _has_visible_base(text: str) -> bool:
         for char in text)
 
 
-def _judged_label(value: Any) -> Optional[str]:
+def _judged_label(
+        value: Any, *, descriptive: bool = False) -> Optional[str]:
     """Canonical label via the catalog authority.
 
     NFC/Zs spellings are one identity; CGJ / variation
     selectors / Zl/Zp / noncharacters / pure combining marks
     and split secrets are refused.  "" stays a valid label.
+    Named-entity spellings (``alice&ampbob`` / ``caf&eacute;``)
+    are a second identity beside the bare name and refuse on
+    every label face (workflow-check-g; entity judgement
+    delegates to the grant authority).  Identity labels also
+    refuse injection separators and edge punctuation
+    (``alice;bob`` / ``[alice]`` / ``-alice``); a descriptive
+    workflow name keeps its punctuation.
     """
     text = _exact_str(value)
     if text is None or len(text) > 500 + 1024:
         return None
     if not text.strip():
         return ""
-    return _catalog_label(text, 500)
+    judged = _catalog_label(text, 500)
+    if judged is None or _entity_shadow(judged):
+        return None
+    if not descriptive and judged:
+        from src.common.principal_names import identity_edge_refused
+        if any(char in ";|?#,<>" for char in judged) \
+                or identity_edge_refused(judged):
+            return None
+    return judged
 
 
 def _safe_attr(value: Any, name: str) -> Any:
@@ -137,7 +174,11 @@ def workflow_id_or_none(value: Any) -> Optional[str]:
     if text is None or len(text) > 200 + 1024:
         return None
     judged = _catalog_label(text, 200)
-    if not judged or " " in judged:
+    if not judged or " " in judged or _entity_shadow(judged):
+        return None
+    from src.common.principal_names import identity_edge_refused
+    if any(char in ";|?#,<>[]{}()" for char in judged) \
+            or identity_edge_refused(judged):
         return None
     return judged
 
@@ -150,7 +191,7 @@ def workflow_label_or_none(value: Any) -> Optional[str]:
 def workflow_name_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
-    return _judged_label(value)
+    return _judged_label(value, descriptive=True)
 
 
 def workflow_text_or_none(value: Any) -> Optional[str]:
@@ -176,6 +217,11 @@ def workflow_text_or_none(value: Any) -> Optional[str]:
         if _is_invisible_identity(char):
             return None
     if text.strip() and not _has_visible_base(text):
+        return None
+    # Filler glyphs (Hangul/braille blank, object replacement)
+    # posed as a visible description/error (workflow-check-g;
+    # judgement delegates to the path authority).
+    if _filler(text):
         return None
     if _secret_shaped(text):
         return None
@@ -272,6 +318,8 @@ def _payload_key_or_none(key: Any) -> Optional[str]:
         return None
     if any(_is_invisible_identity(char) for char in canonical):
         return None
+    if _filler(canonical) or _entity_shadow(canonical):
+        return None
     if not _has_visible_base(canonical):
         return None
     if _secret_shaped(canonical):
@@ -289,6 +337,8 @@ def _payload_string_or_none(value: str) -> Optional[str]:
             continue
         if _is_invisible_identity(char):
             return None
+    if _filler(text):
+        return None
     return text
 
 
@@ -318,7 +368,9 @@ def workflow_payload_or_none(
         if item is None or kind is bool:
             return True, item
         if kind is int:
-            return (abs(item) <= 10 ** 18), item
+            # Beyond JS safe integer the sidecar reads back a
+            # different number (workflow-check-g).
+            return (abs(item) <= 9007199254740991), item
         if kind is float:
             return math.isfinite(item), item + 0.0
         if kind is str:
@@ -345,10 +397,26 @@ def workflow_payload_or_none(
                     - budget["nodes"]:
                 return False, None
             out_dict: Dict[str, Any] = {}
+            seen_folds = set()
             for key, child in item.items():
                 canonical = _payload_key_or_none(key)
                 if canonical is None or canonical in out_dict:
                     return False, None
+                # Encoded/fullwidth/case shadow duplicate key
+                # (``&#97;`` / ``%61`` / fullwidth ``enabled``
+                # beside the exact key) is a second identity
+                # for the same field (workflow-check-g;
+                # decoding delegates to protocol, folding to
+                # principal shadow fold).
+                from src.common.principal_names import \
+                    shadow_fold_text
+                from src.common.protocol_value import \
+                    decoded_identity_text
+                fold = " ".join(shadow_fold_text(
+                    decoded_identity_text(canonical)).split())
+                if fold in seen_folds:
+                    return False, None
+                seen_folds.add(fold)
                 budget["chars"] += len(canonical)
                 if budget["chars"] > WORKFLOW_PAYLOAD_MAX_CHARS:
                     return False, None
@@ -381,9 +449,11 @@ def owners_or_none(value: Any) -> Optional[List[str]]:
     """
     if type(value) is str:
         value = [value]
-    if type(value) not in (list, tuple) \
-            or len(value) > WORKFLOW_OWNERS_MAX:
+    if type(value) not in (list, tuple) or len(value) > 100000:
         return None
+    # Empty/duplicate prefix rows never hide a true owner
+    # behind the cap (workflow-check-g): bounded scan,
+    # collect distinct judged owners to the cap.
     owners: List[str] = []
     for item in value:
         label = _judged_label(item)
@@ -391,6 +461,8 @@ def owners_or_none(value: Any) -> Optional[List[str]]:
             return None
         if label and label not in owners:
             owners.append(label)
+            if len(owners) > WORKFLOW_OWNERS_MAX:
+                return None
     return owners
 
 
@@ -476,10 +548,18 @@ def trigger_rows_or_none(
 
 
 def _shadow_word(value: Any) -> str:
-    """Recognisable shadow spelling of a vocabulary word."""
+    """Recognisable shadow spelling of a vocabulary word.
+
+    Encoded/filler/homoglyph spellings (``&#99;ompleted`` /
+    ``completed``+filler) read the true word, never a phantom
+    unknown status (workflow-check-g; decoding delegates to
+    protocol, folding to principal shadow fold).
+    """
     if type(value) is not str or len(value) > 128:
         return ""
-    text = unicodedata.normalize("NFKC", value)
+    from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import decoded_identity_text
+    text = shadow_fold_text(decoded_identity_text(value))
     text = "".join(
         " " if unicodedata.category(char) == "Zs" else char
         for char in text if not _is_invisible_identity(char))
@@ -491,9 +571,12 @@ def workflow_shadow_word(value: Any) -> str:
     return _shadow_word(value)
 
 
-def _clean_label(item: Dict[str, Any], key: str) -> None:
+def _clean_label(
+        item: Dict[str, Any], key: str, *,
+        descriptive: bool = False) -> None:
     if key in item:
-        item[key] = _judged_label(item.get(key)) or ""
+        item[key] = _judged_label(
+            item.get(key), descriptive=descriptive) or ""
 
 
 def _clean_id(item: Dict[str, Any], key: str) -> None:
@@ -543,7 +626,8 @@ def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
     item["version"] = version if version is not None else 1
     _clean_dict(item, "definition")
     _clean_id(item, "def_id")
-    for key in ("name", "owner_account_id", "created_by"):
+    _clean_label(item, "name", descriptive=True)
+    for key in ("owner_account_id", "created_by"):
         _clean_label(item, key)
     _clean_body(item, "description")
     for key in ("created_at", "updated_at"):
@@ -575,8 +659,8 @@ def workflow_run_out(row: Dict[str, Any]) -> Dict[str, Any]:
     item["durable_segment"] = segment if segment is not None else 0
     for key in ("run_id", "def_id", "durable_segment_start"):
         _clean_id(item, key)
-    for key in ("name", "owner_account_id", "submitted_by",
-                "outcome"):
+    _clean_label(item, "name", descriptive=True)
+    for key in ("owner_account_id", "submitted_by", "outcome"):
         _clean_label(item, key)
     _clean_enum(item, "status", RUN_STATUSES, keep_unknown=True)
     _clean_enum(item, "trigger_type", TRIGGER_TYPES)
@@ -648,16 +732,26 @@ def workflow_space_or_none(value: Any) -> Optional[str]:
 
 
 def _dict_rows(value: Any, cap: int) -> List[Dict[str, Any]]:
+    """Cleaned dict rows, garbage prefix never hides true rows.
+
+    Bounded scan (workflow-check-g): non-dict/garbage rows
+    before the cap used to slice the true node/edge/trigger
+    out of the presentation; scan wider and let callers cap
+    on judged rows.
+    """
     if type(value) is not list:
         return []
+    from itertools import islice
     from src.common.export_value import clean_export_value
     rows = []
-    for row in value[:cap]:
+    for row in islice(value, 10000):
         if type(row) is not dict:
             continue
         cleaned = clean_export_value(row)
         if type(cleaned) is dict:
             rows.append(cleaned)
+            if len(rows) >= max(cap, 10000):
+                break
     return rows
 
 
@@ -670,7 +764,8 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
     rode out as its repr identity.  Caps mirror the TS core.
     """
     graph = definition if type(definition) is dict else {}
-    nodes = []
+    valid_nodes = []
+    other_nodes = []
     node_ids = set()
     for row in _dict_rows(graph.get("nodes"), WORKFLOW_NODES_MAX):
         node = dict(row)
@@ -684,10 +779,17 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             node["id"] = ""
         judged_type = _shadow_word(node.get("type"))
         node["type"] = judged_type if judged_type in NODE_TYPES else ""
-        nodes.append(node)
+        if judged_id and node["type"]:
+            if len(valid_nodes) < WORKFLOW_NODES_MAX:
+                valid_nodes.append(node)
+        elif len(other_nodes) < WORKFLOW_NODES_MAX:
+            other_nodes.append(node)
+    nodes = (valid_nodes + other_nodes)[:WORKFLOW_NODES_MAX]
     edges = []
     seen_edges = set()
     for row in _dict_rows(graph.get("edges"), WORKFLOW_EDGES_MAX):
+        if len(edges) >= WORKFLOW_EDGES_MAX:
+            break
         edge = dict(row)
         source = workflow_id_or_none(edge.get("from"))
         target = workflow_id_or_none(edge.get("to"))
@@ -702,7 +804,8 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             continue
         seen_edges.add(marker)
         edges.append(edge)
-    triggers = []
+    valid_triggers = []
+    other_triggers = []
     seen_triggers = set()
     for row in _dict_rows(graph.get("triggers"), WORKFLOW_TRIGGERS_MAX):
         trigger = dict(row)
@@ -714,7 +817,13 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
         if marker in seen_triggers:
             continue
         seen_triggers.add(marker)
-        triggers.append(trigger)
+        if trigger["type"]:
+            if len(valid_triggers) < WORKFLOW_TRIGGERS_MAX:
+                valid_triggers.append(trigger)
+        elif len(other_triggers) < WORKFLOW_TRIGGERS_MAX:
+            other_triggers.append(trigger)
+    triggers = (valid_triggers + other_triggers)[
+        :WORKFLOW_TRIGGERS_MAX]
     from src.common.export_value import clean_export_value
     raw_variables = graph.get("variables")
     variables = clean_export_value(raw_variables) \
@@ -819,7 +928,8 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
         return None
     for key in ("name", "owner_account_id", "created_by"):
         if key in definition:
-            judged = _judged_label(definition[key])
+            judged = _judged_label(
+                definition[key], descriptive=key == "name")
             if judged is None:
                 return None
             definition[key] = judged
@@ -843,10 +953,16 @@ _FALSE_WORDS = frozenset({"", "false", "0", "no", "off", "none", "null"})
 
 
 def _canonical_condition_text(value: str) -> str:
-    text = unicodedata.normalize("NFKC", value)
+    # Encoded/filler spellings are the same condition value
+    # (workflow-check-g): ``&#102;alse`` never selects a
+    # branch as truthy beside bare ``false``.
+    from src.common.protocol_value import decoded_identity_text
+    text = unicodedata.normalize(
+        "NFKC", decoded_identity_text(value))
     text = "".join(
         " " if unicodedata.category(char) == "Zs" else char
-        for char in text if not _is_invisible_identity(char))
+        for char in text
+        if not _is_invisible_identity(char) and not _filler(char))
     return " ".join(text.split())
 
 
@@ -862,7 +978,11 @@ def workflow_condition_truthy(value: Any) -> bool:
     if kind is str:
         if len(value) > 20000:
             return False
-        return _canonical_condition_text(value).casefold() \
+        canonical = _canonical_condition_text(value).casefold()
+        if canonical in _FALSE_WORDS:
+            return False
+        from src.common.principal_names import shadow_fold_text
+        return shadow_fold_text(canonical).strip() \
             not in _FALSE_WORDS
     if kind in (list, tuple, set, frozenset, dict):
         return len(value) > 0
@@ -881,7 +1001,7 @@ def _canonical_condition_value(
     if value is None or kind is bool:
         return True, value
     if kind is int:
-        return abs(value) <= 10 ** 18, value
+        return abs(value) <= 9007199254740991, value
     if kind is float:
         return math.isfinite(value), value + 0.0
     if kind is str:
@@ -939,6 +1059,12 @@ def workflow_condition_eq(actual: Any, expected: Any) -> bool:
         if type(actual) is float and not math.isfinite(actual):
             return False
         if type(expected) is float and not math.isfinite(expected):
+            return False
+        if type(actual) is int \
+                and abs(actual) > 9007199254740991:
+            return False
+        if type(expected) is int \
+                and abs(expected) > 9007199254740991:
             return False
         return actual == expected
     if type(actual) is not type(expected):
@@ -1039,8 +1165,11 @@ def workflow_goal_outcome(
     artifacts = result.get("artifacts")
     clean_artifacts: List[Any] = []
     if type(artifacts) is list:
+        from itertools import islice
         from src.common.export_value import clean_export_value
-        for item in artifacts[:20]:
+        for item in islice(artifacts, 10000):
+            if len(clean_artifacts) >= 20:
+                break
             if type(item) is str:
                 judged = workflow_text_or_none(item)
                 if judged:

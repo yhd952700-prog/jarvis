@@ -276,3 +276,54 @@ scheduler/schedule/catalog 相关 17 passed（`--noconftest`
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号/
 真执行层、Windows 真机未验。
+
+## 续批 g（2026-12-28）实体/注入身份、填充/编码 secret、垃圾前缀残留面
+
+范围：`workflow_value` 身份/正文/payload/图呈现/条件/影子词/
+goal artifacts/owners。首批/b/c/d/e/f 已判定面未重做，探针只
+临时目录先实证全中。判定仍归唯一权威
+`src/common/workflow_value.py`（实体委托 grant、填充委托
+path、解码委托 protocol、影子折叠委托 principal、标签委托
+catalog，不另立副本）。24 家嘲讽常开到变态真狠，本批还账点：
+实体身份第二账本、编码 secret 照骑、垃圾前缀藏真行。
+
+真缺陷与修复：
+
+1. **实体/注入/边缘身份第二账本**：`alice&ampbob`/
+   `alice&copybob`/`alice&sol;bob`/`caf&eacute;`/`alice;bob`/
+   `alice|bob`/`alice,bob`/`[alice]`/`.alice`/`alice..bob`
+   照作 id/owner/Space/event/归属/节点 id 与裸名并存。现
+   拒绝；AT&T/café/`llama3:8b` 保留，描述性 workflow 名字
+   保留标点（实体仍拒）。
+2. **填充字形正文 + 编码/Unicode 连字符 secret**：Hangul/
+   braille filler、对象替换字形照存全隐形 description/error；
+   `%73k-...`/`sk&#45;...`/`sk‐...` 照骑正文。现拒绝；
+   `fish & chips`/`100% coverage`/emoji ZWJ 保留。payload
+   填充键/值、实体键同拒。
+3. **payload 编码/影子重复键 + 超安全整数**：`&#97;`/`%61`
+   旁 `a`、全角 `enabled` 旁 exact、`Name`/`name` 双存第二
+   身份；`9007199254740993` 跨 JS sidecar 读回变数。现
+   拒绝；安全整数与 `{"token":"t"}` 变量保留。条件整数
+   同界。
+4. **垃圾前缀藏真行**：图 nodes/edges/triggers 只切原始帽，
+   200/400 条垃圾行藏掉真节点/边/触发器；goal artifacts
+   20 条空行藏真 artifact；owners 1000 空/重复行藏真 owner
+   读拒绝。现有界宽扫收集判定行至帽，判定 owner 超
+   1000 仍拒绝。
+5. **编码影子词/条件**：`&#99;ompleted`/`%63ompleted`/
+   filler/homoglyph status 读幻影未知；`&#102;alse`/
+   `%66alse`/`false`+filler 读真选分支。现解码+折叠读真
+   词/假值，eq/contains 编码拼写同一值。
+
+验证：守卫 `tests/test_workflow_check_g_20261228.py` 先红 5
+后绿 5；窄回归 workflow 首批/b/c/d/e/f/g+engine+api+token
+53 passed / 2 红（api 审批时序红，基线文件对照同红，
+`--noconftest` AUDIT_DB_PATH 环境基线，非本批引入）；
+scheduler-g 4 passed；ruff F,E9 净；premerge 脚本不在稀疏
+树未跑如实；tests 零删除。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。部署注意：实体/注入/边缘
+身份、填充正文、编码 secret、编码/影子重复 payload 键、
+超安全整数今后拒绝。未验：CI 终态、全量 conftest、常驻
+旧树、真账号/真执行层、Windows 真机。
