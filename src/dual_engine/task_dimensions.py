@@ -461,9 +461,14 @@ def _status_codes(statuses: list[Any], completed: str,
                   open_set: Any) -> list[int]:
     # Exact str only: an evil str subclass eq/hash hook crashed
     # extraction with the secret in the error (task-check-d).
+    from src.common.task_value import task_key_text
     out: list[int] = []
     for status in statuses:
-        if type(status) is not str:
+        # Encoded status spelling read unknown (task-check-i);
+        # judgement delegates to the task authority.
+        if type(status) is str:
+            status = task_key_text(status, "")
+        if type(status) is not str or not status:
             out.append(4)
         elif status == completed:
             out.append(0)

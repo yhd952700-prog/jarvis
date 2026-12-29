@@ -84,6 +84,44 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
     return text
 
 
+def _decoded_identity(text: Any) -> Any:
+    """Encoded identity/vocabulary spelling reads the true word
+    (task-check-i): ``compl&#101;ted`` read not-completed and a
+    lone ``n&#97;me`` mapping key read absent while other faces
+    decoded. Entity/percent/escape decoding delegates to the
+    protocol authority; bounded quoted-printable only where the
+    result stays one identity token, so ``a=20b`` prose keeps.
+    """
+    if type(text) is not str or len(text) > 1024:
+        return text
+    # Named-entity spellings stay refused identities (h), never
+    # decode into a bare-& owner/key.
+    from src.common.grant_value import _named_entity_shadow
+    if _named_entity_shadow(text):
+        return text
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    if "=" in decoded:
+        import quopri
+        try:
+            qp = quopri.decodestring(
+                decoded.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
+        except Exception:
+            qp = ""
+        if qp and qp != decoded and not any(
+                ch.isspace() for ch in qp) and all(
+                ch.isalnum() or ch in "_-.:/" for ch in qp):
+            decoded = decoded_identity_text(qp)
+    return decoded
+
+
+def _judged_key(key: Any) -> Optional[str]:
+    if type(key) is not str:
+        return None
+    return label_or_none(_decoded_identity(key), 256)
+
+
 def _identity_refused(text: str) -> bool:
     """Entity/legacy/injection identity spellings (task-check-h).
 
@@ -180,6 +218,13 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             from src.common.redaction import contains_secret
             if contains_secret(item):
                 return None
+            # Quoted-printable/entity secret rode mapping values
+            # verbatim (task-check-i); encoded-shape judgement
+            # delegates to the distill authority, prose keeps.
+            if any(ch in item for ch in "=%&\\") and len(item) <= 8192:
+                from src.common.distill_value import secret_shaped
+                if secret_shaped(item):
+                    return None
             import re
             if len(item) <= 10000 and re.search(
                     r"[A-Za-z0-9]{8,}", item):
@@ -214,7 +259,7 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                 if scan[0] <= 0 or len(out) >= 10000:
                     break
                 scan[0] -= 1
-                key = label_or_none(k, 256)
+                key = _judged_key(k)
                 if key and key.casefold() not in seen \
                         and not _reserved_key(key) \
                         and not _sensitive_key(key):
@@ -224,7 +269,24 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
         if type(item) in (list, tuple):
             if not take():
                 return None
-            return [plain(v, depth + 1) for v in item[:10000]]
+            # Garbage-prefix rows hid the real row (task-check-i):
+            # 10000 secret items ate the raw cap. Scan bounded
+            # wide and collect judged rows to the cap; a judged
+            # None from garbage does not count, a stored None
+            # keeps its place.
+            if len(item) <= 10000:
+                # Within cap, garbage keeps its place as None
+                # (e/h index contract).
+                return [plain(v, depth + 1) for v in item]
+            out_list = []
+            for v in item[:100000]:
+                if len(out_list) >= 10000:
+                    break
+                judged_item = plain(v, depth + 1)
+                if judged_item is None and v is not None:
+                    continue
+                out_list.append(judged_item)
+            return out_list
         return None
 
     # Two passes: garbage rows do not count toward the judged
@@ -236,7 +298,7 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
         if scan[0] <= 0:
             break
         scan[0] -= 1
-        judged = label_or_none(key, 256)
+        judged = _judged_key(key)
         # Case-shadow duplicate keys (Vision/VISION) presented
         # twice and csrf/jwt/cookie synonym keys rode values
         # (task-check-f); first wins, sensitive judgement
@@ -252,6 +314,10 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
 
 
 def _sensitive_key(key: str) -> bool:
+    # token_count is a count fact, not a credential (task-check-i;
+    # the event authority keeps it too).
+    if key.casefold() == "token_count":
+        return False
     from src.common.auth_value import _sensitive_key as judged
     return judged(key)
 
@@ -288,7 +354,8 @@ def _exc_field(exc: Any, name: str) -> Any:
 def goal_http_parts(exc: BaseException) -> tuple[int, str, str]:
     """(status, code, message) judged; garbage reads neutral 500."""
     status = http_status_or_none(_exc_field(exc, "status_code")) or 500
-    code = error_code_or_none(task_text(_exc_field(exc, "code"), 128)) \
+    code = error_code_or_none(task_text(
+        _decoded_identity(_exc_field(exc, "code")), 128)) \
         or "goal_action_failed"
     message = task_text(_exc_field(exc, "detail"), 2000) \
         or task_text(_exc_field(exc, "message"), 2000)
@@ -298,12 +365,22 @@ def goal_http_parts(exc: BaseException) -> tuple[int, str, str]:
 def owners_list(principal: Any, subtree: Any,
                 extra: Optional[str] = None) -> list[str]:
     """Visible owners: bare string is ONE principal, garbage nobody."""
-    owners = principals_or_empty(principal)
-    owners |= principals_or_empty(subtree)
+    def decoded_input(value: Any) -> Any:
+        if type(value) is str:
+            return _decoded_identity(value)
+        if type(value) in (list, tuple, set, frozenset):
+            return [_decoded_identity(v) for v in list(value)[:10000]]
+        return value
+    owners = principals_or_empty(decoded_input(principal))
+    owners |= principals_or_empty(decoded_input(subtree))
     if type(extra) is str and extra:
-        owners |= principals_or_empty(extra)
-    # Entity/injection spellings are not visible owners (h).
-    return sorted(o for o in owners if not _identity_refused(o))
+        owners |= principals_or_empty(_decoded_identity(extra))
+    # Entity/injection spellings are not visible owners (h);
+    # encoded spellings read the true owner (i).
+    decoded = {_decoded_identity(o) for o in owners}
+    return sorted(o for o in decoded
+                  if type(o) is str and o
+                  and not _identity_refused(o))
 
 
 # ── task-check-b 20261227: dual-engine task contracts ──
@@ -388,7 +465,7 @@ def task_key_text(value: Any, fallback: str) -> str:
     A namespace/reserved key grouped beside the bare identity
     (task-check-e); it reads the fallback instead.
     """
-    text = task_text(value, 128)
+    text = task_text(_decoded_identity(value), 128)
     if text and (_reserved_key(text) or _identity_refused(text)):
         text = ""
     return text or task_text(fallback, 128)
