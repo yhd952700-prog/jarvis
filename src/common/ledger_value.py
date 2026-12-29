@@ -89,15 +89,62 @@ def _secret_shaped(text: str) -> bool:
         secret_shaped_text(compact) or _split_secret(compact))
 
 
+def _bare_email(value: Any) -> bool:
+    """Bare email is an identity, not a credential
+    (expense check H; principal-check-o keep)."""
+    return type(value) is str and bool(re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        value))
+
+
 def _clean_text(value: Any, cap: int) -> Optional[str]:
     # Canonical identity delegates usage_label_or_none
     # (ledger check G): NFKC+Zs folding+whitespace collapse
     # is one identity; homoglyph/filler/noncharacter/pure-
     # punctuation/reserved/split-secret spellings refuse.
     # Blank reads None here (required face).
+    if _bare_email(value) and len(value) <= cap:
+        return value
     from .usage_value import usage_label_or_none
     label = usage_label_or_none(value, cap)
     if not label:
+        return None
+    # Variant-separator / non-ASCII namespace / leet
+    # reserved / wrapped-edge spellings are a second
+    # identity beside the bare one (expense check H):
+    # alice•bob / human<CJK>alice / nu11 / [alice] rode
+    # id/account/category/merchant.  Judgement delegates
+    # to the catalog/grant/principal/retention authorities;
+    # AT&T, café, CJK labels and CON category keep.
+    from .catalog_value import _encoded_variant_refused
+    from .grant_value import _nonascii_separator_copies
+    from .principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES,
+        reserved_principal_identity)
+    from .retention_value import shadow_word
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    if _encoded_variant_refused(label) \
+            or {shadow_word(label),
+                shadow_word(label.replace("1", "i"))} & reserved \
+            or any(reserved_principal_identity(copy)
+                   for copy in
+                   _nonascii_separator_copies(label)):
+        return None
+    if " " not in label and (
+            ".." in label or "::" in label
+            or unicodedata.category(label[0])[0] in "PS"
+            and unicodedata.category(label[0]) != "So"
+            or label[-1] in "•。"):
+        return None
+    # Labelled PII / synonym-secret / leet-sensitive text
+    # (expense check H): 身份证号-<number> / magic_link-<v>
+    # / passw0rd rode id/category/merchant beside the tag /
+    # department faces that already refused them; judgement
+    # delegates to the profile authority, bare topic/prose
+    # (magic_link, password-manager) keeps.
+    from .profile_value import _labelled_bad_text
+    if _labelled_bad_text(label):
         return None
     # Reserved placeholders are not identities/labels
     # (expense check D): ``null``/``undefined`` rode as
@@ -292,6 +339,10 @@ def ledger_id_or_none(value: Any) -> Optional[str]:
             label.endswith("%") and ".." not in label
             and label[0].isalnum()):
         return None
+    # Bare email is an identity, not a path segment
+    # (expense check H; principal-check-o keep).
+    if _bare_email(label):
+        return label
     from .path_value import alias_component_or_none
     return label if alias_component_or_none(label) is not None else None
 
@@ -367,6 +418,13 @@ def expense_ocr_or_none(value: Any) -> Optional[str]:
     if _unsafe_text(value, multiline=True) \
             or _secret_shaped(value):
         return None
+    # Labelled PII / synonym-secret text (expense check H)
+    # rode the OCR face beside the note face; judgement
+    # delegates to the profile authority per line.
+    from .profile_value import _labelled_bad_text
+    if any(_labelled_bad_text(line.strip())
+           for line in value.splitlines() if line.strip()):
+        return None
     return value
 
 
@@ -380,11 +438,16 @@ def expense_note_or_none(value: Any) -> Optional[str]:
     from .note_value import MAX_EXPENSE_NOTE_CHARS, note_or_none
     if type(value) is not str:
         return None
+    if _bare_email(value.strip()) \
+            and len(value.strip()) <= MAX_EXPENSE_NOTE_CHARS:
+        return value.strip()
     note = note_or_none(value, MAX_EXPENSE_NOTE_CHARS)
     if note is None:
         return None
+    from .profile_value import _labelled_bad_text
     if note and (_unsafe_text(note, multiline=True)
                  or _secret_shaped(note)
+                 or _labelled_bad_text(note)
                  or unicodedata.category(note[0]).startswith("M")):
         return None
     return note
@@ -565,15 +628,39 @@ def _judged_detail(value: Any) -> Optional[dict]:
                     r"credentials|privatekey|"
                     r"authorization)(?:value|v\d+|\d+)?",
                     squashed) is not None
+                # Synonym-secret / PII keys are the same
+                # sensitive key (expense check H):
+                # magic_link / invite_code / passw0rd /
+                # voter_id / credit_score rode the detail
+                # beside the judged spellings.  Judgement
+                # delegates to the privacy/redaction
+                # authorities; display neighbours (name,
+                # author, token_count) keep.
+                from .privacy_value import _is_plaintext_field
+                from .redaction import _is_pii_key
+                from .retention_value import shadow_word
+                if canon not in ("name", "username", "author",
+                                 "token_count", "note") and (
+                        _is_plaintext_field(canon)
+                        or _is_plaintext_field(folded)
+                        or _is_pii_key(canon)):
+                    sensitive = True
                 # Shadow duplicate keys (case/homoglyph/
-                # fullwidth) are one field, never two.
+                # fullwidth/leet) are one field, never two
+                # (expense check H: 4uthor beside author).
+                shadow = shadow_word(canon)
+                shadow_i = shadow_word(canon.replace("1", "i"))
                 if not canon or _unsafe_text(canon) \
                         or _secret_shaped(canon) \
                         or sensitive \
                         or canon in out \
-                        or folded in seen_folded:
+                        or folded in seen_folded \
+                        or shadow in seen_folded \
+                        or shadow_i in seen_folded:
                     raise ValueError
                 seen_folded.add(folded)
+                seen_folded.add(shadow)
+                seen_folded.add(shadow_i)
                 budget[1] -= len(canon)
                 if budget[1] < 0:
                     raise ValueError

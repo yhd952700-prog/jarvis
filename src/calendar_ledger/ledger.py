@@ -91,12 +91,18 @@ _BARE_AMOUNT_RE = re.compile(r"([\d,，]+[.．]\d{2})")
 #: Foreign-currency markers: this ledger is CNY cents, a
 #: dollar/euro amount must not draft as yuan (expense E).
 _FOREIGN_CURRENCY = (
-    "$", "€", "£", "₽", "฿", "₫", "₹", "₺", "USD", "EUR",
+    "$", "€", "£", "₽", "฿", "₫", "₹", "₺", "₪", "₩", "ZŁ",
+    "USD", "EUR",
     "GBP", "HKD", "JPY", "AUD", "CAD", "KRW", "VND", "CHF",
     "THB", "RUB", "INR", "AED", "SGD", "MYR", "IDR", "PHP",
+    "NZD", "CZK", "PLN", "HUF", "ILS", "ZAR", "SEK", "NOK",
+    "DKK",
     "美元", "欧元", "英镑", "港币", "港元", "日元", "円",
     "韩元", "泰铢", "卢布", "瑞士法郎", "越南盾", "卢比",
-    "里拉", "迪拉姆", "新币", "马币", "印尼盾", "比索")
+    "里拉", "迪拉姆", "新币", "马币", "印尼盾", "比索",
+    "新西兰元", "台币", "新台币", "瑞典克朗", "挪威克朗",
+    "丹麦克朗", "南非兰特", "捷克克朗", "波兰兹罗提",
+    "匈牙利福林", "以色列谢克尔")
 
 
 @dataclass(frozen=True)
@@ -195,6 +201,11 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             if re.match(r"元\d", raw[m.end(1):m.end(1) + 2]):
                 continue
             if after in "/:," and after2[1:2].isdigit():
+                continue
+            # Operator continuation (expense check H):
+            # 123.45-2 / +2 / ×2 / *2 / ÷2 / ~2 drafted
+            # the prefix beside the judged /2 / :00 shapes.
+            if after in "-+×*÷~" and after2[1:2].isdigit():
                 continue
             if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+"
                          r"|[A-Za-z][A-Za-z0-9]*);$",
