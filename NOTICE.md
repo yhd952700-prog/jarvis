@@ -566,3 +566,7 @@ declared in pyproject.toml.
 deepdiff (MIT, Copyright (c) 2014 - 2026 Sep Dehpour (Seperman) and contributors): structural diff of nested data for
 `src/common/data_diff.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+astral (Apache-2.0, Copyright Simon Kennedy and contributors):
+sun/moon position calculations for `src/common/sun_times.py`,
+used unmodified as a library; declared in pyproject.toml.
