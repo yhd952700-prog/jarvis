@@ -150,3 +150,58 @@ def timing_ms_or_none(value: Any) -> Optional[float]:
     """Turn timing diagnostic: finite non-negative ms
     within an hour, else absent (None)."""
     return _verdict_number("timing", {"value": _fact(value)}, 0, MAX_TIMING_MS)
+
+
+#: Barge-in floors mirror Pipecat's shipped VAD defaults
+#: (confidence 0.7, start_secs 0.2): below either, sound
+#: over the agent is noise, not a user taking the turn.
+BARGE_MIN_CONFIDENCE = 0.7
+BARGE_MIN_SPEECH_MS = 200
+#: A single word shorter than this over the agent is a
+#: backchannel acknowledgement, not an interruption.
+BACKCHANNEL_MAX_MS = 600
+MAX_BARGE_SPEECH_MS = 60_000
+MAX_BARGE_WORDS = 10_000
+
+
+def judged_barge_in(confidence: Any, speech_ms: Any,
+                    word_count: Any,
+                    agent_speaking: Any) -> Optional[str]:
+    """Barge-in verdict (Pipecat audit 2026-12-29).
+
+    Sole authority for whether sound over the agent's
+    speech stops TTS: ``interrupt`` only for confident,
+    sustained, real words while the agent is speaking;
+    a short single word reads ``backchannel`` (keep
+    talking); low-confidence, too-brief, wordless, or
+    agent-silent sound reads ``ignore``. Garbage reads
+    None and never stops speech -- a cough, a shadow
+    bool, or a NaN confidence must not cut the agent
+    off, and an acknowledgement must not either.
+    """
+    if type(confidence) not in (int, float) \
+            or type(speech_ms) is not int \
+            or type(word_count) is not int \
+            or type(agent_speaking) is not bool:
+        return None
+    if not math.isfinite(confidence) \
+            or not 0 <= confidence <= 1 \
+            or not 0 <= speech_ms <= MAX_BARGE_SPEECH_MS \
+            or not 0 <= word_count <= MAX_BARGE_WORDS:
+        return None
+    if not agent_speaking or word_count == 0 \
+            or confidence < BARGE_MIN_CONFIDENCE \
+            or speech_ms < BARGE_MIN_SPEECH_MS:
+        return "ignore"
+    if word_count == 1 and speech_ms < BACKCHANNEL_MAX_MS:
+        return "backchannel"
+    return "interrupt"
+
+
+def barge_in_may_stop_tts(confidence: Any, speech_ms: Any,
+                          word_count: Any,
+                          agent_speaking: Any) -> bool:
+    """Only an exact interrupt verdict stops TTS."""
+    return judged_barge_in(
+        confidence, speech_ms, word_count,
+        agent_speaking) == "interrupt"
