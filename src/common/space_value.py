@@ -108,6 +108,18 @@ encoded vocabulary (``r&#101;ady``/``pr&#105;vate``/
 garbage keys collided on the empty canonical key and hid
 true rows/meta/layouts.
 
+company-check-e residuals: quoted-printable identity
+(``alice=26bob``/``caf=C3=A9``) rode names/owners/ids/
+layouts/paths beside the entity/percent spellings already
+refused, and QP vocabulary read the wrong word; unicode
+ideographic-dot and unicode-dash owners/ids were second
+identities beside the bare spelling; parent/affiliate/
+merchant and firm-slug/ref/uuid/code/key ownership keys
+read as no-Space global; a 1000-key garbage prefix hid the
+true row/meta; shadow design keys half-read the
+layout; and the department colon-prose fallback bypassed
+encoded/namespace/reserved judgement.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -229,7 +241,7 @@ def _namespace_shadow(text: str, *, colon: bool = False) -> bool:
     folded = shadow_fold_text(text).strip()
     for prefix in RESERVED_PRINCIPAL_NAMESPACES:
         stem = prefix[:-1]
-        for sep in (".", ";"):
+        for sep in (".", ";", "\u3002"):
             if folded.startswith(stem + sep) \
                     and len(folded) > len(stem) + 1:
                 return True
@@ -242,6 +254,32 @@ def _namespace_shadow(text: str, *, colon: bool = False) -> bool:
             if rest and not rest[0].isspace():
                 return True
     return False
+
+
+def _qp_shadow(text: str) -> bool:
+    """Quoted-printable spelling is a second identity.
+
+    ``alice=26bob``/``caf=C3=A9``/``Acme=20Corp`` rode
+    names/owners/ids/layouts/paths beside the entity and
+    percent spellings already refused (company-check-e);
+    decoding delegates to the threat authority.  A bare
+    equals without a hex pair (``a=b``) keeps.
+    """
+    if "=" not in text:
+        return False
+    import re
+    if not re.search(r"=[0-9A-Fa-f]{2}", text):
+        return False
+    from .threat_value import _decode_encoded
+    return _decode_encoded(text) != text
+
+
+def _unicode_dash_shadow(text: str) -> bool:
+    # Unicode dash spellings are a second identity beside
+    # the ASCII hyphen (company-check-e owner/id faces;
+    # display names keep typographic dashes).
+    return any(ch in "\u2010\u2011\u2012\u2013\u2014\u2015"
+               "\u2212\ufe58\ufe63" for ch in text)
 
 
 def _shadow_glyph(text: str) -> bool:
@@ -263,6 +301,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
     # id/layout faces that refused them; entity judgement
     # delegates to grant, filler judgement to path.
     if text is None or _leading_mark(text) \
+            or _qp_shadow(text) \
             or _encoded_shadow(text) \
             or _named_entity_shadow(text) \
             or filler_or_noncharacter(text) \
@@ -304,6 +343,8 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     # space-check-e: entity owner (``alice&ampbob``) minted a
     # second owner beside the id face that refused it.
     if _encoded_shadow(owner) or _named_entity_shadow(owner) \
+            or _qp_shadow(owner) or _unicode_dash_shadow(owner) \
+            or "\u3002" in owner \
             or _namespace_shadow(owner):
         return None
     # redteam-check-n: Windows-alias/path owners (CON, alice.,
@@ -413,6 +454,22 @@ _OWNERSHIP_SYNONYMS = frozenset({
     "spacecode", "companycode", "tenantcode", "workspacecode",
     "orgcode",
     "podid", "clusterid", "vaultid"})
+# company-check-e: parent/affiliate/franchise/brand/store/
+# merchant/seller/vendor/partner/supplier/factory ids and
+# slug/ref/uuid/guid/code/key spellings of the company
+# stems are the same ownership declaration.
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset({
+    "parentcompanyid", "holdingcompanyid", "groupcompanyid",
+    "affiliateid", "franchiseid", "brandid", "storeid",
+    "shopid", "merchantid", "sellerid", "vendorid",
+    "partnerid", "supplierid", "factoryid", "manufacturerid",
+    "distributorid", "resellerid",
+} | {stem + suffix
+     for stem in ("firm", "enterprise", "business", "corp",
+                  "corporation", "holding", "subsidiary",
+                  "division", "branch", "department", "unit")
+     for suffix in ("slug", "ref", "uuid", "guid", "code",
+                    "key")})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -428,9 +485,14 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
         return None
     out: Dict[str, Any] = {}
     seen = set()
+    scanned = 0
     for key, value in dict.items(meta):
+        scanned += 1
+        # company-check-e: a 1000-key garbage prefix hid the
+        # true ownership beside it; scan wide, refuse only
+        # past the wide cap.
         if type(key) is not str or len(key) > 256 \
-                or len(out) >= 1000:
+                or scanned > 100000:
             return None
         squashed = shadow_key_or_none(key)
         if squashed in _OWNERSHIP_SQUASHED \
@@ -477,6 +539,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
     # edge judgement to principal_names, no second table.
     # ``alice.bob``/``AT&T``/café keep.
     if ident is None or _leading_mark(ident) \
+            or _qp_shadow(ident) or _unicode_dash_shadow(ident) \
             or _encoded_shadow(ident) \
             or _named_entity_shadow(ident) \
             or identity_shape_refused(ident) \
@@ -553,9 +616,12 @@ def _row_view(row: Any) -> Optional[Dict[str, Any]]:
         return None
     out: Dict[str, Any] = {}
     seen = set()
+    scanned = 0
     for key, value in dict.items(row):
+        scanned += 1
+        # company-check-e: garbage prefix hid the true row.
         if type(key) is not str or len(key) > 256 \
-                or len(out) >= 1000:
+                or scanned > 100000:
             return None
         canonical = _canonical_key(key)
         # space-check-e: punctuation-only garbage keys collide
@@ -782,13 +848,20 @@ def department_or_none(value: Any) -> Optional[str]:
             "root", "session", "device", "jarvis", "ceo",
             "employee", "member", "null", "none", "undefined"):
         from .catalog_value import label_or_none as _label
-        from .grant_value import _named_entity_shadow
+        from .grant_value import _encoded_shadow, _named_entity_shadow
         judged = _label(text.strip(), 128, allow_reserved=True)
         # space-check-e: the colon-prose fallback bypassed
         # secret/entity/filler judgement (QP secret and
         # entity spellings landed as departments).
+        # company-check-e: encoded/namespace/reserved tails
+        # (alice%26bob, agent.alice, null) rode the same
+        # fallback beside the label face that refused them.
+        tail = m.group(2).strip()
         if judged is None or _secret_variant(judged) \
                 or _named_entity_shadow(judged) \
+                or _encoded_shadow(judged) or _qp_shadow(judged) \
+                or _namespace_shadow(tail, colon=True) \
+                or _reserved_or_homoglyph(tail) \
                 or filler_or_noncharacter(judged) \
                 or _has_invisible(judged):
             return None
@@ -864,6 +937,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         # space-check-e: entity spellings rode layout text too.
         from .grant_value import _named_entity_shadow
         if budget[1] < 0 or _has_invisible(value) \
+                or _qp_shadow(value) \
                 or filler_or_noncharacter(value) \
                 or _shadow_glyph(value) \
                 or _named_entity_shadow(value) \
@@ -883,6 +957,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         seen = set()
         for key, item in value.items():
             if type(key) is not str or len(key) > 256 \
+                    or _qp_shadow(key) \
                     or _has_invisible(key) \
                     or filler_or_noncharacter(key) \
                     or _shadow_glyph(key) \
@@ -928,6 +1003,8 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
     # at 1000; design keys are seven, refuse past the cap.
     if len(parsed) > 1000:
         return {}
+    design_canonical = {_canonical_key(k)
+                          for k in OFFICE_LAYOUT_KEYS}
     out: Dict[str, Any] = {}
     seen = set()
     budget = [1000, 65536]
@@ -943,6 +1020,11 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
             return {}
         seen.add(canonical)
         if key not in OFFICE_LAYOUT_KEYS:
+            # company-check-e: a shadow design key
+            # (theme&#95;color/Scale) half-read the layout
+            # beside the exact spelling; refuse whole.
+            if canonical in design_canonical:
+                return {}
             continue
         cleaned = _clean_layout_value(item, budget)
         if cleaned is None and item is not None:
@@ -963,9 +1045,12 @@ def _vocab_word(value: Any) -> str:
     if text is None or len(text) > 256:
         return ""
     from .protocol_value import decoded_identity_text
+    from .threat_value import _decode_encoded
+    # company-check-e: QP vocabulary (=70rivate) read the
+    # wrong word beside entity/percent spellings.
     return "".join(
         ch for ch in unicodedata.normalize(
-            "NFKC", decoded_identity_text(text))
+            "NFKC", _decode_encoded(decoded_identity_text(text)))
         if not _invisible_char(ch)).strip().casefold()
 
 
@@ -1041,7 +1126,7 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     # space-check-e: entity path (``alice&ampbob.txt``) posed
     # beside the bare file while the id face refused it.
     from .grant_value import _named_entity_shadow
-    if _named_entity_shadow(text):
+    if _named_entity_shadow(text) or _qp_shadow(text):
         return None
     parts = text.split("/")
     for part in parts:
