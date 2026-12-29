@@ -32,6 +32,11 @@ from typing import Any, Optional
 def _unsafe_glyph(text: str) -> bool:
     import unicodedata
 
+    from .path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text):
+        return True
+
     for ch in text:
         category = unicodedata.category(ch)
         if category[0] == "C" or category in ("Zl", "Zp", "Me"):
@@ -49,7 +54,18 @@ def _secret_text(text: str) -> bool:
     squashed = "".join(
         ch for ch in text if ch not in "._/@#+=~%\u00b7")
     squashed = squashed.replace("--", "-")
-    return squashed != text and secret_shaped_text(squashed)
+    if squashed != text and secret_shaped_text(squashed):
+        return True
+    # Encoded / Unicode-hyphen secret is the same secret
+    # (kernel-check-e): %73k- / sk&#45; / sk<U+2010> rode
+    # safe_text/reason echoes.  Decoding delegates to the
+    # protocol authority, no second decoder.
+    from .protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(text)
+    for ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d":
+        decoded = decoded.replace(ch, "-")
+    return decoded != text and secret_shaped_text(decoded)
 
 
 def _reason_ok(value: Any) -> bool:
@@ -167,6 +183,7 @@ def _var_name_ok(value: Any) -> bool:
         type(value) is str and 0 < len(value) <= 128
         and value.isidentifier() and not keyword.iskeyword(value)
         and not (value.startswith("__") and value.endswith("__"))
+        and not _unsafe_glyph(value)
         and not _secret_text(value)
     )
 
@@ -222,7 +239,7 @@ def judged_entries(rows: Any, *, need_target: bool = False) -> list:
         return []
     judged: list = []
     seen: set = set()
-    for entry in rows[:4096]:
+    for entry in rows[:10000]:
         if len(judged) >= 256:
             break
         if not entry_shape_ok(entry, need_target=need_target):
@@ -257,6 +274,8 @@ def safe_text(value: Any, cap: int = 200) -> str:
     # head-only check once strip pulled it into the cap window
     # (kernel-check-d).
     stripped = cleaned.strip()
+    if _unsafe_glyph(stripped[:8192]):
+        return "invalid"
     if _secret_text(stripped[:8192]):
         return "invalid"
     return stripped[:cap]
@@ -377,6 +396,8 @@ _SECRET_MARKERS = (
 
 
 def _unsafe_echo_text(text: str) -> bool:
+    if _unsafe_glyph(text) or _secret_text(text):
+        return True
     lowered = text.lower()
     if any(marker in lowered for marker in _SECRET_MARKERS):
         return True
@@ -399,7 +420,9 @@ def judged_enforced_actions(value: Any) -> tuple:
         return ()
     judged: list = []
     seen: set = set()
-    for entry in value[:256]:
+    for entry in value[:10000]:
+        if len(judged) >= 256:
+            break
         name = action_name_or_none(entry)
         if name is None or "." not in name:
             continue

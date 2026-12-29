@@ -123,3 +123,26 @@ registry/drive 52 passed（--noconftest 高载标注，终态以 CI 为准）。
 清单+CI 绿轮）。部署注意：边缘/注入内核名与动作名今后拒绝，
 重复注册行后行忽略。未验：CI 终态、全量 conftest、常驻旧树、
 Windows 真机、真账号。
+
+## 续批 e（2026-12-28）
+范围：内核残留新形状；首批/20261227/c/d 已判定面未重做，探针
+临时目录实证全中。判定归唯一权威 `src/common/kernel_value.py`
+（解码委托 protocol、填充字形委托 path，不另立副本）。
+1. 编码/Unicode 连字符 secret（`%73k-…`/`sk&#45;…`/`sk‐…`/
+   `\u0073k-…`）照骑 safe_text/enforcement 回显与 reason/
+   risk rationale。现解码+连字符折叠同判拒绝；fish & chips/
+   100% coverage/café 保留。
+2. 填充字形（Hangul/Braille blank/对象替换）全隐形文本照骑
+   回显/reason/var_name/target 类名。现委托 path filler 判定
+   拒绝。
+3. 垃圾前缀藏真行：judged_entries 只扫原始前 4096 行、
+   judged_enforced_actions 只扫前 256 行，垃圾行藏掉真内核/
+   真动作。现有界宽扫 10000 收集判定项至帽 256。
+验证：守卫 `tests/test_kernel_check_e_20261228.py` 先红 5 后绿
+5；窄回归 kernel 五批 30 passed（--noconftest 高载标注，
+终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树
+未跑如实；tests 零删除。
+残留：存量坏行读面跳过不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。部署注意：编码 secret、填充字形文本今后
+拒绝。未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真账号。
