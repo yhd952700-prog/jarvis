@@ -771,3 +771,36 @@ def _judged_created_at(value: Any) -> Optional[str]:
     if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
         return None
     return text
+
+
+# Haystack audit (20261229, Apache-2.0 design): a RAG pipeline is
+# typed components wired by explicit connections, validated at
+# connect time -- not discovered broken at run time. Indexing runs
+# converter -> splitter -> embedder -> writer; querying runs
+# retriever -> ranker -> prompt_builder -> generator. A generator
+# fed raw documents, or a writer fed a prompt, is a type mismatch
+# refused before anything runs; garbage component names never wire.
+RAG_COMPONENTS = ("converter", "splitter", "embedder", "writer",
+                  "retriever", "ranker", "prompt_builder", "generator")
+_RAG_EDGES = frozenset({
+    ("converter", "splitter"),
+    ("splitter", "embedder"),
+    ("embedder", "writer"),
+    ("embedder", "retriever"),
+    ("retriever", "ranker"),
+    ("retriever", "prompt_builder"),
+    ("ranker", "prompt_builder"),
+    ("prompt_builder", "generator"),
+})
+
+
+def judged_rag_connection(source: Any, target: Any) -> Optional[str]:
+    if source not in RAG_COMPONENTS or target not in RAG_COMPONENTS:
+        return None
+    if (source, target) in _RAG_EDGES:
+        return "connect"
+    return "refuse_type_mismatch"
+
+
+def rag_connection_may_wire(source: Any, target: Any) -> bool:
+    return judged_rag_connection(source, target) == "connect"
