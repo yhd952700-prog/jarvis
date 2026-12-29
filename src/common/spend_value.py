@@ -43,10 +43,60 @@ SPEND_ERROR_CLASSES = {
 }
 
 
+_NAMESPACE_PREFIXES = (
+    "agent:", "human:", "principal:", "role:", "bot:", "user:",
+    "system:", "subject:", "login:", "chief:", "account:",
+    "person:", "customer:", "member:", "employee:", "owner:",
+    "guest:", "viewer:", "assistant:", "session:")
+
+
+def _shadow_identity(text: str, *,
+                     allow_global: bool = False) -> bool:
+    """Wrapped/tail-variant, overlay, variant-separator,
+    non-ASCII-namespace, synonym-namespace, leet-reserved
+    and labelled PII/secret identity beside the bare name
+    (spend-check-d; member/budget/tag faces already refused
+    them).  Edge/overlay judgement delegates to
+    principal_names, leet-reserved to catalog, namespace
+    copies to grant, labelled shape to budget; a bare email
+    and phrase text (``[draft] report``) keep, as does the
+    ``global_legacy`` Space sentinel where allowed."""
+    if allow_global and text == "global_legacy":
+        return False
+    from src.common.budget_value import _labelled_or_secret
+    from src.common.catalog_value import _leet_reserved_refused
+    from src.common.grant_value import _nonascii_separator_copies
+    from src.common.principal_names import (
+        _VARIANT_SEPARATORS, identity_edge_refused,
+        overlay_mark_refused, reserved_principal_identity)
+    squashed = "".join(text.split()).casefold()
+    return overlay_mark_refused(text) \
+        or _leet_reserved_refused(text) \
+        or _labelled_or_secret(text) \
+        or any(ch in _VARIANT_SEPARATORS and ch not in "/\\"
+               for ch in text) \
+        or squashed.startswith(_NAMESPACE_PREFIXES) \
+        or any(reserved_principal_identity(copy)
+               for copy in _nonascii_separator_copies(text)) \
+        or (" " not in text and identity_edge_refused(text))
+
+
 def judged_spend_space(value):
     """Bounded single-token envelope Space; garbage reads None."""
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    space = failure_space_or_none(value)
+    if space is None:
+        # A bare-email Space was refused by the secret shape
+        # while space/registry faces keep it (spend-check-d);
+        # labelled email still refuses via _shadow_identity.
+        from src.common.member_value import _bare_email
+        if type(value) is str and _bare_email(value.strip()) \
+                and not _shadow_identity(value.strip()):
+            return value.strip()
+        return None
+    if _shadow_identity(space, allow_global=True):
+        return None
+    return space
 
 
 def judged_spend_method(value, methods):
@@ -57,7 +107,30 @@ def judged_spend_method(value, methods):
 def judged_spend_params(value):
     """Real mapping params, secret-named keys dropped; else None."""
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    params = failure_params_or_none(value)
+    if params is None:
+        return None
+    # Synonym/leet secret and PII keys rode params beside the
+    # dropped exact secret names, and shadow duplicate keys
+    # (4uthor/[author] beside author) presented a second
+    # identity (spend-check-d).  Plaintext/PII judgement
+    # delegates to privacy/redaction, shadow identity to
+    # retention; author/token_count keep, first key wins.
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key
+    from src.common.retention_value import shadow_word
+    out = {}
+    seen = set()
+    for key, item in params.items():
+        if type(key) is not str or _is_plaintext_field(key) \
+                or _is_pii_key(key):
+            continue
+        identity = shadow_word(key) or key.casefold()
+        if identity in seen:
+            continue
+        seen.add(identity)
+        out[key] = item
+    return out
 
 
 def spend_error_parts(error, label: str) -> dict:
@@ -105,7 +178,7 @@ def _display_shadow(text: str) -> bool:
     from src.common.grant_value import _leading_mark, _split_secret
     from src.common.redaction import contains_secret
     return _leading_mark(text) or contains_secret(text) \
-        or _split_secret(text)
+        or _split_secret(text) or _shadow_identity(text)
 
 
 def spend_error_fact_message(exc: BaseException) -> str:
@@ -324,9 +397,8 @@ def spend_id_or_none(value: Any, max_chars: int = 512):
     if _display_shadow(judged) or _colon_shadow(judged) \
             or _encoded_shadow(judged) or _leading_mark(judged) \
             or contains_secret(judged) or _split_secret(judged) \
-            or squashed.startswith(
-                ("agent:", "human:", "principal:", "role:",
-                 "bot:", "user:", "system:")) \
+            or _shadow_identity(judged) \
+            or squashed.startswith(_NAMESPACE_PREFIXES) \
             or _windows_alias_stem(segments[0].split(":")[0]) \
             or any(seg in ("", ".", "..") for seg in segments) \
             or judged.startswith((".", "-")) \
