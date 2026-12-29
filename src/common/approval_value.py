@@ -93,6 +93,13 @@ def _labelled_value(text: str) -> bool:
     """
     if _bare_email(text):
         return False
+    # Count/identity assignment keep (approval-check-n:
+    # token_count=5 is a count, not a labelled secret; the
+    # mascot delegate below reads it labelled).
+    if re.fullmatch(
+            r"(?i)(?:token[_ ]?count|author|name"
+            r"|country[_ ]?code)\s*[:=]\s*[^\s]{1,64}", text):
+        return False
     # Prose gate (goal-check-h shape): a spaced title with
     # no digit/colon tail (password-manager review) is
     # prose, not a labelled value; identity tokens carry
@@ -100,6 +107,32 @@ def _labelled_value(text: str) -> bool:
     if " " in text and not any(
             ch.isdigit() or ch in ":\uff1a" for ch in text):
         return False
+    # approval-check-q: pin-is (my pin is 1234) and
+    # dot/slash/leet labelled values (magic.link.<value>,
+    # magic/link/<value>, credit.sc0re.750,
+    # magic_1ink-<value>) rode subject/target/decision
+    # beside the hyphen forms already refused; judgement
+    # delegates to the mascot labelled-text authority
+    # (profile dot/slash/leet folding inside it).  Spaced
+    # leet labels (magic_1ink <value>, credit sc0re 750)
+    # fold only the label tokens, the value keeps its
+    # digits (member-check-l shape); pin count / bank
+    # account explained / version prose keeps.
+    from .mascot_value import _labelled_bad_text
+
+    if _labelled_bad_text(text):
+        return True
+    tokens = text.split()
+    if len(tokens) >= 2:
+        from .retention_value import _LEET_WORD
+
+        for one in ("l", "i"):
+            folded = " ".join(
+                [token.translate(_LEET_WORD).replace("l", one, 1)
+                 if one == "i" else token.translate(_LEET_WORD)
+                 for token in tokens[:-1]] + [tokens[-1]])
+            if folded != text and _labelled_bad_text(folded):
+                return True
     from .privacy_value import _is_plaintext_field
     from .redaction import pii_violations
     from .retention_value import _joined_secret
@@ -292,10 +325,18 @@ def _reserved_identity(text: str) -> bool:
     # alice<CJK>bob and pure CJK identities keep.
     from .catalog_value import _leet_reserved_refused
     from .grant_value import _nonascii_separator_copies
+    # approval-check-q: synonym namespace non-ASCII
+    # spellings (account<CJK>alice, worker<emoji>alice)
+    # posed beside the bare identity while the colon form
+    # and member/mascot faces already refused them; the
+    # stem table delegates to the mascot authority.
+    # alice<CJK>bob keeps.
+    from .mascot_value import _synonym_namespace_refused
 
-    return _leet_reserved_refused(text) or any(
-        reserved_principal_identity(copy)
-        for copy in _nonascii_separator_copies(text))
+    return _leet_reserved_refused(text) \
+        or _synonym_namespace_refused(text) or any(
+            reserved_principal_identity(copy)
+            for copy in _nonascii_separator_copies(text))
 
 
 def _component_identity(text: str) -> bool:
@@ -371,12 +412,19 @@ def _shadow_conflict(value: dict, known) -> bool:
         # field itself.  Ordinary extra keys (note) keep.
         from .grant_value import _nonascii_separator_copies
 
+        # approval-check-q: synonym stems too
+        # (account:space_id, person:agent_id,
+        # account<CJK>space_id beside the exact field).
         stems = ("role", "principal", "human", "agent", "bot",
                  "user", "owner", "space", "company", "system",
                  "admin", "root", "service", "team", "group",
                  "member", "employee", "ceo", "jarvis",
                  "session", "device", "subject", "login",
-                 "chief", "guest", "viewer", "assistant")
+                 "chief", "guest", "viewer", "assistant",
+                 "account", "person", "identity", "contact",
+                 "operator", "sender", "author", "creator",
+                 "approver", "reviewer", "manager", "leader",
+                 "staff", "worker")
         for copy in [text, *_nonascii_separator_copies(text)]:
             stem, found, rest = copy.casefold().partition(":")
             if found and rest and stem in stems:
@@ -520,7 +568,15 @@ def _decoded_vocab(value: str) -> str:
     # status; fold to the true word, garbage stays garbage
     # (permission-check-k protective fold shape).
     word = _canonical_token(decoded).strip(
-        "[]()\u00ab\u00bb\u2022\u00b7\u3002.,;:")
+        "[]()\u00ab\u00bb\u2022\u00b7\u3002.,;:"
+        "\u3010\u3011\u300a\u300b")
+    # approval-check-q: Chinese-bracket and dot/slash
+    # spellings (【approved】, a.pproved, appr/oved,
+    # 【HIGH】, h.igh) read unknown, so a stored terminal
+    # decision fell through to pending; fold to the true
+    # word (training/distill dot-slash precedent), garbage
+    # stays garbage.
+    word = re.sub(r"(?<=[A-Za-z])[./](?=[A-Za-z])", "", word)
     return word.translate(str.maketrans({
         "@": "a", "0": "o", "1": "i", "3": "e",
         "4": "a", "5": "s", "7": "t", "$": "s"}))
@@ -751,6 +807,8 @@ def targets_or_none(value: Any) -> Optional[list]:
 
     out = []
     seen_keys = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for item in items:
         if _exact_text(item, MAX_TARGET_CHARS) is None \
                 or _invisible(item) or _noncharacter(item):
@@ -776,6 +834,19 @@ def targets_or_none(value: Any) -> Optional[list]:
         if key in seen_keys and text not in out \
                 and "/" not in text and "\\" not in text:
             return None
+        # approval-check-q: leet/case shadow targets
+        # (alice beside 4lice, Alice beside alice) rode
+        # one scope as two targets; shadow judgement
+        # delegates to the grant collection authority.
+        # Separator spellings (mary-ann/maryann) and path
+        # targets (/tmp/file beside /tmp/f1le, distinct
+        # files) keep, exact duplicates still dedupe.
+        if "/" not in text and "\\" not in text \
+                and text not in out:
+            from .grant_value import _shadow_dup
+
+            if _shadow_dup(text, seen_plain, seen_shadow):
+                return None
         seen_keys.add(key)
         out.append(text)
     return sorted(set(out))
@@ -980,8 +1051,18 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
             variants.add(key.translate(str.maketrans({
                 "@": "a", "0": "o", "1": one, "3": "e",
                 "4": "a", "5": "s", "7": "t", "$": "s"})))
-        return any(_event_key(variant) or _is_pii_key(variant)
-                   for variant in variants)
+        # approval-check-q: bank/pin/ssh keys (bank_account,
+        # pin_code, ssh_key, access_key_id, account_number,
+        # national_id, id_number) rode the executed payload
+        # top-level and nested while params/payload faces
+        # already dropped them; judgement delegates to the
+        # mascot sensitive-key authority.  author/name/
+        # token_count keep above, country_code keeps.
+        from .mascot_value import _secret_key as _mascot_key
+
+        return _mascot_key(key, "v") or any(
+            _event_key(variant) or _is_pii_key(variant)
+            for variant in variants)
 
     budget = [10000]
 
