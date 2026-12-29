@@ -6,6 +6,9 @@ message/user/channel/history/webhook/interactive 的写面
 secret 形委托 distill_value.secret_shaped，公网 URL 委托
 callback_value，不另立副本；配置形状归 integration_value。
 
+续批 c 残留：标注 bank/pin/magic/credit 文本照发照骑、
+同义词/非 ASCII 命名空间与 leet 保留/变体分隔第二身份、
+params/blocks/extra 敏感与影子键照骑、webhook 影子段照骑。
 续批 b 残留：id/channel 第二拼写（编码/包裹/边缘/全角/
 human: 命名空间/注入字符）照作第二身份、ts 影子数字照读、
 secret/拆分 secret 正文照发照骑、extra 影子键绕保留字段与
@@ -101,6 +104,53 @@ def _secret_key(key: Any) -> bool:
         r"[^a-z0-9]", "", _fold_key(key)) in _SECRET_KEYS
 
 
+def _labelled(text: str) -> bool:
+    # slack-check-c: labelled bank/pin/magic/credit text
+    # rode message/name/extra/blocks while mascot/report/
+    # discord already refused it; judgement delegates to
+    # the mascot labelled authority.  Prose (token count 5
+    # / bank account explained) and a bare email keep.
+    from src.common.mascot_value import _labelled_bad_text
+    return _labelled_bad_text(text)
+
+
+def _identity_extra_refused(body: str) -> bool:
+    # slack-check-c: synonym/non-ASCII namespace, leet
+    # reserved and variant-separator spellings posed as a
+    # second id/channel/webhook-segment identity beside
+    # the bare name; judgement delegates to the mascot/
+    # compliance/catalog authorities.  read:docs-style
+    # non-namespace colons are not in this surface (the
+    # colon itself is already refused for ids), ordinary
+    # hyphenated channel names keep.
+    from src.common.catalog_value import _leet_reserved_refused
+    from src.common.compliance_value import _namespace_rest
+    from src.common.mascot_value import _synonym_namespace_refused
+    return _synonym_namespace_refused(body) \
+        or _namespace_rest(body) is not None \
+        or _leet_reserved_refused(body) \
+        or bool(re.search(
+            r"[^\W\d_][\u2022\u2044\u00b7\u0589\u0964"
+            r"\u2237][^\W\d_]", body))
+
+
+def _key_sensitive(key: Any) -> bool:
+    # slack-check-c: bank_account/pin_code/magic_link/
+    # credit_score/ssh_key keys rode extra/blocks/read
+    # rows while report/discord params already dropped
+    # them; judgement delegates to the privacy plaintext-
+    # field authority (shadow spelling included there).
+    if type(key) is not str:
+        return True
+    from src.common.privacy_value import _is_plaintext_field
+    return _secret_key(key) or _is_plaintext_field(key)
+
+
+def _shadow_key(key: str) -> str:
+    from src.common.retention_value import shadow_word
+    return shadow_word(key)
+
+
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(value) is not str or len(value) > limit:
@@ -120,7 +170,7 @@ def slk_text_or_raise(value: Any, what: str,
     if allow_empty and type(value) is str and value == "":
         return ""
     text = _clean(value, limit, multiline)
-    if text is None or secret_shaped(text):
+    if text is None or secret_shaped(text) or _labelled(text):
         raise ValueError(f"invalid slack {what}")
     return text
 
@@ -130,7 +180,7 @@ def slk_text_value(value: Any, limit: int = 40000) -> str:
         return ""
     text = value[:limit]
     if _unsafe(text, multiline=True) or _shadow_blank(text) \
-            or secret_shaped(text):
+            or secret_shaped(text) or _labelled(text):
         return ""
     return text
 
@@ -149,6 +199,7 @@ def _identity_or_raise(value: Any, what: str,
             or identity_shape_refused(body) \
             or identity_edge_refused(body) \
             or reserved_principal_identity(body) \
+            or _identity_extra_refused(body) \
             or secret_shaped(body):
         raise ValueError(f"invalid slack {what}")
     return text
@@ -213,6 +264,14 @@ def slk_url_or_raise(value: Any, what: str = "url") -> str:
             or not parts.path.startswith("/services/") \
             or parts.query or parts.fragment:
         raise ValueError(f"invalid slack {what}")
+    for segment in parts.path[len("/services/"):].split("/"):
+        if not segment:
+            continue
+        try:
+            _identity_or_raise(segment, what)
+        except ValueError:
+            raise ValueError(
+                f"invalid slack {what}") from None
     return value
 
 
@@ -251,7 +310,7 @@ def _judged_json(value: Any, what: str, depth: int = 0) -> Any:
         return value + 0.0
     if type(value) is str:
         if len(value) > 40000 or _unsafe(value, multiline=True) \
-                or secret_shaped(value):
+                or secret_shaped(value) or _labelled(value):
             raise ValueError(f"invalid slack {what}")
         return value
     if type(value) in (list, tuple):
@@ -264,9 +323,9 @@ def _judged_json(value: Any, what: str, depth: int = 0) -> Any:
         out, seen = {}, set()
         for key, item in value.items():
             if type(key) is not str or _unsafe(key) \
-                    or _secret_key(key):
+                    or _key_sensitive(key):
                 raise ValueError(f"invalid slack {what}")
-            folded = _fold_key(key)
+            folded = _shadow_key(key)
             if folded in seen:
                 raise ValueError(f"invalid slack {what}")
             seen.add(folded)
@@ -303,9 +362,15 @@ def slk_extra_or_raise(value: Any) -> dict:
                 or not key.replace("_", "").isalnum() \
                 or unicodedata.normalize("NFKC", key) != key \
                 or _fold_key(key) in _RESERVED \
-                or _secret_key(key):
+                or _shadow_key(key) in {
+                    "channel", "text", "blocks", "attachments",
+                    "threadts", "user", "approvalid", "ts"} \
+                or _key_sensitive(key):
             raise ValueError("invalid slack extra")
-        if _fold_key(key) in _BOOL_EXTRA \
+        if (_fold_key(key) in _BOOL_EXTRA
+                or _shadow_key(key) in {
+                    "mrkdwn", "unfurllinks", "unfurlmedia",
+                    "asuser", "linknames", "replybroadcast"}) \
                 and type(item) is not bool:
             raise ValueError("invalid slack extra")
     return slk_json_or_raise(value, "extra")
@@ -351,9 +416,9 @@ def _clean_json(value: Any, depth: int = 0) -> Any:
         out, seen = {}, set()
         for key, item in list(value.items())[:1000]:
             if type(key) is not str or _unsafe(key) \
-                    or _secret_key(key):
+                    or _key_sensitive(key):
                 continue
-            folded = _fold_key(key)
+            folded = _shadow_key(key)
             if folded in seen:
                 continue
             seen.add(folded)
@@ -440,7 +505,7 @@ def slk_json_loads(body: bytes) -> dict:
     def _no_dup(pairs):
         out, seen = {}, set()
         for key, item in pairs:
-            folded = _fold_key(key)
+            folded = _shadow_key(key)
             if folded in seen:
                 raise ValueError("invalid slack response")
             seen.add(folded)
