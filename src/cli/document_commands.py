@@ -132,6 +132,12 @@ def register_document_commands(sub) -> None:
         "merge", help="merge a folder of txt/md notes into one file + manifest")
     p_tmerge.add_argument("--src", required=True, help="source folder")
     p_tmerge.add_argument("--out", required=True, help="output md file")
+    p_xml = sub.add_parser("xml", help="xml jobs (real conversion)")
+    p_xml_sub = p_xml.add_subparsers(dest="xml_command", required=True)
+    p_xtojson = p_xml_sub.add_parser(
+        "to-json", help="convert a folder of XML (.xml) to JSON + manifest")
+    p_xtojson.add_argument("--src", required=True, help="source folder")
+    p_xtojson.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -434,6 +440,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.yaml_job import convert_yaml_folder
         try:
             manifest = convert_yaml_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "xml" and getattr(args, "xml_command", None) == "to-json":
+        from src.documents.xml_job import convert_xml_folder
+        try:
+            manifest = convert_xml_folder(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
