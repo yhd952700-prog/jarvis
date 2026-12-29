@@ -298,6 +298,11 @@ dependencies = [
     # Copyright Val Neekman @ Neekware Inc.，NOTICE 在册；锁文件
     # 再生归合并协调员，requirements/SBOM 随锁更新）。
     "python-slugify>=10.0.1",
+    # inflect：英文单复数/数字词唯一权威（2026-12-29 线6巡逻
+    # 接管3 真装真跑 7.6.0，src/common/english_inflect.py 单出口；
+    # MIT，NOTICE 在册；锁文件再生归合并协调员，requirements/
+    # SBOM 随锁更新）。
+    "inflect>=7.6.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
