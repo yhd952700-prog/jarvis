@@ -102,11 +102,50 @@ _VARIANT_PUNCT = frozenset(
     "。｡․‥…‐‑‒–—―−·・∶꞉／＼")
 
 
+def _labelled_bad(text: str) -> bool:
+    """Bank/pin/dot-slash/leet labelled text (restore-check-l):
+    ``bank_account-<digits>`` / ``pin code 1234`` /
+    ``magic.link.<value>`` / ``magic_1ink-<value>`` rode ids,
+    display, extra metadata and path segments while the
+    mascot/grant/archive faces already refused them; labelled
+    judgement delegates the mascot authority, bare topic/prose
+    and bare email keep."""
+    from src.common.mascot_value import _labelled_bad_text
+    return _labelled_bad_text(text)
+
+
+def _extra_identity_refused(text: str) -> bool:
+    """Synonym/non-ASCII namespace, leet-reserved, labelled id.
+
+    restore-check-l: ``account:alice`` / ``human密alice`` /
+    ``role😀alice`` / ``nu11`` / ``gl0bal_legacy`` posed beside
+    the bare identity while grant/mascot/device faces already
+    refused them.  Synonym/leet/labelled judgement delegates
+    mascot, non-ASCII namespace shape delegates grant; bare
+    reserved words (``unknown`` / ``null``), ``read:docs``,
+    ``llama3:8b``, café and ``alice密bob`` keep.
+    """
+    from src.common.mascot_value import (
+        _leet_reserved, _synonym_namespace_refused)
+    if _synonym_namespace_refused(text) or _labelled_bad(text):
+        return True
+    if any(ch in "013457@$!" for ch in text) \
+            and _leet_reserved(text):
+        return True
+    if not text.isascii() and any(
+            ch.isascii() and ch.isalpha() for ch in text):
+        from src.common.grant_value import _identity_shape_refused
+        return _identity_shape_refused(text)
+    return False
+
+
 def _identity_refused(text: str) -> bool:
     from src.common.catalog_value import _encoded_variant_refused
     from src.common.principal_names import (
         identity_edge_refused, identity_shape_refused,
         overlay_mark_refused, reserved_principal_identity)
+    if _extra_identity_refused(text):
+        return True
     # restore-check-j: variant bullet/slash/backslash, wrapped
     # and overlay spellings, and synonym-namespace identities
     # (``alice•bob`` / ``[alice]`` / ``subject:alice``) posed
@@ -187,14 +226,20 @@ def _secret_extra(value: Any, depth: int = 0,
         # beside the judged shape; PII judgement delegates
         # the redaction authority.
         from src.common.redaction import pii_violations
-        return _secret_shaped(value) or bool(pii_violations(value))
-    if depth >= 4:
-        return False
+        return _secret_shaped(value) \
+            or bool(pii_violations(value)) \
+            or _labelled_bad(value)
+    # restore-check-l: a secret nested past depth 4 and one
+    # hiding behind a 1000-item garbage prefix rode extra
+    # metadata; the node budget bounds the whole walk, so
+    # scan every item and refuse once the budget is spent.
+    if depth >= 32:
+        return True
     if type(value) is list:
         return any(_secret_extra(item, depth + 1, budget)
-                   for item in value[:1000])
+                   for item in value)
     if type(value) is dict:
-        for key, item in list(value.items())[:1000]:
+        for key, item in value.items():
             if type(key) is str and (
                     _secret_shaped(key)
                     or _sensitive_extra_key(key)):
@@ -297,8 +342,16 @@ def _display(value: Any, cap: int = 4096) -> Optional[str]:
         return None
     text = _canonical(value.strip())
     from src.common.redaction import pii_violations
+    # restore-check-l: bank/pin labelled text rode display
+    # while a bare email identity was refused as PII
+    # (principal-check-o keep list; audit/report faces keep
+    # it).  Labelled judgement delegates mascot.
+    bare_email = re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text) is not None
     if not text or len(text) > cap or _secret_shaped(text) \
-            or pii_violations(text):
+            or _labelled_bad(text) \
+            or pii_violations(text) and not bare_email:
         return None
     probe = text.replace("\n", "").replace("\t", "")
     if _invisible(probe, allow_vs=True):
@@ -342,6 +395,21 @@ def _path_text(value: Any) -> Optional[str]:
         # path beside the spelled one.
         if _encoded_variant_refused(segment) \
                 or overlay_mark_refused(segment):
+            return None
+        # restore-check-l: a second-identity segment
+        # (``human密alice.txt`` / ``nu11.txt`` /
+        # ``bank_account-<digits>.txt`` / ``[alice].txt``)
+        # rode beside the spelled path; segment/stem
+        # judgement delegates the identity authorities,
+        # ordinary names (``null.txt`` / comma names) keep.
+        stem = segment.rsplit(".", 1)[0] \
+            if "." in segment[1:] else segment
+        if segment not in (".", "..") and (
+                _extra_identity_refused(segment)
+                or _extra_identity_refused(stem)
+                or " " not in stem
+                and _identity_refused(stem)
+                and any(ch in stem for ch in "[]()<>«»")):
             return None
         folded = segment
         for variant in ("。", "｡", "․"):
@@ -807,14 +875,18 @@ def judged_sources(value: Any) -> Optional[list]:
     if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out: list = []
-    seen = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for item in value:
         name = _label(item)
         if name is None:
             return None
-        # restore-check-j: case spellings are one source.
-        if name.casefold() not in seen:
-            seen.add(name.casefold())
+        # restore-check-j/l: case/leet spellings are one
+        # source (``4lice`` beside ``alice``); shadow
+        # judgement delegates grant, first spelling wins,
+        # separator spellings stay distinct.
+        from src.common.grant_value import _shadow_dup
+        if not _shadow_dup(name, seen_plain, seen_shadow):
             out.append(name)
     return out
 
@@ -1045,14 +1117,19 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
     if type(data) is not dict or len(data) > 64:
         return None
     total_files = 0
-    seen_sources = set()
+    seen_plain: set = set()
+    seen_shadow: set = set()
     for source_name, source_data in data.items():
         judged_source = _label(source_name)
         if judged_source is None \
-                or judged_source.casefold() in seen_sources \
                 or type(source_data) is not dict:
             return None
-        seen_sources.add(judged_source.casefold())
+        # restore-check-l: leet shadow source (``4lice``
+        # beside ``alice``) was a second archive source;
+        # shadow judgement delegates grant.
+        from src.common.grant_value import _shadow_dup
+        if _shadow_dup(judged_source, seen_plain, seen_shadow):
+            return None
         # Encoded shadow source keys (``exist&#115;``) refuse.
         for key in source_data:
             if _label(key) is None or _shadow_known_key(key, (

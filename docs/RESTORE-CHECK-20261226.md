@@ -127,3 +127,20 @@ redaction、影子词委托 retention，不另立副本）。
 - a.txt:evil ADS、尾点/尾空格段、变体暂存路径今后拒绝；
   C:/dir/a.txt 盘符保留。
 未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
+
+续批 l（restore-check-l 20261228）：同义词/非 ASCII 命名空间与
+leet 保留第二身份、bank/pin/点斜杠/leet 标注照骑展示/extra/
+路径段、裸邮箱展示被拒、leet 影子源双存、深层/垃圾前缀
+secret extra 照骑。判定仍归 restore_value 唯一权威（同义词/
+leet/标注委托 mascot、非 ASCII 命名空间与影子源委托 grant，
+不另立副本）。
+- account:alice/human密alice/role😀alice/nu11/gl0bal_legacy
+  等今后拒绝；unknown/null/read:docs/llama3:8b/café/
+  alice密bob/裸邮箱保留。
+- bank_account-<数字>/pin code 1234/magic.link.<值>/
+  magic_1ink-<值> 今后不进 id/展示/extra/证据/路径段；
+  pin count/bank account explained 散文与裸邮箱展示保留。
+- alice/4lice 源今后一身份首拼写胜，归档影子源整包拒绝。
+- 深层嵌套与 1000 条垃圾前缀后的 secret extra 今后拒绝
+  （节点预算封顶）。
+未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
