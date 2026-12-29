@@ -420,3 +420,53 @@ def judged_search_visibility(refresh: Any, *, refreshed: Any,
 
 def document_may_claim_searchable(refresh: Any, **kwargs: Any) -> bool:
     return judged_search_visibility(refresh, **kwargs) == "searchable"
+
+
+# OpenSearch audit (20261229, Apache-2.0 design): deep paging is
+# point-in-time + search_after, never a widened result window.
+# from+size past max_result_window (10000) makes every shard
+# collect and sort the whole window, scroll pins segments and is
+# deprecated, and offset paging over a live index duplicates or
+# skips hits as documents land. Jarvis had limit/offset cleaning
+# but no deep-paging authority. Shallow pages stay in the window;
+# deep pages need a PIT with bounded keep-alive and a unique sort
+# tiebreaker; the Space filter must stay pinned exactly.
+MAX_RESULT_WINDOW = 10000
+MAX_PAGE_SIZE = 1000
+MAX_PIT_KEEP_ALIVE_SECONDS = 86400
+
+
+def judged_deep_paging(*, from_offset: Any, page_size: Any,
+                       pit_id: Any, pit_keep_alive_seconds: Any,
+                       sort_has_unique_tiebreaker: Any,
+                       use_scroll: Any,
+                       space_filter_pinned: Any) -> Optional[str]:
+    if type(from_offset) is not int or from_offset < 0:
+        return None
+    if type(page_size) is not int or not 1 <= page_size <= MAX_PAGE_SIZE:
+        return None
+    if type(use_scroll) is not bool:
+        return None
+    if type(sort_has_unique_tiebreaker) is not bool:
+        return None
+    if pit_id is not None and not isinstance(pit_id, str):
+        return None
+    if space_filter_pinned is not True:
+        return "refuse_no_space"
+    if use_scroll:
+        return "refuse_scroll_deprecated"
+    if from_offset + page_size <= MAX_RESULT_WINDOW:
+        return "window"
+    if not pit_id:
+        return "refuse_deep_window"
+    if type(pit_keep_alive_seconds) is not int:
+        return None
+    if not 1 <= pit_keep_alive_seconds <= MAX_PIT_KEEP_ALIVE_SECONDS:
+        return "refuse_pit_keep_alive"
+    if not sort_has_unique_tiebreaker:
+        return "refuse_no_tiebreaker"
+    return "pit_search_after"
+
+
+def deep_paging_may_run(**kwargs: Any) -> bool:
+    return judged_deep_paging(**kwargs) in ("window", "pit_search_after")
