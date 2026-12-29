@@ -298,3 +298,51 @@ F,E9 净；premerge 脚本不在稀疏树未跑如实；tests
 删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：
 上述拼写今后拒绝，散文/裸邮箱保留。如实未验：CI
 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 i（2026-12-28）
+
+范围：资料残留新形状；profile 首批/b/c/d/e/f/g/h
+已判定面未重做，探针只临时目录先实证全中。判定仍归
+唯一权威 `src/common/profile_value.py`（身份形状委托
+grant、leet 表委托 retention，不另立副本）。24 家嘲讽
+按 Hughes 令常开到变态真狠，本批还账点：同义词命名
+空间第二身份、点斜杠/leet 标注值照骑、pin-is 标注照骑。
+
+真缺陷与修复：
+1. **同义词命名空间身份照骑**：`account:alice`/
+   `person:`/`identity:`/`contact:`/`operator:`/`sender:`/
+   `author:`/`creator:`/`approver:`/`reviewer:`/`manager:`/
+   `leader:`/`staff:`/`worker:alice` 及非 ASCII 分隔
+   `account密alice`/`worker😀alice` 照作 name/registry/
+   department 与裸名并存，grant/mascot/device 面早已
+   拒绝。现形状委托 grant 身份权威拒绝（部门面只判
+   命名空间形状）；Alice Smith/AT&T/read:docs/
+   llama3:8b/裸邮箱/纯 emoji 名/Team: Alpha/
+   sales, ops / R&D 保留。
+2. **点斜杠/leet 标注值照骑**：`magic.link.<值>`/
+   `magic/link/<值>`/`credit.sc0re.750`/
+   `bank.acc0unt.<数字>`/`magic_1ink-<值>`/
+   `credit_sc0re-750`/`bank_acc0unt-<数字>`/
+   `pin.code.1234`/`信用分.750` 照骑 job/personality/
+   accessory/prompt/avatar 段，连字符式与 critique 面
+   早已拒绝。现只折标签段 leet、值段保数字门，点斜杠
+   副本只判标签形 token；小数散文 (0.85)/version 1.2.3/
+   docs/guide/credit score explained 保留。
+3. **pin-is 标注照骑**：`my pin is 1234` 照骑 job/prompt，
+   mascot/grant 面早已拒绝。现拒绝；pin count 保留。
+
+验证：守卫 `tests/test_profile_check_i_20261228.py`
+先红 3 后绿 **3 passed**；窄回归 profile 首批–i +
+avatar f–i + department 首批–d + score-d + critique-c
+**76 passed / 4 红 / 10 errors**（4 红换回基线文件同红，
+store/department-b 基线面；errors 为稀疏树 fixture 面；
+`--noconftest` 高载标注，终态以 CI 为准）；配套修正后
+profile d/g/h/i + avatar-i + department-d + score-d +
+critique-c **34 passed**；ruff F,E9 净；premerge 脚本
+不在稀疏树未跑如实；tests 零删除。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批
+删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：
+上述拼写今后拒绝，散文/裸邮箱/emoji 名保留。如实
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真账号。

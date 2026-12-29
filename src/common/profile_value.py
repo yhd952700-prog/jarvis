@@ -197,7 +197,7 @@ def _secret_shaped(text: str) -> bool:
     return False
 
 
-def _labelled_bad_text(text: str) -> bool:
+def _labelled_bad_plain(text: str) -> bool:
     """Labelled PII / synonym-secret / leet-sensitive text (h).
 
     ``身份证号-<number>`` / ``magic_link-<value>`` /
@@ -215,6 +215,11 @@ def _labelled_bad_text(text: str) -> bool:
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             text):
         return False
+    # ``my pin is <digits>`` is a labelled credential beside
+    # the mascot/grant faces that already refused it (i);
+    # ``pin count is 3`` prose keeps.
+    if re.search(r"(?i)\bpin\s+(?:code\s+)?(?:is\s+)?\d", text):
+        return True
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key, pii_violations
     from .retention_value import _joined_secret
@@ -246,6 +251,50 @@ def _labelled_bad_text(text: str) -> bool:
                 and (any(ch.isdigit() for ch in rest)
                      or len(rest) >= 12):
             return True
+    return False
+
+
+def _labelled_bad_text(text: str) -> bool:
+    """Labelled text incl. separator/leet spellings (i).
+
+    ``magic.link.<value>`` / ``magic/link/<value>`` and leet
+    labels (``magic_1ink-<value>`` / ``credit_sc0re-750`` /
+    ``bank_acc0unt-<digits>``) rode job/personality/accessory,
+    the prompt face and the avatar segment beside the
+    hyphen/underscore forms already refused and the critique
+    face that already folded them; the leet table delegates
+    to retention, judgement stays here.  Only label segments
+    fold: the value segment keeps its digits so the
+    digit/long-tail gate still applies, and dot/slash copies
+    only judge label-shaped tokens so a decimal in prose
+    (``(0.85)``) and ``docs/guide`` keep.
+    """
+    if _labelled_bad_plain(text):
+        return True
+    from .retention_value import _LEET_WORD
+    for token in text.split():
+        dotted = token.replace(".", "-").replace("/", "-")
+        segments = dotted.split("-")
+        bases = [token]
+        if any(ch.isalpha() for ch in segments[0]) and (
+                len(segments) >= 3
+                or (len(segments) == 2 and any(
+                    ch.isdigit() for ch in segments[-1]))):
+            bases.append(dotted)
+        for base in bases:
+            parts = base.replace("_", "-").split("-")
+            if len(parts) < 2:
+                continue
+            for one in ("l", "i"):
+                folded = [
+                    part.translate(_LEET_WORD).replace("l", one, 1)
+                    if one == "i" else part.translate(_LEET_WORD)
+                    for part in parts[:-1]]
+                for copy in ("-".join(folded + [parts[-1]]),
+                             "_".join(folded + [parts[-1]])):
+                    if copy != token \
+                            and _labelled_bad_plain(copy):
+                        return True
     return False
 
 
@@ -284,8 +333,19 @@ def _reserved_identity(text: str) -> bool:
     Non-ASCII namespace spellings (``human<CJK>alice``) and
     leet reserved placeholders (``nu11`` / ``gl0bal_legacy``)
     rode beside the bare refusal (h); judgement delegates
-    to the grant/principal/retention authorities."""
-    from .grant_value import _nonascii_separator_copies
+    to the grant/principal/retention authorities.
+    Synonym namespace spellings (``account:alice`` /
+    ``worker:alice`` / ``account<CJK>alice``) rode name and
+    registry identity beside the grant/mascot/device faces
+    that already refused them (i); shape judgement delegates
+    to the grant identity authority, spaced display names /
+    AT&T / read:docs / llama3:8b / bare email keep."""
+    from .grant_value import (
+        _identity_shape_refused as _grant_shape_refused,
+        _nonascii_separator_copies)
+    if any(ch.isascii() and ch.isalpha() for ch in text) \
+            and _grant_shape_refused(text):
+        return True
     from .path_value import _windows_alias_stem
     from .principal_names import (
         RESERVED_PRINCIPAL_IDENTITIES,
@@ -514,6 +574,19 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
                 or identity_shape_refused(judged) \
                 or identity_edge_refused(judged) \
                 or overlay_mark_refused(judged):
+            return None
+        # Synonym namespace department (``account:alice`` /
+        # ``account<CJK>alice``) is a second label beside the
+        # bare one (i); judgement delegates to the grant
+        # identity authority only for namespace shapes, so
+        # colon prose (``Team: Alpha``) and ordinary label
+        # punctuation (``sales, ops / R&D``) keep.
+        from .grant_value import (
+            _identity_shape_refused as _grant_shape_refused)
+        if _grant_shape_refused(judged) and (
+                (":" in judged and ": " not in judged)
+                or re.match(r"[A-Za-z]+[^\x00-\x7f]+[A-Za-z0-9]",
+                            judged)):
             return None
         from .space_value import department_or_none
         canonical = department_or_none(judged)
