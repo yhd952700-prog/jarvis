@@ -61,7 +61,45 @@ _RAW_SLACK = 1024
 def _secret(text: str) -> bool:
     from .session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # approval-check-m: encoded / unicode-hyphen secrets
+    # (%73k-..., sk&#45;..., sk<U+2010>...) rode subject,
+    # action, scope and decision payloads past the raw scan;
+    # decoding delegates to the protocol authority, hyphens
+    # fold to the plain separator (calendar-check-h shape).
+    # Bare %/& prose (100% coverage, fish & chips) keeps.
+    from .protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(text)
+    folded = "".join(
+        "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015"
+        "\u2212\ufe58\ufe63\uff0d" else ch
+        for ch in decoded)
+    return folded != text and secret_shaped_text(folded)
+
+
+def _entity_or_injection_identity(text: str) -> bool:
+    """Entity/injection/edge spelling is a second identity.
+
+    ``alice&ampbob`` / ``alice&copybob`` / ``alice;bob`` /
+    ``alice,bob`` / ``alice#bob`` / ``.alice`` /
+    ``alice..bob`` / ``[alice]`` / ``alice<U+3002>bob`` rode
+    space/approval/binding/scope/rule/exact-token faces
+    beside the bare identity while sibling authorities
+    already refused them (approval-check-m).  Named-entity
+    judgement delegates to the grant authority; ``AT&T``,
+    café, ``alice.bob`` and ``alice@bob`` keep.
+    """
+    from .grant_value import _named_entity_shadow
+
+    if _named_entity_shadow(text):
+        return True
+    if any(ch in text for ch in ";,#<>\u3002"):
+        return True
+    return text[:1] in (".", "[", "(") \
+        or text[-1:] in (".", "]", ")") \
+        or ".." in text
 
 
 def _exact_text(value: Any, cap: int) -> Optional[str]:
@@ -257,6 +295,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
             or _invisible(text):
         return None
     if text and (any(ch.isspace() for ch in text)
+                 or _entity_or_injection_identity(text)
                  or _reserved_identity(text)
                  or _mixed_homoglyph(text)
                  or not _component_identity(text)
@@ -273,7 +312,8 @@ def approval_id_or_none(value: Any) -> Optional[str]:
         return None
     text = _canonical_token(value)
     if not _ID_RE.fullmatch(text) or _secret(text) \
-            or _invisible(text) or _reserved_identity(text) \
+            or _invisible(text) or _entity_or_injection_identity(text) \
+            or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
             or not _component_identity(text) \
             or not _has_substance(text):
@@ -376,7 +416,8 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
                 or _noncharacter(text) or _joiner(text) \
                 or any(ch.isspace() for ch in text):
             return None
-        if text and (_reserved_identity(text)
+        if text and (_entity_or_injection_identity(text)
+                     or _reserved_identity(text)
                      or _mixed_homoglyph(text)
                      or (name in ("session_id", "space_id",
                                   "bot_key", "kind",
@@ -472,7 +513,8 @@ def identity_or_invalid(value: Any) -> str:
     raw = draft_label_or_none(value)
     text = _canonical_token(raw) if raw else raw
     if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text) \
-            or _invisible(text) or _reserved_identity(text) \
+            or _invisible(text) or _entity_or_injection_identity(text) \
+            or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
             or not _component_identity(text) \
             or not _has_substance(text):
@@ -512,6 +554,7 @@ def targets_or_none(value: Any) -> Optional[list]:
         # (redteam-check-h; record-check-c identity rule).
         if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
                 or _invisible(text) or not _has_substance(text) \
+                or _entity_or_injection_identity(text) \
                 or mixed_homoglyph(text):
             return None
         # Fullwidth spelling is the same target beside the
@@ -614,7 +657,8 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
                     or _invisible(raw) or _joiner(raw):
                 return None
             out[name] = _canonical_token(raw)
-            if out[name] and (_reserved_identity(out[name])
+            if out[name] and (_entity_or_injection_identity(out[name])
+                              or _reserved_identity(out[name])
                               or _mixed_homoglyph(out[name])
                               or _secret(out[name])
                               or not _component_identity(
@@ -625,7 +669,8 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
             out[name] = text_or_empty(raw, cap)
             if name in ("created_by", "source_approval_id") \
                     and out[name] and (
-                    _reserved_identity(out[name])
+                    _entity_or_injection_identity(out[name])
+                    or _reserved_identity(out[name])
                     or _mixed_homoglyph(out[name])
                     or not _component_identity(out[name])):
                 out[name] = ""
@@ -638,13 +683,21 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         targets = []
     from .path_value import mixed_homoglyph
 
+    # approval-check-m: garbage-prefix rows ate the raw cap
+    # and hid the true targets behind them (rule read with
+    # no targets); bounded wide scan collects judged targets
+    # to the cap, garbage never eats it.
     _deduped = {}
-    for _t in (_canonical_label(t) for t in (
-            text_or_empty(i, MAX_TARGET_CHARS)
-            for i in list(targets)[:MAX_TARGETS])
-            if t and _has_substance(t)
-            and not mixed_homoglyph(t)):
-        _deduped.setdefault(_canonical_token(_t), _t)
+    for _raw in list(targets)[:10000]:
+        if len(_deduped) >= MAX_TARGETS:
+            break
+        _t = text_or_empty(_raw, MAX_TARGET_CHARS)
+        if not _t:
+            continue
+        _t = _canonical_label(_t)
+        if _has_substance(_t) and not mixed_homoglyph(_t) \
+                and not _entity_or_injection_identity(_t):
+            _deduped.setdefault(_canonical_token(_t), _t)
     out["targets"] = sorted(_deduped.values())
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
@@ -721,6 +774,11 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
                        for k, v in node.items())
         if type(node) is list:
             return any(_has_secret(v, depth + 1) for v in node)
+        # approval-check-m: an int past the JS safe band rides
+        # the executed payload and the sidecar reads back a
+        # different number; refuse the whole建单.
+        if type(node) is int:
+            return abs(node) > 2**53 - 1
         return False
 
     out: dict = {}
@@ -856,6 +914,7 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
     if not text or len(text) > cap:
         return ""
     if _invisible(text) or any(ch.isspace() for ch in text) \
+            or _entity_or_injection_identity(text) \
             or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
             or not _component_identity(text) \
