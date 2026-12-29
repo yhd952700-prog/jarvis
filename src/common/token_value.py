@@ -830,16 +830,26 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     # the same row), and an encoded-only key read invalid
     # instead of the same field.  One identity per field:
     # exact+shadow together refuses, lone shadow reads true.
-    from src.common.invite_value import invite_identity_or_none
-    from src.common.principal_names import shadow_fold_text
-    from src.common.protocol_value import decoded_identity_text
+    from src.common.invite_value import (
+        invite_identity_or_none, invite_row_field_or_none)
     fields: Dict[str, Any] = {}
+    candidates = 0
     for key, item in value.items():
-        if type(key) is not str:
+        if type(key) is not str or len(key) > 64:
             continue
-        folded = shadow_fold_text(
-            decoded_identity_text(key)).strip()
-        if folded in _INVITE_ROW_FIELDS:
+        # Invite-check-g: folding every garbage key took
+        # seconds on a 200k-key row; only keys that could
+        # spell a field (field initial, encoding, wrapper or
+        # non-ASCII shadow) fold, and candidate floods refuse.
+        first = key.strip(" \t")[:1]
+        if first and first.isascii() and first.isalpha() \
+                and first.lower() not in "prceu":
+            continue
+        candidates += 1
+        if candidates > 10000:
+            return None
+        folded = invite_row_field_or_none(key, _INVITE_ROW_FIELDS)
+        if folded is not None:
             if folded in fields:
                 return None
             fields[folded] = item

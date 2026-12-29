@@ -73,8 +73,15 @@ def parse_space_role(value):
     """
     if type(value) is not str or len(value) > MAX_SPACE_ROLE_RAW_CHARS:
         return None
-    decoded = decoded_identity_text(value)
-    word = strip_shadow_glyphs(shadow_fold_text(decoded)).strip()
+    # Invite-check-g: a QP/variant-tail owner read invalid
+    # beside the entity/percent spelling that folded true.
+    import re as _re
+    decoded = _re.sub(
+        r"=([0-9a-fA-F]{2})",
+        lambda m: chr(int(m.group(1), 16)),
+        decoded_identity_text(value))
+    word = strip_shadow_glyphs(
+        shadow_fold_text(decoded)).strip().strip("。｡")
     return word if word in SPACE_ROLES else None
 
 

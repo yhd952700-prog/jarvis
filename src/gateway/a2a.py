@@ -65,7 +65,7 @@ from src.common.markdown_structure import categorized_bullet_items
 from src.common import semaphore_value as _sv
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
-    subject_or_none, token_text_or_none)
+    subject_or_none)
 from src.common.mutex_value import mutex_path_key_or_none
 from src.common.queue_value import (
     clean_queue_audience, judged_queue_id, judged_queue_maxsize,
@@ -1440,13 +1440,27 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
     invites = state.get("invites")
     if not isinstance(invites, dict):
         return None
-    judged = token_text_or_none(token)
+    # Invite-check-g: an encoded presented token never
+    # matched its digest, and a stored uppercase/padded
+    # digest key row was unreachable beside the canonical key.
+    from src.common.invite_value import invite_token_or_none
+    judged = invite_token_or_none(token)
     if judged is None:
         return None
     digest = _invite_digest(judged)
     invite = invite_row_clean(invites.get(digest))
     if invite is not None:
         return invite
+    for key in list(invites)[:100000]:
+        if type(key) is str and len(key) <= 80 \
+                and key.strip(" \t").lower() == digest \
+                and key != digest:
+            shadow = invite_row_clean(invites.get(key))
+            if shadow is not None:
+                invites.pop(key, None)
+                invites[digest] = shadow
+                save_state(state)
+                return shadow
     # Invite-check-e: a garbage digest-key row must not shadow
     # a valid legacy plaintext-key row for the same presented
     # token; migration below overwrites the garbage row.
@@ -1567,7 +1581,9 @@ def redeem_invite(token: str) -> Dict[str, Any]:
         invite["used_at"] = _now_iso()
         invites = state.get("invites")
         if isinstance(invites, dict):
-            invites[_invite_digest(token_text_or_none(token) or "")] = invite
+            from src.common.invite_value import invite_token_or_none
+            invites[_invite_digest(
+                invite_token_or_none(token) or "")] = invite
         save_state(state)
         return {"ok": True, "state": "redeemed", "invite": invite,
                 "message": "邀请链接已核销（用过即失效）；接下来请 Owner 用激活码给你开账号。"}

@@ -87,8 +87,13 @@ def invite_identity_or_none(value: Any) -> Optional[str]:
             or any(ch in ";|?#,<>。" for ch in value):
         return None
     decoded = _decoded(value)
+    # Invite-check-g: variant bullet/Z-notation/backslash
+    # spellings rode beside the bare name; the catalog
+    # encoded-variant authority already refuses them.
+    from src.common.catalog_value import _encoded_variant_refused
     if _named_entity_shadow(decoded) \
             or filler_or_noncharacter(decoded) \
+            or _encoded_variant_refused(decoded) \
             or any(ch in ";|?#,<>。" for ch in decoded) \
             or identity_edge_refused(decoded) \
             or secret_shaped_text(decoded) \
@@ -111,8 +116,13 @@ def stored_code_hash_or_empty(value: Any) -> str:
     """
     if type(value) is not str or len(value) > 1024:
         return ""
+    # Invite-check-g: a variant-colon spelling of the same
+    # digest read as no live code.
+    text = value.strip(" \t")
+    for colon in ("∶", "꞉", "⦂", "˸"):
+        text = text.replace(colon, ":")
     canonical = unicodedata.normalize(
-        "NFKC", _decoded(value.strip(" \t"))).lower()
+        "NFKC", _decoded(text)).lower()
     if _HASH_RE.fullmatch(canonical):
         return canonical
     return ""
@@ -134,10 +144,23 @@ def code_prefix_or_default(value: Any, default: str = "LH") -> str:
     caller's prefix read the default instead of that prefix;
     shadow spellings fold, lowercase still reads default.
     """
+    # Invite-check-g: small-caps/filler/variant-tail spellings
+    # read the default beside the fullwidth spelling that
+    # folded; shadow folding delegates to principal_names.
+    from src.common.principal_names import (
+        _INVISIBLE_FILLERS, shadow_fold_text, strip_shadow_glyphs)
     for candidate in (value, default):
         if type(candidate) is str:
             folded = unicodedata.normalize(
                 "NFKC", _decoded(candidate)).strip(" \t")
+            folded = "".join(
+                ch for ch in folded if ch not in _INVISIBLE_FILLERS)
+            folded = strip_shadow_glyphs(
+                shadow_fold_text(folded)).strip("。｡")
+            # Small-caps fold to lowercase; a genuinely
+            # lowercase prefix still reads the default.
+            if not any("a" <= ch <= "z" for ch in candidate):
+                folded = folded.upper()
             if _PREFIX_RE.fullmatch(folded):
                 return folded
     return "LH"
@@ -160,6 +183,15 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
     by hyphens) is a code -- free text with spaces/punctuation
     or ß-expansion no longer hashes as one.
     """
+    # Invite-check-g: filler/VS inserts split the issued code
+    # into a spelling that never matched (judge_single_line
+    # refuses them before the fold below could strip them).
+    if type(value) is str and len(value) <= 4096:
+        from src.common.principal_names import _INVISIBLE_FILLERS
+        value = "".join(
+            ch for ch in value
+            if ch not in _INVISIBLE_FILLERS
+            and not "\ufe00" <= ch <= "\ufe0f")
     judged = judge_single_line(value, MAX_ONE_TIME_CODE_CHARS)
     if not judged:
         return None
@@ -170,7 +202,13 @@ def one_time_code_or_none(value: Any) -> Optional[str]:
     for hyphen in ("‐", "‑", "‒", "–", "—", "−", "－"):
         decoded = decoded.replace(hyphen, "-")
     from src.common.principal_names import (
-        shadow_fold_text, strip_shadow_glyphs)
+        _INVISIBLE_FILLERS, shadow_fold_text, strip_shadow_glyphs)
+    # Invite-check-g: filler/variation-selector inserts split
+    # the issued code into a spelling that never matched.
+    decoded = "".join(
+        ch for ch in decoded
+        if ch not in _INVISIBLE_FILLERS
+        and not "\ufe00" <= ch <= "\ufe0f")
     folded = strip_shadow_glyphs(shadow_fold_text(decoded)).upper()
     # Casefold expansion (ß -> SS) must not mint a code spelling
     # that was never issued; shadow folds never grow the text.
@@ -248,3 +286,34 @@ def activation_attempts_stored(value: Any, cap: int) -> int:
     if judged is not None:
         return judged
     return cap if type(cap) is int and cap > 0 else 0
+
+
+def invite_row_field_or_none(key: Any, fields: Any) -> Optional[str]:
+    """Canonical invite row field for a stored key, or None.
+
+    Invite-check-g: QP/variant-tail/wrapped duplicate keys
+    beside the exact field were silently ignored (a second
+    identity in the same row) and lone spellings read invalid
+    instead of the same field.  One identity per field.
+    """
+    if type(key) is not str or len(key) > 64:
+        return None
+    from src.common.principal_names import shadow_fold_text
+    text = _decoded(key).strip()
+    if len(text) >= 2 and text[0] in "[«(" and text[-1] in "]»)":
+        text = text[1:-1].strip()
+    folded = shadow_fold_text(text).strip().strip("。｡")
+    return folded if folded in fields else None
+
+
+def invite_token_or_none(value: Any) -> Optional[str]:
+    """Presented invite token, or None when garbage.
+
+    Invite-check-g: an entity/percent/QP spelling of the
+    issued token never matched its digest; decoding delegates
+    to protocol, judgement to the token authority.
+    """
+    if type(value) is not str or len(value) > 4096:
+        return None
+    from src.common.token_value import token_text_or_none
+    return token_text_or_none(_decoded(value.strip(" \t")))
