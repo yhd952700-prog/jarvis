@@ -3149,172 +3149,216 @@ async def lifespan(app: FastAPI):
 
     _startup_report()
 
-    # 手机访问：按上次记录恢复；网段变了就自动关闭并提示（不对陌生 Wi-Fi 开放）。
-    try:
-        from .lan_access import resume_on_startup
+    # health52（2026-12-29 线3）：就绪标记后、yield 前的尾段（手机访问恢复/
+    # pump/工作流调度器/durable 恢复/看门狗/磁盘探针）全部 fail-safe 非门禁，
+    # 却同步堵住 uvicorn 服务 health（实测就绪 15.2s、health 22.6s@load5）。
+    # JARVIS_LAZY_ROUTES 开时整段移后台 task，健康先活；默认关同步不变。
+    # 关停先等 task 收尾再停组件，防尾段晚到 app.state 漏停。
+    def _post_ready_tail_sync(_loop=None) -> None:
+        # 手机访问：按上次记录恢复；网段变了就自动关闭并提示（不对陌生 Wi-Fi 开放）。
+        try:
+            from .lan_access import resume_on_startup
 
-        resume_on_startup()
-    except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
-        logger.warning("lan access resume failed", exc_info=True)
+            resume_on_startup()
+        except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
+            logger.warning("lan access resume failed", exc_info=True)
 
-    # 事件循环停滞看门狗：僵死时把"谁占着事件循环"写进日志（不修复，只取证）。
-    _loop_watchdog = LoopStallWatchdog()
-    try:
-        _loop_watchdog.start()
-        app.state.loop_watchdog = _loop_watchdog
-    except Exception:  # noqa: BLE001 - 看门狗失败不能阻断启动
-        logger.warning("loop stall watchdog failed to start", exc_info=True)
+        _startup_mark("手机访问恢复完成")
 
-    # S3-1 resident pump: lives and dies with this gateway process
-    # (shutdown boundary stated in its status surface).
-    # S3-2 binding (S3-1 leftover 2): the default pump now gets the
-    # orchestrator executor + probation gate from src/ai/pump_binding.py
-    # — DispatchQueue goal entries are executed via GoalTaskGraph /
-    # TeamOrchestrator, and probation Bots are hard-gated by
-    # check_dispatch on the pump path too.
-    try:
-        from ..ai.pump_binding import bind_gateway_pump as _bind_gateway_pump
-        from ..ai.resident_pump import ResidentPump as _ResidentPump
-        from ..ai.resident_pump import register_pump as _register_pump
+        # 事件循环停滞看门狗：僵死时把"谁占着事件循环"写进日志（不修复，只取证）。
+        _loop_watchdog = LoopStallWatchdog()
+        try:
+            # start() 要 running loop 建 heartbeat task，尾段在线程时回投。
+            if _loop is not None:
+                _loop.call_soon_threadsafe(_loop_watchdog.start)
+            app.state.loop_watchdog = _loop_watchdog
+        except Exception:  # noqa: BLE001 - 看门狗失败不能阻断启动
+            logger.warning("loop stall watchdog failed to start", exc_info=True)
 
-        _pump = _register_pump(_bind_gateway_pump(_ResidentPump("gateway-resident")))
-        await _pump.start()
-        app.state.resident_pump = _pump
-        logger.info("Resident pump started (S3-1; gateway-process resident)")
-    except Exception:  # noqa: BLE001 - pump failure must not block gateway
-        logger.warning("resident pump start failed", exc_info=True)
+        _startup_mark("事件循环看门狗启动完成")
 
-    # S3-4: wire circuit-breaker events into the alert push source
-    # (channel existed since S3-2; this adds the missing source).
-    try:
-        from ..tasks.alert_push import wire_circuit_events as _wire_circuit_events
+        # S3-1 resident pump: lives and dies with this gateway process
+        # (shutdown boundary stated in its status surface).
+        # S3-2 binding (S3-1 leftover 2): the default pump now gets the
+        # orchestrator executor + probation gate from src/ai/pump_binding.py
+        # — DispatchQueue goal entries are executed via GoalTaskGraph /
+        # TeamOrchestrator, and probation Bots are hard-gated by
+        # check_dispatch on the pump path too.
+        try:
+            from ..ai.pump_binding import bind_gateway_pump as _bind_gateway_pump
+            from ..ai.resident_pump import ResidentPump as _ResidentPump
+            from ..ai.resident_pump import register_pump as _register_pump
 
-        _wire_circuit_events()
-    except Exception:  # noqa: BLE001 - alert wiring must not block gateway
-        logger.warning("circuit alert wiring failed", exc_info=True)
+            _pump = _register_pump(_bind_gateway_pump(_ResidentPump("gateway-resident")))
+            if _loop is not None:
+                _loop.call_soon_threadsafe(
+                    lambda: asyncio.create_task(_pump.start()))
+            app.state.resident_pump = _pump
+            logger.info("Resident pump started (S3-1; gateway-process resident)")
+        except Exception:  # noqa: BLE001 - pump failure must not block gateway
+            logger.warning("resident pump start failed", exc_info=True)
 
-    # S3-5: 工作流调度器在 lifespan 里拉起（构造即打开工作流库并建表）。
-    # 此前它在 ``gateway.workflow.build_router`` 装配期急切构造，而 main
-    # 在导入期就 ``app = get_app()``，导致任何首次导入 ``src.gateway``
-    # 的路径都会在当时的数据目录里新建 ``jarvis_workflows.db``（升级备份
-    # 顺序依赖缺陷的根因）。只有应用真正启动才 materialize 存储；
-    # ``JARVIS_WORKFLOW_SCHEDULER=0`` 时构造器不起线程，语义不变。
-    try:
-        from ..workflow.scheduler import get_workflow_scheduler as _get_wf_scheduler
+        _startup_mark("resident pump 启动完成")
 
-        _get_wf_scheduler()
-    except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
-        logger.warning("workflow scheduler start failed", exc_info=True)
+        # S3-4: wire circuit-breaker events into the alert push source
+        # (channel existed since S3-2; this adds the missing source).
+        try:
+            from ..tasks.alert_push import wire_circuit_events as _wire_circuit_events
 
-    # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
-    # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
-    # store；未开启时不触 DBOS，但仍对账卡死的非 durable run
-    # （CAP-11：收敛 interrupted_restart，不永久假 running）。
-    try:
-        from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
+            _wire_circuit_events()
+        except Exception:  # noqa: BLE001 - alert wiring must not block gateway
+            logger.warning("circuit alert wiring failed", exc_info=True)
 
-        _get_wf_runtime().recover_durable()
-    except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
-        logger.warning("workflow durable recovery failed", exc_info=True)
+        _startup_mark("circuit 告警接线完成")
 
-    # FULLMARKS 泄漏修复 Phase 1：网关内内存看门狗。>1GB flush（gc +
-    # malloc_trim），>1.2GB（连续两次采样确认）写检查点标记 + SIGTERM
-    # 优雅重启——目标是永远不要 SIGBUS 死。默认开，
-    # JARVIS_MEMORY_WATCHDOG=0 关闭；失败只记日志不阻断启动。
-    try:
-        from .memory_watchdog import MemoryWatchdog, watchdog_enabled
+        # S3-5: 工作流调度器在 lifespan 里拉起（构造即打开工作流库并建表）。
+        # 此前它在 ``gateway.workflow.build_router`` 装配期急切构造，而 main
+        # 在导入期就 ``app = get_app()``，导致任何首次导入 ``src.gateway``
+        # 的路径都会在当时的数据目录里新建 ``jarvis_workflows.db``（升级备份
+        # 顺序依赖缺陷的根因）。只有应用真正启动才 materialize 存储；
+        # ``JARVIS_WORKFLOW_SCHEDULER=0`` 时构造器不起线程，语义不变。
+        try:
+            from ..workflow.scheduler import get_workflow_scheduler as _get_wf_scheduler
 
-        if watchdog_enabled():
-            _mem_watchdog = MemoryWatchdog()
-            _mem_watchdog.start()
-            app.state.memory_watchdog = _mem_watchdog
-        else:
-            logger.info("Memory watchdog disabled (JARVIS_MEMORY_WATCHDOG=0)")
-    except Exception:  # noqa: BLE001 - 看门狗失败不能阻断网关
-        logger.warning("memory watchdog start failed", exc_info=True)
+            _get_wf_scheduler()
+        except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
+            logger.warning("workflow scheduler start failed", exc_info=True)
 
-    # FULLMARKS Phase 2 磁盘压力优雅降级：后台写探针监视器。探针连续两次
-    # 失败（或任一真实写盘报磁盘满）即置降级：每日自动备份等非关键写盘
-    # 暂停，关键写盘（审计）按 Phase 1 口径显性失败；探针连续两次成功
-    # 即恢复。默认开，JARVIS_DISK_PRESSURE_ENABLED=0 关闭；失败只记日志
-    # 不阻断启动；探针线程永不杀网关。
-    try:
-        from ..common.disk_pressure import (
-            DiskPressureMonitor,
-            pressure_enabled,
-            set_disk_monitor,
-        )
+        _startup_mark("工作流调度器启动完成")
 
-        if pressure_enabled():
-            # P2-7 网关启动自检失败告警：磁盘压力降级是启动自检失败，须
-            # 明确告警而非静默运行。on_degraded 写 ERROR 日志 + 登记
-            # boot_report（/v1/ready 的 disk 检查据此出 startup_alert）；
-            # on_recovered 恢复后清除登记，告警不滞留。
-            def _on_disk_degraded(error: str) -> None:
-                logger.error(
-                    "STARTUP ALERT: disk pressure degraded: %s; "
-                    "non-critical writes paused, release disk quota",
-                    error,
-                )
-                try:
-                    from ..observability.boot_report import (
-                        add_degraded as _add_degraded,
-                    )
+        # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
+        # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
+        # store；未开启时不触 DBOS，但仍对账卡死的非 durable run
+        # （CAP-11：收敛 interrupted_restart，不永久假 running）。
+        try:
+            from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
 
-                    _add_degraded(
-                        "disk_pressure",
-                        str(_disk_monitor.probe_dir),
+            _get_wf_runtime().recover_durable()
+        except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
+            logger.warning("workflow durable recovery failed", exc_info=True)
+
+        _startup_mark("workflow durable 恢复完成")
+
+        # FULLMARKS 泄漏修复 Phase 1：网关内内存看门狗。>1GB flush（gc +
+        # malloc_trim），>1.2GB（连续两次采样确认）写检查点标记 + SIGTERM
+        # 优雅重启——目标是永远不要 SIGBUS 死。默认开，
+        # JARVIS_MEMORY_WATCHDOG=0 关闭；失败只记日志不阻断启动。
+        try:
+            from .memory_watchdog import MemoryWatchdog, watchdog_enabled
+
+            if watchdog_enabled():
+                _mem_watchdog = MemoryWatchdog()
+                _mem_watchdog.start()
+                app.state.memory_watchdog = _mem_watchdog
+            else:
+                logger.info("Memory watchdog disabled (JARVIS_MEMORY_WATCHDOG=0)")
+        except Exception:  # noqa: BLE001 - 看门狗失败不能阻断网关
+            logger.warning("memory watchdog start failed", exc_info=True)
+
+        _startup_mark("内存看门狗启动完成")
+
+        # FULLMARKS Phase 2 磁盘压力优雅降级：后台写探针监视器。探针连续两次
+        # 失败（或任一真实写盘报磁盘满）即置降级：每日自动备份等非关键写盘
+        # 暂停，关键写盘（审计）按 Phase 1 口径显性失败；探针连续两次成功
+        # 即恢复。默认开，JARVIS_DISK_PRESSURE_ENABLED=0 关闭；失败只记日志
+        # 不阻断启动；探针线程永不杀网关。
+        try:
+            from ..common.disk_pressure import (
+                DiskPressureMonitor,
+                pressure_enabled,
+                set_disk_monitor,
+            )
+
+            if pressure_enabled():
+                # P2-7 网关启动自检失败告警：磁盘压力降级是启动自检失败，须
+                # 明确告警而非静默运行。on_degraded 写 ERROR 日志 + 登记
+                # boot_report（/v1/ready 的 disk 检查据此出 startup_alert）；
+                # on_recovered 恢复后清除登记，告警不滞留。
+                def _on_disk_degraded(error: str) -> None:
+                    logger.error(
+                        "STARTUP ALERT: disk pressure degraded: %s; "
+                        "non-critical writes paused, release disk quota",
                         error,
-                        "磁盘压力降级：写盘可能失败，请尽快释放磁盘配额"
-                        "后重启网关。",
                     )
-                except Exception:  # noqa: BLE001 - 登记失败不影响降级态
-                    logger.warning(
-                        "disk pressure boot_report registration failed",
-                        exc_info=True,
-                    )
+                    try:
+                        from ..observability.boot_report import (
+                            add_degraded as _add_degraded,
+                        )
 
-            def _on_disk_recovered() -> None:
-                try:
-                    from ..observability.boot_report import (
-                        clear_degraded as _clear_degraded,
-                    )
+                        _add_degraded(
+                            "disk_pressure",
+                            str(_disk_monitor.probe_dir),
+                            error,
+                            "磁盘压力降级：写盘可能失败，请尽快释放磁盘配额"
+                            "后重启网关。",
+                        )
+                    except Exception:  # noqa: BLE001 - 登记失败不影响降级态
+                        logger.warning(
+                            "disk pressure boot_report registration failed",
+                            exc_info=True,
+                        )
 
-                    _clear_degraded("disk_pressure")
-                except Exception:  # noqa: BLE001 - 清除失败不影响恢复态
-                    logger.warning(
-                        "disk pressure boot_report clear failed",
-                        exc_info=True,
-                    )
-                logger.info("Disk pressure recovered; startup alert cleared")
+                def _on_disk_recovered() -> None:
+                    try:
+                        from ..observability.boot_report import (
+                            clear_degraded as _clear_degraded,
+                        )
 
-            _disk_monitor = DiskPressureMonitor(
-                on_degraded=_on_disk_degraded,
-                on_recovered=_on_disk_recovered,
-            )
-            _disk_monitor.start()
-            # 登记为进程单例：/v1/ready 的 disk 检查读的就是它，否则
-            # 读到的是一个从未探针过的空单例、永远报健康。
-            set_disk_monitor(_disk_monitor)
-            app.state.disk_pressure_monitor = _disk_monitor
-            # 同步首探：启动期即确认一次，不等后台首个间隔才发现磁盘
-            # 已满；按 confirm_failures 连探至确认降级或一次成功为止。
-            for _ in range(_disk_monitor.confirm_failures):
-                _action = _disk_monitor.check_once()
-                if _action in ("ok", "degraded"):
-                    break
-        else:
-            logger.info(
-                "Disk pressure monitor disabled "
-                "(JARVIS_DISK_PRESSURE_ENABLED=0)"
-            )
-    except Exception:  # noqa: BLE001 - 监视器失败不能阻断网关
-        logger.warning("disk pressure monitor start failed", exc_info=True)
+                        _clear_degraded("disk_pressure")
+                    except Exception:  # noqa: BLE001 - 清除失败不影响恢复态
+                        logger.warning(
+                            "disk pressure boot_report clear failed",
+                            exc_info=True,
+                        )
+                    logger.info("Disk pressure recovered; startup alert cleared")
+
+                _disk_monitor = DiskPressureMonitor(
+                    on_degraded=_on_disk_degraded,
+                    on_recovered=_on_disk_recovered,
+                )
+                _disk_monitor.start()
+                # 登记为进程单例：/v1/ready 的 disk 检查读的就是它，否则
+                # 读到的是一个从未探针过的空单例、永远报健康。
+                set_disk_monitor(_disk_monitor)
+                app.state.disk_pressure_monitor = _disk_monitor
+                # 同步首探：启动期即确认一次，不等后台首个间隔才发现磁盘
+                # 已满；按 confirm_failures 连探至确认降级或一次成功为止。
+                for _ in range(_disk_monitor.confirm_failures):
+                    _action = _disk_monitor.check_once()
+                    if _action in ("ok", "degraded"):
+                        break
+            else:
+                logger.info(
+                    "Disk pressure monitor disabled "
+                    "(JARVIS_DISK_PRESSURE_ENABLED=0)"
+                )
+        except Exception:  # noqa: BLE001 - 监视器失败不能阻断网关
+            logger.warning("disk pressure monitor start failed", exc_info=True)
+        _startup_mark("磁盘压力监视器启动完成")
+
+    if _lazy_routes_enabled():
+        # 尾段是同步导入/构造，放事件循环 task 里照样堵 health，须真线程。
+        _tail_thread = threading.Thread(
+            target=_post_ready_tail_sync,
+            args=(asyncio.get_running_loop(),),
+            name="jarvis-lazy-tail", daemon=True)
+        _tail_thread.start()
+        app.state.post_ready_thread = _tail_thread
+    else:
+        app.state.post_ready_thread = None
+        _post_ready_tail_sync(asyncio.get_running_loop())
 
     yield  # App runs here
 
     # Shutdown
     logger.info("Shutting down Jarvis Gateway...")
+
+    try:
+        _tail_thread = getattr(app.state, "post_ready_thread", None)
+        if _tail_thread is not None and _tail_thread.is_alive():
+            await asyncio.to_thread(_tail_thread.join, 30)
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("post-ready tail wait failed", exc_info=True)
 
     # Paperclip drain 闸 shutdown 第一步关闸（停 scheduler/泵前）：
     # 先拒新 claim，再停排程，避免关停窗口新认领启动执行。已认领
@@ -3351,7 +3395,9 @@ async def lifespan(app: FastAPI):
         logger.warning("resident pump stop failed", exc_info=True)
 
     try:
-        _loop_watchdog.stop()
+        _lw = getattr(app.state, "loop_watchdog", None)
+        if _lw is not None:
+            _lw.stop()
     except Exception:  # noqa: BLE001 - shutdown must never raise
         pass
 
