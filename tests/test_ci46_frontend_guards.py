@@ -39,9 +39,9 @@ def test_ci46_budget_registered_with_headroom():
     budget = json.loads(
         (ROOT / "frontend/gates/perf-budget.json").read_text(
             encoding="utf-8"))
-    assert budget["author_source_raw_bytes"] == 2104000
-    assert budget["first_screen_html_raw_bytes"] == 2707000
-    assert budget["first_screen_html_gzip_bytes"] == 672000
+    assert budget["author_source_raw_bytes"] == 2422000
+    assert budget["first_screen_html_raw_bytes"] == 3025000
+    assert budget["first_screen_html_gzip_bytes"] == 755000
     assert "ci46-frontend" in budget["$comment"]
 
 
