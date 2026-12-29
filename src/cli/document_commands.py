@@ -63,6 +63,12 @@ def register_document_commands(sub) -> None:
         "duplicates", help="scan a folder for duplicate files, report only")
     p_dup.add_argument("--src", required=True, help="source folder")
     p_dup.add_argument("--out", required=True, help="output report json file")
+    p_text = sub.add_parser("text", help="text jobs (real merging)")
+    p_text_sub = p_text.add_subparsers(dest="text_command", required=True)
+    p_tmerge = p_text_sub.add_parser(
+        "merge", help="merge a folder of txt/md notes into one file + manifest")
+    p_tmerge.add_argument("--src", required=True, help="source folder")
+    p_tmerge.add_argument("--out", required=True, help="output md file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -203,6 +209,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
             {k: manifest[k] for k in
              ("job", "scanned", "failed", "duplicate_groups",
               "duplicate_files", "reclaimable_bytes", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "text" and getattr(args, "text_command", None) == "merge":
+        from src.documents.text_job import merge_texts
+
+        try:
+            manifest = merge_texts(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "merged", "failed", "skipped", "total_chars", "output")},
             ensure_ascii=False,
         ))
         return 0
