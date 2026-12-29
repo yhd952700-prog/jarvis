@@ -784,3 +784,70 @@ def judged_shell_capability(*, window_label, capability_windows,
 
 def shell_capability_may_invoke(outcome) -> bool:
     return outcome == "invoke_allowed"
+# --- Electron audit (queue 101, 2026-12-29): renderer hardening ---
+# Electron's security checklist (MIT design): context isolation,
+# sandbox and webSecurity on, Node integration / insecure content /
+# experimental features off, IPC sender validated. Defaults are not
+# a verdict: every flag must be stated explicitly so review can see
+# it; unstated hardening never loads, garbage reads None.
+
+_RENDERER_FLAGS = {
+    "context_isolation": (True, "refuse_no_context_isolation"),
+    "sandbox": (True, "refuse_no_sandbox"),
+    "node_integration": (False, "refuse_node_integration"),
+    "web_security": (True, "refuse_web_security_off"),
+    "allow_running_insecure_content": (False, "refuse_insecure_content"),
+    "experimental_features": (False, "refuse_experimental_features"),
+}
+_CONTENT_KINDS = ("local", "remote")
+_ORIGIN_MAX = 256
+
+
+def judged_renderer_hardening(prefs: Any, content_kind: Any) -> Optional[str]:
+    """Named verdict for a desktop renderer window's hardening.
+
+    Exact flag set, exact bool types, local/remote content only.
+    Missing flag -> refuse_unstated_hardening; weakened flag ->
+    its named refusal; any other shape -> None (never loads).
+    """
+    if type(prefs) is not dict or content_kind not in _CONTENT_KINDS:
+        return None
+    if set(prefs) - set(_RENDERER_FLAGS):
+        return None
+    if set(prefs) != set(_RENDERER_FLAGS):
+        return "refuse_unstated_hardening"
+    for name, (want, refusal) in _RENDERER_FLAGS.items():
+        value = prefs[name]
+        if type(value) is not bool:
+            return None
+        if value is not want:
+            return refusal
+    return "allow_hardened"
+
+
+def renderer_may_load(prefs: Any, content_kind: Any) -> bool:
+    return judged_renderer_hardening(prefs, content_kind) == "allow_hardened"
+
+
+def judged_ipc_sender(sender: Any, allowed: Any) -> Optional[str]:
+    """Named verdict for an IPC message sender origin.
+
+    Exact allowlist match only; wildcard/empty/garbage allowlists
+    read None and never grant (renderer is never a trusted caller
+    by default).
+    """
+    if type(sender) is not str or not sender or len(sender) > _ORIGIN_MAX:
+        return None
+    if type(allowed) is not list or not allowed or len(allowed) > 64:
+        return None
+    for origin in allowed:
+        if (type(origin) is not str or not origin
+                or len(origin) > _ORIGIN_MAX or "*" in origin):
+            return None
+    if sender in allowed:
+        return "allow_sender"
+    return "refuse_untrusted_sender"
+
+
+def ipc_sender_may_call(sender: Any, allowed: Any) -> bool:
+    return judged_ipc_sender(sender, allowed) == "allow_sender"
