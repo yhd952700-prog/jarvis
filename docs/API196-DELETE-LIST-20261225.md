@@ -703,3 +703,25 @@ password_<值> 等真 secret 形状照拒，不降安全判定。
 安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
 待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R26 删除彩排第三幕双重生 + egress 登记表真修（2026-12-29 线5第二十三批）
+
+认账：彩排证明层 + 登记表真修，非真删，证明不算完成不算还账。
+彩排第三幕（隔离树真删后还原，批前不删）：同 R23 清单真删
+旧 6 面（6 文件 62 行）+ 同批双重生——openapi.yaml
+（verify_openapi_contract.py --write，恰删旧 6 路径零新增，
+正式 6 面全在位）+ 生成客户端 api-client.ts
+（generate_api_client.py，API_OPERATION_COUNT 1136→1130
+恰减 6，旧 6 面零残留）；同组守卫 proof15/16/18/19 +
+load_shed + api_usage 共 66 passed（--noconftest 标注）。
+盲抽 seed20261229 正式面 knowledge/search 双生成物在位。
+彩排后 git checkout 还原，旧 6 面仍在位。
+真发现+真修：ci46 egress wording guard 后登记表两条
+（api.brevo.com fields「API Key」、api.twilio.com fields
+「Account SID/Token」）被 registry_value sole authority 拒，
+egress_registry 导入即 ValueError、gateway app 建不起来、
+openapi 重生 fail-closed；改述为「API 密钥」「账号标识/令牌」
+不降判定，全表 104 条可导入，守卫 proof23 钉死。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
+运行时计数未积累（常驻旧树）如实标注。

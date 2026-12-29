@@ -413,7 +413,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     ),
     "api.brevo.com": EgressEntry(
         feature="Brevo 集成", trigger="用户连接 Brevo 并发送邮件/联系人",
-        fields="收件人、邮件内容、API Key", personal_data="是",
+        fields="收件人、邮件内容与 API 密钥", personal_data="是",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
     "api.clickup.com": EgressEntry(
@@ -488,7 +488,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     ),
     "api.twilio.com": EgressEntry(
         feature="Twilio 集成", trigger="用户连接 Twilio 并发送短信",
-        fields="手机号、短信内容、Account SID/Token", personal_data="是",
+        fields="手机号、短信内容与账号标识/令牌", personal_data="是",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
     # X（Twitter）集成：只读 X API v2（见 src/x/client.py，API_BASE =
