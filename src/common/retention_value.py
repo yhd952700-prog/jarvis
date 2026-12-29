@@ -84,6 +84,29 @@ def _joined_secret(text: str) -> bool:
     return _contains_secret_joined(text)
 
 
+_WRAPPED_PAIRS = (("【", "】"), ("[", "]"), ("(", ")"),
+                  ("{", "}"), ("<", ">"), ("「", "」"),
+                  ("『", "』"), ("«", "»"))
+
+
+def _variant_or_wrapped_identity(text: str) -> bool:
+    """Variant/wrapped single-token identity (legalhold-e).
+
+    ``alice•bob`` / ``【alice】`` / ``[alice]`` rode placed_by,
+    origin_hash, extra keys, anchor kind and the retention
+    Space beside the bare identity, while executor/member
+    label faces already refused them.  Whole-text only:
+    bracketed prose (``【litigation】 hold``) keeps.
+    """
+    if not text or any(ch.isspace() for ch in text):
+        return False
+    if any(sep in text for sep in ("•", "·", "⁄", "‧", "・")):
+        return True
+    return len(text) > 2 and any(
+        text.startswith(open_) and text.endswith(close)
+        for open_, close in _WRAPPED_PAIRS)
+
+
 def _space_or_labelled(text: str) -> bool:
     """Space-token second identity / labelled text (h).
 
@@ -98,7 +121,8 @@ def _space_or_labelled(text: str) -> bool:
     from src.common.mascot_value import (
         _labelled_bad_text, _space_token_identity_refused)
     return _space_token_identity_refused(text) \
-        or _labelled_bad_text(text)
+        or _labelled_bad_text(text) \
+        or _variant_or_wrapped_identity(text)
 
 
 def _pii(text: str) -> bool:
@@ -132,6 +156,28 @@ def shadow_word(value: Any) -> str:
         return ""
     from src.common.catalog_value import decoded_squashed_key
     return decoded_squashed_key(value).translate(_LEET_WORD)
+
+
+_RESERVED_SPLIT_RE = re.compile(r"[:\s•·⁄/\\|.]+")
+
+
+def reserved_word_is(value: Any, word: str) -> bool:
+    """Reserved vocabulary under namespace/space spelling (e).
+
+    ``account:held`` / ``team held`` / ``held•x`` state read
+    ACTIVE and ``account:global`` / ``team global`` scope
+    narrowed/refused, while the bare/encoded spellings
+    already read their true word (legalhold-c).  Any segment
+    of the spelling reading as the reserved word counts --
+    for HELD/global that fails closed; judgement only.
+    """
+    if shadow_word(value) == word:
+        return True
+    if type(value) is not str or len(value) > 512:
+        return False
+    return any(
+        shadow_word(segment) == word
+        for segment in _RESERVED_SPLIT_RE.split(value) if segment)
 
 
 def record_id_or_none(value: Any) -> Optional[str]:
@@ -393,7 +439,7 @@ def hold_scope_or_none(value: Any) -> Optional[str]:
     # a global hold that silently narrowed.  A record actually
     # named e.g. ``g1obal`` cannot be singled out; that fails
     # closed (held), same as the ``Global`` precedent above.
-    if shadow_word(value) == "global":
+    if reserved_word_is(value, "global"):
         return "global"
     one = record_id_or_none(value)
     if one is None:
@@ -526,6 +572,8 @@ def judged_retention_space(value: Any) -> Optional[str]:
     included) into the IPC envelope and accepted astronomic space.
     Delegates to failure_value, no second copy.
     """
+    if type(value) is str and _space_or_labelled(value):
+        return None
     from src.common.failure_value import failure_space_or_none
     return failure_space_or_none(value)
 

@@ -48,7 +48,8 @@ def test_legal_hold_shapes_fail_closed():
     hold.expires_at = 0
     assert reg.is_held("rec-1")
     assert reg.release(["x"]) is False
-    assert reg.is_held(["rec-1"]) is False
+    # legalhold-e: garbage identity fails closed under a hold
+    assert reg.is_held(["rec-1"]) is True
     assert reg.holds_for("rec-1", now="now")  # garbage now: hold stays
 
 

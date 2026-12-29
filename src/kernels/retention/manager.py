@@ -90,7 +90,8 @@ class RetentionManager:
     def _register(self, record_id, record_class, origin_hash,
                   payload, created_at):
         one = record_id_or_none(record_id)
-        if one is None or payload_bytes_or_none(payload) is None:
+        if type(self._records) is not dict \
+                or one is None or payload_bytes_or_none(payload) is None:
             raise ValueError("retention record shape invalid")
         if origin_hash is not None and text_or_none(origin_hash) is None:
             raise ValueError("retention origin shape invalid")
@@ -143,7 +144,8 @@ class RetentionManager:
 
     def get(self, record_id: str) -> Optional[LifecycleMetadata]:
         one = record_id_or_none(record_id)
-        meta = self._records.get(one) if one else None
+        meta = self._records.get(one) if one and type(
+            self._records) is dict else None
         if type(meta) is not LifecycleMetadata:
             return None  # corrupt row: never crash, never echo
         # Copy: the stored metadata is the enforcement truth; a
@@ -155,7 +157,8 @@ class RetentionManager:
     def evaluate(self, record_id: str, now: Optional[float] = None) -> RetentionDecision:
         """Evaluate + apply the policy for one record (honouring holds)."""
         one = record_id_or_none(record_id)
-        meta = self._records.get(one) if one else None
+        meta = self._records.get(one) if one and type(
+            self._records) is dict else None
         if meta is None:
             raise KeyError(record_id)
         record_id = one
@@ -188,7 +191,7 @@ class RetentionManager:
                 LifecycleState.HELD,
             )
             self.metrics.blocked_by_hold += 1
-            self._apply_decision(record_id, meta, decision)
+            self._apply_decision(record_id, meta, decision, now)
             self._emit(
                 "retention_evaluate",
                 {"record_id": record_id, "outcome": "blocked_by_hold"},
@@ -196,7 +199,7 @@ class RetentionManager:
             return decision
 
         decision = self.policy.decide(meta, self.config, now)
-        self._apply_decision(record_id, meta, decision)
+        self._apply_decision(record_id, meta, decision, now)
         self._emit(
             "retention_evaluate",
             {
@@ -208,9 +211,24 @@ class RetentionManager:
         return decision
 
     def _apply_decision(
-        self, record_id: str, meta: LifecycleMetadata, decision: RetentionDecision
+        self, record_id: str, meta: LifecycleMetadata,
+        decision: RetentionDecision, now: Optional[float] = None
     ) -> None:
         action = decision.action
+        if action in ("archive", "delete_derivative") and (
+                self.holds.is_held(record_id, now)
+                or _meta_held(meta)):
+            # Enforcement-point recheck (legalhold-e): the
+            # evaluate gate ran before the policy, so a hold
+            # placed (or metadata ids restored) during decide
+            # previously still archived/purged the record.
+            self.metrics.blocked_by_hold += 1
+            decision.action = "blocked_by_hold"
+            decision.rationale = "active legal hold suspends action"
+            decision.next_state = LifecycleState.HELD
+            decision.deletable_target = False
+            meta.state = LifecycleState.HELD
+            return
         if action == "archive":
             # Copy-only: store a cold copy; the original record stays retained.
             payload = self._records[record_id]
@@ -297,11 +315,16 @@ class RetentionManager:
     def summary(self) -> Dict[str, object]:
         by_state: Dict[str, int] = {}
         by_class: Dict[str, int] = {}
-        for meta in self._records.values():
-            state = meta.state.value if isinstance(
-                meta.state, LifecycleState) else "unknown"
-            klass = meta.record_class.value if isinstance(
-                meta.record_class, RecordClass) else "unknown"
+        records = self._records if type(self._records) is dict else {}
+        for meta in records.values():
+            # Tampered row (legalhold-e): count unknown, never
+            # crash the summary on a garbage stored row.
+            state = meta.state.value if type(meta) is \
+                LifecycleMetadata and isinstance(
+                    meta.state, LifecycleState) else "unknown"
+            klass = meta.record_class.value if type(meta) is \
+                LifecycleMetadata and isinstance(
+                    meta.record_class, RecordClass) else "unknown"
             by_state[state] = by_state.get(state, 0) + 1
             by_class[klass] = by_class.get(klass, 0) + 1
         mode = getattr(self.config, "mode", None)
@@ -309,7 +332,7 @@ class RetentionManager:
             "mode": mode.value if hasattr(mode, "value") else "unknown",
             "protect_immutable_originals": getattr(
                 self.config, "protect_immutable_originals", None) is True,
-            "record_count": len(self._records),
+            "record_count": len(records),
             "by_state": by_state,
             "by_class": by_class,
             "metrics": self.metrics.snapshot(),

@@ -21,7 +21,7 @@ from src.common.retention_value import (
     extra_copy_or_none,
     hold_ids_or_none,
     record_id_or_none,
-    shadow_word,
+    reserved_word_is,
     text_or_none,
 )
 
@@ -129,7 +129,7 @@ class LifecycleMetadata:
         # Shadow HELD spellings (legalhold-check-c): fullwidth/
         # QP/wrapped tampered state read not-held here while
         # deserialize already read it HELD.
-        if shadow_word(self.state) == "held":
+        if reserved_word_is(self.state, "held"):
             return True
         judged = hold_ids_or_none(self.legal_hold_ids) \
             if self.legal_hold_ids is not None else None

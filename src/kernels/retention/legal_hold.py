@@ -171,8 +171,21 @@ class LegalHoldRegistry:
             if ttl is None:
                 raise ValueError("legal hold ttl_days shape invalid")
             expires_at = time.time() + ttl * 86400.0
+        # Generated-id retry (legalhold-e): a hold-<hex> with a
+        # long digit run reads as a phone/secret identity and
+        # the registry's own judgement refused it, so place()
+        # failed at random.  Regenerate until judged clean.
+        hold_id = None
+        for _ in range(100):
+            candidate = f"hold-{uuid.uuid4().hex[:12]}"
+            if record_id_or_none(candidate) == candidate \
+                    and candidate not in self._holds:
+                hold_id = candidate
+                break
+        if hold_id is None:
+            raise ValueError("legal hold id generation failed")
         hold = LegalHold(
-            hold_id=f"hold-{uuid.uuid4().hex[:12]}",
+            hold_id=hold_id,
             reason=reason, placed_by=placed_by,
             scope=scope, expires_at=expires_at,
         )
@@ -184,6 +197,13 @@ class LegalHoldRegistry:
         if one is None or type(self._holds) is not dict:
             return False
         if one == self._CORRUPT_ID:
+            # Never delete valid holds to clear the marker (e):
+            # an evil-subclass registry or an over-cap registry
+            # reads corrupt, but its rows may be real holds --
+            # marker release refuses, the global marker stays.
+            if type(self._holds) is not dict \
+                    or len(self._holds) > MAX_HOLDS:
+                return False
             judged, corrupt = self._judged_rows()
             if not corrupt:
                 return False
@@ -207,7 +227,12 @@ class LegalHoldRegistry:
     def holds_for(self, record_id: str, now: Optional[float] = None) -> List[LegalHold]:
         one = record_id_or_none(record_id)
         if one is None:
-            return []
+            # Garbage/shadow record identity (legalhold-e): a
+            # global hold covers it whatever its spelling, and
+            # a shadow spelling could be any scoped record --
+            # fail closed with every active hold, never read
+            # not-held.  No active holds still reads empty.
+            return self.active_holds(now)
         return [
             h for h in self.active_holds(now)
             if h.scope == "global" or h.scope == one

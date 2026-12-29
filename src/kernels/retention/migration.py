@@ -17,7 +17,7 @@ from src.common.retention_value import (
     extra_copy_or_none,
     hold_ids_or_none,
     record_id_or_none,
-    shadow_word,
+    reserved_word_is,
     text_or_none,
 )
 
@@ -45,8 +45,7 @@ def _coerce_record_class(value: Any) -> RecordClass:
         pass
     # Encoded class reads its true word (legalhold-check-c);
     # garbage still reads the safest class.
-    word = shadow_word(value)
-    if word == "derivative":
+    if reserved_word_is(value, "derivative"):
         return RecordClass.DERIVATIVE
     return RecordClass.IMMUTABLE_ORIGINAL  # safest default for unknown class
 
@@ -61,7 +60,7 @@ def _coerce_state(value: Any) -> LifecycleState:
     # leet spellings (``h=65ld`` / ``[held]`` / ``h31d``) read
     # ACTIVE and the hold vanished.  Other shadow states stay
     # ACTIVE (safe).
-    if shadow_word(value) == "held":
+    if reserved_word_is(value, "held"):
         return LifecycleState.HELD
     return LifecycleState.ACTIVE
 
@@ -75,7 +74,9 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
     crashing later or reading a bare-string hold list as its
     characters: corrupt metadata must not feed a deletion decision.
     """
-    if not isinstance(data, dict):
+    # Exact dict (legalhold-e): an evil subclass get() lied
+    # about legal_hold_ids/state and the hold dropped.
+    if type(data) is not dict:
         raise ValueError("lifecycle envelope must be a dict")
     # Garbage-key flood (legalhold-check-c): 20k unknown keys
     # were absorbed one by one (~8s) before the extra cap
@@ -146,8 +147,14 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
     Each step migrates from version N to N+1. Today there is only the initial
     version, so this is a pass-through that stamps the current version.
     """
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         raise ValueError("lifecycle envelope must be a dict")
+    # Shadow version key (legalhold-e): a wrapped spelling
+    # stamped a second schema identity beside the canonical.
+    from src.common.catalog_value import shadow_known_key
+    for key in data:
+        if shadow_known_key(key, {"_retention_meta_version"}):
+            raise ValueError("lifecycle envelope shape invalid")
     version = strict_int(data.get(
         "_retention_meta_version", CURRENT_RETENTION_METADATA_VERSION))
     if version is None or not 1 <= version <= 9999:
