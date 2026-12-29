@@ -322,3 +322,42 @@ def asr_model_may_load(model: Any, language: Any,
     """Only an exact fit verdict may load the model."""
     return judged_asr_model(
         model, language, available_ram_mb) == "fit"
+
+
+#: Wake-gated streaming (XiaoZhi ESP32 audit 2026-12-29):
+#: offline wake word on device, audio streams only after
+#: an exact wake inside a bounded session window; full
+#: duplex only on AEC-capable hardware.
+WAKE_SESSION_WINDOW_MS = 120_000
+
+
+def judged_wake_stream(wake_detected: Any,
+                       since_wake_ms: Any,
+                       aec_capable: Any) -> Optional[str]:
+    """Wake-stream verdict (XiaoZhi ESP32 audit).
+
+    Sole authority for opening a hardware voice stream:
+    no exact wake or an expired session window reads
+    ``closed`` (microphone audio never leaves the device
+    on a guess); a fresh wake reads ``full_duplex`` only
+    with AEC, else ``half_duplex``. Garbage (shadow
+    bool/string/negative) reads None and never opens.
+    """
+    if type(wake_detected) is not bool \
+            or type(aec_capable) is not bool \
+            or type(since_wake_ms) is not int \
+            or since_wake_ms < 0:
+        return None
+    if not wake_detected \
+            or since_wake_ms > WAKE_SESSION_WINDOW_MS:
+        return "closed"
+    return "full_duplex" if aec_capable else "half_duplex"
+
+
+def wake_stream_may_open(wake_detected: Any,
+                         since_wake_ms: Any,
+                         aec_capable: Any) -> bool:
+    """Only an exact open verdict streams audio."""
+    return judged_wake_stream(
+        wake_detected, since_wake_ms, aec_capable) in (
+            "full_duplex", "half_duplex")
