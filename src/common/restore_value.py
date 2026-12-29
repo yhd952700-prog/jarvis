@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import math
 import unicodedata
 from itertools import islice
@@ -61,6 +62,15 @@ def _secret_shaped(text: str) -> bool:
     # while chaos faces refused it; joined-secret judgement
     # delegates simulation, no second copy.
     from src.common.simulation_value import _contains_secret_joined
+    # restore-check-k: a bare email identity was refused as a
+    # secret (principal-check-o keep list; vault/context/
+    # knowledge faces already keep it).  Labelled email still
+    # refuses through the authorities below; display/extra
+    # faces still judge PII separately.
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
     return secret_shaped_text(text) or secret_shaped(text) \
         or _contains_secret_joined(text)
 
@@ -145,6 +155,23 @@ def _vocab(value: Any, known=(), cap: int = 64) -> Optional[str]:
             ("｡", "."), ("․", ".")):
         folded = folded.replace(variant, ascii_form)
     return _label(folded, cap)
+
+
+def _shadow_known_key(key: Any, known) -> bool:
+    """Leet/wrapped shadow spelling of a known field.
+
+    restore-check-k: ``c0ntent`` / ``3xists`` / ``d4ta``
+    beside the judged field rode the archive whole while
+    drill evidence already refused leet shadows; shadow-word
+    judgement delegates the retention authority.
+    """
+    if type(key) is not str:
+        return True
+    from src.common.catalog_value import squashed_key
+    from src.common.retention_value import shadow_word
+    word = shadow_word(key)
+    return any(word and word == squashed_key(candidate)
+               and key != candidate for candidate in known)
 
 
 def _secret_extra(value: Any, depth: int = 0,
@@ -297,7 +324,19 @@ def _path_text(value: Any) -> Optional[str]:
         return None
     from src.common.catalog_value import _encoded_variant_refused
     from src.common.principal_names import overlay_mark_refused
-    for segment in text.replace("\\", "/").split("/"):
+    for index, segment in enumerate(
+            text.replace("\\", "/").split("/")):
+        # restore-check-k: ADS colon segment (``a.txt:evil``)
+        # and trailing dot/space segment address a different
+        # Windows file beside the spelled path; a leading
+        # drive segment keeps its colon.
+        if ":" in segment and not (
+                index == 0
+                and re.fullmatch(r"[A-Za-z]:", segment)):
+            return None
+        if segment not in (".", "..") and segment.endswith(
+                (".", " ")):
+            return None
         # restore-check-j: variant slash/bullet and overlay
         # segments (``a⧸b.txt`` / ``a•b.txt``) are a second
         # path beside the spelled one.
@@ -324,7 +363,10 @@ def _alias_ok(name: str) -> bool:
 def _parse_stamp(value: Any) -> Optional[datetime]:
     if type(value) is not str or len(value) > 128:
         return None
-    text = value.strip()
+    # restore-check-k: fullwidth digits/colon stamp read
+    # unknown beside the ASCII stamp (memory-check-i
+    # fullwidth numbers read true).
+    text = unicodedata.normalize("NFKC", value.strip())
     if not text or len(text) > 64 or _invisible(text):
         return None
     try:
@@ -352,7 +394,8 @@ def judged_window(since: Any, until: Any) -> Optional[Tuple[str, str]]:
         stamp = _parse_stamp(value)
         if stamp is None:
             return None
-        out.append(value.strip())
+        out.append(unicodedata.normalize(
+            "NFKC", value.strip()))
         stamps.append(stamp)
     if stamps[0] is not None and stamps[1] is not None \
             and stamps[0] > stamps[1]:
@@ -904,10 +947,12 @@ def _judged_archive_entry(entry: Any) -> bool:
         if key_label is None or key_label in entry_keys:
             return False
         entry_keys.add(key_label)
-        if key_label in ("deleted", "from_parent", "sqlite",
-                         "machine_bound", "path", "encoding",
-                         "size_bytes", "sha256", "content",
-                         "content_b64") and key != key_label:
+        if _shadow_known_key(key, (
+                "deleted", "from_parent", "sqlite",
+                "machine_bound", "path", "encoding",
+                "size_bytes", "sha256", "content",
+                "content_b64", "exists", "type", "files",
+                "file_count", "modified")):
             return False
     for flag in _ARCHIVE_FLAGS:
         if flag in entry and not _exact_bool(entry[flag]):
@@ -923,6 +968,22 @@ def _judged_archive_entry(entry: Any) -> bool:
         return False
     if entry.get("deleted") is True or entry.get("from_parent") is True:
         return True
+    # restore-check-k: a files entry contradicting itself
+    # (exists=False / type=directory/garbage beside content)
+    # and garbage modified rode the archive judgement.
+    if "exists" in entry and entry["exists"] is not True:
+        return False
+    if "type" in entry and _vocab(
+            entry["type"], _ARCHIVE_TYPES) != "file":
+        return False
+    if "modified" in entry:
+        modified = entry["modified"]
+        if type(modified) not in (int, float) \
+                or not math.isfinite(modified) \
+                or not 0 <= modified <= 4102444800 \
+                or (modified == 0
+                    and math.copysign(1.0, modified) < 0):
+            return False
     size = entry.get("size_bytes")
     if size is not None and (
             type(size) is not int or not 0 <= size <= 2**63 - 1):
@@ -976,7 +1037,7 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
     # restore-check-i: encoded shadow ``data`` key and secret
     # extra top-level field rode the whole archive judgement.
     for key, value in backup_data.items():
-        if _label(key) is None:
+        if _label(key) is None or _shadow_known_key(key, ("data",)):
             return None
         if key != "data" and _secret_extra({key: value}):
             return None
@@ -994,8 +1055,25 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
         seen_sources.add(judged_source.casefold())
         # Encoded shadow source keys (``exist&#115;``) refuse.
         for key in source_data:
-            if _label(key) is None:
+            if _label(key) is None or _shadow_known_key(key, (
+                    "exists", "type", "path", "files",
+                    "file_count", "size_bytes", "content",
+                    "content_b64", "deleted", "from_parent",
+                    "sqlite", "machine_bound", "encoding",
+                    "sha256", "modified")):
                 return None
+        # restore-check-k: directory/absent path, size_bytes
+        # and file_count were never judged (secret/variant
+        # path and garbage counts rode the returned archive).
+        if "path" in source_data and _path_text(
+                source_data["path"]) is None:
+            return None
+        for count_key in ("size_bytes", "file_count"):
+            if count_key in source_data:
+                count = source_data[count_key]
+                if type(count) is not int \
+                        or not 0 <= count <= 2**63 - 1:
+                    return None
         exists = source_data.get("exists")
         if not _exact_bool(exists):
             return None
@@ -1032,6 +1110,17 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
                     return None
             files = source_data.get("files")
             if type(files) is not dict:
+                return None
+            if "file_count" in source_data and source_data[
+                    "file_count"] != len(files):
+                return None
+            if "size_bytes" in source_data and all(
+                    type(info) is dict
+                    and type(info.get("size_bytes")) is int
+                    for info in files.values()) and sum(
+                    info["size_bytes"]
+                    for info in files.values()) != source_data[
+                    "size_bytes"]:
                 return None
             total_files += len(files)
             if total_files > _ARCHIVE_MAX_FILES:
@@ -1115,6 +1204,7 @@ def judged_commit_pairs(value: Any) -> Optional[list]:
         if stage is None or final is None or stage == final:
             return None
         if _path_text(str(final)) is None \
+                or _path_text(str(stage)) is None \
                 or not _alias_ok(final.name):
             return None
         final_key = _canonical(str(final)).casefold()

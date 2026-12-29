@@ -113,3 +113,17 @@ redaction、影子词委托 retention，不另立副本）。
 - a•b.txt/a⧸b.txt 变体路径、[content] 影子键、大小写
   重复源今后拒绝/去重。
 未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
+
+续批 k（restore-check-k 20261228）：裸邮箱身份被拒、leet 影子
+归档键照骑、目录/缺席字段未判定、全角时间戳读未知、ADS/
+尾点路径与暂存路径未判定。判定仍归 restore_value 唯一权威
+（影子词委托 retention，不另立副本）。
+- alice@example.com 裸邮箱身份今后保留（principal 定版）；
+  标注邮箱仍拒绝，展示/extra 面 PII 仍单独判定。
+- c0ntent/3xists/typ3/d4ta 等 leet 影子已知键今后整包拒绝。
+- 目录/缺席 path、size_bytes、file_count 今后判定并与 files
+  对账；条目 exists/type 矛盾与垃圾 modified 今后拒绝。
+- 全角数字/冒号时间戳今后读真时间。
+- a.txt:evil ADS、尾点/尾空格段、变体暂存路径今后拒绝；
+  C:/dir/a.txt 盘符保留。
+未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
