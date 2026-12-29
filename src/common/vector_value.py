@@ -137,3 +137,62 @@ def token_limit_or_raise(value: Any) -> int:
             or not 0 <= value <= 1000:
         raise ValueError("limit must be a non-negative integer")
     return value
+
+
+
+# Qdrant audit (20261229, Apache-2.0 design): payload filtering is
+# part of search, not a post-filter -- and tenant isolation only
+# counts as an exact must clause on space_id. A space mentioned in
+# should/must_not, a missing space, or garbage clause shapes never
+# authorise a search that could cross Spaces.
+MAX_FILTER_CONDITIONS = 64
+_FILTER_CLAUSES = ("must", "should", "must_not")
+
+
+def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
+    if not isinstance(space_id, str) or not space_id:
+        return None
+    if not isinstance(value, dict) or not value:
+        return None
+    if any(key not in _FILTER_CLAUSES for key in value):
+        return None
+    total = 0
+    out: dict = {}
+    space_pinned = False
+    for clause in _FILTER_CLAUSES:
+        if clause not in value:
+            continue
+        conditions = value[clause]
+        if not isinstance(conditions, list) or not conditions:
+            return None
+        total += len(conditions)
+        if total > MAX_FILTER_CONDITIONS:
+            return None
+        judged = []
+        for condition in conditions:
+            if not isinstance(condition, dict) \
+                    or set(condition) != {"key", "match"}:
+                return None
+            key, match = condition["key"], condition["match"]
+            if not isinstance(key, str) or not _META_KEY_RE.match(key):
+                return None
+            if isinstance(match, bool) or isinstance(match, str):
+                if isinstance(match, str) and len(match) > MAX_META_VALUE:
+                    return None
+            elif isinstance(match, int):
+                pass
+            elif isinstance(match, float) and math.isfinite(match):
+                pass
+            else:
+                return None
+            if clause == "must" and key == "space_id" and match == space_id:
+                space_pinned = True
+            judged.append({"key": key, "match": match})
+        out[clause] = judged
+    if not space_pinned:
+        return None
+    return out
+
+
+def payload_filter_may_search(value: Any, space_id: Any) -> bool:
+    return judged_payload_filter(value, space_id) is not None
