@@ -145,6 +145,14 @@ department keys in a binding row presented a second
 department or read as unset, and colon/comma spacing
 variants split one department into two labels.
 
+space-check-g residuals: space-token namespace/leet/variant
+labels (``lead human<CJK>alice`` / ``teacher account:alice`` /
+``team nu11``) rode names/departments/layout text beside the
+whole-label face that refused them, and synonym/non-ASCII
+namespace shadow keys (``account:space_id`` /
+``human<CJK>owner``) were ignored in ownership meta and rows,
+presenting a second ownership/owner declaration.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -331,6 +339,57 @@ def _leet_reserved(text: str) -> bool:
         "unassigned"})
 
 
+def _token_shadow(text: str) -> bool:
+    """Space-token namespace/leet/variant label (space-check-g).
+
+    ``lead human<CJK>alice`` / ``teacher account:alice`` /
+    ``team nu11`` / ``lead alice\u2022bob`` rode names beside
+    the whole-label face that refused each token alone;
+    judgement delegates to mascot/grant/retention per token.
+    Ordinary prose tokens (``sales,`` / ``Team:`` / star)
+    keep: edge punctuation is stripped before judging.
+    """
+    if " " not in text:
+        return False
+    from .mascot_value import _synonym_namespace_refused
+    for token in text.split(" "):
+        token = token.strip(",:;")
+        if not token or not any(ch.isalnum() for ch in token):
+            # Pure-punctuation prose token (``fish & chips`` /
+            # ``modern \u2022 calm``) carries no identity.
+            continue
+        if _synonym_namespace_refused(token) \
+                or _leet_reserved(token) \
+                or _label_shadow(token, display=True):
+            return True
+    return False
+
+
+def _namespace_key_candidates(key: str) -> set:
+    """Tail-field candidates of a namespace shadow key.
+
+    ``account:space_id`` / ``human<CJK>owner`` beside the
+    exact field were ignored as unrelated keys, presenting
+    a second ownership/owner declaration (space-check-g);
+    synonym judgement delegates to mascot, non-ASCII
+    separator copies to grant.  ``read:docs`` keeps.
+    """
+    from .grant_value import _nonascii_separator_copies
+    from .mascot_value import _synonym_namespace_refused
+    copies = [key, *_nonascii_separator_copies(key)]
+    if not any(_synonym_namespace_refused(copy)
+               or _label_shadow(copy) for copy in copies):
+        return set()
+    out = set()
+    for copy in copies:
+        if ":" in copy:
+            tail = copy.rsplit(":", 1)[1]
+            if tail:
+                out |= _shadow_candidates(tail)
+                out.add(_canonical_key(tail))
+    return out - {""}
+
+
 def _qp_shadow(text: str) -> bool:
     """Quoted-printable spelling is a second identity.
 
@@ -399,6 +458,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
             or _has_invisible(text) \
             or _secret_variant(text) \
             or _leet_reserved(text) \
+            or _token_shadow(text) \
             or _reserved_or_homoglyph(text):
         # company-check-c: "null"/"undefined"/"n/a" company
         # names and departments rode as real labels beside
@@ -672,7 +732,8 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
         # ``sp4ce_id``) read as no-Space global beside the
         # canonical spelling; judgement delegates to the
         # retention shadow-word authority.
-        candidates = _shadow_candidates(key) | {squashed}
+        candidates = _shadow_candidates(key) | {squashed} \
+            | _namespace_key_candidates(key)
         if candidates & _OWNERSHIP_SQUASHED \
                 and key not in _OWNERSHIP_KEYS:
             return None
@@ -810,7 +871,8 @@ def _row_view(row: Any) -> Optional[Dict[str, Any]]:
             continue
         # space-check-f: a leet shadow key (``0wner`` beside
         # ``owner``) presented a second identity in one row.
-        candidates = _shadow_candidates(key) | {canonical}
+        candidates = _shadow_candidates(key) | {canonical} \
+            | _namespace_key_candidates(key)
         if candidates & seen:
             return None
         seen |= candidates
@@ -1134,6 +1196,8 @@ def department_or_none(value: Any) -> Optional[str]:
                 or _reserved_or_homoglyph(tail) \
                 or _department_shadow(judged) \
                 or _department_shadow(tail) \
+                or _token_shadow(judged) \
+                or _token_shadow(tail) \
                 or _department_pii_or_secret(judged) \
                 or _department_pii_or_secret(tail) \
                 or filler_or_noncharacter(judged) \
@@ -1237,6 +1301,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
                 or filler_or_noncharacter(value) \
                 or _shadow_glyph(value) \
                 or _named_entity_shadow(value) \
+                or _token_shadow(value) \
                 or _secret_variant(value):
             return None
         return value
