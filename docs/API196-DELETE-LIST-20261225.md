@@ -523,3 +523,22 @@ openapi 响应无类型，界面迁须改读不可直换路径。
 backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
 裁定修复 + Boss 重盖章后追加 export/recovery 等。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R16 界面可迁 5 面 handler 级等价实证（2026-12-29 线5第十三批）
+
+认账：handler 级等价实证/证明层非真删非真迁，证明不算
+完成不算还账。workbench-ui 单例美化 b312 占用，界面可迁
+5 面不硬撞。proof12 只证 openapi 契约等价；本批 handler
+级实证（守卫 tests/observability/test_oldapi_delete_proof13.py，
+git show HEAD 全树防 sparse 假绿）：backup/export、
+recovery/local、delete-my-data、export/all 4 面同一函数
+双挂 owner/accounts 两 router，deprecated 只来自旧 router
+前缀，界面迁路径零行为差。例外 knowledge/query 与 search
+两独立 handler，响应 sources[].content 与 hits[].text 异，
+迁须改读。load_shed 新旧双行在位（export/import 各两行），
+删旧面须同步清 load_shed 旧行。安全批直接删：无。须
+Hughes 一次批：仍仅 R7 backup/import 1 op（批前不删）；
+界面迁完 5 面 + FILES 裁定修复 + Boss 重盖章后追加
+export/recovery 等。运行时计数未积累（常驻旧树）如实标注。
+盲抽：R7 backup/import 亦同函数双挂 owner/accounts，批删
+只摘旧装饰器、owner 面行为不变。
