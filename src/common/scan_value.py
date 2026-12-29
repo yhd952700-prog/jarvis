@@ -293,4 +293,55 @@ __all__ = ["bad_member_name", "benign_value", "count_or_zero",
            "hits_clean", "member_basename", "omitted_clean",
            "path_or_none", "payload_stars", "payload_text",
            "payload_topics", "repo_urls_clean", "single_line",
-           "text_for_scan", "upload_bytes"]
+           "text_for_scan", "upload_bytes",
+           "judged_leak_suppression", "leak_finding_may_suppress"]
+
+
+_FINGERPRINT = re.compile(
+    r"^([0-9a-f]{7,64}):([^:\s][^:]*):([a-z0-9][a-z0-9_-]*):([1-9][0-9]*)$")
+
+
+def _exact_fingerprint(value):
+    """gitleaks-style commit:path:rule:line, exact only, never blanket."""
+    if type(value) is not str or len(value) > 1024:
+        return None
+    match = _FINGERPRINT.match(value)
+    if not match:
+        return None
+    path = match.group(2)
+    if path.startswith(("/", "\\")) or ".." in path.split("/") \
+            or "*" in path:
+        return None
+    return value
+
+
+def judged_leak_suppression(fingerprint, baseline, owner_approved, source):
+    """Baseline suppression judgement (gitleaks audit 2026-12-29).
+
+    A known leak finding may be suppressed only by its exact
+    fingerprint (commit:path:rule:line) present in a baseline the
+    owner approved.  Inline ``gitleaks:allow`` comments and blanket
+    path/regex allowlists never suppress on their own -- a comment
+    anyone can add must not silence a real secret.  A finding absent
+    from the baseline is new and always reported.  Garbage reads
+    None and never suppresses.
+    """
+    exact = _exact_fingerprint(fingerprint)
+    if exact is None or type(baseline) not in (list, tuple) \
+            or len(baseline) > 100000 or type(source) is not str:
+        return None
+    entries = [_exact_fingerprint(item) for item in baseline]
+    if any(item is None for item in entries):
+        return None
+    if source == "inline_allow":
+        return "refuse_inline_allow"
+    if source != "baseline":
+        return "refuse_blanket_allowlist"
+    if owner_approved is not True:
+        return "refuse_no_owner_approval"
+    return "suppress_baseline" if exact in entries else "report_new"
+
+
+def leak_finding_may_suppress(fingerprint, baseline, owner_approved, source):
+    return judged_leak_suppression(
+        fingerprint, baseline, owner_approved, source) == "suppress_baseline"
