@@ -214,3 +214,37 @@ ruff F,E9 净；tests 零删除。
 首个 occurrence）。存量坏行读面跳过不回写不删。
 部署注意：取消事件今后删同账号同 UID 行，边缘 ID
 与下划线主机 CalDAV 今后拒绝。
+
+## 续批 h（20261228）
+
+真缺陷：填充字形（Hangul/Braille/半角 filler、对象
+替换）标题照存成全隐形事件；编码/Unicode 连字符
+secret（%73k-、sk&#45;、sk‐）照进标题；实体/注入
+分隔事件 ID（alice&ampbob、alice;bob、alice|bob）
+第二身份；影子 STATUS（全角/entity cancelled）
+导入成活事件；账号集 10000 垃圾/重复行藏真账号
+读空；空 id add 存不可见删不掉的行；CalDAV URL
+query 凭据（?password=/?token=）照连。
+
+修复：判定仍归唯一权威 `src/common/calendar_value.py`
+（filler 委托 path、解码委托 protocol、命名实体
+委托 grant，不另立副本）；文本拒 filler 与编码/
+连字符 secret，合法 fish & chips/100% coverage/
+café 保留；ID 拒实体与 ;|?#,<> 分隔；cancelled
+NFKC+解码折叠同判并删既有；账号集扫 100000
+收集至帽 1000；add 空 id 生成 id；CalDAV 拒
+query。合法 UID/CalDAV 形状保留。
+
+验证：守卫 `tests/test_calendar_check_h_20261228.py`
+先红 6 后绿 6；窄回归 calendar 首批/b/c/d/e/f/g/h
+46 passed（`--noconftest` 高载标注，终态以 CI
+为准）；ruff F,E9 净；tests 零删除。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真 CalDAV/真账号、RRULE 重复展开与
+RECURRENCE-ID/SEQUENCE 同步语义（仍只导入首个
+occurrence、例外覆盖主行、旧 SEQUENCE 可覆盖）。
+存量坏行读面跳过不回写不删。部署注意：filler/
+编码 secret 标题、实体注入 ID、影子取消、带
+query 的 CalDAV URL 今后拒绝，空 id add 今后
+生成 id。

@@ -255,6 +255,11 @@ class CalendarStore(SqlitePathConnectMixin):
 
     def add(self, event: CalendarEvent) -> CalendarEvent:
         self._validate(event)
+        # calendar-check-h: an empty id stored an invisible
+        # row (list/get/delete all read it absent); add
+        # generates the id like upsert/import already did.
+        if not event.id:
+            event.id = uuid.uuid4().hex[:16]
         with self._connect() as conn:
             self._insert(conn, event)
         return event

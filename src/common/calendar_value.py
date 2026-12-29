@@ -94,6 +94,14 @@ def text_or_none(value: Any, max_len: int, *,
                 "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn") \
                 and ch not in "\n\t\u200c\u200d":
             return None
+    # calendar-check-h: invisible filler glyphs (Hangul/
+    # Braille/halfwidth filler, object replacement) rode
+    # titles as a wholly invisible event; filler judgement
+    # delegates to the path authority.
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text):
+        return None
     from src.common.redaction import contains_secret
 
     if contains_secret(text):
@@ -104,6 +112,20 @@ def text_or_none(value: Any, max_len: int, *,
     from src.common.auth_value import _split_secret
 
     if _split_secret(text):
+        return None
+    # calendar-check-h: encoded / unicode-hyphen secrets
+    # (%73k-..., sk&#45;..., sk\u2010...) rode titles past
+    # both scans; decoding delegates to the protocol
+    # authority, hyphens fold to the plain separator.
+    from src.common.protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(text)
+    folded = "".join(
+        "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015"
+        "\u2212\ufe58\ufe63\uff0d" else ch
+        for ch in decoded)
+    if folded != text and (contains_secret(folded)
+                           or _split_secret(folded)):
         return None
     return text
 
@@ -141,10 +163,17 @@ def event_id_or_none(value: Any) -> Optional[str]:
 
     from src.common.path_value import (
         _windows_alias_stem, mixed_homoglyph)
+    from src.common.grant_value import _named_entity_shadow
     from src.common.principal_names import (
         reserved_principal_identity)
 
-    if reserved_principal_identity(text) \
+    # calendar-check-h: entity / injection-separator ids
+    # (alice&ampbob, alice;bob, alice|bob) were second ids
+    # beside the bare one; named-entity judgement delegates
+    # to the grant authority.
+    if _named_entity_shadow(text) \
+            or any(ch in text for ch in ";|?#,<>") \
+            or reserved_principal_identity(text) \
             or mixed_homoglyph(text) \
             or text.endswith(".") \
             or _windows_alias_stem(text.split(":", 1)[0]) \
@@ -190,7 +219,10 @@ def account_ids_or_none(value: Any) -> Optional[List[str]]:
     seen = set()
     # calendar-check-d: bounded scan, a garbage flood cannot
     # make the judgement walk an unbounded container.
-    for item in islice(value, ACCOUNT_SET_MAX * 10):
+    # calendar-check-h: 10000 garbage/duplicate rows hid
+    # the real account behind them (own schedule read
+    # empty); scan wider, collect to the same cap.
+    for item in islice(value, ACCOUNT_SET_MAX * 100):
         if len(ids) >= ACCOUNT_SET_MAX:
             break
         account = account_or_none(item)
@@ -275,8 +307,12 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
         return None
     # calendar-check-d: bad written port, percent-encoded
     # host and fragment (secret riding) never connect.
+    # calendar-check-h: a query string rode credentials
+    # (?password=/ ?token=) into the connector beside the
+    # judged host/path; a CalDAV endpoint needs no query.
     if parts.scheme not in ("http", "https") or not host \
             or parts.username or parts.password or parts.fragment \
+            or parts.query \
             or "%" in host or (port is not None
                                and not 1 <= port <= 65535):
         return None
@@ -331,9 +367,18 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
 
 def cancelled_status(value: Any) -> bool:
     """ICS STATUS:CANCELLED is not a live event
-    (calendar-check-g); exact bounded text only."""
-    return type(value) is str and len(value) <= 64 \
-        and str.strip(value).casefold() == "cancelled"
+    (calendar-check-g); exact bounded text only.
+
+    calendar-check-h: shadow spellings (fullwidth,
+    entity-encoded) imported as live events; the word
+    folds NFKC + protocol decoding to the one status."""
+    if type(value) is not str or len(value) > 64:
+        return False
+    from src.common.protocol_value import decoded_identity_text
+
+    folded = unicodedata.normalize(
+        "NFKC", decoded_identity_text(str.strip(value)))
+    return folded.casefold() == "cancelled"
 
 
 def duration_or_none(value: Any) -> Optional[timedelta]:
