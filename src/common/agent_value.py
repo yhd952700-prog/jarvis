@@ -131,6 +131,20 @@ def _entry_refused(text: str) -> bool:
     delegates to principal/catalog/mascot authorities."""
     from src.common.catalog_value import _leet_reserved_refused
 
+    # Variant-separator second identity (agent-check-d):
+    # alice\u2022bob / alice\uff1abob rode run/key/entries/
+    # prompts beside the ASCII spelling while agent/Space/
+    # backup faces already refused them.  A variant separator
+    # glued between word characters refuses; spaced prose
+    # (modern \u2022 calm) and ASCII separators keep.
+    variant = "\u2022\u00b7\u2044\uff1a\uff0f\uff3c\uff0d" \
+        "\uff3f\uff0e\u2212\u2010\u2011\u2012\u2013\u2014" \
+        "\u2015\u30fb\uff65"
+    if any(char in variant and 0 < index < len(text) - 1
+           and text[index - 1].isalnum()
+           and text[index + 1].isalnum()
+           for index, char in enumerate(text)):
+        return True
     if _labelled_bad(text) or _namespace_refused(text) \
             or identity_edge_refused(text):
         return True
@@ -396,9 +410,13 @@ def outcome_judged(value: Any) -> str:
     # (employee-check-c), shadow delegates to retention.
     from src.common.retention_value import shadow_word
 
-    squashed = shadow_word(name)
+    # 1-as-i leet reads the true word too (agent-check-d):
+    # fa1led read phantom idle while risk h1gh already read
+    # HIGH; shadow judgement delegates to retention.
+    squashed = {shadow_word(name),
+                shadow_word(name.replace("1", "i"))}
     matches = [candidate for candidate in OUTCOME_NAMES
-               if shadow_word(candidate) == squashed]
+               if shadow_word(candidate) in squashed]
     return matches[0] if len(matches) == 1 else ""
 
 
@@ -518,7 +536,12 @@ def _record_value_clean(value: Any, depth: int = 0) -> Any:
     if depth > 8:
         return None
     if type(value) is str:
-        return None if _filler(value) else value
+        # Labelled bank/pin/PII values rode the cleaned record
+        # (agent-check-d) while bounded/activity/prompt text
+        # already refused them; judgement delegates to the
+        # mascot labelled authority, prose keeps.
+        return None if _filler(value) or _labelled_bad(value) \
+            else value
     if type(value) is int:
         return value if abs(value) <= _MAX_SAFE_INT else None
     if type(value) is dict:
@@ -620,6 +643,13 @@ def pool_employee_key(name: Any) -> Optional[str]:
         # and the ideographic full stop was a second identity
         # beside the dotted name; fold it to one.
         if name.strip(" \t") != name.strip():
+            return None
+        # Space-token namespace/leet second identity
+        # (agent-check-d): teacher account:alice / team nu11
+        # rode the pool key beside the bare name while the
+        # agent identity face already refused them; spaced
+        # names (Alice Smith) keep.
+        if " " in name.strip() and _entry_refused(name.strip()):
             return None
         name = name.replace("\u3002", ".").replace("\uff61", ".")
     if type(name) is str and "\u200c" in name:

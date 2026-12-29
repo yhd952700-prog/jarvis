@@ -393,6 +393,15 @@ def _labelled_bad_text(text: str) -> bool:
     separated = re.sub(
         r"(?<=[A-Za-z])[/.]+(?=[A-Za-z0-9])", " ", text)
     copies = {separated}
+    # Glued labelled value (agent-check-d): credit score750 /
+    # pin code1234 rode beside the spaced spellings already
+    # refused; a digit-glued copy judges by the direct
+    # authority.  Spaced phrases only, so score750 / llama3
+    # single tokens and token count prose keep.
+    if " " in text:
+        copies.add(re.sub(r"(?<=[A-Za-z])(\d)", r" \1", text))
+        copies.add(re.sub(r"(?<=[A-Za-z])(\d)", r" \1",
+                          separated))
     for base in (text, separated):
         for one in ("l", "i"):
             table = str.maketrans(
