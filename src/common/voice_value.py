@@ -205,3 +205,67 @@ def barge_in_may_stop_tts(confidence: Any, speech_ms: Any,
     return judged_barge_in(
         confidence, speech_ms, word_count,
         agent_speaking) == "interrupt"
+
+
+#: Turn-end floors (LiveKit Agents audit 2026-12-29):
+#: semantic turn detection ends a turn only after a
+#: minimum silence, and a max-wait cap stops a low
+#: semantic score hanging the conversation forever.
+TURN_MIN_SILENCE_MS = 500
+TURN_SEMANTIC_FLOOR = 0.7
+TURN_MAX_WAIT_MS = 6_000
+#: Silence-only fallback when no semantic model runs:
+#: the LiveKit turn models are framework-restricted
+#: (MODEL_LICENSE), so no verdict may require them.
+TURN_SILENCE_ONLY_MS = 1_500
+MAX_TURN_SILENCE_MS = 60_000
+
+
+def judged_turn_end(silence_ms: Any,
+                    semantic_prob: Any,
+                    transcript_final: Any,
+                    user_speaking: Any) -> Optional[str]:
+    """Turn-end verdict (LiveKit Agents audit).
+
+    Sole authority for whether the user has finished
+    their turn: ``respond`` only after the silence
+    floor with a final transcript and either a
+    semantic score at/above the floor, the max-wait
+    cap, or (no semantic model at all) the longer
+    silence-only floor. Still speaking, a partial
+    transcript, too little silence, or mid-thought
+    semantics read ``wait``. Garbage reads None and
+    never responds -- a shadow bool, a string score,
+    or NaN must not cut the user off mid-sentence.
+    """
+    if type(silence_ms) is not int \
+            or type(transcript_final) is not bool \
+            or type(user_speaking) is not bool:
+        return None
+    if semantic_prob is not None and (
+            type(semantic_prob) not in (int, float)
+            or not math.isfinite(semantic_prob)
+            or not 0 <= semantic_prob <= 1):
+        return None
+    if not 0 <= silence_ms <= MAX_TURN_SILENCE_MS:
+        return None
+    if user_speaking or not transcript_final \
+            or silence_ms < TURN_MIN_SILENCE_MS:
+        return "wait"
+    if silence_ms >= TURN_MAX_WAIT_MS:
+        return "respond"
+    if semantic_prob is None:
+        return "respond" if silence_ms >= TURN_SILENCE_ONLY_MS \
+            else "wait"
+    return "respond" if semantic_prob >= TURN_SEMANTIC_FLOOR \
+        else "wait"
+
+
+def turn_may_respond(silence_ms: Any,
+                     semantic_prob: Any,
+                     transcript_final: Any,
+                     user_speaking: Any) -> bool:
+    """Only an exact respond verdict ends the turn."""
+    return judged_turn_end(
+        silence_ms, semantic_prob,
+        transcript_final, user_speaking) == "respond"
