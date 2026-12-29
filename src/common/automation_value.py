@@ -264,3 +264,93 @@ def event_may_propagate(event_space: Any, target_space: Any,
     return judged_event_propagation(
         event_space, target_space, hop_count, visited,
         target_node) == "propagate"
+
+
+_HOME_ACTION_KINDS = frozenset({
+    "light", "switch", "climate", "media", "cover", "fan",
+    "lock", "alarm", "heating", "garage_door",
+})
+_HOME_DANGEROUS_KINDS = frozenset({
+    "lock", "alarm", "heating", "garage_door",
+})
+
+
+def judged_home_automation(integration: Any,
+                           registered_integrations: Any,
+                           space: Any, device_space: Any,
+                           owner_bound: Any, control_path: Any,
+                           owner_approved_cloud: Any,
+                           action_kind: Any,
+                           approval_granted: Any,
+                           debounce_seconds: Any,
+                           max_triggers_per_hour: Any,
+                           credentials_leave_device: Any,
+                           remote_access_exposed: Any,
+                           owner_approved_remote: Any) -> Optional[str]:
+    """Home-automation admission, local-first and owner-bound.
+
+    home-assistant-audit 20261229 (Apache-2.0,
+    home-assistant/core): local control and privacy first,
+    devices connect through named integrations, automations
+    run trigger/condition/action.  In Jarvis an automation
+    may run only with a registered integration, a device in
+    the same Space bound to the owner, local control (cloud
+    needs owner approval), approval for dangerous actions
+    (locks, alarms, heating, garage doors), bounded trigger
+    debounce/rate, credentials never leaving the device, and
+    no unapproved remote exposure; garbage reads None and
+    never runs (fail-closed).
+    """
+    if type(integration) is not str or not _NODE_RE.fullmatch(integration):
+        return None
+    if type(registered_integrations) not in (list, tuple):
+        return None
+    if not 1 <= len(registered_integrations) <= 256:
+        return None
+    for name in registered_integrations:
+        if type(name) is not str or not _NODE_RE.fullmatch(name):
+            return None
+    if len(set(registered_integrations)) != len(registered_integrations):
+        return None
+    for value in (space, device_space):
+        if type(value) is not str or not _NODE_RE.fullmatch(value):
+            return None
+    for flag in (owner_bound, owner_approved_cloud, approval_granted,
+                 credentials_leave_device, remote_access_exposed,
+                 owner_approved_remote):
+        if type(flag) is not bool:
+            return None
+    if type(control_path) is not str or type(action_kind) is not str:
+        return None
+    if type(debounce_seconds) is not int:
+        return None
+    if type(max_triggers_per_hour) is not int:
+        return None
+    if integration not in registered_integrations:
+        return "refuse_unregistered_integration"
+    if device_space != space:
+        return "refuse_cross_space_device"
+    if not owner_bound:
+        return "refuse_device_not_owner_bound"
+    if control_path not in ("local", "cloud"):
+        return "refuse_unknown_control_path"
+    if control_path == "cloud" and not owner_approved_cloud:
+        return "refuse_cloud_without_owner_approval"
+    if action_kind not in _HOME_ACTION_KINDS:
+        return "refuse_unknown_action_kind"
+    if action_kind in _HOME_DANGEROUS_KINDS and not approval_granted:
+        return "refuse_dangerous_action_needs_approval"
+    if not 0 <= debounce_seconds <= 3600:
+        return "refuse_trigger_bounds"
+    if not 1 <= max_triggers_per_hour <= 120:
+        return "refuse_trigger_bounds"
+    if credentials_leave_device:
+        return "refuse_credentials_leave_device"
+    if remote_access_exposed and not owner_approved_remote:
+        return "refuse_remote_without_owner_approval"
+    return "run"
+
+
+def home_automation_may_run(**kwargs: Any) -> bool:
+    """Only a judged run verdict may execute the automation."""
+    return judged_home_automation(**kwargs) == "run"
