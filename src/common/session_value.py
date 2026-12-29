@@ -91,6 +91,83 @@ def _decoded_vocab(text: str) -> str:
     return decoded
 
 
+_WRAP_CHARS = "[](){}<>\u00ab\u00bb\"'`"
+_VARIANT_DOTS = "\u2022\u00b7\u30fb\u3002\uff0e\u2024"
+
+
+def _vocab_word(text: str) -> str:
+    # Wrapped/variant-tail vocabulary reads the true word (o):
+    # [human] / human。 / [prompt] / [API_KEY] read unknown or
+    # invalid while the bare spelling judged, and princip•al
+    # hid the stored principal behind a root fallback.
+    word = _wrapped_strip(text)
+    return "".join(ch for ch in word if ch not in _VARIANT_DOTS)
+
+
+def _wrapped_strip(text: str) -> str:
+    word = unicodedata.normalize("NFKC", _decoded_vocab(text.strip()))
+    word = word.strip(_WRAP_CHARS).strip()
+    return word.rstrip(_VARIANT_DOTS).strip(_WRAP_CHARS).strip()
+
+
+def _synonym_or_pii(text: str) -> bool:
+    """Synonym secret / labelled PII text (o).
+
+    ``magic_link <value>`` / ``magic-link <value>`` /
+    ``magic link <value>`` and labelled PII (身份证号：…,
+    voter id: …) rode label/preview/params/command/text
+    verbatim while compliance/dataset/job faces refused them.
+    Judgement delegates to the compliance synonym leaf, the
+    privacy plaintext-field table and the redaction PII
+    authority; prose (``password manager``, ``token count
+    is 3``) keeps.  Windowed so long text stays bounded.
+    """
+    # Cheap whole-text gate: benign long text (400k words)
+    # must stay linear, no per-window tokenising (h guard).
+    if "_" not in text and not re.search(
+            r"(?i)magic|invite|reset|verification|session|"
+            r"activation|recovery|backup|license|client|private|"
+            r"access|refresh|p@|s3cret|t0ken|k3y|passw0rd"
+            r"|[0-9@:\uFF1A\u662F]", text):
+        return False
+    if len(text) > 8192:
+        return any(_synonym_or_pii(text[i:i + 8192])
+                   for i in range(0, len(text), 7168))
+    if "_" in text or re.search(
+            r"(?i)p@|s3cret|t0ken|k3y|passw0rd", text):
+        from .compliance_value import _synonym_spaced_secret
+        if _synonym_spaced_secret(text):
+            return True
+    # Hyphen/space label spellings: the squashed label is the
+    # same plaintext field (magic-link / magic link <value>).
+    if re.search(r"(?i)magic|invite|reset|verification|session|"
+                 r"activation|recovery|backup|license|client|"
+                 r"private|access|refresh", text):
+        from .privacy_value import _is_plaintext_field
+        tokens = [t.strip(":=,;[]()<>\"'`") for t in text.split()]
+        for i, token in enumerate(tokens):
+            parts = re.split(r"[-_]", token)
+            label = "".join(parts)
+            value_at = i + 1
+            if len(parts) == 1 and i + 1 < len(tokens):
+                joined = token + tokens[i + 1].strip(":=,;[]()<>\"'`")
+                if _is_plaintext_field(joined) \
+                        and not _is_plaintext_field(token):
+                    label, value_at = joined, i + 2
+            if label and _is_plaintext_field(label) \
+                    and ("-" in token or value_at > i + 1) \
+                    and value_at < len(tokens) \
+                    and len(tokens[value_at]) >= 4:
+                return True
+    # Labelled/bare PII needs a digit, @ or a label separator;
+    # plain prose without them cannot match the authority.
+    if re.search(r"[0-9@:\uFF1A\u662F]", text):
+        from .redaction import pii_violations
+        if pii_violations(text):
+            return True
+    return False
+
+
 def _split_secret(text: str) -> bool:
     """Space/mark/separator-split secret is the same secret (i).
 
@@ -173,6 +250,8 @@ def _secret_shaped(text: str) -> bool:
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     if plain and text in _SECRET_NEGATIVE_CACHE:
         return False
+    if _synonym_or_pii(text):
+        return True
     # Leet/variant-colon secret label (n): p@ssword <value> and
     # token\u2236 <value> rode label/preview/command while the
     # plain labelled shape refused; prose ("password manager",
@@ -286,6 +365,13 @@ def _reserved_or_homoglyph(token: str) -> bool:
     if folded in _RESERVED_IDS or folded.startswith(
             ("role:", "principal:")):
         return True
+    # Namespace synonym identity (o): subject:/login:/chief:/
+    # agent:/human:/session: beside the bare name is a second
+    # session identity; judgement delegates to the principal
+    # namespace authority, no second prefix table.
+    from .principal_names import reserved_principal_identity
+    if reserved_principal_identity(token):
+        return True
     plain = "".join(
         ch for ch in unicodedata.normalize("NFKD", token).casefold()
         if not unicodedata.category(ch).startswith("M")
@@ -339,8 +425,7 @@ def principal_kind_or_unknown(value: Any) -> str:
     # Shadow spelling reads the true kind (i): fullwidth human
     # was a second kind, ZWSP human read unknown.
     kind = "".join(
-        ch for ch in unicodedata.normalize(
-            "NFKC", _decoded_vocab(value.strip())).lower()
+        ch for ch in _vocab_word(value).lower()
         if unicodedata.category(ch) != "Cf")
     if not kind or len(kind) > 64 or _secret_shaped(kind) \
             or _reserved_or_homoglyph(kind) \
@@ -508,9 +593,15 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
             # delegates to the principal shadow-fold authority.
             # Wrapped spelling (n): [name]/\u00abname\u00bb beside
             # name double-stored a second param identity.
-            folded_key = shadow_fold_text(
-                _decoded_vocab(judged_key)).strip(
-                    "[](){}<>\u00ab\u00bb")
+            # Variant-tail duplicate (o): name• / name。 beside
+            # name double-stored a second param identity; key
+            # identity delegates to the catalog decoded-squash
+            # authority (non-ASCII keys keep the shadow fold).
+            from .catalog_value import decoded_squashed_key
+            folded_key = decoded_squashed_key(judged_key) \
+                or shadow_fold_text(
+                    _decoded_vocab(judged_key)).strip(
+                        "[](){}<>\u00ab\u00bb")
             if folded_key in shadow_keys:
                 return _INVALID
             shadow_keys.add(folded_key)
@@ -625,8 +716,7 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         # Canonical name (i): fullwidth spelling is the same
         # vault name, case variants dedupe (Windows env names
         # are case-insensitive, two spellings were two lookups).
-        name = unicodedata.normalize(
-            "NFKC", _decoded_vocab(item.strip()))
+        name = _wrapped_strip(item)
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
                 or not _SECRET_NAME_RE.match(name):
             return None
@@ -668,7 +758,8 @@ def stored_config_principal(settings: Any) -> Optional[str]:
                 "[](){}<>\u00ab\u00bb")
         folded = "".join(
             ch for ch in folded
-            if ch not in "\u2044\u2236\u02f8\ua789\u29c2")
+            if ch not in "\u2044\u2236\u02f8\ua789\u29c2"
+            and ch not in _VARIANT_DOTS)
         if folded == "principal":
             found.append(item)
     if not found or any(item != found[0] for item in found[1:]):
@@ -725,7 +816,7 @@ def session_token_set_or_none(
             # strings only, an evil-eq entry crashed the
             # membership test and echoed its secret (g).
             judged = session_id_or_none(
-                _decoded_vocab(entry) if type(entry) is str
+                _vocab_word(entry) if type(entry) is str
                 else entry, 64)
             if judged is None:
                 return None
@@ -733,7 +824,7 @@ def session_token_set_or_none(
     tokens = set()
     for item in items:
         token = session_id_or_none(
-            _decoded_vocab(item) if type(item) is str else item, 64)
+            _vocab_word(item) if type(item) is str else item, 64)
         if token is None:
             return None
         token = token.lower()
@@ -758,7 +849,7 @@ def session_token_set_clean(value: Any) -> frozenset:
         if len(tokens) >= TOKEN_SET_MAX_ITEMS:
             break
         token = session_id_or_none(
-            _decoded_vocab(item) if type(item) is str else item, 64)
+            _vocab_word(item) if type(item) is str else item, 64)
         if token is not None:
             tokens.add(token.lower())
     return frozenset(tokens)
@@ -954,8 +1045,7 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     # conflicts refuse.
     judged_verdict = {}
     for key, item in verdict.items():
-        judged_key = unicodedata.normalize(
-            "NFKC", _decoded_vocab(key))
+        judged_key = _vocab_word(key)
         if judged_key in judged_verdict \
                 and judged_verdict[judged_key] != item:
             return None
@@ -965,15 +1055,14 @@ def lifecycle_verdict_or_none(phase: Any, verdict: Any,
     if type(action) is not str:
         return None
     # Shadow spelling reads the true phase/action (j).
-    phase = unicodedata.normalize("NFKC", _decoded_vocab(phase))
-    action = unicodedata.normalize("NFKC", _decoded_vocab(action))
+    phase = _vocab_word(phase)
+    action = _vocab_word(action)
     if action == "raise":
         source = verdict.get("source")
         if type(source) is str:
             # Canonical source (i): fullwidth spelling was a
             # second source identity beside the ASCII one.
-            source = unicodedata.normalize(
-                "NFKC", _decoded_vocab(source))
+            source = _vocab_word(source)
         if type(source) is str and source and len(source) <= 64 \
                 and not _secret_shaped(source) \
                 and not _reserved_or_homoglyph(source) \

@@ -302,3 +302,12 @@ CI 为准）；ruff F,E9 净；tests 零删除。存量坏行读面清洗
 - leet/变体冒号 secret 标签（p@ssword <value>、token∶ <value>）不再骑 label/preview/command；password manager、token count is 3 散文保留。
 - 守卫 tests/test_session_check_n_20261228.py 先红 6 后绿 6；窄回归 session a-n 69 passed / 4 红为 b/b2/h 稀疏树 sidecar 基线红（m 批同红，--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；tests 零删除。
 - 部署注意：leet/包裹/变体敏感 params 键、纯隐形文本、编码影子矛盾 lifecycle verdict 今后拒绝。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 o（2026-12-28）
+- 同义词 secret 文本（magic_link/magic-link/magic link/invite_code/reset_code/verification_code/session_token + 值）不再骑 label/preview/params 值/command/reason/text，判定委托 compliance 同义词叶 + privacy 明文字段表；password manager、token count is 3 散文保留。
+- 标注 PII（身份证号/手机号/voter id/emergency contact 等）不再骑 preview/params 值/command/text，判定委托 redaction pii_violations；café 会议记录保留。
+- 命名空间同义词身份（subject:/login:/chief:/agent:/human:/session:）不再作 session/lookup 身份，判定委托 principal 命名空间权威；alice.bob/mary-ann/llama3:8b/term_abc-1.2:3/café 保留。
+- 包裹/变体尾词表读真词：principal kind [human]/human。、token set [prompt]/prompt。、secret 名 [API_KEY]/API_KEY。、lifecycle phase/action/键 [enabled]、存量 principal 键 princip•al/principal。；垃圾仍 unknown/拒绝，包裹影子矛盾 lifecycle 键整份拒绝。
+- params 变体尾影子重复键（name•/name。 旁 name，含嵌套）整份拒绝，键身份委托 catalog decoded_squashed_key。
+- 守卫 tests/test_session_check_o_20261228.py 先红 6 后绿 6；窄回归 session a-o 74 passed / 5 红（b/b2/h 稀疏 sidecar 基线红，h manager 篡改行在 n 基线树同红实证，h 长文本计时高载红；--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。
+- 部署注意：同义词 secret/标注 PII 文本、命名空间身份、变体影子重复键今后拒绝，包裹词表今后读真词。存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
