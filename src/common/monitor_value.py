@@ -523,3 +523,72 @@ def evidence_fetched_or_none(value: Any) -> Any:
     if epoch < 0 or epoch > MAX_EPOCH:
         return None
     return judged
+
+
+# Uptime Kuma patrol audit (2026-12-29d): uptime monitor
+# admission.  Uptime Kuma polls HTTP/TCP/ping/DNS/push/
+# docker targets every >=20s, notifies 90+ external
+# services, and publishes public status pages.  Jarvis is
+# stricter -- a monitor binds one named Space, kind must
+# be registered, target owner-approved, credentials never
+# ride in the target, private/LAN targets and external
+# notifications and public status pages each need their
+# own owner approval (outbound/publish always asks), and
+# interval/timeout/retries are bounded.  Garbage shapes
+# read None and never monitor.  Admission only; not a
+# second monitoring/status-page authority.
+UPTIME_MONITOR_KINDS = frozenset({
+    "http", "https", "tcp", "ping", "dns", "push",
+    "websocket", "docker"})
+MIN_MONITOR_INTERVAL_SECONDS = 20
+MAX_MONITOR_INTERVAL_SECONDS = 86400
+MAX_MONITOR_RETRIES = 10
+
+
+def judged_uptime_monitor(
+        *, space: Any, monitor_kind: Any,
+        target_owner_approved: Any, interval_seconds: Any,
+        timeout_seconds: Any, retries: Any,
+        credentials_in_target: Any, private_target: Any,
+        private_owner_approved: Any, notify_external: Any,
+        notify_owner_approved: Any, public_status_page: Any,
+        status_page_owner_approved: Any) -> Optional[str]:
+    if type(space) is not str or type(monitor_kind) is not str:
+        return None
+    flags = (target_owner_approved, credentials_in_target,
+             private_target, private_owner_approved,
+             notify_external, notify_owner_approved,
+             public_status_page, status_page_owner_approved)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(interval_seconds) is not int \
+            or type(timeout_seconds) is not int \
+            or type(retries) is not int:
+        return None
+    if not space.strip():
+        return "refuse_unnamed_space"
+    if monitor_kind not in UPTIME_MONITOR_KINDS:
+        return "refuse_unregistered_kind"
+    if not target_owner_approved:
+        return "refuse_target_not_owner_approved"
+    if credentials_in_target:
+        return "refuse_credentials_in_target"
+    if private_target and not private_owner_approved:
+        return "refuse_private_unapproved"
+    if not MIN_MONITOR_INTERVAL_SECONDS \
+            <= interval_seconds \
+            <= MAX_MONITOR_INTERVAL_SECONDS:
+        return "refuse_unbounded_interval"
+    if not 1 <= timeout_seconds < interval_seconds:
+        return "refuse_timeout_not_below_interval"
+    if not 0 <= retries <= MAX_MONITOR_RETRIES:
+        return "refuse_unbounded_retries"
+    if notify_external and not notify_owner_approved:
+        return "refuse_notify_unapproved"
+    if public_status_page and not status_page_owner_approved:
+        return "refuse_status_page_unapproved"
+    return "allow_monitor"
+
+
+def uptime_monitor_may_run(**kwargs: Any) -> bool:
+    return judged_uptime_monitor(**kwargs) == "allow_monitor"
