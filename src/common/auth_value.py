@@ -130,12 +130,20 @@ def _shadow_identity(canonical: str) -> bool:
     # delegates to the catalog authority, overlay to principal.
     from src.common.catalog_value import _encoded_variant_refused
     from src.common.principal_names import overlay_mark_refused
+    # Non-ASCII separator namespace spellings (human<sep>alice)
+    # are the reserved namespace identity beside the bare name
+    # (auth-check-k); separator copies delegate to grant, the
+    # namespace judgement to approval.  alice<sep>bob keeps.
+    from src.common.approval_value import _reserved_identity as judge
+    from src.common.grant_value import _nonascii_separator_copies
     return any(ch in _SHADOW_IDENTITY_CHARS for ch in canonical) \
         or any("\u249c" <= ch <= "\u24b5" for ch in canonical) \
         or _decoded_spelling(canonical) != canonical \
         or _wrapped(canonical) \
         or overlay_mark_refused(canonical) \
-        or _encoded_variant_refused(canonical)
+        or _encoded_variant_refused(canonical) \
+        or any(judge(copy)
+               for copy in _nonascii_separator_copies(canonical))
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -180,8 +188,18 @@ def _reserved_identity(canonical: str) -> bool:
     # Wrapped spellings (\u00abnull\u00bb/[null]/(none)) are the
     # reserved identity, not a display name (auth-check-i).
     unwrapped = folded.strip("\u00ab\u00bb[](){}<>\"\'")
+    # Leet reserved spellings (nu11/n0ne/undef1ned/
+    # gl0bal_legacy) are the reserved identity, not a name
+    # (auth-check-k); shadow-word judgement delegates to
+    # retention, with the 1->i second candidate.
+    from src.common.retention_value import shadow_word
+    squashed_reserved = {re.sub(r"[^a-z0-9]", "", item)
+                         for item in _RESERVED_IDENTITIES}
+    leet = {shadow_word(unwrapped),
+            shadow_word(unwrapped.replace("1", "i"))}
     return folded in _RESERVED_IDENTITIES \
         or unwrapped in _RESERVED_IDENTITIES \
+        or bool(leet & squashed_reserved) \
         or judge(canonical) or judge(unwrapped)
 
 
@@ -222,9 +240,21 @@ def _split_secret(text: str) -> bool:
             re.sub(r"(?i)\b(magic|invite|reset|verification)"
                    r"[- ](link|code)\b", r"\1_\2", text)):
         return True
-    from src.common.redaction import pii_violations
+    from src.common.redaction import _is_pii_key, pii_violations
     if pii_violations(text):
         return True
+    # Labelled PII with a numeric tail (pickup-code / credit
+    # score / alarm code <digits>) rode text verbatim while
+    # the key face already judged the label (auth-check-k);
+    # label judgement delegates to redaction, prose without a
+    # numeric tail (credit score explained) keeps.
+    words = [word for word in re.split(r"[\s\-_:=]+", text.strip())
+             if word]
+    for count in (1, 2, 3):
+        if len(words) > count and _is_pii_key(
+                "_".join(words[:count])) and any(
+                    ch.isdigit() for ch in " ".join(words[count:])):
+            return True
     compact = "".join(
         ch for ch in text
         if ch not in "./|:_ \t"
@@ -254,6 +284,20 @@ def _canonical_label(value: Any, cap: int,
     if allow_wildcard and type(value) is str \
             and unicodedata.normalize("NFKC", value).strip() == "*":
         return "*"
+    # A bare email is a legitimate identity (principal keep
+    # list), yet read no issuer/scope/aud/hash here because
+    # the session label refuses it and the secret scan reads
+    # the email shape as PII (auth-check-k).  Admit the exact
+    # shape only; a secret-shaped local part still refuses.
+    if identity and type(value) is str:
+        email = unicodedata.normalize("NFKC", value).strip()
+        if len(email) <= cap and re.fullmatch(
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                email) and not secret_shaped_text(
+                    email.split("@", 1)[0]) \
+                and not _shadow_identity(email) \
+                and not _reserved_identity(email):
+            return email
     label = session_label_or_none(value, cap)
     if not label:
         return None
@@ -305,6 +349,21 @@ def _sensitive_folded(folded: str) -> bool:
 def _sensitive_key(key: str) -> bool:
     folded = _fold_shadow(_decoded_spelling(key))
     if _sensitive_folded(folded):
+        return True
+    # PII-labelled keys (id-card/voter/credit-score/alarm-code)
+    # rode metadata/claims/api-key metadata verbatim while the
+    # value face already refused the labelled value
+    # (auth-check-k); judgement delegates to redaction.
+    # author/token_count keep.
+    from src.common.redaction import _is_pii_key
+    leet_pii = folded.translate(str.maketrans({
+        "@": "a", "0": "o", "1": "l", "3": "e", "4": "a",
+        "5": "s", "7": "t", "$": "s"}))
+    # "name" is the established innocent metadata key on this
+    # face (auth-check-g/j guards), never dropped as PII.
+    if any(_is_pii_key(candidate)
+           and re.sub(r"[^a-z0-9]", "", candidate.lower()) != "name"
+           for candidate in (folded, key, leet_pii)):
         return True
     # Leet spellings (p@ssword/s3cret/t0ken/api-k3y) are the
     # sensitive key, not an innocent metadata key
@@ -428,18 +487,32 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
     return out
 
 
+def _shadow_key_identity(key: str) -> str:
+    # Leet shadow spellings (4uthor/n4me) are the bare key's
+    # identity, not a second key beside it (auth-check-k);
+    # shadow-word judgement delegates to retention.
+    from src.common.retention_value import shadow_word
+    return shadow_word(key) or key.casefold()
+
+
 def _drop_secret_keys(value: Any) -> Any:
     # Nested secret-named keys rode verbatim when only the top
     # level was filtered (session-check-f).
     if type(value) is dict:
         out = {}
+        seen = set()
         for k, v in value.items():
             canonical = _canonical_key(k)
             # Normalised duplicates ("a "/"a") first-wins; the
             # second spelling previously rode alongside (d).
+            # Leet shadow duplicates (4uthor beside author) are
+            # one identity first-wins too (auth-check-k).
+            identity = _shadow_key_identity(canonical)
             if not canonical or canonical in out \
+                    or identity in seen \
                     or _sensitive_key(canonical):
                 continue
+            seen.add(identity)
             out[canonical] = _drop_secret_keys(v)
         return out
     if type(value) is list:
@@ -476,6 +549,8 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     # keys (name\u2022/name\u3002/[name]) are the same shadow key
     # beside the bare key (auth-check-j).
     from src.common.principal_names import overlay_mark_refused
+    from src.common.approval_value import _reserved_identity as judge
+    from src.common.grant_value import _nonascii_separator_copies
     key_stack = [params]
     while key_stack:
         item = key_stack.pop()
@@ -490,7 +565,10 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
                             or "\u249c" <= ch <= "\u24b5"
                             for ch in canonical_key) \
                             or _wrapped(canonical_key) \
-                            or overlay_mark_refused(canonical_key):
+                            or overlay_mark_refused(canonical_key) \
+                            or any(judge(copy) for copy in
+                                   _nonascii_separator_copies(
+                                       canonical_key)):
                         return None
                 key_stack.append(v)
         elif type(item) in (list, tuple):
@@ -627,8 +705,12 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
                 label = _canonical_label(item, 256)
                 if not label:
                     return None
-                if label.casefold() not in seen_aud:
-                    seen_aud.add(label.casefold())
+                # Leet aud spellings are one identity too
+                # (auth-check-k): admin/4dmin rode as two
+                # audiences while scopes already deduped.
+                identity = _shadow_key_identity(label)
+                if identity not in seen_aud:
+                    seen_aud.add(identity)
                     labels.append(label)
             out["aud"] = labels
         else:
@@ -773,6 +855,7 @@ def _clean_metadata_value(value: Any, depth: int,
         if len(value) > 64:
             return _METADATA_BAD
         out = {}
+        seen = set()
         for k, v in value.items():
             if type(k) is not str:
                 return _METADATA_BAD
@@ -783,8 +866,11 @@ def _clean_metadata_value(value: Any, depth: int,
             canonical = _canonical_label(k, 128, identity=False)
             if not canonical:
                 return _METADATA_BAD
-            if canonical in out:
+            # Leet shadow duplicates one identity (auth-check-k).
+            identity = _shadow_key_identity(canonical)
+            if canonical in out or identity in seen:
                 continue
+            seen.add(identity)
             cleaned = _clean_metadata_value(v, depth + 1, budget)
             if cleaned is _METADATA_BAD:
                 return _METADATA_BAD
