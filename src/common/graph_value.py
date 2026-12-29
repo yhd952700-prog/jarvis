@@ -692,3 +692,34 @@ def summary_verdict_or_none(verdict: Any,
         if groups != exp_groups or expired != exp_expired:
             return None
     return _copy(verdict)
+
+
+# Graphify audit 20261229 (Apache-2.0 design, attribution:
+# Graphify-Labs/graphify, Copyright 2026 Safi Shamsi and
+# the Graphify contributors): every graph edge carries
+# provenance -- EXTRACTED (explicit in source) or INFERRED
+# (resolved by the tool). Jarvis edges had no provenance
+# authority, so an inferred connection could present as
+# source fact. Exact spellings only; garbage has no
+# provenance and never presents as fact.
+_EDGE_PROVENANCE = ("EXTRACTED", "INFERRED")
+
+
+def judged_edge_provenance(value: Any) -> Optional[str]:
+    """Exact edge provenance, else None (fail-closed)."""
+    if type(value) is str and value in _EDGE_PROVENANCE:
+        return value
+    return None
+
+
+def judged_edge_row_provenance(row: Any) -> Optional[str]:
+    """Provenance of a plain edge row, else None."""
+    if type(row) is not dict:
+        return None
+    return judged_edge_provenance(row.get("provenance"))
+
+
+def edge_may_present_as_fact(value: Any) -> bool:
+    """Only an EXTRACTED edge may present as source fact;
+    INFERRED and garbage never do."""
+    return judged_edge_provenance(value) == "EXTRACTED"
