@@ -1826,6 +1826,13 @@ def _start_scheduler_with_retry(
             return host, "stopped"
 
 
+def _lazy_routes_enabled() -> bool:
+    # 直读环境变量：env_flag 走 sidecar 判定，sidecar 未起时 fail-closed
+    # 会让冷启动开关永不生效（2026-12-29 实测）。
+    return os.environ.get(
+        "JARVIS_LAZY_ROUTES", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle management for the gateway."""
@@ -1845,91 +1852,102 @@ async def lifespan(app: FastAPI):
     _enforce_startup_migration()
     _enforce_startup_data_gate()
 
-    # 身份回填启动迁移：employee/技能绑定/任务台账/org 四个
-    # backfill + team/budget/memory 收敛，全部幂等、有变更才
-    # 备份、单步失败不阻断启动（旧兼容读路径仍在，下次重试）。
-    try:
-        from ..workbench.identity_startup import run_identity_backfills
+    # 冷启动改进（2026-12-29，228s 健康实测）：下面五组回填/清扫全部
+    # 幂等且失败不阻断启动，却在 lifespan yield 前同步跑、堵住 health。
+    # JARVIS_LAZY_ROUTES 开时移后台线程，健康先活；默认关行为不变。
+    def _deferred_startup_backfills() -> None:
+        # 身份回填启动迁移：employee/技能绑定/任务台账/org 四个
+        # backfill + team/budget/memory 收敛，全部幂等、有变更才
+        # 备份、单步失败不阻断启动（旧兼容读路径仍在，下次重试）。
+        try:
+            from ..workbench.identity_startup import run_identity_backfills
 
-        # 成功 INFO 由 run_identity_backfills 函数内单点打（计数/
-        # 耗时，o-observ），此处不重复打行。
-        run_identity_backfills()
-    except Exception:  # noqa: BLE001 - 回填失败不阻断启动
-        logger.warning("identity backfill startup migration failed", exc_info=True)
+            # 成功 INFO 由 run_identity_backfills 函数内单点打（计数/
+            # 耗时，o-observ），此处不重复打行。
+            run_identity_backfills()
+        except Exception:  # noqa: BLE001 - 回填失败不阻断启动
+            logger.warning("identity backfill startup migration failed", exc_info=True)
 
-    # 草稿 shingle 存量回填：旧草稿（有指纹、无 shingle）指纹锚定
-    # 补 shingle，改写同证据 linking 对存量同样生效。幂等、有变更
-    # 才备份、失败自动回滚且不阻断启动（下次启动重试）；
-    # JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL=0 可关。草稿 auto flag
-    # 默认关口径不变——回填不产草稿、不建卡、不改审核态。
-    try:
-        from .skill_draft_auto import backfill_evidence_shingles
+        # 草稿 shingle 存量回填：旧草稿（有指纹、无 shingle）指纹锚定
+        # 补 shingle，改写同证据 linking 对存量同样生效。幂等、有变更
+        # 才备份、失败自动回滚且不阻断启动（下次启动重试）；
+        # JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL=0 可关。草稿 auto flag
+        # 默认关口径不变——回填不产草稿、不建卡、不改审核态。
+        try:
+            from .skill_draft_auto import backfill_evidence_shingles
 
-        # 成功 INFO 由 backfill_evidence_shingles 函数内单点打
-        # （只记计数/耗时，不记备份全路径，o-observ）。
-        _shingle_result = backfill_evidence_shingles()
-        if _shingle_result.get("error"):
-            logger.warning(
-                "草稿 shingle 存量回填失败已回滚：%s",
-                _shingle_result["error"],
-            )
-    except Exception:  # noqa: BLE001 - 回填失败不阻断启动
-        logger.warning(
-            "skill draft shingle backfill startup failed", exc_info=True)
-
-    # 有界清扫上一次进程被强杀 / 断电后留在临时目录里的自产产物（升级暂存、
-    # 自检沙箱、恢复 staging、提醒脚本）。只认本程序命名模式 + pid 已退出 +
-    # 超过保留期；失败只记 debug，绝不阻断启动。
-    try:
-        from ..common.temp_sweep import run_startup_temp_sweep
-
-        run_startup_temp_sweep()
-    except Exception:  # noqa: BLE001 - 清扫失败不影响启动
-        logger.debug("启动临时产物清扫跳过", exc_info=True)
-
-    # claim 后台 sweeper 启动装配：网关零流量也定期回收崩溃残留
-    # 过期 claimed + 终态行保留清理，不等首个权限/vault 请求
-    # 触发 get_service。失败只记类型不阻断启动（懒对账兜底）。
-    try:
-        from .permission_center_api import get_service as _pc_service
-
-        _pc_service()
-    except Exception as _exc:  # noqa: BLE001 - 不阻断启动
-        logger.warning(
-            "claim sweeper startup assembly failed: %s",
-            type(_exc).__name__)
-
-    # 回填备份保留清理（n-retention）：备份只由上方启动回填
-    # 产生，故挂同一启动装配入口（不另起定时器；审计表清理
-    # 在 claim sweeper 周期内）。默认保留 90 天/每组最多 5
-    # 份，最新一份与 7 天宽限内永不删；清理记审计留痕
-    # （只记 basename/理由/参数）。失败只记类型不阻断启动。
-    try:
-        from ..workbench.identity_startup import (
-            run_backfill_backup_retention,
-        )
-
-        # 成功 INFO 由 run_backfill_backup_retention 函数内单点
-        # 打（计数/理由/参数/耗时，o-observ），此处只记审计。
-        _backup_result = run_backfill_backup_retention()
-        if _backup_result.get("purged"):
-            try:
-                from .permission_center_api import (
-                    get_service as _audit_service,
-                )
-
-                _audit_service().record_backfill_backup_purge(
-                    _backup_result["purged"],
-                    _backup_result["retention_days"],
-                    _backup_result["max_count"])
-            except Exception as _exc:  # noqa: BLE001 - 留痕失败不阻断
+            # 成功 INFO 由 backfill_evidence_shingles 函数内单点打
+            # （只记计数/耗时，不记备份全路径，o-observ）。
+            _shingle_result = backfill_evidence_shingles()
+            if _shingle_result.get("error"):
                 logger.warning(
-                    "backfill backup purge audit failed: %s",
-                    type(_exc).__name__)
-    except Exception as _exc:  # noqa: BLE001 - 不阻断启动
-        logger.warning(
-            "backfill backup retention failed: %s",
-            type(_exc).__name__)
+                    "草稿 shingle 存量回填失败已回滚：%s",
+                    _shingle_result["error"],
+                )
+        except Exception:  # noqa: BLE001 - 回填失败不阻断启动
+            logger.warning(
+                "skill draft shingle backfill startup failed", exc_info=True)
+
+        # 有界清扫上一次进程被强杀 / 断电后留在临时目录里的自产产物（升级暂存、
+        # 自检沙箱、恢复 staging、提醒脚本）。只认本程序命名模式 + pid 已退出 +
+        # 超过保留期；失败只记 debug，绝不阻断启动。
+        try:
+            from ..common.temp_sweep import run_startup_temp_sweep
+
+            run_startup_temp_sweep()
+        except Exception:  # noqa: BLE001 - 清扫失败不影响启动
+            logger.debug("启动临时产物清扫跳过", exc_info=True)
+
+        # claim 后台 sweeper 启动装配：网关零流量也定期回收崩溃残留
+        # 过期 claimed + 终态行保留清理，不等首个权限/vault 请求
+        # 触发 get_service。失败只记类型不阻断启动（懒对账兜底）。
+        try:
+            from .permission_center_api import get_service as _pc_service
+
+            _pc_service()
+        except Exception as _exc:  # noqa: BLE001 - 不阻断启动
+            logger.warning(
+                "claim sweeper startup assembly failed: %s",
+                type(_exc).__name__)
+
+        # 回填备份保留清理（n-retention）：备份只由上方启动回填
+        # 产生，故挂同一启动装配入口（不另起定时器；审计表清理
+        # 在 claim sweeper 周期内）。默认保留 90 天/每组最多 5
+        # 份，最新一份与 7 天宽限内永不删；清理记审计留痕
+        # （只记 basename/理由/参数）。失败只记类型不阻断启动。
+        try:
+            from ..workbench.identity_startup import (
+                run_backfill_backup_retention,
+            )
+
+            # 成功 INFO 由 run_backfill_backup_retention 函数内单点
+            # 打（计数/理由/参数/耗时，o-observ），此处只记审计。
+            _backup_result = run_backfill_backup_retention()
+            if _backup_result.get("purged"):
+                try:
+                    from .permission_center_api import (
+                        get_service as _audit_service,
+                    )
+
+                    _audit_service().record_backfill_backup_purge(
+                        _backup_result["purged"],
+                        _backup_result["retention_days"],
+                        _backup_result["max_count"])
+                except Exception as _exc:  # noqa: BLE001 - 留痕失败不阻断
+                    logger.warning(
+                        "backfill backup purge audit failed: %s",
+                        type(_exc).__name__)
+        except Exception as _exc:  # noqa: BLE001 - 不阻断启动
+            logger.warning(
+                "backfill backup retention failed: %s",
+                type(_exc).__name__)
+
+    if _lazy_routes_enabled():
+        threading.Thread(
+            target=_deferred_startup_backfills,
+            name="jarvis-lazy-backfills", daemon=True).start()
+    else:
+        _deferred_startup_backfills()
 
     # Startup
     _startup_run_id = _startup_begin_run()
@@ -5055,8 +5073,7 @@ def get_app() -> FastAPI:
     # 不用 env_flag：其 bool 判定走 dual-engine sidecar，sidecar 未起/
     # 缺席时 fail-closed 读默认，lazy 永不生效（本线实测 =true 仍 False）。
     # 冷启动开关必须在 sidecar 之前可判，故直读环境变量显式词表。
-    _lazy_routes = os.environ.get(
-        "JARVIS_LAZY_ROUTES", "").strip().lower() in ("1", "true", "yes", "on")
+    _lazy_routes = _lazy_routes_enabled()
     if _lazy_routes:
         app.include_router(health_router)
         app.state.routes_loading = True
