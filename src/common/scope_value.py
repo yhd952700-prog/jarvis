@@ -15,7 +15,10 @@ runtime Space/agent/principal 判定仍归 session_value/owner_value，
 tray 的 URL 形闩路由（审批队列每轮抛错），路由改本模块自有规范化
 （闩身份从不作路径打开），编码/标点拆分 secret 委托 grant 拼回+
 解码副本扫描；refusal 否定句误闩、大小写/连字符变体漏判；
-clean 垃圾 now 读无天花板。
+clean 垃圾 now 读无天花板。续批 d: 填充字形/变体选择符影子
+路由、表意句点第二身份、refusal 同形/编码拼写漏判与弯引号/
+no-longer 否定误闩、影子重复过期行藏新鲜闩、垃圾前缀扫描
+先判过期廉价行且加宽。
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ MAX_LATCHED_ROUTES = 128
 # may exceed "now" by at most this horizon (consumer TTL is 60s).
 LATCH_HORIZON_SECONDS = 3600.0
 _EXPIRY_ABS_MAX = 10 ** 15
-_LATCH_SCAN_MAX = 65536
+_LATCH_SCAN_MAX = 262144
 
 
 def _split_secret_shaped(text: str) -> bool:
@@ -92,6 +95,7 @@ def route_key_or_none(value: Any) -> Optional[str]:
     if any(unicodedata.category(c) == "Cc" for c in value):
         return None
     text = unicodedata.normalize("NFKC", value).strip()
+    text = text.replace("\u3002", ".")
     text = " ".join(
         "".join(" " if unicodedata.category(c) == "Zs" else c
                 for c in text).split())
@@ -101,9 +105,15 @@ def route_key_or_none(value: Any) -> Optional[str]:
         return None
     if unicodedata.category(text[0]).startswith("M"):
         return None
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text):
+        return None
     for c in text:
         category = unicodedata.category(c)
-        if category in ("Cc", "Cf", "Cs", "Co") or _noncharacter(c):
+        if category in ("Cc", "Cf", "Cs", "Co") or _noncharacter(c) \
+                or "\ufe00" <= c <= "\ufe0f" \
+                or "\U000e0100" <= c <= "\U000e01ef":
             return None
     if _split_secret_shaped(text):
         return None
@@ -126,20 +136,34 @@ def refusal_fields_match(status: Any, message: Any) -> bool:
         return False
     if type(message) is not str or len(message) > REFUSAL_MESSAGE_MAX_CHARS:
         return False
-    folded = unicodedata.normalize("NFKC", message).casefold()
+    from src.common.principal_names import shadow_fold_text
+    from src.common.protocol_value import decoded_identity_text
+
+    # Cf separators (ZWSP between words, scope-b) read as spaces
+    # before the shadow fold drops format chars and joins words.
+    separated = "".join(
+        " " if unicodedata.category(c) == "Cf" else c
+        for c in decoded_identity_text(message))
+    folded = shadow_fold_text(separated)
+    folded = folded.replace("\u2019", "'").replace("\u2018", "'")
     folded = "".join(
         " " if unicodedata.category(c) in ("Zs", "Cf", "Pd") else c
-        for c in folded
-        if unicodedata.category(c) != "Mn")
+        for c in folded)
     words = re.findall(r"[a-z']+", folded)
     phrase = ["lacks", "the", "admin", "scope"]
+    temporal = (["no", "longer"], ["not", "anymore"], ["no", "more"])
     for i in range(len(words) - 3):
         if words[i:i + 4] != phrase:
             continue
-        if any(w in _REFUSAL_NEGATIONS
-               for w in words[max(0, i - 3):i]):
+        before = words[:i]
+        if before and before[-1] in _REFUSAL_NEGATIONS:
             continue
-        if words[i + 4:i + 6] in (["no", "more"], ["not", "anymore"]):
+        if any(before[j:j + 2] in temporal
+               for j in range(len(before) - 1)):
+            continue
+        after = words[i + 4:i + 7]
+        if any(after[j:j + 2] in temporal
+               for j in range(len(after) - 1)):
             continue
         return True
     return False
@@ -191,13 +215,25 @@ def clean_latch_table(
         ceiling = float(now) + LATCH_HORIZON_SECONDS
     out: Dict[str, float] = {}
     for route, expiry in islice(dict.items(raw), _LATCH_SCAN_MAX):
-        if len(out) >= MAX_LATCHED_ROUTES:
+        if len(out) >= MAX_LATCHED_ROUTES and all(
+                v > (now or 0) for v in out.values()):
             break
-        key = route_key_or_none(route)
-        if key is None or key in out:
-            continue
+        # Expiry is the cheap judgement: garbage-expiry rows must
+        # not pay the route secret scan (70k such rows hung clean
+        # for seconds and hid the valid latch behind the scan cap).
         judged = latch_expiry_or_none(expiry, ceiling=ceiling)
         if judged is None:
+            continue
+        key = route_key_or_none(route)
+        if key is None:
+            continue
+        if key in out:
+            # Shadow duplicate: an expired first row must not hide
+            # a fresh latch; among fresh rows the first wins.
+            if now is not None and out[key] <= now < judged:
+                out[key] = judged
+            continue
+        if len(out) >= MAX_LATCHED_ROUTES:
             continue
         out[key] = judged
     return out
