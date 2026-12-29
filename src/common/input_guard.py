@@ -157,7 +157,12 @@ def scan_json_shape(payload: str) -> None:
                 # (payload-check-d): bidi/filler/newline keys
                 # passed the scan while strict_json_ok refused
                 # them, riding into parsed storage/echoes.
+                # Secret-shaped key (input-check-b): a key
+                # that is itself a credential rode scan into
+                # parsed storage; judgement delegates to
+                # payload secret_text, ordinary keys keep.
                 if _payload_is_unsafe_text(key) \
+                        or secret_text(key) \
                         or any(c in key for c in "\n\r\t"):
                     _raise_shape(
                         "请求体不是合法的 JSON，请检查格式后重试。",
@@ -229,6 +234,12 @@ def scan_json_shape(payload: str) -> None:
         elif char == ":":
             if frames[-1][2] == "{":
                 frames[-1][6] = True
+            else:
+                # Stray colon token (input-check-b):
+                # [::::...] bypassed the element cap while
+                # every other stray token counted.
+                count_element(frames[-1])
+                frames[-1][6] = False
             frames[-1][1] = True
         elif char in " \t\r\n":
             pass
@@ -237,40 +248,72 @@ def scan_json_shape(payload: str) -> None:
             # digit satisfied str.isdigit but the ASCII token
             # scan advanced zero chars — infinite loop in
             # the gateway pre-parse gate.
+            # JSON number grammar only (input-check-b): the
+            # greedy +-0123456789.eE token swallowed a whole
+            # comma-less [1e1-1e1-...] array as one element,
+            # bypassing the cap; a following '-' now starts
+            # the next counted token.
             end = index
-            while end < length and payload[end] in "+-0123456789.eE":
+            if payload[end] == "-":
                 end += 1
+            while end < length and payload[end] in "0123456789":
+                end += 1
+            if end < length and payload[end] == ".":
+                end += 1
+                while end < length \
+                        and payload[end] in "0123456789":
+                    end += 1
+            if end < length and payload[end] in "eE":
+                probe = end + 1
+                if probe < length and payload[probe] in "+-":
+                    probe += 1
+                if probe < length \
+                        and payload[probe] in "0123456789":
+                    end = probe
+                    while end < length \
+                            and payload[end] in "0123456789":
+                        end += 1
             token = payload[index:end]
-            digits = sum(c in "0123456789" for c in token)
-            # Significant digits (input-check): 0.000...1
-            # with 5000 fraction zeros is tiny, not oversized;
-            # only a giant integer / significant mantissa or
-            # a positive exponent overflows downstream.
-            mantissa = token.lstrip("+-").split("e")[0].split("E")[0]
-            significant = len(
-                mantissa.replace(".", "").lstrip("0"))
-            exponent = 0
-            for marker in ("e", "E"):
-                if marker in token:
-                    tail = token.rsplit(marker, 1)[-1]
-                    if tail.lstrip("+-") and all(
-                            c in "0123456789"
-                            for c in tail.lstrip("+-")):
-                        exponent = int(tail) \
-                            if len(tail.lstrip("+-")) <= 6 \
-                            else (10 ** 7 if not tail.startswith("-")
-                                  else -(10 ** 7))
-                    break
-            overflow = False
-            if significant <= 4300 and any(c in token for c in ".eE"):
-                try:
-                    overflow = float(token) in (
-                        float("inf"), float("-inf"))
-                except ValueError:
-                    overflow = False
-            if significant > 4300 or exponent > 400 or overflow \
-                    or (digits > 4300
-                        and not any(c in token for c in ".eE")):
+            # Magnitude judgement (input-check-b): valid
+            # floats with long trailing-zero/tiny mantissas
+            # (1 followed by 5000 zeros e-5000, 1.000...0,
+            # 0e9999) were refused as oversized; only a
+            # giant integer token or a float magnitude past
+            # the finite range overflows downstream.
+            body = token.lstrip("-")
+            oversized = False
+            if not any(c in body for c in ".eE"):
+                oversized = len(body) > 4300
+            else:
+                mantissa = body
+                exponent = 0
+                for marker in ("e", "E"):
+                    if marker in body:
+                        mantissa, tail = body.rsplit(marker, 1)
+                        if len(tail.lstrip("+-")) > 6:
+                            exponent = -(10 ** 7) \
+                                if tail.startswith("-") else 10 ** 7
+                        elif tail.lstrip("+-"):
+                            exponent = int(tail)
+                        break
+                int_part, _dot, frac_part = \
+                    mantissa.partition(".")
+                digits = int_part + frac_part
+                if digits.strip("0"):
+                    leading = len(digits) \
+                        - len(digits.lstrip("0"))
+                    magnitude = exponent + len(int_part) - leading
+                    if magnitude > 309:
+                        oversized = True
+                    elif magnitude == 309:
+                        core = digits.lstrip("0")[:800]
+                        try:
+                            oversized = float(
+                                core[0] + "." + core[1:]
+                                + "e308") == float("inf")
+                        except ValueError:
+                            oversized = True
+            if oversized:
                 _raise_shape(
                     "请求中数字过大，请检查后重试。")
             if frames[-1][2] != "{":
@@ -305,7 +348,12 @@ def _exceeds_depth(value: Any, limit: int) -> bool:
     # Guard-check-c: a shared container first seen shallow
     # hid its deeper second occurrence from the depth cap;
     # judge expanded visits on the active path, bounded.
-    stack: list[tuple[Any, int, bool]] = [(value, 1, False)]
+    # Container depth only (input-check-b): a scalar inside
+    # the 64th container is not a 65th level; scan allows
+    # exactly MAX_JSON_DEPTH containers, ensure must agree.
+    _containers = (dict, list, tuple, set, frozenset)
+    stack: list[tuple[Any, int, bool]] = [
+        (value, 1 if type(value) in _containers else 0, False)]
     active: set[int] = set()
     visits = 0
     while stack:
@@ -322,7 +370,9 @@ def _exceeds_depth(value: Any, limit: int) -> bool:
             active.add(id(current))
             stack.append((current, depth, True))
             stack.extend(
-                (item, depth + 1, False)
+                (item,
+                 depth + 1 if type(item) in _containers else depth,
+                 False)
                 for item in current.values())
         elif type(current) in (list, tuple, set, frozenset):
             if id(current) in active:
@@ -330,7 +380,9 @@ def _exceeds_depth(value: Any, limit: int) -> bool:
             active.add(id(current))
             stack.append((current, depth, True))
             stack.extend(
-                (item, depth + 1, False) for item in current)
+                (item,
+                 depth + 1 if type(item) in _containers else depth,
+                 False) for item in current)
     return False
 
 
@@ -625,6 +677,8 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
                     _budget=_budget)
         return out
     if type(value) in (list, tuple, set, frozenset):
+        if max_items == 0:
+            return []
         from itertools import islice
 
         # Bounded scan (payload-check-c): secret/unsafe items

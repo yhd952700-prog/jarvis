@@ -174,7 +174,11 @@ def strict_json_ok(value: Any) -> bool:
                 # Keys are single-line (payload-check-d):
                 # newline/tab/CR keys rode storage and error
                 # echoes as log injection; values keep them.
+                # Secret-shaped key (input-check-b): a key
+                # that is itself a credential rode strict
+                # storage; ordinary keys keep.
                 if type(key) is not str or is_unsafe_text(key) \
+                        or secret_text(key) \
                         or any(c in key for c in "\n\r\t"):
                     return False
                 chars += len(key)
