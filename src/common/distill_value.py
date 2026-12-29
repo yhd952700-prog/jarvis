@@ -53,6 +53,21 @@ def secret_shaped(text: str) -> bool:
 
     if contains_secret(text) or _split_secret(text):
         return True
+    if "=" in text and len(text) <= 8192:
+        # pool-check-d: quoted-printable secret (=73k-... /
+        # sk=2D...) rode task rows while encoded spellings
+        # refused; decode bounded and judge the true text.
+        import quopri
+
+        try:
+            decoded = quopri.decodestring(
+                text.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
+        except Exception:
+            decoded = ""
+        if decoded and decoded != text and (
+                contains_secret(decoded) or _split_secret(decoded)):
+            return True
     if any(ch in text for ch in "%&\\"):
         import html as _html
         from urllib.parse import unquote

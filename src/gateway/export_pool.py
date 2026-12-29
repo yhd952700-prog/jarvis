@@ -139,8 +139,8 @@ class ExportPool:
             getattr(self, "_counter", 0))
         self._workers = set(_hv.thread_rows(
             getattr(self, "_workers", None)))
-        if type(getattr(self, "worker_history", None)) is not list:
-            self.worker_history = []
+        self.worker_history = _sv.pool_history_judged(
+            getattr(self, "worker_history", None))
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
             if _hv.halted_flag(self._shutdown):
@@ -207,8 +207,8 @@ class ExportPool:
             self._workers.add(thread)
             # Bounded diagnostics (pool-check-c): history grew
             # one entry per retired worker forever.
-            if type(getattr(self, "worker_history", None)) is not list:
-                self.worker_history = []
+            self.worker_history = _sv.pool_history_judged(
+                getattr(self, "worker_history", None))
             self.worker_history.append(name)
             del self.worker_history[:-256]
             thread.start()

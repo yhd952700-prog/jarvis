@@ -169,6 +169,20 @@ def pool_bound_read(value: Any, *, minimum: int, maximum: int,
         return fallback
 
 
+def pool_history_judged(value: Any) -> list:
+    """Export worker history: only judged worker names ride;
+    a tampered list kept secret entries as diagnostics
+    (pool-check-d). Bounded to the last 256."""
+    if type(value) is not list:
+        return []
+    out = []
+    for item in value[-10000:]:
+        if type(item) is str and item.startswith("jarvis-export-") \
+                and item[14:].isdigit() and len(item) <= 32:
+            out.append(item)
+    return out[-256:]
+
+
 def pool_queue_read(value: Any) -> Optional[int]:
     """Queue bound read face: None stays unbounded, a judged
     bound stays, garbage reads 0 (full, fail closed)."""

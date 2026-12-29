@@ -1408,8 +1408,13 @@ class AgentPool:
         # judged row wins: shadow spellings in a tampered
         # registry are one employee, never two shares.
         rebuilt: Dict[str, Employee] = {}
-        for name, emp in registry_or_empty(
-                getattr(self, "employees", None)).items():
+        # pool-check-d: garbage registry rows filled the
+        # registry cap and hid the real employee behind them;
+        # scan wide collecting judged matching rows only.
+        _registry = getattr(self, "employees", None)
+        _items = list(_registry.items())[:100000] \
+            if type(_registry) is dict else []
+        for name, emp in _items:
             key = pool_employee_key(name)
             if key is None or key in rebuilt \
                     or pool_employee_name(emp) != key:

@@ -533,6 +533,14 @@ def pool_employee_key(name: Any) -> Optional[str]:
     Alice/alice one employee, never a shadow second."""
     from src.common.grant_value import grant_id_or_none
 
+    if type(name) is str:
+        # pool-check-d: NBSP/ideographic-space wrap read the
+        # true employee (only OWS may wrap, other faces refuse)
+        # and the ideographic full stop was a second identity
+        # beside the dotted name; fold it to one.
+        if name.strip(" \t") != name.strip():
+            return None
+        name = name.replace("\u3002", ".").replace("\uff61", ".")
     if type(name) is str and "\u200c" in name:
         # Legitimate internal ZWNJ names stay; judge stripped.
         if grant_id_or_none(name.replace("\u200c", "")) is None:
@@ -598,9 +606,14 @@ def pool_task_rows(value: Any) -> List[dict]:
     if type(value) not in (list, tuple):
         return []
     rows = []
-    for item in list(value)[:10000]:
+    # pool-check-d: garbage/empty rows ate the raw cap and hid
+    # the real task behind them; bounded wide scan collecting
+    # judged non-empty rows to the cap.
+    for item in list(value)[:100000]:
+        if len(rows) >= 10000:
+            break
         row = clean_record(item)
-        if row is not None and not _row_split_secret(row):
+        if row and not _row_split_secret(row):
             rows.append(row)
     return rows
 

@@ -240,9 +240,15 @@ def endpoint_id(value: Any) -> str:
     # the first, refuses the rest; casefold one identity.
     from src.common.grant_value import grant_id_or_none
 
+    # pool-check-d: NBSP wrap read the true endpoint (checked
+    # on the raw spelling; _single_line strips it away) and
+    # the ideographic full stop was a second pool identity.
+    if type(value) is str and value.strip(" \t") != value.strip():
+        return ""
     single = _single_line(value, MAX_ENDPOINT_ID)
     if not single:
         return ""
+    single = single.replace("\u3002", ".").replace("\uff61", ".")
     # Legitimate internal ZWNJ names stay (failover-check-c);
     # judge the ZWNJ-stripped spelling, keep the judged shape.
     if "\u200c" in single:
