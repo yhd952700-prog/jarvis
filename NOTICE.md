@@ -495,6 +495,10 @@ Argos Translate (MIT; language models installed on demand, never
 auto-downloaded): optional tools in src/ai/tools/oss_tools.py,
 default off, unavailable reported honestly when not installed.
 
+markdown-it-py (MIT): Markdown rendering in
+src/documents/markdown_job.py (docs html real job), direct use,
+no code copied.
+
 Pillow (HPND), ffprobe (FFmpeg LGPL build, external process only),
 python-docx (MIT), openpyxl (MIT), SQLite (public domain, read-only
 queries), Python standard library zipfile/urllib (PSF), libnotify
