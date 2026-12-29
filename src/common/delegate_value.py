@@ -14,6 +14,12 @@ trust 越界照收、params secret 键与嵌套别名骑行、capabilities
 无界 O(n^2) 扫描。现 principal 委托 chain judged_id、词表
 影子折叠委托 principal_names、trust 委托 gateway trust_unit、
 params 委托 failure params，不另立副本。
+续批 f（影子重复键/弱面/PUA/set 链残留）：params 影子重复键
+后写覆盖真值、spaceId 旁 space_id 第二归属，delegate_params_
+or_none 是放行 authorization 的弱第二面，-0.0 事实照骑，PUA
+不可见字照骑标题，set 链读空藏环。现影子重复整份拒绝、弱面
+委托 judged_params、-0.0 归一、PUA 拒绝、set 链有界收集、
+链大小写影子一身份。
 续批 e（边缘/编码/垃圾前缀/拆分 secret 残留）：边缘标点/穿越/
 实体/百分编码/ADS/$设备/Windows 别名身份是规范身份旁的第二
 身份（.alice 子可绕 alice 环判定），垃圾前缀藏链/能力名单，
@@ -86,7 +92,13 @@ def judged_delegate_id(value: Any) -> str:
 
 def judged_delegate_text(value: Any, cap: int = 500) -> str:
     text = judged_text(value, cap)
-    return "" if _split_secret_text(text) else text
+    if _split_secret_text(text):
+        return ""
+    # PUA (Co) invisible decoration rides titles/text past the
+    # bidi/ZWSP judgement; emoji/ZWNJ/ZWJ keep.
+    if any(unicodedata.category(ch) == "Co" for ch in text):
+        return ""
+    return text
 
 
 def _visible(text: str) -> bool:
@@ -111,13 +123,17 @@ def judged_chain(value: Any) -> Tuple[str, ...]:
     if type(value) is str:
         one = judged_principal(value)
         return (one,) if one else ()
-    if type(value) in (list, tuple):
+    if type(value) in (list, tuple, set, frozenset):
+        # A set chain read empty hid its members from the cycle
+        # judgement; collect bounded like a list. Case-shadow
+        # spellings are one principal, first spelling keeps.
         out = []
         seen = set()
         for item in islice(iter(value), 100000):
             one = judged_principal(item)
-            if one and one not in seen:
-                seen.add(one)
+            key = shadow_fold_text(one).casefold() if one else ""
+            if one and key not in seen:
+                seen.add(key)
                 out.append(one)
                 if len(out) >= 1000:
                     break
@@ -246,10 +262,74 @@ def judged_params(value: Any) -> Optional[dict]:
                              for v in dict.values(item))
             elif type(item) in (list, tuple):
                 stack.extend((v, depth + 1) for v in item)
+    # Shadow duplicates collapse inside the cleaning authority
+    # (fullwidth-a overwrites a), so judge the raw shape first.
+    if _raw_shadow_duplicate(value):
+        return None
     cleaned = _failure_params_or_none(value)
     if cleaned is None:
         return None
-    return _drop_shadow_secret_keys(cleaned)
+    return _judged_params_shape(_drop_shadow_secret_keys(cleaned))
+
+
+def _raw_shadow_duplicate(value: Any) -> bool:
+    from src.common.catalog_value import squashed_key
+    stack = [value]
+    nodes = 0
+    while stack:
+        item = stack.pop()
+        nodes += 1
+        if nodes > 1000:
+            return False
+        if type(item) is dict:
+            seen = {}
+            for key, sub in dict.items(item):
+                if type(key) is str:
+                    squashed = squashed_key(key)
+                    if squashed and squashed in seen \
+                            and seen[squashed] != key:
+                        return True
+                    if squashed:
+                        seen[squashed] = key
+                stack.append(sub)
+        elif type(item) in (list, tuple):
+            stack.extend(item)
+    return False
+
+
+def _judged_params_shape(value: Any) -> Any:
+    """Shadow-duplicate keys (a/fullwidth-a, user_name/userName,
+    spaceId beside space_id) are a second payload silently
+    overwriting or riding beside the true key: whole params
+    refuse fail-closed. -0.0 facts normalize to 0.0."""
+    from src.common.catalog_value import squashed_key
+    if type(value) is dict:
+        seen = {}
+        out = {}
+        for key, item in dict.items(value):
+            if type(key) is str:
+                squashed = squashed_key(key)
+                if squashed and squashed in seen \
+                        and seen[squashed] != key:
+                    return None
+                if squashed:
+                    seen[squashed] = key
+            judged = _judged_params_shape(item)
+            if judged is None and item is not None:
+                return None
+            out[key] = judged
+        return out
+    if type(value) is list:
+        out = []
+        for item in value:
+            judged = _judged_params_shape(item)
+            if judged is None and item is not None:
+                return None
+            out.append(judged)
+        return out
+    if type(value) is float and value == 0:
+        return 0.0
+    return value
 
 
 def _drop_shadow_secret_keys(value: Any) -> Any:
@@ -309,8 +389,10 @@ def delegate_method_or_none(value: Any, methods: Any) -> Optional[str]:
 
 
 def delegate_params_or_none(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    return _failure_params_or_none(value)
+    """Same judgement as judged_params; the old weaker face let
+    authorization/shadow-duplicate/-0.0 ride and silently
+    truncated deep params."""
+    return judged_params(value)
 
 
 def delegate_error_parts(error: Any) -> dict:
