@@ -81,6 +81,16 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
                 re.search(r"[A-Za-z0-9]{16,}", text)
                 and _split_secret(text)):
             return ""
+        # Synonym secret label + spaced value (task-check-j):
+        # ``magic_link <v>``/``invite_code <v>`` rode task
+        # text while compliance faces refused them; judgement
+        # delegates to the compliance joined-secret authority,
+        # ``password manager``/``token count`` prose keeps.
+        if "_" in text:
+            from src.common.compliance_value import (
+                _contains_secret_joined)
+            if _contains_secret_joined(text):
+                return ""
     return text
 
 
@@ -119,7 +129,26 @@ def _decoded_identity(text: Any) -> Any:
 def _judged_key(key: Any) -> Optional[str]:
     if type(key) is not str:
         return None
-    return label_or_none(_decoded_identity(key), 256)
+    text = _decoded_identity(key)
+    if type(text) is str:
+        # Wrapped/variant-tail key (task-check-j): ``[enabled]``
+        # /``«enabled»``/``enabled。`` beside ``enabled`` was a
+        # second identity and a lone spelling read no field,
+        # while invite faces read the true field. Normalize to
+        # the bare key; first wins in the caller.
+        pairs = {"[": "]", "«": "»", "【": "】", "(": ")",
+                 "{": "}"}
+        changed = True
+        while changed and len(text) > 2:
+            changed = False
+            if text[0] in pairs and text[-1] == pairs[text[0]]:
+                text = text[1:-1]
+                changed = True
+            stripped = text.rstrip("。｡·・•")
+            if stripped != text:
+                text = stripped
+                changed = True
+    return label_or_none(text, 256)
 
 
 def _identity_refused(text: str) -> bool:
@@ -218,6 +247,14 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             from src.common.redaction import contains_secret
             if contains_secret(item):
                 return None
+            # Synonym secret label + spaced value rode mapping
+            # values verbatim, long text included (task-check-j);
+            # delegate to the compliance joined-secret authority.
+            if "_" in item:
+                from src.common.compliance_value import (
+                    _contains_secret_joined)
+                if _contains_secret_joined(item):
+                    return None
             # Quoted-printable/entity secret rode mapping values
             # verbatim (task-check-i); encoded-shape judgement
             # delegates to the distill authority, prose keeps.
@@ -245,6 +282,7 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             if _leading_mark(item) or any(
                     ch in _INVISIBLE_FILLERS
                     or unicodedata.category(ch) in ("Co", "Cn")
+                    or unicodedata.category(ch) in ("Zl", "Zp")
                     or (unicodedata.category(ch) == "Cf"
                         and ch not in ("\u200c", "\u200d"))
                     for ch in item):
