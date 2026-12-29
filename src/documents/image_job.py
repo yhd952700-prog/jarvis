@@ -328,3 +328,89 @@ def images_to_pdf(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                   json.dumps(manifest, ensure_ascii=False,
                              indent=2).encode("utf-8"))
     return manifest
+
+
+def strip_images_metadata(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
+    """Deliver copies of a folder of images with privacy metadata removed.
+
+    Pixels only: EXIF (incl. GPS/camera/artist) and PNG text/ICC chunks
+    are never passed to the encoder. Orientation is applied to the
+    pixels first (Pillow ``ImageOps.exif_transpose``) so stripping the
+    tag does not rotate the picture. Encoding goes directly through
+    Pillow (HPND, declared; no code copied). jpg keeps JPEG, everything
+    else delivers PNG. ``manifest.json`` records source/output SHA-256
+    and whether EXIF was present. A corrupt image is recorded failed;
+    it never aborts the folder and never produces a fake clean copy.
+    """
+    from PIL import Image, ImageOps
+
+    src = Path(src_dir).resolve()
+    out = Path(out_dir).resolve()
+    if not src.is_dir():
+        raise ValueError(f"源文件夹不存在：{src}")
+    if out == src or src in out.parents:
+        raise ValueError("输出文件夹不能在源文件夹里面")
+    out.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    converted = failed = skipped = stripped_exif = 0
+    used_names = set()
+    for path in sorted(p for p in src.iterdir() if p.is_file())[:MAX_FILES]:
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            skipped += 1
+            entries.append({"source": path.name, "status": "skipped",
+                            "error": "不支持的后缀"})
+            continue
+        source_bytes = path.read_bytes()
+        entry: Dict[str, Any] = {
+            "source": path.name,
+            "source_sha256": _sha256(source_bytes),
+            "source_bytes": len(source_bytes),
+        }
+        try:
+            with Image.open(io.BytesIO(source_bytes)) as im:
+                im.load()
+                had_exif = len(im.getexif()) > 0
+                im = ImageOps.exif_transpose(im)
+                im.info.clear()
+                suffix = path.suffix.lower()
+                if suffix in (".jpg", ".jpeg"):
+                    fmt, out_name = "JPEG", path.stem + suffix
+                    if im.mode not in ("RGB", "L"):
+                        im = im.convert("RGB")
+                else:
+                    fmt, out_name = "PNG", path.stem + ".png"
+                width, height = im.size
+                buf = io.BytesIO()
+                im.save(buf, format=fmt)  # no exif/pnginfo passed: stripped
+            body = buf.getvalue()
+        except Exception as exc:  # corrupt image: record, never abort folder
+            failed += 1
+            entry.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+            entries.append(entry)
+            continue
+        if out_name in used_names:
+            stem, dot, ext = out_name.rpartition(".")
+            n = 2
+            while f"{stem}_{n}.{ext}" in used_names:
+                n += 1
+            out_name = f"{stem}_{n}.{ext}"
+        used_names.add(out_name)
+        _atomic_write(out / out_name, body)
+        converted += 1
+        stripped_exif += 1 if had_exif else 0
+        entry.update(status="converted", output=out_name, had_exif=had_exif,
+                     output_sha256=_sha256(body), output_bytes=len(body),
+                     width=width, height=height)
+        entries.append(entry)
+
+    manifest: Dict[str, Any] = {
+        "job": "images-strip-metadata",
+        "source_dir": str(src), "output_dir": str(out),
+        "converted": converted, "failed": failed, "skipped": skipped,
+        "stripped_exif": stripped_exif,
+        "files": entries,
+    }
+    _atomic_write(out / "manifest.json",
+                  json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return manifest

@@ -39,6 +39,11 @@ def register_document_commands(sub) -> None:
         "to-pdf", help="combine a folder of images into one PDF + manifest")
     p_topdf.add_argument("--src", required=True, help="source folder")
     p_topdf.add_argument("--out", required=True, help="output pdf file")
+    p_strip = p_images_sub.add_parser(
+        "strip-metadata",
+        help="copy a folder of images with EXIF/GPS metadata removed + manifest")
+    p_strip.add_argument("--src", required=True, help="source folder")
+    p_strip.add_argument("--out", required=True, help="output folder")
     p_pdf = sub.add_parser("pdf", help="pdf jobs (real merge)")
     p_pdf_sub = p_pdf.add_subparsers(dest="pdf_command", required=True)
     p_merge = p_pdf_sub.add_parser(
@@ -196,6 +201,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "pages", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "images" and getattr(args, "images_command", None) == "strip-metadata":
+        from src.documents.image_job import strip_images_metadata
+        try:
+            manifest = strip_images_metadata(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "stripped_exif",
+              "output_dir")},
             ensure_ascii=False,
         ))
         return 0
