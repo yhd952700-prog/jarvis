@@ -59,6 +59,10 @@ def register_document_commands(sub) -> None:
         "merge", help="merge a folder of xlsx/csv into one workbook + manifest")
     p_smerge.add_argument("--src", required=True, help="source folder")
     p_smerge.add_argument("--out", required=True, help="output xlsx file")
+    p_stocsv = p_sheets_sub.add_parser(
+        "to-csv", help="export every sheet of a folder of xlsx to CSV + manifest")
+    p_stocsv.add_argument("--src", required=True, help="source folder")
+    p_stocsv.add_argument("--out", required=True, help="output folder")
     p_qr = sub.add_parser("qr", help="qr jobs (real batch generation)")
     p_qr_sub = p_qr.add_subparsers(dest="qr_command", required=True)
     p_qbatch = p_qr_sub.add_parser(
@@ -225,6 +229,21 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "merged", "failed", "skipped", "total_rows", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "sheets" and getattr(args, "sheets_command", None) == "to-csv":
+        from src.documents.sheets_job import export_sheets_csv
+
+        try:
+            manifest = export_sheets_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "exported_sheets", "failed", "skipped",
+              "total_rows", "output_dir")},
             ensure_ascii=False,
         ))
         return 0
