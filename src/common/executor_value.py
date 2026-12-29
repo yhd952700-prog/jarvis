@@ -75,6 +75,66 @@ def _pure_filler_text(text: str) -> bool:
         ch in _INVISIBLE_FILLERS or ch.isspace() for ch in text)
 
 
+def _wrapped_text(text: str) -> bool:
+    return len(text) >= 2 and _unicodedata.category(
+        text[0]) == "Ps" and _unicodedata.category(text[-1]) == "Pe"
+
+
+def _spaced_identity_refused(text: str) -> bool:
+    # Spaced-token second identity (continuation f):
+    # ``teacher account:alice`` / ``team nu11`` rode executor
+    # labels, input keys, artifact segments and criteria keys
+    # beside the bare identity; judgement delegates to the
+    # mascot authority (report/member/space parity).
+    from .mascot_value import _space_token_identity_refused
+    return _space_token_identity_refused(text)
+
+
+_LEET_FOLDS = (
+    str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a",
+                   "5": "s", "7": "t", "@": "a", "$": "s"}),
+    str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a",
+                   "5": "s", "7": "t", "@": "a", "$": "s"}),
+)
+
+
+def _vocab_copies(value: Any) -> set:
+    """Wrapped/leet/dot-slash vocabulary judgement copies.
+
+    Continuation f: ``【failed】``/``f41led``/``f.ailed``
+    beside a success verdict, ``【parallel】``/``parall3l``
+    plan mode and ``【completed】`` enum read phantom while
+    encoded spellings already read the true word.  Copies
+    only judge; stored text is never rewritten.  Case is
+    preserved for the scope contract (``L1`` stays ``L1``;
+    the 1-as-i copy keeps it, 1-as-l is the other copy).
+    """
+    text = _decoded_vocab_text(value)
+    if not text:
+        return set()
+    copies = {text}
+    stripped = text.strip(" \u3002.;\u00b7")
+    copies.add(stripped)
+    while _wrapped_text(stripped) and len(stripped) > 2:
+        stripped = stripped[1:-1].strip()
+        copies.add(stripped)
+    for base in list(copies):
+        squashed = _re.sub(r"[./\\_-]+", "", base)
+        copies.add(squashed)
+        for fold in _LEET_FOLDS:
+            copies.add(base.translate(fold))
+            copies.add(squashed.translate(fold))
+    return copies
+
+
+def _vocab_match(value: Any, vocab: Any) -> Optional[str]:
+    copies = _vocab_copies(value)
+    for word in vocab:
+        if word in copies:
+            return word
+    return None
+
+
 def executor_label_or_none(value: Any) -> Optional[str]:
     """Action/task/capability/agent id shape or None (never repr).
 
@@ -90,7 +150,8 @@ def executor_label_or_none(value: Any) -> Optional[str]:
         return None
     # Continuation e: injection separators rode as a second
     # executor/task identity beside the bare name.
-    if any(ch in ";|,?#" for ch in label) \
+    if _wrapped_text(label) or _spaced_identity_refused(label) \
+            or any(ch in ";|,?#" for ch in label) \
             or reserved_principal_identity(label) \
             or _windows_alias_stem(label) \
             or _windows_alias_stem(label.split(":", 1)[0]) \
@@ -127,6 +188,9 @@ def scope_or_none(value: Any) -> Optional[str]:
     unknown scopes still refuse.
     """
     if type(value) is str:
+        matched = _vocab_match(value, SCOPES)
+        if matched is not None:
+            return matched
         value = _decoded_vocab_text(value)
     return canonical_enum_or_none(value, SCOPES, strip=True)
 
@@ -169,7 +233,15 @@ def inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
         # Continuation e: encoded shadow keys (PATH beside
         # P&#65;TH / =50ATH) rode as two inputs; decode before
         # the shadow-fold duplicate check.
-        fold = _criteria_fold(key)
+        # Continuation f: shadow keys (4uthor / wrapped
+        # author beside author) and spaced-token identity
+        # keys rode as two inputs; shadow judgement delegates
+        # to retention, spaced identity to mascot.
+        if _wrapped_text(key.strip()) \
+                or _spaced_identity_refused(key):
+            return None
+        from .retention_value import shadow_word
+        fold = shadow_word(key) or _criteria_fold(key)
         if fold in seen:
             return None
         seen.add(fold)
@@ -354,11 +426,45 @@ def redacted_text_or_empty(value: Any, cap: int = MAX_ERROR) -> str:
 
 
 def clean_mapping_or_empty(value: Any) -> Dict[str, Any]:
-    """Stored metadata/details: secret keys drop, shapes bounded."""
+    """Stored metadata/details: secret keys drop, shapes bounded.
+
+    Continuation f: shadow-duplicate keys (4uthor beside
+    author) and bank/pin/magic-link keys rode judged output
+    while params faces already dropped them; shadow
+    judgement delegates to retention, sensitive keys to the
+    mascot/log/privacy/redaction authorities.  First
+    spelling wins, author/token_count keep.
+    """
     if not isinstance(value, dict):
         return {}
     cleaned = _judged_jsonable(value, _redact_text)
-    return cleaned if isinstance(cleaned, dict) else {}
+    if not isinstance(cleaned, dict):
+        return {}
+    from .mascot_value import _secret_key
+    from .retention_value import shadow_word
+
+    def _clean(item: Any, depth: int = 0) -> Any:
+        if depth > 64:
+            return None
+        if type(item) is dict:
+            out: Dict[str, Any] = {}
+            seen = set()
+            for key, sub in item.items():
+                if type(key) is str and _secret_key(key, sub):
+                    continue
+                fold = shadow_word(key) if type(key) is str else ""
+                if fold and fold in seen:
+                    continue
+                if fold:
+                    seen.add(fold)
+                out[key] = _clean(sub, depth + 1)
+            return out
+        if type(item) is list:
+            return [_clean(sub, depth + 1) for sub in item]
+        return item
+
+    result = _clean(cleaned)
+    return result if isinstance(result, dict) else {}
 
 
 def clean_value_or_none(value: Any) -> Any:
@@ -406,11 +512,11 @@ def enum_or_default(value: Any, enum_cls: Any, default: Any) -> Any:
     if isinstance(value, enum_cls):
         return value
     if type(value) is str:
-        # Encoded/filler spelling reads the true member;
-        # garbage still reads the fail-closed default.
-        text = _decoded_vocab_text(value)
+        # Encoded/filler/wrapped/leet spelling reads the true
+        # member; garbage still reads the fail-closed default.
+        copies = _vocab_copies(value)
         for member in enum_cls:
-            if member.value == text:
+            if member.value in copies:
                 return member
     return default
 
@@ -556,13 +662,13 @@ def reconcile_output_status(output: Dict[str, Any], ok: bool) -> Dict[str, Any]:
     # (continuation d); encoded/filler/variant spellings did too
     # (continuation e: f&#97;iled beside success).  Decode and
     # fold before judging, custom statuses keep.
-    text = _decoded_vocab_text(status).lower().strip(" 。.;·") \
-        if type(status) is str else ""
-    if ok and text in _FAILURE_STATUSES:
+    copies = {copy.lower() for copy in _vocab_copies(status)} \
+        if type(status) is str else set()
+    if ok and copies & _FAILURE_STATUSES:
         output["status"] = "executed"
-    elif not ok and text in _SUCCESS_STATUSES:
+    elif not ok and copies & _SUCCESS_STATUSES:
         output["status"] = "failed"
-    elif not text:
+    elif not copies or copies == {""}:
         output["status"] = "executed" if ok else "failed"
     return output
 
@@ -596,6 +702,25 @@ def artifact_path_or_none(value: Any) -> Optional[str]:
             return None
         if component and _windows_alias_stem(component):
             return None
+        # Continuation f: wrapped / spaced-token / glued-
+        # labelled segments (docs/【alice】.txt, team nu11.txt,
+        # magiclink<value>.txt) rode as artifact proof beside
+        # the bare path; labelled judgement delegates to
+        # mascot, spaced identity likewise.
+        stem = component.rsplit(".", 1)[0] if "." in component \
+            else component
+        from .mascot_value import _labelled_bad_text
+        if component and (
+                any(ch in component for ch in
+                    "[](){}\u00ab\u00bb\u2039\u203a"
+                    "\u300c\u300d\u300e\u300f"
+                    "\u3008\u3009\u300a\u300b\u3010\u3011"
+                    "\u3014\u3015\u3016\u3017")
+                or _spaced_identity_refused(component)
+                or _spaced_identity_refused(stem)
+                or _labelled_bad_text(component)
+                or _labelled_bad_text(stem)):
+            return None
     return text
 
 
@@ -618,9 +743,10 @@ def plan_mode_or_default(value: Any) -> str:
     modes chain sequentially -- slower, never racy.
     """
     if type(value) is str:
-        text = _decoded_vocab_text(value).lower()
-        if text in PLAN_MODES:
-            return text
+        copies = {copy.lower() for copy in _vocab_copies(value)}
+        for mode in PLAN_MODES:
+            if mode in copies:
+                return mode
     return "sequential"
 
 
@@ -634,16 +760,23 @@ def capability_in_list(value: Any, names: Any) -> bool:
     # Continuation e: an encoded spelling (network&#95;bus)
     # read as an unknown capability, so the ledger gate let a
     # hard side effect run unjournalled; decode first.
-    label = capability_label_or_none(_decoded_vocab_text(value)) \
-        if type(value) is str else capability_label_or_none(value)
-    if label is None or type(names) not in (
-            list, tuple, set, frozenset):
+    if type(names) not in (list, tuple, set, frozenset):
         return False
-    fold = shadow_fold_text(label).casefold()
+    # Continuation f: leet/wrapped capability spellings
+    # (n3twork_bus / 【network_bus】) read as not-listed, so
+    # the ledger gate let a hard side effect run
+    # unjournalled; shadow judgement delegates to retention.
+    from .retention_value import shadow_word
+    folds = {shadow_word(copy) for copy in _vocab_copies(value)} \
+        if type(value) is str else set()
+    if not folds or folds == {""}:
+        label = capability_label_or_none(value)
+        if label is None:
+            return False
+        folds = {shadow_fold_text(label).casefold()}
     return any(
         type(name) is str
-        and shadow_fold_text(
-            _decoded_vocab_text(name)).casefold() == fold
+        and shadow_word(_decoded_vocab_text(name)) in folds
         for name in list(names)[:MAX_ENTRIES])
 
 
@@ -757,12 +890,23 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
         if type(key) is not str or not key or len(key) > MAX_LABEL:
             out.setdefault(_INVALID_CRITERIA_KEY, object())
             continue
-        fold = _criteria_fold(key)
+        from .retention_value import shadow_word
+        fold = shadow_word(key) or _criteria_fold(key)
         if fold in seen:
             continue
         seen.add(fold)
-        decoded = _decoded_key_text(key)
-        if fold in RESERVED_CRITERIA_KEYS:
+        decoded = _decoded_key_text(key).strip()
+        # Continuation f: wrapped criteria key is the bare
+        # field (【status】 is status, not an echoable second
+        # criterion); spaced-token identity keys stay as one
+        # never-matching row.
+        while _wrapped_text(decoded) and len(decoded) > 2:
+            decoded = decoded[1:-1].strip()
+        if _spaced_identity_refused(key):
+            out.setdefault(_INVALID_CRITERIA_KEY, object())
+            continue
+        if decoded.casefold() in RESERVED_CRITERIA_KEYS:
+            fold = decoded.casefold()
             out[fold] = dict.__getitem__(value, key)
         elif _criteria_key_invalid(key, decoded):
             out.setdefault(_INVALID_CRITERIA_KEY, object())
@@ -916,7 +1060,11 @@ def capability_label_or_none(value: Any) -> Optional[str]:
     registry names, so capabilities could execute but tools
     could not register).
     """
-    return registry_label_or_none(value, MAX_LABEL)
+    label = registry_label_or_none(value, MAX_LABEL)
+    if label is None or _wrapped_text(label) \
+            or _spaced_identity_refused(label):
+        return None
+    return label
 
 
 def capability_label_or_empty(value: Any) -> str:
