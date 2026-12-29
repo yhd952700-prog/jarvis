@@ -269,3 +269,56 @@ def turn_may_respond(silence_ms: Any,
     return judged_turn_end(
         silence_ms, semantic_prob,
         transcript_final, user_speaking) == "respond"
+#: ASR model runtime memory (MB), whisper.cpp README
+#: table (tiny 273 / base 388 / small 852 / medium
+#: 2.1 GB / large 3.9 GB); large-v3-turbo ~2.2 GB.
+#: English-only (.en) weights share their tier memory.
+ASR_MODEL_RAM_MB = {
+    "tiny": 273, "tiny.en": 273,
+    "base": 388, "base.en": 388,
+    "small": 852, "small.en": 852,
+    "medium": 2100, "medium.en": 2100,
+    "large-v1": 3900, "large-v2": 3900,
+    "large-v3": 3900, "large-v3-turbo": 2200,
+}
+MAX_ASR_RAM_MB = 1_048_576
+_ASR_LANGUAGE_RE = re.compile(r"[a-z]{2,3}\Z")
+
+
+def judged_asr_model(model: Any, language: Any,
+                     available_ram_mb: Any) -> Optional[str]:
+    """ASR model fit verdict (whisper.cpp audit
+    2026-12-29).
+
+    Sole authority for whether a local transcription
+    model may load: ``fit`` only when the exact model
+    tier's runtime memory fits the machine and the
+    weights cover the language. English-only (.en)
+    weights asked for another language read
+    ``language_mismatch`` -- they would transcribe
+    Chinese as confident English nonsense. A tier
+    bigger than the machine reads ``too_large`` --
+    loading large-v3 on a 1 GB box is an OOM kill,
+    not a quality upgrade. Garbage model, language,
+    or memory reads None and never loads; no tier is
+    ever silently substituted.
+    """
+    if type(model) is not str \
+            or model not in ASR_MODEL_RAM_MB \
+            or type(language) is not str \
+            or not _ASR_LANGUAGE_RE.match(language) \
+            or type(available_ram_mb) is not int \
+            or not 1 <= available_ram_mb <= MAX_ASR_RAM_MB:
+        return None
+    if model.endswith(".en") and language != "en":
+        return "language_mismatch"
+    if ASR_MODEL_RAM_MB[model] > available_ram_mb:
+        return "too_large"
+    return "fit"
+
+
+def asr_model_may_load(model: Any, language: Any,
+                       available_ram_mb: Any) -> bool:
+    """Only an exact fit verdict may load the model."""
+    return judged_asr_model(
+        model, language, available_ram_mb) == "fit"
