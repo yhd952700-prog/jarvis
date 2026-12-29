@@ -2340,7 +2340,7 @@ async def lifespan(app: FastAPI):
         if remote_export_enabled():
             logger.warning(
                 "已允许非本机备份导出（%s=1）：远程来源可以调用 "
-                "/v1/accounts/backup/export。",
+                "/v1/owner/backup/export。",
                 REMOTE_EXPORT_ENV,
             )
     except Exception as _export_exc:  # noqa: BLE001 - 启动面失败不阻断服务
@@ -4869,7 +4869,7 @@ def get_app() -> FastAPI:
         app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：data portability（导出/回导）完成")
 
-        # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/accounts/delete-my-data）。
+        # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/owner/delete-my-data）。
         # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
         # （见 account_erasure.py 与合规草案）。
         from .account_erasure import owner_router as erasure_owner_router

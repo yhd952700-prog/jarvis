@@ -624,3 +624,18 @@ api_usage 观察行、main.py 文档串——不手改生成物、不代盖章�
 安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
 待 FILES 裁定 + Boss 重盖章，批前不删。运行时计数未积累
 （常驻旧树）如实标注。
+
+### 批 R22 main.py 文档串真迁 + 批删同步项盘点钉死（2026-12-29 线5第十九批）
+
+认账：真迁层（文档串/注释）+ 同步项盘点证明层，非真删，
+证明不算完成不算还账。main.py 2 处旧面指引（backup/export
+文档串、delete-my-data 注释）真迁 owner 同 handler 面，
+生产代码旧 6 面残留只剩批删同步项并精确钉死只许降
+（守卫 tests/observability/test_oldapi_delete_proof19.py，
+git show HEAD 全树防 sparse 假绿）：openapi.yaml 6 行、
+frontend 生成客户端 6 行（批删再生）、load_shed 旧行 2
+（export/import，批删同步清）、api_usage 观察行 2（含注释，
+批删同步清）、release-lock 锁定副本 4 处（export 1 +
+recovery 3，待 FILES 裁定 + Boss 重盖章同步，不手改不代
+盖章）。安全批直接删：无。须 Hughes 一次批 6 面，批前不删。
+运行时计数未积累（常驻旧树）如实标注。
