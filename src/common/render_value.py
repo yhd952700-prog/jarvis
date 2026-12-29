@@ -559,3 +559,62 @@ def judged_declarative_loop(*, fiber_major, react_major,
 
 def declarative_loop_may_run(**kwargs) -> bool:
     return judged_declarative_loop(**kwargs) == "run"
+
+
+
+# Excalidraw audit (queue 127, 20261229, MIT, design learned,
+# no code taken): infinite hand-drawn whiteboard, open JSON
+# scene of typed elements, images embedded as base64 files,
+# web embeds, PNG/SVG/JSON export, live collaboration and
+# share links end-to-end encrypted with the key in the URL
+# fragment -- anyone holding the full link can join. Jarvis
+# had 3D scene/asset judgements but no whiteboard authority.
+# Stricter than upstream: scene bound to a named Space,
+# elements and embedded files bounded, web embeds refused,
+# sharing needs owner approval, a key on the server refuses
+# the E2EE claim, garbage reads None and never opens.
+WHITEBOARD_EXPORTS = ("png", "svg", "json")
+WHITEBOARD_MAX_ELEMENTS = 10000
+WHITEBOARD_MAX_EMBEDDED_BYTES = 33554432
+
+
+def judged_whiteboard_scene(*, space_id, format_version,
+                            element_count, embedded_file_bytes,
+                            web_embed_count, collaboration,
+                            share_approved,
+                            encryption_key_on_server,
+                            export_format):
+    if type(space_id) is not str:
+        return None
+    if type(format_version) is not int \
+            or type(element_count) is not int \
+            or type(embedded_file_bytes) is not int \
+            or type(web_embed_count) is not int:
+        return None
+    if embedded_file_bytes < 0 or web_embed_count < 0:
+        return None
+    for flag in (collaboration, share_approved,
+                 encryption_key_on_server):
+        if type(flag) is not bool:
+            return None
+    if export_format not in WHITEBOARD_EXPORTS:
+        return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if format_version < 1:
+        return "refuse_unversioned_scene"
+    if not 1 <= element_count <= WHITEBOARD_MAX_ELEMENTS:
+        return "refuse_element_count_out_of_bounds"
+    if embedded_file_bytes > WHITEBOARD_MAX_EMBEDDED_BYTES:
+        return "refuse_embedded_files_too_large"
+    if web_embed_count > 0:
+        return "refuse_web_embed_not_admitted"
+    if collaboration and not share_approved:
+        return "refuse_share_unapproved"
+    if collaboration and encryption_key_on_server:
+        return "refuse_encryption_key_on_server"
+    return "open"
+
+
+def whiteboard_scene_may_open(**kwargs) -> bool:
+    return judged_whiteboard_scene(**kwargs) == "open"
