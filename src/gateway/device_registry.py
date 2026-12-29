@@ -43,11 +43,12 @@ from ..common.pairing_value import (
     device_id_or_none,
     device_name_or_default,
     epoch_or_none,
+    principal_or_none,
 )
 from ..common.atomic_value import strict_json_loads
 from ..common.device_value import device_now, secret_hash_or_raise
 from ..common.remote_value import bounded_text_file_or_none
-from ..common.token_value import jti_or_none, subject_or_none
+from ..common.token_value import jti_or_none
 from .device_sessions import relay_dir
 
 STORE_FILE = "gateway_devices.json"
@@ -239,7 +240,7 @@ def register_relay_device(
     if judged_relay is None:
         raise ValueError("relay_device_id must be a bounded id")
     relay_device_id = judged_relay
-    judged_principal = subject_or_none(principal)
+    judged_principal = principal_or_none(principal)
     if judged_principal is None:
         raise ValueError("device principal must be a bounded label")
     principal = judged_principal
@@ -328,7 +329,7 @@ def bind_pairing_claim(
         raise ValueError("device registry must be a dict")
     if type(data.get("devices")) is not list:
         data["devices"] = []
-    judged_principal = subject_or_none(principal)
+    judged_principal = principal_or_none(principal)
     if judged_principal is None:
         raise ValueError("device principal must be a bounded label")
     principal = judged_principal
@@ -342,11 +343,11 @@ def bind_pairing_claim(
         return None, "device_revoked"
     # Judged principal spelling: a fullwidth stored principal
     # is the same person, not a mismatch (pairing-check-d).
-    if any(subject_or_none(d.get("principal")) != principal
+    if any(principal_or_none(d.get("principal")) != principal
            for d in matches):
         return None, "pairing_principal_mismatch"
     if not matches:
-        if device_principal_value and subject_or_none(
+        if device_principal_value and principal_or_none(
                 device_principal_value) != principal:
             return None, "pairing_principal_mismatch"
         device = {

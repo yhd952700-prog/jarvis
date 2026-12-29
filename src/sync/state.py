@@ -25,12 +25,13 @@ from ..common.pairing_value import (
     peer_name_or_raise,
     peer_token_or_raise,
     peer_url_or_raise,
+    principal_or_none,
 )
 from ..common.sync_value import (
     clean_conflict, clean_crdt_docs, clean_tombstones, label_or_none,
     stamp_or_none,
 )
-from ..common.token_value import hash_hex_or_none, subject_or_none, token_text_or_none
+from ..common.token_value import hash_hex_or_none, token_text_or_none
 
 _LOCK = threading.RLock()
 
@@ -156,7 +157,7 @@ def load_state() -> Dict[str, Any]:
                         state.get("crdt_docs"))
                     if label_or_none(state.get("node_id")) is None:
                         state["node_id"] = _default_state()["node_id"]
-                    state["owner"] = subject_or_none(
+                    state["owner"] = principal_or_none(
                         state.get("owner")) or ""
                     return state
             except (OSError, ValueError):
@@ -168,7 +169,7 @@ def save_state(state: Dict[str, Any]) -> None:
     if not isinstance(state, dict):
         raise ValueError("sync state must be a mapping")
     state = dict(state)
-    state["owner"] = subject_or_none(state.get("owner")) or ""
+    state["owner"] = principal_or_none(state.get("owner")) or ""
     state["enabled"] = state.get("enabled") is True
     state["peers"] = _peer_rows(state)
     hashes = state.get("pairing_token_hashes")
@@ -207,7 +208,7 @@ def create_pairing_token(owner: str = "") -> str:
     hashes.append(hash_token(token))
     state["pairing_token_hashes"] = hashes[-10:]
     if owner:
-        judged_owner = subject_or_none(owner)
+        judged_owner = principal_or_none(owner)
         if judged_owner is None:
             raise ValueError("pairing owner must be a bounded label")
         state["owner"] = judged_owner

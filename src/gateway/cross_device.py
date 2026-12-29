@@ -95,8 +95,9 @@ from src.common.pairing_value import (
     device_name_or_default,
     epoch_or_none,
     presented_pairing_code_or_none,
+    principal_or_none,
 )
-from src.common.token_value import attempts_or_max, subject_or_none
+from src.common.token_value import attempts_or_max
 
 from . import device_connection, device_registry
 from .account_context import (
@@ -312,7 +313,7 @@ def create_pairing_code(
         data["pairing_codes"] = [
             c for c in data["pairing_codes"]
             if isinstance(c, dict)
-            and subject_or_none(c.get("principal")) != ctx.principal
+            and principal_or_none(c.get("principal")) != ctx.principal
             and code_alive(c, now=now)
         ]
         data["pairing_codes"].append({
@@ -382,7 +383,7 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
         for candidate in matches:
             if not code_alive(candidate, now=now):
                 continue
-            principal = subject_or_none(candidate.get("principal"))
+            principal = principal_or_none(candidate.get("principal"))
             if principal is None:
                 continue
             entry = candidate
@@ -565,7 +566,7 @@ def list_devices(
     visible = [
         d for d in data["devices"]
         if isinstance(d, dict) and device_id_or_none(d.get("device_id"))
-        and (owner or subject_or_none(d.get("principal")) == ctx.principal)
+        and (owner or principal_or_none(d.get("principal")) == ctx.principal)
     ]
     visible.sort(key=lambda d: epoch_or_none(d.get("created_at")) or 0)
     devices = []
@@ -645,7 +646,7 @@ def revoke_device(
     )
     legacy_entry = None
     if target is not None:
-        target_principal = subject_or_none(target.get("principal")) or ""
+        target_principal = principal_or_none(target.get("principal")) or ""
     else:
         legacy_entry = next(
             (e for e in device_registry.relay_store_devices()
@@ -756,7 +757,7 @@ def _binding_target_device(device_id: str, ctx: AccountContext):
     )
     if target is None or (
         not _is_owner(ctx)
-        and subject_or_none(target.get("principal")) != ctx.principal
+        and principal_or_none(target.get("principal")) != ctx.principal
     ):
         raise HTTPException(404, detail={
             "code": "device_not_found", "message": "找不到这台设备。"})

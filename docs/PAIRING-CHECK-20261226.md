@@ -105,3 +105,34 @@ peer 地址/名字/令牌、公开行第二判定、sync 影子名。探针
 
 残留：存量坏行读面清洗不回写不删（Hughes 已批删，须
 备份+清单+CI 绿轮）；弱存量 peer 令牌读空须重新登记。
+
+## 续批 f（2026-12-28，接管停线 e）
+
+判定仍归唯一权威 `src/common/pairing_value.py`（principal
+委托 actor identity-text、标注委托 mascot、peer_url 段委托
+archive，不另立副本）。24 家嘲讽按 Hughes 令常开到变态
+真狠，本批还账点：principal 第二身份照骑、peer_url 影子
+段照骑、裸邮箱被拒。
+
+1. **principal 第二身份照骑**：同义词/非 ASCII 命名空间
+   （`account:alice`/`human`+CJK+`alice`）、leet 保留
+   （`nu11`/`gl0bal_legacy`）、bank/pin 标注
+   （`bank_account-<数字>`/`my pin is 1234`/
+   `magic.link.<值>`）经通用 token subject 判定骑公开行
+   与注册表写/比较面。现 `principal_or_none` 委托 actor
+   identity-text 权威，注册表/cross_device/sync owner 面
+   同走；全角折同一人、空格名/裸邮箱/read:docs 保留。
+2. **peer_url 影子段照骑、普通段误拒**：`【alice】`/
+   `human`+CJK+`alice`/`nu11`/`account:alice` 段照登记，
+   `password-manager`/`token-count` 普通段被 split-secret
+   误拒。现段判定委托 archive 命名空间/包裹权威，普通
+   段中性化后判 split-secret；docs/guide、café、mary-ann、
+   null、account-alice 保留。
+3. **裸邮箱被拒**：`alice@example.com` 作 peer/device 名
+   与 source 读 secret 形被拒，与 principal 保留定版矛盾。
+   现确切裸邮箱保留，标注邮箱仍拒绝。
+
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须
+备份+清单+CI 绿轮，本线未删数据）。部署注意：上述拼写
+今后拒绝，裸邮箱名/source 保留。如实未验：CI 终态、全量
+conftest、常驻旧树、Windows 真机、真设备 relay/真账号。

@@ -25,7 +25,7 @@ from .adapters import KINDS, SyncAdapter
 from .engine import build_bundle, bundle_sha, merge_bundle
 from src.common.bool_value import parse_bool
 from src.common.sync_value import count_of, label_or_none, peer_rows
-from src.common.token_value import subject_or_none
+from src.common.pairing_value import principal_or_none
 
 _TIMEOUT_SECONDS = 30
 
@@ -50,7 +50,7 @@ def sync_status(owner: str) -> Dict[str, Any]:
     return {
         "enabled": parse_bool(state.get("enabled")),
         "node_id": label_or_none(state.get("node_id")) or "",
-        "owner": subject_or_none(owner) or "",
+        "owner": principal_or_none(owner) or "",
         "peers": [
             {
                 "name": label_or_none(p.get("name"), 64) or "",

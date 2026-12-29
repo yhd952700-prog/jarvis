@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
-from .token_value import attempts_or_max, optional_label_or_none, subject_or_none
+from .token_value import attempts_or_max, optional_label_or_none
 
 MAX_DEVICE_ID_CHARS = 64
 MAX_DEVICE_NAME_CHARS = 64
@@ -51,6 +51,23 @@ def device_id_or_none(value: Any) -> Optional[str]:
             or reserved_principal_identity(text):
         return None
     return text
+
+
+def principal_or_none(value: Any) -> Optional[str]:
+    """Pairing principal: judged identity, never a second one.
+
+    Synonym/non-ASCII namespace (``account:alice`` /
+    ``human``+CJK+``alice``), leet reserved (``nu11``) and
+    bank/pin labelled spellings rode the public row and the
+    registry write/compare faces via the generic token
+    subject judgement while actor/mascot faces already
+    refused them (pairing-check-f); judgement delegates to
+    the actor identity-text authority (fullwidth folds to
+    the same person, spaced names and bare email keep).
+    """
+    from .actor_value import identity_text_or_empty
+
+    return identity_text_or_empty(value, 256) or None
 
 
 def device_name_or_default(value: Any) -> str:
@@ -132,6 +149,18 @@ def _display_text(value: Any, cap: int) -> Optional[str]:
     """
     import unicodedata
 
+    # Bare email is an identity, not a credential: it read
+    # secret-shaped and refused as peer/device name and
+    # source while principal faces keep it (pairing-check-f);
+    # labelled email still judges below.
+    if type(value) is str:
+        core = value.strip()
+        from .approval_value import _bare_email
+        from .mascot_value import _labelled_bad_text
+
+        if len(core) <= cap and _bare_email(core) \
+                and not _labelled_bad_text(core):
+            return core
     text = optional_label_or_none(value, cap)
     if text is None:
         return None
@@ -165,9 +194,10 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
             if type(b) is not dict:
                 continue
             from .principal_names import (
-                principal_or_none, shadow_fold_text)
+                principal_or_none as _binding_principal,
+                shadow_fold_text)
 
-            agent_id = principal_or_none(dict.get(b, "agent_id"))
+            agent_id = _binding_principal(dict.get(b, "agent_id"))
             # Case/fullwidth spellings are one bound agent,
             # not three bindings (pairing-check-d; same
             # dedupe as device_value.judged_bindings).
@@ -178,7 +208,7 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
             seen_agents.add(key)
             bindings.append({
                 "agent_id": agent_id,
-                "space_id": principal_or_none(
+                "space_id": _binding_principal(
                     b.get("space_id")) or "",
                 "bound_at": epoch_or_none(b.get("bound_at")),
             })
@@ -195,7 +225,7 @@ def clean_public_device(d: Any) -> Dict[str, Any]:
         "device_id": device_id_or_none(row.get("device_id")) or "",
         "name": _display_text(
             row.get("name"), MAX_DEVICE_NAME_CHARS) or "",
-        "principal": subject_or_none(row.get("principal")) or "",
+        "principal": principal_or_none(row.get("principal")) or "",
         "source": source or "pairing-code",
         "relay_device_id": device_id_or_none(row.get("relay_device_id")),
         "registered": True,
@@ -241,12 +271,30 @@ def peer_url_or_raise(value: Any) -> str:
     url = value.strip()
     from .auth_value import _split_secret
 
+    # Ordinary prose segments (password-manager / token-count)
+    # are not split secrets (archive ordinary-name rule,
+    # pairing-check-f); judge the split-secret shape on a
+    # copy with those exact segments neutralised.
+    split_copy = re.sub(
+        r"(?i)(?<=/)(?:password[-_]manager|token[-_]count)(?=/|$)",
+        "ordinary", url)
     if not url or len(url) > MAX_PEER_URL_CHARS \
             or any(ch.isspace() or unicodedata.category(ch)
                    in ("Cc", "Cf", "Cs", "Me", "Co", "Cn")
                    or "\u20d0" <= ch <= "\u20f0"
                    or "\ufe20" <= ch <= "\ufe2f" for ch in url) \
-            or _split_secret(url):
+            or _split_secret(split_copy):
+        raise ValueError("peer base_url must be a bounded label")
+    # Wrapped / namespace / leet-reserved path segments
+    # (【alice】 / human+CJK+alice / nu11 / account:alice)
+    # rode registration beside the bare segment while the
+    # archive path face already refused them
+    # (pairing-check-f); segment judgement delegates there.
+    from .archive_value import (
+        _namespace_leet_labelled, _variant_wrapped_overlay)
+
+    if _namespace_leet_labelled(url) \
+            or _variant_wrapped_overlay(url):
         raise ValueError("peer base_url must be a bounded label")
     from .url_parse import UrlParseError, parse_absolute_url
 
