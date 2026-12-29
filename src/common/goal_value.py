@@ -58,20 +58,80 @@ def _judged_label(value: Any, max_chars: int) -> Optional[str]:
             or _identity_shape_refused(judged):
         return None
     judged = unicodedata.normalize("NFC", judged)
-    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.grant_value import (
+        _colon_shadow, _encoded_shadow,
+        _nonascii_separator_copies)
     from src.common.org_value import _shadow_text, _split_secret
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
+    # goal-check-h: bare-email id was refused by the split-
+    # secret PII scan (principal/label定版 keeps it, labelled
+    # email still refuses); non-ASCII namespace spellings
+    # (human+CJK+alice) and leet reserved placeholders
+    # (gl0bal_legacy/nu11) rode beside the bare id.  Judgement
+    # delegates to grant/principal/retention authorities.
+    bare_email = re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        judged) is not None
     if reserved_principal_identity(judged) \
             or _windows_alias_stem(judged) \
             or _colon_shadow(judged) or _encoded_shadow(judged) \
-            or _shadow_text(judged) or _split_secret(judged) \
+            or _shadow_text(judged) \
+            or (not bare_email and _split_secret(judged)) \
             or "/" in judged or "\\" in judged \
             or judged.startswith(".") or judged.endswith(".") \
             or ".." in judged \
             or re.search(r":[A-Za-z_$]", judged):
         return None
+    if any(reserved_principal_identity(copy)
+           for copy in _nonascii_separator_copies(judged)):
+        return None
+    if _leet_reserved_word(judged):
+        return None
     return judged
+
+
+def _shadow_candidates(text: str):
+    """Shadow-word candidates (1 folds l and i; retention)."""
+    from src.common.retention_value import shadow_word
+    return {shadow_word(text), shadow_word(text.replace("1", "i"))}
+
+
+def _leet_reserved_word(text: str) -> bool:
+    # Leet reserved placeholder (nu11/undef1ned/gl0bal_legacy)
+    # is the reserved word; the reserved set delegates to the
+    # principal authority, folding to retention shadow_word.
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES)
+    from src.common.retention_value import shadow_word
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    return bool(_shadow_candidates(text) & reserved)
+
+
+def _labelled_bad_text(text: str) -> bool:
+    """Hyphen-labelled PII/secret value (goal-check-h).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` rode
+    metadata/title/error past the joined-secret scan (the
+    hyphen join escapes it); separator-folded copies delegate
+    to the redaction / retention authorities (tag-check-d
+    shape).  Bare email and bare topic words keep.
+    """
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
+    if not any(ch.isdigit() or ch == ":" or ch == "："
+               for ch in text):
+        return False
+    from src.common.redaction import pii_violations
+    from src.common.retention_value import _joined_secret
+    for copy in {text, text.replace("-", " "),
+                 text.replace("-", "：")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    return False
 
 
 def goal_id_or_none(value: Any) -> Optional[str]:
@@ -219,7 +279,18 @@ def _folded_enum(value: Any, allowed: Any) -> Optional[str]:
         from src.common.protocol_value import decoded_identity_text
         value = unicodedata.normalize(
             "NFKC", decoded_identity_text(value))
-    return canonical_enum_folded_or_none(value, allowed)
+    folded = canonical_enum_folded_or_none(value, allowed)
+    if folded is not None or type(value) is not str:
+        return folded
+    # goal-check-h: wrapped/leet spellings ([completed]/
+    # c0mpleted/f41led) read the default beside the canonical
+    # word, reviving terminal states; shadow candidates
+    # delegate to the retention authority.
+    candidates = _shadow_candidates(value)
+    for word in allowed:
+        if word in candidates:
+            return word
+    return None
 
 
 def goal_priority(value: Any) -> str:
@@ -295,12 +366,32 @@ def _clean_goal_json(value: Any) -> Any:
 
     def _bad_text(item: Any) -> bool:
         return type(item) is str and (
-            _split_secret(item) or _secret_shaped(item))
+            _split_secret(item) or _secret_shaped(item)
+            or _labelled_bad_text(item))
 
     if type(value) is dict:
-        return {k: _clean_goal_json(v) for k, v in value.items()
-                if type(k) is str and not _sensitive_key(k)
-                and not _bad_text(k) and not _bad_text(v)}
+        # goal-check-h: leet shadow duplicate keys (4uthor
+        # beside author) presented two identities; one
+        # identity first-wins, folding delegates to retention.
+        out: Dict[str, Any] = {}
+        seen = set()
+        for k, v in value.items():
+            # goal-check-h: count keys (token_count) were
+            # dropped as sensitive beside their true count;
+            # a true-int count value keeps (privacy定版).
+            count_key = type(k) is str and type(v) is int and any(
+                word.endswith("count")
+                for word in _shadow_candidates(k))
+            if type(k) is not str \
+                    or (_sensitive_key(k) and not count_key) \
+                    or _bad_text(k) or _bad_text(v):
+                continue
+            identity = frozenset(_shadow_candidates(k))
+            if identity & seen:
+                continue
+            seen |= identity
+            out[k] = _clean_goal_json(v)
+        return out
     if type(value) is list:
         return [_clean_goal_json(v) for v in value
                 if not _bad_text(v)]
@@ -369,7 +460,8 @@ def goal_error_text(error: Any) -> str:
         if ch in "\n\t" or unicodedata.category(ch) not in (
             "Cc", "Cf", "Zl", "Zp"))
     cleaned = redact_text(text[:4000]).strip()
-    if _split_secret(cleaned) or _secret_shaped(cleaned):
+    if _split_secret(cleaned) or _secret_shaped(cleaned) \
+            or _labelled_bad_text(cleaned):
         return name
     return cleaned[:2000] if cleaned else name
 
@@ -396,7 +488,14 @@ MAX_FACT_TEXT_CHARS = 256
 
 def goal_space_or_none(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None or judged == "global_legacy":
+        return judged
+    # goal-check-h: wrapped/variant Space ids ([Acme]/Acme•)
+    # rode beside the bare Space; judgement delegates to the
+    # space authority (global_legacy sentinel keeps).
+    from src.common.space_value import space_id_or_none
+    return space_id_or_none(judged)
 
 
 def goal_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -428,7 +527,12 @@ def goal_count_text(value: Any) -> str:
     if type(value) is int:
         return str(max(-10 ** 12, min(10 ** 12, value)))
     if type(value) is str and len(value) <= 64:
-        text = value.strip()
+        # goal-check-h: fullwidth/wrapped counts (４００/
+        # [400]) read 0 beside the true count.
+        text = unicodedata.normalize("NFKC", value).strip()
+        if len(text) >= 2 and text[0] in "[(«" \
+                and text[-1] in "])»":
+            text = text[1:-1].strip()
         digits = text[1:] if text.startswith("-") else text
         if digits and digits.isascii() and digits.isdigit() \
                 and len(digits) <= 18:
@@ -481,7 +585,8 @@ def goal_title(value: Any, max_chars: int = 200) -> str:
     text = goal_text_or_none(value, MAX_DESCRIPTION_CHARS)
     if not text or secret_shaped_text(text[:max_chars]) \
             or _split_secret(text[:max_chars]) \
-            or _secret_shaped(text[:max_chars]):
+            or _secret_shaped(text[:max_chars]) \
+            or _labelled_bad_text(text[:max_chars]):
         return ""
     return text[:max_chars]
 
@@ -581,3 +686,12 @@ def goal_limit(value: Any, default: int = 5, cap: int = 100) -> int:
 # assignees/deps, shadow duplicate state keys, encoded enum
 # spellings and live nested aliases rode past a-f.  Judgement
 # delegates profile/principal/protocol/audit authorities.
+
+# -- goal-check-h 20261228: residual new shapes --
+# Non-ASCII namespace / leet reserved goal ids, bare-email id
+# refused, wrapped/leet enums reading the default (terminal
+# revival), shadow duplicate metadata keys, hyphen-labelled
+# PII/secret values in metadata/title/error, fullwidth/wrapped
+# verdict counts and wrapped Space ids rode past a-g.
+# Judgement delegates grant/principal/retention/redaction/
+# space authorities, no second copy.
