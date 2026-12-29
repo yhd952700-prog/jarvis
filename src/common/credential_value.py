@@ -62,6 +62,48 @@ def _single_line(value: Any, cap: int) -> str:
     return text
 
 
+def _labelled_bad_text(text: str, *, copies: bool = True) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text (j).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``credit-score-750`` / leet ``passw0rd`` rode principal/
+    vault/permissions beside the tag/department/profile/vault
+    faces that already refused them.  Separator-folded copies
+    and prefix tokens delegate to the redaction/privacy/
+    retention authorities (vault-check-j shape); bare topic/
+    prose without a value and bare email keep.
+    """
+    if _re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
+    from src.common.privacy_value import _is_plaintext_field
+    from src.common.redaction import _is_pii_key, pii_violations
+    from src.common.retention_value import _joined_secret
+    if copies:
+        for copy in {text, text.replace("-", " "),
+                     text.replace("_", " ")}:
+            if pii_violations(copy) or _joined_secret(copy):
+                return True
+    tokens = [t for t in _re.split(r"[-_ ]+", text) if t]
+    for token in tokens:
+        if _is_plaintext_field(token) and any(
+                ch.isdigit() or ch == "@" for ch in token):
+            return True
+    # Label prefix is at most two tokens (magic_link /
+    # credit_score / 身份证号); a longer name merely
+    # containing a sensitive word is not a labelled value.
+    for cut in range(1, min(2, len(tokens) - 1) + 1):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if (_is_pii_key(prefix)
+                or _is_plaintext_field(prefix)) \
+                and (any(ch.isdigit() for ch in rest)
+                     or len(rest) >= 12):
+            return True
+    return False
+
+
 def _identity_line(value: Any, cap: int) -> str:
     """Identity/label line: NFC + Zs folding (NFD/NBSP spellings are
     the same identity, not a shadow), secret-shaped and purely
@@ -120,6 +162,27 @@ def _identity_line(value: Any, cap: int) -> str:
         if identity_edge_refused(text) \
                 or _encoded_variant_refused(text):
             return ""
+    # Non-ASCII namespace spellings (human<CJK>alice) and leet
+    # reserved placeholders (nu11 / gl0bal_legacy) pose beside
+    # the bare identity (credential-check-j); judgement
+    # delegates to the grant/principal/retention authorities.
+    from src.common.grant_value import _nonascii_separator_copies
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES, RESERVED_PRINCIPAL_NAMESPACES)
+    from src.common.retention_value import shadow_word
+    if any(copy.casefold().startswith(
+            RESERVED_PRINCIPAL_NAMESPACES
+            + ("subject:", "login:", "chief:", "guest:",
+               "viewer:", "assistant:"))
+            for copy in _nonascii_separator_copies(text)):
+        return ""
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    if {shadow_word(text),
+            shadow_word(text.replace("1", "i"))} & reserved:
+        return ""
+    if _labelled_bad_text(text):
+        return ""
     plain = "".join(
         ch for ch in _unicodedata.normalize("NFKD", text).casefold()
         if not _unicodedata.category(ch).startswith("M")
@@ -185,7 +248,15 @@ def _shadow_key(key: str) -> str:
     from src.common.catalog_value import decoded_squashed_key
     return decoded_squashed_key(key).translate(
         str.maketrans({"4": "a", "3": "e", "0": "o", "5": "s",
-                       "7": "t", "@": "a", "$": "s"}))
+                       "7": "t", "@": "a", "$": "s", "1": "l"}))
+
+
+def _shadow_keys(key: str) -> set:
+    # ``1`` respells both l and i (enab1ed / pr1ncipal beside
+    # enabled / principal, credential-check-j); both folds
+    # are the same key identity for duplicate judgement.
+    return {_shadow_key(key),
+            _shadow_key(key.replace("1", "i"))}
 
 
 def _canonical_keys(value: Any, depth: int, budget: list) -> Any:
@@ -205,10 +276,19 @@ def _canonical_keys(value: Any, depth: int, budget: list) -> Any:
         for key, val in value.items():
             if type(key) is not str:
                 raise ValueError("non-string key")
-            folded = _shadow_key(key)
-            if folded in seen:
+            folded = _shadow_keys(key)
+            if folded & seen:
                 raise ValueError("shadow duplicate key")
-            seen.add(folded)
+            seen |= folded
+            # PII keys (voter_id / credit_score / 身份证号)
+            # rode the imported record beside the sensitive
+            # keys clean_context already strips
+            # (credential-check-j); judgement delegates to
+            # the redaction authority, author/note keep.
+            from src.common.redaction import _is_pii_key
+            if key.casefold() not in ("name", "username") \
+                    and _is_pii_key(key):
+                continue
             out[_unicodedata.normalize("NFKC", key)] = \
                 _canonical_keys(val, depth + 1, budget)
         return out
@@ -297,11 +377,11 @@ def plain_body_or_empty(value: Any) -> dict:
                     continue
                 # Shadow duplicate keys rode beside the real key
                 # (check-e); whole body reads empty fail-closed.
-                folded = _shadow_key(k)
-                if folded in seen:
+                folded = _shadow_keys(k)
+                if folded & seen:
                     budget[0] = -1
                     return None
-                seen.add(folded)
+                seen |= folded
                 out[k] = _copy(v, depth + 1)
             return out
         if type(item) is list:
@@ -337,10 +417,10 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
         for key, val in pairs:
             # Shadow duplicate keys (fullwidth twin) rode beside
             # the real key (check-e).
-            folded = _shadow_key(key)
-            if key in obj or folded in seen:
+            folded = _shadow_keys(key)
+            if key in obj or folded & seen:
                 raise ValueError("duplicate key")
-            seen.add(folded)
+            seen |= folded
             obj[key] = val
         return obj
 
@@ -393,9 +473,9 @@ def auto_login_payload_or_none(payload: Any, version: int) -> Optional[dict]:
     # the real field (check-e); whole payload refuses.
     seen_keys = set()
     for key in payload:
-        if type(key) is not str or _shadow_key(key) in seen_keys:
+        if type(key) is not str or _shadow_keys(key) & seen_keys:
             return None
-        seen_keys.add(_shadow_key(key))
+        seen_keys |= _shadow_keys(key)
     if type(payload.get("version")) is not int or payload["version"] != version:
         return None
     principal = principal_or_empty(payload.get("principal"))
@@ -505,6 +585,22 @@ def data_dir_or_none(value: Any) -> Optional[str]:
             continue
         if component_or_none(part) is None:
             return None
+        # Wrapped/variant/labelled segments ([alice] /
+        # alice•bob / 身份证号-<number> / magic_link-<value>)
+        # rode the data dir beside the bare segment
+        # (credential-check-j); judgement delegates to the
+        # principal/catalog/labelled authorities, ordinary
+        # password-manager/café segments keep.
+        if " " not in part:
+            from src.common.catalog_value import \
+                _encoded_variant_refused
+            from src.common.principal_names import \
+                identity_edge_refused
+            if identity_edge_refused(part) \
+                    or _encoded_variant_refused(part):
+                return None
+        if _labelled_bad_text(part, copies=False):
+            return None
     return text
 
 
@@ -534,6 +630,7 @@ _ENV_CALL_RE = _re.compile(
     r"(?:\b" + _ident_re("getenv") + r"|\b" + _ident_re("environ")
     + r"\s*\.\s*(?:" + _ident_re("get") + r"|"
     + _ident_re("pop") + r"|" + _ident_re("setdefault")
+    + r"|__" + _ident_re("getitem") + r"__"
     + r"))\s*\(|\b"
     + _ident_re("environ") + r"\s*\[")
 _ENV_NAME_RE = _re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
