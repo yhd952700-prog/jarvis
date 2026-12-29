@@ -23,7 +23,7 @@ __all__ = [
     "clean_ingest_mapping", "clean_ingest_outcome",
     "judged_ingest_count", "judged_ingest_error_code",
     "judged_ingest_pages", "judged_ingest_source",
-    "judged_ingest_text", "judged_ingest_vectors",
+    "judged_ingest_text", "judged_ingest_vectors", "judged_page_window", "judged_parse_tier", "parse_tier_may_run",
 ]
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
@@ -111,3 +111,62 @@ def judged_ingest_vectors(value: Any, expected: int) -> List[List[float]]:
             vector.append(number)
         vectors.append(vector)
     return vectors
+
+
+# --- MinerU audit (20261229): parse tier + page window judgement ---
+# Design learned from opendatalab/MinerU four-tier parsing (flash reads
+# the text layer, basic adds small OCR models, standard/advanced need
+# a vision model on GPU; office/web native formats flash only) and its
+# bounded page-window reading with continuation cursor. MinerU licence
+# is Apache-2.0 plus thresholds/attribution terms: design only, no
+# code copied. Judgement lives here, the ingest sole authority.
+_PARSE_TIERS = ("flash", "basic", "standard", "advanced")
+_PARSE_KINDS = ("pdf", "image", "office", "web")
+_PAGE_WINDOW_CAP = 100
+
+
+def judged_parse_tier(tier: Any, kind: Any, scanned: Any,
+                      gpu_available: Any) -> Optional[str]:
+    """Exact tier/kind/flags or None; mismatch refused, never downgraded.
+
+    Office/web native formats parse on flash only. Scanned PDFs and
+    images never run on the text-layer-only flash tier (that would
+    silently return empty text). Standard/advanced need exact GPU
+    availability; unknown GPU state refuses instead of assuming.
+    Garbage tier/kind/flags read None, never a default tier.
+    """
+    if tier not in _PARSE_TIERS or kind not in _PARSE_KINDS:
+        return None
+    if type(scanned) is not bool or type(gpu_available) is not bool:
+        return None
+    if kind in ("office", "web") and tier != "flash":
+        return None
+    if tier == "flash" and (kind == "image" or scanned):
+        return None
+    if tier in ("standard", "advanced") and not gpu_available:
+        return None
+    return tier
+
+
+def parse_tier_may_run(tier: Any, kind: Any, scanned: Any,
+                       gpu_available: Any) -> bool:
+    return judged_parse_tier(tier, kind, scanned, gpu_available) is not None
+
+
+def judged_page_window(start: Any, count: Any,
+                       total: Any) -> Optional[Tuple[int, int, Optional[int]]]:
+    """Bounded page window (start, end, next_start|None) or None.
+
+    Exact ints only, window capped; garbage/out-of-range reads None,
+    never defaults to parsing the whole document. Continuation cursor
+    is exact: next_start is end+1 while pages remain, else None.
+    """
+    if type(start) is not int or type(count) is not int \
+            or type(total) is not int:
+        return None
+    if total < 1 or start < 1 or start > total:
+        return None
+    if count < 1 or count > _PAGE_WINDOW_CAP:
+        return None
+    end = min(start + count - 1, total)
+    return (start, end, end + 1 if end < total else None)
