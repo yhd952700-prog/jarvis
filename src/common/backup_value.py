@@ -51,6 +51,12 @@ def _exact_text(value: Any, limit: int = 4096) -> Optional[str]:
 
 
 def _shadow_text(text: str) -> bool:
+    # backup-check-h: invisible filler glyphs (Hangul/Braille
+    # blank, object replacement) rode labels/paths/metadata
+    # as a second visual identity; delegate path authority.
+    from src.common.path_value import filler_or_noncharacter
+    if filler_or_noncharacter(text):
+        return True
     if text and unicodedata.category(text[0]).startswith("M"):
         return True
     for ch in text:
@@ -66,8 +72,13 @@ def _shadow_text(text: str) -> bool:
 
 def _secret_text(text: str) -> bool:
     from src.common.audit_value import _split_secret
+    from src.common.distill_value import secret_shaped
     from src.common.session_value import secret_shaped_text
-    if secret_shaped_text(text) or _split_secret(text):
+    # backup-check-h: quoted-printable secret (=73k-...) rode
+    # text/metadata/json/path while plain secret refused;
+    # QP/entity/percent judgement delegates distill authority.
+    if secret_shaped(text) or secret_shaped_text(text) \
+            or _split_secret(text):
         return True
     compact = "".join(
         ch for ch in text
@@ -95,7 +106,19 @@ def judged_backup_id(value: Any) -> Optional[str]:
     text = _exact_text(value, 1024)
     if text is None:
         return None
-    text = text.strip()
+    # backup-check-h: NBSP-wrapped spelling stripped to the
+    # bare id, ideographic-dot/unicode-hyphen and QP identity
+    # (alice=26bob) posed as a second backup beside it.
+    if any(unicodedata.category(ch) == "Zs" and ch != " "
+           for ch in text) or any(
+               ch in text for ch in
+               "\u3002\uff61\u2010\u2011\u2012\u2013\u2014"
+               "\u2015\u2212\u00b7\u30fb"):
+        return None
+    import re as _re
+    if _re.search(r"=[0-9A-Fa-f]{2}", text):
+        return None
+    text = text.strip(" \t")
     if not text or "%" in text and any(
             c in "0123456789abcdefABCDEF"
             for c in text.split("%", 1)[1][:2]):
@@ -190,7 +213,18 @@ def judged_enum(value: Any, enum_cls: type) -> Optional[Enum]:
     try:
         return enum_cls(text.strip())
     except ValueError:
-        return None
+        pass
+    # backup-check-h: entity/percent enum spelling read
+    # unknown (phantom source) while shadow spelling folded
+    # to the true word; decode delegates protocol authority.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text.strip())
+    if decoded != text.strip():
+        try:
+            return enum_cls(decoded)
+        except ValueError:
+            return None
+    return None
 
 
 def judged_sources(value: Any, enum_cls: type) -> Optional[list]:
@@ -246,9 +280,17 @@ def _clean_value(value: Any, depth: int = 0) -> Any:
     if type(value) is str:
         return _clean_text(value, 4096)
     if type(value) in (list, tuple):
-        if len(value) > 256:
-            return None
-        return [_clean_value(v, depth + 1) for v in value]
+        # backup-check-h: 300 secret/None rows ate the list
+        # cap and hid the true row behind them (whole list
+        # dropped); bounded scan collects judged rows to cap.
+        out = []
+        for scanned, item in enumerate(value):
+            if scanned >= 100000 or len(out) >= 256:
+                break
+            cleaned = _clean_value(item, depth + 1)
+            if cleaned is not None:
+                out.append(cleaned)
+        return out
     if type(value) is dict:
         return clean_backup_metadata(value, _depth=depth + 1)
     return None
@@ -265,6 +307,8 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
     auth_value, first shadow spelling wins, caps fail-closed.
     """
     from src.common.auth_value import _sensitive_key
+    from src.common.event_value import _sensitive_key as _event_key
+    from src.common.principal_names import shadow_fold_text
     if type(value) is not dict:
         return {}
     out: dict = {}
@@ -279,11 +323,14 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
                 or _shadow_text(key) or _secret_text(key):
             continue
         canonical = unicodedata.normalize("NFKC", key).strip()
-        folded = canonical.casefold()
+        # backup-check-h: small-caps shadow key beside the
+        # bare key was a second metadata identity.
+        folded = shadow_fold_text(canonical).casefold()
         if not canonical or folded in seen:
             continue
         if canonical.strip().lower() in _SENSITIVE_KEYS \
-                or _sensitive_key(canonical):
+                or _sensitive_key(canonical) \
+                or _event_key(canonical):
             continue
         seen.add(folded)
         if folded == "encryption_format":
@@ -312,6 +359,12 @@ def _clean_path_text(value: Any) -> Optional[str]:
             or _secret_text(text) or any(
                 unicodedata.category(ch) == "Zs" and ch != " "
                 for ch in text):
+        return None
+    # backup-check-h: entity spelling (alice&ampbob) rode
+    # backup/manifest paths as a second identity beside the
+    # decoded name; bare & prose (fish & chips) keeps.
+    from src.common.protocol_value import decoded_identity_text
+    if decoded_identity_text(text) != text:
         return None
     try:
         text.encode("utf-8")
@@ -359,7 +412,9 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
         normalized = text.replace("\\", "/")
         parts = normalized.split("/")
         lowered = normalized.lower()
-        if (normalized.startswith("/")
+        if (any(ch in normalized for ch in
+                "\u3002\uff61\uff0f\uff3c")
+                or normalized.startswith("/")
                 or any(part in ("", ".", "..") for part in parts)
                 or any(part != part.strip()
                        or part.endswith(".") for part in parts)
@@ -411,13 +466,16 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     if type(value) is not dict or _depth > 100 or len(value) > 10000:
         return None
     from src.common.catalog_value import squashed_key
+    from src.common.protocol_value import decoded_identity_text
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 4096 \
                 or _shadow_text(key) or _secret_text(key) \
                 or not _is_json_value(item, _depth + 1):
             return None
-        folded = squashed_key(key)
+        # backup-check-h: entity key beside bare key was a
+        # second payload for the same field.
+        folded = squashed_key(decoded_identity_text(key))
         if folded and folded in seen:
             return None
         seen.add(folded)
@@ -470,15 +528,15 @@ def judged_backup_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def _judged_tree_fact(value: Any, depth: int = 0) -> bool:
-    if depth > 200 or not isinstance(value, list) or not value:
+    if depth > 200 or type(value) is not list or not value:
         return False
     if value[0] == "s":
         return len(value) == 3 and all(
-            isinstance(v, bool) for v in value[1:])
+            type(v) is bool for v in value[1:])
     if value == ["o"]:
         return True
     if value[0] in ("l", "d") and len(value) == 2 \
-            and isinstance(value[1], list) \
+            and type(value[1]) is list \
             and len(value[1]) <= 100000:
         return all(_judged_tree_fact(c, depth + 1)
                    for c in value[1])
@@ -576,16 +634,16 @@ def judged_backup_params(value: Any) -> Optional[dict]:
         cleaned["tree"] = tree
     if "is_str" in special:
         rows = special["is_str"]
-        if not isinstance(rows, list) or len(rows) > 1000000 \
-                or not all(isinstance(r, bool) for r in rows):
+        if type(rows) is not list or len(rows) > 1000000 \
+                or not all(type(r) is bool for r in rows):
             return None
         cleaned["is_str"] = list(rows)
     if "probe_hits" in special:
         rows = special["probe_hits"]
-        if not isinstance(rows, list) or len(rows) > 1000000 \
+        if type(rows) is not list or len(rows) > 1000000 \
                 or not all(
-                    isinstance(r, list) and len(r) == 3
-                    and all(isinstance(v, bool) for v in r)
+                    type(r) is list and len(r) == 3
+                    and all(type(v) is bool for v in r)
                     for r in rows):
             return None
         cleaned["probe_hits"] = [list(r) for r in rows]
@@ -613,17 +671,18 @@ def backup_retention_verdict_or_none(
     负 index 回绕删错备份、bool 删 index1、重复/越界部分
     删除后崩，一律 None 由调用方 fail-closed 一份不删。
     """
-    if not isinstance(value, dict) \
+    # backup-check-h: evil dict/list subclass hooks crashed
+    # verdict judgement; exact containers only.
+    if type(value) is not dict \
             or set(value) != {"remove_indices", "remove_count"} \
-            or not isinstance(count, int) \
-            or isinstance(count, bool) or count < 0:
+            or type(count) is not int or count < 0:
         return None
     indices = value["remove_indices"]
-    if not isinstance(indices, list) \
+    if type(indices) is not list \
             or value["remove_count"] != len(indices) \
-            or isinstance(value["remove_count"], bool):
+            or type(value["remove_count"]) is not int:
         return None
-    if any(not isinstance(i, int) or isinstance(i, bool)
+    if any(type(i) is not int
            or not 0 <= i < count for i in indices):
         return None
     if indices != sorted(set(indices)):
@@ -658,7 +717,7 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
     ``local_ready="false"``/``ready="false"`` 真值读成灾备
     就绪是假就绪，容器 finding/offsite 骑行，一律拒绝。
     """
-    if not isinstance(value, dict) or not isinstance(phase, str):
+    if type(value) is not dict or type(phase) is not str:
         return None
     action = value.get("action")
     if action == "raise" and set(value) == {"action", "source"} \
@@ -679,7 +738,7 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
             return dict(value)
         if set(value) == {"action", "message"} \
                 and action == "raise_type" \
-                and isinstance(value["message"], str) \
+                and type(value["message"]) is str \
                 and value["message"].startswith(
                     "'>' not supported between instances of "
                     "'float' and '") \
@@ -688,8 +747,8 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
             return dict(value)
         if set(value) == {"action", "stale", "age_bits"} \
                 and action == "age" \
-                and isinstance(value["stale"], bool) \
-                and isinstance(value["age_bits"], str) \
+                and type(value["stale"]) is bool \
+                and type(value["age_bits"]) is str \
                 and value["age_bits"].isascii() and value["age_bits"].isdigit() and not (len(value["age_bits"]) > 1 and value["age_bits"].startswith("0")) \
                 and len(value["age_bits"]) <= 20 \
                 and int(value["age_bits"]) < 2**64:
@@ -697,18 +756,18 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
         return None
     if phase == "local" and set(value) == {"action", "local_ready"} \
             and action == "local" \
-            and isinstance(value["local_ready"], bool):
+            and type(value["local_ready"]) is bool:
         return dict(value)
     if phase == "final" and set(value) == {
             "action", "local_ready", "ready", "findings",
             "offsite"} and action == "verdict" \
-            and isinstance(value["local_ready"], bool) \
-            and isinstance(value["ready"], bool) \
+            and type(value["local_ready"]) is bool \
+            and type(value["ready"]) is bool \
             and (not value["ready"] or value["local_ready"]) \
-            and isinstance(value["findings"], list) \
+            and type(value["findings"]) is list \
             and len(value["findings"]) <= 5 \
             and all(
-                isinstance(f, dict)
+                type(f) is dict
                 and set(f) == {"kind", "severity", "detail"}
                 and (f["kind"], f["severity"], f["detail"])
                 in _DR_FINDINGS
@@ -716,9 +775,9 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
             and len({f["kind"] for f in value["findings"]}) \
             == len(value["findings"]):
         offsite = value["offsite"]
-        if isinstance(offsite, dict) and set(offsite) == {
+        if type(offsite) is dict and set(offsite) == {
                 "configured", "uploaded", "action", "trigger"} \
-                and isinstance(offsite["configured"], bool) \
+                and type(offsite["configured"]) is bool \
                 and offsite["uploaded"] is False \
                 and offsite["action"] in (
                     "none", "hughes_approval_required") \
@@ -730,15 +789,15 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
 def path_rewrite_verdict_or_none(
         value: Any, phase: Any) -> Optional[dict]:
     """只认 TS 核每 phase 真发形状；垃圾 None fail-closed。"""
-    if not isinstance(value, dict) or not isinstance(phase, str):
+    if type(value) is not dict or type(phase) is not str:
         return None
     if phase == "column_gate" and set(value) == {"proceed"} \
-            and isinstance(value["proceed"], bool):
+            and type(value["proceed"]) is bool:
         return dict(value)
     if phase == "rows_gate" and set(value) == {"attempt"} \
-            and isinstance(value["attempt"], list) \
+            and type(value["attempt"]) is list \
             and len(value["attempt"]) <= 1000000 \
-            and all(isinstance(a, bool) for a in value["attempt"]):
+            and all(type(a) is bool for a in value["attempt"]):
         return {"attempt": list(value["attempt"])}
     if phase == "rewrite_text":
         if value == {"action": "unchanged", "count": 0}:
@@ -747,8 +806,7 @@ def path_rewrite_verdict_or_none(
             return dict(value)
         if set(value) == {"action", "count", "tree"} \
                 and value.get("action") == "rewrite" \
-                and isinstance(value["count"], int) \
-                and not isinstance(value["count"], bool) \
+                and type(value["count"]) is int \
                 and value["count"] > 0:
             return value
     return None
@@ -763,10 +821,10 @@ def judged_rewrite_tree(
     形状不镜像时 _apply_tree zip 崩或改错字符串；
     返回真叶数，垃圾 None。
     """
-    if isinstance(parsed, str):
-        return int(tree) if isinstance(tree, bool) else None
-    if isinstance(parsed, list):
-        if not isinstance(tree, list) or len(tree) != len(parsed):
+    if type(parsed) is str:
+        return int(tree) if type(tree) is bool else None
+    if type(parsed) is list:
+        if type(tree) is not list or len(tree) != len(parsed):
             return None
         total = 0
         for item, child in zip(parsed, tree, strict=True):
@@ -775,8 +833,8 @@ def judged_rewrite_tree(
                 return None
             total += judged
         return total
-    if isinstance(parsed, dict):
-        if not isinstance(tree, list) or len(tree) != len(parsed):
+    if type(parsed) is dict:
+        if type(tree) is not list or len(tree) != len(parsed):
             return None
         total = 0
         for item, child in zip(
