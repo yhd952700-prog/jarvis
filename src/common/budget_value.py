@@ -115,6 +115,35 @@ def _shadow_unsafe(text: str) -> bool:
                    for ch in text))
 
 
+def _bare_email(text: str) -> bool:
+    import re
+    return re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text) is not None
+
+
+def _labelled_or_secret(text: str) -> bool:
+    """Labelled PII / synonym-secret value / leet sensitive
+    spelling (budget-check-l; member-check-k shape).
+    Delegates to the redaction / retention / privacy
+    authorities; a bare email and bare topic words keep."""
+    if _bare_email(text):
+        return False
+    from src.common.privacy_value import _is_plaintext_field
+    if _is_plaintext_field(text) and any(
+            ch.isdigit() or ch == "@" for ch in text):
+        return True
+    if not any(ch.isdigit() or ch in ":：" for ch in text):
+        return False
+    from src.common.redaction import pii_violations
+    from src.common.retention_value import _joined_secret
+    for copy in {text, text.replace("-", " "),
+                 text.replace("-", "：")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    return False
+
+
 def _reserved_identity(text: str) -> bool:
     # One reserved-identity authority (approval_value);
     # the duplicated prefix list here is deleted
@@ -309,7 +338,18 @@ def period_or_none(value: Any) -> Optional[str]:
     from src.common.principal_names import shadow_fold_text
 
     period = " ".join(shadow_fold_text(value).split())
-    return period if period in BUDGET_PERIODS else None
+    if period in BUDGET_PERIODS:
+        return period
+    # Wrapped/leet period ([month]/m0nth) read unknown and
+    # the caller fell back to "day", resetting a month
+    # policy's window (budget-check-l); shadow-word
+    # judgement delegates to retention (1 respells l/i).
+    from src.common.retention_value import shadow_word
+    for candidate in {shadow_word(value),
+                      shadow_word(value.replace("1", "i"))}:
+        if candidate in BUDGET_PERIODS:
+            return candidate
+    return None
 
 
 def task_id_or_none(value: Any) -> Optional[str]:
@@ -336,9 +376,32 @@ def task_id_or_none(value: Any) -> Optional[str]:
     # the path authority, café/Chinese ids keep.
     from src.common.path_value import component_or_none
 
+    # Wrapped/tail-variant, overlay, variant-separator,
+    # non-ASCII-namespace, leet-reserved and labelled
+    # PII/secret ids posed beside the bare id while
+    # member/goal/tag faces already refused them; a bare
+    # email id was refused by the split-secret/component
+    # scan (principal/label定版 keeps it, labelled email
+    # still refuses) (budget-check-l).  Edge/overlay
+    # judgement delegates to principal_names, label shape
+    # to catalog, namespace copies to grant.
+    from src.common.catalog_value import _leet_reserved_refused
+    from src.common.grant_value import _nonascii_separator_copies
+    from src.common.principal_names import (
+        _VARIANT_SEPARATORS, identity_edge_refused,
+        overlay_mark_refused, reserved_principal_identity)
+    bare_email = _bare_email(tid)
     if not _has_substance(tid) or _reserved_identity(tid) \
-            or component_or_none(tid) is None \
-            or _split_secret(tid):
+            or identity_edge_refused(tid) \
+            or overlay_mark_refused(tid) \
+            or _leet_reserved_refused(tid) \
+            or any(ch in _VARIANT_SEPARATORS for ch in tid) \
+            or _labelled_or_secret(tid) \
+            or any(reserved_principal_identity(copy)
+                   for copy in _nonascii_separator_copies(tid)) \
+            or (not bare_email
+                and (component_or_none(tid) is None
+                     or _split_secret(tid))):
         return None
     return tid
 
@@ -371,8 +434,14 @@ def _clean_text(value: Any, maximum: int) -> Optional[str]:
     text = _canonical_text(value)
     if not text:
         return ""
+    # Labelled PII/secret values and overlay spellings rode
+    # stored name/model/reason text; a bare email was
+    # refused by the split-secret scan (budget-check-l).
+    from src.common.principal_names import overlay_mark_refused
     if _unsafe_text(text) or not _has_substance(text) \
-            or _split_secret(text):
+            or overlay_mark_refused(text) \
+            or _labelled_or_secret(text) \
+            or (not _bare_email(text) and _split_secret(text)):
         return None
     return text[:cap]
 
@@ -552,7 +621,30 @@ def verdict_accepted(verdict: Any) -> bool:
     if type(verdict) is not dict:
         return False
     fields = shadow_fields_or_none(verdict, {"accepted"})
-    return fields is not None and fields.get("accepted") is True
+    if fields is not None and fields.get("accepted") is True:
+        # A wrapped/leet shadow beside the exact field with
+        # a different value is a conflict, never an accept
+        # (budget-check-l).
+        from src.common.retention_value import shadow_word
+        for key, val in dict.items(verdict):
+            if type(key) is str and key != "accepted" and (
+                    shadow_word(key) == "accepted"
+                    or shadow_word(key.replace("1", "i"))
+                    == "accepted") and val is not True:
+                return False
+        return True
+    # Wrapped/leet accepted key ([accepted]/4ccepted) is
+    # that field; shadow-word judgement delegates to
+    # retention (budget-check-l).
+    from src.common.retention_value import shadow_word
+    seen = []
+    for key, val in dict.items(verdict):
+        if type(key) is str and (
+                shadow_word(key) == "accepted"
+                or shadow_word(key.replace("1", "i"))
+                == "accepted"):
+            seen.append(val)
+    return bool(seen) and all(val is True for val in seen)
 
 
 def decoded_number_or_none(fact: Any) -> Optional[float]:
@@ -617,7 +709,9 @@ def budget_verdict_or_none(value: Any):
             return item + 0.0
         if type(item) is str:
             if len(item) > 4096 or _shadow_unsafe(item) \
-                    or _split_secret(item):
+                    or _labelled_or_secret(item) \
+                    or (not _bare_email(item)
+                        and _split_secret(item)):
                 raise ValueError
             return item
         if type(item) in (list, tuple):
@@ -633,10 +727,22 @@ def budget_verdict_or_none(value: Any):
                         or _shadow_unsafe(key) or _split_secret(key):
                     raise ValueError
                 # Shadow duplicate keys (a / fullwidth a) are
-                # one field, never two (budget-check-h).
+                # one field, never two (budget-check-h);
+                # leet/wrapped duplicates (4uthor/[author])
+                # likewise (budget-check-l, retention
+                # shadow-word delegation).
                 name = _canonical_text(key)
+                from src.common.retention_value import shadow_word
+                shadow = shadow_word(key)
+                shadow_i = shadow_word(key.replace("1", "i"))
                 if not name or not _has_substance(name) \
-                        or name in out:
+                        or name in out \
+                        or any(shadow_word(existing) in
+                               (shadow, shadow_i)
+                               or shadow_word(
+                                   existing.replace("1", "i"))
+                               in (shadow, shadow_i)
+                               for existing in out):
                     raise ValueError
                 out[name] = snapshot(val, depth + 1)
             return out
@@ -814,9 +920,11 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
 
     # Windows alias suffixes (trailing dot/space, ADS colon,
     # reserved placeholder) are not own-backup names (i).
+    from src.common.catalog_value import _leet_reserved_refused
     if not _has_substance(suffix) or _split_secret(suffix) \
             or suffix != suffix.strip() or suffix.endswith(".") \
             or ":" in suffix or _reserved_identity(suffix) \
+            or _leet_reserved_refused(suffix) \
             or shadow_fold_text(suffix.strip().rstrip(".")).split(".")[0] in (
                 "con", "prn", "aux", "nul",
                 *(f"com{n}" for n in range(1, 10)),
