@@ -786,3 +786,21 @@ proof24/25 与 api_usage 观察守卫登记 epoch 6 面，不删测试
 先红 4 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R30 删除门登记分组核验（2026-12-29 线5第二十七批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：snapshot 登记表不验分组——正式面
+/v1/owner/*、/v1/knowledge/search 与 legacy 面混入
+candidate_ops 时 gate 照样有效、zero_call_ops 照列正式面；
+candidate 面混入 legacy_ops 时 legacy_zero_call_ops 同样
+照列。生产调用方 registered_ops 虽已分类，但 gate 是删除
+证据权威，不得信任调用方分组。本批
+src/observability/api_usage.py：登记表按 classify_template
+分组过滤，混入异组面 registered_ops_extraneous 使
+candidate/legacy gate 无效且零调用/pre_epoch 清单清空，
+registered_ops 只计本组真登记面。守卫
+tests/observability/test_oldapi_delete_proof27.py 先红 3
+后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。

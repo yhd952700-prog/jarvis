@@ -563,12 +563,14 @@ class ApiUsageStore:
         }
 
         def _zero(registered: Iterable[Tuple[str, str]],
-                  window: bool = False) -> List[Dict[str, str]]:
-            # 全局证据无效（不可读/未启动/丢写/待写）零调用清单清空，
-            # 与 candidate gate 同口径 fail-closed（第二十六批）；
-            # calls_observed 不在此列，调用面本身已从清单排除。
+                  window: bool = False,
+                  extraneous: bool = False) -> List[Dict[str, str]]:
+            # 全局证据无效（不可读/未启动/丢写/待写/登记混入异组面）
+            # 零调用清单清空，与 candidate gate 同口径 fail-closed
+            # （第二十六/二十七批）；calls_observed 不在此列，
+            # 调用面本身已从清单排除。
             if (ledger_error is not None or not started or self._dropped
-                    or self._queue.unfinished_tasks):
+                    or self._queue.unfinished_tasks or extraneous):
                 return []  # 不可读/丢写不读成零调用
             seen = called_in_window if window else called
             return [
@@ -576,8 +578,22 @@ class ApiUsageStore:
                 for m, t in sorted(set(registered)) if (m, t) not in seen
             ]
 
-        candidate_registered = ops_or_empty(candidate_ops)
-        legacy_registered = ops_or_empty(legacy_ops)
+        # 登记表分组核验（第二十七批）：gate 是删除证据权威，
+        # 不信任调用方分组。正式面/异组面混入登记表即证据污染
+        # （此前 gate 照样有效、零调用清单照列正式面），过滤后
+        # 只计本组真登记面，混入使 gate 无效、清单清空。
+        def _grouped(raw: Iterable[Tuple[str, str]],
+                     group: str) -> Tuple[List[Tuple[str, str]], bool]:
+            ops = ops_or_empty(raw)
+            mine = [
+                op for op in ops
+                if (classify_template(op[1]) or {}).get("group") == group]
+            return mine, len(mine) != len(ops)
+
+        candidate_registered, candidate_extraneous = _grouped(
+            candidate_ops, "candidate196")
+        legacy_registered, legacy_extraneous = _grouped(
+            legacy_ops, "legacy")
         surfaces: Dict[str, Dict[str, Any]] = {}
         for prefix, meta in LEGACY_SURFACES.items():
             mine = [e for e in ops.values() if e["surface"] == prefix]
@@ -598,6 +614,8 @@ class ApiUsageStore:
                 reasons.append("dropped_writes")
             if self._queue.unfinished_tasks:
                 reasons.append("pending_writes")
+            if legacy_extraneous:
+                reasons.append("registered_ops_extraneous")
             if window_mine:
                 reasons.append("calls_observed")
             known = _KNOWN_SURFACE_OPS.get(prefix)
@@ -635,6 +653,8 @@ class ApiUsageStore:
             candidate_reasons.append("dropped_writes")
         if self._queue.unfinished_tasks:
             candidate_reasons.append("pending_writes")
+        if candidate_extraneous:
+            candidate_reasons.append("registered_ops_extraneous")
         if not candidate_registered:
             candidate_reasons.append("no_registered_ops")
         elif not set(CANDIDATE_OP_EPOCHS) <= set(candidate_registered):
@@ -695,7 +715,9 @@ class ApiUsageStore:
                                   default=None)),
                 "dropped_writes": self._dropped,
             },
-            "legacy_zero_call_ops": _zero(legacy_registered, window=True),
+            "legacy_zero_call_ops": _zero(
+                legacy_registered, window=True,
+                extraneous=legacy_extraneous),
             "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
             "deletion_gate": "加速门（Hughes 2026-12-20）：静态零引用十查 + "
                              "运行时计数核对（实态如实、测试流量不冒充）+ "
