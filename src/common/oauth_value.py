@@ -552,8 +552,14 @@ def scopes_judged(value: Any) -> Optional[list]:
         return None
     out: list = []
     for scope in value:
+        # ci49: a scope token (account:read) is vocabulary,
+        # not a credential; actual secret values still refuse.
+        from src.common.grant_value import _split_secret
+        from src.common.mascot_value import _labelled_bad_text
         if type(scope) is not str or len(scope) > MAX_SCOPE \
-                or not _SCOPE_RE.match(scope) or _secret_shaped(scope):
+                or not _SCOPE_RE.match(scope) \
+                or contains_secret(scope) or _split_secret(scope) \
+                or _labelled_bad_text(scope):
             return None
         canonical = _canonical_identity(scope)
         # oauth-check-h: a//b / a..b empty-segment scopes are a
@@ -806,8 +812,15 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     """Endpoint/redirect URL text: exact bounded, no control,
     no secret-shaped query/fragment riding into logs or forms."""
     text = _exact_text(value, MAX_ENDPOINT)
+    # ci49: ``http://127.0.0.1:9000/token`` is an endpoint,
+    # not a labelled credential; only an actual secret value
+    # in the URL refuses on this face.
+    from src.common.grant_value import _split_secret
     if text is None or text != text.strip() or _has_control(text) \
-            or any(ch.isspace() for ch in text) or _secret_shaped(text):
+            or any(ch.isspace() for ch in text) \
+            or contains_secret(text) or _split_secret(text) \
+            or _secret_shaped(text.partition("?")[2]) \
+            or _secret_shaped(text.partition("#")[2]):
         return None
     # oauth-check-f: a backslash endpoint is read as a slash by
     # browser/WHATWG parsers (https:\\evil, host\@evil) -- a
@@ -822,7 +835,8 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
         return None
     from urllib.parse import unquote
     decoded = unquote(text)
-    if decoded != text and _secret_shaped(decoded):
+    if decoded != text and (contains_secret(decoded)
+                            or _split_secret(decoded)):
         return None
     # oauth-check-h: encoded dot segments (%2e%2e, ..%2f,
     # double-encoded) address a different path than spelled;

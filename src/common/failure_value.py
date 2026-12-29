@@ -147,7 +147,9 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
     """
     if len(value) > _MAX_PARAMS_STRING_CHARS:
         return False
-    from src.common.audit_value import _split_secret, _unsafe
+    from src.common.audit_value import _unsafe
+    from src.common.grant_value import _split_secret
+    from src.common.redaction import contains_secret
     if any(_unsafe(c, body=True) and c not in "\x0b\x0c"
            for c in value):
         return False
@@ -160,8 +162,12 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             value.strip()):
         return True
+    # ci49: params carry documents (SKILL.md frontmatter
+    # ``name: learned-<hash>``); labelled-name judgement
+    # silently dropped the whole document and the TS core
+    # refused it as empty.  Only actual credential values drop.
     return not scan_secrets or not value.strip() \
-        or not _split_secret(value)
+        or not (contains_secret(value) or _split_secret(value))
 
 
 def _clean_params(value: Any, depth: int, max_depth: int,

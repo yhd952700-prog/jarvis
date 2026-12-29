@@ -90,7 +90,12 @@ def skill_body_or_none(
         return None
     if value is None or type(value) is not str:
         return None
-    if len(value) > limit or secret_shaped_text(value):
+    # ci49: a skill body is a document; labelled prose about
+    # tokens/accounts is its subject matter, not a credential.
+    from src.common.grant_value import _split_secret
+    from src.common.redaction import contains_secret
+    if len(value) > limit or contains_secret(value) \
+            or _split_secret(value):
         return None
     for char in value:
         if char in "\n\t\r":
@@ -128,7 +133,9 @@ def _clean_label(value: Any, limit: int) -> str:
 def _clean_body(value: Any, limit: int) -> str:
     body = clean_draft_body(value, limit) \
         if type(value) is str else ""
-    return "" if secret_shaped_text(body) else body
+    from src.common.grant_value import _split_secret
+    from src.common.redaction import contains_secret
+    return "" if contains_secret(body) or _split_secret(body) else body
 
 
 def _clean_str_list(value: Any, limit: int = 50) -> list[str]:

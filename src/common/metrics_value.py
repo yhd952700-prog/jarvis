@@ -1077,6 +1077,8 @@ def system_verdict_or_none(
 # interval / retention are bounded.  Garbage shapes read
 # None and never scrape.  This judges admission only; it
 # is not a second TSDB or alerting authority.
+
+
 MAX_SCRAPE_SERIES = 100_000
 MIN_SCRAPE_INTERVAL_SECONDS = 5
 MAX_SCRAPE_INTERVAL_SECONDS = 3600

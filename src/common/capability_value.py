@@ -164,9 +164,15 @@ def audit_text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
     judged = text_or_none(value, max_chars, allow_empty=allow_empty)
     if judged is None:
         return None
-    from .session_value import secret_shaped_text
+    # ci49: audit prose mentioning an id field
+    # (api_key_id: abc123) is not a credential; actual
+    # secret values / split / synonym assignments refuse.
+    from .grant_value import _split_secret
+    from .payload_value import secret_text
+    from .redaction import contains_secret
 
-    if secret_shaped_text(judged):
+    if contains_secret(judged) or _split_secret(judged) \
+            or secret_text(judged):
         return None
     import unicodedata
 

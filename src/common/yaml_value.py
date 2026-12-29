@@ -85,9 +85,13 @@ def _check_key(key_node: Any) -> str:
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            for ch in key):
         raise ValueError("yaml mapping key is not plain text")
-    from .session_value import secret_shaped_text
+    # ci49: a mapping key is a field name (``api_key:`` in a
+    # capability registry is vocabulary); only an actual
+    # credential value used as a key refuses.
+    from .grant_value import _split_secret
+    from .redaction import contains_secret
 
-    if secret_shaped_text(key):
+    if contains_secret(key) or _split_secret(key):
         raise ValueError("yaml mapping key is secret-shaped")
     return key
 

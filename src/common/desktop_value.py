@@ -723,7 +723,6 @@ def listener_is_loopback(address: Any) -> bool:
     return bool(ip.is_loopback)
 
 
-
 # Tauri audit (20261229, queue 100, MIT/Apache-2.0 dual design
 # learned, logo CC-BY-NC-ND not taken, no code copied): v2
 # replaced the v1 monolithic allowlist with Permissions /
@@ -735,6 +734,8 @@ def listener_is_loopback(address: Any) -> bool:
 # window labels are exact (no glob grants), remote-origin content
 # never invokes native commands, and an unbounded scope refuses.
 # Garbage never invokes.
+
+
 _SHELL_WINDOW_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 _SHELL_PERMISSION_RE = re.compile(
     r"[a-z0-9_\-]{1,32}(:[a-z0-9_\-]{1,48}){1,3}")
@@ -790,6 +791,7 @@ def shell_capability_may_invoke(outcome) -> bool:
 # experimental features off, IPC sender validated. Defaults are not
 # a verdict: every flag must be stated explicitly so review can see
 # it; unstated hardening never loads, garbage reads None.
+
 
 _RENDERER_FLAGS = {
     "context_isolation": (True, "refuse_no_context_isolation"),
@@ -913,6 +915,7 @@ def bound_method_may_call(method: Any, allowlist: Any,
 # ships in release, and --obfuscate is only valid together with
 # --split-debug-info. Defaults are not a verdict: every build
 # feature must be stated explicitly; garbage reads None.
+
 
 _CHANNEL_RE = re.compile(
     r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+/[a-z][a-z0-9_.\-]{0,63}")

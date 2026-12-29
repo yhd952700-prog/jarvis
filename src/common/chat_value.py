@@ -961,13 +961,14 @@ def message_branch_may_fork(action, **kwargs) -> bool:
     return judged_message_branch(action, **kwargs) == "fork_branch"
 
 
-
 # Zulip audit (20261229, queue 123, Apache-2.0, design learned,
 # no code taken): topic-based threading binds every message to a
 # named stream + topic so conversations stay findable instead of
 # scattering.  Jarvis had no sole authority naming when a topic
 # message may route; cross-Space mentions and unapproved external
 # sends must never ride a topic.
+
+
 MAX_TOPIC_NAME = 128
 
 
@@ -1023,6 +1024,8 @@ def topic_message_may_route(**kwargs) -> bool:
 # or without a pause switch refuses, unapproved external send
 # refuses, unnamed department/agent refuses, garbage reads None
 # and never routes.
+
+
 _OMNICHANNEL_SOURCES = ("website", "whatsapp", "sms", "email",
                         "telegram")
 

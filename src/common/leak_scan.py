@@ -250,8 +250,11 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "凭据字段明文",
         re.compile(
+            # ci49: separator is required -- a prose list
+            # (``密钥、令牌或密码``) mentions the fields, it
+            # does not disclose a value.
             r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)"
-            r"\s*(?:[=:：＝]|是)?\s*[\"']?([^\s,;\"'）)}]{4,})"
+            r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;、\"'）)}]{4,})"
         ),
         value_group=1,
     ),

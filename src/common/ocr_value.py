@@ -102,7 +102,6 @@ def ocr_box_or_none(box) -> Optional[tuple]:
     return tuple(float(v) for v in values)
 
 
-
 # PaddleOCR audit (queue 115, 20261229, Apache-2.0, design
 # learned, no code taken): detection then recognition,
 # PP-Structure layout/table/formula stages turn pages into
@@ -113,6 +112,8 @@ def ocr_box_or_none(box) -> Optional[tuple]:
 # a named language, a declared confidence floor, bounded
 # pages, and no structured-output claim without the
 # structure stage. Garbage reads None.
+
+
 MAX_OCR_PAGES = 500
 
 
@@ -156,6 +157,8 @@ def ocr_pipeline_may_run(**kwargs) -> bool:
 # the local registry (a remote fetch is an outbound download needing
 # owner approval), language codes named explicitly, modes bounded,
 # and a confidence floor so low-confidence text is never trusted raw.
+
+
 _OCR_LANGUAGE_RE = None
 
 
@@ -202,6 +205,8 @@ def ocr_engine_may_run(**kwargs) -> bool:
 # discipline, stricter: local engine only, no network
 # upload ever, Space-bound, bounded batch, confidence
 # always reported, HTTP loopback only. Garbage None.
+
+
 OCR_LAYOUTS = ("multi_column", "single_column",
                "single_line", "code_indent", "none")
 OCR_OUTPUTS = ("txt", "jsonl", "md", "csv", "double_layer_pdf")
@@ -277,6 +282,8 @@ def offline_ocr_batch_may_run(**kwargs) -> bool:
 # silent CPU fallback dressed as GPU), and no paragraph
 # merge when per-line confidence is required. Garbage
 # reads None and never runs.
+
+
 _OCR_SCRIPT_GROUPS = {
     "en": "english",
     "fr": "latin", "de": "latin", "es": "latin",
@@ -350,6 +357,8 @@ def multilingual_reader_may_run(**kwargs) -> bool:
 # code, never the weights), no competing use, model
 # pinned local with no unapproved download, bounded
 # pages. Garbage reads None and never runs.
+
+
 LAYOUT_BLOCK_LABELS = (
     "Table", "Picture", "SectionHeader", "Equation",
     "Form", "Text", "Caption", "Footnote", "ListItem",

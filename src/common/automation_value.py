@@ -355,6 +355,7 @@ def home_automation_may_run(**kwargs: Any) -> bool:
     """Only a judged run verdict may execute the automation."""
     return judged_home_automation(**kwargs) == "run"
 
+
 _DEPLOY_MODES = frozenset({"full", "modified_flows", "modified_nodes"})
 _MAX_FLOW_NODES = 500
 _MAX_FLOW_MESSAGE_BYTES = 1048576

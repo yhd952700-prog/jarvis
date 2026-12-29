@@ -248,7 +248,15 @@ def _synonym_namespace_refused(text: str) -> bool:
     """
     synonym_stems = _SYNONYM_NAMESPACE_STEMS
     from src.common.retention_value import _LEET_WORD
-    for candidate in [text, *_nonascii_fold_variants(text)]:
+    # ci49: fold variants fabricate a colon out of a CJK
+    # possessive (``成员的Bot`` -> ``成员:Bot``); a Chinese
+    # display name is not a namespace identity.  Folds only
+    # judge when an ASCII stem precedes the non-ASCII
+    # separator (``human<sep>alice``); an explicit colon
+    # (``成员:alice``) still judges via the text itself.
+    variants = _nonascii_fold_variants(text) \
+        if text[:1].isascii() else []
+    for candidate in [text, *variants]:
         head = candidate.split(":", 1)[0] if ":" in candidate \
             else ""
         head = head.strip("[]()\u00ab\u00bb").casefold()

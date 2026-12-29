@@ -23,6 +23,7 @@ STREAMS = frozenset((
 ))
 CLAIMS = frozenset(("escalation", "deescalation", "steady"))
 
+
 def judged_situation_brief(
     *,
     streams: Any,

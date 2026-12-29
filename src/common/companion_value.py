@@ -13,6 +13,8 @@ exact True opt-in may send (dsh-Go ships stats on by default).
 Garbage input reads None, never defaults to remote.
 """
 
+import re as _re
+
 _MODES = ("local", "remote", "remote_only")
 
 
@@ -58,7 +60,6 @@ def stats_may_send(opt_in=None):
 # undeclared permission refused, sensitive effects (payment/
 # delete/publish/terminal/outbound) never load direct -- they go
 # through the approval gate. Garbage reads None, never loads.
-import re as _re
 
 _MODULE_RE = _re.compile(r"[A-Z][A-Za-z0-9]{0,63}")
 _MODULE_ARCHS = ("new", "legacy_bridge")

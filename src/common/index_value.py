@@ -582,7 +582,6 @@ def path_text_or_none(value: Any) -> Optional[str]:
     return text
 
 
-
 # --- XERJ audit 20261229: local-index claim judgement ---
 # XERJ (Apache-2.0 public engine; release binaries bundle
 # proprietary Query-1/1.5 model crates and differ from the
@@ -597,6 +596,8 @@ def path_text_or_none(value: Any) -> Optional[str]:
 # claim and exposed beyond loopback refuses outright, and a
 # release binary that is not the public source is never
 # authority. Garbage reads None and never claims indexed.
+
+
 INDEX_EMBEDDERS = frozenset(
     {"lexical_local", "neural_local", "remote"})
 INDEX_SOURCES = frozenset({"public_source", "release_binary"})

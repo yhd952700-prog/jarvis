@@ -661,9 +661,16 @@ def _report_params_clean(value: Any, depth: int = 0) -> Any:
         result = {}
         seen: set = set()
         for key, item in value.items():
-            if type(key) is not str \
-                    or _is_plaintext_field(key) \
-                    or _synonym_namespace_refused(key):
+            # ci49: typed numeric fact keys (kind/value/
+            # special) are the IPC fact shape, not sensitive
+            # fields; dropping value made every int summary
+            # read as overflow in the TS core.
+            if type(key) is not str or (
+                    key not in ("kind", "value", "special")
+                    and not (key.endswith("_token")
+                             and type(item) is int)
+                    and (_is_plaintext_field(key)
+                         or _synonym_namespace_refused(key))):
                 continue
             folded = shadow_word(key)
             if folded in seen:

@@ -368,9 +368,15 @@ def secret_path(value) -> Optional[str]:
                 or _wrapped_or_tail(segment) \
                 or _wrapped_or_tail(stem) \
                 or overlay_mark_refused(segment) \
-                or any(ch in segment for ch in "\u2022\u2044\u00b7") \
-                or _labelled_identity(segment) \
-                or _labelled_identity(stem):
+                or any(ch in segment for ch in "\u2022\u2044\u00b7"):
+            return None
+        # ci49: a path segment naming a topic
+        # (test_card_short_number_masked0) is a directory,
+        # not a labelled credential; actual secret values
+        # in a segment still refuse.
+        from .grant_value import _split_secret
+        from .redaction import contains_secret
+        if contains_secret(segment) or _split_secret(segment):
             return None
     return value
 

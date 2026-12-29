@@ -756,14 +756,15 @@ def _contains_secret_joined_scan(text: str) -> bool:
     from src.common.grant_value import _split_secret
     from src.common.payload_value import secret_text
     from src.common.redaction import contains_secret
-    from src.common.session_value import secret_shaped_text
 
     # Leet/synonym/QP secret (gdpr-check-i): "p@ssword <v>" /
     # "reset_code=<v>" / "=73k-..." rode body text/details
     # while payload/session faces already refused them;
     # judgement delegates those authorities, no local copy.
-    if contains_secret(text) or secret_text(text) \
-            or secret_shaped_text(text):
+    # ci49: session labelled judgement refused prose
+    # ("information security for all personnel"); labelled
+    # credential shapes judge via _labelled_bad at callers.
+    if contains_secret(text) or secret_text(text):
         return True
     # Synonym label + spaced value ("reset_code ABC123456"):
     # the field name itself is not prose; a following value

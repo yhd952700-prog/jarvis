@@ -111,7 +111,12 @@ def text_or_none(value: Any, max_len: int, *,
     # judgement delegates to the auth authority.
     from src.common.auth_value import _split_secret
 
-    if _split_secret(text):
+    # ci49: a bare email UID (abc@google.com) is an identity,
+    # not a credential (principal keep list parity).
+    import re as _re
+    if not _re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text) and _split_secret(text):
         return None
     # calendar-check-h: encoded / unicode-hyphen secrets
     # (%73k-..., sk&#45;..., sk\u2010...) rode titles past

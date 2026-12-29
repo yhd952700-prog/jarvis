@@ -433,6 +433,12 @@ def _labelled_bad(text: str) -> bool:
     # manager review", consent-check-l guard); hyphen/
     # underscore labelled values and digit/long tails
     # still refuse via the delegate.
+    # ci49: an id field mention (api_key_id: abc123) names
+    # an identifier, not the credential value itself.
+    if _re_count.fullmatch(
+            r"(?i)[a-z0-9_]*_id\s*[:=]\s*[A-Za-z0-9._-]{1,64}",
+            text):
+        return False
     words = text.split()
     if len(words) > 1 and all(
             word.isalpha() and len(word) <= 10

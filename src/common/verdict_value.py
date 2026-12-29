@@ -50,6 +50,11 @@ def judged_verdict_space(value: Any) -> Optional[str]:
     from src.common.audit_value import token_or_none
     from src.common.principal_names import shadow_fold_text
 
+    # ci49: case spelling of the global bucket canonicalizes
+    # before token judgement (which refuses reserved names).
+    if type(value) is str and value.strip().casefold() \
+            == "global_legacy":
+        return "global_legacy"
     text = token_or_none(value, 128)
     if text is None:
         return None

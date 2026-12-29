@@ -198,7 +198,7 @@ _BARE_EMAIL = re.compile(
     r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\Z")
 
 
-def _namespace_leet_labelled(text: str) -> bool:
+def _namespace_leet_labelled(text: str, *, labelled: bool = True) -> bool:
     """Namespace/leet-reserved/labelled second identity (g).
 
     ``human``+CJK+``alice`` / ``nu11`` member and pattern
@@ -213,7 +213,7 @@ def _namespace_leet_labelled(text: str) -> bool:
     from src.common.mascot_value import (
         _labelled_bad_text, _leet_reserved)
 
-    if _labelled_bad_text(text):
+    if labelled and _labelled_bad_text(text):
         return True
     for part in re.split(r"[/\s]+", text):
         if not part or part in ("*", "**"):
@@ -230,8 +230,9 @@ def _namespace_leet_labelled(text: str) -> bool:
         # Labelled judgement on the stem: an extension tail
         # must not lengthen a prose tail into a value
         # (bank-account-explained.txt keeps).
-        if _labelled_bad_text(stem) or _labelled_bad_text(
-                re.sub(r"[-_]+", " ", stem)):
+        if labelled and (_labelled_bad_text(stem)
+                         or _labelled_bad_text(
+                             re.sub(r"[-_]+", " ", stem))):
             return True
     return False
 

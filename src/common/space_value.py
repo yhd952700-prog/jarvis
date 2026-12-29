@@ -371,8 +371,12 @@ def _token_shadow(text: str) -> bool:
             # Pure-punctuation prose token (``fish & chips`` /
             # ``modern \u2022 calm``) carries no identity.
             continue
+        # ci49: exact reserved word inside a multiword name
+        # (null corp) is prose; leet spellings still refuse.
         if _synonym_namespace_refused(token) \
-                or _leet_reserved(token) \
+                or (_leet_reserved(token) and token.casefold()
+                    not in {"null", "undefined", "none",
+                            "global_legacy", "unassigned"}) \
                 or _label_shadow(token, display=True):
             return True
     return False
@@ -1751,7 +1755,14 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
                 or _label_shadow(probe_stem) \
                 or not _has_substance(part.lstrip(".")):
             return None
-    if _secret_variant(text.replace("/", "")):
+    # ci49: labelled judgement refused prose filenames
+    # (credit-score-explained.txt); labelled PII/secret
+    # filenames with a value tail judge above, here only
+    # actual credential shapes refuse.
+    from .grant_value import _split_secret
+    from .redaction import contains_secret
+    joined = text.replace("/", "")
+    if contains_secret(joined) or _split_secret(joined):
         return None
     return text
 

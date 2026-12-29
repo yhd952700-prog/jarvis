@@ -881,7 +881,6 @@ def tool_output_may_enter_context(raw_chars: Any, indexed: Any,
         raw_chars, indexed, summary_chars) is not None
 
 
-
 # RTK audit 2026-12-29 (queue 139; rtk-ai/rtk CLI/filters
 # Apache-2.0, engine/ and proxy/ BUSL-1.1 not taken; design
 # only, no code copied): a CLI proxy compresses command output
@@ -895,6 +894,7 @@ def tool_output_may_enter_context(raw_chars: Any, indexed: Any,
 # than raw, or a command rewrite could dodge approval of the
 # original command. Sole authority here; garbage reads None,
 # never filtered-as-complete.
+
 
 _COMMAND_FILTER_KINDS = frozenset({
     "git_status", "git_diff", "git_log", "pytest", "cargo_test",

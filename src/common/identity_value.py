@@ -235,12 +235,26 @@ def permission_or_none(value: Any) -> Optional[str]:
     # fullwidth/homoglyph ``read:all`` was a second permission
     # grant/revoke/check disagreed on, and folding it would
     # widen a shadow spelling into capability (e).
-    if not judged or _fold_shadow(judged) != judged \
-            or _enclosing_mark(judged) or _secret_shaped(judged) \
+    if not judged or " " in judged \
+            or _fold_shadow(judged) != judged \
+            or _enclosing_mark(judged) or _permission_secret(judged) \
             or _identity_shape_bad(judged, namespace=False) \
             or judged.casefold() in _RESERVED_IDENTITIES:
         return None
     return judged
+
+
+def _permission_secret(text: str) -> bool:
+    # ci49: a permission token (``account:read``) is internal
+    # vocabulary, not a credential or a shadow identity; the
+    # labelled/namespace judgement refused every account scope
+    # and member creation failed as ACCOUNT_EXISTS.  Only an
+    # actual credential value refuses on this face.
+    from src.common.distill_value import secret_shaped
+    from src.common.grant_value import _split_secret
+    from src.common.redaction import contains_secret
+    return contains_secret(text) or _split_secret(text) \
+        or secret_shaped(text)
 
 
 def permissions_or_none(value: Any) -> Optional[Set[str]]:

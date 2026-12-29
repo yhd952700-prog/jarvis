@@ -860,7 +860,6 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
             "findings": list(findings.values())}
 
 
-
 def judged_trivy_report(report: Any) -> dict[str, Any]:
     """Admit a Trivy JSON report to the same fail-closed gate as
     OSV (queue 96 Trivy audit, 20261229).

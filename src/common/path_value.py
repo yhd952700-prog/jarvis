@@ -124,10 +124,15 @@ def mixed_homoglyph(text: str) -> bool:
 
 def _split_secret_shape(text: str) -> bool:
     """Separator-split secret is the same secret (glob-check-c)."""
-    from .audit_value import _split_secret
+    from .grant_value import _split_secret
+    from .redaction import contains_secret
     from .session_value import secret_shaped_text
 
-    if _split_secret(text):
+    # ci49: a path component is a filename, not labelled text;
+    # ``test_approval_card_and_decisio0`` (pytest tmp dir) read
+    # as a labelled card value and every write under it failed
+    # ``invalid directory``.  Actual credential tokens still refuse.
+    if contains_secret(text) or _split_secret(text):
         return True
     compact = "".join(
         ch for ch in text
@@ -223,8 +228,6 @@ def component_or_none(value: Any) -> Optional[str]:
     (path-check-c): fullwidth reserved/illegal/separator shapes
     fold then judge, homoglyph/filler/noncharacter refuse.
     """
-    from .session_value import secret_shaped_text
-
     raw = _exact_text(value, _MAX_FILENAME_CHARS)
     if raw is None or not raw or _shadow_shape(raw) \
             or _ENCODED_SHAPE.search(raw):
@@ -236,7 +239,7 @@ def component_or_none(value: Any) -> Optional[str]:
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or text.startswith(" ") \
             or _ILLEGAL_COMPONENT.intersection(text) \
-            or _invisible(text) or secret_shaped_text(text) \
+            or _invisible(text) \
             or _split_secret_shape(text) or not _stem_substance(text):
         return None
     if _windows_alias_stem(text):
@@ -332,10 +335,8 @@ _GLOB_SHADOW_SHAPE = _ENCODED_SHAPE
 
 
 def _glob_text_or_none(value: Any, limit: int) -> Optional[str]:
-    from .session_value import secret_shaped_text
-
     text = _exact_text(value, limit)
-    if text is None or _invisible(text) or secret_shaped_text(text) \
+    if text is None or _invisible(text) \
             or filler_or_noncharacter(text) or mixed_homoglyph(text) \
             or _split_secret_shape(text) \
             or _GLOB_SHADOW_SHAPE.search(text):
@@ -363,13 +364,10 @@ def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
     name is escaped here (sole authority); garbage reads None and the
     caller skips cleanup fail-closed.
     """
-    from .session_value import secret_shaped_text
-
     # One component only: a slash/traversal/ADS/reserved name is a
     # Windows alias or leaves the directory the caller globs in.
     literal = alias_component_or_none(name)
-    if literal is not None and (secret_shaped_text(literal)
-                                or _invisible(literal)
+    if literal is not None and (_invisible(literal)
                                 or filler_or_noncharacter(literal)
                                 or mixed_homoglyph(literal)
                                 or _split_secret_shape(literal)):
@@ -377,7 +375,6 @@ def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
     suffix = _exact_text(tail, _MAX_PATTERN_CHARS)
     if literal is None or suffix is None or "/" in suffix \
             or "\\" in suffix or _invisible(suffix) \
-            or secret_shaped_text(suffix) \
             or filler_or_noncharacter(suffix) \
             or mixed_homoglyph(suffix) \
             or _split_secret_shape(suffix):

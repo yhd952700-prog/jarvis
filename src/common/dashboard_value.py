@@ -31,7 +31,10 @@ rows skipped), never str()-ified; garbage scope reads empty
 (fail-closed, never "all"); a garbage verdict refuses with a
 neutral ValueError so no chart is fabricated.
 """
+
 from __future__ import annotations
+
+import re as _re
 
 import math
 import unicodedata
@@ -628,7 +631,6 @@ def breakdown_verdict(verdict: Any, row_count: Any) -> dict:
 # and timeout are bounded, results are labelled with source
 # and time, and data never mixes across Spaces. Garbage reads
 # None, never runs.
-import re as _re
 
 _SOURCE_RE = _re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 MAX_QUERY_ROWS = 10_000

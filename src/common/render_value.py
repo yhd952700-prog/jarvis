@@ -368,6 +368,8 @@ def judged_three_scene(*, revision, renderer, engines,
 
 def three_scene_may_render(**kwargs) -> bool:
     return judged_three_scene(**kwargs) == "render"
+
+
 def judged_3d_backend(*, engine, requested, webgpu_supported,
                       init_awaited, scene_created, dispose_plan):
     """Babylon audit 2026-12-29: backend chosen at startup, never swapped.
@@ -470,6 +472,8 @@ def scene_instance_may_mount(**kwargs) -> bool:
 # URLs and executable script assets refuse by name), preload is
 # size-bounded (large assets must lazy-load), an unload plan is
 # mandatory, garbage reads None and never loads.
+
+
 SCENE_ASSET_TYPES = ("container", "texture", "audio",
                      "animation", "material")
 MAX_SCENE_ASSET_BYTES = 64 * 1024 * 1024
@@ -505,7 +509,6 @@ def scene_asset_may_load(**kwargs) -> bool:
     return judged_scene_asset(**kwargs) in ("load_preload", "load_lazy")
 
 
-
 # React Three Fiber audit (queue 114, 20261229, MIT, design
 # learned, no code taken): declarative three.js rendering
 # with frameloop always/demand/never -- demand draws only
@@ -517,6 +520,8 @@ def scene_asset_may_load(**kwargs) -> bool:
 # pair (9<->19, 8<->18). Jarvis declarative 3D loops run
 # only under the same discipline; three.js stays the sole
 # 3D engine. Garbage reads None, never runs.
+
+
 R3F_FRAMELOOPS = ("always", "demand", "never")
 R3F_REACT_PAIRING = {9: 19, 8: 18}
 
@@ -561,7 +566,6 @@ def declarative_loop_may_run(**kwargs) -> bool:
     return judged_declarative_loop(**kwargs) == "run"
 
 
-
 # Excalidraw audit (queue 127, 20261229, MIT, design learned,
 # no code taken): infinite hand-drawn whiteboard, open JSON
 # scene of typed elements, images embedded as base64 files,
@@ -573,6 +577,8 @@ def declarative_loop_may_run(**kwargs) -> bool:
 # elements and embedded files bounded, web embeds refused,
 # sharing needs owner approval, a key on the server refuses
 # the E2EE claim, garbage reads None and never opens.
+
+
 WHITEBOARD_EXPORTS = ("png", "svg", "json")
 WHITEBOARD_MAX_ELEMENTS = 10000
 WHITEBOARD_MAX_EMBEDDED_BYTES = 33554432
@@ -691,6 +697,8 @@ def text_diagram_may_render(**kwargs) -> bool:
 # named Space, registered series types only, bounded data
 # points, option is data not code, remote dataset needs
 # owner approval, dispose planned, garbage reads None.
+
+
 CHART_RENDERERS = ("canvas", "svg")
 CHART_SERIES_TYPES = (
     "line", "bar", "pie", "scatter", "radar", "heatmap",
@@ -814,6 +822,8 @@ def canvas_chart_may_draw(**kwargs) -> bool:
 # Canvas above it, text alternative required, colour never
 # the sole encoding, bounded transitions honouring reduced
 # motion, garbage reads None and never renders.
+
+
 DATA_VIZ_MODULES = (
     "d3-array", "d3-axis", "d3-brush", "d3-chord", "d3-color",
     "d3-contour", "d3-delaunay", "d3-dispatch", "d3-drag",
@@ -884,7 +894,6 @@ def data_viz_may_render(**kwargs) -> bool:
     return judged_data_viz_binding(**kwargs) == "render"
 
 
-
 # Leaflet audit (queue 132, 20261229, BSD-2-Clause, design
 # learned, no code taken): ~42KB interactive map library,
 # tile layers from a {z}/{x}/{y} URL template, vector layers,
@@ -898,6 +907,8 @@ def data_viz_may_render(**kwargs) -> bool:
 # zoom and marker count bounded, precise location needs
 # owner approval, bulk prefetch refused, dispose planned,
 # garbage reads None and never renders.
+
+
 MAP_TILE_SOURCES = (
     "meta_maps", "osm_standard", "owner_tile_server",
     "offline_pack",

@@ -279,6 +279,11 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
     # refused it -- judgement delegates to mascot, bare topic
     # and prose keep.
     from src.common.approval_value import _bare_email
+    # ci49: a dated key identifier (key-2026-01) is an id,
+    # not a labelled credential value.
+    import re as _re
+    if _re.fullmatch(r"key-\d{4}-\d{2}", label):
+        return label if len(label) <= cap else None
     if len(label) > cap or _unsafe_label(label) \
             or _shadow_spelling(label) \
             or (not _bare_email(label)

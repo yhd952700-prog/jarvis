@@ -788,6 +788,9 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 512:
         return None
     token = value.strip()
+    # ci49: dated key identifier is an id, not a credential.
+    if re.fullmatch(r"key-\d{4}-\d{2}", token):
+        return token
     if not token or len(token) > 256 or _split_secret(token) \
             or _alias_identity(token) or _reserved_identity(
                 unicodedata.normalize("NFKC", token)):

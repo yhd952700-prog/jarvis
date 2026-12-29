@@ -902,13 +902,13 @@ def external_agent_may_start(**kwargs) -> bool:
     return judged_external_agent_session(**kwargs) == "start"
 
 
-
 # --- Karpathy-skills audit (queue 136, design learned) ---
 # One short guidelines file, four rules: think before coding,
 # simplicity first, surgical changes, goal-driven execution.
 # Jarvis stricter: assumptions stated, major ambiguity asked,
 # no unrequested features/speculative abstraction, surgical
 # bounded scope, verifiable goal + verification plan.
+
 
 AMBIGUITY_LEVELS = frozenset({"none", "minor", "major"})
 

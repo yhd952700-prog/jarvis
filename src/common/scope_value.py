@@ -49,7 +49,13 @@ def _split_secret_shaped(text: str) -> bool:
     are scanned too, so an encoded secret prefix never latches.
     """
     from src.common.grant_value import _split_secret
-    from src.common.session_value import secret_shaped_text
+    from src.common.redaction import contains_secret
+
+    # ci49: a route key is a URL + token fingerprint
+    # (``.../pending#<12 hex>``); labelled judgement refused
+    # every tray latch.  Actual credential values still refuse.
+    def secret_shaped_text(copy: str) -> bool:
+        return contains_secret(copy)
 
     copies = [text]
     decoded = text

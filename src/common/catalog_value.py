@@ -331,8 +331,13 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
                for seg in _segs
                if not _re.fullmatch(r"\+\d{7,15}", seg)):
             _channel_id = None
+    # ci49: allow_reserved free text "(null)" is an ordinary
+    # word; labelled judgement must not re-refuse it as secret.
+    _reserved_free = allow_reserved is True and text.strip(
+        "()[]{}<>'\"`*.,!-_").casefold() in {
+        "null", "none", "undefined", "n/a"}
     if allow_secret is not True and not _bare_email \
-            and not _channel_id:
+            and not _channel_id and not _reserved_free:
         from src.common.grant_value import _split_secret
         # Underscore is a secret character itself, so the grant
         # punctuation fold keeps it; s_k- is still the split

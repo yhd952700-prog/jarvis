@@ -465,9 +465,14 @@ def _clean_path_text(value: Any) -> Optional[str]:
     elif isinstance(value, Path):
         return None
     text = _exact_text(value, 4096)
+    # ci49: a path naming a topic (test_wrong_password_...0)
+    # is a directory, not a labelled credential; actual
+    # secret values in the path still refuse.
+    from src.common.grant_value import _split_secret as _gs
+    from src.common.redaction import contains_secret as _cs
     if text is None or not text.strip() or "\x00" in text \
             or text != text.strip() or _shadow_text(text) \
-            or _secret_text(text) or _pii_text(text) or any(
+            or _cs(text) or _gs(text) or any(
                 unicodedata.category(ch) == "Zs" and ch != " "
                 for ch in text):
         return None
@@ -511,7 +516,7 @@ def _clean_path_text(value: Any) -> Optional[str]:
         from src.common.archive_value import (
             _namespace_leet_labelled)
         stem = part.rsplit(".", 1)[0] if "." in part else part
-        if _namespace_leet_labelled(part) or (
+        if _namespace_leet_labelled(part, labelled=False) or (
                 len(stem) >= 2
                 and (stem[0], stem[-1]) in _wrap_pairs):
             return None

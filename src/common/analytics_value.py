@@ -545,6 +545,8 @@ def visitor_may_be_counted(**kwargs: Any) -> bool:
 # shapes read None and never execute.  SQLite stays the
 # transactional storage authority; this judges admission
 # only, it is not a second storage engine.
+
+
 MAX_ANALYTICAL_ROWS = 100_000
 MAX_ANALYTICAL_TIMEOUT_SECONDS = 300
 
