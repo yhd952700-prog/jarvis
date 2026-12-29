@@ -361,6 +361,8 @@ def wake_stream_may_open(wake_detected: Any,
     return judged_wake_stream(
         wake_detected, since_wake_ms, aec_capable) in (
             "full_duplex", "half_duplex")
+
+
 def judged_wake_word(score: Any, threshold: Any,
                      phrase_exact: Any, vad_speech: Any,
                      owner_opt_in: Any) -> Optional[str]:
@@ -405,3 +407,42 @@ def wake_word_may_listen(score: Any, threshold: Any,
     return judged_wake_word(
         score, threshold, phrase_exact, vad_speech,
         owner_opt_in) == "wake"
+
+
+#: Hotword boost (FunASR audit 2026-12-29): contextual
+#: ASR boosts domain words by weight; bounded weight
+#: recognises names, excessive weight manufactures
+#: substitutions everywhere.
+MAX_HOTWORD_WEIGHT = 50
+MAX_HOTWORD_CHARS = 32
+
+
+def judged_hotword_boost(word: Any,
+                         weight: Any) -> Optional[str]:
+    """Hotword-boost verdict (FunASR audit).
+
+    Sole authority for applying an ASR hotword: an exact
+    bounded word (no whitespace or control characters)
+    with weight 1..50 reads ``apply``; weight 0 reads
+    ``no_boost``; above the cap reads
+    ``refuse_overboost`` -- an over-boosted hotword is
+    heard in audio that never said it. Garbage word or
+    weight (shadow bool/string/float/negative) reads
+    None and never applies.
+    """
+    if type(word) is not str \
+            or not 1 <= len(word) <= MAX_HOTWORD_CHARS \
+            or any(ch.isspace() or ord(ch) < 32
+                   for ch in word) \
+            or type(weight) is not int or weight < 0:
+        return None
+    if weight == 0:
+        return "no_boost"
+    if weight > MAX_HOTWORD_WEIGHT:
+        return "refuse_overboost"
+    return "apply"
+
+
+def hotword_may_apply(word: Any, weight: Any) -> bool:
+    """Only an exact apply verdict boosts the hotword."""
+    return judged_hotword_boost(word, weight) == "apply"
