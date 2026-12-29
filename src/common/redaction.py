@@ -97,13 +97,18 @@ from typing import Any, Dict, List, Tuple
 #: 收件人空格/客户姓名/负责人姓名/加密钱包/度分秒坐标/lat-lng 分写/
 #: 美式括号电话/00 国际前缀/学号工号员工编号军官证号此前漏遮且自检
 #: 假干净；升版触发旧日志按新规则重扫一轮。
+#: v23（2026-12-28 leak-check-f）：编码首字母/空格拆分凭据标签、
+#: 标点拆分 sk- 令牌、命令形口令（sshpass/curl -u/mysql -p/
+#: docker login -p/redis-cli -a/mongosh -p/htpasswd -b）、
+#: seed phrase/backup codes 空格标签、minisign 短体、BTC WIF
+#: 此前三面漏遮且自检/导出闸假干净；升版触发旧日志重扫一轮。
 #: v22（2026-12-28 pii-check-e）：澳门/居住/残疾/教师/律师/不动产/
 #: 保单/贷款/病历/序列号/SIM/指纹等标注证件号、统一社会信用代码/
 #: 纳税人识别号、抖音/小红书/微信支付/QQ号码/ENS/Plus Code、车牌
 #: 空格形、括号区号座机、中文数字电话身份证生日、姓名拼音/英文名、
 #: 空格邮箱、工资年薪/诊断/血型/身高体重/婚姻/民族/宗教/政治面貌/
 #: 开户行/卡片有效期此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "22"
+REDACTION_VERSION = "23"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -212,7 +217,12 @@ def _strip_invisible_insertions(text: str) -> str:
 _ENCODED_LETTER = re.compile(
     r"(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});"
     r"|\\u00([0-9A-Fa-f]{2})|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])"
-    r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)")
+    r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)"
+    # 首字母编码（&#112;assword=/%70assword=/\u0070assword=）：前面无
+    # 字母可锚，只在后面跟字母串+赋值分隔符时解，&#112;aragraph 不动。
+    r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
+    r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:])")
 
 
 def _decode_encoded_label(text: str) -> str:
@@ -221,7 +231,8 @@ def _decode_encoded_label(text: str) -> str:
 
     def repl(m):
         hexpart = next(g for g in m.groups() if g is not None)
-        if m.group(2) is not None or m.group(6) is not None:
+        if m.group(2) is not None or m.group(6) is not None \
+                or m.group(9) is not None:
             code = int(hexpart)
         else:
             code = int(hexpart, 16)
@@ -233,12 +244,28 @@ def _decode_encoded_label(text: str) -> str:
     return _ENCODED_LETTER.sub(repl, text)
 
 
+_SPACED_LABELS = ("password", "passwd", "token", "secret", "apikey")
+_SPACED_LABEL = re.compile(
+    r"(?i)(?<![A-Za-z])(?:"
+    + "|".join(r"\s".join(label) for label in _SPACED_LABELS)
+    + r")(?=\s*[=:])")
+
+
+def _collapse_spaced_labels(text: str) -> str:
+    """空格拆分标签（p a s s w o r d =）折回整词；只认已知凭据词+赋值符。"""
+    if " " not in text:
+        return text
+    return _SPACED_LABEL.sub(
+        lambda m: re.sub(r"\s", "", m.group(0)).lower(), text)
+
+
 def _normalize_evasion(text: str) -> str:
     if any(c in text for c in _ZERO_WIDTH):
         text = "".join(c for c in text if c not in _ZERO_WIDTH)
     text = _strip_invisible_insertions(text)
     text = _fold_confusables(text)
     text = _decode_encoded_label(text)
+    text = _collapse_spaced_labels(text)
     text = text.translate(_EVASION_TABLE)
     # 异形十进制数字（阿拉伯-印度/天城文等 Nd 类）折 ASCII，与全角同口径。
     if any(c.isdigit() and not c.isascii() for c in text):
@@ -489,7 +516,7 @@ _HASH_MATERIAL = re.compile(
     r"|(?i:\b(password\s+ENC\s+))\S+"
     r"|(?i:\b(password\s+7\s+))[0-9A-Fa-f]{4,}"
     r"|(?i:(untrusted comment: (?:minisign|signify) secret key\s*\r?\n?))"
-    r"RWR[A-Za-z0-9+/=]{40,}"
+    r"RWR[A-Za-z0-9+/=]{16,}"
 )
 # 空格/冒号分隔的特殊标签：requirepass、ldap -w、Unseal Key N。
 _SPACE_LABEL_CRED = re.compile(
@@ -581,8 +608,11 @@ _XML_CRED = re.compile(
 
 # 助记词/种子短语是多词值，通用 kv 只吃第一词会残留其余词；整行遮。
 _SEED_PHRASE = re.compile(
-    r"(?i)((?<![A-Za-z0-9])(?:seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
-    r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*)[^\r\n]+"
+    r"(?i)((?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?"
+    r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
+    r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*)"
+    r"(?!(?:none|configured|unconfigured|unset|missing|present|required|"
+    r"optional|redacted|masked|hidden|disabled|enabled)\b)[^\r\n]+"
 )
 
 #: ``Cookie`` / ``Set-Cookie`` 是整行多段 ``name=value; name=value``，通用
@@ -616,6 +646,27 @@ _WEBHOOK_URL = re.compile(
 )
 # Telegram bot token：<bot id>:<35 位左右令牌>。
 _TELEGRAM_TOKEN = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")
+
+# 命令形口令：sshpass -p/curl -u user:pass/mysql -p<pass>/
+# docker login -p/redis-cli -a/mongosh -p/htpasswd -b。此前整段落盘；
+# -p 单独提示输入、--password-stdin、curl -u 无口令不误伤。
+_COMMAND_CRED = re.compile(
+    r"(?i)\b(sshpass\s+-p\s*)[^\s,;\"']+"
+    r"|\b((?:curl|wget)\b[^\r\n]*?\s(?:-u|--user)[=\s]+[^\s:@/]+:)"
+    r"[^\s@\"']+"
+    r"|\b((?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p)"
+    r"(?=[^\s-])[^\s,;\"']+"
+    r"|\b((?:docker|podman|nerdctl)\s+login\b[^\r\n]*?"
+    r"\s(?:-p|--password)[=\s]+)[^\s,;\"']+"
+    r"|\b(redis-cli\b[^\r\n]*?\s(?:-a|--pass)[=\s]+)[^\s,;\"']+"
+    r"|\b((?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+)"
+    r"[^\s,;\"']+"
+    r"|\b(htpasswd\s+-b\w*\s+\S+\s+\S+\s+)[^\s,;\"']+"
+)
+# 标点拆分令牌（s,k-.../s(k-...）：distill 判定面已认，脱敏面同判。
+_SPLIT_SK = re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")
+# BTC WIF 私钥（5/K/L 开头 base58 51-52 位，形态 distinctive）。
+_BTC_WIF = re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")
 
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY_BLOCK, "***PRIVATE-KEY-REDACTED***"),
@@ -720,6 +771,9 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_SPACE_LABEL_CRED, lambda m: (m.group(1) or m.group(2)
                                    or m.group(3)) + REDACTED),
     (_SPACE_PASSWORD, rf"\1{REDACTED}"),
+    (_COMMAND_CRED, lambda m: next(g for g in m.groups() if g) + REDACTED),
+    (_SPLIT_SK, REDACTED),
+    (_BTC_WIF, REDACTED),
     (_YAML_BLOCK_CRED, lambda m: m.group(1) + " " + REDACTED
      + ("\n" if m.group(2).endswith("\n") else "")),
     (_XML_CRED, rf"\1{REDACTED}\2"),
@@ -974,8 +1028,11 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
+            r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?"
+            r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
             r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*" + _BENIGN_VALUE
+            + r"(?!(?:none|configured|unconfigured|unset|missing|present|"
+            r"required|optional|redacted|masked|hidden|disabled|enabled)\b)\S"
         ),
     ),
     ("密钥或令牌", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}")),
@@ -1101,13 +1158,28 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|\$9\$[A-Za-z0-9./+-]{10,}"
         r"|(?i:\bpassword\s+(?:ENC\s+\S+|7\s+[0-9A-Fa-f]{4,}))"
         r"|(?i:untrusted comment: (?:minisign|signify) secret key\s*\r?\n?"
-        r"RWR[A-Za-z0-9+/=]{40,})"
+        r"RWR[A-Za-z0-9+/=]{16,})"
         r"|(?i:-{4,5} ?BEGIN [A-Z0-9 ]*PRIVATE KEY)")),
     ("密钥或令牌", re.compile(
         r"(?i)\b(?:requirepass\s+|unseal[\s_-]?key(?:\s+\d+)?\s*[:=]\s*)"
         + _BENIGN_VALUE + r"\S{3,}"
         r"|\bldapsearch\b[^\r\n]*?\s-w\s+" + _BENIGN_VALUE + r"\S{3,}"
         r"|(?i:--token\s+[a-z0-9]{6}\.[a-z0-9]{16}\b)")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\bsshpass\s+-p\s*" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\b(?:curl|wget)\b[^\r\n]*?\s(?:-u|--user)[=\s]+[^\s:@/]+:"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p"
+        r"(?=[^\s-])" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\b(?:docker|podman|nerdctl)\s+login\b[^\r\n]*?"
+        r"\s(?:-p|--password)[=\s]+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bredis-cli\b[^\r\n]*?\s(?:-a|--pass)[=\s]+"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|\b(?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}")),
+    ("密钥或令牌", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
+    ("密钥或令牌", re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
     # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
     # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）

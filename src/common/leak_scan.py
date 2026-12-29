@@ -181,13 +181,13 @@ RULES: tuple[Rule, ...] = (
             r"totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
-            r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
+            r"recovery[ _-]?codes?|backup[ _-]?codes?|auth[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
             r"pgpassword|rediscli[_-]?auth|db[_-]?pass|pass|auth|seed|psk|hmac|"
             r"signature|snmp[_-]?community|community[_-]?string|"
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"api[_-]?keys?|credentials?|"
-            r"seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
+            r"seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?)"
             r"[\"']?\s*(?:=>|::|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
@@ -266,7 +266,8 @@ RULES: tuple[Rule, ...] = (
             r"gl(?:rt|dt|soat|cbt|agent)-|do[oprt]_v1_|HRKU-|xprv|"
             r"pplx-|sbp_|tskey-(?:api|auth|client)-|sntrys_eyJ|phx_|"
             r"lsv2_(?:pt|sk)_|pcsk_|fw_|ops_eyJ|"
-            r"dckr_pat_|gl(?:sa|c)_|NRAK-|PMAK-|pscale_(?:tkn|pw)_|rnd_|"
+            r"dckr_pat_|gl(?:sa|c)_|NRAK-|PMAK-|pscale_(?:tkn|pw)_|rnd_"
+            r"|xai-|gsk_|r8_|dapi[0-9a-f]{16,}|ya29\.[A-Za-z0-9._-]{4,}|"
             r"sb_secret_|tvly-(?:dev-)?|jina_|csk-|LTAI|AKID|"
             r"pat-(?:na1|eu1|ap1)-|sgp_|bkua_|CCIPAT_)"
             r"[A-Za-z0-9._-]{8,}"
@@ -347,7 +348,7 @@ RULES: tuple[Rule, ...] = (
             r"|(?i:\bpassword\s+(?:ENC\s+(?!\*\*\*REDACTED)\S+"
             r"|7\s+[0-9A-Fa-f]{4,}))"
             r"|(?i:untrusted comment: (?:minisign|signify) secret key\s*\r?\n?"
-            r"RWR[A-Za-z0-9+/=]{40,})"
+            r"RWR[A-Za-z0-9+/=]{16,})"
             r"|(?i:-{4,5} ?BEGIN [A-Z0-9 ]*PRIVATE KEY)"
         ),
     ),
@@ -368,7 +369,107 @@ RULES: tuple[Rule, ...] = (
         "凭据字段明文",
         re.compile(r"(?i:--token\s+[a-z0-9]{6}\.[a-z0-9]{16}\b)"),
     ),
+    # 命令形口令（sshpass/curl -u/mysql -p/docker login -p/
+    # redis-cli -a/mongosh -p/htpasswd -b）；提示输入/stdin 不误伤。
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bsshpass\s+-p\s*([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:curl|wget)\b[^\r\n]*?\s(?:-u|--user)"
+                    r"[=\s]+[^\s:@/]+:([^\s@\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b"
+                    r"[^\r\n]*?\s-p(?=[^\s-])([^\s,;\"']{4,})"),
+         value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:docker|podman|nerdctl)\s+login\b[^\r\n]*?"
+                    r"\s(?:-p|--password)[=\s]+([^\s,;\"']{4,})"),
+         value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bredis-cli\b[^\r\n]*?\s(?:-a|--pass)"
+                    r"[=\s]+([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\b(?:mongosh|mongo)\b[^\r\n]*?"
+                    r"\s(?:-p|--password)[=\s]+([^\s,;\"']{4,})"),
+         value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+"
+                    r"([^\s,;\"']{4,})"), value_group=1),
+    # 标点拆分 sk- 令牌与 BTC WIF 私钥。
+    Rule("sk 明文", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
+    Rule("厂商前缀令牌",
+         re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")),
 )
+
+
+_CONFUSABLES = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K",
+    "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0422": "T", "\u0425": "X",
+    "\u03bf": "o", "\u03c1": "p", "\u03bd": "v", "\u03ba": "k",
+    "\u03b9": "i", "\u03c7": "x", "\u03b1": "a",
+}
+_ENCODED = re.compile(
+    r"(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
+    r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])"
+    r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)"
+    r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
+    r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:])")
+_SPACED_LABEL = re.compile(
+    r"(?i)(?<![A-Za-z])(?:"
+    + "|".join(r"\s".join(label) for label in
+               ("password", "passwd", "token", "secret", "apikey"))
+    + r")(?=\s*[=:])")
+
+
+def _evasion_view(body: str) -> str:
+    """规避视图（独立实现，不复用 redaction）：NFKC 折全角、剥零宽/
+    组合标记/bidi 插入、同形字折叠、编码标签解码、空格拆分标签折回。
+    只影响扫描判定，不回吐原文。"""
+    body = "".join(c for c in body
+                   if c not in "\u200b\u200c\u200d\u2060\ufeff"
+                               "\u00ad\u034f\u061c\u180e")
+    if not body.isascii():
+        out = []
+        for i, c in enumerate(body):
+            o = ord(c)
+            invisible = (0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
+                         or 0xE0000 <= o <= 0xE007F
+                         or o in (0x2028, 0x2029)
+                         or 0x202A <= o <= 0x202E or 0x2066 <= o <= 0x2069
+                         or unicodedata.category(c).startswith("M"))
+            if invisible and out and out[-1].isascii() and out[-1].isalnum() \
+                    and i + 1 < len(body) and body[i + 1].isascii() \
+                    and body[i + 1].isalnum():
+                continue
+            folded = _CONFUSABLES.get(c)
+            if folded is not None:
+                prev = body[i - 1] if i else ""
+                nxt = body[i + 1] if i + 1 < len(body) else ""
+                if (prev.isascii() and prev.isalpha()) or \
+                        (nxt.isascii() and nxt.isalpha()):
+                    c = folded
+            out.append(c)
+        body = "".join(out)
+    body = unicodedata.normalize("NFKC", body)
+    if any(t in body for t in ("%", "&#", "\\u", "\\x")):
+        def repl(m):
+            part = next(g for g in m.groups() if g is not None)
+            code = int(part) if (m.group(2) or m.group(6)
+                                 or m.group(9)) else int(part, 16)
+            if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
+                    or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A):
+                return chr(code)
+            return m.group(0)
+        body = _ENCODED.sub(repl, body)
+    if " " in body:
+        body = _SPACED_LABEL.sub(
+            lambda m: re.sub(r"\s", "", m.group(0)).lower(), body)
+    return body
 
 
 def _is_benign(value: str) -> bool:
@@ -388,12 +489,7 @@ def scan_text(text) -> dict[str, int]:
     body = text_for_scan(text)
     if body is None:
         return {"不可扫描": 1}
-    # 规避视图：NFKC 折全角、剥零宽字符后再扫（只影响扫描，不回吐原文）。
-    body = unicodedata.normalize("NFKC", body)
-    body = "".join(c for c in body
-                   if c not in "\u200b\u200c\u200d\u2060\ufeff"
-                               "\u00ad\u034f\u061c\u180e")
-    body = re.sub(r"(?<=[A-Za-z0-9])\ufe0f(?=[A-Za-z0-9])", "", body)
+    body = _evasion_view(body)
     hits: dict[str, int] = {}
     for rule in RULES:
         count = 0
