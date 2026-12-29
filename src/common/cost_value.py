@@ -87,9 +87,19 @@ def cost_label_or_none(value: Any, cap: int,
             return None
         if identity:
             from .approval_value import _reserved_identity
-            from .grant_value import _colon_shadow, _encoded_shadow
+            from .grant_value import (
+                _colon_shadow, _encoded_shadow,
+                _named_entity_shadow)
             from .path_value import _RESERVED_STEMS
             if _reserved_identity(label):
+                return None
+            # Entity/injection spellings are second identities
+            # beside the bare name (cost-check-j: alice&ampbob,
+            # alice&copybob, alice;bob, alice|bob rode policy/
+            # provider/model faces; grant authority already
+            # refused entities).  AT&T / spaced prose keep.
+            if _named_entity_shadow(label) or any(
+                    ch in label for ch in ";|,?#"):
                 return None
             stem = label.split(".", 1)[0]
             if " " not in label and "/" not in label \
@@ -372,8 +382,13 @@ def _clean_cost_metadata(value: Any) -> Any:
     keys are one key, first wins; ``author`` keeps."""
     from .auth_value import _sensitive_key
     from .grant_value import _split_secret
+    from .path_value import filler_or_noncharacter
     from .principal_names import shadow_fold_text
 
+    if type(value) is int and abs(value) > 9007199254740991:
+        # Beyond JS safe integer the sidecar reads back a
+        # different number (cost-check-j).
+        return _DROP
     if type(value) is dict:
         out: dict = {}
         seen = set()
@@ -394,7 +409,8 @@ def _clean_cost_metadata(value: Any) -> Any:
                 if (cleaned := _clean_cost_metadata(item))
                 is not _DROP]
     if type(value) is str and (
-            _split_secret(value) or _unsafe_text(value)):
+            _split_secret(value) or _unsafe_text(value)
+            or filler_or_noncharacter(value)):
         return _DROP
     return value
 
@@ -402,11 +418,43 @@ def _clean_cost_metadata(value: Any) -> Any:
 _DROP = object()
 
 
+def _prefilter_cost_metadata(value: Any, depth: int = 0) -> Any:
+    """Drop sensitive/shadow keys before the item cap.
+
+    judged_jsonable caps raw items first, so 1000 sensitive
+    keys hid the real entry behind them (cost-check-j).
+    Bounded scan collects judged entries; garbage does not
+    eat the cap."""
+    if depth > 8:
+        return value
+    if type(value) is dict:
+        from .auth_value import _sensitive_key
+        from .principal_names import shadow_fold_text
+
+        out: dict = {}
+        seen = set()
+        for key, item in list(value.items())[:10000]:
+            if len(out) >= 1000:
+                break
+            if type(key) is not str or _sensitive_key(key):
+                continue
+            folded = shadow_fold_text(key)
+            if folded in seen:
+                continue
+            seen.add(folded)
+            out[key] = _prefilter_cost_metadata(item, depth + 1)
+        return out
+    if type(value) is list:
+        return [_prefilter_cost_metadata(item, depth + 1)
+                for item in value[:1000]]
+    return value
+
+
 def cost_metadata_or_empty(value: Any) -> dict:
     """Bounded JSON-safe metadata; secret-named keys drop."""
     from .log_value import judged_jsonable
 
-    cleaned = judged_jsonable(value)
+    cleaned = judged_jsonable(_prefilter_cost_metadata(value))
     if not isinstance(cleaned, dict):
         return {}
     cleaned = _clean_cost_metadata(cleaned)
@@ -469,10 +517,14 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
     tier = value.get("tier")
     bots = value.get("bots")
     if type(tier) is not str or tier not in COST_ANOMALY_TIERS \
-            or type(bots) is not list or len(bots) > 10000:
+            or type(bots) is not list:
         return None
+    # Garbage rows must not hide a real anomaly behind the
+    # raw cap (cost-check-j): bounded scan, collect judged.
     cleaned = {}
-    for item in bots:
+    for item in bots[:30000]:
+        if len(cleaned) > 10000:
+            return None
         if type(item) is not dict:
             continue
         bot_keys = [shadow_fold_text(k) if type(k) is str else None
@@ -498,6 +550,8 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
         if type(basis) is str and basis in COST_ANOMALY_BASES:
             entry["judgement_basis"] = basis
         cleaned[index] = entry
+    if len(cleaned) > 10000:
+        return None
     return {"tier": tier, "bots": cleaned}
 
 
@@ -787,11 +841,14 @@ def cost_cli_budget_view_or_none(budget: Any) -> Optional[dict]:
             or period is None \
             or (category_raw is not None and not category) \
             or created_at is None \
-            or type(alerts_raw) is not list \
-            or len(alerts_raw) > MAX_COST_CLI_ALERTS:
+            or type(alerts_raw) is not list:
         return None
+    # Junk alerts must not hide a real triggered alert
+    # behind the raw cap (cost-check-j).
     alerts = []
-    for raw in alerts_raw:
+    for raw in alerts_raw[:10000]:
+        if len(alerts) >= MAX_COST_CLI_ALERTS:
+            break
         view = cost_cli_alert_view_or_none(raw)
         if view is not None:
             alerts.append(view)
