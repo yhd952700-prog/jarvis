@@ -159,3 +159,24 @@ café/中文/task-123 保留），不另立副本。守卫
 清单+CI 绿轮）。部署注意：命名空间/别名归属身份今后拒绝，
 metadata/payload 敏感同义词与嵌套 secret 键今后剥离，
 evil 子类与 2100 后时间戳读无信号。
+
+## 续批 i（2026-12-28）
+残留形状：实体/legacy 实体/编码/注入分隔/边缘身份
+（alice&ampbob/alice&copybob/alice;bob/%61lice/.alice）照作
+type/source/归属/pin/帧名/信封 source 与 correlation，
+与裸名并存；metadata/payload 只扫原始前帽，垃圾/敏感
+前缀藏掉真键；敏感同义词（jwt/dsn/database_url/
+connection_string/access_key/auth_code/verification_code/
+one_time_code）与编号变体（apikey2/api_key_0）照骑；
+编码/Unicode 连字符 secret 照骑 payload 与摘要；影子
+重复键静默覆盖；超 JS 安全整数照骑 payload/信封；
+filler 字形照骑 payload；编码词表（h&#105;gh/&#76;0）
+读错词；游标前导零第二拼写。判定仍归唯一权威
+`src/common/event_value.py`，形状/边缘委托 principal、
+命名实体委托 grant、解码委托 protocol、secret 形状
+委托 session，不另立副本；描述性 metadata 文本保留
+标点。守卫 `tests/test_event_check_i_20261228.py` 红 6
+后绿 6。存量坏行不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。部署注意：实体/注入/边缘事件身份
+今后拒绝，编号敏感键今后剥离，超安全整数读截断/
+拒绝，编码 scope/priority 读真词，前导零游标拒绝。

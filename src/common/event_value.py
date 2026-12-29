@@ -47,7 +47,8 @@ __all__ = [
 ]
 
 
-def event_label(raw: Any, max_len: int = MAX_LABEL) -> Optional[str]:
+def event_label(raw: Any, max_len: int = MAX_LABEL,
+                descriptive: bool = False) -> Optional[str]:
     """Canonical event label, delegating usage identity judgement.
 
     event-check-e: fullwidth/NBSP spellings were second event/
@@ -56,12 +57,32 @@ def event_label(raw: Any, max_len: int = MAX_LABEL) -> Optional[str]:
     separator-split-secret spellings rode in, and evil str hooks
     crashed.  One identity via usage_label_or_none; cafe/star/
     dotted types keep.
+
+    event-check-i: entity/legacy-entity/encoded/injection-
+    separator/edge spellings (``alice&ampbob``/``alice;bob``/
+    ``%61lice``/``.alice``) posed beside the bare identity in
+    type/source/attribution/pin/frame/envelope faces.  Shape
+    and edge judgement delegate to the principal authority,
+    named entities to the grant authority; descriptive text
+    (metadata values) is not an identity and keeps its
+    punctuation.
     """
     if type(raw) is str and raw.strip() in ("*", "\uff0a"):
         return "*"  # subscription wildcard, canonical one spelling
     from src.common.usage_value import usage_label_or_none
     label = usage_label_or_none(raw, max_len)
-    return label or None
+    if not label:
+        return None
+    if not descriptive:
+        from src.common.grant_value import _named_entity_shadow
+        from src.common.principal_names import (
+            identity_edge_refused, identity_shape_refused)
+        if identity_shape_refused(label) \
+                or identity_edge_refused(label) \
+                or _named_entity_shadow(label) \
+                or any(ch in label for ch in ";|<>?#,"):
+            return None
+    return label
 
 
 def attribution_id(raw: Any) -> Optional[str]:
@@ -101,6 +122,13 @@ def _enum_spelling(raw: Any) -> Optional[str]:
             raw = raw.value
         except Exception:
             return None
+    if type(raw) is str:
+        # event-check-i: encoded shadow vocabulary read the
+        # wrong word (``h&#105;gh`` read normal, ``&#76;0``
+        # read closed L7); decoding delegates to the protocol
+        # authority, the decoded spelling is the true word.
+        from src.common.protocol_value import decoded_identity_text
+        raw = decoded_identity_text(raw)
     label = event_label(raw, 32)
     return label
 
@@ -131,13 +159,22 @@ _SENSITIVE_KEYS = frozenset({
     "privatekey", "accesstoken", "refreshtoken", "cvv", "cvc",
     "signature", "signingkey", "encryptionkey", "masterkey",
     "recoverycode", "backupcode", "csrf", "sessionid", "cookie",
+    # event-check-i: synonyms/numbered spellings rode metadata
+    # and payload verbatim beside the judged names.
+    "jwt", "dsn", "databaseurl", "connectionstring", "accesskey",
+    "authcode", "verificationcode", "onetimecode",
 })
 
 
 def _sensitive_key(name: str) -> bool:
     squashed = "".join(
         ch for ch in name.casefold() if ch.isalnum())
-    return squashed in _SENSITIVE_KEYS
+    if squashed in _SENSITIVE_KEYS:
+        return True
+    # Numbered variants (apikey2/password2/api_key_0) are the
+    # same secret field; token_count/country_code keep.
+    return squashed.rstrip("0123456789") in _SENSITIVE_KEYS \
+        and squashed[-1:].isdigit()
 
 
 def _split_secret(text: str) -> bool:
@@ -145,6 +182,28 @@ def _split_secret(text: str) -> bool:
     return bool(re.search(
         r"(?i)(?:s[.\-_/]k|gh[poprs][.\-_/]|sk[.\-_/])"
         r"[-A-Za-z0-9_]{8,}", text))
+
+
+_FILLER_GLYPHS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
+
+
+def _secret_text(text: str) -> bool:
+    """Plain/split/encoded/unicode-hyphen secret is one secret.
+
+    event-check-i: ``%73k-...`` and ``sk<U+2010>...`` rode
+    payload and summary verbatim; decoding delegates to the
+    protocol authority, shape to the session authority.
+    """
+    from src.common.protocol_value import decoded_identity_text
+    from src.common.session_value import secret_shaped_text
+    for variant in (text, decoded_identity_text(text)):
+        folded = "".join(
+            "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+            else ch for ch in variant)
+        if _split_secret(folded) or secret_shaped_text(folded):
+            return True
+    return False
 
 
 def metadata_or_empty(raw: Any) -> dict:
@@ -158,15 +217,22 @@ def metadata_or_empty(raw: Any) -> dict:
         return {}
     out: dict = {}
     conflicts: set = set()
-    for key, value in list(raw.items())[:MAX_TAGS]:
+    # event-check-i: only the first MAX_TAGS raw rows were
+    # scanned (materialised whole), so a garbage/sensitive
+    # prefix hid every real entry.  Bounded scan collects up
+    # to MAX_TAGS judged entries; garbage does not eat the cap.
+    from itertools import islice
+    for key, value in islice(raw.items(), 10000):
+        if len(out) >= MAX_TAGS:
+            break
         name = event_label(key, MAX_ID)
         if name is None:
             continue
         if _sensitive_key(name):
             continue
         if type(value) is str and value.strip() and (
-                event_label(value, 4096) is None
-                or _split_secret(value)):
+                event_label(value, 4096, descriptive=True) is None
+                or _secret_text(value)):
             continue
         folded = name.casefold()
         if folded in out:
@@ -224,6 +290,10 @@ def cursor_seq(stream_id: Any, raw: Any) -> Optional[int]:
     digits = parts[1]
     if not digits or len(digits) > 16 or not all(
             "0" <= c <= "9" for c in digits):
+        return None
+    # event-check-i: leading-zero seq was a second cursor
+    # spelling beside the canonical one.
+    if len(digits) > 1 and digits[0] == "0":
         return None
     parsed = int(digits)
     return parsed if parsed <= MAX_CURSOR_SEQ else None
@@ -332,24 +402,43 @@ def bounded_event_payload(value: Any) -> Any:
         if node is None or kind is bool:
             return node
         if kind is int:
-            return node if abs(node) <= 10 ** 18 else "[truncated]"
+            # event-check-i: beyond JS safe range the sidecar
+            # reads back a different number.
+            return node if abs(node) <= MAX_CURSOR_SEQ \
+                else "[truncated]"
         if kind is float:
             if node != node or abs(node) == float("inf"):
                 return "[truncated]"
             return 0.0 if node == 0 else node
         if kind is str:
-            if _split_secret(node):
+            if _secret_text(node):
                 return "[redacted]"
+            if any(ch in _FILLER_GLYPHS for ch in node):
+                return "[unsupported]"
             return node[:MAX_PAYLOAD_TEXT]
         if kind is dict:
             out = {}
-            for key, item in list(node.items())[:MAX_PAYLOAD_ITEMS]:
+            seen: set = set()
+            # event-check-i: garbage prefix ate the raw slice
+            # and hid real keys; shadow duplicate keys silently
+            # overwrote.  Bounded scan collects judged items,
+            # first canonical spelling wins.
+            from itertools import islice
+            for key, item in islice(node.items(), 10000):
+                if len(out) >= MAX_PAYLOAD_ITEMS:
+                    break
                 if type(key) is not str:
-                    out["[non-string key]"] = walk(item, depth + 1)
+                    if "[non-string key]" not in out:
+                        out["[non-string key]"] = walk(
+                            item, depth + 1)
                     continue
                 name = event_label(key, MAX_ID)
                 if name is None or _sensitive_key(name):
                     continue
+                folded = name.casefold()
+                if folded in seen:
+                    continue
+                seen.add(folded)
                 out[name] = walk(item, depth + 1)
             return out
         if kind in (list, tuple):
@@ -392,7 +481,7 @@ def _judged_signal_payload(payload: Any):
         if node is None or kind is bool:
             return node, None
         if kind is int:
-            if abs(node) > 10 ** 18:
+            if abs(node) > MAX_CURSOR_SEQ:
                 return None, "payload_not_json"
             return node, None
         if kind is float:
@@ -480,7 +569,7 @@ def judged_signal_envelope(raw: Any):
     if source is None:
         return None, "bad_source"
     priority_raw = raw.get("priority", "normal")
-    priority_label = event_label(priority_raw, 32)
+    priority_label = _enum_spelling(priority_raw)
     priority = priority_label.lower() if priority_label else None
     if priority not in PRIORITIES:
         return None, "bad_priority"
@@ -511,4 +600,9 @@ def summary_text_or_empty(raw: Any) -> str:
     masked = re.sub(
         r"(?i)(?:s[.\-_/]k|gh[poprs][.\-_/]|sk[.\-_/])"
         r"[-A-Za-z0-9_]{8,}", "[redacted]", raw)
+    # event-check-i: percent/entity/unicode-hyphen secret rode
+    # the summary verbatim; mask the offending token only.
+    masked = " ".join(
+        "[redacted]" if _secret_text(token) else token
+        for token in masked[:MAX_SUMMARY_TEXT * 4].split(" "))
     return redact_text(masked)[:MAX_SUMMARY_TEXT]
