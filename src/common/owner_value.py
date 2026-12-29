@@ -37,20 +37,17 @@ def _decoded(text: str) -> str:
     spellings decode to the bare identity beside it; judgement
     only, stored text is never rewritten.  Bounded rounds so a
     nested encoding cannot loop."""
-    import html
-    from urllib.parse import unquote
-    out = text
-    for _ in range(3):
-        nxt = unquote(html.unescape(out))
-        if nxt == out:
-            break
-        out = nxt
-    return out
+    # Escape spellings are the same identity too (owner-check-n):
+    # delegate to the protocol decoder, never a second copy.
+    from .protocol_value import decoded_identity_text
+    return decoded_identity_text(text)
 
 
 #: Scan bound for read-face collections: invalid entries past this
-#: are never walked (owner-check-f unbounded invalid iteration).
-MAX_OWNER_SCAN = 10000
+#: are never walked (owner-check-f unbounded invalid iteration);
+#: wide enough that a garbage prefix cannot hide judged rows
+#: past the output cap (owner-check-n).
+MAX_OWNER_SCAN = 100000
 
 
 def _secret_text(text: str) -> bool:
@@ -65,7 +62,12 @@ def _secret_text(text: str) -> bool:
     ``100% coverage``) keeps."""
     from .grant_value import _split_secret
     from .session_value import secret_shaped_text
-    for variant in (text, _decoded(text)):
+    # Quoted-printable secret (``=73k-`` / ``=73=6b-``) rode the
+    # same face (owner-check-n); judge its decoding too.  Prose
+    # ``a=20b`` decodes to no secret and keeps.
+    qp = re.sub(r"=([0-9A-Fa-f]{2})",
+                lambda m: chr(int(m.group(1), 16)), text)
+    for variant in (text, _decoded(text), qp, _decoded(qp)):
         if secret_shaped_text(variant) or _split_secret(variant):
             return True
         # Underscore-fold spelling (``s_k-``) is the same secret
@@ -151,8 +153,13 @@ def is_human_principal(value: Any) -> bool:
         return False
     # Shadow/wrapped spellings are the same human principal
     # (owner-check-m): ZWSP-suffixed / ``(owner)`` read no owner.
-    folded = shadow_fold_text(normalize_principal(value)).strip()
-    folded = folded.strip("()[]{}<>'\"`,.!*?;:")
+    # Encoded / ideographic-dot / legacy-entity spellings are the
+    # same human (owner-check-n): ``&#104;ughes`` read no owner.
+    folded = shadow_fold_text(
+        normalize_principal(_decoded(value))).strip()
+    folded = folded.strip(
+        "()[]{}<>'\"`,.!*?;:\u3002\u00a9\u00b7\u30fb\u2236"
+        "\u2010\u2011\u2012\u2013\u2014\u2015\u2212")
     return folded in HUMAN_PRINCIPALS
 
 
@@ -184,6 +191,11 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
         # person too (owner-check-l): ``agent.alice``,
         # ``agent%3Aalice``, ``alice.`` and ``alice:ads``
         # self-approved as ``alice``.
+        # Ideographic-dot/colon, katakana middle dot, legacy
+        # entity (``alice&copy``), copyright/middle-dot suffix
+        # and unicode-hyphen namespace spellings are the same
+        # person too (owner-check-n); ``mary-ann`` still differs
+        # from ``ann``.
         # Wrapped/entity/percent/ADS-extension spellings are the
         # same person too (owner-check-m): ``(alice)``,
         # ``&#97;lice``, ``alice:ads.txt`` and ``(agent:alice)``
@@ -194,7 +206,9 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
         folded = re.sub(r":(?:ads|\$data)(?:\..*)?$", "", folded.strip())
         squashed = re.sub(r"\s+", ":", folded.strip()).translate(
             {ord(ch): ":" for ch in
-             "/\\|∕⁄╱⧸._-;@#+=~()[]{}<>'\"`,!*?^&"})
+             "/\\|∕⁄╱⧸._-;@#+=~()[]{}<>'\"`,!*?^&"
+             "\u3002\u2236\u30fb\u00b7\u00a9"
+             "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"})
         squashed = squashed.strip(":")
         if squashed.endswith(":ads"):
             squashed = squashed[:-4]
@@ -309,12 +323,25 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             # Link and shadow spellings are the same sender
             # (owner-check-m): ``t.me/alice`` and fullwidth
             # ``alice`` read no identity beside ``@alice``.
-            name = text
-            for prefix in ("https://t.me/", "http://t.me/", "t.me/"):
+            # Link/device spellings are the same sender too
+            # (owner-check-n): telegram.me / www.t.me /
+            # tg://resolve?domain= / query / trailing slash and
+            # encoded names read no identity beside ``@alice``.
+            name = _decoded(text)
+            if name.casefold().startswith("tg://resolve?"):
+                match = re.search(r"[?&]domain=([^&#]+)", name)
+                name = match.group(1) if match else ""
+            for prefix in ("https://telegram.me/",
+                           "http://telegram.me/", "telegram.me/",
+                           "https://www.t.me/", "http://www.t.me/",
+                           "www.t.me/", "https://t.me/",
+                           "http://t.me/", "t.me/"):
                 if name.casefold().startswith(prefix):
                     name = name[len(prefix):]
                     break
+            name = name.split("?")[0].split("#")[0]
             name = name[1:] if name.startswith("@") else name
+            name = name.split("/")[0]
             name = shadow_fold_text(name)
             if name.casefold() in (
                     "null", "none", "undefined", "n/a",
@@ -338,13 +365,21 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
         # ``1555@s.whatsapp.net`` (the inbound JID shape),
         # ``https://wa.me/...`` and
         # ``whatsapp://send?phone=...`` read no identity.
+        # Group / LID JIDs are no sender identity
+        # (owner-check-n), never a phone.
+        if text.endswith(("@g.us", "@lid")):
+            return None
         for suffix in ("@c.us", "@s.whatsapp.net"):
             if text.endswith(suffix):
                 text = text[:-len(suffix)].strip()
+                # Device JID ``1555:5@...`` is the same sender.
+                text = re.sub(r":\d+$", "", text)
                 break
-        if text.startswith("whatsapp://send?"):
+        if "send?" in text and (
+                text.startswith("whatsapp://send?")
+                or "api.whatsapp.com/send?" in text):
             match = re.search(r"[?&]phone=([^&]+)", text)
-            text = match.group(1) if match else ""
+            text = _decoded(match.group(1)) if match else ""
         for prefix in ("https://wa.me/", "http://wa.me/",
                        "whatsapp://", "whatsapp:", "tel:", "wa.me/"):
             if text.startswith(prefix):
@@ -400,6 +435,10 @@ def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
     # Pure invisible fillers (braille blank / Hangul filler) are
     # no actor substance (owner-check-k).
     from .principal_names import _INVISIBLE_FILLERS
+    # Filler glyphs mixed into real text are a shadow spelling
+    # too (owner-check-n), not only pure-filler text.
+    if any(ch in _INVISIBLE_FILLERS for ch in text):
+        return ""
     if not any(not unicodedata.category(ch).startswith("M")
                and unicodedata.category(ch) != "Cf"
                and ch not in _INVISIBLE_FILLERS for ch in text):
@@ -434,7 +473,9 @@ def owner_label(value: Any, max_len: int = 128) -> str:
     into a lookalike identity/status.
     """
     judged = judge_single_line(value, max_len)
-    if not judged or _unsafe_text(judged) or _secret_text(judged):
+    from .principal_names import _INVISIBLE_FILLERS
+    if (not judged or _unsafe_text(judged) or _secret_text(judged)
+            or any(ch in _INVISIBLE_FILLERS for ch in judged)):
         return ""
     return judged
 
@@ -487,8 +528,11 @@ def owner_warnings(value: Any) -> List[str]:
             # Fullwidth/homoglyph spellings are one warning
             # (owner-check-k), listed once under the first form.
             key = " ".join(shadow_fold_text(judged).split())
+            from .principal_names import _INVISIBLE_FILLERS
             if (judged and key not in seen
                     and not _unsafe_text(judged)
+                    and not any(ch in _INVISIBLE_FILLERS
+                                for ch in judged)
                     and not _secret_text(judged)):
                 seen.add(key)
                 out.append(judged)
@@ -522,9 +566,14 @@ def owner_source_is_migration(value: Any) -> bool:
     # origin (owner-check-j): ``m\u0456gration`` hid migration.
     # Wrapped/entity/percent spellings hide the same origin
     # (owner-check-m): ``(migration)`` / ``migr&#97;tion``.
+    # Escape/unicode-hyphen/ideographic-dot spellings too
+    # (owner-check-n).
     folded = "".join(
         ch for ch in shadow_fold_text(_decoded(raw))
-        if ch not in " -_./|:;,()[]{}<>'\"`,!*?")
+        if ch not in (" -_./|:;,()[]{}<>'\"`,!*?"
+                      "\u3002\u00a9\u00b7\u30fb\u2236"
+                      "\u2010\u2011\u2012\u2013\u2014"
+                      "\u2015\u2212"))
     return folded == "migration"
 
 
