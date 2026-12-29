@@ -317,8 +317,12 @@ def _placeholder_secret(token: str) -> bool:
         return True
     # Invisible/whitespace inserts must not break a keyboard run
     # or weak word past the placeholder judgement (HS face).
+    # Homoglyph/fullwidth/math-bold spellings are the same weak
+    # word ("pаssword..." with a Cyrillic а, fullwidth password
+    # + digits passed the floor, bearer-check-g): judge on the
+    # principal shadow-fold spelling, no second fold table here.
     lowered = "".join(
-        ch for ch in token.lower()
+        ch for ch in _shadow_key(token)
         if not ch.isspace() and unicodedata.category(ch) != "Zs"
         and ch != "\u034f" and not _is_variation_selector(ch)
         and not _is_noncharacter(ch)
@@ -327,18 +331,30 @@ def _placeholder_secret(token: str) -> bool:
     # passed the floor, bearer-check-e): judge runs and weak
     # words on the separator-free spelling too.
     squashed = "".join(ch for ch in lowered if ch not in "-._~")
+    # Shifted digit row is the same keyboard walk ("!QAZ@WSX..."
+    # passed, bearer-check-g): unshift for the run judgement.
+    run_spelling = squashed.translate(str.maketrans(
+        {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5",
+         "^": "6", "&": "7", "*": "8", "(": "9", ")": "0"}))
     for seq, window in (("0123456789", 12),
+                        ("0123456789abcdef", 12),
                         ("abcdefghijklmnopqrstuvwxyz", 12),
                         ("qwertyuiop", 10), ("asdfghjkl", 9),
-                        ("zxcvbnm", 7)):
-        doubled = seq * 3
-        if len(squashed) >= 12 and squashed in doubled:
-            return True
-        # A long keyboard/alphabet run anywhere dominates entropy
-        # ("qwertyuiopasdfghjkl..." is not a random secret).
-        if any(doubled[i:i + window] in squashed
-               for i in range(len(doubled) - window + 1)):
-            return True
+                        ("zxcvbnm", 7),
+                        ("1qaz2wsx3edc4rfv5tgb6yhn7ujm", 12),
+                        ("qazwsxedcrfvtgbyhnujm", 12)):
+        # Reversed runs are the same placeholder
+        # ("zyxwvutsrqponmlk" / "9876543210987654" /
+        # "poiuytrewq..." passed, bearer-check-g).
+        for spelling in (seq, seq[::-1]):
+            doubled = spelling * 3
+            if len(run_spelling) >= 12 and run_spelling in doubled:
+                return True
+            # A long keyboard/alphabet run anywhere dominates
+            # entropy ("qwertyuiopasdfghjkl..." is not random).
+            if any(doubled[i:i + window] in run_spelling
+                   for i in range(len(doubled) - window + 1)):
+                return True
     # A weak word repeated / padded to length is still the weak
     # word; a random secret merely containing one once is not
     # refused unless the word dominates the value.  Leet +
@@ -348,10 +364,13 @@ def _placeholder_secret(token: str) -> bool:
         str.maketrans({"@": "a", "0": "o", "1": "i", "3": "e",
                        "$": "s", "5": "s", "7": "t"}))
     words = tuple(word.replace("-", "") for word in _WEAK_SECRET_WORDS)
+    # A reversed weak word is the same weak word
+    # ("drowssap12345678" passed, bearer-check-g).
+    spellings = words + tuple(word[::-1] for word in words)
     if any(unleet.count(word) >= 2
            or (word in unleet
                and len(word) * 2 >= len(unleet))
-           for word in words):
+           for word in spellings):
         return True
     # Weak word framed by junk/digits met the floor
     # ("xxxpassword1234567", "2024password2024x",
@@ -361,7 +380,7 @@ def _placeholder_secret(token: str) -> bool:
     for core in ("".join(ch for ch in lowered if ch.isalpha()),
                  "".join(ch for ch in unleet if ch.isalpha())):
         if any(word in core and len(core) <= len(word) + 4
-               for word in words if word.isalpha()):
+               for word in spellings if word.isalpha()):
             return True
     return False
 
