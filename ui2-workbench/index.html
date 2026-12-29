@@ -19192,4 +19192,8 @@ html body .empty-brand.empty-brand,html body .roster-empty-brand.roster-empty-br
 #jcModeBadge{margin-left:var(--sp-3,12px)}
 @media (prefers-reduced-motion:reduce){#jcModeBadge{transition:none}}
 </style>
+<style>/*beauty6-b318 jc-emptyedge: desktop left column two dashed cards differ in width - measured empty-state mascot card x28 w191 (roster padding 16 + card margin 12) vs left-guide card x12 w223, top row and badge left edge x12, both themes; pull empty card margins to -4px so it shares the column edge x12 w223, height/shape unchanged, no new manager*/
+body.no-emp:not(.mobile) .roster-empty-note{margin-left:-4px;margin-right:-4px}
+@media (prefers-reduced-motion:reduce){body.no-emp:not(.mobile) .roster-empty-note{transition:none}}
+</style>
 </body></html>
