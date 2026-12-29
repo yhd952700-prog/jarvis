@@ -530,6 +530,19 @@ SENSITIVE_MARKS = frozenset({
     # national-id data (substring-judged like other CJK marks).
     "客户资料", "财务资料", "薪酬", "病历", "身份证",
     "个人资料", "银行账户", "信用卡",
+    # sensitivity-check-e: CJK prohibition / recipient-only and
+    # JP department-secret markings, controlled/regulated data,
+    # legal-hold / off-record markings are the same declaration.
+    "私密", "涉密", "禁止分享", "禁止复制", "禁止下载",
+    "仅限本人", "仅供本人", "部外秘",
+    "controlled_data", "regulated_data", "precise_location",
+    "legal_privilege", "litigation_hold", "expunged",
+    "juvenile_record", "off_the_record", "chatham_house",
+    # Bare data-subject nouns as a sensitivity value
+    # (data_type=customer) judge like salary/genetic/medium;
+    # compounds (customer_service, employee_handbook) never
+    # match by exact mark.
+    "customer", "client", "patient", "employee",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -716,10 +729,13 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
         return False
     if _squash_shadow(key) in _SENSITIVE_MARKS_SQUASHED:
         return True
-    tokens = _shadow_tokens(key)
+    tokens = _judged_tokens(key)
+    if _shadow_word(key) in _SENSITIVE_MARKS_SQUASHED:
+        return True
     for i, token in enumerate(tokens):
-        if token in _SENSITIVE_TOKENS and not (
-                i and tokens[i - 1] in _NEGATION_TOKENS):
+        if (token in _SENSITIVE_TOKENS
+                or _shadow_word(token) in _SENSITIVE_TOKENS) \
+                and not (i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
     # redteam-check-p: local-retention bool keys
     # (must_stay_local / keep_local / do_not_send / never_share)
@@ -754,9 +770,23 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
 def _permission_key(key: Any) -> bool:
     """Permission-denial key incl. leaves/off-device spellings
     (redteam-check-p: data_leaves_device=false stays local)."""
-    tokens = _shadow_tokens(key)
+    tokens = _judged_tokens(key)
     if set(tokens) & _PERMISSION_KEY_TOKENS:
         return True
+    # sensitivity-check-e: training/download/copy/print/
+    # forwarding/subprocessor/cross-border permission denials
+    # stay local; bare counts (download_count=0,
+    # training_count=0) never match.
+    token_set0 = set(tokens)
+    if token_set0 & {"training", "train", "download", "copy",
+                     "print", "printing", "forwarding",
+                     "subprocessor", "subprocessors"} or \
+            {"cross", "border"} <= token_set0:
+        if len(tokens) == 1 or token_set0 & {
+                "can", "may", "allowed", "able", "permitted",
+                "permission", "allow", "eligible", "use",
+                "model", "ai", "ok", "access", "processing"}:
+            return True
     # router-check-f: can_share/may_share=false stays local; a
     # bare count key (share_count=0) is not a permission denial.
     if set(tokens) & {"share", "shared", "send", "forward"} and (
@@ -820,14 +850,45 @@ def _shadow_tokens(value: Any) -> list:
     return [t for t in (_squash_shadow(t) for t in tokens) if t]
 
 
-def _compound_mark_sensitive(value: Any) -> bool:
+def _judged_tokens(value: Any) -> list:
+    """Tokens incl. non-ASCII-separator respellings
+    (sensitivity-check-e: do\u5bc6not\u5bc6share is do_not_share,
+    never a second non-sensitive spelling).  ASCII runs split
+    on any non-ASCII run join the judged token list; CJK marks
+    themselves stay substring-judged, cafe/alice\u5bc6bob gain no
+    sensitive token."""
     tokens = _shadow_tokens(value)
+    if type(value) is str and any(ord(ch) > 127 for ch in value):
+        folded = "".join(ch if ord(ch) < 128 else " "
+                         for ch in value)
+        for token in _shadow_tokens(folded):
+            if token not in tokens:
+                tokens.append(token)
+    return tokens
+
+
+def _shadow_word(value: Any) -> str:
+    """Wrapped/leet judgement spelling delegates to the
+    retention shadow authority (c0nfidential / confidential\u3002 /
+    \u00abconfidential\u00bb read confidential)."""
+    if type(value) is not str or len(value) > 512:
+        return ""
+    from src.common.retention_value import shadow_word
+    return shadow_word(value)
+
+
+def _compound_mark_sensitive(value: Any) -> bool:
+    tokens = _judged_tokens(value)
+    if _shadow_word(value) in _SENSITIVE_MARKS_SQUASHED or \
+            _shadow_word(value) in _SENSITIVE_TOKENS:
+        return True
     squashed = _squash_shadow(value)
     if any(mark in squashed for mark in _CJK_MARKS):
         return True
     for i, token in enumerate(tokens):
-        if token in _SENSITIVE_TOKENS and not (
-                i and tokens[i - 1] in _NEGATION_TOKENS):
+        if (token in _SENSITIVE_TOKENS
+                or _shadow_word(token) in _SENSITIVE_TOKENS) \
+                and not (i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
         if token in ("level", "tier", "grade", "class",
                      "category", "rank") \
@@ -981,7 +1042,13 @@ def _compound_mark_sensitive(value: Any) -> bool:
         return True
     if "only" in token_set and token_set & {
             "staff", "employee", "employees", "personnel",
-            "authorised", "authorized", "members"}:
+            "authorised", "authorized", "members",
+            # sensitivity-check-e: executives/board/management/
+            # leadership/recipient-only audiences; bare
+            # board_game/executive_summary never match.
+            "executives", "executive", "board", "management",
+            "leadership", "recipient", "recipients",
+            "individuals", "named"}:
         return True
     if {"limited", "access"} <= token_set:
         return True
@@ -1016,13 +1083,60 @@ def _compound_mark_sensitive(value: Any) -> bool:
         return True
     if {"date", "birth"} <= token_set:
         return True
+    # sensitivity-check-e residual compounds: GDPR special-
+    # category / location / minors data nouns, bank/tax records,
+    # controlled/regulated data, no-training declarations,
+    # background-only and unreleased-product markings.  Bare
+    # training/customer/location/board nouns never match
+    # (training_data, customer_service, board_game).
+    if token_set & {"location", "minors", "minor", "children",
+                    "juvenile", "customer", "client", "patient"} \
+            and token_set & {"data", "information", "record",
+                             "records"}:
+        return True
+    if token_set & {"union", "political", "religious", "sexual",
+                    "racial", "ethnic", "criminal", "genetic"} \
+            and token_set & {"membership", "opinions", "opinion",
+                             "beliefs", "belief", "orientation",
+                             "origin", "records", "record",
+                             "data", "information"}:
+        return True
+    if "bank" in token_set and token_set & {
+            "statement", "statements"}:
+        return True
+    if "tax" in token_set and token_set & {"return", "returns"}:
+        return True
+    if token_set & {"controlled", "regulated"} and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if token_set & {"training", "train"} and (
+            token_set & {"no", "not", "never", "prohibited",
+                         "forbidden", "exclude", "excluded",
+                         "opt"} or tokens[:2] == ["do", "not"]):
+        return True
+    if {"background", "only"} <= token_set or \
+            {"deep", "background"} <= token_set:
+        return True
+    if "unreleased" in token_set and token_set & {
+            "product", "feature", "data"}:
+        return True
+    if {"legal", "privilege"} <= token_set or \
+            {"litigation", "hold"} <= token_set:
+        return True
     return False
 
 
 def _is_sensitivity_key(key: Any) -> bool:
     if _squash_shadow(key) in _SENSITIVITY_KEYS_SQUASHED:
         return True
-    return bool(set(_shadow_tokens(key)) & _SENSITIVITY_KEY_TOKENS)
+    tokens = set(_judged_tokens(key))
+    if tokens & _SENSITIVITY_KEY_TOKENS:
+        return True
+    # sensitivity-check-e: data_type/record_type carry the
+    # declaration (data_type=customer, record_type=medical);
+    # a bare type key alone is not judged here.
+    return bool(tokens & {"data", "record", "records"}
+                and "type" in tokens)
 
 
 MAX_MODELS = 256
@@ -1084,6 +1198,8 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                     return True
                 squashed = _squash_shadow(node)
                 if squashed in _SENSITIVE_MARKS_SQUASHED:
+                    return True
+                if _shadow_word(node) in _SENSITIVE_MARKS_SQUASHED:
                     return True
                 # Classification level spelling ("level_3"/"tier_2")
                 # judges like the number it carries.
