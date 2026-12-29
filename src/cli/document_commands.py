@@ -201,6 +201,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of HAR captures to CSV + manifest")
     p_htocsv.add_argument("--src", required=True, help="source folder")
     p_htocsv.add_argument("--out", required=True, help="output csv file")
+    p_opml = sub.add_parser("opml", help="opml jobs (real export)")
+    p_opml_sub = p_opml.add_subparsers(dest="opml_command", required=True)
+    p_otocsv = p_opml_sub.add_parser(
+        "to-csv", help="export a folder of OPML outlines to CSV + manifest")
+    p_otocsv.add_argument("--src", required=True, help="source folder")
+    p_otocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -667,6 +673,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "opml" and getattr(args, "opml_command", None) == "to-csv":
+        from src.documents.opml_job import export_opml_csv
+        try:
+            manifest = export_opml_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "outlines", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
