@@ -24,6 +24,7 @@ approved command executed.  Judged here, consumed fail-closed.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional, Tuple
 
 from .action_value import (
@@ -42,6 +43,7 @@ __all__ = [
     "identity_or_none", "kind_or_unknown", "preview_or_none",
     "step_or_none", "verdict_flag",
     "judged_execution_mode", "mode_may_execute",
+    "judged_egress_consent",
 ]
 
 
@@ -186,3 +188,34 @@ def judged_execution_mode(value: Any) -> Optional[str]:
 def mode_may_execute(value: Any) -> bool:
     """Only judged act/background may open an executing session."""
     return judged_execution_mode(value) in ("act", "background")
+
+
+_RECIPIENT_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
+def _recipient_set(value: Any) -> Optional[frozenset]:
+    if type(value) is not list or len(value) > 64:
+        return None
+    out = set()
+    for item in value:
+        if type(item) is not str or not _RECIPIENT_RE.fullmatch(item):
+            return None
+        out.add(item)
+    return frozenset(out)
+
+
+def judged_egress_consent(accepted: Any, current: Any) -> str:
+    """Consent before the first frame, named recipients only.
+
+    freefall-audit 20261229 (MIT, walidboulanouar/freefall):
+    consent names every hosted service that receives screen or
+    voice; a run naming a service not yet accepted asks again.
+    Only an exact recipient set fully covered by the accepted
+    set may send; a new recipient or any garbage shape reads
+    "ask" -- never permission to send (fail-closed).
+    """
+    accepted_set = _recipient_set(accepted)
+    current_set = _recipient_set(current)
+    if accepted_set is None or current_set is None:
+        return "ask"
+    return "send" if current_set <= accepted_set else "ask"
