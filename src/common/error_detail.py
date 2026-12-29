@@ -13,6 +13,8 @@
 本地编造透传判定。此前 Python 判定（安全正则 + 兜底表）
 已删。
 
+标注/空格 token/secret 文本（detail-check）委托 errorcode
+error_text 判定，不透传、按 code 兜底；干净散文保留。
 生产调用方：gateway/knowledge_enterprise。
 """
 from __future__ import annotations
@@ -48,12 +50,30 @@ def safe_error_message(exc: BaseException, code: str = "") -> str:
         message = str(exc)
     except Exception:
         return _GENERIC_FALLBACK
-    if not isinstance(message, str):
-        return _GENERIC_FALLBACK
+    if type(message) is not str:
+        # Evil str subclass: exact str only (detail-check).
+        message = ""
     from src.common.registry_value import error_code_or_none
 
     judged_code = error_code_or_none(code) or ""
-    classes = _classes(message) if len(message) <= 200 else [1] * 201
+    # Labelled/space-token/secret text in the safe charset rode
+    # the passthrough verbatim (my pin is …/teacher account：alice/
+    # 信用分750) while the errorcode face already fell back.
+    # Delegate to its error_text authority: only text it returns
+    # unchanged may pass; anything it redacts or refuses is sent
+    # to the TS core as an unsafe fact so fallback selection by
+    # code stays with the one TS authority. Clean prose
+    # (token count 5 / bank account explained) is retained.
+    from src.common.errorcode_value import error_text
+
+    clean = bool(message) and len(message) <= 200 \
+        and error_text(message, _GENERIC_FALLBACK) == message
+    if clean:
+        classes = _classes(message)
+    elif len(message) > 200:
+        classes = [1] * 201
+    else:
+        classes = [0]
     try:
         from src.dual_engine.error_detail_judgement import judge
 
@@ -65,5 +85,5 @@ def safe_error_message(exc: BaseException, code: str = "") -> str:
     if verdict.get("action") == "passthrough":
         return message
     fallback = verdict.get("fallback")
-    return fallback if isinstance(fallback, str) and fallback \
+    return fallback if type(fallback) is str and fallback \
         else _GENERIC_FALLBACK
