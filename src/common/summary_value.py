@@ -53,9 +53,12 @@ def _text(value: Any) -> Optional[str]:
         return None
     # Bidi/private-use/unassigned/enclosing/leading-mark shadow
     # spellings and secret-shaped text never ride a summary
-    # space/source label (summary-check-c).
-    from src.common.session_value import secret_shaped_text
-    if _shadow_text(text) or secret_shaped_text(text):
+    # space/source label (summary-check-c). Entity/percent-split
+    # secret (``&#115;k-...`` / ``%73k-...``) rode the source
+    # label while the plain spelling refused (summary-check-e);
+    # secret judgement delegates to the distill authority.
+    from src.common.distill_value import secret_shaped
+    if _shadow_text(text) or secret_shaped(text):
         return None
     return text
 
@@ -75,8 +78,15 @@ def summary_space(value: Any) -> Optional[str]:
         return None
     from src.common.path_value import component_or_none
     from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused,
         reserved_principal_identity)
-    if reserved_principal_identity(text):
+    # Edge/injection spellings (``.alice`` / ``(alice)`` /
+    # ``alice;rm`` / ``a..b``) posed beside the bare Space
+    # (summary-check-e); shape/edge delegate to principal.
+    if reserved_principal_identity(text) \
+            or identity_shape_refused(text) \
+            or identity_edge_refused(text) \
+            or any(ch in text for ch in ";|&$`"):
         return None
     return component_or_none(text)
 
@@ -129,9 +139,15 @@ def summary_recorded_at(value: Any) -> Optional[str]:
         if hour > 23 or minute > 59 or second > 59:
             return None
         offset = re.search(r"([+-])(\d{2}):?(\d{2})$", tail)
-        if offset and (int(offset.group(2)) > 14
-                       or int(offset.group(3)) > 59):
-            return None
+        if offset:
+            # +14:59 is no real zone offset (summary-check-e):
+            # the whole offset, not each field, is bounded.
+            total = int(offset.group(2)) * 60 \
+                + int(offset.group(3))
+            if int(offset.group(3)) > 59 or total > (
+                    14 * 60 if offset.group(1) == "+"
+                    else 12 * 60):
+                return None
     return text
 
 
@@ -145,6 +161,14 @@ def summary_point(row: Any, metrics: Mapping) -> Optional[dict]:
     table, never from the stored row."""
     if type(row) is not dict:
         return None
+    # A shadow known key (fullwidth ``space_id``) beside the
+    # exact keys was a second payload silently dropped
+    # (summary-check-e); shadow judgement delegates to catalog.
+    from src.common.catalog_value import shadow_known_key
+    known = ("space_id", "metric", "value", "unit",
+             "recorded_at", "source", "id", "dedupe_key")
+    if any(shadow_known_key(key, known) for key in dict.keys(row)):
+        return None
     space = summary_space(dict.get(row, "space_id"))
     metric = summary_metric(dict.get(row, "metric"), metrics)
     value = summary_number(dict.get(row, "value"))
@@ -156,8 +180,11 @@ def summary_point(row: Any, metrics: Mapping) -> Optional[dict]:
         unit = metrics[metric][0]
     except Exception:
         return None
-    if type(unit) is not str:
+    # A secret/shadow unit from a tampered metric table rode
+    # the point/export whole (summary-check-e).
+    if _text(unit) is None:
         return None
+    unit = _text(unit)
     return {
         "space_id": space,
         "metric": metric,
@@ -208,6 +235,11 @@ def _fact_text(value: Any) -> Optional[str]:
         return None
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in value) \
             or _shadow_text(value):
+        return None
+    # A secret-shaped status/stamp/count key crossed IPC and
+    # rode the verdict whole (summary-check-e).
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(value):
         return None
     return value
 
@@ -267,17 +299,25 @@ def summary_counts_or_none(entries: Any) -> Optional[dict]:
         return None
     counts: dict = {}
     for entry in entries:
-        if not isinstance(entry, dict):
+        # Producer emits exactly {kind, value, count}; an evil
+        # kind eq-hook faked "str" and extra secret fields rode
+        # beside the judged entry (summary-check-e).
+        if type(entry) is not dict \
+                or set(dict.keys(entry)) != {
+                    "kind", "value", "count"}:
             return None
         kind = dict.get(entry, "kind")
         count = dict.get(entry, "count")
-        if type(count) is not int or not 0 <= count <= 10 ** 9:
+        if type(count) is not int or not 0 <= count <= 10 ** 9 \
+                or type(kind) is not str:
             return None
         if kind == "str":
             key = _fact_text(dict.get(entry, "value"))
             if key is None:
                 return None
         elif kind in ("other", "null"):
+            if dict.get(entry, "value") is not None:
+                return None
             key = None
         else:
             return None
@@ -337,6 +377,11 @@ def project_verdict_or_none(plan: Any, shape: Any) -> Optional[dict]:
                 or dict.get(entry, "goal_count") != len(goals) \
                 or type(dict.get(entry, "goal_count")) is not int:
             return None
+        # A garbage artifact_count crashed the comparison and
+        # a bool posed as one artifact (summary-check-e).
+        if any(type(c) is not int or not 0 <= c <= 10 ** 9
+               for c in artifact_counts):
+            return None
         clean_goals = []
         total_indices = 0
         for goal, artifact_count in zip(goals, artifact_counts):
@@ -375,8 +420,15 @@ def project_verdict_or_none(plan: Any, shape: Any) -> Optional[dict]:
             value = dict.get(last, "value")
             if value in ("inf", "-inf", "nan") and type(value) is str:
                 clean_last = {"kind": "float", "value": value}
-            elif type(value) in (int, float) \
-                    and math.isfinite(float(value)):
+            elif type(value) in (int, float):
+                # A giant int stamp crashed float() refill
+                # (summary-check-e).
+                try:
+                    finite = math.isfinite(float(value))
+                except OverflowError:
+                    finite = False
+                if not finite:
+                    return None
                 clean_last = {"kind": "float", "value": value}
             else:
                 return None
@@ -455,7 +507,12 @@ _ATTENTION = ("degraded", "expired", "invalid",
 def _window_fields(plan: Any, generated_at: Any) -> Optional[dict]:
     if type(generated_at) not in (int, float):
         return None
-    since = float(generated_at) - 86400
+    try:
+        since = float(generated_at) - 86400
+    except OverflowError:
+        # A giant generated_at crashed the window refill
+        # (summary-check-e); no TS verdict matches it.
+        return None
     if math.isnan(since):
         kind, value = "nan", None
     elif math.isinf(since):
@@ -537,6 +594,16 @@ def owner_summary_verdict_or_none(plan: Any, facts: Any,
     return {"rows": clean, "available": available, **window}
 
 
+def _clean_count_entries(plan: Any) -> list:
+    """Judged copy; the raw list aliased the caller's plan, so
+    mutating it after judgement rewrote the verdict counts
+    (summary-check-e). Call only after _connect_counts passes."""
+    return [{"kind": dict.get(e, "kind"),
+             "value": dict.get(e, "value"),
+             "count": dict.get(e, "count")}
+            for e in dict.get(plan, "count_entries")]
+
+
 def _connect_counts(plan: Any, total: Any) -> Optional[dict]:
     counts = summary_counts_or_none(dict.get(plan, "count_entries")) \
         if type(plan) is dict else None
@@ -574,7 +641,7 @@ def connect_summary_verdict_or_none(plan: Any,
             or dict.get(plan, "needs_attention") != needs \
             or type(dict.get(plan, "needs_attention")) is not int:
         return None
-    return {"count_entries": dict.get(plan, "count_entries"),
+    return {"count_entries": _clean_count_entries(plan),
             "statuses": list(_CONNECT_STATUSES),
             "status_labels": dict(_CONNECT_LABELS),
             "tool_policies": list(_CONNECT_POLICIES),
@@ -618,7 +685,7 @@ def connect_exceptions_verdict_or_none(
         return None
     return {"attention_indices": attention,
             "open_incident_indices": open_i,
-            "count_entries": dict.get(plan, "count_entries"),
+            "count_entries": _clean_count_entries(plan),
             "needs_attention": len(attention),
             "open_incident_count": len(open_i)}
 

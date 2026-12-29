@@ -68,8 +68,18 @@ def _load(path):
         raise HealthError(
             f"健康账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc
+    def _no_duplicate_keys(pairs):
+        # Duplicate keys last-won: a second "points" silently
+        # replaced the ledger (summary-check-e).
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"duplicate key {key!r}")
+            out[key] = value
+        return out
+
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except ValueError as exc:
         raise HealthError(
             "健康账本已损坏（JSON 无法解析），已停止操作，"
@@ -149,7 +159,8 @@ def import_csv(*, space_id: str, csv_text: str,
     space = _space(space_id)
     if not isinstance(csv_text, str):
         raise HealthError("csv_text 须文本")
-    if summary_source(source) is None:
+    label = summary_source(source)
+    if label is None:
         raise HealthError("source 须文本标签")
     added = duplicates = rejected = 0
     for row in csv.DictReader(io.StringIO(csv_text)):
@@ -157,7 +168,7 @@ def import_csv(*, space_id: str, csv_text: str,
             r = add_point(space_id=space, metric=(row.get("metric") or "").strip(),
                           value=float(row.get("value")),
                           recorded_at=(row.get("recorded_at") or "").strip(),
-                          source=source, path=path)
+                          source=label, path=path)
         except Exception:
             rejected += 1
             continue
@@ -166,7 +177,7 @@ def import_csv(*, space_id: str, csv_text: str,
         else:
             added += 1
     return {"added": added, "duplicates": duplicates,
-            "rejected": rejected, "source": source}
+            "rejected": rejected, "source": label}
 
 
 def daily_summary(*, space_id: str, metric: str,
