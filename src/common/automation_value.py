@@ -354,3 +354,122 @@ def judged_home_automation(integration: Any,
 def home_automation_may_run(**kwargs: Any) -> bool:
     """Only a judged run verdict may execute the automation."""
     return judged_home_automation(**kwargs) == "run"
+
+_DEPLOY_MODES = frozenset({"full", "modified_flows", "modified_nodes"})
+_MAX_FLOW_NODES = 500
+_MAX_FLOW_MESSAGE_BYTES = 1048576
+_MAX_FLOW_RATE_PER_MINUTE = 600
+
+
+def _flow_name_set(value: Any, cap: int) -> Optional[frozenset]:
+    if type(value) not in (list, tuple) or not 1 <= len(value) <= cap:
+        return None
+    out = set()
+    for item in value:
+        if type(item) is not str or not _NODE_RE.fullmatch(item):
+            return None
+        out.add(item)
+    if len(out) != len(value):
+        return None
+    return frozenset(out)
+
+
+def judged_flow_deployment(space_id: Any, context_space: Any,
+                           deploy_mode: Any, node_ids: Any,
+                           node_types: Any,
+                           registered_node_types: Any, wires: Any,
+                           credentials_in_flow: Any,
+                           dangerous_present: Any, approved: Any,
+                           message_limit_bytes: Any,
+                           rate_limit_per_minute: Any) -> Optional[str]:
+    """Flow deployment admission, registered nodes only.
+
+    node-red-audit 20261229 (Apache-2.0, node-red/node-red):
+    flows wire registered node types and deploy full or
+    modified-only, with credentials kept out of the flow file.
+    In Jarvis only registered node types deploy, wires must
+    land on real nodes with no cycle, context stays in its
+    Space, credentials never ride in flow JSON, dangerous
+    nodes need approval, and message size/rate stay bounded;
+    garbage shapes read None and never deploy (fail-closed).
+    """
+    for space in (space_id, context_space):
+        if type(space) is not str or not _NODE_RE.fullmatch(space):
+            return None
+    if type(deploy_mode) is not str:
+        return None
+    ids = _flow_name_set(node_ids, _MAX_FLOW_NODES)
+    registered = _flow_name_set(registered_node_types, 512)
+    if ids is None or registered is None:
+        return None
+    if type(node_types) not in (list, tuple) \
+            or len(node_types) != len(node_ids):
+        return None
+    for node_type in node_types:
+        if type(node_type) is not str:
+            return None
+    if type(wires) not in (list, tuple) or len(wires) > 4096:
+        return None
+    edges = []
+    for wire in wires:
+        if type(wire) not in (list, tuple) or len(wire) != 2:
+            return None
+        src, dst = wire
+        if type(src) is not str or type(dst) is not str:
+            return None
+        edges.append((src, dst))
+    for flag in (credentials_in_flow, dangerous_present, approved):
+        if type(flag) is not bool:
+            return None
+    for limit in (message_limit_bytes, rate_limit_per_minute):
+        if type(limit) is not int:
+            return None
+    if deploy_mode not in _DEPLOY_MODES:
+        return "refuse_unknown_deploy_mode"
+    if context_space != space_id:
+        return "refuse_context_cross_space"
+    if any(t not in registered for t in node_types):
+        return "refuse_unregistered_node"
+    if any(src not in ids or dst not in ids for src, dst in edges):
+        return "refuse_dangling_wire"
+    graph = {node: [] for node in ids}
+    for src, dst in edges:
+        graph[src].append(dst)
+    state = {}
+
+    def visit(node: str) -> bool:
+        state[node] = 1
+        for nxt in graph[node]:
+            if state.get(nxt) == 1:
+                return True
+            if state.get(nxt) is None and visit(nxt):
+                return True
+        state[node] = 2
+        return False
+
+    if any(state.get(n) is None and visit(n) for n in ids):
+        return "refuse_cycle"
+    if credentials_in_flow:
+        return "refuse_credentials_in_flow"
+    if dangerous_present and not approved:
+        return "refuse_dangerous_needs_approval"
+    if not 1 <= message_limit_bytes <= _MAX_FLOW_MESSAGE_BYTES:
+        return "refuse_message_unbounded"
+    if not 1 <= rate_limit_per_minute <= _MAX_FLOW_RATE_PER_MINUTE:
+        return "refuse_rate_unbounded"
+    return "deploy"
+
+
+def flow_may_deploy(space_id: Any, context_space: Any,
+                    deploy_mode: Any, node_ids: Any,
+                    node_types: Any, registered_node_types: Any,
+                    wires: Any, credentials_in_flow: Any,
+                    dangerous_present: Any, approved: Any,
+                    message_limit_bytes: Any,
+                    rate_limit_per_minute: Any) -> bool:
+    """Only a judged deploy verdict may deploy the flow."""
+    return judged_flow_deployment(
+        space_id, context_space, deploy_mode, node_ids, node_types,
+        registered_node_types, wires, credentials_in_flow,
+        dangerous_present, approved, message_limit_bytes,
+        rate_limit_per_minute) == "deploy"
