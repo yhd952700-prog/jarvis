@@ -77,9 +77,9 @@ from src.common.cron_value import (
 from src.common.trigger_value import (
     calendar_mode_or_none,
     email_rule_keywords,
-    event_fields_or_none,
+    event_rows_or_empty,
     keyword_or_none,
-    message_fields_or_none,
+    message_rows_or_empty,
     minutes_before_or_none,
 )
 from src.common.routine_value import (
@@ -565,18 +565,13 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
             "邮件触发器至少要写一个匹配条件：发件人、主题或正文关键词",
         )
     if trigger_type == TRIGGER_CALENDAR:
-        try:
-            _mode = dict.get(cfg, "mode")
-            if _mode is not None and type(_mode) is not str:
-                raise TypeError("mode must be text")
-            mode = (_mode or "before_start").strip()
-        except RoutineError:
-            raise
-        except BaseException:  # noqa: BLE001 - garbage mode shape
-            raise RoutineError(
-                422, "bad_trigger_config",
-                "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
-            ) from None
+        _mode = dict.get(cfg, "mode")
+        if _mode is None or _mode == "":
+            mode = "before_start"
+        else:
+            # Shadow spellings read the true word (trigger-check-j);
+            # garbage still probes -1 and 422s below.
+            mode = calendar_mode_or_none({"mode": _mode}) or ""
         mode_probe = (0 if mode == "before_start"
                       else 1 if mode == "on_create" else -1)
         minutes_kind = "missing"
@@ -3258,10 +3253,10 @@ def poll_email_triggers(
     paused_all = store.get_paused_all()
     if not isinstance(messages, (list, tuple)):
         messages = []
-    for raw in list(messages)[:500]:
-        fields = message_fields_or_none(raw)
-        if fields is None:
-            continue
+    # Cheap garbage does not eat the judged-row budget
+    # (trigger-check-j): 500 junk rows used to hide the true
+    # message behind the scan slice.
+    for fields in message_rows_or_empty(messages):
         message_id = fields["message_id"]
         email = EmailMessage(
             message_id=message_id,
@@ -3340,10 +3335,7 @@ def poll_calendar_triggers(
             if minutes is None:
                 continue
             events = calendar_store.due_events(now=moment, within_minutes=minutes)
-            for raw_event in list(events or [])[:500]:
-                event = event_fields_or_none(raw_event)
-                if event is None:
-                    continue
+            for event in event_rows_or_empty(events):
                 source_key = f"calendar:{event['id']}:before:{event['start'].isoformat()}"
                 if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
                     continue
@@ -3354,10 +3346,8 @@ def poll_calendar_triggers(
                 fired.append({"routine_id": routine["routine_id"],
                               "source_key": source_key, "run": record})
         else:  # on_create
-            for raw_event in list(calendar_store.list(start=moment) or [])[:500]:
-                event = event_fields_or_none(raw_event)
-                if event is None:
-                    continue
+            for event in event_rows_or_empty(
+                    calendar_store.list(start=moment)):
                 source_key = f"calendar:{event['id']}:created"
                 if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
                     continue
