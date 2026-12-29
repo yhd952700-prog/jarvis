@@ -28,6 +28,12 @@ unassigned shadow text in errors/payload/history path,
 expiry-before-created fabrication, adapter endpoint scheme/
 host/secret judgement (delegating provider base-url), and
 -0.0 payload normalisation.
+
+network-check-h residual: entity/legacy/injection/edge
+identities, encoded secret and blank-glyph text, garbage-
+prefix scans hiding real rows, shadow scope spellings, and
+payload encoded-duplicate / secret-synonym keys with unsafe
+integers.
 """
 from __future__ import annotations
 
@@ -46,6 +52,12 @@ MAX_PRIORITY = 1_000_000
 MAX_PAYLOAD_NODES = 10_000
 MAX_PAYLOAD_DEPTH = 8
 _SCOPES = {f"L{i}" for i in range(8)}
+_SECRET_SYNONYM_KEYS = frozenset({
+    "jwt", "signature", "csrf", "dsn", "database_url",
+    "connection_string", "backup_code", "access_key",
+    "master_key", "recovery_key", "auth_code",
+    "verification_code", "one_time_code", "cookie",
+    "authorization"})
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A)) | {0xFEFF}
 
 
@@ -73,6 +85,12 @@ def _invisible(ch, *, body=False):
     # (emoji presentation). ZWNJ/ZWJ keep legitimate name use.
     if ch in ("\u200c", "\u200d"):
         return False
+    # network-check-h: blank glyphs with a visible category
+    # (braille blank / Hangul filler / object replacement)
+    # rode errors and payload as invisible shadow text.
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if ch in _INVISIBLE_FILLERS:
+        return True
     code = ord(ch)
     if code == 0x034F or 0xE0000 <= code <= 0xE007F \
             or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
@@ -146,8 +164,16 @@ def _contains_secret_scan(text):
                 out.append(ch)
         return "".join(out)
 
-    for candidate in (text, compact, stripped,
-                      _folded("-"), _folded("_")):
+    # network-check-h: entity/percent/escape-encoded secret
+    # (%73k-…, sk&#45;…, \u0073k-…) read clean; decoding
+    # delegates to the protocol authority.
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(text)
+    candidates = (text, compact, stripped,
+                  _folded("-"), _folded("_"))
+    if decoded != text:
+        candidates += (decoded,)
+    for candidate in candidates:
         if len(candidate) < 8:
             continue
         step = 872
@@ -185,6 +211,11 @@ def judged_history_path(value):
                 part[-1]) == "Zs" \
                 or alias_component_or_none(part) is None:
             return None
+        # network-check-h: an entity segment (alice&ampbob.json)
+        # is a shadow spelling beside the bare file.
+        from src.common.grant_value import _named_entity_shadow
+        if _named_entity_shadow(part):
+            return None
         # network-check-f: an encoded traversal segment (%2e%2e,
         # a%2fb) is a shadow spelling of a navigation segment.
         import urllib.parse
@@ -218,6 +249,21 @@ def judged_identity(value):
     # (llama3:8b, read:docs) and wildcard patterns keep.
     if "\\" in cleaned or "::" in cleaned:
         return None
+    # network-check-h: entity/legacy/injection/edge spellings
+    # (alice&ampbob, alice;bob, .alice, [alice], alice..bob)
+    # posed beside the bare destination.  Shape/edge delegate
+    # to principal, named entities to grant; wildcard patterns
+    # (svc.*, *) keep their trailing star.
+    from src.common.grant_value import _named_entity_shadow
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    if identity_shape_refused(cleaned) \
+            or _named_entity_shadow(cleaned) \
+            or any(ch in cleaned for ch in ";|<>?#,"):
+        return None
+    if not cleaned.endswith("*") \
+            and identity_edge_refused(cleaned):
+        return None
     if any(segment in ("", ".", "..")
            for segment in cleaned.split("/")):
         return None
@@ -231,9 +277,13 @@ def judged_identity_or_empty(value):
 
 
 def judged_scope_or_none(value):
-    if type(value) is str and value in _SCOPES:
-        return value
-    return None
+    # network-check-h: shadow scope spellings (fullwidth/case)
+    # read no scope and the route/message silently mismatched;
+    # fold to the one canonical scope.
+    if type(value) is not str:
+        return None
+    folded = unicodedata.normalize("NFKC", value).strip().upper()
+    return folded if folded in _SCOPES else None
 
 
 def clean_errors(value):
@@ -243,9 +293,11 @@ def clean_errors(value):
     # network-check-d: secret / split-secret / invisible-shadow
     # error text never rides stats; emoji variation selectors in
     # body text stay legitimate.
-    return [e[:200] for e in rows[-MAX_ERRORS:] if type(e) is str
+    # network-check-h: garbage tail rows hid real errors when
+    # only the last MAX_ERRORS raw rows were judged.
+    return [e[:200] for e in rows if type(e) is str
             and _clean_text(e, 100000, body=True) is not None
-            and not _contains_secret(e)]
+            and not _contains_secret(e)][-MAX_ERRORS:]
 
 
 def _field(obj, name):
@@ -278,7 +330,10 @@ def clean_routes(value, route_cls, protocol_cls):
     # the first (highest-priority after the bus sort) wins.
     out = []
     seen = set()
-    for route in value[:MAX_ROUTES]:
+    # network-check-h: garbage-prefix rows hid real routes.
+    for route in value[:MAX_ROUTES * 10]:
+        if len(out) >= MAX_ROUTES:
+            break
         if not _valid_route(route, route_cls, protocol_cls):
             continue
         route_id = judged_identity(_field(route, "id"))
@@ -319,7 +374,9 @@ def clean_adapters(value, protocol_cls):
     if type(value) is not dict:
         return {}
     out = {}
-    for key, adapter in list(dict.items(value))[:MAX_ADAPTERS]:
+    for key, adapter in list(dict.items(value))[:MAX_ADAPTERS * 10]:
+        if len(out) >= MAX_ADAPTERS:
+            break
         if type(key) is protocol_cls \
                 and adapter_send_or_none(adapter) is not None:
             out[key] = adapter
@@ -340,15 +397,20 @@ def _valid_message(msg, message_cls, protocol_cls, status_cls):
 def clean_history(value, message_cls, protocol_cls, status_cls):
     if type(value) is not list:
         return []
-    return [m for m in value[-MAX_HISTORY:]
-            if _valid_message(m, message_cls, protocol_cls, status_cls)]
+    # network-check-h: garbage tail rows hid real history.
+    return [m for m in value[-MAX_HISTORY * 10:]
+            if _valid_message(
+                m, message_cls, protocol_cls, status_cls)][-MAX_HISTORY:]
 
 
 def clean_handlers(value):
     if type(value) is not dict:
         return {}
     out = {}
-    for key, handler in list(dict.items(value))[:MAX_ADAPTERS]:
+    # network-check-h: garbage-prefix keys hid real handlers.
+    for key, handler in list(dict.items(value))[:MAX_ADAPTERS * 10]:
+        if len(out) >= MAX_ADAPTERS:
+            break
         # network-check-d: canonical key, first registration wins;
         # NBSP/NFD shadow spellings never split one destination.
         judged = judged_identity(key)
@@ -423,6 +485,10 @@ def _strip_shadow(value):
     Emoji variation selectors in body text stay legitimate.
     """
     kind = type(value)
+    if kind is int:
+        # network-check-h: unsafe integers read back as a
+        # different number across the JS sidecar.
+        return value if abs(value) <= 9007199254740991 else None
     if kind is float:
         # network-check-f: -0.0 is a non-canonical zero spelling.
         return 0.0 if value == 0 else value
@@ -435,15 +501,25 @@ def _strip_shadow(value):
         return [_strip_shadow(item) for item in value]
     if kind is dict:
         out = {}
+        seen_ids = set()
         for key, item in dict.items(value):
             canonical = unicodedata.normalize("NFC", key)
             canonical = " ".join(
                 "".join(" " if unicodedata.category(ch) == "Zs"
                         else ch for ch in canonical).split())
+            # network-check-h: encoded-duplicate keys (%61 beside
+            # a) were a second payload identity, and secret-
+            # synonym keys (jwt/signature/csrf/…) rode the wire.
+            from src.common.protocol_value import (
+                decoded_identity_text)
+            key_id = decoded_identity_text(canonical).casefold()
             if not canonical or canonical in out \
+                    or key_id in seen_ids \
+                    or key_id in _SECRET_SYNONYM_KEYS \
                     or any(_invisible(ch) for ch in key) \
                     or _contains_secret(key):
                 continue
+            seen_ids.add(key_id)
             out[canonical] = _strip_shadow(item)
         return out
     return value
