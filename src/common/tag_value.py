@@ -18,7 +18,12 @@ from typing import Any, List, Optional
 
 from src.common.catalog_value import registry_label_or_none
 
-MAX_TAG_SCAN = 1000
+MAX_TAG_SCAN = 10000
+
+_INJECTION = frozenset(";|<>?#,")
+_NAMESPACE_STEMS = frozenset({
+    "bot", "agent", "space", "human", "user", "owner",
+    "company", "system", "role", "principal"})
 
 
 def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
@@ -27,8 +32,29 @@ def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
     # label judgement dropped them, so cross-bot memory lost
     # its bot attribution); shadow/secret/Windows/encoded and
     # placeholder tags still refuse via the registry judgement.
-    return registry_label_or_none(
+    tag = registry_label_or_none(
         value, high, allow_namespace=True)
+    if tag is None:
+        return None
+    # tag-check-c: injection separators split one tag into two
+    # downstream (list/log/export faces; consent/permission
+    # identity faces already refuse this set), and a named
+    # HTML entity is a second spelling beside the bare tag.
+    if any(ch in _INJECTION for ch in tag):
+        return None
+    from src.common.grant_value import _named_entity_shadow
+    if _named_entity_shadow(tag):
+        return None
+    # Namespace tags are stem:id -- an empty id, a traversal /
+    # slash id or a second colon is not an attribution, it is
+    # a second identity hiding behind the canonical stem.
+    stem, found, rest = tag.partition(":")
+    if found and (not stem or not rest or "/" in rest
+                  or "\\" in rest or ".." in rest
+                  or (stem.casefold() in _NAMESPACE_STEMS
+                      and ":" in rest)):
+        return None
+    return tag
 
 
 def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
@@ -40,6 +66,11 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
         return []
     if type(scan) is not int or not 1 <= scan <= 100_000:
         return []
+    if type(chars) is not int or not 1 <= chars <= 4096:
+        return []
+    if type(bare_string) is not bool or type(dedupe) is not bool \
+            or type(truncate) is not bool:
+        return []
     if bare_string and type(value) is str:
         items = [value]
     elif type(value) in containers:
@@ -48,20 +79,44 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
         return []
     out: List[str] = []
     seen_raw: dict = {}
+    seen_fold: set = set()
+    judged_cache: dict = {}
     for item in items:
-        # Import surfaces cap tag length by truncation, not by
-        # dropping the whole tag (memory-sweep2).
-        tag = tag_or_none(item, 4096 if truncate else chars)
-        if tag and truncate:
-            tag = tag[:chars]
-        # ci34: dedupe=False keeps exact duplicates, but a shadow
-        # spelling (fullwidth/NBSP) of an already-present tag is
-        # the same tag, not a second one (tag-check-b).
-        if tag and not dedupe and tag in seen_raw \
-                and item != seen_raw[tag]:
+        # Garbage/duplicate prefixes must not eat the scan cap
+        # and hide the real tag (model/knowledge/publish faces
+        # already scan 10000 with dedupe; the authority scanned
+        # 1000 raw rows, so 1000 junk rows hid alice).  Exact
+        # repeats reuse the judged verdict, cheap shapes skip
+        # the full judgement.
+        if type(item) is str and item in judged_cache:
+            tag = judged_cache[item]
+        elif type(item) is not str or not item.strip() \
+                or len(item) > 4096 \
+                or any(ch in _INJECTION for ch in item):
+            tag = None
+            if type(item) is str and len(item) <= 4096:
+                judged_cache[item] = None
+        else:
+            # Import surfaces cap tag length by truncation, not
+            # by dropping the whole tag (memory-sweep2).
+            tag = tag_or_none(item, 4096 if truncate else chars)
+            if tag and truncate:
+                tag = tag[:chars] or None
+            judged_cache[item] = tag
+        if not tag:
             continue
-        if tag and (not dedupe or tag not in out):
-            seen_raw.setdefault(tag, item)
+        # Case-shadow spellings are one tag (Coder/coder/CODER;
+        # model/knowledge faces already fold, first wins).
+        fold = tag.casefold()
+        # ci34: dedupe=False keeps exact duplicates, but a shadow
+        # spelling (fullwidth/NBSP/case) of an already-present
+        # tag is the same tag, not a second one (tag-check-b/c).
+        if not dedupe and fold in seen_raw \
+                and item != seen_raw[fold]:
+            continue
+        if not dedupe or fold not in seen_fold:
+            seen_raw.setdefault(fold, item)
+            seen_fold.add(fold)
             out.append(tag)
             if len(out) >= cap:
                 break

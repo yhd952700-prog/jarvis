@@ -382,7 +382,10 @@ def clickup_tag_names(data: Any) -> list:
     for tag in raw[:_MAX_SCAN]:
         if type(tag) is not dict:
             continue
-        name = clickup_text_value(tag.get("name"), 255)
+        # tag-check-c: one tag judgement (injection/entity tags
+        # rode, fullwidth names stayed a second spelling).
+        from src.common.tag_value import tag_or_none
+        name = tag_or_none(tag.get("name"), 255) or ""
         folded = unicodedata.normalize("NFKC", name).casefold()
         if name and folded not in seen:
             seen.add(folded)

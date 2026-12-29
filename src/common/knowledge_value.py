@@ -365,27 +365,21 @@ def judged_text_or_empty(value: Any) -> str:
 
 
 def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
-    """Tags only as exact container of exact bounded labels."""
+    """Tags only as exact container of exact bounded labels.
+
+    tag-check-c: delegate to the one tag authority (the local
+    copy scanned only 1000 raw rows, so a garbage prefix hid
+    the real tag, and truncation/case dedupe were a second
+    judgement beside the authority).
+    """
     judged_cap = _judged_cap(cap, 50, 1000)
     judged_chars = _judged_cap(chars, 64, 4096)
     if type(value) not in (list, tuple) \
             or not judged_cap or not judged_chars:
         return []
-    from src.common.tag_value import tag_or_none
-    out = []
-    seen_tags = set()
-    for item in value[:1000]:
-        text = tag_or_none(item, 4096)
-        if text:
-            tag = text[:judged_chars]
-            # GPU/gpu/fullwidth are one tag (first spelling wins).
-            canonical = unicodedata.normalize("NFKC", tag).casefold()
-            if tag and canonical not in seen_tags:
-                seen_tags.add(canonical)
-                out.append(tag)
-        if len(out) >= judged_cap:
-            break
-    return out
+    from src.common.tag_value import tags_or_empty as _judged
+    return _judged(value, cap=judged_cap, chars=judged_chars,
+                   containers=(list, tuple), truncate=True)
 
 
 def judged_confidence(value: Any) -> float:

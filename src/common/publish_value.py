@@ -154,8 +154,7 @@ def pub_tags(value: Any) -> List[str]:
     from src.common.tag_value import tags_or_empty as _judged
     out: List[str] = []
     seen = set()
-    for tag in _judged(value, cap=25, chars=100, containers=(list,),
-                       scan=100):
+    for tag in _judged(value, cap=25, chars=100, containers=(list,)):
         folded = _tag_fold(tag)
         if folded not in seen:
             seen.add(folded)
