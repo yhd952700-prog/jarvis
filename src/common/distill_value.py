@@ -142,6 +142,48 @@ def pii_shaped(text: str) -> bool:
     return bool(pii_violations(text))
 
 
+def labelled_bad_text(text: str) -> bool:
+    """Labelled bank/pin/PII judgement delegates to the
+    compliance windowed authority (training-check-f):
+    bank_account-<digits> / pin code <digits> / dot-slash
+    magic.link.<value> rode answer and meta labels while
+    the question face (exam-check-g) refused them. Prose
+    (bank account explained, pin count) keeps."""
+    import re
+
+    from src.common.compliance_value import _labelled_bad
+
+    # Production seed source_id (seed-<n>-<category>) is an
+    # identifier, not a seed-phrase label value.
+    if re.fullmatch(
+            r"seed-\d+-(?:briefing|email_draft|summary|other)",
+            text):
+        return False
+    return _labelled_bad(text)
+
+
+def bare_email_text(text: str) -> bool:
+    """Exact bare email keeps (principal ruling, exam-check-g);
+    labelled email still refuses via labelled/PII judgement."""
+    import re
+
+    return re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text) is not None
+
+
+def namespace_identity_refused(text: str) -> bool:
+    """Synonym/non-ASCII namespace and leet-reserved identity
+    judgement delegates to compliance/mascot (training-check-f):
+    account:alice / human\u5bc6alice / nu11 posed as source_id
+    beside the bare identity other faces refuse. seed-1-summary,
+    chat:123, alice/bob keep."""
+    from src.common.compliance_value import _namespace_rest
+    from src.common.mascot_value import _leet_reserved
+
+    return _namespace_rest(text) is not None or _leet_reserved(text)
+
+
 _BIDI_CONTROLS = frozenset(
     chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A),
                      0xFEFF, 0x200E, 0x200F))
@@ -180,7 +222,7 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
         # distill-check-e: labelled PII rode meta labels and
         # the served origin_trace while teacher/source rows
         # refused it; judgement delegates to redaction.
-        if pii_shaped(text):
+        if pii_shaped(text) and not bare_email_text(text):
             return None
         # Namespaced identifiers (seed:teacher-claude) are meta
         # labels, not credential assignments; the KV secret
@@ -193,9 +235,11 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
         namespaced = _re.fullmatch(
             r"(?:seed|teacher|source|model):"
             r"([A-Za-z0-9][A-Za-z0-9._-]{0,127})", text)
-        if secret_shaped(text) and not (
-                namespaced
-                and not secret_shaped(namespaced.group(1))):
+        clean_ns = bool(namespaced) and not (
+            secret_shaped(namespaced.group(1))
+            or labelled_bad_text(namespaced.group(1)))
+        if (secret_shaped(text) or labelled_bad_text(text)) \
+                and not clean_ns:
             return None
     return text
 
@@ -257,7 +301,7 @@ def level_or_none(value: Any) -> Optional[str]:
     # read unknown beside the encoded spelling that read true.
     # training-check-e: wrapped [sensitive] / «sensitive»
     # read unknown beside the bare spelling.
-    folded = exam_fold(value).strip(" .;:[]«»(){}")
+    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
     level = LEVEL_ALIASES.get(folded)
     if level is not None:
         return level
@@ -275,9 +319,9 @@ def level_or_none(value: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        return _re.sub(r"[\s_-]+", "", camel.lower())
+        return _re.sub(r"[\s_\-./]+", "", camel.lower())
 
-    squashed = _squash(value.strip())
+    squashed = _squash(value.strip().strip("【】「」『』"))
     for alias, canonical in LEVEL_ALIASES.items():
         if _squash(alias) == squashed:
             return canonical
@@ -568,15 +612,22 @@ def _shadow_key_refused(row: dict, canonical: Any) -> bool:
     classification rode training/rows beside the exact
     internal one. Judgement folds through exam_fold, the one
     spelling authority; extra ordinary keys keep."""
-    folded_canonical = {exam_fold(name) for name in canonical}
+    import re as _re
+
+    def _squash(word: str) -> str:
+        return _re.sub(r"[\s._\-/]+", "",
+                       exam_fold(word).strip(" .;:[]«»(){}【】「」『』/"))
+
+    folded_canonical = {_squash(name) for name in canonical}
     for key in row:
         if type(key) is not str:
             return True
         # training-check-e: wrapped [classification] and
         # variant-tail classification。 beside the exact key
         # were a second payload the fold never matched.
-        folded = exam_fold(key).strip(" .;:[]«»(){}")
-        if key not in canonical and folded in folded_canonical:
+        # training-check-f: slash/space respelling
+        # (classification/ / classificatio n) likewise.
+        if key not in canonical and _squash(key) in folded_canonical:
             return True
     return False
 
@@ -633,11 +684,19 @@ def row_or_none(row: Any, categories: Any, labels: Any,
     if secret_shaped(example_id) \
             or any(ch in _BIDI_CONTROLS for ch in example_id) \
             or secret_shaped(question) or secret_shaped(answer) \
-            or pii_shaped(question) or pii_shaped(answer) \
-            or any(pii_shaped(v) or secret_shaped(v) for v in (
+            or labelled_bad_text(question) \
+            or labelled_bad_text(answer) \
+            or (pii_shaped(question)
+                and not bare_email_text(question)) \
+            or (pii_shaped(answer) and not bare_email_text(answer)) \
+            or any(labelled_bad_text(v) or secret_shaped(v) or (
+                pii_shaped(v) and not bare_email_text(v)) for v in (
                 row.get("teacher"), row.get("source_kind"),
                 row.get("source_id"))
-                if type(v) is str):
+                if type(v) is str) \
+            or (type(row.get("source_id")) is str
+                and row["source_id"]
+                and namespace_identity_refused(row["source_id"])):
         return None
     assumed_raw = row.get("classification_assumed")
     assumed = assumed_raw if type(assumed_raw) is bool else (
@@ -669,7 +728,7 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         return value
     # training-check-e: wrapped [summary] and leet
     # summ@ry / 5ummary read unknown beside summary.
-    folded = exam_fold(value).strip(" .;:[]«»(){}")
+    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))
@@ -684,9 +743,9 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
 
     def _squash(word: str) -> str:
         camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
-        return _re.sub(r"[\s_-]+", "", camel.lower())
+        return _re.sub(r"[\s_\-./]+", "", camel.lower())
 
-    squashed = _squash(value.strip())
+    squashed = _squash(value.strip().strip("【】「」『』"))
     labels = categories if type(categories) is dict else {}
     for known in categories:
         if type(known) is not str:
@@ -720,7 +779,10 @@ def training_example_or_none(row: Any) -> Optional[dict]:
 
     if (example_id is None or category is None or question is None
             or answer is None
-            or _synonym_spaced_secret(answer) or pii_shaped(answer)
+            or _synonym_spaced_secret(answer)
+            or (labelled_bad_text(answer)
+                and not secret_shaped(answer))
+            or (pii_shaped(answer) and not bare_email_text(answer))
             or classification not in ("public", "internal")):
         return None
     return {"example_id": example_id, "category": category,
@@ -735,7 +797,7 @@ def training_role_or_none(value: Any) -> Optional[str]:
     assistant are harvest roles; system reads None."""
     if type(value) is not str or len(value) > 64:
         return None
-    folded = exam_fold(value).strip(" .;:[]«»(){}")
+    folded = exam_fold(value).strip(" .;:[]«»(){}【】「」『』")
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))

@@ -177,7 +177,9 @@ def sanitize_text(text: str) -> Tuple[str, int]:
     for _kind, pattern in _SECRET_PATTERNS:
         cleaned, n = pattern.subn(REDACTED_PLACEHOLDER, cleaned)
         hits += n
-    if _dv.secret_shaped(cleaned) or _dv.pii_shaped(cleaned):
+    if _dv.secret_shaped(cleaned) or _dv.labelled_bad_text(cleaned) \
+            or (_dv.pii_shaped(cleaned)
+                and not _dv.bare_email_text(cleaned)):
         # evasion shapes the local patterns missed (separator/
         # entity/percent-split secret, distill-check-b;
         # synonym secret and labelled PII the local patterns
@@ -370,6 +372,8 @@ def ingest_example(
             or _dv.meta_text(teacher) is None
             or _dv.meta_text(source_kind) is None
             or _dv.meta_text(source_id) is None
+            or (source_id
+                and _dv.namespace_identity_refused(source_id))
             or (created_at is not None
                 and _dv.epoch_or_none(created_at) is None)):
         return {"stored": False, "reason": "invalid_shape", "example": None}
